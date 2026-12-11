@@ -102,7 +102,7 @@ import type { SendMessageOptions } from '@/hooks/useChat';
 import { DEFAULT_TOPIC_ICON } from '../lib/topicIcons';
 import { primeWebNotificationPermission } from '../lib/shell/app';
 import { isTauri } from '../lib/shell';
-import { getBrowserContextFromPaneId } from '../state/pane/adapters/paneConfig';
+import { getBrowserContextFromPaneId, isArchivedChatBrowserPane } from '../state/pane/adapters/paneConfig';
 import { clearBrowserSpawner } from '../state/browserSpawner';
 import { addBrowserTombstone } from '../state/pane/adapters/closedTabRecord';
 import { tauriInvoke, currentWindowLabel } from '../lib/shell/tauri';
@@ -723,6 +723,12 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // the outbound sync clears ui_state on the server too.
       const orphanTopicIdsToPurge: string[] = [];
       const validPanels = openPanels.filter(id => {
+        // An archived chat's browser tab restored from this window's saved
+        // store: drop it and purge it, so it is not synced back (TOPIC-PURGE-01).
+        if (isArchivedChatBrowserPane(id, topics)) {
+          if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
+          return false;
+        }
         if (isKnownPanePrefix(id)) return true;
         const topic = topics[id];
         if (!topic) {
