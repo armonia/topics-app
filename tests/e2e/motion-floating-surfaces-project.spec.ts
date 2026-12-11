@@ -389,7 +389,7 @@ test.describe("The phone's sheets rise and go back down", () => {
     await trigger.click();
     await expect(page.getByTestId("sidebar-topics-menu-panel")).toBeVisible();
     await expectEntrance(page, "Topics sheet", SHEET_MAX_MS, ["transform"], "bottom-sheet");
-    await expectEntrance(page, "sheet scrim", MODAL_MAX_MS, ["opacity"], "bg-black/40");
+    await expectEntrance(page, "sheet scrim", MODAL_MAX_MS, ["opacity"], "bg-scrim");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("sidebar-topics-menu-panel")).toHaveCount(0);
     await expectExit(page, "Topics sheet", "sheet", MODAL_MAX_MS);
