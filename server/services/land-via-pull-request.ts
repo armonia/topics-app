@@ -246,7 +246,7 @@ async function fastForwardAndReport(cwd: string, commit: string, fastForwardMain
  */
 const enqueued = new Map<string, { pr: number; head: string }>();
 
-/** Tests only. */
+/** @internal Test seam: forget what was enqueued. */
 export function resetEnqueued(): void { enqueued.clear(); }
 
 /**
