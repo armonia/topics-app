@@ -210,6 +210,9 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // scripts/merge-unit-junit.ts` to fold the shards' reports into one, and
   // `scripts/merge-unit-junit.test.ts` imports what it tests.
   { file: "scripts/merge-unit-junit.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  // Same shape: ci.yml runs `bun run scripts/ci-quarantine.ts update|gate`; the rules it
+  // applies live in scripts/ci-quarantine-rules.ts and shared/ci-quarantine.ts, which knip still sees.
+  { file: "scripts/ci-quarantine.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
 ];
 
 // ─── i candidati ─────────────────────────────────────────────────────────────

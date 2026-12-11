@@ -306,6 +306,19 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main
 
+      # THE QUARANTINE (scripts/ci-quarantine.ts): the state lives on the `ci-state` branch, so a
+      # flake does not cost main a commit. Missing branch = empty state = the strict gate. HEAD^1 is
+      # the base on both events (a PR checks out its merge commit, whose first parent is the base).
+      - name: Read the CI quarantine
+        run: |
+          git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
+          echo "TOPICS_QUARANTINE_FILE=$RUNNER_TEMP/quarantine.json" >> "$GITHUB_ENV"
+          echo "TOPICS_QUARANTINE_EVENTS_OUT=$GITHUB_WORKSPACE/quarantine-events/unit-${{ matrix.shard }}.json" >> "$GITHUB_ENV"
+          echo "TOPICS_QUARANTINE_BASE=HEAD^1" >> "$GITHUB_ENV"
+          # Only a run of main can prove instability: on a PR a red stays red.
+          echo "TOPICS_QUARANTINE_MAIN=${{ github.event_name == 'push' && '1' || '' }}" >> "$GITHUB_ENV"
+
       # `bun test:unit` is this same command: the slot wrapper (disabled under
       # CI, but it still caps the run at 60 min) around the runner.
       # ON A PULL REQUEST ONLY THE TESTS THE DIFF REACHES (scripts/test-touched.ts: the
@@ -344,6 +357,74 @@ jobs:
           retention-days: 1
           # A re-run of a failed job uploads the same name again: without this, 409 and red.
           overwrite: true
+
+      - name: Upload what the quarantine saw
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-events-unit-${{ matrix.shard }}
+          path: quarantine-events/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
+
+  # THE QUARANTINE STATE, written only by runs of main (a PR's red never enters it). Its own job
+  # with the only write permission of this workflow, and never a red one: a lost update is
+  # evidence seen again on the next run of main.
+  quarantine-update:
+    needs: [unit-shard, gates]
+    if: ${{ always() && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The history, without blobs: the owner of a new entry is the last author of its file.
+          fetch-depth: 0
+          filter: blob:none
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: quarantine-events-*
+          merge-multiple: true
+          path: quarantine-events
+      - name: Apply the events to the ci-state branch
+        env:
+          # Read so the job waits for a reason: what the shards and the gates ended with goes in the log.
+          UNIT_RESULT: ${{ needs.unit-shard.result }}
+          GATES_RESULT: ${{ needs.gates.result }}
+          QUARANTINE_GIT_NAME: ${{ github.actor }}
+          QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
+        run: |
+          echo "unit-shard: $UNIT_RESULT, gates: $GATES_RESULT"
+          scripts/ci-quarantine-commit.sh quarantine-events "${{ github.sha }}" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  # THE CAP HURTS: more than 10 entries, or one older than 14 days, and main is red. A card alone
+  # gets ignored; a red main is what makes somebody repair the hidden reds.
+  quarantine-cap:
+    needs: [quarantine-update]
+    if: ${{ always() && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: The quarantine is within its cap
+        env:
+          # Read so the job waits for a reason: the cap is judged on the state the update just wrote.
+          UPDATE_RESULT: ${{ needs.quarantine-update.result }}
+        run: |
+          echo "quarantine-update: $UPDATE_RESULT"
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > q.json || echo '{"entries":[]}' > q.json
+          bun run scripts/ci-quarantine.ts alarms --state q.json
 
   # The one `unit` check: green only if every shard is. `check`, `living-doc`
   # and the merge gate read this name, so splitting the work changed none of them.
@@ -828,7 +909,25 @@ jobs:
       # fila che tocca la rete: senza registro non stampa verde, esce 2.
       - name: Il checkout è pubblicabile (segreti in chiaro, avvisi sulle dipendenze)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bun run check:security --only=secrets,dependencies
+        # A NEW advisory on a dependency the diff does not touch is not this change's red: it goes
+        # into the quarantine with a card (scripts/ci-quarantine.ts `gate`). Secrets are always the diff's.
+        run: |
+          git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
+          bun run check:security --only=secrets
+          bun run scripts/ci-quarantine.ts gate security-dependencies ${{ github.event_name == 'push' && '--main' || '' }} --base 'HEAD^1' --reached '(^|/)(package\.json|bun\.lockb?|scripts/security-baseline\.json)$' -- bun run check:security --only=dependencies
+        env:
+          TOPICS_QUARANTINE_EVENTS_OUT: ${{ github.workspace }}/quarantine-events/gate-security.json
+
+      - name: Upload what the quarantine saw (gates)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-events-gates
+          path: quarantine-events/
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true
 
       # `check:deadcode` dice «zero export morti». Non dice su quanti file
       # l'ha guardato, e la differenza non era teorica: su `client/src/lib/api.ts`
@@ -930,8 +1029,11 @@ jobs:
           # A self-hosted light node with no baseline of its own is compared against
           # GitHub-hosted numbers and runs about twice as slow: a red there describes
           # the hardware, so it is annotated instead of failing the run.
-          if [ "$rc" -eq 1 ] && [ "$RUNNER_ENVIRONMENT" = "self-hosted" ] && [ ! -f scripts/route-latency-baseline.ci-light.json ]; then
-            echo "::warning title=Latenze oltre il tetto su un nodo light senza baseline::Baseline del nodo non ancora registrata (artifact route-latency-baseline-ci-light): il rosso non e' attribuibile al codice."
+          # Thresholds bind only on the reference runner (GitHub-hosted, the `.ci.json` baseline). A
+          # self-hosted light node shares its cores with other jobs: 5.75 vs 5.55 ms there on 10/12
+          # stopped every PR for noise. There a red is annotated, never failed.
+          if [ "$rc" -eq 1 ] && [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            echo "::warning title=Latenze oltre il tetto su un runner non di riferimento::Il tetto vincola solo sul runner GitHub-hosted. Rimisura li' o a macchina ferma prima di crederci."
             exit 0
           fi
           if [ "$rc" -eq 2 ]; then
@@ -1155,6 +1257,13 @@ jobs:
       - name: Prenotazione dei runner del nodo permanente (ci-permanent-reserve)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci-permanent-reserve.test.sh
+
+      # The re-run of a run whose only red is a job GitHub never gave a runner to
+      # (ci-rerun-starved.yml). The failure it guards: a real red re-run until luck
+      # turns it green, or a human cancel undone. No network, under 1 s.
+      - name: Rilancio delle run rimaste senza runner (ci-rerun-starved)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-rerun-starved.test.sh
 
       # Where the light Linux jobs run. The failure it guards: a job sent to our
       # label while the permanent-light pool is off, which would queue on GitHub
@@ -1480,16 +1589,24 @@ jobs:
     # `vars` are read when the run is created, not when a job starts.
     # PULL REQUESTS NEVER BOOK THE SHARED NODE (card 8b459c5b): the 9 shards of a PR
     # queued 7-23 min behind the shards of every other run on the same 7 runners,
-    # for 1-4 min of work each once ci-impact cuts the specs. They go to GitHub-hosted
-    # runners, which are free on a public repository and run in parallel. Only a push
-    # to main, which runs the whole suite, books the node.
-    if: ${{ needs.changes.outputs.e2e != 'false' && github.event_name == 'push' && ((vars.PERMANENT_NODE_CI || '1') != '0' || vars.PC_CI == '1') }}
+    # for 1-4 min of work each once ci-impact cuts the specs. Only a push to main, which
+    # runs the whole suite, books the node.
+    #
+    # A PULL REQUEST TAKES ATTILIO'S PC WHEN IT IS FREE (PC_CI=1, decided 10/12: the CI
+    # uses only the Hetzner node and the PC, no paid capacity). The PC's runners are
+    # created for this run alone (label pc-<run>-<attempt>), so a PR never queues behind
+    # another run there, which was the problem with the shared node. Measured on 10/12
+    # (openspec/changes/ci-elastic-capacity): a PR's prepare-e2e and e2e shards waited
+    # p50 14 min each for a GitHub slot, and the PC ran zero jobs all day because only
+    # pushes asked for it. Same fork guard as light-placement: a fork never gets here.
+    if: ${{ needs.changes.outputs.e2e != 'false' && ((github.event_name == 'push' && ((vars.PERMANENT_NODE_CI || '1') != '0' || vars.PC_CI == '1')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PC_CI == '1')) }}
     uses: ./.github/workflows/hcloud-runner.yml
     with:
       mode: create
       # The same list as the matrix of `e2e`: the map has one entry per job.
       shards: ${{ github.event_name == 'pull_request' && '[0, 1, 2, 3, 4, 5, 6, 7, 8]' || '[1, 2, 3, 4, 5, 6, 7, 8]' }}
       pc_slots: 4
+      book_node: ${{ github.event_name == 'push' }}
     secrets:
       RUNNER_ADMIN_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
 

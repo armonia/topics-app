@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-10
+x-status: proposed
+x-richiesta: "studia come fanno i migliori sistemi e trova una cura definitiva a tutti i problemi della CI in maniera solida"
+skip_specs: true
+# infrastruttura CI, nessun flusso utente: la barra è ci-queue-report e i test del controllore
