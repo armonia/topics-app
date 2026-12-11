@@ -276,8 +276,24 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
       const r = (el as HTMLElement).getBoundingClientRect();
       if (r.bottom > 0 && r.top < window.innerHeight && r.height > 0) worst = Math.max(worst, r.bottom);
     }
-    return { panelTop: panel.getBoundingClientRect().top, inputTop: input.getBoundingClientRect().top, worstBottom: worst, vh: window.innerHeight };
+    // The DS sheet surface, read from the same class that declares it: no other grey.
+    const probe = document.createElement("div");
+    probe.className = "glass-surface";
+    document.body.appendChild(probe);
+    const surfaceBg = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const r = panel.getBoundingClientRect();
+    return {
+      panelTop: r.top, panelBottom: r.bottom, panelLeft: r.left, panelWidth: r.width,
+      panelBg: getComputedStyle(panel).backgroundColor, surfaceBg,
+      inputTop: input.getBoundingClientRect().top, worstBottom: worst, vh: window.innerHeight, vw: window.innerWidth,
+    };
   });
+  // The DS sheet surface, and the sheet's own geometry: 6px off the glass on three sides.
+  expect(m.panelBg).toBe(m.surfaceBg);
+  expect(Math.round(m.vh - m.panelBottom)).toBe(6);
+  expect(Math.round(m.panelLeft)).toBe(6);
+  expect(Math.round(m.panelWidth)).toBe(m.vw - 12);
   // Inside the safe area, top and bottom.
   expect(m.panelTop).toBeGreaterThanOrEqual(NOTCH);
   expect(m.inputTop).toBeGreaterThanOrEqual(NOTCH);
