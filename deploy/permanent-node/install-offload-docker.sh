@@ -37,6 +37,14 @@ mkdir -p "/etc/systemd/system/user@$USER_ID.service.d"
 printf '[Service]\nSlice=offload.slice\n' > "/etc/systemd/system/user@$USER_ID.service.d/slice.conf"
 systemctl daemon-reload
 loginctl enable-linger "$U"
+
+# Any OTHER dockerd started as root on the node (a test stack, an agent's ad-hoc daemon) uses the systemd cgroup
+# driver: its containers become docker-<id>.scope in system.slice, weight 100, and a CPUWeight on its own unit never
+# reaches them (11/12: a pf-l2 test stack, ollama at 4+ cores, load 43, the governor paused the Topics runners).
+# A prefix drop-in gives every such scope, present and future, the weight of offload.slice: below the CI.
+mkdir -p /etc/systemd/system/docker-.scope.d
+printf '[Scope]\nCPUWeight=20\n' > /etc/systemd/system/docker-.scope.d/50-below-ci.conf
+systemctl daemon-reload
 # `systemctl show -p Slice` dice gia' offload.slice dopo il daemon-reload: conta dove sta davvero il processo
 pm=$(systemctl show "user@$USER_ID.service" -p MainPID --value)
 [ "${pm:-0}" != 0 ] && grep -q '^0::/offload.slice/' "/proc/$pm/cgroup" || systemctl restart "user@$USER_ID.service"

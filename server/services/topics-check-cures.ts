@@ -311,7 +311,10 @@ export function createCures(deps: CureDeps) {
           if (p.cause === "hung-node" && state.task.machineId && breaker.isOpen(state.task.machineId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           // A spent plan is a decision for a person (change the board's model or the account): no cure exists and an
           // investigation card cannot make one, so it would only stay red. The queued chip already says what to do.
-          if (p.cause === "plan") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // Spent dispatch attempts are the same kind of decision: the dispatcher parked the card on purpose with
+          // «Rimettilo in Todo» on its thread, and requeueing it here would defeat the retry cap. Only a person
+          // decides whether it gets new attempts; an investigation card about it would only stay red.
+          if (p.cause === "plan" || p.cause === "attempts") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           // A problem with its card open is waiting on it: the cure is not tried again.
           if (inv.boardId && investigated(p, inv.boardId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           if (!cured.has(p.key) && cure(p, state)) { cured.add(p.key); reports.push({ key: p.key, outcome: "cured" }); continue; }
