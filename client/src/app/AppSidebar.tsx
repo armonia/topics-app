@@ -43,6 +43,9 @@ interface AppSidebarProps {
   handleMobileBoardToggle: () => void;
   waitingCount: number;
   systemOpen: boolean;
+  /** The System page is the tab in front. */
+  systemFocused: boolean;
+  onCloseSystem: () => void;
   /** The topic tree (or its skeleton), drawn inside the scrolling list slot. */
   children: ReactNode;
 }
@@ -56,7 +59,7 @@ export function AppSidebar({
   viewportHeight, topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
   splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
-  boardInFront, handleMobileBoardToggle, waitingCount, systemOpen, children,
+  boardInFront, handleMobileBoardToggle, waitingCount, systemOpen, systemFocused, onCloseSystem, children,
 }: AppSidebarProps) {
   return (
     <>
@@ -153,7 +156,7 @@ export function AppSidebar({
           // their ink ends 3px above: the list adds the other half of the
           // column's step. Either way the painted gap under the header is one
           // step, as between two cards (HDRGAP-01).
-          paddingTop: isMobile ? 0 : 'env(safe-area-inset-top, 0px)',
+          paddingTop: isMobile ? 0 : 'var(--sat)',
           [SIDEBAR_SCROLL_TOP_PROPERTY as string]: isMobile
             ? `calc(var(--sat, 0px) + ${COLUMN_GAP}px)`
             : `${(COLUMN_GAP - (chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2)}px`,
@@ -228,6 +231,8 @@ export function AppSidebar({
         <ErrorBoundary fallbackMessageKey="crash.identityBand">
           <SidebarStatusBar
             systemOpen={systemOpen}
+            systemFocused={systemFocused}
+            onCloseSystem={onCloseSystem}
             wsStatus={wsStatus}
             dataNotice={topicsError}
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the

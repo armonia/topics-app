@@ -2607,6 +2607,7 @@ const IT: Dict = {
   'sidebar.restoreProject': 'Ripristina il progetto',
   'sidebar.closeTab': 'Chiudi',
   'sidebar.archiveRow': 'Archivia',
+  'sidebar.openTab': 'Apri',
   'sidebar.undoPending': 'Annulla',
   'sidebar.archiveProject': 'Archivia il progetto',
   'sidebar.terminal.openAsProject': 'Apri come progetto',
