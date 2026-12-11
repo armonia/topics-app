@@ -1035,10 +1035,15 @@ nobody watches, the turn would stay open for hours and every `send_chat_message`
 another agent would answer 409 `stream_in_flight` until someone aborted it by hand. So
 such a turn SHALL be marked `unattended` when it opens, and so SHALL its resume or
 re-adoption after a restart (read from the wake's fields when the resend keeps them,
-otherwise from the marks on the user row the turn answers). A session that belongs to a
+otherwise from the marks on the user row the turn answers). Only a mark written from the
+wake's own fields counts there (`wake: true` on its `process-exit` or `subagent-result`
+block): the copy a person's Retry or a resend carries is drawn as the machine's words but
+opens a person's turn, live or after a restart. A session that belongs to a
 board card SHALL NOT be marked: its question goes to the card's thread, where a person
-answers. A person's message steered into the turn SHALL clear the mark (an agent's does
-not). No panel SHALL be painted for
+answers; when the card lookup fails the turn is not marked either. A person's message
+steered into the turn SHALL clear the mark, live and after a restart (a steered row after
+the wake's row); an agent's does not, and its steered row says so (`byAgent`). No panel
+SHALL be painted for
 its `ask_user_question` (the three runtimes share that one handler), and the `ask-user`
 leg SHALL answer `{cancelled: true}` with a reason telling the model to put the question
 and its options in its reply and end the turn: the answer then comes as a new message.

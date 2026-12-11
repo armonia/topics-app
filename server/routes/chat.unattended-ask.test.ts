@@ -25,6 +25,7 @@ import { createPermissionRouter } from "./permission";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { openSteerTarget, resetTurnSteer, type SteerTarget } from "../lib/turn-steer";
 import { subagentResultCard } from "../services/subagent-wake";
+import { userRowMarks } from "../lib/user-row-marks";
 import { registerProvider, removeProvider } from "../providers";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
@@ -43,11 +44,12 @@ const QUESTION = "Which branch?";
 const SCHEMA = { kind: "questions" as const, questions: [{ question: QUESTION, header: "Branch", options: [{ label: "site" }, { label: "app" }] }] };
 
 /**
- * What the provider's turn does: the first send follows the script, every later
- * one ends at once. `wait` opens the session to steering and asks only when the
- * test says so (`askNow`), as a native turn does at a later round.
+ * What the provider's turn does: the nth run (a send or a re-adoption) follows
+ * the nth script, every later one ends at once (`end`). `wait` opens the session
+ * to steering and asks only when the test says so (`nextRoundAsks`), as a native
+ * turn does at a later round.
  */
-type Script = "ask-then-end" | "ask-then-hang" | "throw" | "wait";
+type Script = "ask-then-end" | "ask-then-hang" | "throw" | "wait" | "end";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (ready: () => boolean, budgetMs = slackMs(5_000)): Promise<void> => {
@@ -55,7 +57,8 @@ const until = async (ready: () => boolean, budgetMs = slackMs(5_000)): Promise<v
   while (!ready() && Date.now() < deadline) await sleep(20);
 };
 
-async function harness(sessionKey: string, script: Script) {
+async function harness(sessionKey: string, script: Script | Script[]) {
+  const scripts = Array.isArray(script) ? script : [script];
   const ctx: AppContext = await createTestAppContext();
   const sent: Array<{ type: string; [k: string]: unknown }> = [];
   (ctx as { broadcastToAll: (m: unknown) => void }).broadcastToAll = (m) => { sent.push(m as never); };
@@ -97,8 +100,19 @@ async function harness(sessionKey: string, script: Script) {
   };
 
   let sends = 0;
+  let runs = 0;
   let steerTarget: SteerTarget | null = null;
   const handlers: StreamHandler[] = [];
+  const run = (handler: StreamHandler): Promise<{ runId: string }> => {
+    const nth = runs++;
+    const step = scripts[nth] ?? "end";
+    handlers.push(handler);
+    if (step === "end") { queueMicrotask(() => handler.onDone({ content: [{ type: "text", text: "ok" }] } as never)); return Promise.resolve({ runId: `run-${nth}` }); }
+    if (step === "throw") return Promise.reject(new Error("provider exploded"));
+    if (step === "wait") { steerTarget = openSteerTarget(sessionKey); return Promise.resolve({ runId: `run-${nth}` }); }
+    void askLikeAProvider(handler, step === "ask-then-end");
+    return Promise.resolve({ runId: `run-${nth}` });
+  };
   const provider = {
     name: "fake-stream",
     capabilities: new Set(["streaming", "tool-phases"]),
@@ -106,15 +120,9 @@ async function harness(sessionKey: string, script: Script) {
     get connected() { return true; },
     registerStreamHandler: () => {},
     unregisterStreamHandler: () => {},
-    sendChat: (_sk: string, _message: string, handler: StreamHandler) => {
-      const nth = sends++;
-      handlers.push(handler);
-      if (nth > 0) { queueMicrotask(() => handler.onDone({ content: [{ type: "text", text: "ok" }] } as never)); return Promise.resolve({ runId: `run-${nth}` }); }
-      if (script === "throw") return Promise.reject(new Error("provider exploded"));
-      if (script === "wait") { steerTarget = openSteerTarget(sessionKey); return Promise.resolve({ runId: `run-${nth}` }); }
-      void askLikeAProvider(handler, script === "ask-then-end");
-      return Promise.resolve({ runId: `run-${nth}` });
-    },
+    sendChat: (_sk: string, _message: string, handler: StreamHandler) => { sends++; return run(handler); },
+    // A re-adoption after a restart (`mode: "reattach"`): the turn the provider kept alive goes on.
+    reattach: (_sk: string, handler: StreamHandler) => run(handler).then((r) => r.runId),
     defaultModel: () => "fake-model",
     abort: async () => {},
     start: () => {}, stop: () => {},
@@ -167,13 +175,30 @@ async function harness(sessionKey: string, script: Script) {
     await askLikeAProvider(handlers[0]!, false);
   };
   /** The session is a board card's: a task names its topic. */
-  const ownedByCard = () => {
+  const ownedByCard = (status = "in_progress") => {
     ctx.db.run("INSERT OR IGNORE INTO projects (id, name, path) VALUES ('p1', 'p', ?)", [testTmpDir("chat-unattended-ask-project")]);
     ctx.db.run(
-    "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, assigned_topic_id) VALUES (?, 'p1', 'card', 'in_progress', ?, ?, ?)",
-    [`task-${sessionKey}`, new Date().toISOString(), new Date().toISOString(), sessionKey.slice("topic:".length)],
+    "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, assigned_topic_id) VALUES (?, 'p1', 'card', ?, ?, ?, ?)",
+    [`task-${sessionKey}`, status, new Date().toISOString(), new Date().toISOString(), sessionKey.slice("topic:".length)],
     );
   };
+  /** The running turn takes what was steered in, then is stopped: a restart cut it there. */
+  const takeAndCut = async () => {
+    steerTarget?.take();
+    await until(() => !!steeredRow());
+    steerTarget?.close();
+    await abort();
+    await settled();
+  };
+  const steeredRow = () => ctx.db.query(
+    `SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND blocks LIKE '%"kind":"steered"%'`,
+  ).get(sessionKey) as { id: string } | null;
+  /** The first user row of the chat: the wake's, in these tests. */
+  const firstUserRow = () => ctx.db.query(
+    "SELECT id FROM messages WHERE session_key = ? AND role = 'user' ORDER BY sort_order, rowid LIMIT 1",
+  ).get(sessionKey) as { id: string };
+  /** The re-adoption `reattachSurvivingChatTurns` sends after a restart: no message, no wake field. */
+  const reattach = () => chat({ mode: "reattach", messages: [] });
   const finish = async () => {
     cancelAsk(sessionKey);
     steerTarget?.close();
@@ -181,7 +206,7 @@ async function harness(sessionKey: string, script: Script) {
     await settled();
   };
 
-  return { ctx, sent, legs, handlers, wake, person, chat, agentMessage, personSteer, agentSteer, nextRoundAsks, ownedByCard, abort, settled, finish, panels, sends: () => sends };
+  return { ctx, sent, legs, handlers, wake, person, chat, agentMessage, personSteer, agentSteer, nextRoundAsks, ownedByCard, takeAndCut, steeredRow, firstUserRow, reattach, abort, settled, finish, panels, sends: () => sends };
 }
 
 describe("a turn an automatic wake opened refuses to put a question on screen", () => {
@@ -296,9 +321,8 @@ describe("a turn an automatic wake opened refuses to put a question on screen", 
     const h = await harness(sk, "ask-then-end");
     try {
       // The wake's row, as the route wrote it before the restart cut its turn.
-      const row = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined, [
-        { kind: "process-exit", processId: "p1", exitCode: 0, label: "build" },
-      ] as never);
+      const row = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined,
+        userRowMarks({ processExit: { processId: "p1", exitCode: 0, label: "build" } }));
       // The body `ripresa-boot.ts` sends: only the words, the attempt and the row.
       expect((await h.chat({
         messages: [{ role: "user", content: "The command finished." }],
@@ -344,6 +368,134 @@ describe("a turn an automatic wake opened refuses to put a question on screen", 
       expect(h.panels()).toEqual([]);
     } finally {
       await h.finish();
+    }
+  });
+
+  // A person's Retry of a wake's words resends the text alone: the copy is
+  // drawn as the machine's, but a person opened its turn, live or re-adopted.
+  test("a person's Retry of a wake, re-adopted after a restart: its question stays pending", async () => {
+    const sk = "topic:unattended-ask-retry-reattach";
+    const h = await harness(sk, ["end", "end", "ask-then-end"]);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await h.settled();
+      // ChatPane's Retry: the same words, no wake field.
+      expect((await h.chat({ messages: [{ role: "user", content: "The sub-agent finished." }] })).status).toBe(200);
+      await h.settled();
+      expect((await h.reattach()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ pending: true });
+      expect(h.panels().length).toBe(1);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("a boot resume of a wake a person steered into: its question stays pending", async () => {
+    resetTurnSteer();
+    const sk = "topic:unattended-ask-steer-boot";
+    const h = await harness(sk, ["wait", "ask-then-end"]);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.handlers.length > 0);
+      expect((await h.personSteer()).status).toBe(202);
+      await h.takeAndCut();
+      // The boot resume names the wake's row: the last one that is not steered.
+      expect((await h.chat({
+        messages: [{ role: "user", content: "The sub-agent finished." }],
+        ripresa: 1,
+        resendOf: h.firstUserRow().id,
+      })).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ pending: true });
+      expect(h.panels().length).toBe(1);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("a wake an agent steered into, re-adopted after a restart: still unattended", async () => {
+    resetTurnSteer();
+    const sk = "topic:unattended-ask-agent-steer-reattach";
+    const h = await harness(sk, ["wait", "ask-then-end"]);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.handlers.length > 0);
+      expect((await h.agentSteer()).status).toBe(202);
+      await h.takeAndCut();
+      expect((await h.reattach()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("a card's session whose task is not running is woken: its question stays pending", async () => {
+    const sk = "topic:unattended-ask-card-todo";
+    const h = await harness(sk, "ask-then-hang");
+    try {
+      // Not in progress: the turn is no board turn, only the card's ownership keeps the panel.
+      h.ownedByCard("todo");
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ pending: true });
+      expect(h.panels().length).toBe(1);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("a woken turn re-adopted after a restart stays unattended: read from the wake's row", async () => {
+    const sk = "topic:unattended-ask-reattach";
+    const h = await harness(sk, ["end", "ask-then-end"]);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await h.settled();
+      expect((await h.reattach()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("a boot resume reads the row it names, not the chat's last one", async () => {
+    const sk = "topic:unattended-ask-resend-of";
+    const h = await harness(sk, "ask-then-end");
+    try {
+      const row = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined,
+        userRowMarks({ processExit: { processId: "p1", exitCode: 0, label: "build" } }));
+      // A later row with no mark: the chat's last user row is not the wake.
+      h.ctx.appendLocalMessage(sk, "user", "Something else");
+      expect((await h.chat({
+        messages: [{ role: "user", content: "The command finished." }],
+        ripresa: 1,
+        resendOf: row.id,
+      })).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("a card lookup that throws costs nothing: the woken turn runs and keeps its question on screen", async () => {
+    const sk = "topic:unattended-ask-card-lookup-throws";
+    const h = await harness(sk, "ask-then-hang");
+    try {
+      // The board's table is gone: every lookup of a card on this session throws.
+      h.ctx.db.run("ALTER TABLE tasks RENAME TO tasks_gone");
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ pending: true });
+      expect(h.panels().length).toBe(1);
+    } finally {
+      await h.finish();
+      h.ctx.db.run("ALTER TABLE tasks_gone RENAME TO tasks");
     }
   });
 });

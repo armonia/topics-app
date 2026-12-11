@@ -773,7 +773,9 @@ describe("a resend of a row the machine wrote keeps its mark", () => {
     const copy = ctx.loadLocalMessages(sk).filter((m) => m.role === "user").at(-1)!;
     expect(copy.id).not.toBe(original.id);
     expect(copy.content).toBe(original.content);
-    expect(copy.blocks).toEqual(original.blocks);
+    // The same mark, without the claim to BE the wake: a copy never opens an unattended turn (SUBAGENT-33).
+    expect(original.blocks).toEqual([expect.objectContaining({ kind: "process-exit", wake: true })] as never);
+    expect(copy.blocks).toStrictEqual([{ ...original.blocks![0], wake: undefined }].map((b) => JSON.parse(JSON.stringify(b))));
     expect(isPersonPrompt(copy)).toBe(false);
   });
 });

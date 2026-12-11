@@ -74,6 +74,20 @@ export function attendedBySteer(
   }
 }
 
+/**
+ * The mark of a steered row (CHAT-QUEUE-08): the turn it joined, and whether an
+ * agent wrote it. After a restart the row is all that is left to read, and
+ * `byAgent` keeps an agent's steer from making a woken turn attended there too
+ * (`answersWakeRow`, SUBAGENT-33).
+ */
+export function steeredMark(meta: { into: string | null; replay?: Record<string, unknown> }): { kind: "steered"; into?: string; byAgent?: true } {
+  return {
+    kind: "steered",
+    ...(meta.into ? { into: meta.into } : {}),
+    ...(meta.replay?.fromAgent === true ? { byAgent: true as const } : {}),
+  };
+}
+
 export function chatTurnOrigin(input: {
   internal: boolean;
   sentByAgent: boolean;

@@ -43,7 +43,7 @@ import { autoreDaIdentita } from "../lib/message-author";
 import type { BrowserService } from "../browser-service";
 import { decodeCol } from "../../shared/message-blob";
 import { isInternalRequest } from "../lib/abort-cause";
-import { attendedBySteer, chatTurnOrigin, isMachineBody } from "../lib/chat-turn-origin";
+import { attendedBySteer, chatTurnOrigin, isMachineBody, steeredMark } from "../lib/chat-turn-origin";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey } from "../lib/subagent-store";
@@ -405,7 +405,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           }) ?? []),
           // Read by the turn of `into`, though written after its row: the
           // resume sweep and the rebuilt history read this mark (CHAT-QUEUE-08).
-          { kind: "steered" as const, ...(item.meta.into ? { into: item.meta.into } : {}) },
+          steeredMark(item.meta),
         ];
         stored = appendLocalMessage(sessionKey, "user", item.text, item.meta.author ?? undefined, marks, key);
       } catch (err) {

@@ -72,6 +72,13 @@ function subagentCards(raw: unknown): SubagentResultCard[] {
   });
 }
 
+/** A copied mark loses the claim that its row is the wake itself. */
+function withoutWake(mark: ContentBlock): ContentBlock {
+  if ((mark.kind !== "process-exit" && mark.kind !== "subagent-result") || !("wake" in mark)) return mark;
+  const { wake: _wake, ...rest } = mark;
+  return rest as ContentBlock;
+}
+
 /**
  * The blocks to write ON the row, or `undefined` when the person really did
  * type it. `undefined` and not an empty array: an empty `blocks` column would
@@ -110,6 +117,8 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
       processId: exit.processId,
       exitCode: typeof exit.exitCode === "number" ? exit.exitCode : null,
       label: typeof exit.label === "string" ? exit.label : "",
+      // Written from the wake's own fields: this row IS the wake (SUBAGENT-33).
+      wake: true,
     });
   }
   const job = origin.scheduledJob as { jobId?: unknown; runId?: unknown } | null | undefined;
@@ -117,14 +126,17 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
     blocks.push({ kind: "scheduled-job", jobId: job.jobId, runId: job.runId });
   }
   const cards = subagentCards(origin.subagentResults);
-  if (cards.length) blocks.push(origin.subagentResultsShown === true ? { kind: "subagent-result", results: cards, shown: true } : { kind: "subagent-result", results: cards });
+  if (cards.length) blocks.push(origin.subagentResultsShown === true ? { kind: "subagent-result", results: cards, shown: true, wake: true } : { kind: "subagent-result", results: cards, wake: true });
   // A row that says who wrote it keeps its own word: a real dispatch carries
   // its own ids. Only a bare resend takes the marks of the row it repeats.
   if (!blocks.length && origin.repeats) {
     for (const mark of origin.repeats) {
       // No comment ids: the row it repeats already delivered them, and a second
-      // anchor would draw the same words twice on the card.
-      blocks.push(mark.kind === "dispatched-envelope" ? { kind: "dispatched-envelope" } : mark);
+      // anchor would draw the same words twice on the card. No `wake` either:
+      // the copy (a person's Retry, a resend, a steered row) is drawn as the
+      // machine's words but opened by whoever sent it, so it never makes its
+      // turn unattended (SUBAGENT-33).
+      blocks.push(mark.kind === "dispatched-envelope" ? { kind: "dispatched-envelope" } : withoutWake(mark));
     }
   }
   return blocks.length ? blocks : undefined;
@@ -195,26 +207,41 @@ function answeredAfter(
  * Did the user row a resumed or re-adopted turn answers come from an automatic
  * wake (a command's end, sub-agent results)? A boot resume and a re-adoption
  * after a restart resend only the words, never the wake's fields, so the row's
- * own marks are what is left to tell. `messageId` is the row a resume names
- * (`resendOf`); without it, or when it is gone, the chat's last user row, a
- * steered one included: a person's words steered in after the wake make the
- * turn theirs again. A card's outcome is not told apart here: its mark is the
- * same envelope a real dispatch writes.
+ * own marks are what is left to tell.
+ *
+ * The row is the one a resume names (`resendOf`) when it exists, otherwise the
+ * chat's last user row that is not steered. It is a wake only when its block
+ * says `wake: true` (written from the wake's fields, never on a copy: a
+ * person's Retry of a wake's words is the person's turn) AND no person steered
+ * words in after it: someone is there now (SUBAGENT-33). A steered row an agent
+ * wrote (`byAgent`) does not count, as it does not live (`attendedBySteer`). A
+ * card's outcome is not told apart here: its mark is the same envelope a real
+ * dispatch writes.
+ *
+ * One statement on `idx_messages_session_order`: the named row by its key, the
+ * last one by a backward walk of the session, the later steered rows by a range.
  */
 export function answersWakeRow(
-  db: { query(sql: string): { get(...args: string[]): unknown } },
+  db: { query(sql: string): { get(...args: Array<string | null>): unknown } },
   sessionKey: string,
   messageId?: string,
 ): boolean {
   try {
-    const named = messageId
-      ? db.query("SELECT blocks FROM messages WHERE id = ?1 AND session_key = ?2 AND role = 'user'").get(messageId, sessionKey)
-      : null;
-    const row = (named ?? db.query(
-      "SELECT blocks FROM messages WHERE session_key = ?1 AND role = 'user' ORDER BY sort_order DESC, rowid DESC LIMIT 1",
-    ).get(sessionKey)) as { blocks: unknown } | null;
-    const blocks = JSON.parse(decodeCol(row?.blocks) ?? "null") as Array<{ kind?: unknown }> | null;
-    return Array.isArray(blocks) && blocks.some((b) => b?.kind === "process-exit" || b?.kind === "subagent-result");
+    const row = db.query(
+      `SELECT r.blocks AS blocks, EXISTS (
+          SELECT 1 FROM messages s WHERE s.session_key = ?1 AND s.sort_order > r.ord AND s.role = 'user'
+            AND typeof(s.blocks) = 'text' AND s.blocks LIKE '%"kind":"steered"%' AND s.blocks NOT LIKE '%"byAgent":true%'
+        ) AS attended
+        FROM (
+          SELECT 0 AS pick, blocks, sort_order AS ord FROM messages WHERE id = ?2 AND session_key = ?1 AND role = 'user'
+          UNION ALL
+          SELECT * FROM (SELECT 1 AS pick, blocks, sort_order AS ord FROM messages
+            WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} ORDER BY sort_order DESC, rowid DESC LIMIT 1)
+        ) r ORDER BY r.pick LIMIT 1`,
+    ).get(sessionKey, messageId ?? null) as { blocks: unknown; attended: number } | null;
+    if (!row || row.attended) return false;
+    const blocks = JSON.parse(decodeCol(row.blocks) ?? "null") as Array<{ kind?: unknown; wake?: unknown }> | null;
+    return Array.isArray(blocks) && blocks.some((b) => (b?.kind === "process-exit" || b?.kind === "subagent-result") && b.wake === true);
   } catch {
     return false;
   }
