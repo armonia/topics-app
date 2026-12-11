@@ -24,7 +24,7 @@ import { seedMessage } from "../e2e/helpers/seed-messages";
 import { E2E_BASE } from "../e2e/helpers/test-server";
 import { hermetic } from "../e2e/fixtures/hermetic";
 import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
-import { IPHONE, SQUARE, expectSoundLayout, forceScreenShape, type ScreenShape } from "./invariants";
+import { IPHONE, SQUARE, expectSoundLayout, expectVisibleFocus, forceScreenShape, type ScreenShape } from "./invariants";
 
 hermetic(test);
 
@@ -95,16 +95,23 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // not its skeleton: a skeleton mounted after the check above became a baseline.
   if (await page.getByTestId("chat-input-area").first().isVisible()) await expect(page.getByText("Prepara il preventivo").first()).toBeVisible();
   // The caret is hidden but the focus ring is not: whether the composer holds focus
-  // depends on timing, so no element keeps it in the picture.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // depends on timing, so the picture has no focus and the ring is asserted apart.
+  await expectVisibleFocus(page, view);
   await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
   // What no fixture fixes: the machine's live memory and CPU, the connection dot that
   // follows the socket, this install's random id.
   await expect(page).toHaveScreenshot(`${view}.png`, {
+    maxDiffPixels: TOLERANCE[view] ?? 0,
     mask: [page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
   });
 }
+
+/**
+ * Pixels a picture may differ by, per file. Zero unless a file has shown a
+ * measured, harmless flutter; each entry says what flutters and how much.
+ */
+const TOLERANCE: Record<string, number> = {};
 
 /** The phone opens its screens from the bottom bar; the desktop from the address. */
 const PHONE_DOORS = [
