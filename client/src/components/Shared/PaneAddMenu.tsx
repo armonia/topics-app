@@ -185,7 +185,7 @@ export function PaneAddMenuItems({
                   aria-hidden="true"
                   className={`w-3 h-3 rounded border flex items-center justify-center ${
                     claudeSkipPermissions
-                      ? 'bg-[#D97757] border-[#D97757] text-white'
+                      ? 'bg-primary border-primary text-white'
                       : 'border-app-border'
                   }`}
                 >
@@ -494,6 +494,11 @@ export function PaneAddMenu({
         minWidth={150}
         testId="pane-add-menu"
         ariaLabel="New"
+        // From the bottom bar it is one of the doors: the same sheet as
+        // Search and Waiting (`DoorSheet`). Elsewhere it stays a menu.
+        sheet={triggerVariant === 'bar' ? 'door' : 'fit'}
+        sheetTitle={triggerVariant === 'bar' ? (triggerLabel ?? triggerTitle) : undefined}
+        closeLabel={t('common.close')}
       >
         <PaneAddMenuItems
           scope={scope}

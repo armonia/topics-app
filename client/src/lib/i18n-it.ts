@@ -3039,6 +3039,7 @@ const IT: Dict = {
   // ── Palette dei comandi.
   'palette.searchProjects': 'Cerca progetti…',
   'palette.searchWithFiles': 'Cerca file, topic, messaggi…',
+  'palette.sheetTitle': 'Cerca',
   'palette.search': 'Cerca topic, messaggi…',
   'palette.recentProjects': 'Ultimi progetti',
   'palette.projects': 'Progetti',
