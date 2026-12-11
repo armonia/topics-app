@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Layout/PanelGrid.tsx",
+    "widths": {
+      "375": "review-375.png",
+      "768": "review-768.png",
+      "1440": "review-1440.png",
+      "3440": "review-3440.png"
+    },
+    "reference": "../../../tests/visual/__screenshots__/visual-desktop/chat.png"
+  }
+]

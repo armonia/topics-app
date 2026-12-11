@@ -6260,30 +6260,16 @@
       "turnoUnito"
     ],
     "tests/e2e/mobile-chrome-bar.spec.ts": [
-      "AGGIUNGI",
-      "CERCA",
       "PROFILO",
-      "RAGGI",
-      "TETTO",
       "apri",
-      "atteso",
-      "buco",
-      "centrali",
-      "centro",
-      "curva",
-      "dritta",
       "foglio",
-      "gioco",
       "haCampitura",
-      "larghezze",
-      "misure",
       "parti",
       "porte",
       "primo",
       "profilo",
       "riga",
       "righe",
-      "riserva",
       "sel",
       "tasto"
     ],
@@ -6300,7 +6286,6 @@
       "spia"
     ],
     "tests/e2e/mobile-responsive-audit.spec.ts": [
-      "fuoriADestra",
       "pulita",
       "rotta",
       "vuota"
