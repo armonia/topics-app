@@ -111,6 +111,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          # A pull request never takes the overflow runners main books (light-placement.sh).
+          EVENT_NAME: ${{ github.event_name }}
         run: echo "label=$(bash .placement/scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
