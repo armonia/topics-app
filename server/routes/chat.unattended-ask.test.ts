@@ -485,6 +485,29 @@ describe("a turn an automatic wake opened refuses to put a question on screen", 
     }
   });
 
+  test("a wake resumed at boot twice (two chains), then re-adopted: still unattended", async () => {
+    const sk = "topic:unattended-ask-two-chains";
+    const h = await harness(sk, "ask-then-end");
+    try {
+      const marks = () => userRowMarks({ processExit: { processId: "p1", exitCode: 0, label: "build" } });
+      const bare = () => marks()?.map((b) => ({ ...b, wake: undefined })) as never;
+      const wakeRow = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined, marks());
+      const copy = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined, bare());
+      // The copy answered, then was cut again: the boot opens a chain keyed by the copy itself.
+      const copy2 = h.ctx.appendLocalMessage(sk, "user", "The command finished.", undefined, bare());
+      const now = new Date().toISOString();
+      h.ctx.db.run("INSERT INTO resend_counts (message_id, session_key, attempts, last_copy_id, updated_at) VALUES (?, ?, 1, ?, ?)", [wakeRow.id, sk, copy.id, now]);
+      h.ctx.db.run("INSERT INTO resend_counts (message_id, session_key, attempts, last_copy_id, updated_at) VALUES (?, ?, 1, ?, ?)", [copy.id, sk, copy2.id, now]);
+      expect((await h.reattach()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels()).toEqual([]);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
+    }
+  });
+
   test("a boot resume reads the row it names, not the chat's last one", async () => {
     const sk = "topic:unattended-ask-resend-of";
     const h = await harness(sk, "ask-then-end");

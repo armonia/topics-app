@@ -221,7 +221,8 @@ function answeredAfter(
  * A boot resume's copy (stripped of `wake`) stands for the row it copies: the
  * chain in `resend_counts` (`last_copy_id` -> `message_id`) leads back to it, as
  * in `resendChainOf`, so a turn resumed at boot and then re-adopted after a
- * second restart is still the wake's.
+ * second restart is still the wake's. The walk follows every hop (a copy that
+ * answered opens a chain of its own, keyed by itself), up to 8.
  *
  * One statement on `idx_messages_session_order`: the named row by its key, the
  * last one by a backward walk of the session, the later steered rows by a range.
@@ -238,13 +239,17 @@ export function answersWakeRow(
             AND typeof(s.blocks) = 'text' AND s.blocks LIKE '%"kind":"steered"%' AND s.blocks NOT LIKE '%"byAgent":true%'
         ) AS attended
         FROM messages r WHERE r.session_key = ?1 AND r.id = (
-          SELECT COALESCE((SELECT c.message_id FROM resend_counts c WHERE c.session_key = ?1 AND c.last_copy_id = p.id), p.id)
-          FROM (
-            SELECT 0 AS pick, id FROM messages WHERE id = ?2 AND session_key = ?1 AND role = 'user'
+          WITH RECURSIVE up(id, hop) AS (
+            SELECT id, 0 FROM (SELECT id FROM (
+              SELECT 0 AS pick, id FROM messages WHERE id = ?2 AND session_key = ?1 AND role = 'user'
+              UNION ALL
+              SELECT * FROM (SELECT 1 AS pick, id FROM messages
+                WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} ORDER BY sort_order DESC, rowid DESC LIMIT 1)
+            ) ORDER BY pick LIMIT 1)
             UNION ALL
-            SELECT * FROM (SELECT 1 AS pick, id FROM messages
-              WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} ORDER BY sort_order DESC, rowid DESC LIMIT 1)
-          ) p ORDER BY p.pick LIMIT 1
+            SELECT c.message_id, up.hop + 1 FROM resend_counts c JOIN up ON c.last_copy_id = up.id
+              WHERE c.session_key = ?1 AND up.hop < 8
+          ) SELECT id FROM up ORDER BY hop DESC LIMIT 1
         )`,
     ).get(sessionKey, messageId ?? null) as { blocks: unknown; attended: number } | null;
     if (!row || row.attended) return false;
