@@ -4,7 +4,7 @@
  * @covers AGCFG-02, SCHED-10
  */
 import { describe, test, expect, afterEach } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { applyEdit, createAgentConfigRouter, defaultPaths, readRegistry, type Paths } from "./agent-config";
