@@ -2,6 +2,8 @@
  * The bots push to main with the deploy key when the secret is there, and with
  * today's `origin` (GITHUB_TOKEN) when it is not, so this can land before the
  * merge queue ruleset is switched on.
+ *
+ * @covers GATE-22
  */
 import { afterAll, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -44,7 +46,7 @@ test("with the key: SSH push to the repo, key file 0600, pinned host key", () =>
 });
 
 test("without the key, or with an empty one: today's push through origin", () => {
-  for (const env of [{}, { MAIN_PUSH_DEPLOY_KEY: "" }]) {
+  for (const env of [{}, { MAIN_PUSH_DEPLOY_KEY: "" }] as Record<string, string>[]) {
     const { code, log } = run(env);
     expect(code).toBe(0);
     expect(log).toContain("args=push origin HEAD:main");
