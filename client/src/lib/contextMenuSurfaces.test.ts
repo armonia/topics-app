@@ -336,6 +336,7 @@ const OBJECT_FILES: Record<string, string> = {
   'components/Sidebar/BellHistory.tsx': 'a past notification: open, copy',
   'components/Sidebar/TopicsMenuItems.tsx': 'a topic in the topics menu: open, copy link',
   'components/Sidebar/DevicesLevel.tsx': 'a device: open, copy its name',
+  'components/Sidebar/MachineSecurityMark.tsx': 'a machine row (this computer, a node): its checks, its name',
   'components/Sidebar/AgentsJobsLevel.tsx': 'an agent or a job: open, copy',
   'components/Automations/AutomationsPane.tsx': 'an automation: open, run',
   'components/Features/FeaturesPane.tsx': 'a feature: open, copy',

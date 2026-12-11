@@ -19,6 +19,8 @@
  *    menu is not a right-click on the object;
  *  - the INNERMOST OBJECT WINS: a notification inside a panel row opens the
  *    notification's menu, not both;
+ *  - INSIDE A POPOVER (the user menu, a dropdown) the menu is a sub-surface
+ *    of it, not a rival that closes it;
  *  - TEXT FIELDS keep the system menu (cut, copy, paste, spelling);
  *  - a HELD FINGER on a touch device opens the same menu (`useLongPress` +
  *    `openContextMenuAt`), and the click the browser synthesises after the
@@ -86,6 +88,9 @@ export interface ObjectMenu {
 }
 
 /** The entries that survive the `cond && {...}` shorthand. */
+/** The open popovers an object can live in. */
+const HOST_POPOVER = '[role="menu"], [role="dialog"], [role="listbox"]';
+
 export function objectMenuEntries(items: ObjectMenuOptions['items']): ObjectMenuEntry[] {
   return items.filter((i): i is ObjectMenuEntry => !!i);
 }
@@ -95,7 +100,7 @@ export function useObjectMenu({ items, label, testId = 'object-menu', enabled = 
   const entries = objectMenuEntries(items);
   const live = enabled && entries.length > 0;
   const press = useLongPress(openContextMenuAt, { enabled: isTouch && live });
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; nested: boolean } | null>(null);
   const close = useCallback(() => setAt(null), []);
 
   const onContextMenu = useCallback((e: React.MouseEvent) => {
@@ -106,7 +111,11 @@ export function useObjectMenu({ items, label, testId = 'object-menu', enabled = 
     // The innermost object wins: the panel row around this notification
     // must not open its own menu on top of this one.
     e.stopPropagation();
-    setAt({ x: e.clientX, y: e.clientY });
+    // An object inside an open popover (a device in the user menu, a row of a
+    // dropdown): its menu is a SUB-SURFACE of that popover. Exclusive, it
+    // closed the popover it lives in, the row unmounted, and the menu with it.
+    const nested = !!e.currentTarget.parentElement?.closest(HOST_POPOVER);
+    setAt({ x: e.clientX, y: e.clientY, nested });
   }, [live]);
 
   const { consumeClick } = press;
@@ -125,7 +134,7 @@ export function useObjectMenu({ items, label, testId = 'object-menu', enabled = 
   };
 
   const menu = at ? (
-    <ContextMenuPortal open contain x={at.x} y={at.y} onClose={close} minWidth={minWidth} testId={testId} ariaLabel={label}>
+    <ContextMenuPortal open contain exclusive={!at.nested} x={at.x} y={at.y} onClose={close} minWidth={minWidth} testId={testId} ariaLabel={label}>
       {entries.map((entry) => {
         const Icon = entry.icon;
         return (
