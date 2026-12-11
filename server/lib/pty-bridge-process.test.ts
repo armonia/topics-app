@@ -59,6 +59,35 @@ describe("identifyBridgeProcess, with the tools answering as they do", () => {
     expect(info).toEqual({ pid: 98046, implementation: "node", startedAt: "2026-10-07T13:12:12.000Z" });
   });
 
+  test("a client holding the socket with a lower pid does not pass for the bridge", async () => {
+    const run = fake({
+      "lsof -t /s.sock": "4242\n8917\n27332\n",
+      "ps -p 8917 -o etime=": "00:05\n",
+      "ps -p 8917 -o comm=": "/usr/bin/python3\n",
+      "ps -p 8917 -o command=": "python3 probe.py /s.sock\n",
+      "ps -p 27332 -o etime=": "08-13:47:48\n",
+      "ps -p 27332 -o comm=": "/opt/homebrew/bin/node\n",
+      "ps -p 27332 -o command=": "node /Users/x/server/pty-bridge.mjs /s.sock\n",
+    });
+    const info = await identifyBridgeProcess("/s.sock", { run, selfPid: 4242, now: () => NOW, platform: "darwin" });
+    expect(info?.pid).toBe(27332);
+    expect(info?.implementation).toBe("node");
+  });
+
+  test("a bridge left over from another socket does not pass for this one", async () => {
+    const run = fake({
+      "lsof -t /s.sock": "575\n1260\n",
+      "ps -p 575 -o etime=": "02:46\n",
+      "ps -p 575 -o comm=": "/usr/bin/node\n",
+      "ps -p 575 -o command=": "node /tmp/old/pty-bridge.mjs /tmp/old/b.sock\n",
+      "ps -p 1260 -o etime=": "00:05\n",
+      "ps -p 1260 -o comm=": "/usr/bin/node\n",
+      "ps -p 1260 -o command=": "node /tmp/new/pty-bridge.mjs /s.sock\n",
+    });
+    const info = await identifyBridgeProcess("/s.sock", { run, selfPid: 1, now: () => NOW, platform: "linux" });
+    expect(info?.pid).toBe(1260);
+  });
+
   test("nobody holding the socket is no answer, not a guess", async () => {
     const run = fake({ "lsof -t /s.sock": "" });
     expect(await identifyBridgeProcess("/s.sock", { run, platform: "darwin" })).toBeNull();
