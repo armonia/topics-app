@@ -185,7 +185,7 @@ test("MOBILE-POLISH-06: a level opened from a sheet dims the sheet under it", as
   const hitAbove = await level.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, Math.max(1, r.top - 12));
-    return hit ? { veil: hit.classList.contains("bg-black/40"), inLevel: el.contains(hit) } : null;
+    return hit ? { veil: hit.classList.contains("bg-scrim"), inLevel: el.contains(hit) } : null;
   });
   expect(hitAbove).toEqual({ veil: true, inLevel: false });
 });

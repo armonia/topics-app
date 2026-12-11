@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Shared/DoorSheet.tsx",
+    "widths": {
+      "375": "sheets-375.png",
+      "768": "palette-1440.png",
+      "1440": "palette-1440.png",
+      "3440": "palette-1440.png"
+    },
+    "reference": "Before/after side by side (left: main, right: this PR). DoorSheet is the phone-only sheet of the bottom bar's doors (Search, Waiting, New); from 768 up it is not mounted and the desktop palette is the same as before except the search highlight (palette-1440.png). Full set at 402, 375 and 375 without notch in the PR."
+  },
+  {
+    "component": "client/src/components/Sidebar/BellHistoryTools.tsx",
+    "widths": {
+      "375": "waiting-375.png",
+      "768": "palette-1440.png",
+      "1440": "palette-1440.png",
+      "3440": "palette-1440.png"
+    },
+    "reference": "Token swap only: the filter chips and search field border go from border-black/15 dark:border-white/20 to border-app-border-strong (--border-strong, same values in light and dark), so the pixels are unchanged. Before/after of the Waiting sheet it lives in: waiting-375.png; desktop untouched: palette-1440.png (0 pixels over 8/255 against main)."
+  }
+]

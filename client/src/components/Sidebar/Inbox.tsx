@@ -126,6 +126,9 @@ export function Inbox({
         unmanagedFocus
         testId="inbox-panel"
         className="flex flex-col overflow-hidden"
+        // On the phone: the door sheet, as Search and New. The panel brings
+        // its own `DoorSheetHeader` because its header holds the tabs.
+        sheet="door"
       >
         {/* The panel is a chunk of its own. While it travels the sheet said
             nothing (an empty busy box, seconds on a slow phone line), and a
