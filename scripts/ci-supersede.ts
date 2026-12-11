@@ -249,6 +249,15 @@ function arg(argv: string[], name: string): string {
   return i >= 0 ? (argv[i + 1] ?? "") : "";
 }
 
+/** The `needs` context of a job as JSON; unreadable is no job at all, which runVerdict calls red. */
+function parseNeeds(json: string): Record<string, Need> {
+  try {
+    return JSON.parse(json || "{}") as Record<string, Need>;
+  } catch {
+    return {};
+  }
+}
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export async function main(argv: string[], fetcher: Fetcher = fetch as unknown as Fetcher, sleep: (ms: number) => Promise<void> = wait): Promise<number> {
@@ -279,13 +288,18 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
     return 0;
   }
 
+  // The required check of pull requests and merge groups (ci.yml `verdict`): no network, the exit code is the verdict.
+  if (argv[0] === "verdict") {
+    const needs = parseNeeds(arg(argv, "--needs"));
+    const red = Object.entries(needs).filter(([, n]) => n.result !== "success" && n.result !== "skipped");
+    for (const [name, n] of Object.entries(needs)) console.log(`${name}: ${n.result}`);
+    const state = runVerdict(needs);
+    console.log(state === "success" ? "verdict: green" : `verdict: red (${red.map(([name]) => name).join(", ") || "changes did not succeed"})`);
+    return state === "success" ? 0 : 1;
+  }
+
   if (argv[0] === "inherit") {
-    let needs: Record<string, Need> = {};
-    try {
-      needs = JSON.parse(arg(argv, "--needs") || "{}") as Record<string, Need>;
-    } catch {
-      needs = {};
-    }
+    const needs = parseNeeds(arg(argv, "--needs"));
     const state = runVerdict(needs);
     // On the tip itself first: a commit marked late reads this, the same verdict its siblings got.
     await setStatus(repo, sha, token, fetcher, state, `verdict of this full run, inherited by the commits it superseded`, url, VERDICT_CONTEXT).catch(() => false);
@@ -310,7 +324,7 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
     console.log(`inherited ${state} on ${targets.length} superseded commit(s): ${targets.join(" ")}`);
     return 0;
   }
-  console.error("usage: ci-supersede.ts check|inherit --sha S [--needs JSON] [--url U]");
+  console.error("usage: ci-supersede.ts check|inherit|verdict --sha S [--needs JSON] [--url U]");
   return 2;
 }
 
