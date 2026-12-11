@@ -45,6 +45,8 @@ export const late = {
   misuraConsegnaNodo: null as ((taskId: string) => Promise<void>) | null,
   /** Writes the visual proof on a planted node branch (assigned where the preview manager exists); the new tip or `null`. */
   proveNodeDelivery: null as ((taskId: string, branch: string) => Promise<string | null>) | null,
+  /** Pushes a planted node branch to origin before review: a refusal string, or null when it is published. */
+  publishNodeDelivery: null as ((taskId: string) => Promise<string | null>) | null,
   /** The same measure taken before the card enters review: the red for the agent, or null. */
   misuraConsegnaNodoPrima: null as ((taskId: string) => Promise<string | null | undefined>) | null,
   /**
