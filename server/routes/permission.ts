@@ -401,6 +401,19 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
           return json({ decision: "allow" });
         }
 
+        // 1-ter. A turn a machine wake opened (or a nudge after one) has nobody
+        //    in front of it (SUBAGENT-33): a panel would sit there for the whole
+        //    TTL, two hours, with the turn open and every other agent's message
+        //    answered 409 `stream_in_flight`. The CLI reads `cancelled` as a
+        //    deny and the model reads the reason. Rules and free mode above
+        //    still allow: they need nobody.
+        if (ctx.isStreaming?.(sk)?.unattended) {
+          return json({
+            cancelled: true,
+            reason: `permission for ${toolName}: nobody opened this turn (an automatic wake), so nobody can approve it. Say in your reply what you need and why, and end the turn; the go-ahead will come as a new message`,
+          });
+        }
+
         const legMs = typeof body?.legMs === "number" && Number.isFinite(body.legMs)
           ? Math.min(Math.max(body.legMs, 100), 60_000)
           : undefined;

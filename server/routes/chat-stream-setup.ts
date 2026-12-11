@@ -18,7 +18,7 @@ import { isInternalRequest } from "../lib/abort-cause";
 import { createSseNudge, startSsePing } from "../lib/sse-ping";
 import { firstTimes, type ToolTimes, toolTimesOfRow } from "../lib/tool-call-times";
 import type { TurnEndInfo } from "../providers/stop-reason";
-import { isAutomaticWake } from "../lib/chat-turn-origin";
+import { isAutomaticWake, isNudge } from "../lib/chat-turn-origin";
 import { answersWakeRow } from "../lib/user-row-marks";
 import { boardTaskForSession } from "../services/agent-census";
 import type { ChatTurnScope } from "./chat-turn-scope";
@@ -479,8 +479,10 @@ export function setupTurnStream(turn: ChatTurnScope): void {
   // its question goes to the card's thread, where a person answers it. A
   // person's message steered in later clears the mark (`taken`, chat.ts).
   const resendOf = typeof body.resendOf === "string" ? body.resendOf : undefined;
+  // A goal or hook nudge continues the turn before it: unattended when that
+  // turn answered a wake, attended when it answered a person.
   const fromWake = isAutomaticWake(body)
-    || ((resumeAttempt > 0 || isReattach) && answersWakeRow(db, sessionKey, resendOf));
+    || ((resumeAttempt > 0 || isReattach || isNudge(body)) && answersWakeRow(db, sessionKey, resendOf));
   if (fromWake && !boardAgentTurn && !ownedByCard(db, sessionKey)) {
     const own = ownStream();
     if (own) own.unattended = true;

@@ -1,0 +1,4 @@
+- [x] Nudge after a woken turn inherits `unattended`
+- [x] Permission leg refuses on an unattended turn
+- [x] Outbound confirmation refused on an unattended turn
+- [x] Test through `POST /api/chat` and the real bridges and routes

@@ -203,6 +203,9 @@ function answeredAfter(
   });
 }
 
+/** A goal or hook nudge row (`userRowMarks`): marks the encoder never compresses, so a `LIKE` reads them. */
+const NUDGE_ROW = `(typeof(blocks) = 'text' AND (blocks LIKE '%"kind":"goal-nudge"%' OR blocks LIKE '%"kind":"hook-nudge"%'))`;
+
 /**
  * Did the user row a resumed or re-adopted turn answers come from an automatic
  * wake (a command's end, sub-agent results)? A boot resume and a re-adoption
@@ -210,7 +213,9 @@ function answeredAfter(
  * own marks are what is left to tell.
  *
  * The row is the one a resume names (`resendOf`) when it exists, otherwise the
- * chat's last user row that is not steered. It is a wake only when its block
+ * chat's last user row that is neither steered nor a nudge: a goal or hook
+ * nudge continues the turn before it, so a nudge after a wake's turn is as
+ * unattended as that turn, and one after a person's turn keeps its panel. It is a wake only when its block
  * says `wake: true` (written from the wake's fields, never on a copy: a
  * person's Retry of a wake's words is the person's turn) AND no person steered
  * words in after it: someone is there now (SUBAGENT-33). A steered row an agent
@@ -244,7 +249,7 @@ export function answersWakeRow(
               SELECT 0 AS pick, id FROM messages WHERE id = ?2 AND session_key = ?1 AND role = 'user'
               UNION ALL
               SELECT * FROM (SELECT 1 AS pick, id FROM messages
-                WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} ORDER BY sort_order DESC, rowid DESC LIMIT 1)
+                WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} AND NOT ${NUDGE_ROW} ORDER BY sort_order DESC, rowid DESC LIMIT 1)
             ) ORDER BY pick LIMIT 1)
             UNION ALL
             SELECT c.message_id, up.hop + 1 FROM resend_counts c JOIN up ON c.last_copy_id = up.id
