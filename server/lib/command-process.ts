@@ -40,7 +40,7 @@ import { isInsideDir } from "./path-containment";
  *
  * The private directory's `mkdir` can fail forever too: a permanent error
  * (the parent gone, no permission, disk full, name too long) never clears no
- * matter how long the name grows. A missing parent falls back to `/tmp`; any
+ * matter how long the name grows. A missing parent gets a file-less private scan, never `/tmp`; any
  * other failure is capped at 20 tries, after which the scan returns 2 like a
  * killed `ps`, so the drain's own retry limit still ends the leader.
  */
@@ -50,7 +50,18 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     // One process table snapshot per machine and user, shared by every wrapper that drains at once: N waiting commands cost one `ps` per refresh window, not N per second (every `ps` is a getpwuid round trip to the directory daemon on macOS). The first line is the epoch second it was taken.
     "_topics_group_has_peers() {",
     '  _topics_scan_parent="${TMPDIR:-/tmp}"',
-    '  [ -d "$_topics_scan_parent" ] || _topics_scan_parent="/tmp"',
+    // A TMPDIR that is set but gone (a test cleanup removing its own temp dir under a live drain) gets a private, file-less scan: falling back to the machine's /tmp would leave a snapshot outside the caller's temp dir that no drain of that caller ever cleans up.
+    '  if [ ! -d "$_topics_scan_parent" ]; then',
+    '    _topics_rows=$(ps -A -o pid=,ppid=,pgid= 2>/dev/null) || return 2',
+    "    _topics_found=0",
+    "    set -f; set -- $_topics_rows; set +f",
+    '    while [ "$#" -ge 3 ]; do',
+    '      if [ "$3" = "$$" ] && [ "$1" != "$$" ] && [ "$2" != "$$" ]; then _topics_found=1; fi',
+    "      shift 3",
+    "    done",
+    '    [ "$_topics_found" -eq 1 ]',
+    "    return",
+    "  fi",
     '  _topics_uid=$(id -u)',
     '  _topics_snap="$_topics_scan_parent/topics-ps-snapshot-$_topics_uid"',
     "  _topics_now=$(date +%s)",
@@ -112,10 +123,10 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     "}",
     "_topics_wait_for_group_members() {",
     "  _topics_scan_failures=0",
-    '  _topics_marker="${TMPDIR:-/tmp}"; [ -d "$_topics_marker" ] || _topics_marker="/tmp"',
-    '  _topics_marker_dir="$_topics_marker"',
-    '  _topics_marker="$_topics_marker/topics-ps-marker-$$"',
-    '  { : > "$_topics_marker"; } 2>/dev/null || _topics_marker=""',
+    // No marker outside the caller's temp dir: with TMPDIR gone the scan runs without files and needs none.
+    '  _topics_marker_dir="${TMPDIR:-/tmp}"; [ -d "$_topics_marker_dir" ] || _topics_marker_dir=""',
+    '  _topics_marker=""',
+    '  if [ -n "$_topics_marker_dir" ]; then _topics_marker="$_topics_marker_dir/topics-ps-marker-$$"; { : > "$_topics_marker"; } 2>/dev/null || _topics_marker=""; fi',
     "  while :; do",
     // A peer that ends is seen within one second: the snapshot every waiting wrapper shares is renewed at that pace.
     "    _topics_window=1",
