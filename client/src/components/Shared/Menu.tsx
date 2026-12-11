@@ -276,7 +276,7 @@ export function Menu({
           isMobile
             ? {
                 zIndex: Z_POPOVER,
-                paddingBottom: 'max(var(--sab, 0px), 8px)',
+                paddingBottom: 'max(var(--sab), 8px)',
                 maxHeight: MOBILE_SHEET_MAX_H,
                 overflowY: 'auto',
               }

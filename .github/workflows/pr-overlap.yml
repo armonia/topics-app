@@ -1,0 +1,54 @@
+name: PR overlap
+
+# Recomputes the overlaps between all open non-draft PRs (same area or same
+# added requirement id) and fixes labels, sticky comments and the commit status
+# `pr-overlap/req-id` on every PR where they drifted. Area overlap is label +
+# comment only; the same added requirement id is red on BOTH PRs. Config:
+# .github/pr-overlap.json (registry files like ci.yml overlap only where the
+# edits touch: same job, same row). `closed` drops stale labels after a merge.
+# Runs on the permanent-light pool, not ubuntu-latest: on 10/12 the hosted cap
+# (20 jobs, 43 queued) kept this job waiting over 4 minutes, and the point is to
+# speak within a minute. Required-check rollout: see the PR (status context, after merge).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
+
+concurrency:
+  group: pr-overlap-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  statuses: write
+
+jobs:
+  overlap:
+    runs-on: permanent-light
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The list names single files: cone mode only takes directories and fails on them.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            .github/pr-overlap.json
+            scripts/pr-overlap.ts
+            scripts/pr-overlap-lib.ts
+            scripts/check-req-ids.ts
+            scripts/pr-overlap-lib.test.ts
+            openspec
+      - uses: oven-sh/setup-bun@v2
+      - name: Guard unit tests
+        # From scripts/: bun reads bunfig.toml from the cwd only, and the repo
+        # preload needs files the sparse checkout does not bring.
+        working-directory: scripts
+        run: bun test ./pr-overlap-lib.test.ts
+      - name: Requirement ids are unique in this tree
+        run: bun run scripts/check-req-ids.ts
+      - name: Overlap with other open PRs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bun run scripts/pr-overlap.ts

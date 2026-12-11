@@ -367,7 +367,7 @@ describe("call loop", () => {
     w.thinks[0]!.resolve({ ok: true, thought: { say: "Ci guardo subito.", task: "leggi la posta di oggi", close: false } });
     await w.flush();
     expect(w.has("risposta_doppia_evitata")).toBe(true);
-    expect(w.main.toolResponses().at(-1)?.result).toContain("non ha niente da aggiungere");
+    expect(w.main.toolResponses().at(-1)?.result).toBe("ok");
     expect(w.handed).toEqual(["leggi la posta di oggi"]);
   });
 

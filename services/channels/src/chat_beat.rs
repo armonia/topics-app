@@ -30,18 +30,35 @@ const QUIET_MS: i64 = 30 * 60_000;
 const JOB_QUIET_MS: i64 = 90 * 60_000;
 
 /// L'ultima cosa che Jarvis ha detto in quella chat (e thread), o la promessa stessa se non risulta altro.
-fn last_said(db: &crate::store::Db, p: &Open) -> i64 {
+/// The progress lines of the jobs (`bg:` origin) are templates, not Jarvis talking: they count only while a job is open in
+/// the chat (`job_lines`), where they are that job's own updates and `JOB_QUIET_MS` waits on them. On 10/12 they held back
+/// the beat of promises nobody was keeping.
+fn last_said(db: &crate::store::Db, p: &Open, job_lines: bool) -> i64 {
     let last: Option<i64> = db
         .lock()
         .unwrap()
         .query_row(
-            "SELECT MAX(COALESCE(sent_at, created)) FROM outbox WHERE channel = ?1 AND chat = ?2 AND thread IS ?3 AND status = 'sent'",
-            rusqlite::params![p.channel, p.chat, p.thread],
+            "SELECT MAX(COALESCE(sent_at, created)) FROM outbox WHERE channel = ?1 AND chat = ?2 AND thread IS ?3 AND status = 'sent' AND (?4 OR origin NOT LIKE 'bg:%')",
+            rusqlite::params![p.channel, p.chat, p.thread, job_lines],
             |r| r.get(0),
         )
         .ok()
         .flatten();
     last.unwrap_or(0).max(p.created)
+}
+
+/// How long after the promised time its round goes: a message sent right at that time is the promise kept.
+const DUE_GRACE_MS: i64 = 2 * 60_000;
+
+/// Where the age of a promise counts from: the promised time when it has one (no beat before it, the cadence after it),
+/// otherwise the moment it was made.
+fn anchor(p: &Open) -> i64 {
+    p.due_at.unwrap_or(p.created)
+}
+
+/// The round owed at the promised time: past it by `DUE_GRACE_MS` and not run yet.
+fn due_round(p: &Open, now: i64) -> bool {
+    !p.due_beaten && p.due_at.is_some_and(|d| now >= d + DUE_GRACE_MS)
 }
 
 /// C'è un lavoro registrato in corso in quella chat (e thread)? Allora il silenzio che conta è `JOB_QUIET_MS`, non `QUIET_MS`.
@@ -82,7 +99,7 @@ const LISTED: usize = 5;
 /// chiudere: «Fatto:» in chat (`is_closure`) o la riga «CHIUSE: #id» nella risposta, che non parte (`closed_in_answer`).
 /// Verso il proprietario NO_REPLY non è ammesso (le sue 107 domande); nei gruppi sì, se non c'è niente di nuovo da dire: un cliente
 /// non riceve «ci sto lavorando» ogni volta che batte.
-pub(crate) fn beat_prompt(minutes: i64, lead: &Open, others: &[&Open]) -> String {
+pub(crate) fn beat_prompt(minutes: i64, lead: &Open, others: &[&Open], now: i64) -> String {
     let quote = |o: &Open| format!("#{} «{}»", o.id, crate::tick::fit(o.text.trim(), 160));
     let mut also = String::new();
     if !others.is_empty() {
@@ -90,11 +107,19 @@ pub(crate) fn beat_prompt(minutes: i64, lead: &Open, others: &[&Open]) -> String
         let more = others.len().saturating_sub(LISTED);
         also = format!(" Aperti in questa chat anche: {}{}.", listed.join("; "), if more > 0 { format!(" e altri {more}") } else { String::new() });
     }
+    // once a promised time in this chat is past the round says it plainly, with the time promised and the time now
+    let due = match std::iter::once(lead).chain(others.iter().copied()).find_map(|o| o.due_at.filter(|d| now >= *d)) {
+        Some(d) => {
+            let zone = crate::fuso::Zone::Device;
+            format!(" Avevi promesso per le {}, sono le {}: l'orario è passato.", zone.format_ms(d, "%H:%M"), zone.format_ms(now, "%H:%M"))
+        }
+        None => String::new(),
+    };
     let closing = "Se l'esito è già arrivato con altre parole o l'impegno non vale più, non riscriverlo: chiudi la risposta con la riga \
                    «CHIUSE: #id» (gli impegni a posto, separati da spazi).";
     if lead.owner {
         format!(
-            "(impegno aperto) Sono passati {minutes} min da quando hai detto: {}.{also} Controlla lo stato vero (sotto-agenti, card, processi) e \
+            "(impegno aperto) Sono passati {minutes} min da quando hai detto: {}.{due}{also} Controlla lo stato vero (sotto-agenti, card, processi) e \
              scrivi al proprietario con `jc s` UNA riga: a che punto è e quanto manca, oppure l'esito se è finito (apri la riga con «Fatto:»); \
              se è fallito dillo col motivo; se si è fermato e nessuno ci lavora, riprendilo e dillo. Niente «è ancora in corso» senza un dato. \
              {closing} Altrimenti NO_REPLY qui non è ammesso.",
@@ -102,7 +127,7 @@ pub(crate) fn beat_prompt(minutes: i64, lead: &Open, others: &[&Open]) -> String
         )
     } else {
         format!(
-            "(impegno aperto) Sono passati {minutes} min da quando in questa chat hai scritto: {}.{also} Controlla lo stato vero (sotto-agenti, \
+            "(impegno aperto) Sono passati {minutes} min da quando in questa chat hai scritto: {}.{due}{also} Controlla lo stato vero (sotto-agenti, \
              card, processi). Se è finito, manda qui l'esito con `jc s` (apri la riga con «Fatto:»). Se non lo è, manda UNA riga con a che \
              punto è e cosa manca, con un dato, a meno che tu l'abbia già detta e non sia cambiato niente; se si è fermato e nessuno ci \
              lavora, riprendilo. Se è fallito o non si fa più, dillo qui col motivo. {closing} Se non hai niente da mandare, rispondi NO_REPLY.",
@@ -155,7 +180,7 @@ impl TurnQueue {
         // dopo 24 ore la promessa non è più un impegno che qualcuno sta tenendo
         let mut open = vec![];
         for p in promises::open(&self.db) {
-            if now - p.created >= promises::EXPIRE_MS {
+            if now - anchor(&p) >= promises::EXPIRE_MS {
                 promises::expire(&self.db, &p, now);
             } else {
                 open.push(p);
@@ -166,17 +191,21 @@ impl TurnQueue {
         let mut done: Vec<(String, String, Option<String>)> = vec![];
         for p in &open {
             let chat = (p.channel.clone(), p.chat.clone(), p.thread.clone());
-            let due = promises::beats_due(now - p.created);
+            let due = promises::beats_due(now - anchor(p));
+            // the promised time is past: this round goes even if the chat is not quiet (a progress line a minute ago does not
+            // keep the promise)
+            let deadline = due_round(p, now);
             // a watched wait costs no model turn until its state changes: the cadence beat does not apply to it
             let changed = p.watch_change.clone();
-            if p.watch.is_some() && changed.is_none() {
+            if p.watch.is_some() && changed.is_none() && !deadline {
                 continue;
             }
-            if (changed.is_none() && due <= p.nudges) || done.contains(&chat) || turn_running(&self.db, p) {
+            if (changed.is_none() && !deadline && due <= p.nudges) || done.contains(&chat) || turn_running(&self.db, p) {
                 continue;
             }
-            let quiet = if has_open_job(&self.db, p) { JOB_QUIET_MS } else { QUIET_MS };
-            if (changed.is_none() && now - last_said(&self.db, p) < quiet) || (night && !owner_awake_chat(&self.db, &p.channel, &p.chat, now)) {
+            let job = has_open_job(&self.db, p);
+            let quiet = if job { JOB_QUIET_MS } else { QUIET_MS };
+            if (changed.is_none() && !deadline && now - last_said(&self.db, p, job) < quiet) || (night && !owner_awake_chat(&self.db, &p.channel, &p.chat, now)) {
                 continue;
             }
             let Some((turn_id, key, chat_type, meta)) = last_turn(&self.db, p) else { continue };
@@ -195,17 +224,21 @@ impl TurnQueue {
             let others: Vec<&Open> = same.iter().filter(|o| o.id != p.id).copied().collect();
             let prompt = match &changed {
                 Some(c) => watch_prompt((now - p.created) / 60_000, p, c),
-                None => beat_prompt((now - p.created) / 60_000, p, &others),
+                None => beat_prompt((now - p.created) / 60_000, p, &others, now),
             };
             if changed.is_some() {
                 promises::set_watch_change(&self.db, p.id, None);
             }
             for o in same.iter().filter(|o| o.watch.is_none()) {
-                let d = promises::beats_due(now - o.created);
+                let d = promises::beats_due(now - anchor(o));
                 if d > o.nudges {
                     before_nudges.push((o.id, o.nudges));
                     promises::mark_nudged(&self.db, &[o.id], d);
                 }
+            }
+            let deadlines: Vec<i64> = same.iter().filter(|o| due_round(o, now)).map(|o| o.id).collect();
+            for id in &deadlines {
+                promises::mark_due_beaten(&self.db, *id, true);
             }
             let minutes = (now - p.created) / 60_000;
             note(&self.db, "promessa_battito", &format!("{}:{} promessa:{} {minutes} min", p.channel, p.chat, p.id));
@@ -215,7 +248,7 @@ impl TurnQueue {
                 let lane = Arc::clone(me.rounds.lock().unwrap().entry(turn_id).or_default());
                 let _lane = lane.lock().await;
                 let before: i64 = me.db.lock().unwrap().query_row("SELECT COALESCE(MAX(id), 0) FROM outbox", [], |r| r.get(0)).unwrap_or(0);
-                let tag = format!("battito {} n{}", p.id, promises::beats_due(now - p.created));
+                let tag = format!("battito {} n{}", p.id, promises::beats_due(now - anchor(&p)));
                 let answer = me.ask_turn(turn_id, &key, &p.channel, &p.chat, p.thread.as_deref(), &chat_type, meta, &tag, &prompt).await;
                 let sent = me.db.lock().unwrap()
                     .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 AND id > ?2", (format!("invio:{turn_id}"), before), |r| r.get::<_, i64>(0))
@@ -226,6 +259,9 @@ impl TurnQueue {
                 if answer.as_ref().is_err_and(|e| crate::quota::is_quota_error(e)) {
                     for (id, n) in &before_nudges {
                         promises::mark_nudged(&me.db, &[*id], *n);
+                    }
+                    for id in &deadlines {
+                        promises::mark_due_beaten(&me.db, *id, false);
                     }
                     if let Some(c) = &changed {
                         promises::set_watch_change(&me.db, p.id, Some(c));
