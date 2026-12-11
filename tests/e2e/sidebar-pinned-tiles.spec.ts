@@ -212,18 +212,24 @@ test.describe("Sidebar — tessere fissate", () => {
     expect(tessera.glyph, "la tessera di un progetto con tab si apre, e mostra il chevron").not.toBeNull();
 
     const riga = await settled(() => page.evaluate(() => {
-      const button = document.querySelector<HTMLElement>('[aria-expanded][aria-label^="Expand"], [aria-expanded][aria-label^="Collapse"]');
+      // A project's arrow trails its title since LAYOUT-43 (card 0b363072): it
+      // leads nothing, so the one-column rule is for the accordions that lead a row.
+      const button = Array.from(document.querySelectorAll<HTMLElement>('[aria-expanded][aria-label^="Expand"], [aria-expanded][aria-label^="Collapse"]'))
+        .find((b) => !b.matches('[data-testid^="project-chevron-"]')) ?? null;
       if (!button) return null;
       const card = button.parentElement!;
       const glyph = button.querySelector("svg");
       if (!glyph) return null;
       return +(glyph.getBoundingClientRect().left - card.getBoundingClientRect().left).toFixed(1);
     }));
-    expect(riga, "serve almeno una riga con accordion nell'albero").not.toBeNull();
-    expect(
-      Math.abs(riga! - tessera.glyph!),
-      `il chevron della riga parte a ${riga}px dal bordo, quello della tessera a ${tessera.glyph}: stesso comando, due colonne`,
-    ).toBeLessThanOrEqual(0.5);
+    // With only project rows in the tree there is no leading accordion left to
+    // compare: their arrows trail the title, which `sidebar-project-island` measures.
+    if (riga !== null) {
+      expect(
+        Math.abs(riga - tessera.glyph!),
+        `il chevron della riga parte a ${riga}px dal bordo, quello della tessera a ${tessera.glyph}: stesso comando, due colonne`,
+      ).toBeLessThanOrEqual(0.5);
+    }
   });
 
 
@@ -927,7 +933,8 @@ test.describe("Sidebar — fissare da fuori, e la Board", () => {
     const sinistra = async (l: Locator) => Math.round((await l.boundingBox())!.x - bordo);
 
     const tessera = await sinistra(tiles(page).first());
-    const board = await sinistra(boardRow);
+    // Since LAYOUT-43 the Board is a tile of the nav row: the row carries the card inset.
+    const board = await sinistra(page.getByTestId("sidebar-nav-row"));
     const filo = await sinistra(page.getByTestId("pinned-divider").first());
 
     // Un'unica colonna: ROW_INSET = 6px, la stessa per la card di ogni riga.
