@@ -53,7 +53,7 @@ export function Facts({ row, now, clock }: { row: AutomationRow; now: number; cl
     <dl className="mt-2.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-mini" data-testid="automation-facts">
       {row.when && fact(tr('auto.facts.when'), row.when)}
       {row.what && fact(tr('auto.facts.what'), row.what)}
-      {row.next !== null && row.next > now && row.enabled !== false && fact(
+      {row.next !== null && row.next > now && fact(
         tr('auto.facts.next'),
         tr(row.nextApprox ? 'auto.facts.nextApprox' : 'auto.facts.nextIn', { time: clock.dayTime(row.next), dur: durationWords(row.next - now, tr) }),
         'automation-fact-next', 'tabular-nums',

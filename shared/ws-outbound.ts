@@ -800,11 +800,6 @@ const clearSchema = z.looseObject({
   type: z.literal('clear'),
 });
 
-const cronUpdatedSchema = z.looseObject({
-  type: z.literal('cron:updated'),
-  jobs: z.array(z.unknown()),
-});
-
 // Live hub data (server/lib/hub-live.ts): one topic per frame, either the
 // hub's JSON or the reason it could not be read. Never both.
 const hubLiveSchema = z.looseObject({
@@ -1586,7 +1581,6 @@ const OUTBOUND_SCHEMAS = {
   'browser:open-task-tab': browserOpenTaskTabSchema,
   'pane:focus-suggest': paneFocusSuggestSchema,
   'clear': clearSchema,
-  'cron:updated': cronUpdatedSchema,
   'hub:live': hubLiveSchema,
   'gateway:status': gatewayStatusSchema,
   'machine:updated': machineUpdatedSchema,
@@ -1678,7 +1672,6 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'clear': 'global',
   'command-run:updated': 'topic',
   'connected': 'global',
-  'cron:updated': 'global',
   'hub:live': 'global',
   'dashboard:updated': 'global',
   'drag:accepted': 'topic',

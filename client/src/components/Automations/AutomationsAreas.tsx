@@ -11,7 +11,7 @@
 import { Bot, BriefcaseBusiness, CodeXml, Inbox, MonitorSmartphone, ShieldCheck, Wrench } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
-import { areaGroups, sortRows, type AutomationArea, type AutomationRow, type JobCommand } from '../../lib/automations';
+import { areaGroups, sortRows, type AutomationArea, type AutomationRow } from '../../lib/automations';
 import { AutomationTable } from './AutomationTable';
 import { SECTION, SECTION_COUNT, SECTION_REST, type Clock } from './automationsUi';
 
@@ -28,13 +28,10 @@ export interface SectionTableProps {
   now: number;
   clock: Clock;
   selectedKey: string | null;
-  gatewayDown: boolean;
-  ranAt: Readonly<Record<string, number>>;
   brakes: Readonly<Record<string, { text: string }>>;
   flowOpen: ReadonlySet<string>;
   onFlow(key: string): void;
   onSelect(row: AutomationRow): void;
-  onCommand(row: AutomationRow, c: JobCommand): void;
 }
 
 export function AreaSections({ rows, table }: { rows: AutomationRow[]; table: SectionTableProps }) {

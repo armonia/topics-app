@@ -1,11 +1,11 @@
 /**
  * The words and the classes the Automations view shares between its parts:
- * times in the person's locale, the last run of a row, the schedule of a job
- * the hub does not describe, and the few class strings every part draws with.
+ * times in the person's locale, the last run of a row, and the few class
+ * strings every part draws with.
  * No React here, so the component files keep Fast Refresh.
  */
 import { Bot, Cpu, GitBranch, ListChecks, Monitor } from 'lucide-react';
-import type { AutomationRow, AutomationSystem, ScheduleParts } from '../../lib/automations';
+import type { AutomationRow, AutomationSystem } from '../../lib/automations';
 
 export type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -16,7 +16,6 @@ export const BOX = 'overflow-hidden rounded border border-app-border bg-surface'
 export const BUTTON = 'inline-flex h-[26px] flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border border-app-border bg-elevated px-2.5 text-mini text-app-text-body hover:bg-app-hover disabled:pointer-events-none disabled:opacity-50 @max-2xl:h-9 @max-2xl:text-compact';
 export const BUTTON_PRIMARY = 'inline-flex h-[26px] flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent bg-primary px-2.5 text-mini text-white hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-50 @max-2xl:h-9 @max-2xl:text-compact';
 export const BUTTON_ON = 'border-transparent bg-primary/10 text-primary';
-export const ICON_BUTTON = 'inline-flex h-6 w-6 flex-none items-center justify-center rounded-xs text-app-text-muted hover:bg-app-hover hover:text-app-text disabled:pointer-events-none disabled:opacity-40';
 
 /** The glyph of each system, the same on the chips, the sections and the detail. */
 export const SYSTEM_ICON: Record<AutomationSystem, typeof Bot> = { jarvis: Bot, mac: Cpu, github: GitBranch, pc: Monitor, workflow: ListChecks };
@@ -96,22 +95,6 @@ export function tokenWords(n: number, locale: string): string {
 /** The providers' own names, the same on every surface. */
 export function providerName(p: string): string {
   return ({ claude: 'Claude', codex: 'Codex', muse: 'Muse', free: 'Free' } as Record<string, string>)[p] ?? p;
-}
-
-export function scheduleWords(s: ScheduleParts | null, clock: Clock, tr: Tr): string | null {
-  if (!s) return null;
-  switch (s.kind) {
-    case 'minutes':
-      return tr('auto.sched.minutes', { n: s.n });
-    case 'hours':
-      return s.n === 1 ? tr('auto.sched.hour') : tr('auto.sched.hours', { n: s.n });
-    case 'days':
-      return s.n === 1 ? tr('auto.sched.day') : tr('auto.sched.days', { n: s.n });
-    case 'expr':
-      return tr('auto.sched.expr', { expr: s.expr });
-    case 'at':
-      return tr('auto.sched.at', { date: `${clock.longDay(s.at)} ${clock.time(s.at)}` });
-  }
 }
 
 /** «oggi 22:13», «ieri 21:13», «lun 4 nov 05:02». */

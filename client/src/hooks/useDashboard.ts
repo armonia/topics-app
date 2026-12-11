@@ -66,7 +66,7 @@ export function useDashboard(onMessage?: (handler: (msg: WSMessage) => void) => 
     if (!onMessage) return;
     let debounceTimer: ReturnType<typeof setTimeout>;
     const unsub = onMessage((msg: WSMessage) => {
-      if (msg.type === 'dashboard:updated' || msg.type === 'cron:updated') {
+      if (msg.type === 'dashboard:updated') {
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(fetchAll, 500);
       }
