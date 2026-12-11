@@ -41,6 +41,7 @@ const NO_TASKS_CHATS = ["Verbale riunione", "Idee per il blog", "Lista fornitori
 
 const VIEWPORTS = [
   { name: "phone-402", width: 402, height: 874, touch: true, sat: 62, sab: 34 },
+  { name: "phone-375", width: 375, height: 812, touch: true, sat: 47, sab: 34 },
   { name: "tablet-768", width: 768, height: 1024, touch: false, sat: 0, sab: 0 },
   { name: "desktop-1440", width: 1440, height: 900, touch: false, sat: 0, sab: 0 },
 ];
@@ -188,13 +189,29 @@ test.describe("sidebar: an open project is one card", () => {
       const nav = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('[data-testid="sidebar-nav-row"] > [role="treeitem"]')).map((el) => {
           const r = el.getBoundingClientRect();
-          return { id: el.dataset.testid ?? "", top: Math.round(r.top), w: r.width, h: r.height };
+          const row = el.parentElement!.getBoundingClientRect();
+          const label = el.querySelector<HTMLElement>("[data-row-name]");
+          return {
+            id: el.dataset.testid ?? "",
+            top: Math.round(r.top),
+            w: r.width,
+            h: r.height,
+            out: Math.max(row.left - r.left, r.right - row.right),
+            cut: label && getComputedStyle(label).display !== "none" ? label.scrollWidth - label.clientWidth : 0,
+          };
         }),
       );
       test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
       expect(nav.length, "nav tiles drawn").toBeGreaterThanOrEqual(2);
       expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
       for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(43.5);
+      for (const n of nav) {
+        expect(n.out, `${n.id} sticks out of the nav row`).toBeLessThanOrEqual(0.5);
+        expect(n.cut, `${n.id} label is cut`).toBeLessThanOrEqual(0);
+      }
+      // The old Kanban row and the cards under each chat are gone everywhere.
+      await expect(page.getByText(/Kanban del progetto|Project Kanban/)).toHaveCount(0);
+      await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
 
       const closed = await readIsland(page, CLOSED);
       expect(closed.island, "a closed project is a plain row, not a card").toBe(false);
