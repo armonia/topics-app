@@ -1,9 +1,10 @@
 /**
  * The day's quota and the limit written as a share of it (card 7195a878).
- * @covers USAGE-29
+ * @covers USAGE-29, USAGE-35
  */
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import type { QuotaHistorySample } from "./person-usage";
 import { accountsFromHistory, dayQuotaPoints, readDayQuotaPoints, resetDayQuotaWarning } from "./day-quota";
 import { readProjectLimitSetting, resetLimitContextForTests, resolveProjectLimit, setProjectLimit } from "./project-limit";
 import { continueProject, openPauseIfNeeded, pauseState, readProjectQuotaRow } from "../services/project-pause";
@@ -134,5 +135,21 @@ describe("the unreadable-quota warning", () => {
       expect(readDayQuotaPoints(NOW + 3_700_000, missing)).toBeNull();
       expect(warn).toHaveBeenCalledTimes(2);
     } finally { warn.mockRestore(); resetDayQuotaWarning(); }
+  });
+});
+
+describe("stale accounts (card f24ddf98)", () => {
+  const t = (ms: number) => Math.floor(ms / 1000);
+  test("an account last read 23 days ago does not contribute to the day's quota", () => {
+    const samples: QuotaHistorySample[] = [
+      { t: t(NOW - 23 * DAY), s: { "claude|ghost|7d": 48 }, r: { "claude|ghost|7d": t(NOW + 3 * DAY) } },
+      { t: t(NOW - 1000), s: { "claude|live|7d": 77 }, r: { "claude|live|7d": t(NOW + 5 * DAY) } },
+    ];
+    expect(accountsFromHistory(samples, NOW).map((a) => a.usedPct)).toEqual([77]);
+    expect(dayQuotaPoints(accountsFromHistory(samples, NOW), NOW)).toBe(2.6);
+  });
+  test("with every account stale the quota is unknown (null)", () => {
+    const samples: QuotaHistorySample[] = [{ t: t(NOW - 23 * DAY), s: { "claude|ghost|7d": 48 }, r: { "claude|ghost|7d": t(NOW + 3 * DAY) } }];
+    expect(dayQuotaPoints(accountsFromHistory(samples, NOW), NOW)).toBeNull();
   });
 });
