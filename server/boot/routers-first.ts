@@ -36,7 +36,7 @@ import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeS
 import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
 import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSessionPhrases } from "../services/attention-settings";
-import { sessionIsLive, sweepFinishedSessions } from "../services/finished-session-archive";
+import { hasOpenTodos, sessionIsLive, sweepFinishedSessions } from "../services/finished-session-archive";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
 import { createMemoryRouter } from "../routes/memory";
@@ -63,7 +63,7 @@ import { createBillingRouter } from "../routes/billing";
 import { createAccountRouter } from "../routes/account";
 import { createPeopleRouter } from "../routes/people";
 import { tryGetProvider } from "../providers";
-import { sessionHasBackgroundWork } from "../providers/background-probes";
+import { sessionBackgroundState, sessionHasBackgroundWork } from "../providers/background-probes";
 import { runningScripts } from "../routes/processes-state";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { configureNativeSubagents } from "../lib/native-subagents";
@@ -508,12 +508,13 @@ export function bootRoutersFirst(scope: AfterTracker) {
         db: ctx.db,
         phrases: () => resolveFinishedSessionPhrases(),
         archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
-        isLive: (sk, since) => sessionIsLive({
+        isLive: (sk) => sessionIsLive({
           turnRunning: (k) => activeStreams.has(k),
-          cliBackground: (k) => sessionHasBackgroundWork(k),
-          childAgentRunning: (k) => subagentWakeState(k) === "running",
-          commandStarts: (k) => [...runningScripts.values()].filter((sp) => sp.status === "running" && sp.cmd?.sessionKey === k).map((sp) => Date.parse(sp.startedAt)),
-        }, sk, since),
+          cliBackground: (k) => sessionBackgroundState(k) !== "none",
+          childAgent: (k) => subagentWakeState(k) !== "none",
+          commandRunning: (k) => [...runningScripts.values()].some((sp) => sp.status === "running" && sp.cmd?.sessionKey === k),
+          openTodos: (k) => hasOpenTodos(ctx.db, k),
+        }, sk),
         log: (m) => console.warn(m),
       });
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }

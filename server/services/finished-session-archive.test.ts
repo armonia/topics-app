@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_FINISHED_PHRASES, parsePhrases, pickFinished, saysFinished, sessionIsLive, sweepFinishedSessions, type LiveProbes } from "./finished-session-archive";
+import { DEFAULT_FINISHED_PHRASES, hasOpenTodos, parsePhrases, pickFinished, saysFinished, sessionIsLive, sweepFinishedSessions, type LiveProbes } from "./finished-session-archive";
 import { resolveFinishedSessionPhrases } from "./attention-settings";
 
 const P = parsePhrases("you can close it, all done here");
@@ -27,7 +27,6 @@ describe("saysFinished, the verifiers' cases (card 5bf179ea)", () => {
     yes("Tutto consegnato: puoi chiuderla.");
     yes("Sessione: puoi chiuderla.");
     yes("**Puoi chiuderla**");
-    yes("Fatto, puoi chiuderla. È chiaro?");
   });
   test("a phrase wrapped across a line counts", () => { yes("Puoi\nchiuderla."); });
   test("anything but a period, an exclamation mark or the line end after it does not count", () => {
@@ -45,6 +44,11 @@ describe("saysFinished, the verifiers' cases (card 5bf179ea)", () => {
   });
   test("a quoted phrase does not count", () => { no("Scrivo sempre: «puoi chiuderla.»"); });
   test("a question does not count", () => { no("Tutto fatto. Puoi chiuderla?"); });
+  test("a question after the phrase vetoes it", () => { no("Fatto, puoi chiuderla. È chiaro?"); });
+  test("a choice still open vetoes it", () => {
+    no("Puoi chiuderla.\n\n**Da decidere**\n1. Tenere le emoji.");
+    no("Consiglio la 1.\n\nok / ok ma 2 no\n\nPuoi chiuderla.");
+  });
   test("«non chiuderla» or «non puoi chiuderla» anywhere vetoes the message", () => {
     no("non chiuderla: aspetta X");
     no("Non chiuderla: aspetta la CI.\nPuoi chiuderla.");
@@ -66,15 +70,28 @@ describe("saysFinished on 100 real closing messages, hand labelled and anonymise
 });
 
 describe("sessionIsLive", () => {
-  const SINCE = Date.parse("2026-12-06T10:00:00Z");
-  const quiet: LiveProbes = { turnRunning: () => false, cliBackground: () => false, childAgentRunning: () => false, commandStarts: () => [] };
-  test("a quiet session is not live", () => { expect(sessionIsLive(quiet, "k", SINCE)).toBe(false); });
-  test("a turn in progress", () => { expect(sessionIsLive({ ...quiet, turnRunning: () => true }, "k", SINCE)).toBe(true); });
-  test("a CLI background task", () => { expect(sessionIsLive({ ...quiet, cliBackground: () => true }, "k", SINCE)).toBe(true); });
-  test("a child agent", () => { expect(sessionIsLive({ ...quiet, childAgentRunning: () => true }, "k", SINCE)).toBe(true); });
-  test("a command started after the phrase, not one started before", () => {
-    expect(sessionIsLive({ ...quiet, commandStarts: () => [SINCE + 60_000] }, "k", SINCE)).toBe(true);
-    expect(sessionIsLive({ ...quiet, commandStarts: () => [SINCE - 60_000] }, "k", SINCE)).toBe(false);
+  const quiet: LiveProbes = { turnRunning: () => false, cliBackground: () => false, childAgent: () => false, commandRunning: () => false, openTodos: () => false };
+  test("a quiet session is not live", () => { expect(sessionIsLive(quiet, "k")).toBe(false); });
+  test("a turn in progress", () => { expect(sessionIsLive({ ...quiet, turnRunning: () => true }, "k")).toBe(true); });
+  test("a CLI background task not concluded", () => { expect(sessionIsLive({ ...quiet, cliBackground: () => true }, "k")).toBe(true); });
+  test("a child agent not concluded", () => { expect(sessionIsLive({ ...quiet, childAgent: () => true }, "k")).toBe(true); });
+  test("a command still on, even one started before the phrase", () => { expect(sessionIsLive({ ...quiet, commandRunning: () => true }, "k")).toBe(true); });
+  test("open todos", () => { expect(sessionIsLive({ ...quiet, openTodos: () => true }, "k")).toBe(true); });
+});
+
+describe("hasOpenTodos on a real db", () => {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER, tool_calls TEXT)");
+  const todo = (sk: string, order: number, statuses: string[]) => db.run("INSERT INTO messages VALUES (?, 'assistant', '', '2026-12-06T10:00:00Z', ?, ?)",
+    [sk, order, JSON.stringify([{ name: "TodoWrite", args: { todos: statuses.map((status, i) => ({ content: `t${i}`, status, activeForm: `t${i}` })) } }])]);
+  todo("open", 0, ["completed", "in_progress"]);
+  todo("pending", 0, ["pending"]);
+  todo("closed", 0, ["pending"]); todo("closed", 1, ["completed", "completed"]);
+  test("the latest list decides", () => {
+    expect(hasOpenTodos(db, "open")).toBe(true);
+    expect(hasOpenTodos(db, "pending")).toBe(true);
+    expect(hasOpenTodos(db, "closed")).toBe(false);
+    expect(hasOpenTodos(db, "none")).toBe(false);
   });
 });
 
@@ -110,22 +127,31 @@ describe("sweepFinishedSessions on a real db", () => {
   test("setting off archives nothing", () => {
     expect(sweepFinishedSessions({ db: setup(), phrases: () => [], archive: () => { throw new Error("no"); }, isLive: idle, now: () => NOW })).toEqual([]);
   });
-  test("a background task started after the phrase is not stopped", () => {
-    const bgStartedAt = Date.parse("2026-12-06T10:30:00Z");
+  test("live work holds the archive and is never stopped; the next pass takes it once it ends", () => {
+    let live = true;
     const archived: string[] = [];
-    const isLive = (sk: string, since: number) => sk === "k-done" && bgStartedAt >= since;
-    expect(sweepFinishedSessions({ db: setup(), phrases: () => P, archive: (id) => archived.push(id), isLive, now: () => NOW })).toEqual([]);
-    expect(archived).toEqual([]);
-  });
-  test("a turn in progress holds the archive, and the next pass takes it once it ends", () => {
-    let turn = true;
-    const asked: Array<[string, number]> = [];
-    const isLive = (sk: string, since: number) => { asked.push([sk, since]); return turn; };
-    const run = () => sweepFinishedSessions({ db: setup(), phrases: () => P, archive: () => {}, isLive, now: () => NOW });
+    const asked: string[] = [];
+    const run = () => sweepFinishedSessions({ db: setup(), phrases: () => P, archive: (id) => archived.push(id), isLive: (sk) => { asked.push(sk); return live; }, now: () => NOW });
     expect(run()).toEqual([]);
-    expect(asked).toEqual([["k-done", Date.parse("2026-12-06T10:01:00Z")]]);
-    turn = false;
+    expect(archived).toEqual([]);
+    expect(asked).toEqual(["k-done"]);
+    live = false;
     expect(run()).toEqual(["done"]);
+  });
+  test("any event after the phrase restarts the wait: a command notice, a child-agent result, an undated row", () => {
+    const db = setup();
+    const after = (id: string, role: string, content: string, ts: string | null) => {
+      db.run("INSERT INTO topics VALUES (?, ?, 0)", [id, `k-${id}`]);
+      db.run("INSERT INTO messages VALUES (?,?,?,?,?)", [`k-${id}`, "assistant", "Ok. You can close it", "2026-12-06T10:01:00Z", 0]);
+      db.run("INSERT INTO messages VALUES (?,?,?,?,?)", [`k-${id}`, role, content, ts, 0]);
+    };
+    after("notice", "system", "Command build finished", "2026-12-06T10:05:00Z");
+    after("child", "user", "Sub-agent result: done", "2026-12-06T10:06:00Z");
+    after("undated", "system", "event", null);
+    expect(sweepFinishedSessions({ db, phrases: () => P, archive: () => {}, isLive: idle, now: () => NOW })).toEqual(["done"]);
+  });
+  test("an undated closing message counts as new and waits", () => {
+    expect(pickFinished([{ topicId: "x", sessionKey: "k", lastText: "Ok. You can close it", lastAt: "" }], P, NOW)).toEqual([]);
   });
 });
 
