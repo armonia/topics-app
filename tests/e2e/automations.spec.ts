@@ -138,7 +138,8 @@ test.describe("automations", () => {
     const sidebarRow = page.getByTestId("sidebar-automations");
     await expect(page.getByTestId("sidebar-automations-tail")).toHaveAttribute("title", "4 da sistemare", { timeout: 20_000 });
     const board = page.getByTestId("sidebar-board-generale");
-    if (await board.count()) expect((await sidebarRow.boundingBox())!.y).toBeLessThan((await board.boundingBox())!.y);
+    // One nav row since LAYOUT-43: Automazioni is the first tile, Board comes after it.
+    if (await board.count()) expect((await sidebarRow.boundingBox())!.x).toBeLessThan((await board.boundingBox())!.x);
 
     // The Cron panel is no longer offered anywhere in the «+» menu.
     await page.getByTestId("pane-add-menu-trigger").first().click();
@@ -151,7 +152,7 @@ test.describe("automations", () => {
     await expect(pane).toBeVisible({ timeout: 20_000 });
     await expect(sidebarRow).toHaveAttribute("aria-selected", "true");
     // One Automazioni row in the column, the one above the Board: the open tab adds no second one.
-    await expect(page.getByRole("treeitem").filter({ hasText: /^Automazioni/ })).toHaveCount(1);
+    await expect(page.locator('[role="treeitem"][aria-label="Automazioni"]')).toHaveCount(1);
     await expect(pane.getByTestId("automations-verdict-title")).toHaveText("4 da sistemare, il resto gira.", { timeout: 20_000 });
     await expect(pane.getByTestId("automations-verdict")).toContainText("2 da decidere · 2 rotte · 12 in ordine su 16 · 412 giri oggi");
 
