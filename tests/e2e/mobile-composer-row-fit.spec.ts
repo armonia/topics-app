@@ -5,22 +5,39 @@
  *                   composer stays inside the viewport, the row does not
  *                   scroll sideways, and each target is at least 44px.
  *
- * Bug seen at 402x874: the effort chip (XHIGH) was cut off on the right because
- * the row scrolled instead of shrinking. Now the model chip truncates its label.
+ * Bug seen at 402x874: in a chat WITH messages, effort XHIGH and the model chip
+ * reading «Automatico · Claude Code», the effort chip was cut off on the right
+ * because the row scrolled instead of shrinking. The fixture rebuilds exactly
+ * that state (iPhone safe area 62/34 included); the empty chat hid the bug.
+ * The truncated name stays readable in full in the menu the chip opens.
  *
  * @covers COMPOSER-BAR-02
  */
-import { test, expect } from "@playwright/test";
-import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { test, expect, type APIRequestContext } from "@playwright/test";
+import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
 
+const SAFE_AREA = { t: 62, b: 34 };
 let topicId: string | null = null;
+
+async function sessionKeyOf(request: APIRequestContext, id: string): Promise<string> {
+  const res = await request.get(`${E2E_BASE}/api/topics`, { ignoreHTTPSErrors: true });
+  const { topics } = (await res.json()) as { topics: Record<string, { sessionKey: string }> };
+  const key = topics[id]?.sessionKey;
+  if (!key) throw new Error(`topic ${id} has no sessionKey`);
+  return key;
+}
 
 test.beforeAll(async ({ request }) => {
   topicId = (await createTopic(request, `composer-row-fit-${Date.now()}`)).id;
+  await patchTopic(request, topicId, { effort: "xhigh", provider: null, model: null });
+  const sessionKey = await sessionKeyOf(request, topicId);
+  await seedMessage(request, { sessionKey, role: "user", content: "Why is the effort chip cut off?" });
+  await seedMessage(request, { sessionKey, role: "assistant", content: "Because the row scrolls instead of shrinking." });
   await resetPaneStore(request, [topicId]);
 });
 
@@ -33,12 +50,25 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
   test.describe(`${width}x${height}`, () => {
     test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
-    test(`COMPOSER-BAR-02 — row fits at ${width}px`, async ({ page }) => {
-      await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
+    test(`COMPOSER-BAR-02 — row fits at ${width}px with content and XHIGH`, async ({ page }) => {
+      await page.addInitScript((i) => {
+        localStorage.setItem("topics-mobile-drawer-collapsed", "1");
+        const apply = () => {
+          const s = document.documentElement.style;
+          s.setProperty("--sat", `${i.t}px`);
+          s.setProperty("--sab", `${i.b}px`);
+        };
+        if (document.documentElement) apply();
+        document.addEventListener("DOMContentLoaded", apply);
+      }, SAFE_AREA);
       await page.goto(`${E2E_BASE}/topic/${topicId}`);
       const row = page.getByTestId("composer-controls");
       await expect(row).toBeVisible();
-      await expect(row.getByTestId("session-effort-badge")).toBeVisible();
+      await expect(page.getByTestId("message-content-assistant")).toBeVisible();
+      await expect(row.getByTestId("session-effort-badge")).toContainText(/xhigh/i);
+      const label = row.getByTestId("provider-model-picker-label");
+      await expect(label).toHaveText(/Automatico · Claude Code|Automatic · Claude Code/);
+      const fullName = (await label.textContent())!.trim();
 
       // Shot first, so a red run still shows the row.
       await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
@@ -64,6 +94,14 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
         expect(k.w, `${k.id} width`).toBeGreaterThanOrEqual(44);
         expect(k.h, `${k.id} height`).toBeGreaterThanOrEqual(44);
       }
+
+      // The chip may truncate: the menu it opens on tap names the engine in full.
+      await label.tap();
+      const inMenu = page.getByText(fullName, { exact: true }).and(page.locator(':not([data-testid="provider-model-picker-label"])'));
+      await expect(inMenu.first()).toBeVisible();
+      const untruncated = await inMenu.first().evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5);
+      expect(untruncated, "the menu shows the engine name in full").toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`composer-menu-${width}.png`) });
     });
   });
 }
