@@ -1,8 +1,9 @@
 /**
  * A pull request gets a fast, scoped verdict; the merge queue still runs EVERYTHING.
  *
- * Each cut that takes work off a pull request in ci.yml (macOS legs and tauri only
- * when their files change, one scoped quality job) is safe only because the merge group runs the whole suite before main
+ * Each cut that takes work off a pull request in ci.yml (plan made in `changes`, no
+ * prepare-e2e and no client-bundle job, tauri only when its files change, one scoped
+ * quality job) is safe only because the merge group runs the whole suite before main
  * moves: an e2e broken by a PR that does not touch its files is caught by the queue.
  * These tests evaluate the real `if:` expressions of ci.yml for each event, and every
  * guard carries a mutation that must turn it red.
@@ -167,12 +168,14 @@ function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: bo
           proven: "false",
           superseded: "",
           reduced: event === "pull_request" ? "true" : "",
+          e2e_plan_ok: event === "pull_request" ? "true" : "",
+          e2e_shards: event === "pull_request" ? "[0, 1, 2]" : "",
         },
       },
       hcloud: skipped,
       "unit-scope": event === "pull_request" ? { ...ok, outputs: { wide: over.wide ?? "false" } } : skipped,
-      "prepare-e2e": { ...ok, outputs: { "plan-ok": "true", shards: event === "pull_request" ? "[0, 1, 2]" : "" } },
-      "client-bundle": ok,
+      "prepare-e2e": event === "pull_request" ? skipped : { ...ok, outputs: { "plan-ok": "true", shards: "" } },
+      "client-bundle": event === "pull_request" ? skipped : ok,
       "process-groups": ok,
       "unit-shard": ok,
       unit: ok,
@@ -224,6 +227,10 @@ export function mergeGroupGaps(text: string): string[] {
       const st = step(doc, "gates-2", name);
       if (!st || !truthy(evaluate(String(st.if ?? "true"), { ...c, steps: { setup: { outcome: "success" } } }))) gaps.push(`${event}: gates-2 skips ${name}`);
     }
+    // The plan made in `changes` never runs outside a pull request.
+    const prPlan = step(doc, "changes", "pr-plan");
+    if (!prPlan) gaps.push(`${event}: no plan step in changes`);
+    else if (truthy(evaluate(String(prPlan.if), { ...c, steps: { scope: { outcome: "success", outputs: { e2e: "true" } } } }))) gaps.push(`${event}: changes plans the e2e`);
   }
   return gaps;
 }
@@ -233,10 +240,10 @@ export function pullRequestGaps(text: string): string[] {
   const doc = parse(text);
   const c = ctx("pull_request");
   const gaps: string[] = [];
-  // The e2e of a PR stay as on main: prepare-e2e plans them from the diff.
-  if (!runs(doc, "prepare-e2e", c)) gaps.push("prepare-e2e does not run on a PR");
+  if (runs(doc, "prepare-e2e", c)) gaps.push("prepare-e2e runs on a PR");
+  if (runs(doc, "client-bundle", c)) gaps.push("client-bundle runs on a PR");
   if (!runs(doc, "e2e", c)) gaps.push("e2e does not run on a PR");
-  if (JSON.stringify(matrix(doc, "e2e", c, "shard")) !== "[0,1,2]") gaps.push("e2e shards are not the plan of prepare-e2e");
+  if (JSON.stringify(matrix(doc, "e2e", c, "shard")) !== "[0,1,2]") gaps.push("e2e shards are not the plan of changes");
   if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest"]') gaps.push("process-groups macOS on a PR that touches no macOS file");
   if (runs(doc, "tauri", c)) gaps.push("tauri runs on a PR that touches none of its files");
   if (!runs(doc, "tauri", ctx("pull_request", { tauriFiles: true }))) gaps.push("tauri skipped on a PR that touches its files");
@@ -270,6 +277,11 @@ describe("the merge queue runs the whole suite whatever the diff", () => {
     expect(mergeGroupGaps(TEXT)).toEqual([]);
   });
 
+  it("mutation: prepare-e2e skipped on merge_group too, the guard turns red", () => {
+    const m = TEXT.replace("&& github.event_name != 'pull_request' }}\n    # No prep runner", "&& github.event_name == 'pull_request' }}\n    # No prep runner");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: prepare-e2e does not run");
+  });
 
   it("mutation: the full e2e matrix cut on merge_group, red", () => {
     const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]')) }}", "|| '[1, 2]')) }}");
@@ -277,14 +289,28 @@ describe("the merge queue runs the whole suite whatever the diff", () => {
     expect(mergeGroupGaps(m)).toContain("merge_group: e2e shards [1,2]");
   });
 
+  it("mutation: the PR plan made in changes reaches merge_group, red", () => {
+    const m = TEXT.replace("if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.e2e != 'false' && steps.scope.outcome == 'success' }}\n        continue-on-error: true\n        timeout-minutes: 5", "if: ${{ github.event_name != 'push' && steps.scope.outputs.e2e != 'false' && steps.scope.outcome == 'success' }}\n        continue-on-error: true\n        timeout-minutes: 5");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: changes plans the e2e");
+  });
 
+  it("mutation: client-bundle dropped from merge_group, red", () => {
+    const m = TEXT.replace("&& needs.changes.outputs.e2e != 'false' && github.event_name != 'pull_request' }}", "&& needs.changes.outputs.e2e != 'false' && github.event_name == 'push' }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: client-bundle does not run");
+  });
 });
 
 describe("a pull request takes the fast path", () => {
-  it("only the jobs its diff needs; the e2e shards are the plan of prepare-e2e, as on main", () => {
+  it("no prepare-e2e, no client-bundle; the shards are the one wave planned by changes", () => {
     expect(pullRequestGaps(TEXT)).toEqual([]);
   });
 
+  it("mutation: prepare-e2e back on the PR path, red", () => {
+    const m = TEXT.replace("&& github.event_name != 'pull_request' }}\n    # No prep runner", " }}\n    # No prep runner");
+    expect(pullRequestGaps(m)).toContain("prepare-e2e runs on a PR");
+  });
 });
 
 describe("tauri and the setup caches", () => {

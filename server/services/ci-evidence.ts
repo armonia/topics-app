@@ -201,7 +201,9 @@ export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[
     return { kind: "notMeasured", run, reason: "the latest CI run for this commit was cancelled or superseded" };
   }
   const prepare = jobs.find((j) => j.name === PREPARE_JOB);
-  if (prepare && prepare.status === "completed" && prepare.conclusion !== "success") {
+  // Skipped on purpose on a pull request: `changes` plans the shards there (ci.yml). The
+  // shards still decide the row below, and a run whose shards are all skipped stays NOT MEASURED.
+  if (prepare && prepare.status === "completed" && prepare.conclusion !== "success" && prepare.conclusion !== "skipped") {
     return { kind: "notMeasured", run, reason: `${PREPARE_JOB} concluded ${prepare.conclusion ?? "without a conclusion"}: the e2e shards did not run` };
   }
   const e2e = jobs.filter((j) => E2E_JOB.test(j.name));
