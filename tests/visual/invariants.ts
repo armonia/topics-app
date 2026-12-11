@@ -64,7 +64,10 @@ export async function layoutViolations(
     const vh = window.innerHeight;
     const name = (e: Element) => {
       const label = e.getAttribute("aria-label") ?? (e.textContent ?? "").trim().slice(0, 24);
-      return `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}[${label}]`;
+      // The title tells apart, in the key, two anonymous controls of the same size, but
+      // it is no name: the phone never shows it, so the control stays «button[]».
+      const title = label ? "" : e.getAttribute("title")?.trim().slice(0, 24);
+      return `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}[${label}]${title ? `(title: ${title})` : ""}`;
     };
     const visible = (e: Element) => {
       const r = e.getBoundingClientRect();
@@ -119,7 +122,7 @@ export async function layoutViolations(
 
       // 0. Every target has an accessible name: an anonymous control is a defect of
       // its own, and it is what keeps the lines below telling two controls apart.
-      const accessible = (e.getAttribute("aria-label") ?? "").trim() || (e.getAttribute("aria-labelledby") ?? "").trim() || (e.getAttribute("title") ?? "").trim() || (e.textContent ?? "").trim() || ((e as HTMLInputElement).placeholder ?? "").trim();
+      const accessible = (e.getAttribute("aria-label") ?? "").trim() || (e.getAttribute("aria-labelledby") ?? "").trim() || (e.textContent ?? "").trim() || ((e as HTMLInputElement).placeholder ?? "").trim();
       if (!accessible) out.push(`${name(e)} has no accessible name`);
 
       // 2. Finger-sized. Text links inside running prose are exempt (WCAG 2.5.8).
