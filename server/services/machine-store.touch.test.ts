@@ -57,6 +57,8 @@ describe("the reported free RAM", () => {
     expect(machines.recordReported(node.id, { freeMemoryMb: 9000 })!.freeMemoryMb).toBe(9000);
     expect(machines.recordReported(node.id, { freeMemoryMb: null })!.freeMemoryMb).toBeUndefined();
     machines.recordReported(node.id, { freeMemoryMb: 9000 });
+    expect(machines.recordReported(node.id, { freeDiskGb: 7.5 })!.freeDiskGb).toBe(7.5);
+    expect(machines.recordReported(node.id, { freeDiskGb: null })!.freeDiskGb).toBeUndefined();
     const realNow = Date.now;
     try {
       Date.now = () => realNow() + 10 * 60_000;

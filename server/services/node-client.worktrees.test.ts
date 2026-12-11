@@ -39,9 +39,9 @@ const SUMMARY: WorktreeSummary = {
 describe("the capability and the three calls", () => {
   test("readVersion says whether the node speaks the worktree routes", async () => {
     const now = recordingClient(() => json({ version: "2.9.0", worktreeStandard: 1 }));
-    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true, hostname: null, freeMemoryMb: null });
+    expect(await now.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.9.0", worktreeStandard: true, hostname: null, freeMemoryMb: null, freeDiskGb: null });
     const old = recordingClient(() => json({ version: "2.8.0" }));
-    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null, freeMemoryMb: null });
+    expect(await old.c.readVersion({ baseUrl: BASE, token: "t" })).toEqual({ version: "2.8.0", worktreeStandard: false, hostname: null, freeMemoryMb: null, freeDiskGb: null });
   });
 
   test("readVersion reads the free RAM and ignores a figure that is not a plain number", async () => {
