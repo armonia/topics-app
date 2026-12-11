@@ -35,7 +35,8 @@ import { badgeCount } from "../attention/dock-badge";
 import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeSource, setClosed } from "../attention/store";
 import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
-import { resolveDockCount, resolveFinishedSeenAfterHours } from "../services/attention-settings";
+import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSessionPhrases } from "../services/attention-settings";
+import { hasOpenTodos, sessionIsLive, sweepFinishedSessions } from "../services/finished-session-archive";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
 import { createMemoryRouter } from "../routes/memory";
@@ -46,7 +47,7 @@ import { createGoalsRouter } from "../routes/goals";
 import { createPlanRouter } from "../routes/plan";
 import { createContextPreviewRouter } from "../routes/context-preview";
 import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } from "../routes/processes";
-import { ensureChatPreview, stopTopicProcessesAndPreview } from "./chat-preview";
+import { ensureChatPreview, stopTopicPreview, stopTopicProcessesAndPreview } from "./chat-preview";
 import { killProcessTree } from "../lib/process-tree";
 import { buildProjectCandidates, isSelectableProjectDir } from "../services/project-path-resolver";
 import { homedir } from "os";
@@ -62,7 +63,9 @@ import { createBillingRouter } from "../routes/billing";
 import { createAccountRouter } from "../routes/account";
 import { createPeopleRouter } from "../routes/people";
 import { tryGetProvider } from "../providers";
-import { sessionHasBackgroundWork } from "../providers/background-probes";
+import { sessionBackgroundState, sessionHasBackgroundWork } from "../providers/background-probes";
+import { runningScripts } from "../routes/processes-state";
+import { subagentWakeState } from "../lib/subagent-runtime";
 import { configureNativeSubagents } from "../lib/native-subagents";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { topicSubject } from "../../shared/attention";
@@ -463,7 +466,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
           purgeTopicFromUiState(ctx.db, ctx.broadcastToAll, id, (c) => browserService.destroyContext(c)),
         parkClaudeSession: parkTopicSession,
         recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, reason),
-        stopProcesses: stopTopicProcessesAndPreview,
+        // The automatic sweep stops only the preview: work the session left detached survives.
+        stopProcesses: reason === "finished-session" ? stopTopicPreview : stopTopicProcessesAndPreview,
       }, topicId);
       // Nessuna risposta HTTP da restituire qui: la purge fallita si logga, non
       // può fermare il ritiro (il task è finito comunque).
@@ -497,6 +501,25 @@ export function bootRoutersFirst(scope: AfterTracker) {
     resumeSweepClock.nudge();
   }
   registerResumeNudge(nudgeResumeSweep);
+
+  // A chat that ended with one of the install's "done" phrases is archived after 30 quiet minutes (empty setting = off).
+  setInterval(() => {
+    try {
+      sweepFinishedSessions({
+        db: ctx.db,
+        phrases: () => resolveFinishedSessionPhrases(),
+        archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
+        isLive: (sk) => sessionIsLive({
+          turnRunning: (k) => activeStreams.has(k),
+          cliBackground: (k) => sessionBackgroundState(k) !== "none",
+          childAgent: (k) => subagentWakeState(k) !== "none",
+          commandRunning: (k) => [...runningScripts.values()].some((sp) => sp.status === "running" && sp.cmd?.sessionKey === k),
+          openTodos: (k) => hasOpenTodos(ctx.db, k),
+        }, sk),
+        log: (m) => console.warn(m),
+      });
+    } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
+  }, 5 * 60_000).unref();
 
   return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }
