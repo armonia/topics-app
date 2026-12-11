@@ -4,6 +4,7 @@ import { gitApi } from '../../lib/api';
 import { useToast } from '../Shared/Toast';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SELECTED_SURFACE } from '../../lib/selectionStyles';
+import { Button } from '../../ui/primitives/Button';
 import { Spinner } from '../Shared/Spinner';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { useMobile } from '../../hooks/useMobile';
@@ -379,14 +380,16 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       {/* A remote branch has one verb, the same as its click: check it out
           locally (by its short name). */}
       {rowMenu?.kind === 'remoteBranch' && (
-        <button
-          role="menuitem"
-          data-testid="remote-branch-menu-checkout"
+        <Button
+          variant="ghost"
+          size="compact"
+          icon={GitBranch}
+          testId="remote-branch-menu-checkout"
+          className="w-full justify-start"
           onClick={() => { const n = rowMenu.name; setRowMenu(null); handleCheckout(n); }}
-          className="w-full text-left px-3 py-1.5 text-compact text-app-text-body hover:bg-app-hover transition-colors flex items-center gap-2"
         >
-          <GitBranch size={14} className="text-app-text-tertiary" /> Checkout
-        </button>
+          Checkout
+        </Button>
       )}
       {rowMenu?.kind === 'branch' && (
         <>
