@@ -3374,7 +3374,7 @@ mod wait_tests {
         q.idle().await;
         let replies: Vec<String> = {
             let c = db.lock().unwrap();
-            let mut s = c.prepare("SELECT text, digest FROM outbox WHERE origin LIKE 'turno:%' ORDER BY id").unwrap();
+            let mut s = c.prepare("SELECT text FROM outbox WHERE origin LIKE 'turno:%' ORDER BY id").unwrap();
             s.query_map([], |r| r.get(0)).unwrap().flatten().collect()
         };
         assert_eq!(replies.len(), 2, "il primo turno, poi gli altri due insieme: {replies:?}");
@@ -3396,7 +3396,7 @@ mod wait_tests {
         let m = Inbound { channel: "discord".into(), account: "default".into(), chat: "c".into(), user: "7".into(), chat_type: "dm", text: "ok vai".into(), msg_id: Some("1".into()), ..Default::default() };
         assert!(q.receive(&m));
         q.idle().await;
-        let text: String = db.lock().unwrap().query_row("SELECT text, digest FROM outbox WHERE origin LIKE 'turno:%'", [], |r| r.get(0)).unwrap();
+        let text: String = db.lock().unwrap().query_row("SELECT text FROM outbox WHERE origin LIKE 'turno:%'", [], |r| r.get(0)).unwrap();
         assert_eq!(text, stopped_text());
     }
 }
