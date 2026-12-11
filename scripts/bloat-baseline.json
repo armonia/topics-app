@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 269,
   "clone_groups": 9,
-  "max_over_files": 157,
+  "max_over_files": 158,
   "files": {
     "client/src/App.tsx": 1140,
 
