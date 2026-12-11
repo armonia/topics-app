@@ -3,7 +3,7 @@
 jcode (v0.99) exposes six events: `session_start`, `session_end`, `turn_start`,
 `turn_end`, `pre_tool`, `post_tool`. Env: `JCODE_HOOK_EVENT`, `JCODE_HOOK_SESSION_ID`,
 `JCODE_HOOK_CWD`, `JCODE_HOOK_PAYLOAD` (JSON), tool name and input on `pre_tool`.
-`[hooks]` in `~/.jcode/config.toml` already wires `pre_tool` to `offload-guard.sh`.
+`[hooks]` in `~/.jcode/config.toml` can wire `pre_tool` to `bun scripts/offload-guard-hook.ts` (the generic offload guard shipped in Topics, configured by `offload-guard.json` in the Topics home; off while `offloadCommand` is empty).
 
 | Claude Code hook | What it does | jcode event | Loss |
 |---|---|---|---|
