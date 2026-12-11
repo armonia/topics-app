@@ -24,6 +24,7 @@ function runCase(name: string, scenario = "late-scan-past-cap"): void {
   env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS = "300";
   env.TOPICS_AI_BRIDGE_MAX_ACK_MS = "300";
   env.TOPICS_AI_BRIDGE_STALL_TICK_MS = "25";
+  env.TOPICS_AI_BRIDGE_STALL_FORGIVE_MS = "100";
   env.LATE_SCAN_CASE = name;
   const run = Bun.spawnSync([process.execPath, "test", `./tests/integration/${scenario}.scenario.ts`], {
     cwd: ROOT, env, stdout: "pipe", stderr: "pipe",

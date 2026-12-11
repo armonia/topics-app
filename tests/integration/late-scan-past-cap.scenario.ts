@@ -13,6 +13,9 @@
 process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
+// The caps are scaled down to 300 ms: so is the forgiveness for our own stalls (a loaded runner blocks this
+// process for longer than that), or the stall reads as a daemon gone mute and the tail fetch takes the socket down.
+process.env.TOPICS_AI_BRIDGE_STALL_FORGIVE_MS ??= "100";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, existsSync, chmodSync, writeFileSync, readFileSync, statSync } from "fs";
 import { join } from "path";

@@ -12,6 +12,7 @@
 process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
+process.env.TOPICS_AI_BRIDGE_STALL_FORGIVE_MS ??= "100"; // the caps are scaled down: so is the forgiveness for our own stalls
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, existsSync, chmodSync, writeFileSync, readFileSync, statSync } from "fs";
 import { join } from "path";
