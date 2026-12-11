@@ -1031,7 +1031,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         }
       }
 
-      registerRecall();
+      if (body.steer !== true) registerRecall(); // a steer that found no turn runs as its own: its sender reads this stream, a recall would post it twice
       const lastUserMsg = messages[messages.length - 1];
       turn.lastUserMsg = lastUserMsg;
       /**
