@@ -18,6 +18,10 @@ export const REPORT_PREFIXES = ["report:", "probe:", "measure:", "bench:"];
 
 /** The `check:*` nobody runs, and why. `orphanReport()` demands each entry still be true. */
 export const REASONS: Record<string, string> = {
+  "check:req-ids":
+    "lo esegue .github/workflows/pr-overlap.yml chiamando direttamente scripts/check-req-ids.ts: " +
+    "quel job fa un checkout sparso senza package.json, quindi `bun run check:req-ids` li' non esiste. " +
+    "Il nome in package.json serve a lanciarlo a mano.",
   "check:repo-pulito":
     "misura il CHECKOUT, non il codice: rami oltre main, stash, worktree, file non " +
     "committati. In CI `actions/checkout` costruisce un checkout usa e getta dove " +

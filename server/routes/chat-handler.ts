@@ -401,6 +401,10 @@ export function createStreamHandler(turn: ChatTurnScope): void {
     },
 
     onUserInputRequired: (toolCallId, _toolName, schema) => {
+      // A turn a machine wake opened has nobody in front of it: no panel, the
+      // ask-user route refuses the call and the model gets that back as the
+      // tool's result. One place for the three runtimes that fire this.
+      if (ownStream()?.unattended) return;
       // A tool paused the stream to ask the user a question. The
       // detector in `server/providers/ask-user-detector.ts` already
       // validated the shape; here we just (1) mutate the on-disk
