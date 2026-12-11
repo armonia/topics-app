@@ -750,6 +750,17 @@ describe("moveToProject", () => {
     expect(() => s.moveToProject({ taskId: t.id, toProjectId: "pB" })).toThrow(/live agent/);
   });
 
+  test("a card in review moves with its bound chat: the chat's project path follows, its id stays", () => {
+    db.run("INSERT INTO topics (id, project_path) VALUES ('top-2', '/src/a')");
+    db.run("INSERT INTO projects (id, path) VALUES ('pB', '/src/b')");
+    const t = s.create({ projectId: "pA", text: "x", status: "review" });
+    db.prepare("UPDATE tasks SET assigned_topic_id = 'top-2', dispatch_state = 'delivered' WHERE id = ?").run(t.id);
+    const moved = s.moveToProject({ taskId: t.id, toProjectId: "pB" });
+    expect(moved.projectId).toBe("pB");
+    expect(s.get(t.id)!.task.assignedTopicId).toBe("top-2");
+    expect((db.prepare("SELECT project_path p FROM topics WHERE id = 'top-2'").get() as any).p).toBe("/src/b");
+  });
+
   test("a settled failed park does not travel to the target board", () => {
     const root = s.create({ projectId: "pA", text: "root" });
     const step = s.create({ projectId: "pA", text: "step", status: "backlog", parentTaskId: root.id });

@@ -38,8 +38,11 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
         sessionKey, "user", lastUserMsg.content,
         authorFor(req),
         userRowMarks({
-          goalNudge: body.goalNudge, hookNudge: body.hookNudge, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
+          goalNudge: body.goalNudge, hookNudge: body.hookNudge, toolBudgetResume: body.toolBudgetResume, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
           repeats: repeatedRowMarks(ctx.db, sessionKey, lastUserMsg.content),
+          // A resend that spent no attempt (a free probe while the API was down
+          // goes out as `ripresa: 0`) is still the machine's: `resendOf` says so.
+          resumed: resumeAttempt > 0 || typeof body.resendOf === "string",
         }),
         idempotencyKey ?? undefined,
       );
@@ -54,8 +57,11 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
     // l'unica cosa giusta da fare.
     if (idempotencySlot) chatIdempotency.remember(idempotencySlot, storedUserMsg.id);
     // A resend of the resume sweep: this copy of the message leads the next
-    // sweep back to its count, written in the same tick as the row.
-    if (resumeAttempt > 0 && typeof body.resendOf === "string") noteResendCopy(ctx.db, sessionKey, body.resendOf, storedUserMsg.id);
+    // sweep back to its count, written in the same tick as the row. A free
+    // probe (`ripresa: 0`, the API still down) too: unlinked, the next sweep
+    // started a fresh chain keyed by the copy, so its free probes never added
+    // up and its walk lost the wake behind it (SUBAGENT-34).
+    if (typeof body.resendOf === "string") noteResendCopy(ctx.db, sessionKey, body.resendOf, storedUserMsg.id);
     if (matchedTopic && !heldRow) {
       // The marks travel WITH the frame (without them every other window
       // drew the goal continuation as the person's own bubble until a

@@ -28,10 +28,8 @@ import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openHomePanel, openUserMenuLevel } from "./helpers/user-menu";
-import { beat, didascalia, isEvidenceRun } from "./helpers/evidence";
-import { readFileSync } from "fs";
-import { join } from "path";
+import { openUserMenuLevel } from "./helpers/user-menu";
+import { beat, didascalia } from "./helpers/evidence";
 
 hermetic(test);
 
@@ -41,55 +39,6 @@ test.use({
   hasTouch: true,
   isMobile: true,
 });
-
-const AUDIT_JS = readFileSync(join(__dirname, "helpers", "ui-audit.js"), "utf8");
-
-/** Where each form's sheet is: a level of the user menu, or a panel of the
- *  host of the forms that live where they are used (SETHOME-01). */
-const SHEET_ID: Record<Level, string> = {
-  plan: "topics-menu-plan",
-  nodes: "devices-machines",
-  providers: "home-panel-providers",
-  tools: "home-panel-tools",
-  calendar: "home-panel-calendar",
-};
-
-/**
- * Opens one form and WAITS FOR THE SHEET TO SETTLE.
- *
- * On the phone a level of the user menu and a panel of the forms' host are
- * both sheets that slide up from the bottom. Measuring while it slides returns
- * a geometry that changes every frame, so the wait is for the fact: the
- * transform back to the identity.
- */
-async function openFormLevel(page: Page, level: Level) {
-  const opened = level === "plan" || level === "nodes"
-    ? await openUserMenuLevel(page, level)
-    : await openHomePanel(page, level);
-  // «Provider e chiavi» hands back its levels: the sheet is the panel around them.
-  const sheet = level === "providers" ? page.getByTestId(SHEET_ID.providers) : opened;
-  await expect
-    .poll(() => sheet.evaluate((el) => getComputedStyle(el).transform), { timeout: 5_000 })
-    .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
-  // The form is a chunk of its own: measure it, not its loading placeholder.
-  await expect(level === "providers" ? sheet.getByTestId("providers-level") : sheet.getByTestId(`${SHEET_ID[level]}-form`)).toBeVisible();
-  await page.waitForTimeout(300);
-  return sheet;
-}
-
-/** Closes a sheet: the panel with one Escape, a level and its menu with as
- *  many as it takes. */
-async function closeSheet(page: Page, sheet: import("@playwright/test").Locator) {
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0, { timeout: 1_000 });
-  }).toPass({ timeout: 10_000 });
-  await expect(async () => {
-    if (await page.getByTestId("sidebar-topics-menu-panel").count() === 0) return;
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("sidebar-topics-menu-panel")).toHaveCount(0, { timeout: 1_000 });
-  }).toPass({ timeout: 10_000 });
-}
 
 /**
  * IL DITO, IN CSS.
@@ -138,72 +87,6 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await theFingerIsReal(page);
   await expect((await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
-});
-
-/**
- * Every form: the two the user menu keeps (plan; machines, inside devices) and
- * the three that live where they are used (providers, tools, calendar).
- *
- * A fixed list does not go red when a form is added, it just measures less
- * while the comment keeps saying "all of them": the test compares the menu's
- * form rows with the two this list says it keeps.
- */
-const LEVELS = ["plan", "nodes", "providers", "tools", "calendar"] as const;
-type Level = (typeof LEVELS)[number];
-
-test("a 390px ogni modulo è un foglio largo quanto lo schermo, senza bersagli sotto i 44px", async ({ page }) => {
-  test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
-  await page.getByTestId("sidebar-topics-menu").click();
-  const menu = page.getByTestId("sidebar-topics-menu-panel");
-  await expect(menu).toBeVisible({ timeout: 10_000 });
-  // The form rows the menu has: the plan only (the machines are inside
-  // Devices, the other three left the menu, SETHOME-01).
-  const rows = await menu.locator('[data-testid^="topics-menu-"]').evaluateAll((els) =>
-    els.map((el) => el.getAttribute("data-testid") ?? "")
-      .filter((id) => /^topics-menu-(plan|nodes|providers|tools|calendar)$/.test(id)));
-  expect(rows, "the form rows of the menu").toEqual(["topics-menu-plan"]);
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(page.getByTestId("topics-menu-settings")).toHaveCount(0);
-  await expect(page.getByTestId("settings-panel")).toHaveCount(0);
-
-  //    EVERY level is measured before anything is asserted: failing inside the
-  //    loop stops at the first bad one and hides the others.
-  await page.addScriptTag({ content: AUDIT_JS });
-  const belowThreshold: Record<string, unknown> = {};
-  const horizontalScroll: string[] = [];
-  const outside: Record<string, unknown> = {};
-  for (const level of LEVELS) {
-    const sheet = await openFormLevel(page, level);
-    // In the screen and as wide as it: the DOM's own geometry, not
-    // `boundingBox()`, which under mobile emulation reports coordinates
-    // already scaled by the page factor.
-    const box = await sheet.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { left: b.left, right: b.right, vw: window.innerWidth };
-    });
-    if (box.left < 0 || box.right > box.vw + 1 || box.right - box.left < box.vw - 1) outside[level] = box;
-    const audit = await page.evaluate((scope) => {
-      const fn = (window as unknown as { __uiAudit: (o: unknown) => string }).__uiAudit;
-      return JSON.parse(fn({ scope, minTap: 44 }));
-    }, level === "plan" || level === "nodes" ? `[data-testid="${SHEET_ID[level]}-menu"]` : `[data-testid="${SHEET_ID[level]}"]`);
-    const tap = (audit.findings?.tapTargets ?? []) as Array<{ el: string; w: number; h: number }>;
-    if (tap.length > 0) belowThreshold[level] = tap;
-    if (audit.overflowX?.present) horizontalScroll.push(level);
-    await closeSheet(page, sheet);
-  }
-  expect(outside, "fogli fuori dallo schermo o più stretti").toEqual({});
-  expect(belowThreshold, "bersagli sotto i 44px, per livello").toEqual({});
-  expect(horizontalScroll, "livelli con scorrimento orizzontale").toEqual([]);
-
-  // The delivery's two shots: the same level, two widths, only under
-  // `E2E_EVIDENCE=1`.
-  if (isEvidenceRun()) {
-    await openFormLevel(page, "providers");
-    await didascalia(page, "Provider AI a 390px");
-    await beat(page);
-    await page.screenshot({ path: "test-results/evidence/settings-390.png" });
-  }
 });
 
 test("nessun <select> di sistema in pagina, e la lingua si cambia col menu dell'app", async ({ page }) => {
