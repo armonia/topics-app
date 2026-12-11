@@ -64,9 +64,10 @@ const OUTBOUND_ENV = {
 };
 
 /** What the turn's model does with its one tool call. */
-type Step = "ask" | "permission" | "mail" | "google" | "end";
+/** `down`: the API is still down, the turn fails with no answer (what a free probe meets). */
+type Step = "ask" | "permission" | "mail" | "google" | "end" | "down";
 
-const TOOL_OF: Record<Exclude<Step, "end">, { name: string; input: Record<string, unknown> }> = {
+const TOOL_OF: Record<Exclude<Step, "end" | "down">, { name: string; input: Record<string, unknown> }> = {
   ask: { name: "mcp__topics__ask_user_question", input: { questions: [{ question: "Which branch?", header: "Branch", options: [{ label: "site" }, { label: "app" }] }] } },
   permission: { name: "Bash", input: { command: "npm publish" } },
   mail: { name: "mcp__topics__send_mail", input: { to: "someone@example.test", subject: "Quote", body: "Here is the quote." } },
@@ -118,7 +119,7 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
 
   /** The bridge call the model's tool makes, run to its end: what the model reads back. */
   const results: string[] = [];
-  const callBridge = async (step: Exclude<Step, "end">, id: string): Promise<string> => {
+  const callBridge = async (step: Exclude<Step, "end" | "down">, id: string): Promise<string> => {
     const { input } = TOOL_OF[step];
     try {
       if (step === "ask") return await callAskUserQuestion(bridgeArgs, input as never, bridgeFetch, quick);
@@ -136,6 +137,10 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
     const step = steps[nth] ?? "end";
     if (step === "end") {
       queueMicrotask(() => handler.onDone({ content: [{ type: "text", text: "ok" }] } as never));
+      return Promise.resolve({ runId: `run-${nth}` });
+    }
+    if (step === "down") {
+      queueMicrotask(() => handler.onError("API Error: 529 overloaded"));
       return Promise.resolve({ runId: `run-${nth}` });
     }
     void (async () => {
@@ -561,7 +566,7 @@ describe("11. two free probes in a row after a woken turn (ripresa: 0 twice)", (
   // which carries no `wake`, and its question stayed pending.
   test("the second probe still refuses its question, and the probes count on the wake's key", async () => {
     const sk = "topic:holds-two-free-probes";
-    const h = await harness(sk, ["end", "end", "ask"]);
+    const h = await harness(sk, ["down", "down", "ask"]);
     try {
       expect((await h.wake()).status).toBe(200);
       await h.settled();
