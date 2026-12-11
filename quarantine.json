@@ -7,7 +7,7 @@
       "sha": "69c139a6c73b7c15be087be3c9a362ab0651ea71",
       "run": "https://github.com/armonia/topics-app/actions/runs/48690697313",
       "log": "\n::group::tests/integration/pty-bridge-identity.test.ts:\n87 |     while (Date.now() < deadline && terminal.getPtyBridgeRuntimeStatus().startedAt == null) {\n88 |       await new Promise((r) => setTimeout(r, 50));\n89 |     }\n90 |     const status = terminal.getPtyBridgeRuntimeStatus();\n91 |     expect(status.implementation, \"a pong without the field left it 'unknown': the panel said 'not identified'\").toBe(\"node\");\n92 |     expect(status.pid).toBe(bridge!.pid!);\n                            ^\nerror: expect(received).toBe(expected)\n\nExpected: 27332\nReceived: 8917\n\n      at <anonymous> (/home/runner/work/topics-app/topics-app/tests/integration/pty-bridge-identity.test.ts:92:24)\n\n::error file=tests/integration/pty-bridge-identity.test.ts,line=92,col=24,title=error: expect(received).toBe(expected)::Expected: 27332%0AReceived: 8917%0A%0A      at <anonymous> (/home/runner/work/topics-app/topics-app/tests/integration/pty-bridge-identity.test.ts:92:24)\n(fail) a reused bridge that does not say what it is > the status names it Node, with its pid and the time it started [220.31ms]\n\n::endgroup::\n\n 0 pass\n 1 fail\n 4 expect() calls\nRan 1 test across 1 file. [320.00ms]\nbun test v1.4.2 (744846f84)\n[Terminal] Connected to PTY bridge daemon\n[Terminal] Bridge socket closed, will reconnect on next use\n",
-      "greens": 3,
+      "greens": 4,
       "owner": "Attilio Cianci <zorahrel@gmail.com>"
     }
   ],
