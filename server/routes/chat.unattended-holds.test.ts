@@ -199,7 +199,19 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
   });
   const person = () => chat({ messages: [{ role: "user", content: "Please do it" }] });
   /** The body the goal loop resends after a turn that left the goal open (`services/goal-continuation.ts`). */
-  const goalNudge = () => chat({ goalNudge: 1, messages: [{ role: "user", content: goalNudgeText("Ship the quote") }] });
+  const goalNudge = (attempt = 1) => chat({ goalNudge: attempt, messages: [{ role: "user", content: goalNudgeText("Ship the quote") }] });
+  /** A person's Retry of that nudge: the same words, without the loop's field (the client resends the row's text). */
+  const retryNudge = () => chat({ messages: [{ role: "user", content: goalNudgeText("Ship the quote") }] });
+  /** The exact body a card's outcome sends (`services/card-outcome-wake.ts`). */
+  const cardOutcome = () => chat({ cardOutcome: true, messages: [{ role: "user", content: "The card you sent to work is done." }] });
+  /** The exact body a mail wait sends when its mail arrives (`mail/waits/chat-wake.ts`). */
+  const mailWake = () => chat({ cardOutcome: true, messages: [{ role: "user", content: "The mail you were waiting for arrived." }] });
+  /** The body the boot resume sends for the chat's last user row (`lib/ripresa-boot.ts`): its words, an attempt, its id. */
+  const bootResume = () => {
+    const last = ctx.db.query(`SELECT id, content FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1`)
+      .get(sessionKey) as { id: string; content: string };
+    return chat({ ripresa: 1, resendOf: last.id, messages: [{ role: "user", content: last.content }] });
+  };
   /** The body the one resume after our tool budget sends (`services/goal-continuation.ts`, mark `ripresa`). */
   const budgetResume = () => chat({ ripresa: 1, messages: [{ role: "user", content: TOOL_BUDGET_RESUME_TEXT }] });
   const agentMessage = () => chat({ fromAgent: true, messages: [{ role: "user", content: "ping from another agent" }] });
@@ -220,7 +232,7 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
     }), url, url.pathname, "POST") as Promise<Response>;
   };
 
-  return { ctx, legs, results, panels, wake, person, goalNudge, budgetResume, agentMessage, settled, finish };
+  return { ctx, legs, results, panels, wake, person, goalNudge, retryNudge, cardOutcome, mailWake, bootResume, budgetResume, agentMessage, settled, finish };
 }
 
 /** A woken turn whose one tool waits for a person: refused, no panel, turn over, session free. */
@@ -375,6 +387,108 @@ describe("5. the resume after our tool budget cut a woken turn", () => {
       expect(h.legs[0]).toMatchObject({ pending: true });
       expect(h.panels().length).toBeGreaterThan(0);
       expect((await h.agentMessage()).status).toBe(409);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
+/** The turn that asks: refused, no panel, the session free for the next agent. */
+async function expectRefused(h: Awaited<ReturnType<typeof harness>>) {
+  expect(h.legs[0]).toMatchObject({ cancelled: true });
+  expect(h.panels()).toEqual([]);
+  await h.settled();
+  expect((await h.agentMessage()).status).toBe(200);
+  await h.settled();
+}
+
+/** The turn that asks: held for the person in front of it, panel up, other agents get 409. */
+async function expectHeld(h: Awaited<ReturnType<typeof harness>>) {
+  expect(h.legs[0]).toMatchObject({ pending: true });
+  expect(h.panels().length).toBeGreaterThan(0);
+  expect((await h.agentMessage()).status).toBe(409);
+}
+
+describe("6. a person's Retry of a nudge that continued a woken turn", () => {
+  test("the next nudge continues the person's turn: its question stays on screen", async () => {
+    const sk = "topic:holds-retry-of-nudge";
+    const h = await harness(sk, ["end", "end", "end", "ask"], undefined, 10);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await h.settled();
+      expect((await h.goalNudge(1)).status).toBe(200);
+      await h.settled();
+      expect((await h.retryNudge()).status).toBe(200);
+      await h.settled();
+      expect((await h.goalNudge(2)).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      await expectHeld(h);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
+describe("7. a card's outcome and a mail wait are wakes for what follows them", () => {
+  for (const kind of ["cardOutcome", "mailWake"] as const) {
+    test(`${kind}: the nudge after it refuses its question`, async () => {
+      const sk = `topic:holds-nudge-after-${kind}`;
+      const h = await harness(sk, ["end", "ask"]);
+      try {
+        expect((await h[kind]()).status).toBe(200);
+        await h.settled();
+        expect((await h.goalNudge()).status).toBe(200);
+        await until(() => h.legs.length > 0);
+        await expectRefused(h);
+      } finally {
+        await h.finish();
+      }
+    });
+  }
+
+  test("cardOutcome: the budget resume after it refuses its question", async () => {
+    const sk = "topic:holds-budget-after-card-outcome";
+    const h = await harness(sk, ["end", "ask"]);
+    try {
+      expect((await h.cardOutcome()).status).toBe(200);
+      await h.settled();
+      expect((await h.budgetResume()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      await expectRefused(h);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
+describe("8. the boot resumes a nudge that continued a woken turn", () => {
+  test("the resume names the nudge's row: the walk goes past it to the wake, the question is refused", async () => {
+    const sk = "topic:holds-boot-resume-of-nudge";
+    const h = await harness(sk, ["end", "end", "ask"]);
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await h.settled();
+      expect((await h.goalNudge()).status).toBe(200);
+      await h.settled();
+      expect((await h.bootResume()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      await expectRefused(h);
+    } finally {
+      await h.finish();
+    }
+  });
+
+  test("the boot resume of a nudge after a person's turn keeps the question on screen", async () => {
+    const sk = "topic:holds-boot-resume-of-person-nudge";
+    const h = await harness(sk, ["end", "end", "ask"], undefined, 10);
+    try {
+      expect((await h.person()).status).toBe(200);
+      await h.settled();
+      expect((await h.goalNudge()).status).toBe(200);
+      await h.settled();
+      expect((await h.bootResume()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      await expectHeld(h);
     } finally {
       await h.finish();
     }
