@@ -14,12 +14,13 @@ import {
   COMMENT_MARKER,
   addedReqIds,
   findAllOverlaps,
+  isStrong,
   isSpecPath,
   registryEdit,
   registryOf,
   parseConfig,
   plan,
-  prAreas,
+  prFiles,
   renderComment,
   type Action,
   type Overlap,
@@ -77,7 +78,7 @@ export async function run(d: Deps): Promise<{ exitCode: number; actions: Action[
   // or edit a registry file pay one REST read.
   const patches = new Map<number, Map<string, string | null>>();
   for (const p of raw) {
-    const needs = p.files.nodes.some((f) => f.changeType === "RENAMED" || registryOf(f.path, d.cfg));
+    const needs = p.files.nodes.some((f) => f.changeType === "RENAMED" || (registryOf(f.path, d.cfg) && !d.cfg.noise.some((r) => r.test(f.path))));
     if (p.isDraft || !needs) continue;
     const rest: { filename: string; previous_filename?: string; patch?: string }[] = (await api(`/repos/${d.repo}/pulls/${p.number}/files?per_page=100`)) ?? [];
     const prev = new Map(rest.map((f) => [f.filename, f.previous_filename ?? null]));
@@ -125,7 +126,7 @@ export async function run(d: Deps): Promise<{ exitCode: number; actions: Action[
       number: p.number,
       title: p.title,
       isDraft: p.isDraft,
-      areas: prAreas(p.files.nodes, d.cfg),
+      files: prFiles(p.files.nodes, d.cfg),
       edits,
       reqIds: addedReqIds(
         wanted.flatMap((w, i) => (w.pr === p.number && w.head ? [{ path: w.path, head: texts.get(`h${i}`) ?? null, base: texts.get(`b${i}`) ?? null }] : [])),
@@ -147,14 +148,15 @@ export async function run(d: Deps): Promise<{ exitCode: number; actions: Action[
   // Closed or merged PR: no longer in the open list, its own label goes too.
   const meOpen = raw.some((p) => p.number === d.me);
   d.log(renderComment(overlaps.get(d.me) ?? [], d.cfg));
+  for (const [n, ov] of overlaps) for (const o of ov) if (n < o.number) d.log(`${isStrong(o) ? "forte" : "debole"}: #${n} ~ #${o.number} ${[...o.areas, ...o.weakAreas].join(", ")}${o.reqIds.length ? ` id ${o.reqIds}` : ""}`);
   for (const a of actions) d.log(`azione: ${JSON.stringify({ ...a, body: undefined })}`);
 
   if (!d.dry) {
     const R = `/repos/${d.repo}`;
-    if (!meOpen) await api(`${R}/issues/${d.me}/labels/${encodeURIComponent(d.cfg.label)}`, { method: "DELETE" });
+    if (!meOpen) for (const l of [d.cfg.label, d.cfg.weakLabel]) await api(`${R}/issues/${d.me}/labels/${encodeURIComponent(l)}`, { method: "DELETE" });
     for (const a of actions) {
-      if (a.kind === "addLabel") await api(`${R}/issues/${a.pr}/labels`, { method: "POST", body: JSON.stringify({ labels: [d.cfg.label] }) });
-      else if (a.kind === "removeLabel") await api(`${R}/issues/${a.pr}/labels/${encodeURIComponent(d.cfg.label)}`, { method: "DELETE" });
+      if (a.kind === "addLabel") await api(`${R}/issues/${a.pr}/labels`, { method: "POST", body: JSON.stringify({ labels: [a.label] }) });
+      else if (a.kind === "removeLabel") await api(`${R}/issues/${a.pr}/labels/${encodeURIComponent(a.label)}`, { method: "DELETE" });
       else if (a.kind === "postComment") await api(`${R}/issues/${a.pr}/comments`, { method: "POST", body: JSON.stringify({ body: a.body }) });
       else if (a.kind === "editComment") await api(`${R}/issues/comments/${a.id}`, { method: "PATCH", body: JSON.stringify({ body: a.body }) });
       else if (a.kind === "setStatus")
