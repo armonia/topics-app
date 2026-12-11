@@ -819,7 +819,7 @@ mod sent_by_turn_tests {
 /// Il testo finale è il resoconto di un turno che ha già scritto con `invia` (quindi non parte)? Fuori dalla chat privata
 /// del proprietario basta un invio. Lì no: il preannuncio non è la risposta, e il testo finale resta privato solo se il
 /// suo contenuto è già partito con un invio.
-pub fn final_is_report(owner_dm: bool, sent_texts: &[String], final_text: &str) -> bool {
+pub fn final_is_report(owner_dm: bool, sent_texts: &[(String, Option<String>)], final_text: &str) -> bool {
     if sent_texts.is_empty() {
         return false;
     }
@@ -828,7 +828,9 @@ pub fn final_is_report(owner_dm: bool, sent_texts: &[String], final_text: &str) 
     }
     let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
     let f = norm(final_text);
-    !f.is_empty() && sent_texts.iter().any(|s| norm(s).contains(&f))
+    // a delivered message has its text emptied in the queue: it is recognised by its fingerprint
+    let digest = crate::outbox::text_digest(final_text);
+    !f.is_empty() && sent_texts.iter().any(|(s, d)| norm(s).contains(&f) || (digest.is_some() && *d == digest))
 }
 
 #[cfg(test)]
@@ -838,19 +840,27 @@ mod final_is_report_tests {
     #[test]
     fn owner_dm_answer_after_a_heads_up_is_delivered() {
         // turno 994744: «Rileggo le chat…» con invia, poi la risposta vera come testo finale
-        let sent = vec!["Rileggo le vostre chat da agosto, poi ti rifaccio la bozza.".to_string()];
+        let sent = vec![("Rileggo le vostre chat da agosto, poi ti rifaccio la bozza.".to_string(), None)];
         assert!(!final_is_report(true, &sent, "Ho riletto la vostra chat da settembre. Il buco viene da Besttime."));
     }
 
     #[test]
     fn owner_dm_final_already_sent_stays_private() {
-        let sent = vec!["Fatto:  la bozza è pronta.".to_string()];
+        let sent = vec![("Fatto:  la bozza è pronta.".to_string(), None)];
         assert!(final_is_report(true, &sent, "Fatto: la bozza\nè pronta."));
     }
 
     #[test]
+    fn owner_dm_final_equal_to_a_delivered_emptied_text_stays_private() {
+        // production: the queue empties the text on delivery, only the fingerprint is left (turn 995691)
+        let sent = vec![(String::new(), crate::outbox::text_digest("X  ciao"))];
+        assert!(final_is_report(true, &sent, "X ciao"));
+        assert!(!final_is_report(true, &sent, "Y"));
+    }
+
+    #[test]
     fn groups_keep_the_report_private() {
-        let sent = vec!["Ci lavoro, l'elenco arriva qui.".to_string()];
+        let sent = vec![("Ci lavoro, l'elenco arriva qui.".to_string(), None)];
         assert!(final_is_report(false, &sent, "Ho risposto nel canale che ci sto lavorando."));
     }
 
@@ -2656,10 +2666,10 @@ impl TurnQueue {
         // il 19/11 (turni 994744, 994790, 994793) e lui ha dovuto scrivere «?». Resta privato solo se è già partito uguale.
         // il turno ha lavorato: un silenzio finale su un messaggio del proprietario non è più una scelta (vedi `owner_awaits_reply`)
         let worked = progress.is_some() || self.now() - started >= OWNER_WORKED_MS;
-        let sent_texts: Vec<String> = if r.meta.retry == 0 {
+        let sent_texts: Vec<(String, Option<String>)> = if r.meta.retry == 0 {
             let db = self.db.lock().unwrap();
-            let mut q = db.prepare("SELECT text FROM outbox WHERE origin = ?1 AND channel = ?2 AND chat = ?3").unwrap();
-            q.query_map((format!("invio:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, String>(0))
+            let mut q = db.prepare("SELECT text, digest FROM outbox WHERE origin = ?1 AND channel = ?2 AND chat = ?3").unwrap();
+            q.query_map((format!("invio:{}", r.id), &r.channel, &r.chat), |x| Ok((x.get::<_, String>(0)?, x.get::<_, Option<String>>(1)?)))
                 .map(|rows| rows.flatten().collect())
                 .unwrap_or_default()
         } else {
@@ -3364,7 +3374,7 @@ mod wait_tests {
         q.idle().await;
         let replies: Vec<String> = {
             let c = db.lock().unwrap();
-            let mut s = c.prepare("SELECT text FROM outbox WHERE origin LIKE 'turno:%' ORDER BY id").unwrap();
+            let mut s = c.prepare("SELECT text, digest FROM outbox WHERE origin LIKE 'turno:%' ORDER BY id").unwrap();
             s.query_map([], |r| r.get(0)).unwrap().flatten().collect()
         };
         assert_eq!(replies.len(), 2, "il primo turno, poi gli altri due insieme: {replies:?}");
@@ -3386,7 +3396,7 @@ mod wait_tests {
         let m = Inbound { channel: "discord".into(), account: "default".into(), chat: "c".into(), user: "7".into(), chat_type: "dm", text: "ok vai".into(), msg_id: Some("1".into()), ..Default::default() };
         assert!(q.receive(&m));
         q.idle().await;
-        let text: String = db.lock().unwrap().query_row("SELECT text FROM outbox WHERE origin LIKE 'turno:%'", [], |r| r.get(0)).unwrap();
+        let text: String = db.lock().unwrap().query_row("SELECT text, digest FROM outbox WHERE origin LIKE 'turno:%'", [], |r| r.get(0)).unwrap();
         assert_eq!(text, stopped_text());
     }
 }

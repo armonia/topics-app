@@ -97,8 +97,12 @@ impl Harness {
     /// Runs one cron turn to `channel`/`chat` and checks what `jc s` sent; returns the rows the final text left in the
     /// queue (origin `turno:<id>`).
     async fn run(&self, channel: &str, chat: &str) -> Vec<String> {
+        self.run_as(channel, chat, "cron").await
+    }
+
+    async fn run_as(&self, channel: &str, chat: &str, chat_type: &'static str) -> Vec<String> {
         let meta = Meta { agent: "main".into(), owner: true, ..Default::default() };
-        self.queue.submit(Submit { key: "cron:regia".into(), channel, chat, thread: None, chat_type: "cron", text: "guarda le sessioni", meta });
+        self.queue.submit(Submit { key: "cron:regia".into(), channel, chat, thread: None, chat_type, text: "guarda le sessioni", meta });
         if let Sends::Text = self.sends {
             self.deliver_sent_text().await;
         }
@@ -205,5 +209,23 @@ async fn a_cron_that_sent_a_file_and_says_no_reply_stays_silent() {
     let h = Harness::new("no-reply", Sends::File, "NO_REPLY");
     let rows = h.run("whatsapp", "1000000000001@lid").await;
     assert!(rows.is_empty(), "NO_REPLY sends nothing: {:?}", h.outbox());
+    h.done();
+}
+
+// The owner's direct chat (not a cron): `jc s "X"` is delivered and its queue row emptied, then the turn ends with the
+// same "X". The duplicate check must still recognise it (23/11, turn 995691): sent twice before.
+#[tokio::test]
+async fn an_owner_dm_turn_does_not_repeat_a_delivered_text_as_its_final_text() {
+    let h = Harness::new("dm-same-text", Sends::Text, SENT);
+    let rows = h.run_as("whatsapp", "1000000000001@lid", "dm").await;
+    assert!(rows.is_empty(), "the text already delivered with `jc s` does not leave a second time: {:?}", h.outbox());
+    h.done();
+}
+
+#[tokio::test]
+async fn an_owner_dm_turn_still_delivers_a_different_final_text_after_a_sent_one() {
+    let h = Harness::new("dm-other-text", Sends::Text, "Altra cosa: ecco la risposta vera.");
+    let rows = h.run_as("whatsapp", "1000000000001@lid", "dm").await;
+    assert!(h.final_queued(&rows), "a different final text is the answer: {:?}", h.outbox());
     h.done();
 }
