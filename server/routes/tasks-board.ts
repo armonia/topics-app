@@ -22,7 +22,8 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
-import { sightOkHoldOf } from "../services/visual-ok-gate";
+import { carriesAgentCredential, isSightOkYes, sightOkHoldOf } from "../services/visual-ok-gate";
+import { AGENT_AUTHOR } from "../../shared/comment-author";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -1373,8 +1374,14 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const body = (await readJSON(req)) as any;
       try {
         let delivery: import('../../shared/task-comment-ack').TaskCommentAcknowledgement['delivery'] = 'note';
+        // An agent's credential on the person's route writes an agent's row: it never reads as a person's ok.
+        const commentAuthor = carriesAgentCredential(req.headers) ? AGENT_AUTHOR : HUMAN;
+        // Read BEFORE the comment is saved: the yes below has to know whether this card was still waiting for one.
+        const sightOkWanted = commentAuthor === HUMAN && body?.quiet !== true && isSightOkYes(body?.content)
+          ? await sightOkHoldOf(svc.get(bComments.taskId, { projectId: bComments.projectId }), bComments.taskId, opts?.deliveryFiles)
+          : null;
         const comment = svc.addComment({
-          taskId: bComments.taskId, author: HUMAN, content: body?.content,
+          taskId: bComments.taskId, author: commentAuthor, content: body?.content,
           mentions: Array.isArray(body?.mentions) ? body.mentions : undefined,
           media: filterMedia(body?.media),
           projectId: bComments.projectId, origin: actionOrigin,
@@ -1500,6 +1507,30 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             { force: body?.force },
           );
           if (intercepted) return intercepted;
+        }
+        // A PERSON'S YES ON A CARD WAITING FOR THE SIGHT-OK LANDS IT. The comment above is that ok
+        // (`hasSightOk` reads it); falling through would reject and resume the agent, whose
+        // re-delivery moves `review_at` past it, so the ok never counted (card afc2db15). Same path
+        // as the land button: the card stays in review and the land closes it.
+        if (sightOkWanted && task && task.status === "review" && !task.parentTaskId && !isLandedWork(task) && !task.archived) {
+          const gated = await gateThenLoadBeforeLand({ svc, checksRedGate, json }, bComments.projectId, bComments.taskId, undefined);
+          if ("response" in gated) {
+            let why = "";
+            try { why = String(((await gated.response.clone().json()) as { error?: unknown })?.error ?? ""); } catch { /* the reason is optional */ }
+            try {
+              svc.addComment({
+                taskId: bComments.taskId, author: "system", kind: "service", projectId: bComments.projectId, origin: actionOrigin,
+                content: `Ok a vista registrato: la card resta in review, ma il land è fermo${why ? `: ${why}` : "."}`, // allow-italian: line shown on the board
+              });
+            } catch { /* the line is an explanation: it never fails the saved comment */ }
+            const held = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
+            if (held) broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: held });
+            return json({ ...comment, delivery: 'note' }, 201);
+          }
+          const ticket = enqueueLand(bComments.projectId, bComments.taskId);
+          const queued = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task ?? gated.task;
+          broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: queued });
+          return json({ ...comment, delivery: 'note', landing: ticket }, 201);
         }
         if (deadQuestionClick) {
           try {

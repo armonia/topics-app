@@ -12,6 +12,7 @@
  *
  * @covers LAYOUT-02
  */
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, deleteAllTerminalSessions } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
@@ -113,7 +114,11 @@ test("MOBILE-POLISH-03: a tap never opens a hover tooltip", async ({ page, reque
   // A control with a `title` that stays on screen after the tap (it opens a
   // sheet, it does not navigate): the delegate moves the `title` to `data-tip`
   // the moment it decides to show a tooltip, synchronously on `mouseover`.
-  const target = page.getByTestId("sidebar-topics-menu");
+  // Since the home lost its top row the control is the bell at the head of the
+  // Profile pane: the Topics menu next to it is a DS Button, which names itself
+  // with `data-tip` from the start and has no native `title` to test.
+  const tools = await openPhoneHomeTools(page);
+  const target = tools.getByTestId("inbox-button");
   await expect(target).toBeVisible();
   const title = await target.getAttribute("title");
   expect(title).toBeTruthy();
@@ -121,8 +126,10 @@ test("MOBILE-POLISH-03: a tap never opens a hover tooltip", async ({ page, reque
   // The compatibility `mouseover` that follows a tap is gone through already:
   // after the tap the attribute is still a `title`, not a pending tooltip.
   await expect(page.getByTestId("app-tooltip")).toHaveCount(0);
-  const stillTitled = await page.locator(`[data-tip]`).count();
-  expect(stillTitled).toBe(0);
+  // Read on the target, not page-wide: DS Buttons name themselves with
+  // `data-tip` by design, so a page-wide count would measure the DS, not the tap.
+  expect(await target.getAttribute("data-tip")).toBeNull();
+  expect(await target.getAttribute("title")).toBe(title);
 });
 
 test("MOBILE-POLISH-04: a pane stacked under another in the same cell is shown alone", async ({ page, request }) => {

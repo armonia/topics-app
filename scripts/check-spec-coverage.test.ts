@@ -23,6 +23,13 @@ const SCRIPT = resolve(import.meta.dir, "check-spec-coverage.ts");
 const UNTRACED_SCRIPT = resolve(import.meta.dir, "check-untraced-tests.ts");
 const dirs: string[] = [];
 
+// A bare "R2" also matches the fixture path the gate echoes ("mappa di copertura -> /tmp/topics-tt-XXXXXX/spec-coverage-XXXXXX/..."):
+// mkdtemp suffixes are random [A-Za-z0-9], so roughly 1 run in 350 a "not R2" assertion went red on a path
+// that happened to spell it. Match the rule's section header the gate prints instead.
+function ruleHeader(rule: string): string {
+  return `\n${rule} \u2014`;
+}
+
 function fixtureRoot(): string {
   const dir = mkdtempSync(join(tmpdir(), "spec-coverage-"));
   dirs.push(dir);
@@ -78,7 +85,7 @@ describe("check-spec-coverage: R1 vs an open change's delta", () => {
 
     const { code, out } = await run(root);
     expect(code).toBe(0);
-    expect(out).not.toContain("R1");
+    expect(out).not.toContain(ruleHeader("R1"));
   });
 
   test("an id that resolves nowhere — not in the specs, not in any open change — stays R1 DANGLING", async () => {
@@ -94,7 +101,7 @@ describe("check-spec-coverage: R1 vs an open change's delta", () => {
 
     const { code, out } = await run(root);
     expect(code).toBe(1);
-    expect(out).toContain("R1");
+    expect(out).toContain(ruleHeader("R1"));
     expect(out).toContain("LAYOUT-99");
   });
 
@@ -111,7 +118,7 @@ describe("check-spec-coverage: R1 vs an open change's delta", () => {
 
     const { code, out } = await run(root);
     expect(code).toBe(1);
-    expect(out).toContain("R1");
+    expect(out).toContain(ruleHeader("R1"));
     expect(out).toContain("LAYOUT-34");
   });
 });
@@ -142,7 +149,7 @@ describe("check-spec-coverage: the joint units spec-flow's D19 reads", () => {
 
     const { code, out, map } = await runWithMap(root);
     expect(code).toBe(0);
-    expect(out).not.toContain("R2");
+    expect(out).not.toContain(ruleHeader("R2"));
     expect(map.joint).toEqual([{ ids: ["LEFT-01", "RIGHT-01"], file: "scripts/meeting.test.ts", channel: "covers" }]);
   });
 
@@ -191,8 +198,8 @@ describe("check-spec-coverage: the joint units spec-flow's D19 reads", () => {
 
     const { code, out, map } = await runWithMap(root);
     expect(code).toBe(0);
-    expect(out).not.toContain("R4");
-    expect(out).not.toContain("R3");
+    expect(out).not.toContain(ruleHeader("R4"));
+    expect(out).not.toContain(ruleHeader("R3"));
     expect(map.joint).toHaveLength(1);
   });
 });
@@ -238,7 +245,7 @@ describe("check-spec-coverage: R8, an id ADDED twice", () => {
 
     const { code, out } = await run(root);
     expect(code).toBe(1);
-    expect(out).toContain("R8");
+    expect(out).toContain(ruleHeader("R8"));
     expect(out).toContain("new-wave");
   });
 
@@ -251,7 +258,7 @@ describe("check-spec-coverage: R8, an id ADDED twice", () => {
 
     const { code, out } = await run(root);
     expect(code).toBe(1);
-    expect(out).toContain("R8");
+    expect(out).toContain(ruleHeader("R8"));
     expect(out).toContain("DEMO-02");
   });
 
@@ -267,6 +274,6 @@ describe("check-spec-coverage: R8, an id ADDED twice", () => {
 
     const { code, out } = await run(root);
     expect(code).toBe(0);
-    expect(out).not.toContain("R8");
+    expect(out).not.toContain(ruleHeader("R8"));
   });
 });
