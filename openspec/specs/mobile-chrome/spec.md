@@ -87,6 +87,8 @@ il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 - **GIVEN** un viewport da telefono con `--sat` a 24px e `--sab` a 34px
 - **WHEN** si apre Cerca
 - **THEN** si apre il foglio delle porte (`data-door-sheet`), non una pagina a schermo pieno
+- **AND** il fondo computato del foglio è quello della superficie del design system (`glass-surface`), mai un altro grigio
+- **AND** il foglio sta a 6px dal vetro in basso e ai lati
 - **AND** il foglio e il campo stanno sotto `--sat` e l'ultima riga sta sopra l'indicatore
 - **AND** il foglio si chiude dal suo bottone di chiusura
 
