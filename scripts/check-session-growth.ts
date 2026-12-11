@@ -115,7 +115,7 @@ export interface GrowthBaseline {
    */
   webkit?: {
     budget: { dom_nodes: number; retained_nodes: number };
-    /** Metrics printed but never failing: the WebKit live-node census depends on GC timing. */
+    /** Metrics printed but never failing: the WebKit live-node census follows GC timing. */
     advisory?: RatioKey[];
     guards: GrowthGuards;
     baseline_cycle: number;
