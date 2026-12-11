@@ -203,9 +203,16 @@ export async function expectSoundLayout(page: Page, view: string, opts: { touch:
   // Soft: the picture is still taken, so one red run shows both what broke and how it looks.
   const layout = KNOWN.filter((k) => !k.line.endsWith("shows no focus ring"));
   const read = async () => ratchet(view, await layoutViolations(page, opts), layout);
+  // Polled until the reading holds still for a second (a pane restored behind the
+  // column mounts late, and its targets count too), at most ten seconds.
   let r = await read();
-  for (const end = Date.now() + 3_000; (r.fresh.length > 0 || r.stale.length > 0) && Date.now() < end; r = await read()) {
+  let since = Date.now();
+  for (const end = Date.now() + 10_000; Date.now() < end && Date.now() - since < 1_000; ) {
     await page.waitForTimeout(250);
+    const next = await read();
+    if (JSON.stringify(next) !== JSON.stringify(r)) since = Date.now();
+    r = next;
+    if (r.fresh.length === 0 && r.stale.length === 0) break;
   }
   // One machine-readable line per new defect: scripts/visual-known.sh turns them into entries.
   for (const line of r.fresh) console.log(`KNOWN-CANDIDATE ${JSON.stringify({ view, line })}`);

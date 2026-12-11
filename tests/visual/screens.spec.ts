@@ -151,6 +151,12 @@ test("MOBILE-CHROME-03 home on a square screen", async ({ page }) => {
 
 test("chat", async ({ page }) => {
   await page.goto(`${E2E_BASE}/tab/chat/${chatId}`);
+  // On the phone the address may land on the list with the chat behind it (the
+  // baseline once was the home): open it the way a finger does, from its row.
+  if (isPhone() && !(await page.getByTestId("chat-input-area").first().isVisible())) {
+    await page.getByText(TOPICS[0]).first().tap();
+  }
+  await expect(page.getByTestId("chat-input-area").first()).toBeVisible();
   await expect(page.getByText("Prepara il preventivo")).toBeVisible();
   await settle(page);
   await shoot(page, "chat");
