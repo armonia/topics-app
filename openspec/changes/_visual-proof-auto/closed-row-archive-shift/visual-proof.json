@@ -98,5 +98,15 @@
       "3440": "door-row-open-3440.jpg"
     },
     "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowMenuItem.tsx",
+    "widths": {
+      "375": "door-row-open-375.jpg",
+      "768": "door-row-open-768.jpg",
+      "1440": "door-row-open-1440.jpg",
+      "3440": "door-row-open-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   }
 ]
