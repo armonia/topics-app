@@ -3,7 +3,7 @@
  * channel and the push with the Continua / Pausa fino a domani buttons, each
  * naming the points, the limit and the two heaviest chats or cards with their
  * model.
- * @covers USAGE-30, USAGE-35
+ * @covers USAGE-30, USAGE-36
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
