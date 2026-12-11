@@ -1127,6 +1127,26 @@ SHA-256 combacia con lo `SHASUMS256.txt` della stessa release.
 - **WHEN** `install-bun.sh` lo scarica
 - **THEN** SHALL uscire non-zero senza installare niente
 
+### Requirement: BOOT-NODE-01 — La build della release gira su un Node che Vite accetta
+
+`scripts/release.sh` SHALL compilare il client con un Node che soddisfa
+`engines.node` di `package.json`, scelto da `scripts/pinned-node.sh` fra il
+`node` del PATH e i posti noti, e messo in testa al PATH per la build. Da una
+shell di login il primo `node` era la v18 e Vite 7 moriva con
+`crypto.hash is not a function` (release del 11/12). Se nessun Node va bene la
+release SHALL fermarsi PRIMA di installare o compilare, con un messaggio che
+nomina il minimo. Nessun Node SHALL essere scaricato.
+
+#### Scenario: il node del PATH è troppo vecchio
+- **GIVEN** un node 18 sul PATH e un node 26 in un posto noto
+- **WHEN** `pinned-node.sh` sceglie
+- **THEN** SHALL stampare il percorso del 26
+
+#### Scenario: nessun node adatto
+- **GIVEN** solo un node 18
+- **WHEN** `pinned-node.sh` sceglie
+- **THEN** SHALL uscire non-zero e il messaggio SHALL nominare il minimo e le versioni trovate
+
 
 ### Requirement: RUNTIME-22 — «Pulito» è un conteggio, non un giudizio di chi ha lavorato
 

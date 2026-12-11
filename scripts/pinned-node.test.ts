@@ -4,6 +4,7 @@
  * From a login shell (`sh -lc`, as the cron jobs run) the first `node` on PATH
  * was v18 and the client build died with `crypto.hash is not a function`.
  * `pinned-node.sh` picks a Node satisfying engines.node, or fails before building.
+ * @covers BOOT-NODE-01
  */
 import { describe, it, expect, afterAll } from "bun:test";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "fs";
