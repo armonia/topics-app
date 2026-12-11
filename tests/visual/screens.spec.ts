@@ -98,7 +98,8 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // depends on timing, so the picture has no focus and the ring is asserted apart,
   // AFTER the picture: focusing a field can open its popover (the board's filters).
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? shape : undefined });
+  // The phone and the desktop share view names: the KNOWN key carries the project.
+  await expectSoundLayout(page, isPhone() ? view : `desktop ${view}`, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
   // What no fixture fixes: the machine's live memory and CPU, the connection dot that
   // follows the socket, this install's random id.
