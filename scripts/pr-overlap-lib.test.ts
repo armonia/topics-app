@@ -7,28 +7,41 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { addedReqIds, findAllOverlaps, parseConfig, plan, prAreas, registryEdit, registryTouch, renderComment, reqIdCollisions, type PrInfo, type PrState } from "./pr-overlap-lib";
+import { addedReqIds, findAllOverlaps, parseConfig, plan, prFiles, registryEdit, registryOf, registryTouch, renderComment, reqIdCollisions, type PrInfo, type PrState } from "./pr-overlap-lib";
 import { run } from "./pr-overlap";
 
 const cfg = parseConfig(readFileSync(join(import.meta.dir, "../.github/pr-overlap.json"), "utf8"));
 const spec = (cap: string) => `openspec/specs/${cap}/spec.md`;
 const req = (id: string) => `### Requirement: ${id} - titolo\n`;
 const pr = (number: number, paths: string[], extra: Partial<PrInfo> = {}): PrInfo => ({
-  number, title: `t${number}`, isDraft: false, reqIds: [], areas: prAreas(paths.map((path) => ({ path })), cfg), ...extra,
+  number, title: `t${number}`, isDraft: false, reqIds: [], files: prFiles(paths.map((path) => ({ path })), cfg), ...extra,
 });
 const ov = (...prs: PrInfo[]) => findAllOverlaps(prs);
 
 describe("areas", () => {
-  test("two PRs on different files of the same component folder overlap", () => {
-    const o = ov(pr(2817, ["client/src/components/Mobile/ChromeBar.tsx"]), pr(2818, ["client/src/components/Mobile/Inbox.tsx"]));
-    expect(o.get(2817)![0].areas).toEqual(["client/src/components/Mobile"]);
+  test("different files of the same component folder: WEAK overlap, weak label and text, no strong label", () => {
+    const o = ov(pr(2872, ["client/src/components/Mobile/TopicTree.tsx"]), pr(2948, ["client/src/components/Mobile/InboxPanel.tsx"]));
+    expect(o.get(2872)![0]).toMatchObject({ areas: [], weakAreas: ["client/src/components/Mobile"] });
+    const acts = plan([st(2872)], o, 2872, cfg);
+    expect(acts.filter((a) => a.kind === "addLabel").map((a) => a.kind === "addLabel" && a.label)).toEqual([cfg.weakLabel]);
+    const body = renderComment(o.get(2872)!, cfg);
+    expect(body).toContain("stessa area, file diversi: guarda se vi pestate i piedi");
+    expect(body).not.toContain(cfg.texts.header.slice(0, 20));
+  });
+  test("same file in the same folder: STRONG, strong label and text only", () => {
+    const f = "client/src/components/Mobile/Inbox.tsx";
+    const o = ov(pr(1, [f, "client/src/components/Mobile/A.tsx"]), pr(2, [f]));
+    expect(o.get(1)![0]).toMatchObject({ areas: ["client/src/components/Mobile"], weakAreas: [] });
+    const labels = plan([st(1, { labels: [cfg.weakLabel] })], o, 1, cfg).filter((a) => a.kind === "addLabel" || a.kind === "removeLabel");
+    expect(labels).toEqual([{ kind: "addLabel", pr: 1, label: cfg.label }, { kind: "removeLabel", pr: 1, label: cfg.weakLabel }]);
+    expect(renderComment(o.get(1)!, cfg)).not.toContain("file diversi");
   });
   test("same capability through a change delta and the main spec", () => {
     const o = ov(pr(1, ["openspec/changes/x/specs/mobile-chrome/spec.md"]), pr(2, [spec("mobile-chrome")]));
-    expect(o.get(1)![0].areas).toEqual(["capability mobile-chrome"]);
+    expect(o.get(1)![0].weakAreas).toEqual(["capability mobile-chrome"]);
   });
   test("a rename counts on its old path too", () => {
-    const a = { ...pr(1, []), areas: prAreas([{ path: "client/src/lib/new.ts", previousPath: "client/src/lib/old.ts" }], cfg) };
+    const a = { ...pr(1, []), files: prFiles([{ path: "client/src/lib/new.ts", previousPath: "client/src/lib/old.ts" }], cfg) };
     expect(ov(a, pr(2, ["client/src/lib/old.ts"])).get(2)).toHaveLength(1);
   });
   test("package.json, lockfiles, changelog and shared test helpers are noise", () => {
@@ -111,6 +124,25 @@ describe("registry files", () => {
     expect(ov(e(1, unit), e(2, gates)).get(1)).toEqual([]);
     expect(ov(e(1, gates), e(2, gates)).get(1)![0].areas).toEqual([f]);
     expect(ov(e(1, unit), e(2, null)).get(1)).toHaveLength(1);
+  });
+});
+
+describe("test files", () => {
+  // Real case: 2948 edits around line 50, 2997 around 92 and 178 of the same e2e spec.
+  const f = "tests/e2e/mobile-inbox.spec.ts";
+  const body = Array.from({ length: 200 }, (_, i) => `  await step${i}(page);`);
+  const ins = (at: number, row: string) => `@@ -${at},2 +${at},3 @@\n ${body[at - 1]}\n+  ${row}\n ${body[at]}`;
+  const rew = (at: number) => `@@ -${at},1 +${at},1 @@\n-${body[at - 1]}\n+  await changed${at}(page);`;
+  const e = (n: number, patch: string) => pr(n, [f], { edits: { [f]: registryEdit(patch, null, null) } });
+  test("a test file is a registry, also by suffix", () => {
+    expect(registryOf(f, cfg)).not.toBeNull();
+    expect(registryOf("client/src/lib/x.test.ts", cfg)).not.toBeNull();
+  });
+  test("hunks far apart in the same spec do not overlap", () => {
+    expect(ov(e(2948, ins(50, "await a(page);")), e(2997, `${ins(92, "await b(page);")}\n${ins(178, "await c(page);")}`)).get(2948)).toEqual([]);
+  });
+  test("hunks that touch in the same spec are a STRONG overlap", () => {
+    expect(ov(e(1, rew(50)), e(2, ins(50, "await x(page);"))).get(1)![0].areas).toEqual([f]);
   });
 });
 

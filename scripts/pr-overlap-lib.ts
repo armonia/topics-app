@@ -6,8 +6,10 @@ export const COMMENT_MARKER = "<!-- pr-overlap -->";
 
 export type OverlapConfig = {
   label: string;
+  /** Label for weak overlaps only (same area, different files): never together with `label`. */
+  weakLabel: string;
   statusContext: string;
-  texts: Record<"none" | "header" | "blocking" | "areas" | "statusOk" | "statusClash", string>;
+  texts: Record<"none" | "header" | "weakHeader" | "blocking" | "areas" | "weak" | "statusOk" | "statusClash", string>;
   noise: RegExp[];
   areas: { match: RegExp; area: string }[];
   /** Files where every PR adds its own row (lists, workflow jobs): they overlap only where the edits touch. */
@@ -17,9 +19,10 @@ export type OverlapConfig = {
 /** Repo config (.github/pr-overlap.json): every repo-specific word lives there, not here. */
 export function parseConfig(raw: string): OverlapConfig {
   const j = JSON.parse(raw);
-  for (const k of ["label", "statusContext", "texts", "noise", "areas"]) if (j[k] == null) throw new Error(`pr-overlap config: manca ${k}`);
+  for (const k of ["label", "weakLabel", "statusContext", "texts", "noise", "areas"]) if (j[k] == null) throw new Error(`pr-overlap config: manca ${k}`);
   return {
     label: j.label,
+    weakLabel: j.weakLabel,
     statusContext: j.statusContext,
     texts: j.texts,
     noise: j.noise.map((r: string) => new RegExp(r)),
@@ -42,6 +45,19 @@ export function areaOf(path: string, cfg: OverlapConfig): string | null {
 }
 
 export type PrFile = { path: string; previousPath?: string | null };
+/** A non-noise path a PR touches, with its area. */
+export type AreaFile = { path: string; area: string };
+/** Files of a PR with their areas; a rename counts on both sides. */
+export function prFiles(files: PrFile[], cfg: OverlapConfig): AreaFile[] {
+  const out = new Map<string, string>();
+  for (const f of files) {
+    for (const p of [f.path, f.previousPath]) {
+      const a = p ? areaOf(p, cfg) : null;
+      if (p && a) out.set(p, a);
+    }
+  }
+  return [...out].sort(([x], [y]) => x.localeCompare(y)).map(([path, area]) => ({ path, area }));
+}
 /** Areas of a PR; a rename counts on both sides, or moving a file away from someone hides the clash. */
 export function prAreas(files: PrFile[], cfg: OverlapConfig): string[] {
   const out = new Set<string>();
@@ -160,29 +176,46 @@ export type PrInfo = {
   number: number;
   title: string;
   isDraft: boolean;
-  areas: string[];
+  files: AreaFile[];
   reqIds: string[];
   edits?: Record<string, RegistryEdit | null>;
 };
-export type Overlap = { number: number; title: string; areas: string[]; reqIds: string[] };
+/**
+ * `areas`: STRONG, the same file edited by both where the edits touch (registry
+ * and test files only where hunks meet). `weakAreas`: same area through different
+ * files, worth a look but not a queue. `reqIds`: blocking.
+ */
+export type Overlap = { number: number; title: string; areas: string[]; weakAreas: string[]; reqIds: string[] };
+export const isStrong = (o: Overlap) => o.areas.length > 0 || o.reqIds.length > 0;
 
 /** Overlaps of every open PR with every other. Drafts take no part: they are not asking to land. */
 export function findAllOverlaps(prs: PrInfo[]): Map<number, Overlap[]> {
   const live = prs.filter((p) => !p.isDraft);
   const out = new Map<number, Overlap[]>(prs.map((p) => [p.number, []]));
   for (const me of live) {
-    const mine = new Set(me.areas);
     const myIds = new Set(me.reqIds);
     for (const o of live) {
       if (o.number === me.number) continue;
-      const areas = o.areas.filter((a) => {
-        if (!mine.has(a)) return false;
-        const x = me.edits?.[a];
-        const y = o.edits?.[a];
-        return !(x && y) || registryTouch(x, y);
-      });
+      const theirs = new Set(o.files.map((f) => f.path));
+      const strong = new Set<string>();
+      for (const f of me.files) {
+        if (!theirs.has(f.path)) continue;
+        const x = me.edits?.[f.path];
+        const y = o.edits?.[f.path];
+        if (!(x && y) || registryTouch(x, y)) strong.add(f.area);
+      }
+      const mine = new Set(me.files.map((f) => f.path));
+      const weak = new Set<string>();
+      const otherAreas = new Set(o.files.map((f) => f.area));
+      for (const f of me.files) {
+        if (strong.has(f.area) || !otherAreas.has(f.area)) continue;
+        // Different files in a shared area: one side has a file the other does not.
+        const differ = (a: AreaFile[], b: Set<string>) => a.some((g) => g.area === f.area && !b.has(g.path));
+        if (differ(me.files, theirs) || differ(o.files, mine)) weak.add(f.area);
+      }
       const reqIds = o.reqIds.filter((id) => myIds.has(id));
-      if (areas.length || reqIds.length) out.get(me.number)!.push({ number: o.number, title: o.title, areas, reqIds });
+      if (strong.size || weak.size || reqIds.length)
+        out.get(me.number)!.push({ number: o.number, title: o.title, areas: [...strong].sort(), weakAreas: [...weak].sort(), reqIds });
     }
   }
   return out;
@@ -192,14 +225,14 @@ const fill = (t: string, v: Record<string, string | number>) => t.replace(/\{(\w
 
 export function renderComment(overlaps: Overlap[], cfg: OverlapConfig): string {
   if (overlaps.length === 0) return `${COMMENT_MARKER}\n${cfg.texts.none}`;
-  const lines = [COMMENT_MARKER, fill(cfg.texts.header, { n: overlaps.length }), ""];
+  const header = overlaps.some(isStrong) ? cfg.texts.header : cfg.texts.weakHeader;
+  const lines = [COMMENT_MARKER, fill(header, { n: overlaps.length }), ""];
+  const list = (xs: string[]) => xs.slice(0, 8).map((a) => `\`${a}\``).join(", ") + (xs.length > 8 ? ` +${xs.length - 8}` : "");
   for (const o of overlaps) {
     const parts: string[] = [];
     if (o.reqIds.length) parts.push(fill(cfg.texts.blocking, { ids: o.reqIds.join(", ") }));
-    if (o.areas.length) {
-      const shown = o.areas.slice(0, 8).map((a) => `\`${a}\``).join(", ") + (o.areas.length > 8 ? ` +${o.areas.length - 8}` : "");
-      parts.push(fill(cfg.texts.areas, { areas: shown }));
-    }
+    if (o.areas.length) parts.push(fill(cfg.texts.areas, { areas: list(o.areas) }));
+    if (o.weakAreas.length) parts.push(fill(cfg.texts.weak, { areas: list(o.weakAreas) }));
     lines.push(`- #${o.number} ${o.title}: ${parts.join(" · ")}`);
   }
   return lines.join("\n");
@@ -214,7 +247,7 @@ export type PrState = {
   status: string | null;
 };
 export type Action =
-  | { kind: "addLabel" | "removeLabel"; pr: number }
+  | { kind: "addLabel" | "removeLabel"; pr: number; label: string }
   | { kind: "postComment"; pr: number; body: string }
   | { kind: "editComment"; pr: number; id: number; body: string }
   | { kind: "setStatus"; pr: number; sha: string; state: "success" | "failure"; description: string };
@@ -228,9 +261,14 @@ export function plan(states: PrState[], overlaps: Map<number, Overlap[]>, me: nu
   const acts: Action[] = [];
   for (const s of states) {
     const ov = overlaps.get(s.number) ?? [];
-    const has = s.labels.includes(cfg.label);
-    if (ov.length && !has) acts.push({ kind: "addLabel", pr: s.number });
-    if (!ov.length && has) acts.push({ kind: "removeLabel", pr: s.number });
+    const strong = ov.some(isStrong);
+    const want = (label: string, on: boolean) => {
+      const has = s.labels.includes(label);
+      if (on && !has) acts.push({ kind: "addLabel", pr: s.number, label });
+      if (!on && has) acts.push({ kind: "removeLabel", pr: s.number, label });
+    };
+    want(cfg.label, strong);
+    want(cfg.weakLabel, !strong && ov.length > 0);
     const body = renderComment(ov, cfg);
     if (s.sticky && s.sticky.body.trim() !== body.trim()) acts.push({ kind: "editComment", pr: s.number, id: s.sticky.id, body });
     else if (!s.sticky && ov.length) acts.push({ kind: "postComment", pr: s.number, body });
