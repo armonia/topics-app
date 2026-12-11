@@ -358,7 +358,7 @@ pub fn work_rules(t: &Turn, exe: &str) -> String {
          "- «Ricordami…», «avvisami alle…»: da qui non si programma niente; una riga `PER JARVIS:` con giorno, ora locale e testo del promemoria, e la chat lo riceve da lui.".to_string(),
          "")
     } else if is_cron(t) {
-        (format!("- Questo lavoro programmato si fa tutto in questo turno, fino al risultato o a un blocco preciso, anche se dura: nessuno aspetta una prima riga. Quindi niente presa in carico e niente `{exe} s` verso la destinazione del lavoro (dopo un `{exe} s` lì il testo finale non parte più, nemmeno `AUTOMATION_FAILED`), e niente lavori in background con risveglio (il giro si giudica solo dal testo finale): un comando lungo lo lanci e ne aspetti l'esito nel turno. Un sottoagente con spawn_agent solo se ne aspetti il risultato prima di chiudere."),
+        (format!("- Questo lavoro programmato si fa tutto in questo turno, fino al risultato o a un blocco preciso, anche se dura: nessuno aspetta una prima riga. Quindi niente presa in carico e niente `{exe} s` verso la destinazione del lavoro (dopo un `{exe} s` lì il testo finale non parte più, nemmeno `AUTOMATION_FAILED`; solo nella chat diretta del proprietario, se con `{exe} s` hai mandato soltanto file, il testo finale parte comunque, tranne `AUTOMATION_FAILED`), e niente lavori in background con risveglio (il giro si giudica solo dal testo finale): un comando lungo lo lanci e ne aspetti l'esito nel turno. Un sottoagente con spawn_agent solo se ne aspetti il risultato prima di chiudere."),
          String::new(),
          "o con un altro lavoro programmato",
          cron_add,
@@ -885,6 +885,28 @@ pub fn is_stopped(why: &str) -> bool {
     why.contains("turno chiuso come stopped")
 }
 
+/// How `wait_done` says the answer is gone with nothing in its place; `is_vanished` recognises it.
+const VANISHED: &str = "la risposta del turno è sparita";
+
+/// The answer of the turn is gone from Topics and nothing replaced it: after a restart, or dropped because an abort
+/// came before it wrote anything (topics-abort.ts `discardIfEmptyTurn`).
+pub fn is_vanished(why: &str) -> bool {
+    why.contains(VANISHED)
+}
+
+/// When the turn in flight of each Topics chat was last aborted with `stop`, by chat id.
+static ABORTED: std::sync::LazyLock<std::sync::Mutex<HashMap<String, Instant>>> = std::sync::LazyLock::new(Default::default);
+
+/// How long after a `stop` an answer gone from Topics counts as dropped by it: Topics drops an empty answer at once,
+/// and the run sees the 404 within 3-6 s. Later, a 404 is a recycle (the stall judge) with a new answer to wait for.
+const ABORT_DROP_WINDOW: Duration = Duration::from_secs(15);
+
+/// The chat was aborted after `since`, moments ago: an answer gone now was dropped by that abort, not by a restart.
+/// 11/12, review: held for the whole run, it closed as stopped a lane turn Topics recycled minutes after the stop.
+fn aborted_since(topic: &str, since: Instant) -> bool {
+    ABORTED.lock().unwrap().get(topic).is_some_and(|at| *at >= since && at.elapsed() < ABORT_DROP_WINDOW)
+}
+
 /// Le chat di Topics con una risposta in volo adesso (`/api/topics/streaming`), per id. None se Topics non risponde.
 pub fn streaming_topics(home: &Path) -> Option<std::collections::HashSet<String>> {
     let (code, v) = call(&http(5), "GET", &format!("{}/api/topics/streaming", topics_base(home)), None).ok()?;
@@ -1261,7 +1283,9 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
     let (icon, color) = if conv == OWNER_CONV { ("MessageSquare", "#5865f2") } else { chat_look(t.key, t.channel) };
     let sender = sender_json(t);
     let follow_since = t.meta.follow_topics;
+    let own_turn = t.meta.own_turn;
     tokio::task::spawn_blocking(move || {
+        let _live = LiveSlot::enter(own_turn.then_some(id));
         let agent = http(30);
         let mut chat = state.get(&key).cloned();
         let mut rebuilt = false;
@@ -1386,27 +1410,45 @@ fn chat_key(id: i64, seed: &str) -> String {
     format!("channels-turn-{id}-{:x}", h.finish())
 }
 
-/// Un messaggio arrivato mentre il turno di prima lavora su Topics entra in quel turno al giro dopo, come un messaggio
-/// scritto in Topics durante il turno (`steer`, CHAT-QUEUE-08), invece di aspettare la fine: il 11/11 il secondo messaggio
-/// del proprietario in un thread ha aspettato minuti dietro il primo. Torna l'id dello steer; None quando Topics non lo prende
-/// (nessun turno nativo in volo, chat che non c'è, Topics che non risponde): il messaggio resta in coda come prima.
-pub fn steer(home: &Path, t: &Turn) -> Option<String> {
-    let cfg: EngineCfg = serde_json::from_str(&std::fs::read_to_string(home.join("engine.json")).ok()?).ok()?;
-    let state: HashMap<String, Chat> = read_json(&home.join("topics.json"));
-    steer_into(&cfg, state.get(conv_key(t.key, t.meta.owner, t.chat_type))?, t)
+/// What became of a message sent with `steer` to the turn in flight on Topics.
+#[derive(Debug, PartialEq)]
+pub enum Steered {
+    /// Topics holds it for the turn in flight: the id of the steer.
+    Joined(String),
+    /// Topics had no turn in flight on that chat and ran the message as an ordinary turn of its own: 200 and a stream,
+    /// not 202 (server/routes/chat.ts lets a steer with no turn in flight through to a normal turn). That turn goes on in
+    /// Topics and its answer is read back under the same key (`duplicate_message`). 11/12: taken for «not taken», four
+    /// answers of the owner's private chat were written in Topics and never sent.
+    OwnTurn,
+    /// Not taken (a turn that takes no messages, no chat, Topics not answering): the message stays queued.
+    Refused,
 }
 
-fn steer_into(cfg: &EngineCfg, c: &Chat, t: &Turn) -> Option<String> {
+/// A message that arrives while the turn before it works on Topics joins that turn at its next round, like a message
+/// written in Topics during the turn (`steer`, CHAT-QUEUE-08), instead of waiting for its end (11/11: the owner's second
+/// message in a thread waited minutes behind the first). The outcome is a `Steered`.
+pub fn steer(home: &Path, t: &Turn) -> Steered {
+    let Some(cfg) = std::fs::read_to_string(home.join("engine.json")).ok().and_then(|s| serde_json::from_str::<EngineCfg>(&s).ok()) else {
+        return Steered::Refused;
+    };
+    let state: HashMap<String, Chat> = read_json(&home.join("topics.json"));
+    state.get(conv_key(t.key, t.meta.owner, t.chat_type)).map_or(Steered::Refused, |c| steer_into(&cfg, c, t))
+}
+
+fn steer_into(cfg: &EngineCfg, c: &Chat, t: &Turn) -> Steered {
     // la stessa chiave che userebbe il turno vero (`topics`: un turno fresco ha per seme il testo arrivato)
     let key = chat_key(t.id, t.text);
     let text = turn_message(vec![turn_context(t)], t);
     let body = chat_body(&c.session_key, &text, &key, true, sender_json(t), recall_json(t));
-    let mut r = http(15).post(&format!("{}/api/chat", cfg.topics)).header("x-idempotency-key", &key).send_json(&body).ok()?;
-    if r.status().as_u16() != 202 {
-        return None;
+    let Ok(mut r) = http(15).post(&format!("{}/api/chat", cfg.topics)).header("x-idempotency-key", &key).send_json(&body) else {
+        return Steered::Refused;
+    };
+    match r.status().as_u16() {
+        202 => r.body_mut().read_json::<Value>().ok().and_then(|v| v["steerId"].as_str().map(str::to_string)).map_or(Steered::Refused, Steered::Joined),
+        // the stream is dropped here, the turn runs on in Topics: the queue reads its answer back by key
+        200 => Steered::OwnTurn,
+        _ => Steered::Refused,
     }
-    let v = r.body_mut().read_json::<Value>().ok()?;
-    v["steerId"].as_str().map(str::to_string)
 }
 
 /// Chi ha scritto, per Topics: `sender` della POST /api/chat e dei record d'uso. Niente per cron e sistema (mittente vuoto).
@@ -1543,7 +1585,7 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
             // un turno in volo nella stessa chat (qualcuno la usa da Topics, o il nostro di prima di un riavvio): si aspetta
             // che finisca, senza contare tentativi, e intanto lo si segue, così la sua conferma in attesa torna nella chat
             if let Some(m) = v["messageId"].as_str() {
-                live_set(&c.id, &c.session_key, m);
+                live_set_other(&c.id, &c.session_key, m);
             }
             continue;
         }
@@ -1656,15 +1698,52 @@ pub fn reply_text(m: &Value) -> String {
 }
 
 /// La risposta in volo per chat di Topics: id della chat → (sessionKey, id del messaggio). La legge chi mostra
-/// l'avanzamento e gira le conferme, mentre il turno aspetta in un altro thread.
-static LIVE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, (String, String)>>> = std::sync::LazyLock::new(Default::default);
+/// l'avanzamento e gira le conferme, mentre il turno aspetta in un altro thread. A turn of its own (`Meta::own_turn`)
+/// has a slot of its own, `<chat id>#<row id>`: the chat's slot is the lane turn's. The third field: the message is
+/// another turn's (409 `stream_in_flight`), followed for its questions and tools, never shown as this turn's text.
+static LIVE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, (String, String, bool)>>> = std::sync::LazyLock::new(Default::default);
+
+thread_local! {
+    // the row of the turn of its own running on this thread (`topics`), if it is one
+    static LIVE_ROW: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Points LIVE at the slot of a turn of its own while it runs on this thread. 11/12, review: in the chat's slot its
+/// answer became the lane turn's progress, and its end dropped the lane turn's pointer.
+struct LiveSlot;
+
+impl LiveSlot {
+    fn enter(row: Option<i64>) -> Self {
+        LIVE_ROW.set(row);
+        LiveSlot
+    }
+}
+
+impl Drop for LiveSlot {
+    fn drop(&mut self) {
+        LIVE_ROW.set(None);
+    }
+}
+
+fn live_slot(topic: &str, row: Option<i64>) -> String {
+    match row {
+        Some(id) => format!("{topic}#{id}"),
+        None => topic.to_string(),
+    }
+}
 
 fn live_set(topic: &str, session_key: &str, msg: &str) {
-    LIVE.lock().unwrap().insert(topic.into(), (session_key.into(), msg.into()));
+    LIVE.lock().unwrap().insert(live_slot(topic, LIVE_ROW.get()), (session_key.into(), msg.into(), false));
+}
+
+/// Like `live_set`, for the answer of another turn this one waits behind. 11/12, review: a lane turn waiting behind a
+/// turn of its own showed that turn's draft as its own progress.
+fn live_set_other(topic: &str, session_key: &str, msg: &str) {
+    LIVE.lock().unwrap().insert(live_slot(topic, LIVE_ROW.get()), (session_key.into(), msg.into(), true));
 }
 
 fn live_end(topic: &str) {
-    LIVE.lock().unwrap().remove(topic);
+    LIVE.lock().unwrap().remove(&live_slot(topic, LIVE_ROW.get()));
 }
 
 /// Una domanda di Topics che aspetta un clic (la conferma di una mail o di una chiamata Google che scrive).
@@ -1708,14 +1787,21 @@ pub fn live_from(session_key: &str, m: &Value) -> Live {
     out
 }
 
-/// Lo stato della risposta in volo per il turno di questa chiave, se gira su Topics.
-pub fn live(home: &Path, key: &str) -> Option<Live> {
+/// Lo stato della risposta in volo per il turno di questa chiave, se gira su Topics; `row`: that of a turn of its own.
+/// The text of another turn's answer is left out: only its questions and tools are this turn's business.
+pub fn live(home: &Path, key: &str, row: Option<i64>) -> Option<Live> {
     let cfg: EngineCfg = serde_json::from_str(&std::fs::read_to_string(home.join("engine.json")).ok()?).ok()?;
     let state: HashMap<String, Chat> = read_json(&home.join("topics.json"));
     let c = state.get(key)?;
-    let (sk, msg) = LIVE.lock().unwrap().get(&c.id).cloned()?;
+    let (sk, msg, other) = LIVE.lock().unwrap().get(&live_slot(&c.id, row)).cloned()?;
     let (code, v) = call(&http(5), "GET", &format!("{}/api/topics/{}/messages/{msg}", cfg.topics, c.id), None).ok()?;
-    (code == 200).then(|| live_from(&sk, &v["message"]))
+    (code == 200).then(|| {
+        let mut l = live_from(&sk, &v["message"]);
+        if other {
+            l.text.clear();
+        }
+        l
+    })
 }
 
 /// Ferma su Topics il turno in volo di questa chiave, come il tasto Stop: il proprietario ha scritto «stop».
@@ -1723,7 +1809,11 @@ pub fn stop(home: &Path, key: &str) -> bool {
     let Some(cfg) = std::fs::read_to_string(home.join("engine.json")).ok().and_then(|s| serde_json::from_str::<EngineCfg>(&s).ok()) else { return false };
     let state: HashMap<String, Chat> = read_json(&home.join("topics.json"));
     let Some(c) = state.get(key) else { return false };
-    matches!(call(&http(10), "POST", &format!("{}/api/chat/abort", cfg.topics), Some(&json!({"sessionKey": c.session_key}))), Ok((code, _)) if code < 300)
+    let stopped = matches!(call(&http(10), "POST", &format!("{}/api/chat/abort", cfg.topics), Some(&json!({"sessionKey": c.session_key}))), Ok((code, _)) if code < 300);
+    if stopped {
+        ABORTED.lock().unwrap().insert(c.id.clone(), Instant::now());
+    }
+    stopped
 }
 
 /// Risponde alla domanda in attesa come il clic in Topics.
@@ -1893,9 +1983,11 @@ fn wait_done(cfg: &EngineCfg, c: &Chat, msg: &str, start: Instant) -> Result<Str
                 live_end(&c.id);
                 return finish_msg(&m);
             }
-            if gone_since.get_or_insert_with(Instant::now).elapsed() >= restart_grace() {
+            // dropped by a stop of this turn (empty when aborted): no restart brings it back, waiting the grace kept a
+            // stopped turn open for ten minutes
+            if aborted_since(&c.id, start) || gone_since.get_or_insert_with(Instant::now).elapsed() >= restart_grace() {
                 live_end(&c.id);
-                return Err(format!("Topics: la risposta del turno è sparita (messaggio {msg}) e nessun'altra l'ha sostituita"));
+                return Err(format!("Topics: {VANISHED} (messaggio {msg}) e nessun'altra l'ha sostituita"));
             }
         } else {
             gone_since = None;
@@ -3106,7 +3198,7 @@ pub(crate) mod tests {
         let meta = crate::turn::Meta { owner: true, sender_id: "7".into(), ..Default::default() };
         let t = Turn { id: 5, key: "whatsapp:7", channel: "whatsapp", chat: "7", thread: None, chat_type: "dm", text: "usa la porta 2222", meta: &meta };
 
-        assert_eq!(steer_into(&cfg, &c, &t).as_deref(), Some("steer-1"));
+        assert_eq!(steer_into(&cfg, &c, &t), Steered::Joined("steer-1".into()));
         let req = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let key = chat_key(5, "usa la porta 2222");
         assert!(req.to_ascii_lowercase().contains(&format!("x-idempotency-key: {key}")), "{req}");
@@ -3118,8 +3210,8 @@ pub(crate) mod tests {
 
         assert_eq!(steer_state_of(&cfg, &c, "steer-1").as_deref(), Some("taken"));
         assert_eq!(steer_state_of(&cfg, &c, "steer-x"), None);
-        // nessun turno nativo in volo: Topics risponde come prima, il messaggio resta in coda
-        assert_eq!(steer_into(&cfg, &c, &t), None);
+        // a turn in flight that takes no messages (409 stream_in_flight): the message stays queued
+        assert_eq!(steer_into(&cfg, &c, &t), Steered::Refused);
     }
 }
 

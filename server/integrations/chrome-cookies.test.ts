@@ -43,7 +43,7 @@ test("every entry carries a distinct profile root and Keychain service", () => {
   for (const [id, cfg] of Object.entries(COOKIE_BROWSERS)) {
     expect(cfg.root.startsWith("Library/Application Support/")).toBe(true);
     expect(cfg.root.includes("..")).toBe(false);
-    expect(cfg.keychain.endsWith(" Safe Storage")).toBe(true);
+    expect(cfg.keychain.endsWith(" Safe Storage") || cfg.keychain === "Helium Storage Key").toBe(true);
     expect(cfg.label.length).toBeGreaterThan(0);
     expect(roots.has(cfg.root)).toBe(false);
     expect(services.has(cfg.keychain)).toBe(false);
