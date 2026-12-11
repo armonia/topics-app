@@ -207,6 +207,13 @@ export const QUEUE_ONLY_GATES = [
   "Click-to-ink budget",
 ];
 
+/** The guard commands the PR step of gates runs after its diff check, one per line. */
+export function ciScriptGuards(doc: Doc): string[] {
+  const run = step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
+  const tail = run.slice(run.indexOf("\nfi\n") + 4);
+  return tail.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
 /** What the merge queue must run whatever the diff: every guard, one line per violation. */
 export function mergeGroupGaps(text: string): string[] {
   const doc = parse(text);
@@ -242,6 +249,18 @@ export function mergeGroupGaps(text: string): string[] {
     for (const name of ["Landing demo boots clean", "Guardie del rebuild del grafo (graphify-regen)"]) {
       const st = step(doc, "gates-2", name);
       if (!st || !truthy(evaluate(String(st.if ?? "true"), { ...c, steps: { setup: { outcome: "success" } } }))) gaps.push(`${event}: gates-2 skips ${name}`);
+    }
+    // The CI script guards a PR runs only when its diff touches scripts/, deploy/ or .github/:
+    // the queue is their only net, so each command must run in gates-2, whole and unneutralized.
+    for (const cmd of ciScriptGuards(doc)) {
+      const st = doc.jobs["gates-2"]?.steps?.find((s) => (s.run ?? "").split("\n").some((l) => l.trim() === cmd));
+      if (!st) {
+        gaps.push(`${event}: gates-2 does not run ${cmd}`);
+        continue;
+      }
+      if (!truthy(evaluate(String(st.if ?? "true"), { ...c, steps: { setup: { outcome: "success" } } }))) gaps.push(`${event}: gates-2 skips ${cmd}`);
+      if ((st as Record<string, unknown>)["continue-on-error"] !== undefined) gaps.push(`${event}: gates-2 lets ${cmd} fail (continue-on-error)`);
+      if (/\|\|\s*true|;\s*true\b|\bexit 0\b|\|\|\s*:/.test(st.run ?? "")) gaps.push(`${event}: gates-2 neutralizes ${cmd}`);
     }
   }
   return gaps;
@@ -341,6 +360,36 @@ describe("one quality job on a pull request", () => {
     const m = TEXT.slice(0, i) + TEXT.slice(i).replace("(github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}", "github.event_name == 'push' }}");
     expect(m).not.toBe(TEXT);
     expect(mergeGroupGaps(m)).toContain("merge_group: unit-shard does not run");
+  });
+
+  it("the CI script guards list is read from gates, not empty", () => {
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(9);
+  });
+
+  it("mutation: a CI script guard step removed from gates-2, red", () => {
+    const m = TEXT.replace(/      - name: Governatore dei runner permanenti \(ci-governor\)\n        if: [^\n]*\n        run: [^\n]*\n/, "");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: gates-2 does not run python3 deploy/permanent-node/ci-governor.py --selftest");
+    expect(mergeGroupGaps(m)).toContain("push: gates-2 does not run python3 deploy/permanent-node/ci-governor.py --selftest");
+  });
+
+  it("mutation: a CI script guard neutralized with || true in gates-2, red", () => {
+    const m = TEXT.replace("        run: bash scripts/light-placement.test.sh\n", "        run: bash scripts/light-placement.test.sh || true\n");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m).some((g) => g.startsWith("merge_group: gates-2") && g.includes("light-placement"))).toBe(true);
+  });
+
+  it("mutation: a CI script guard in gates-2 gated to pull requests, red", () => {
+    const m = TEXT.replace("      - name: Posto degli shard e2e (e2e-placement)\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}", "      - name: Posto degli shard e2e (e2e-placement)\n        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: gates-2 skips bash scripts/e2e-placement.test.sh");
+    expect(mergeGroupGaps(m)).toContain("push: gates-2 skips bash scripts/e2e-placement.test.sh");
+  });
+
+  it("mutation: a CI script guard in gates-2 with continue-on-error, red", () => {
+    const m = TEXT.replace("        run: bash scripts/ci-rerun-starved.test.sh\n", "        continue-on-error: true\n        run: bash scripts/ci-rerun-starved.test.sh\n");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: gates-2 lets bash scripts/ci-rerun-starved.test.sh fail (continue-on-error)");
   });
 
   it("mutation: the landing demo gated to pull requests only, red", () => {
