@@ -277,7 +277,9 @@ test.describe("card 058ea722: spacing, pinned names, attachments, ghost card", (
       expect(board, "the board row is in the tree: " + JSON.stringify(names)).toBeTruthy();
       expect(finance!.hasGlyph, "a project without a favicon draws no glyph box").toBe(false);
       expect(finance!.gutter, `its name starts right after the accordion: ${JSON.stringify(finance)}`).toBeLessThanOrEqual(SIDEBAR_LABEL_GUTTER_BARE_MAX);
-      expect(finance!.gutter, "and at the same x as a chat without a glyph").toBe(darkroom!.gutter);
+      // Since LAYOUT-43 the project's accordion trails its title, so the name
+      // opens the row: never later than a chat's, which keeps its own column.
+      expect(finance!.gutter, "and never after a chat without a glyph").toBeLessThanOrEqual(darkroom!.gutter);
       expect(board!.hasGlyph).toBe(true);
       expect(board!.gutter, "a row with a glyph starts one box later").toBeGreaterThan(finance!.gutter);
       expect(board!.gutter).toBeLessThanOrEqual(SIDEBAR_LABEL_GUTTER_MAX);
