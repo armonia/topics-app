@@ -59,11 +59,11 @@ test("without the key, or with an empty one: today's push through origin", () =>
 });
 
 const GH013 = "remote: error: GH013: Repository rule violations found for refs/heads/main.\n ! [remote rejected] HEAD -> main (push declined due to repository rule violations)";
-const NFF = " ! [rejected]        HEAD -> main (fetch first)\nerror: failed to push some refs\nhint: Updates were rejected because the remote contains work that you do not have locally (non-fast-forward)";
+const NON_FAST_FORWARD = " ! [rejected]        HEAD -> main (fetch first)\nerror: failed to push some refs\nhint: Updates were rejected because the remote contains work that you do not have locally (non-fast-forward)";
 
 test("a real non-fast-forward exits 2: the caller's 'main moved' branch", () => {
   for (const key of ["K", undefined]) {
-    const r = run({ MAIN_PUSH_DEPLOY_KEY: key, FAKE_GIT_EXIT: "1", FAKE_GIT_OUTPUT: NFF });
+    const r = run({ MAIN_PUSH_DEPLOY_KEY: key, FAKE_GIT_EXIT: "1", FAKE_GIT_OUTPUT: NON_FAST_FORWARD });
     expect(r.code).toBe(2);
     expect(r.out).not.toContain("::error::");
   }
