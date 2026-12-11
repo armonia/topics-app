@@ -42,3 +42,18 @@ thread keeps the question; a person's turn keeps its panels and confirmations.
 - **GIVEN** a turn a wake opened (or a nudge after one), cut by our tool budget
 - **WHEN** the one automatic resume opens the next turn and it calls `ask_user_question`
 - **THEN** the leg answers `{cancelled: true}` and no panel is broadcast; after a person's turn the question stays pending
+
+#### Scenario: A person retries a nudge that continued a woken turn
+- **GIVEN** a woken turn, the goal nudge after it, and a person's Retry of that nudge (the same words, without the loop's field)
+- **WHEN** the next goal nudge calls `ask_user_question`
+- **THEN** the question stays pending and its panel is painted: the Retry's row carries `byPerson` and opens the person's turn
+
+#### Scenario: A card's outcome or a mail wait is followed by a nudge or the budget resume
+- **GIVEN** a turn opened by a card's outcome or by a mail wait (`cardOutcome`), whose row carries `wake: true`
+- **WHEN** the goal nudge or the budget resume after it calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}`, no panel is broadcast and the next agent message is accepted
+
+#### Scenario: The boot resumes a nudge that continued a woken turn
+- **GIVEN** a woken turn and the goal nudge after it, cut by a restart
+- **WHEN** the boot resume names the nudge's row (`resendOf`) and its turn calls `ask_user_question`
+- **THEN** the walk goes past the nudge to the wake and the question is refused; after a person's turn it stays pending
