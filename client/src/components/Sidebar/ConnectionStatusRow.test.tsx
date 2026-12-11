@@ -46,4 +46,32 @@ describe('ConnectionStatusRow', () => {
     expect(refused).toContain('data-phase="refused"');
     expect(refused, 'a final answer has no countdown').not.toMatch(/\d+s</);
   });
+
+  test('every phase draws the same three lines: no layout swaps between phases', () => {
+    const now = Date.now();
+    const shapes: string[] = [];
+    const shape = () => {
+      const h = html();
+      // Count the structural slots, not the words: title line, bar slot, detail line, button.
+      shapes.push([/class="flex h-6 /.test(h), /class="flex h-1 gap-1/.test(h), /data-testid="ws-connection-detail"[^>]*truncate/.test(h), /aria-label="[^"]+"/.test(h)].join());
+    };
+    connectionProgress.attempting(now - 2_000); shape();
+    connectionProgress.opened(now); connectionProgress.lost(now, 4_000); shape();
+    connectionProgress.offline(); shape();
+    connectionProgress.serverRestarting(); shape();
+    connectionProgress.opened(now); shape();
+    connectionProgress.refused(now); shape();
+    expect(new Set(shapes).size).toBe(1);
+    expect(shapes[0]).toBe('true,true,true,true');
+  });
+
+  test('the cached-data notice is a phase of the same pill, only while the socket is up', () => {
+    const cached = (notice: string | null) => renderToStaticMarkup(React.createElement(ConnectionStatusRow, { padLeft: 8, padRight: 8, dataNotice: notice }));
+    connectionProgress.opened(Date.now());
+    connectionProgress.stateLoaded();
+    expect(cached('Server unreachable')).toContain('data-phase="cachedData"');
+    expect(cached(null)).toBe('');
+    connectionProgress.lost(Date.now(), 1_000);
+    expect(cached('Server unreachable'), 'a link alarm wins over the data notice').toContain('data-phase="reconnecting"');
+  });
 });
