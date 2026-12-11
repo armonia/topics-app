@@ -106,7 +106,7 @@ const env = (fn: () => Promise<unknown>) => async () => {
     if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
   }
 };
-const BLOCKING = ["changes", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
+const BLOCKING = ["changes", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
 const fullGreen: Record<string, { result: string; outputs?: Record<string, string> }> = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
 /** A proven tree: changes skips everything it already saw green (ci.yml, the `proven != 'true'` jobs). */
 const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };

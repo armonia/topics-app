@@ -6,8 +6,8 @@
  * under the title, and at the end of the run the last row is entirely above
  * the buttons.
  *
- * MOBILE-LIST-01  at rest the first row starts one step under the compact
- *                 header, never behind it (mobile-sidebar-first-row.spec.ts)
+ * MOBILE-LIST-01  at rest the first row starts one step under the safe area
+ *                 (the home has no top row since MOBILE-CHROME-07) (mobile-sidebar-first-row.spec.ts)
  * MOBILE-LIST-02  the scroller reaches the screen bottom, so rows travel behind
  *                 the button row (the column is not cut where the row begins)
  * MOBILE-LIST-03  scrolled to the end, the last row is entirely above the row
@@ -50,14 +50,14 @@ test.afterAll(async ({ request }) => {
 async function measure(page: Page) {
   return page.evaluate(() => {
     const column = document.querySelector('[aria-label="Topics sidebar"]')!;
-    const header = column.firstElementChild as HTMLElement;
     const scroller = column.querySelector<HTMLElement>(".sidebar-column")!;
     const bar = document.querySelector<HTMLElement>('[data-testid="mobile-chrome-bar"]')!;
     const rows = Array.from(scroller.querySelectorAll<HTMLElement>('[role="treeitem"]'));
     const r = (e: Element) => e.getBoundingClientRect();
     return {
       vh: window.innerHeight,
-      headerBottom: r(header).bottom,
+      columnTop: r(column).top,
+      topRows: column.querySelectorAll(".sidebar-header").length,
       scrollerTop: r(scroller).top,
       scrollerBottom: r(scroller).bottom,
       paddingBottom: parseFloat(getComputedStyle(scroller).paddingBottom),
@@ -100,7 +100,10 @@ test("MOBILE-LIST — la lista parte sotto il titolo e scorre sotto header e foo
   // 01 — at rest the first row sits one step under the compact header
   // (mobile-chrome-feedback A1 keeps it compact so that step is all the room
   // it costs), not behind it: the veil is for the rows that scroll.
-  expect(Math.abs(atRest.firstTop! - (atRest.headerBottom + COLUMN_GAP))).toBeLessThanOrEqual(1);
+  // Since the home lost its top row (MOBILE-CHROME-07) the step is under the
+  // safe area itself: no header in the column, the first row at sat + gap.
+  expect(atRest.topRows, "the phone home has no top row").toBe(0);
+  expect(Math.abs(atRest.firstTop! - (atRest.columnTop + atRest.sat + COLUMN_GAP))).toBeLessThanOrEqual(1);
   // 02 — the scroller itself runs down to the glass, so rows pass behind the buttons.
   expect(atRest.overflow, "the list must overflow, or there is nothing to scroll under").toBeGreaterThan(0);
   expect(atRest.scrollerBottom).toBeGreaterThanOrEqual(atRest.vh - 1);
