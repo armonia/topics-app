@@ -160,7 +160,10 @@ test.describe("sidebar: an open project is one card", () => {
       const collapse = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Collapse ${CLOSED}"]`);
       if (await collapse.count()) await collapse.first().click();
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
-      await page.waitForTimeout(1500);
+      // The nav tiles and the Board sub-tab come with live data: wait for them, not for time.
+      await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible({ timeout: 20_000 });
+      await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
 
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
