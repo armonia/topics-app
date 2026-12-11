@@ -101,9 +101,9 @@ ok "release runners busy, node full -> hosted" "$(PR=2819 place "$tmp/relbusy2.j
 
 # OVERFLOW (10/12 10:16: 62 hosted jobs queued on the full 20-job cap while node-0 and
 # node-1 sat online and idle): when the hosted queue wins over the light one but is not
-# empty (the cap is full), an idle governed node runner (permanent-overflow, carried only by
-# runners 1..N) takes the job. Only places the governor left awake count, so #2896's client
-# priority holds: a paused runner is offline here.
+# empty (the cap is full), a governed node runner that is not busy (permanent-overflow, carried
+# only by runners 1..N, online or paused by the governor) takes the job. The governor still
+# picks when it starts, so #2896's client priority holds.
 G=online:false:permanent,permanent-release,permanent-overflow   # an idle governed runner 1..N
 P0=online:false:permanent-prep,permanent-release                # node-0, idle
 seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/ovf.json"; queue "$tmp/ovf.json" 30 62
@@ -114,9 +114,16 @@ ok "hosted full, only node-0 idle -> GitHub" "$(place "$tmp/ovf0.json")" ""
 # As many jobs already queued on the overflow label as idle runners: no free place left.
 seed "online:true:permanent-light online:true:permanent-light $G $P0" "$tmp/ovf1.json"; queue "$tmp/ovf1.json" 30 62 1
 ok "governed place already claimed -> GitHub" "$(place "$tmp/ovf1.json")" ""
-# Busy or paused (offline) governed runners are not free places.
-seed "online:true:permanent-light online:true:permanent-light online:true:permanent,permanent-overflow offline:false:permanent,permanent-overflow $P0" "$tmp/ovf2.json"; queue "$tmp/ovf2.json" 30 62
-ok "governed runners busy or paused -> GitHub" "$(place "$tmp/ovf2.json")" ""
+# Busy governed runners are not free places.
+seed "online:true:permanent-light online:true:permanent-light online:true:permanent,permanent-overflow $P0" "$tmp/ovf2.json"; queue "$tmp/ovf2.json" 30 62
+ok "governed runners busy -> GitHub" "$(place "$tmp/ovf2.json")" ""
+# Paused (offline) and idle IS a free place (11/12 02:40: 197 jobs queued 1.5 h while runners 1..4 sat paused with
+# 3 of the governor's 5 places free): the governor wakes a paused runner only for a job queued on its own label.
+seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow $P0" "$tmp/ovf4.json"; queue "$tmp/ovf4.json" 30 62
+ok "governed runner paused, hosted full -> overflow" "$(place "$tmp/ovf4.json")" "permanent-overflow"
+# The node down (no light runner online, governed ones offline too): GitHub, never a label nobody claims.
+seed "offline:false:permanent-light offline:false:permanent,permanent-overflow" "$tmp/ovf5.json"; queue "$tmp/ovf5.json" 30 62
+ok "node down, governed runner offline -> GitHub" "$(place "$tmp/ovf5.json")" ""
 # Hosted not full (nothing queued there): GitHub starts it at once, the node stays free.
 seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/ovf3.json"; queue "$tmp/ovf3.json" 30 0
 ok "hosted has room -> GitHub" "$(place "$tmp/ovf3.json")" ""
