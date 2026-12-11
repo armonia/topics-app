@@ -142,7 +142,7 @@ const ok = { result: "success" };
 const skipped = { result: "skipped" };
 
 /** What every job of the run sees: `changes` answered like a small diff that touches neither e2e-critical nor tauri files. */
-function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean } = {}): Ctx {
+function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean; wide?: string } = {}): Ctx {
   return {
     github: {
       event_name: event,
@@ -170,6 +170,7 @@ function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: bo
         },
       },
       hcloud: skipped,
+      "unit-scope": event === "pull_request" ? { ...ok, outputs: { wide: over.wide ?? "false" } } : skipped,
       "prepare-e2e": { ...ok, outputs: { "plan-ok": "true", shards: event === "pull_request" ? "[0, 1, 2]" : "" } },
       "client-bundle": ok,
       "process-groups": ok,
@@ -246,6 +247,11 @@ export function pullRequestGaps(text: string): string[] {
   if (!doc.jobs.e2e?.steps?.some((s) => s.name === "Restore the Playwright browsers")) gaps.push("e2e: no browser cache");
   if (!doc.jobs.tauri?.steps?.some((s) => s.uses?.startsWith("Swatinem/rust-cache"))) gaps.push("tauri: no Rust build cache");
   for (const job of ["unit-shard", "unit", "gates-2"]) if (runs(doc, job, c)) gaps.push(`${job} runs on a PR`);
+  // A diff too wide for one job (whole suite, >40 files) gets the four unit shards back.
+  const wide = ctx("pull_request", { wide: "true" });
+  for (const job of ["unit-shard", "unit"]) if (!runs(doc, job, wide)) gaps.push(`${job} skipped on a wide PR`);
+  if (!runs(doc, "unit-scope", c)) gaps.push("unit-scope does not run on a PR");
+  if (!step(doc, "gates", "pr-unit")?.run?.includes("--budget=600 --no-full")) gaps.push("gates: runs a wide selection in one job");
   if (!runs(doc, "gates", c)) gaps.push("gates does not run on a PR");
   const prUnit = step(doc, "gates", "pr-unit");
   if (!prUnit?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
@@ -303,7 +309,8 @@ describe("tauri and the setup caches", () => {
 describe("one quality job on a pull request", () => {
   it("mutation: unit-shard skipped on merge_group too, red", () => {
     const i = TEXT.indexOf("\n  unit-shard:\n");
-    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("&& github.event_name != 'pull_request' }}", "&& github.event_name == 'push' }}");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("(github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}", "github.event_name == 'push' }}");
+    expect(m).not.toBe(TEXT);
     expect(mergeGroupGaps(m)).toContain("merge_group: unit-shard does not run");
   });
 
@@ -317,6 +324,19 @@ describe("one quality job on a pull request", () => {
     const m = TEXT.replace("        id: pr-unit\n", "        id: pr-unit-gone\n");
     expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates: no unit tests of the touched files");
+  });
+
+  it("mutation: unit-shard left skipped on a wide PR, red", () => {
+    const i = TEXT.indexOf("\n  unit-shard:\n");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace(" || needs.unit-scope.outputs.wide == 'true')", ")");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("unit-shard skipped on a wide PR");
+  });
+
+  it("mutation: gates runs a wide selection itself, red", () => {
+    const m = TEXT.replace("--budget=600 --no-full", "--budget=600");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("gates: runs a wide selection in one job");
   });
 
   it("mutation: gates-2 back on the PR, red", () => {

@@ -295,14 +295,46 @@ jobs:
   # The files are split over four jobs by their measured duration
   # (`partitionShards`, scripts/test-unit-shards.ts), each file in exactly one;
   # `unit` below is the single check the rest of the pipeline reads.
+  # HOW WIDE THE UNIT TESTS OF A PULL REQUEST ARE, decided in ~1 min on a hosted runner.
+  # `gates` runs the touched tests of a PR inside itself, but a diff that reaches the whole
+  # suite (a file outside the import graph, like ci.yml) or more than 40 test files is too
+  # much for one job: run 48854730888 ran 2917 files in one process under load and hit the
+  # 25 min cap. Then `wide` is true, the four unit shards run as before this cut, and
+  # `gates` leaves the selection to them (`--no-full`, same 40-file cap). Any error: wide.
+  unit-scope:
+    timeout-minutes: 5
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      wide: ${{ steps.scope.outputs.wide }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Select the unit tests of this pull request
+        id: scope
+        run: |
+          git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" 2>/dev/null \
+            || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" || true
+          if out=$(bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --list) \
+            && [ "$out" != "(whole suite)" ] && [ "$(printf '%s\n' "$out" | grep -c .)" -le 40 ]; then
+            echo "wide=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "wide=true" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   unit-shard:
     name: unit (${{ matrix.shard }})
     timeout-minutes: 20
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
-    needs: [changes, light-placement]
-    # ON A PULL REQUEST this job is skipped: `gates` runs its pull-request share (one job
+    needs: [changes, light-placement, unit-scope]
+    # ON A PULL REQUEST this job is skipped unless `unit-scope` says the diff is wide: `gates` runs its pull-request share (one job
     # instead of several queued ones). Merge group and push: unchanged.
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && (github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -507,10 +539,10 @@ jobs:
   # and the merge gate read this name, so splitting the work changed none of them.
   unit:
     timeout-minutes: 10
-    needs: [changes, unit-shard]
-    # ON A PULL REQUEST this job is skipped: `gates` runs its pull-request share (one job
+    needs: [changes, unit-scope, unit-shard]
+    # ON A PULL REQUEST this job is skipped unless `unit-scope` says the diff is wide: `gates` runs its pull-request share (one job
     # instead of several queued ones). Merge group and push: unchanged.
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && (github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}
     runs-on: ubuntu-24.04
     steps:
       - name: Every shard green
@@ -738,7 +770,8 @@ jobs:
             || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" +main:refs/remotes/origin/main
           git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
           export TOPICS_QUARANTINE_FILE="$RUNNER_TEMP/quarantine.json" TOPICS_QUARANTINE_BASE=HEAD^1 TOPICS_QUARANTINE_MAIN=
-          bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600
+          # --no-full: a wide diff is left to the unit shards (see `unit-scope`).
+          bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600 --no-full
         env:
           TOPICS_UNIT_SHARD_INDEX: 0
           TOPICS_UNIT_SHARD_TOTAL: 1
@@ -2664,7 +2697,7 @@ jobs:
   # scripts/ci-supersede.test.ts fails when a new blocking job is missing here.
   inherit-verdict:
     name: inherited verdict
-    needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2701,7 +2734,7 @@ jobs:
   # `needs` lists EVERY blocking job: scripts/ci-supersede.test.ts fails when one is missing.
   verdict:
     name: verdict
-    needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

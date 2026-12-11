@@ -393,6 +393,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const changes = /^needs\.changes\.outputs\.(\w+)$/.exec(path);
     if (changes) return (ctx.answer as Record<string, string>)[changes[1]!] ?? "";
     if (path === "needs.prepare-e2e.outputs.plan-ok") return "";
+    // A documents-only diff reaches few unit tests: `unit-scope` says narrow.
+    if (path === "needs.unit-scope.outputs.wide") return "false";
     // The impact-chosen shard list of a PR; empty when the plan step produced none (the fallback list applies).
     if (path === "needs.prepare-e2e.outputs.shards") return ctx.shards ?? "";
     const step = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(path);
@@ -517,13 +519,17 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     for (const name of ["unit-shard", "gates", "gates-2"]) {
       // `light-placement` only feeds `runs-on` (which runner to use), not the `if`
       // that decides whether the job runs at all.
-      expect(needsOf(jobs[name]!), name).toEqual(["changes", "light-placement"]);
+      // unit-shard also waits for `unit-scope` (how wide the unit tests of a PR are).
+      expect(needsOf(jobs[name]!), name).toEqual(name === "unit-shard" ? ["changes", "light-placement", "unit-scope"] : ["changes", "light-placement"]);
       // unit-shard and gates-2 give their pull-request share to `gates` (one job on a PR,
-      // scripts/ci-pr-jobs.test.ts): an event rule, never a path.
+      // scripts/ci-pr-jobs.test.ts): an event rule, never a path. unit-shard comes back on
+      // a PR only when `unit-scope` finds the diff too wide for one job.
       expect(jobs[name]!.if, name).toBe(
         name === "gates"
           ? "${{ !cancelled() && needs.changes.outputs.proven != 'true' }}"
-          : "${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}",
+          : name === "unit-shard"
+            ? "${{ !cancelled() && needs.changes.outputs.proven != 'true' && (github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}"
+            : "${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}",
       );
     }
     expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
@@ -537,7 +543,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const run = plan(answerOf(["docs/board-protocol.md"]), "pull_request");
     // The quarantine jobs run only on main: a PR never writes the state.
     // unit-shard, unit and gates-2 are skipped on every PR (ci-pr-jobs.test.ts).
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "light-placement", "prepare-e2e", "verdict"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "light-placement", "prepare-e2e", "unit-scope", "verdict"]);
     expect(run["prepare-e2e"]).toEqual([{ leg: "", steps: [EXEMPT] }]);
     // ONE leg named `e2e (0)`: the board matches /^e2e( \(\d+\))?$/ and wants every one of them success
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
