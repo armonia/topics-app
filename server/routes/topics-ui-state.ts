@@ -56,7 +56,7 @@ export function removeTopicFromUiStateValue(parsed: any, topicId: string): boole
   // enough), and a tab of a chat archived weeks ago came back on its own.
   const browserPaneId = `browser:${topicId}`;
   if (Array.isArray(parsed.nonChatPanes)) {
-    const kept = parsed.nonChatPanes.filter((p: any) => !(p && typeof p === "object" && p.id === browserPaneId));
+    const kept = parsed.nonChatPanes.filter((p: unknown) => !(p && typeof p === "object" && (p as { id?: unknown }).id === browserPaneId));
     if (kept.length !== parsed.nonChatPanes.length) {
       parsed.nonChatPanes = kept;
       changed = true;

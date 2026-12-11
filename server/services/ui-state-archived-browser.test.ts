@@ -19,11 +19,11 @@ describe("archived chat's browser tab", () => {
 
   it("archiving drops browser:<id> from pane-store-v2 and tombstones it", () => {
     const pid = `browser:${ARCHIVED}`;
-    const v: any = { panes: { [pid]: browserPane(ARCHIVED) }, groups: { g: { id: "g", paneIds: [pid] } }, closedStack: [] };
+    const v: { panes: Record<string, unknown>; groups: { g: { paneIds: string[] } }; tombstones?: Record<string, number> } = { panes: { [pid]: browserPane(ARCHIVED) }, groups: { g: { id: "g", paneIds: [pid] } }, closedStack: [] };
     expect(removeTopicFromUiStateValue(v, ARCHIVED)).toBe(true);
     expect(v.panes[pid]).toBeUndefined();
     expect(v.groups.g.paneIds).toEqual([]);
-    expect(typeof v.tombstones[pid]).toBe("number");
+    expect(typeof v.tombstones?.[pid]).toBe("number");
   });
 
   it("boot sweep drops stale browser tabs of archived chats only, and is idempotent", () => {
@@ -39,7 +39,7 @@ describe("archived chat's browser tab", () => {
     const report = purgeArchivedBrowserPanes(db);
     expect(report.refsRemoved).toBe(1);
     const row = db.query("SELECT value, server_seq FROM ui_state WHERE key = ?").get(key) as { value: string; server_seq: number };
-    expect(JSON.parse(row.value).nonChatPanes.map((p: any) => p.id)).toEqual([`browser:${LIVE}`, "browser:new-abc"]);
+    expect(JSON.parse(row.value).nonChatPanes.map((p: { id: string }) => p.id)).toEqual([`browser:${LIVE}`, "browser:new-abc"]);
     expect(row.server_seq).toBeGreaterThan(7);
     expect(purgeArchivedBrowserPanes(db).rowsAffected).toBe(0);
   });
