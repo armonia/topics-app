@@ -36,7 +36,7 @@ import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeS
 import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
 import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSessionPhrases } from "../services/attention-settings";
-import { sweepFinishedSessions } from "../services/finished-session-archive";
+import { sessionIsLive, sweepFinishedSessions } from "../services/finished-session-archive";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
 import { createStatusRouter } from "../routes/status";
 import { createMemoryRouter } from "../routes/memory";
@@ -508,9 +508,12 @@ export function bootRoutersFirst(scope: AfterTracker) {
         db: ctx.db,
         phrases: () => resolveFinishedSessionPhrases(),
         archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
-        // A turn running, a child agent or a CLI background task (neither dated: any holds), or a command started after the phrase.
-        isLive: (sk, since) => activeStreams.has(sk) || sessionHasBackgroundWork(sk) || subagentWakeState(sk) === "running"
-          || [...runningScripts.values()].some((sp) => sp.status === "running" && sp.cmd?.sessionKey === sk && !(Date.parse(sp.startedAt) < since)),
+        isLive: (sk, since) => sessionIsLive({
+          turnRunning: (k) => activeStreams.has(k),
+          cliBackground: (k) => sessionHasBackgroundWork(k),
+          childAgentRunning: (k) => subagentWakeState(k) === "running",
+          commandStarts: (k) => [...runningScripts.values()].filter((sp) => sp.status === "running" && sp.cmd?.sessionKey === k).map((sp) => Date.parse(sp.startedAt)),
+        }, sk, since),
         log: (m) => console.warn(m),
       });
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
