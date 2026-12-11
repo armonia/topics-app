@@ -173,6 +173,16 @@ export function getBrowserContextFromPaneId(id: string): string | null {
   return id.slice('browser:'.length);
 }
 
+/**
+ * True for the in-app browser tab of a chat that is archived (`browser:<topicId>`).
+ * An unknown topic is NOT archived: it may still be loading. Such a tab must not
+ * come back from a window's saved layout (TOPIC-PURGE-01).
+ */
+export function isArchivedChatBrowserPane(id: string, topics: Readonly<Record<string, { archived?: boolean } | undefined>>): boolean {
+  const ctx = getBrowserContextFromPaneId(id);
+  return !!ctx && topics[ctx]?.archived === true;
+}
+
 export function getTerminalSessionFromPaneId(id: string): string | null {
   if (!isTerminalPaneId(id)) return null;
   return id.slice('terminal:'.length);

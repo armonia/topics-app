@@ -330,6 +330,8 @@ jobs:
       # notte partirebbe una CI completa per un file di misure.
       - name: Committa le durate aggiornate su main
         if: steps.update.outputs.changed == 'true'
+        env:
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
         run: |
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
@@ -338,7 +340,7 @@ jobs:
           # La nightly gira su main e nel frattempo qualcuno puo' aver landato:
           # si riallinea prima di spingere invece di fallire per non-fast-forward.
           git pull --rebase origin main
-          git push origin HEAD:main
+          bash scripts/bot-push-main.sh
 
   # Un gate che fallisce in silenzio non e' un gate. Questa nightly e' stata ROSSA per OTTO
   # notti di fila (09/08 -> 16/08, tutte `failure`) senza che nessuno lo sapesse: nessuno

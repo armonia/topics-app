@@ -1,10 +1,9 @@
 // A cron turn sends something with `jc s` while it works, then ends with its final text. In the owner's direct chat,
 // when everything sent was a file, the final text is the message and must reach the queue next to the file: on 11/12
 // at 13:00 the «Regia» cron (turn 999154) sent the image and its text was logged as `testo_finale_privato`, never
-// delivered. A text sent with `jc s` keeps the old report rule: once the queue delivers it, its row is emptied and the
-// duplicate check cannot see it, so the same text would arrive twice (turn 995691, 23/11). AUTOMATION_FAILED and
-// NO_REPLY never leave. Anywhere else (a client's Discord channel that only ever saw cron turns) the final text after a
-// send stays the report for the owner and never reaches the channel.
+// delivered. A text sent with `jc s` keeps the old report rule: the cron already said its message, the final text is
+// its report. AUTOMATION_FAILED and NO_REPLY never leave. Anywhere else (a client's Discord channel that only ever saw
+// cron turns) the final text after a send stays the report for the owner and never reaches the channel.
 // The turns go through the real queue (TurnQueue) with a fake `sh -c` engine that calls the real binary (`s`) on the
 // same channels.sqlite, and the real Outbox delivers through a fake channel: the production path.
 use async_trait::async_trait;
@@ -97,8 +96,12 @@ impl Harness {
     /// Runs one cron turn to `channel`/`chat` and checks what `jc s` sent; returns the rows the final text left in the
     /// queue (origin `turno:<id>`).
     async fn run(&self, channel: &str, chat: &str) -> Vec<String> {
+        self.run_as(channel, chat, "cron").await
+    }
+
+    async fn run_as(&self, channel: &str, chat: &str, chat_type: &'static str) -> Vec<String> {
         let meta = Meta { agent: "main".into(), owner: true, ..Default::default() };
-        self.queue.submit(Submit { key: "cron:regia".into(), channel, chat, thread: None, chat_type: "cron", text: "guarda le sessioni", meta });
+        self.queue.submit(Submit { key: "cron:regia".into(), channel, chat, thread: None, chat_type, text: "guarda le sessioni", meta });
         if let Sends::Text = self.sends {
             self.deliver_sent_text().await;
         }
@@ -205,5 +208,23 @@ async fn a_cron_that_sent_a_file_and_says_no_reply_stays_silent() {
     let h = Harness::new("no-reply", Sends::File, "NO_REPLY");
     let rows = h.run("whatsapp", "1000000000001@lid").await;
     assert!(rows.is_empty(), "NO_REPLY sends nothing: {:?}", h.outbox());
+    h.done();
+}
+
+// The owner's direct chat (not a cron): `jc s "X"` is delivered and its queue row emptied, then the turn ends with the
+// same "X". The duplicate check must still recognise it through the fingerprint kept in the emptied row.
+#[tokio::test]
+async fn an_owner_dm_turn_does_not_repeat_a_delivered_text_as_its_final_text() {
+    let h = Harness::new("dm-same-text", Sends::Text, SENT);
+    let rows = h.run_as("whatsapp", "1000000000001@lid", "dm").await;
+    assert!(rows.is_empty(), "the text already delivered with `jc s` does not leave a second time: {:?}", h.outbox());
+    h.done();
+}
+
+#[tokio::test]
+async fn an_owner_dm_turn_still_delivers_a_different_final_text_after_a_sent_one() {
+    let h = Harness::new("dm-other-text", Sends::Text, "Altra cosa: ecco la risposta vera.");
+    let rows = h.run_as("whatsapp", "1000000000001@lid", "dm").await;
+    assert!(h.final_queued(&rows), "a different final text is the answer: {:?}", h.outbox());
     h.done();
 }

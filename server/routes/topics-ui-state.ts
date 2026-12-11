@@ -49,11 +49,25 @@ export function removeTopicFromUiStateValue(parsed: any, topicId: string): boole
     changed = true;
   }
 
+  // The chat's own in-app browser tab: its pane id is `browser:<topicId>` and
+  // it carries no topicId, so the checks above never matched it. In a project
+  // record it lives in `nonChatPanes`; left there, the project window restored
+  // it the next time it mounted (an agent opening a page in that project was
+  // enough), and a tab of a chat archived weeks ago came back on its own.
+  const browserPaneId = `browser:${topicId}`;
+  if (Array.isArray(parsed.nonChatPanes)) {
+    const kept = parsed.nonChatPanes.filter((p: unknown) => !(p && typeof p === "object" && (p as { id?: unknown }).id === browserPaneId));
+    if (kept.length !== parsed.nonChatPanes.length) {
+      parsed.nonChatPanes = kept;
+      changed = true;
+    }
+  }
+
   // Shape B — pane-store-v2 snapshot (panes / groups / closedStack).
   const removedPaneIds = new Set<string>();
   if (parsed.panes && typeof parsed.panes === "object" && !Array.isArray(parsed.panes)) {
     for (const [pid, p] of Object.entries(parsed.panes as Record<string, any>)) {
-      if (pid === topicId || (p && typeof p === "object" && (p as any).topicId === topicId)) {
+      if (pid === topicId || pid === browserPaneId || (p && typeof p === "object" && (p as any).topicId === topicId)) {
         removedPaneIds.add(pid);
       }
     }
