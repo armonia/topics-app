@@ -729,3 +729,56 @@ inclusa, NON SHALL essere rilanciata.
 #### Scenario: le esenzioni restano esenti
 - **GIVEN** una card `superseded`, una card `main-ci-red:`, una board in modo `before`, o una board senza righe CI
 - **THEN** NON SHALL applicarsi questa trattenuta
+
+### Requirement: LAND-23 — Con la merge queue il land passa da PR e coda
+
+Quando `main` del repo di origin è dietro la merge queue di GitHub (GraphQL
+`mergeQueue(branch:"main")` non nullo, risposta tenuta in cache qualche minuto),
+il land NON SHALL spingere `main` né fondere in locale: SHALL pubblicare il
+commit da landare sul ramo della card, aprire o riusare la sua PR verso main e
+metterla in coda con `gh pr merge --auto` senza metodo né messaggio. La card
+SHALL restare in consegna finché la PR è MERGED, poi SHALL seguire il percorso
+di sempre (main locale in fast-forward sul commit della coda, Done, rilascio).
+Una PR uscita dalla coda senza unione o chiusa SHALL tornare sulla card come un
+land fallito. La spazzata dei main non pubblicati NON SHALL tentare il push e
+NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
+comportamento SHALL restare quello di LAND-14 e LAND-21.
+
+#### Scenario: coda attiva, il land mette in coda
+- **GIVEN** un repo con la merge queue su main e una card pronta al land
+- **WHEN** il land parte
+- **THEN** SHALL mettere in coda la PR senza `--merge` e la card SHALL restare in attesa, senza push di main
+
+#### Scenario: coda attiva, PR scartata o chiusa
+- **GIVEN** una PR messa in coda dal land
+- **WHEN** la coda la scarta per un gruppo rosso o qualcuno la chiude
+- **THEN** il land SHALL risultare fallito col motivo, senza ricadere sul merge locale
+
+#### Scenario: coda attiva, main locale indietro
+- **GIVEN** la merge queue su main e main locale indietro rispetto a origin
+- **WHEN** passa la spazzata dei main non pubblicati
+- **THEN** NON SHALL esserci push né segnalazione di guasto
+
+#### Scenario: stato della coda sconosciuto
+- **GIVEN** la domanda a GitHub sulla merge queue di main fallisce (rete, 502, quota GraphQL)
+- **WHEN** il land o la spazzata dei main partono
+- **THEN** SHALL valere l'ultima risposta letta, anche oltre la cache, finché una domanda riuscita non dice altro
+- **AND** senza nessuna risposta mai letta NON SHALL esserci merge locale né push di main: la card SHALL restare in attesa col motivo e il land SHALL riprovare al giro successivo
+
+#### Scenario: riavvio del server con la PR in coda o già unita
+- **GIVEN** il server riparte mentre la PR della card è in coda, già unita, o scartata
+- **WHEN** il land riparte
+- **THEN** lo stato SHALL leggersi da GitHub (ultima PR del ramo, qualunque stato), non dalla memoria del processo
+- **AND** una PR MERGED che contiene il commit della card SHALL dare la card unita senza aprire una PR nuova; una PR ancora in coda SHALL dare attesa; una PR aperta uscita dalla coda o chiusa senza unione SHALL dare un land fallito
+
+#### Scenario: riavvio del server con GitHub irraggiungibile
+- **GIVEN** l'ultima risposta letta sulla merge queue di un repo (on/off e quando) è scritta sotto la cartella di stato del server
+- **WHEN** il server riparte e la domanda a GitHub fallisce
+- **THEN** la risposta scritta SHALL valere come ultima nota: con «off» il land SHALL seguire il percorso senza coda, con «on» SHALL mettere in coda
+- **AND** senza nessuna risposta mai scritta SHALL valere lo scenario «stato della coda sconosciuto»
+
+#### Scenario: PR unita con testa diversa e commit non ancora in locale
+- **GIVEN** la PR del ramo è MERGED ma la sua testa non è il commit della card
+- **WHEN** il land decide se la card è unita
+- **THEN** SHALL prima scaricare da origin main e la testa della PR; se il fetch fallisce la card SHALL restare in attesa e il land SHALL riprovare, senza dirla unita né aprire una PR nuova
+- **AND** se il commit della card è nella testa o nel commit di unione la card SHALL risultare unita; se ha commit nuovi oltre la PR unita NON SHALL risultare unita e quei commit SHALL andare su una PR nuova
