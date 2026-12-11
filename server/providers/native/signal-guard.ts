@@ -20,15 +20,20 @@
  * HOME, and it vouches for at most MAX_BY_CWD pids per call. Anything else is
  * refused before any signal leaves: the whole call fails, nobody is hit.
  *
- * It is a net against mistakes, not a sandbox: `command /bin/kill`, `enable`,
- * or a non-bash language still reach the kernel directly.
+ * `kill`'s builtin is disabled (so `command kill` hits the wrapper and
+ * `builtin kill` fails) and the function is readonly (no `unset -f`); BASH_ENV
+ * carries both into `bash -c` children.
+ *
+ * It is a net against mistakes, not a sandbox: `/bin/kill` by absolute path,
+ * `xargs /bin/kill`, `builtin enable kill`, `sh -c`, python or node still
+ * reach the kernel directly.
  */
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const MAX_BY_CWD = 3;
+export const MAX_BY_CWD = 20;
 
 const GUARD = String.raw`#!/bin/bash
 # Signal guard for the Topics native engine (see signal-guard.ts).
@@ -66,7 +71,7 @@ check_pids() {
       -*) g=$\{p#-}; members=$(printf '%s\n' "$table" | awk -v g="$g" '$3==g {print $1}')
           [ -n "$members" ] || { refused+=("$p"); continue; }
           for m in $members; do owned "$m" || { refused+=("$p"); break; }; done ;;
-      *) builtin kill -0 "$p" 2>/dev/null || continue; owned "$p" || refused+=("$p") ;;
+      *) ps -p "$p" >/dev/null 2>&1 || continue; owned "$p" || refused+=("$p") ;;
     esac
   done
 }
@@ -123,13 +128,25 @@ esac
 echo "topics signal guard: unknown entry $me" >&2; exit 1
 `.replace(/\$\\\{/g, "${").replace("__MAX__", String(MAX_BY_CWD));
 
-const PREAMBLE = String.raw`# Sourced by the native bash tool before the agent's command.
-__tsg_dir=$(cd "$(dirname "$\{BASH_SOURCE[0]}")" && pwd)
-export TOPICS_SIGNAL_GUARD_ROOT=$$ TOPICS_SIGNAL_GUARD_WS="$(cd "$1" 2>/dev/null && pwd -P)"
-export PATH="$__tsg_dir:$PATH"
-kill() { "$__tsg_dir/kill" --check "$@" && builtin kill "$@"; }
-export -f kill
-export __tsg_dir
+const PREAMBLE = String.raw`# Sourced by the native bash tool before the agent's command, and through
+# BASH_ENV by every non-interactive bash below it (so 'bash -c' children too).
+__tsg_self=$\{BASH_SOURCE[0]}
+case "$0" in "$(dirname "$__tsg_self")"/*) return 0 ;; esac  # the guard scripts themselves
+if [ -z "$TOPICS_SIGNAL_GUARD_ROOT" ]; then
+  export TOPICS_SIGNAL_GUARD_ROOT=$$ TOPICS_SIGNAL_GUARD_WS="$(cd "$1" 2>/dev/null && pwd -P)"
+fi
+export __tsg_dir=$(cd "$(dirname "$__tsg_self")" && pwd)
+export BASH_ENV="$__tsg_self"
+case ":$PATH:" in *":$__tsg_dir:"*) ;; *) export PATH="$__tsg_dir:$PATH" ;; esac
+# Without the builtin, 'command kill' resolves to the wrapper in PATH and
+# 'builtin kill' fails. The function maps job specs (%1) to pids first.
+enable -n kill
+kill() {
+  local a out=()
+  for a in "$@"; do case "$a" in %*) out+=($(jobs -p "$a")) ;; *) out+=("$a") ;; esac; done
+  "$__tsg_dir/kill" "$\{out[@]}"
+}
+readonly -f kill
 `.replace(/\$\\\{/g, "${");
 
 let installed: string | null = null;
