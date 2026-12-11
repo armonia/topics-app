@@ -248,19 +248,9 @@ export function purgeArchivedBrowserPanes(db: Database): CleanupReport {
     } catch {
       continue;
     }
-    if (!parsed || !Array.isArray(parsed.nonChatPanes)) continue;
-    const panes: unknown[] = parsed.nonChatPanes;
-    const kept = panes.filter((p) => {
-      const id = p && typeof p === "object" ? String((p as { id?: unknown }).id ?? "") : "";
-      if (!id.startsWith("browser:")) return true;
-      const topicId = id.slice("browser:".length);
-      return !(UUID_RE.test(topicId) && isArchived.get(topicId));
-    });
-    const removed = panes.length - kept.length;
-    if (removed > 0) {
-      parsed.nonChatPanes = kept;
-      plans.push({ key: row.key, nextValue: JSON.stringify(parsed), removed });
-    }
+    if (!parsed || typeof parsed !== "object") continue;
+    const removed = dropArchivedBrowserPanes(parsed, (id) => !!isArchived.get(id));
+    if (removed > 0) plans.push({ key: row.key, nextValue: JSON.stringify(parsed), removed });
   }
   if (plans.length === 0) return { rowsAffected: 0, refsRemoved: 0, perKey: [] };
   const txn = db.transaction(() => {
@@ -278,4 +268,55 @@ export function purgeArchivedBrowserPanes(db: Database): CleanupReport {
     refsRemoved: plans.reduce((s, p) => s + p.removed, 0),
     perKey: plans.map((p) => ({ key: p.key, removed: p.removed })),
   };
+}
+
+const BROWSER_PREFIX = "browser:";
+
+function archivedBrowserPaneId(id: unknown, isArchived: (topicId: string) => boolean): boolean {
+  if (typeof id !== "string" || !id.startsWith(BROWSER_PREFIX)) return false;
+  const topicId = id.slice(BROWSER_PREFIX.length);
+  return UUID_RE.test(topicId) && isArchived(topicId);
+}
+
+/**
+ * Drops, in place, every `browser:<topicId>` pane whose chat is archived, from
+ * both shapes a client writes: a project record (`nonChatPanes`) and the
+ * pane-store-v2 snapshot (`panes` + `groups.*.paneIds`). Returns how many went.
+ *
+ * Runs on EVERY client write too, not only at boot: a window that still holds
+ * the tab in its local storage would otherwise push it straight back.
+ */
+export function dropArchivedBrowserPanes(parsed: object, isArchived: (topicId: string) => boolean): number {
+  const v = parsed as { nonChatPanes?: unknown; panes?: unknown; groups?: unknown };
+  let removed = 0;
+  if (Array.isArray(v.nonChatPanes)) {
+    const kept = v.nonChatPanes.filter((p) => !(p && typeof p === "object" && archivedBrowserPaneId((p as { id?: unknown }).id, isArchived)));
+    removed += v.nonChatPanes.length - kept.length;
+    v.nonChatPanes = kept;
+  }
+  if (v.panes && typeof v.panes === "object" && !Array.isArray(v.panes)) {
+    const panes = v.panes as Record<string, unknown>;
+    const gone = new Set(Object.keys(panes).filter((pid) => archivedBrowserPaneId(pid, isArchived)));
+    for (const pid of gone) delete panes[pid];
+    removed += gone.size;
+    if (gone.size > 0 && v.groups && typeof v.groups === "object") {
+      for (const g of Object.values(v.groups as Record<string, { paneIds?: unknown }>)) {
+        if (g && Array.isArray(g.paneIds)) g.paneIds = g.paneIds.filter((id) => !gone.has(id as string));
+      }
+    }
+  }
+  return removed;
+}
+
+/** `dropArchivedBrowserPanes` against the topics table: the write-path filter. */
+export function dropArchivedBrowserPanesInDb(db: Database, payload: unknown): unknown {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  let isArchived: ReturnType<Database["query"]>;
+  try {
+    isArchived = db.query(`SELECT 1 AS x FROM topics WHERE id = ? AND archived = 1`);
+  } catch {
+    return payload; // no topics table (bare fixtures): nothing can be archived
+  }
+  dropArchivedBrowserPanes(payload, (id) => !!isArchived.get(id));
+  return payload;
 }

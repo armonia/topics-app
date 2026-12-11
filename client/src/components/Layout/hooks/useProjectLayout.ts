@@ -41,6 +41,7 @@ import {
   getPaneConfig,
   getTerminalSessionFromPaneId,
   getBrowserContextFromPaneId,
+  isArchivedChatBrowserPane,
   PANE_CONFIG,
   captureClosedTab,
   reopenClosedTab,
@@ -294,7 +295,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       .filter(p => {
         if (p.type === 'browser') {
           const ctx = getBrowserContextFromPaneId(p.id);
-          const tombstoned = !!ctx && browserTombstones.has(ctx);
+          const tombstoned = (!!ctx && browserTombstones.has(ctx)) || isArchivedChatBrowserPane(p.id, topics);
           if (tombstoned) tracePaneAttach('tombstoned pane dropped at mount', { projectPath, paneId: p.id });
           return !tombstoned;
         }
