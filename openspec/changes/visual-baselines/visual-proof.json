@@ -1,0 +1,10 @@
+[
+  {
+    "component": "client/src/components/Layout/PanelGrid.tsx",
+    "widths": {
+      "402": "../../../tests/visual/__screenshots__/visual-phone/chat.png",
+      "1440": "../../../tests/visual/__screenshots__/visual-desktop/chat.png"
+    },
+    "reference": "../../../tests/visual/__screenshots__/visual-phone/home.png"
+  }
+]
