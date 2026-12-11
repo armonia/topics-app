@@ -118,6 +118,10 @@ pub struct Meta {
     /// twelve-hour give-up speaks of the saturated limit and a newer message in the chat closes it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub followed: bool,
+    /// The owner's message heard the wait note («⏳ Ci sono») on arrival: joined into the turn in flight, it does not hear
+    /// the read note too (`joined_note`). Bound to this message, so a slow answer to its steer cannot outlast it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waited: bool,
     /// Topics runs this message as a turn of its own beside the turn its chat's lane waits for (`Steered::OwnTurn`): it
     /// reads its answer back without taking the chat's live slot, the lane turn's progress. Only for this run, never on disk.
     #[serde(skip)]
@@ -1516,7 +1520,7 @@ impl TurnQueue {
         }
         // il turno di prima lavora da un pezzo: la chat è seriale, questo messaggio aspetta e chi scrive deve saperlo
         // (05/11: cinque «Ci sei?» in un giorno, tutti dietro un turno da 30-60 minuti)
-        if a.owner {
+        let waited = a.owner && {
             let note_text = {
                 let mut busy = self.busy.lock().unwrap();
                 busy.get_mut(&key).and_then(|(since, last)| {
@@ -1525,11 +1529,12 @@ impl TurnQueue {
                     Some(t)
                 })
             };
-            if let Some(text) = note_text {
+            if let Some(text) = &note_text {
                 note(&self.db, "attesa_detta", &key);
-                self.outbox.enqueue(Message { channel: &channel, chat: &m.chat, thread: m.thread.as_deref(), text: &text, origin: "attesa", media: None });
+                self.outbox.enqueue(Message { channel: &channel, chat: &m.chat, thread: m.thread.as_deref(), text, origin: "attesa", media: None });
             }
-        }
+            note_text.is_some()
+        };
         let prompt = with_quote(&m.text, m.quoted_text.as_deref());
         self.submit(Submit {
             key,
@@ -1555,6 +1560,7 @@ impl TurnQueue {
                 retry: 0,
                 held_since: None,
                 internal: false,
+                waited,
                 ..Default::default()
             },
         });
@@ -1671,6 +1677,8 @@ impl TurnQueue {
     fn steer(self: &Arc<Self>, r: &TurnRow) {
         // until Topics answers, the lane holds this row (`await_steer`): run or merged there, it was asked twice
         self.steering.lock().unwrap().insert(r.id);
+        // the lane turn this message joins, by when it began (`busy`): the read note needs that very turn still in flight
+        let joins = self.busy.lock().unwrap().get(&r.key).map(|(since, _)| *since);
         let me = Arc::clone(self);
         let r = r.clone();
         tokio::spawn(async move {
@@ -1688,8 +1696,11 @@ impl TurnQueue {
                     let n = me.db.lock().unwrap().execute("UPDATE turns SET status = 'unito', error = ?1 WHERE id = ?2 AND status = 'pending'", (format!("{STEER_PREFIX}{sid}"), r.id)).unwrap_or(0);
                     // già partito da solo (il turno di prima ha finito nel frattempo): Topics lo riconosce dalla chiave
                     note(&me.db, if n > 0 { "messaggio_nel_turno" } else { "messaggio_nel_turno_tardi" }, &format!("turno:{} {sid}", r.id));
+                    // still queued is not still in progress: Topics can answer 202 after the turn in front ended (card
+                    // 07a3d848, review: the note went out, then the message ran as a turn of its own)
+                    let in_progress = joins.is_some() && me.busy.lock().unwrap().get(&r.key).map(|(since, _)| *since) == joins;
                     // only in the owner's direct chat: a group holds other people, and its prompt rules out a bare «taken» note
-                    if n > 0 && r.meta.owner && r.chat_type == "dm" {
+                    if n > 0 && in_progress && r.meta.owner && r.chat_type == "dm" {
                         me.joined_note(&r);
                     }
                 }
@@ -1716,9 +1727,7 @@ impl TurnQueue {
     /// away: the sender hears now that it was read (card 07a3d848, 11/12: four messages in 26 minutes, no word back).
     /// Skipped when the wait note for this very message already went out.
     fn joined_note(&self, r: &TurnRow) {
-        // the wait note goes out on arrival, a steer answers within seconds: one this recent was this message's
-        let waited = self.busy.lock().unwrap().get(&r.key).and_then(|(_, last)| *last).is_some_and(|l| l.elapsed() < Duration::from_secs(10));
-        if waited {
+        if r.meta.waited {
             return;
         }
         note(&self.db, "unito_detto", &format!("turno:{}", r.id));
@@ -3363,6 +3372,42 @@ mod wait_tests {
         assert_eq!(waits(&db), 1);
         assert!(q.receive(&m("3")));
         assert_eq!(waits(&db), 1, "un secondo «Ci sei?» subito dopo non ripete l'avviso");
+        q.idle().await;
+    }
+
+    /// Card 07a3d848, review: the read note of a message joined into the turn in flight is skipped for the message that
+    /// already had the wait note, however late Topics answers its steer (up to the steer request's own timeout), and only
+    /// for that one: another message joined right after it still hears it.
+    #[tokio::test]
+    async fn the_read_note_is_skipped_only_for_the_message_that_had_the_wait_note() {
+        let _one = crate::engine::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let db = crate::store::open(":memory:").unwrap();
+        let outbox = Arc::new(Outbox::new(db.clone(), HashMap::new(), None));
+        let rules = Rules { owners: vec!["discord:7".into()], dm: HashMap::from([("discord".to_string(), vec!["7".to_string()])]), ..Default::default() };
+        let q = TurnQueue::new(db.clone(), outbox, TurnConfig { cmd: vec!["/bin/cat".into()], max_seconds: 7200 }, rules);
+        let m = |id: &str| Inbound { channel: "discord".into(), account: "default".into(), chat: "c".into(), user: "7".into(), chat_type: "dm", text: format!("messaggio {id}"), msg_id: Some(id.into()), ..Default::default() };
+        let said = |db: &Db, text: &str| -> i64 { db.lock().unwrap().query_row("SELECT count(*) FROM outbox WHERE text LIKE ?1", [text], |r| r.get(0)).unwrap() };
+        let row = |db: &Db, id: &str| -> TurnRow {
+            let c = db.lock().unwrap();
+            c.query_row("SELECT id, key, channel, chat, thread, chat_type, text, meta FROM turns WHERE json_extract(meta, '$.msg_id') = ?1", [id], |r| {
+                let meta: String = r.get(7)?;
+                Ok(TurnRow { id: r.get(0)?, key: r.get(1)?, channel: r.get(2)?, chat: r.get(3)?, thread: r.get(4)?, chat_type: r.get(5)?, text: r.get(6)?, meta: serde_json::from_str(&meta).unwrap() })
+            })
+            .unwrap()
+        };
+        // a turn of before works on this chat for half an hour: the first message hears «⏳», the next one right after does not
+        q.busy.lock().unwrap().insert("discord:c:".into(), (std::time::Instant::now() - Duration::from_secs(1800), None));
+        assert!(q.receive(&m("2")));
+        assert!(q.receive(&m("3")));
+        assert_eq!(said(&db, "\u{23f3}%"), 1);
+        // both join the turn in flight; the second one's steer answers first, right after the «⏳»
+        q.joined_note(&row(&db, "3"));
+        let fresh = said(&db, "\u{1f4e5}%");
+        // the first one's steer answers 12 s after its «⏳», within the steer request's timeout (`engine::steer_into`)
+        q.busy.lock().unwrap().get_mut("discord:c:").unwrap().1 = Some(std::time::Instant::now() - Duration::from_secs(12));
+        q.joined_note(&row(&db, "2"));
+        let late = said(&db, "\u{1f4e5}%") - fresh;
+        assert!(fresh == 1 && late == 0, "read notes: {fresh} to the message without the wait note (want 1), {late} to the one that had it (want 0)");
         q.idle().await;
     }
 
