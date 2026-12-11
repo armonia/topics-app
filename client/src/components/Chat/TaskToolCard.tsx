@@ -9,11 +9,12 @@
  * reload. The call only says which card and what this turn did to it.
  */
 import { useEffect } from 'react';
-import { Ban, Cpu, GitBranch, CircleHelp, ListTodo, ShieldCheck, ShieldX } from 'lucide-react';
+import { Ban, Cpu, ExternalLink, GitBranch, CircleHelp, Link as LinkIcon, ListTodo, ShieldCheck, ShieldX } from 'lucide-react';
 import { StatusIcon } from '../Board/atoms';
 import { DANGER_TEXT } from '@/lib/popoverStyles';
 import { useT } from '../../hooks/useT';
-import { openTaskInApp } from '../../lib/openTaskLink';
+import { buildTaskLink, openTaskInApp } from '../../lib/openTaskLink';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { getMediaUrl } from '../../lib/api';
 import { hasLoadedBoardTasks, requestBoardTasksRefresh, useBoardTasks } from '../../lib/boardTasksStore';
 import { taskCardPhase, PHASE_GLYPH } from '../../lib/taskCardState';
@@ -68,9 +69,22 @@ export function TaskToolCard({ detail, isRunning, isError, error }: {
   const machine = task?.machineId ? machineLabel(machines, task.machineId) : task?.runComputerName ?? null;
   const preview = task?.previewImage && IMAGE_EXT.test(task.previewImage) ? getMediaUrl(task.previewImage) : null;
   const canOpen = !!detail.taskId && !refused;
+  const copy = useCopyWithToast();
+  // Same verbs as the board card's own «open», plus the deep-link: a card the
+  // call refused (no task) keeps the system menu.
+  const taskMenu = useObjectMenu({
+    label: title,
+    testId: 'task-tool-card-menu',
+    enabled: canOpen,
+    items: [
+      { id: 'open', label: tr('objectMenu.openTask'), icon: ExternalLink, run: open },
+      !!detail.taskId && { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: LinkIcon, run: () => copy(buildTaskLink(detail.taskId!, task?.text)) },
+    ],
+  });
 
   return (
     <div
+      {...taskMenu.target}
       data-testid="task-tool-card"
       data-task-id={detail.taskId}
       data-phase={phase}
@@ -113,6 +127,7 @@ export function TaskToolCard({ detail, isRunning, isError, error }: {
         </div>
       )}
       {preview && <img src={preview} alt={tr('chat.taskCard.preview')} loading="lazy" data-testid="task-card-preview" className="max-h-40 rounded-lg border border-app-border object-cover" />}
+      {taskMenu.menu}
     </div>
   );
 }

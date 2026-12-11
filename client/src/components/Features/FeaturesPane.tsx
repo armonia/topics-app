@@ -18,7 +18,7 @@
  * hub that stops answering keeps the last map on screen with a band and a retry.
  */
 import { useMemo, useState } from 'react';
-import { Blocks, ChevronDown, ChevronRight, CloudOff, ExternalLink, Search } from 'lucide-react';
+import { Blocks, ChevronDown, ChevronRight, CloudOff, Copy, ExternalLink, Hash, Search } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import FEATURES_IT from '../../lib/i18n-features-it';
@@ -30,6 +30,7 @@ import { BOX, Decided, Pyramid, SECTION, SECTION_COUNT, SECTION_REST } from './F
 import { PLAN_CHIP } from './featureStyles';
 import { HUB_FEATURES_DOC, useHubDoc } from '../../state/hubDocs';
 import { useHubEverRead } from '../../state/hubLive';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 
 addCatalogue('it', FEATURES_IT);
 addCatalogue('en', FEATURES_EN);
@@ -263,8 +264,22 @@ function Area({ area, view, filter, tr, fmt, openId, onToggle }: {
 function Leaf({ leaf, tr, fmt, open, onToggle }: { leaf: FeatureLeaf; tr: Tr; fmt: ReturnType<typeof useFormats>; open: boolean; onToggle: () => void }) {
   const sub = leaf.desc;
   const news = leaf.news.length === 1 ? tr('feat.newsOne') : leaf.news.length > 1 ? tr('feat.news', { n: leaf.news.length }) : null;
+  const copy = useCopyWithToast();
+  // The map is read-only: a feature opens in place, and its name and id can be copied.
+  const leafMenu = useObjectMenu({
+    label: leaf.name,
+    testId: 'features-leaf-menu',
+    items: [
+      open
+        ? { id: 'collapse', label: tr('objectMenu.collapse'), icon: ChevronDown, run: onToggle }
+        : { id: 'expand', label: tr('objectMenu.expand'), icon: ChevronRight, run: onToggle },
+      { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(leaf.name), separated: true },
+      { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Hash, run: () => copy(leaf.id) },
+    ],
+  });
   return (
-    <div data-testid="features-leaf" data-leaf={leaf.id} data-behind={leaf.behind} className="border-t border-app-border-subtle first:border-t-0">
+    <div {...leafMenu.target} data-testid="features-leaf" data-leaf={leaf.id} data-behind={leaf.behind} className="border-t border-app-border-subtle first:border-t-0">
+      {leafMenu.menu}
       <button type="button" aria-expanded={open} onClick={onToggle} className={`flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-app-hover @max-2xl:flex-wrap @max-2xl:py-2.5 ${open ? 'bg-primary/[0.06]' : ''}`}>
         {open ? <ChevronDown size={13} className="flex-none text-app-text-muted" aria-hidden="true" /> : <ChevronRight size={13} className="flex-none text-app-text-muted" aria-hidden="true" />}
         <span className="min-w-0 flex-1">
