@@ -291,3 +291,16 @@ barra dei menu.
   prova con un testo lungo quanto quelli veri: sotto la descrizione la riga non si vedeva, quindi
   sta per prima. Si chiama «Finita quando», perché «barra» nella board sono già i controlli
   automatici. Esc in un campo annulla quel campo e non chiude la scheda.
+- 10/12 «se una tab è chiusa ma ancora visibile, sia archiviabile soltanto facendo tasto destro
+  [...] oppure venga mostrata l'icona di archiviazione e non il pallino (che invece serve a dire
+  che è fatta e che quindi si può soltanto chiudere la tab, ma non archiviarla), e mettere invece
+  l'icona di archiviazione se uno tiene premuto Shift» → una riga chiusa non ha comandi in coda:
+  si archivia dal tasto destro, o dal glifo d'archivio che compare solo con Shift premuto. Il
+  cerchio resta solo per chiudere una tab aperta e per l'annulla del conto alla rovescia. Supera
+  il «sempre pallino» del 09/08 per le righe chiuse.
+- 10/12 «anche agenti automazioni e board sono delle tab, e ora sono sempre attive e non
+  chiudibili ancora, e il loro tasto destro non mostra nulla. mentre il tasto destro dovrebbe
+  essere sempre gestito bene in tutta l'app» → Automazioni, Agenti, Board e Sistema sono righe-
+  porta (`DoorRow`): selezionate solo in primo piano, sfondo d'aperta quando aperte, cerchio che
+  chiude, menu col tasto destro (Apri/Chiudi, Fissa per la Board). Ogni oggetto che si apre ha
+  un menu col tasto destro; ciò che manca nel resto dell'app è sulla card 7f4cb1af.

@@ -177,7 +177,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
           <div
             ref={composerAreaRef}
             className={`${workspaceOpen && !twoCol ? 'hidden' : ''} absolute bottom-0 left-0 right-0 chat-measure`}
-            style={{ padding: isMobile ? 8 : 12, paddingBottom: 'max(var(--composer-gap), env(safe-area-inset-bottom, 0px))' }}
+            style={{ padding: isMobile ? 8 : 12, paddingBottom: 'max(var(--composer-gap), var(--sab))' }}
             onDragOver={(e) => { if (!dragCarriesFiles(e.dataTransfer)) return; e.preventDefault(); e.stopPropagation(); setFileDragOver(true); }}
             onDragLeave={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node | null)) return; setFileDragOver(false); }}
             onDrop={(e) => {

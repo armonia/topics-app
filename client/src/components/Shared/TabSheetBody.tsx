@@ -349,7 +349,7 @@ export function TabSheetBody({
           ? `fixed bottom-0 left-0 right-0 flex flex-col ${POPOVER_SHEET}`
           : `fixed flex flex-col ${POPOVER_SURFACE}`}
         style={isMobile
-          ? { zIndex: Z_POPOVER, maxHeight: 'calc(100dvh - 3rem)', paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }
+          ? { zIndex: Z_POPOVER, maxHeight: 'calc(100dvh - 3rem)', paddingBottom: 'max(var(--sab), 8px)' }
           : {
               top: pos?.top ?? -9999,
               left: pos?.left ?? -9999,

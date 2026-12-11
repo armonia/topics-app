@@ -14,11 +14,11 @@ broken='{"id":14,"name":"gates","conclusion":"failure","runner_name":"r1","steps
 skipped='{"id":16,"name":"tauri (macos-latest)","conclusion":"skipped","runner_name":"","steps":[]}'
 ran_then_cancelled='{"id":15,"name":"e2e (0)","conclusion":"cancelled","runner_name":"r2","steps":[{"name":"x"}]}'
 
-# case <name> <want: rerun|none> <conclusion> <attempt> <latest id> <jobs json array>
+# case <name> <want: rerun|none> <conclusion> <attempt> <latest id> <jobs json array> [event]
 case_() {
   local name=$1 want=$2 d="$tmp/$1"
   mkdir -p "$d"
-  echo "{\"conclusion\":\"$3\",\"run_attempt\":$4,\"head_branch\":\"b\",\"event\":\"pull_request\",\"workflow_id\":7}" > "$d/run.json"
+  echo "{\"conclusion\":\"$3\",\"run_attempt\":$4,\"head_branch\":\"b\",\"event\":\"${7:-pull_request}\",\"workflow_id\":7}" > "$d/run.json"
   echo "{\"workflow_runs\":[{\"id\":$5}]}" > "$d/latest.json"
   echo "{\"jobs\":$6}" > "$d/jobs.json"
   echo '[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]' > "$d/ann-11.json"
@@ -50,5 +50,7 @@ case_ ran-then-cancelled  none  cancelled 1 100 "[$ran_then_cancelled]"
 case_ superseded          none  cancelled 1 200 "[$starved,$green]"
 case_ attempt-cap         none  cancelled 3 100 "[$starved,$green]"
 case_ green-run           none  success   1 100 "[$green]"
+# A merge group the queue already dropped: re-running it judges nothing anybody waits for.
+case_ merge-group-starved none  cancelled 1 100 "[$starved,$green]" merge_group
 
 exit $fail

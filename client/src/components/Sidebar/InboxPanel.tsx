@@ -239,7 +239,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   );
 
   return (
-    <div className={`flex flex-col min-h-0 ${isMobile ? 'flex-1' : ''}`} style={isMobile ? undefined : { maxHeight: 'min(880px, calc(100dvh - max(52px, env(safe-area-inset-top, 0px) + 16px)))' }} onKeyDown={onKeyDown}>
+    <div className={`flex flex-col min-h-0 ${isMobile ? 'flex-1' : ''}`} style={isMobile ? undefined : { maxHeight: 'min(880px, calc(100dvh - max(52px, var(--sat) + 16px)))' }} onKeyDown={onKeyDown}>
       {isMobile ? (
         // The phone: the header every door sheet wears (`DoorSheet`), tabs and settings as its actions.
         <DoorSheetHeader title={tr('inbox.title')} onClose={onClose} closeLabel={tr('common.close')} actions={(
