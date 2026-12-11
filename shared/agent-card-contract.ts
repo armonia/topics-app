@@ -50,6 +50,12 @@ export const PERSON_SOURCE_PREFIXES = ["message:", "reminder:"] as const;
 /** `source` of the script that mirrors a person's reminders into cards; it sends one fingerprint per reminder. */
 export const REMINDER_SYNC_SOURCE = "task-sync";
 
+/** Is this `source` the reminder sync (bare or `task-sync:<detail>`)? */
+export function isReminderSyncSource(source: string | null | undefined): boolean {
+  const lower = (source ?? "").trim().toLowerCase();
+  return lower === REMINDER_SYNC_SOURCE || lower.startsWith(`${REMINDER_SYNC_SOURCE}:`);
+}
+
 export interface AutomationCardFacts {
   blocks?: string | null;
   source?: string | null;
@@ -62,7 +68,7 @@ export function automationCardReason(card: AutomationCardFacts): AutomationCardR
   const source = (card.source ?? "").trim().toLowerCase();
   if (PERSON_SOURCE_PREFIXES.some((p) => source.startsWith(p) && source.length > p.length)) return "request";
   // The reminder sync mirrors a person's own reminders: the reminder is the request.
-  if (source === REMINDER_SYNC_SOURCE || source.startsWith(`${REMINDER_SYNC_SOURCE}:`)) return "request";
+  if (isReminderSyncSource(source)) return "request";
   if ((card.kind ?? "").trim().toLowerCase() === "product") return "product";
   return null;
 }
