@@ -587,7 +587,12 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
           const hasBranch =
             !!reviewGateTask?.task.deliveryBranch ||
             opts.taskHasBranchAttempt?.(taskId) === true;
-          if (hasBranch) {
+          // Worktree released AFTER the land: the work is already on main, so there
+          // is nothing uncommitted to lose and the review must not be refused.
+          const onMain = hasBranch && opts.taskDeliveryOnMain
+            ? await withinDeadline(opts.taskDeliveryOnMain(taskId, projectId).catch(() => false), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS)
+            : false;
+          if (hasBranch && onMain !== true) {
             return json({
               error:
                 "cannot verify the worktree state: the branch worktree is no longer " +

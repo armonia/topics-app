@@ -99,6 +99,13 @@ export interface TasksRouterOpts {
    */
   taskHasBranchAttempt?: (taskId: string) => boolean;
   /**
+   * Is the card's delivery already on main (its commit, or its branch tip, is an
+   * ancestor of main)? When the worktree is gone and this says yes, the
+   * review gate has nothing left to protect: no work can be lost, so it accepts
+   * the review instead of answering `cannot verify the worktree state`.
+   */
+  taskDeliveryOnMain?: (taskId: string, projectId: string) => Promise<boolean>;
+  /**
    * Il progetto di questa board può davvero avere un worktree isolato?
    *
    * È una condizione del BOARD, non del task, ma si scopriva una volta PER

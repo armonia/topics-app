@@ -177,6 +177,13 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
         return !!row;
       } catch { return false; }
     },
+    taskDeliveryOnMain: async (taskId, projectId) => {
+      const repo = deliveryBranchDeps().boardRepoPath(projectId);
+      if (!repo) return false;
+      const row = ctx.db.prepare(`SELECT delivery_commit AS c, delivery_branch AS b FROM tasks WHERE id = ?`).get(taskId) as { c: string | null; b: string | null } | undefined;
+      if (row?.c && (await commitIsAncestor(repo, row.c)) === true) return true;
+      return !!row?.b && (await branchStatusFromRepo(repo, row.b)) === "merged";
+    },
     // Post-landing reap guard: the branch's state relative to main read by
     // CONTENT (survives squash-landing). null = no branch worktree to protect.
     taskBranchStatus: async (taskId) => {

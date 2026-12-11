@@ -2880,6 +2880,19 @@ describe("cancello review_needs_commit: null = non so, non = pulito", () => {
     expect((await resp.json()).code).toBe("review_needs_commit");
   });
 
+  test("(a2) probe null + branch attempt but delivery already on main → 200", async () => {
+    const taskId = await makeTaskProntoPerReview();
+    db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
+            VALUES ('att-2', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
+    const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskWorktreeDirtProbe: async () => null,
+      taskHasBranchAttempt: (_id) => true,
+      taskDeliveryOnMain: async () => true,
+    });
+    const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
+    expect(resp.status).toBe(200);
+  });
+
   test("(b) sonda null + task in-place (nessun branch attempt) → passa", async () => {
     const taskId = await makeTaskProntoPerReview();
     // Nessun record di tentativo con worktree: task non ha mai avuto un ramo.
