@@ -630,6 +630,50 @@ async function call<T>(argv: string[], cwd: string, parse: (out: string) => T): 
 }
 
 /**
+ * ETag cache of `gh api` GETs. Every card waiting on CI polls runs and jobs once
+ * a minute and the REST quota of the token is shared with every other script:
+ * a 304 answer to If-None-Match does not count against that quota, so an
+ * unchanged run costs nothing. Bounded so a long-lived server does not grow it.
+ */
+const ETAG_CACHE = new Map<string, { etag: string; body: string }>();
+const ETAG_CACHE_MAX = 500;
+
+/** Splits `gh api -i` output into status line, headers and body. */
+export function splitIncluded(out: string): { status: number; etag: string | null; body: string } {
+  const text = out.replace(/\r\n/g, "\n");
+  const cut = text.indexOf("\n\n");
+  const head = cut < 0 ? text : text.slice(0, cut);
+  const body = cut < 0 ? "" : text.slice(cut + 2);
+  const status = Number(head.match(/^HTTP\/\S+\s+(\d{3})/)?.[1] ?? 0);
+  const etag = head.match(/^etag:\s*(.+)$/im)?.[1]?.trim() ?? null;
+  return { status, etag, body };
+}
+
+/** `gh api <path>` with If-None-Match: a 304 returns the cached body for free. */
+export async function conditionalApi(path: string, cwd: string): Promise<Spawned> {
+  const cached = ETAG_CACHE.get(path);
+  const argv = ["gh", "api", "-i", path, ...(cached ? ["-H", `If-None-Match: ${cached.etag}`] : [])];
+  const r = await spawnCapped(argv, cwd);
+  const { status, etag, body } = splitIncluded(r.out);
+  if (cached && status === 304) return { code: 0, out: cached.body, err: "" };
+  if (r.code !== 0) return { ...r, out: body };
+  if (etag) {
+    ETAG_CACHE.delete(path);
+    ETAG_CACHE.set(path, { etag, body });
+    if (ETAG_CACHE.size > ETAG_CACHE_MAX) ETAG_CACHE.delete(ETAG_CACHE.keys().next().value as string);
+  }
+  return { code: 0, out: body, err: r.err };
+}
+
+async function conditionalCall<T>(path: string, parse: (out: string) => T): Promise<Got<T>> {
+  const r = await conditionalApi(path, process.cwd());
+  if (r.code !== 0) return failed(["gh", "api", path], r);
+  try { return { ok: true, value: parse(r.out) }; } catch (e) {
+    return { ok: false, error: `gh api ${path}: unreadable answer (${e instanceof Error ? e.message : String(e)})` };
+  }
+}
+
+/**
  * The array under `field` of a GitHub answer, or an exception the caller turns
  * into a failed read. `gh api` can exit 0 with a body that has no such array
  * (`{"total_count":0}`, an error object): parsed as-is it was `undefined`, and
@@ -720,9 +764,9 @@ export function githubPort(): GithubPort {
         return { number: n, url };
       });
     },
-    runs: (repo, sha) => call(["gh", "api", `repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=20`], process.cwd(),
+    runs: (repo, sha) => conditionalCall(`repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=20`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
-    jobs: (repo, runId) => call(["gh", "api", `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`], process.cwd(),
+    jobs: (repo, runId) => conditionalCall(`repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
       (o) => listField<GithubJob>(o, "jobs")),
     mergeState: (repo, pr) => call(["gh", "pr", "view", String(pr), "--repo", repo, "--json", "mergeable"], process.cwd(),
       (o) => String((JSON.parse(o) as Record<string, unknown>).mergeable ?? "")),
@@ -730,7 +774,7 @@ export function githubPort(): GithubPort {
     openPullRequests: (cwd, repo) => call(
       ["gh", "pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,headRefOid,title", "--limit", "200"], cwd,
       (o) => JSON.parse(o) as OpenPullRequest[]),
-    branchRuns: (repo, branch) => call(["gh", "api", `repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`], process.cwd(),
+    branchRuns: (repo, branch) => conditionalCall(`repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
     cancelRun: (repo, runId) => call(["gh", "run", "cancel", String(runId), "--repo", repo], process.cwd(), () => undefined),
   };
