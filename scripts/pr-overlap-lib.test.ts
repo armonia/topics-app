@@ -131,32 +131,32 @@ describe("test files", () => {
   // Real case: 2948 edits around line 50, 2997 around 92 and 178 of the same e2e spec.
   const f = "tests/e2e/mobile-inbox.spec.ts";
   const body = Array.from({ length: 200 }, (_, i) => `  await step${i}(page);`);
-  const ins = (at: number, row: string) => `@@ -${at},2 +${at},3 @@\n ${body[at - 1]}\n+  ${row}\n ${body[at]}`;
-  const rew = (at: number) => `@@ -${at},1 +${at},1 @@\n-${body[at - 1]}\n+  await changed${at}(page);`;
+  const insertAt = (at: number, row: string) => `@@ -${at},2 +${at},3 @@\n ${body[at - 1]}\n+  ${row}\n ${body[at]}`;
+  const rewriteAt = (at: number) => `@@ -${at},1 +${at},1 @@\n-${body[at - 1]}\n+  await changed${at}(page);`;
   const e = (n: number, patch: string) => pr(n, [f], { edits: { [f]: registryEdit(patch, null, null) } });
   test("a test file is a registry, also by suffix", () => {
     expect(registryOf(f, cfg)).not.toBeNull();
     expect(registryOf("client/src/lib/x.test.ts", cfg)).not.toBeNull();
   });
   test("hunks far apart in the same spec do not overlap", () => {
-    expect(ov(e(2948, ins(50, "await a(page);")), e(2997, `${ins(92, "await b(page);")}\n${ins(178, "await c(page);")}`)).get(2948)).toEqual([]);
+    expect(ov(e(2948, insertAt(50, "await a(page);")), e(2997, `${insertAt(92, "await b(page);")}\n${insertAt(178, "await c(page);")}`)).get(2948)).toEqual([]);
   });
   test("hunks that touch in the same spec are a STRONG overlap", () => {
-    expect(ov(e(1, rew(50)), e(2, ins(50, "await x(page);"))).get(1)![0].areas).toEqual([f]);
+    expect(ov(e(1, rewriteAt(50)), e(2, insertAt(50, "await x(page);"))).get(1)![0].areas).toEqual([f]);
   });
 });
 
 describe("big shared config files are registries", () => {
   // Real cases: playwright.config.ts 2948@227 vs 2997@451/561; i18n 3024@3039 vs 3026@243.
   const body = Array.from({ length: 600 }, (_, i) => `  key${i}: "value ${i}",`);
-  const ins = (at: number) => `@@ -${at},2 +${at},3 @@\n ${body[at - 1]}\n+  added${at}: "x",\n ${body[at]}`;
-  const rew = (at: number) => `@@ -${at},1 +${at},1 @@\n-${body[at - 1]}\n+  key${at - 1}: "changed",`;
+  const insertAt = (at: number) => `@@ -${at},2 +${at},3 @@\n ${body[at - 1]}\n+  added${at}: "x",\n ${body[at]}`;
+  const rewriteAt = (at: number) => `@@ -${at},1 +${at},1 @@\n-${body[at - 1]}\n+  key${at - 1}: "changed",`;
   const e = (n: number, f: string, patch: string) => pr(n, [f], { edits: { [f]: registryEdit(patch, null, null) } });
   for (const f of ["playwright.config.ts", "client/src/lib/i18n-it.ts", "client/src/lib/i18n-en.ts"]) {
     test(`${f}: far hunks are silent, the same rewritten row is STRONG`, () => {
       expect(registryOf(f, cfg)).not.toBeNull();
-      expect(ov(e(2948, f, ins(227)), e(2997, f, `${ins(451)}\n${rew(561)}`)).get(2948)).toEqual([]);
-      expect(ov(e(2997, f, rew(561)), e(3024, f, rew(561))).get(2997)![0].areas).toEqual([f]);
+      expect(ov(e(2948, f, insertAt(227)), e(2997, f, `${insertAt(451)}\n${rewriteAt(561)}`)).get(2948)).toEqual([]);
+      expect(ov(e(2997, f, rewriteAt(561)), e(3024, f, rewriteAt(561))).get(2997)![0].areas).toEqual([f]);
     });
   }
   test("the comment tags strong and weak lines, strong first", () => {
