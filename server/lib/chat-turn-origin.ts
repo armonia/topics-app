@@ -47,6 +47,47 @@ export function isMachineBody(body: Record<string, unknown>): boolean {
   return continuationSource(body) !== null;
 }
 
+/**
+ * True when the body is a wake the machine sends by itself: a command's end, the
+ * results of sub-agents, a card's outcome. Narrower than `isMachineBody` (no
+ * nudges, no scheduled job: those carry their own request) and it reads the
+ * payload, so an empty `subagentResults` list is not a wake.
+ */
+export function isAutomaticWake(body: Record<string, unknown>): boolean {
+  if (body.processExit || body.cardOutcome) return true;
+  return Array.isArray(body.subagentResults) && body.subagentResults.length > 0;
+}
+
+/**
+ * A person's words steered into a turn a wake opened: someone is there now, so
+ * the turn's questions go back on screen. An agent's words leave it unattended
+ * (SUBAGENT-33). `into` names the turn the words joined; without it, every
+ * unattended turn of the session.
+ */
+export function attendedBySteer(
+  top: { unattended?: true; messageId: string; shadowed?: unknown } | undefined,
+  meta: { into: string | null; replay?: Record<string, unknown> },
+): void {
+  if (meta.replay?.fromAgent === true) return;
+  for (let s = top; s; s = s.shadowed as typeof top) {
+    if (s.unattended && (!meta.into || s.messageId === meta.into)) delete s.unattended;
+  }
+}
+
+/**
+ * The mark of a steered row (CHAT-QUEUE-08): the turn it joined, and whether an
+ * agent wrote it. After a restart the row is all that is left to read, and
+ * `byAgent` keeps an agent's steer from making a woken turn attended there too
+ * (`answersWakeRow`, SUBAGENT-33).
+ */
+export function steeredMark(meta: { into: string | null; replay?: Record<string, unknown> }): { kind: "steered"; into?: string; byAgent?: true } {
+  return {
+    kind: "steered",
+    ...(meta.into ? { into: meta.into } : {}),
+    ...(meta.replay?.fromAgent === true ? { byAgent: true as const } : {}),
+  };
+}
+
 export function chatTurnOrigin(input: {
   internal: boolean;
   sentByAgent: boolean;
