@@ -11,7 +11,7 @@ import { useT } from '@/hooks/useT';
 import { useAgentGroups } from '@/state/agentGroups';
 import { agentTotals } from '@/lib/agentSessions';
 import { agentsWaitingText } from '@/lib/agentsWaitingText';
-import { ROW_GLYPH, NAV_TILE_LABEL } from '@/lib/selectionStyles';
+import { ROW_GLYPH, NAV_TILE_LABEL, NAV_TILE_DETAIL } from '@/lib/selectionStyles';
 import { DoorRow } from './DoorRow';
 import { STATUS_DOT, STATUS_INK } from '@/lib/statusVisual';
 
@@ -36,7 +36,7 @@ export function AgentsRow({ open, focused = false, onClose }: { open: boolean; f
       <Bot size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
       <span className={NAV_TILE_LABEL} data-row-name="agents">{tr('agents.open')}</span>
       {/* The state in words, as the row said it on main: under the name in a tile. */}
-      <span data-testid="sidebar-agents-tail" className="hidden @[210px]:block max-w-full truncate text-mini tabular-nums">
+      <span data-testid="sidebar-agents-tail" className={`${NAV_TILE_DETAIL} text-mini tabular-nums`}>
         {working > 0 ? <span className={STATUS_INK.working}>{tr('agents.working', { n: working })}</span> : null}
         {working > 0 && waiting > 0 ? <span className="text-app-text-muted"> · </span> : null}
         {waiting > 0 ? (
