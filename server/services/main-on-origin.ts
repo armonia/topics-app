@@ -30,6 +30,14 @@ export const mainPushGit: GitRunner = (cwd, args) =>
     env: { GIT_TERMINAL_PROMPT: "0" },
   });
 
+/** Real check: the origin's GitHub repo, then the cached merge-queue question. No GitHub origin: no queue. */
+async function realQueueOn(repoPath: string): Promise<boolean> {
+  const { githubPort } = await import("./ci-evidence");
+  const port = githubPort();
+  const repo = await port.repo(repoPath);
+  return repo.ok && port.mergeQueue ? port.mergeQueue(repoPath, repo.value) : false;
+}
+
 const tail = (s: string) => s.trim().split("\n").slice(-3).join(" ").slice(0, 300);
 
 /**
@@ -37,12 +45,25 @@ const tail = (s: string) => s.trim().split("\n").slice(-3).join(" ").slice(0, 30
  * `origin/<branch>` (merging origin in first when they diverged). A repo without `origin`, or whose origin has no such
  * branch, is not ours to publish: `{ok:true, pushed:0}`.
  */
-export async function pushMainToOrigin(repoPath: string, run: GitRunner = mainPushGit, branch = "main"): Promise<MainPush> {
+export async function pushMainToOrigin(
+  repoPath: string,
+  run: GitRunner = mainPushGit,
+  branch = "main",
+  queueOn: (repoPath: string) => Promise<boolean> = realQueueOn,
+): Promise<MainPush> {
   const remote = await run(repoPath, ["remote", "get-url", "origin"]);
   if (remote.code !== 0) return { ok: true, pushed: 0 };
   if (await publishMainDisabled(repoPath, run)) return { ok: true, pushed: 0 };
   const fetch = await run(repoPath, ["fetch", "--no-tags", "-q", "origin", branch]);
   if (fetch.code !== 0) return { ok: false, reason: `fetch di origin/${branch} fallito: ${tail(fetch.stderr ?? "") || "nessun motivo"}` };
+  // Behind GitHub's merge queue main is never pushed: lands arrive through the queue and local main only
+  // follows origin. Behind origin is the normal state, not a fault; ahead is work a push could never publish.
+  if (branch === "main" && await queueOn(repoPath).catch(() => false)) {
+    const ahead = await run(repoPath, ["rev-list", "--count", `refs/remotes/origin/${branch}..refs/heads/${branch}`]);
+    const n = ahead.code === 0 ? Number.parseInt(ahead.stdout.trim(), 10) || 0 : 0;
+    if (n === 0) return { ok: true, pushed: 0 };
+    return { ok: false, reason: `merge queue attiva su ${branch}: ${n} commit del ${branch} locale non sono su origin e non si spingono, vanno portati con una PR` };
+  }
   // One extra round covers origin moving again between our merge and our push.
   for (let attempt = 0; attempt < 3; attempt++) {
     const ahead = await run(repoPath, ["rev-list", "--count", `refs/remotes/origin/${branch}..refs/heads/${branch}`]);
@@ -99,6 +120,7 @@ export async function sweepUnpushedMains(
   repos: string[],
   onPushed: (repoPath: string, n: number) => void,
   run: GitRunner = mainPushGit,
+  queueOn: (repoPath: string) => Promise<boolean> = realQueueOn,
 ): Promise<Array<{ repo: string; result: MainPush }>> {
   const groups = new Map<string, string[]>();
   for (const repo of repos) {
@@ -109,7 +131,7 @@ export async function sweepUnpushedMains(
   const out: Array<{ repo: string; result: MainPush }> = [];
   for (const [first, ...rest] of groups.values()) {
     let result: MainPush;
-    try { result = await pushMainToOrigin(first, run); }
+    try { result = await pushMainToOrigin(first, run, "main", queueOn); }
     catch (e) { result = { ok: false, reason: e instanceof Error ? e.message : String(e) }; }
     // Only the worktree that pushed counts the commits; the others just learn that main is on origin.
     if (result.ok) { onPushed(first, result.pushed); for (const r of rest) onPushed(r, 0); }
