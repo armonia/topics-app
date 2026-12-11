@@ -690,7 +690,7 @@ export interface TaskDispatcher {
    * client needs to tell "the Mac is full" apart from "the Mac is full AND
    * there is nowhere else to send a card" (`/api/system/dispatch-capacity`).
    */
-  nodeStatus(): { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramNote?: string }[];
+  nodeStatus(): { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
   /**
    * The sessions those runs are bound to (setup slots, still without one, are
    * left out). A card turn streams through /api/chat, so the restart gate

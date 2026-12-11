@@ -10,6 +10,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  # MERGE QUEUE (openspec/changes/ci-elastic-capacity T6). A pull request runs the e2e its
+  # diff reaches (ci-impact.ts); the queue tests the exact tree main will get with the FULL
+  # suite: ci-changes.ts judges any event but push and pull_request as "everything runs",
+  # and every pull_request-only reduction below is false here. The required check is
+  # `verdict`, the last job of this file.
+  merge_group:
+    types: [checks_requested]
 
 # Cancel superseded runs on the same ref to save minutes.
 concurrency:
@@ -33,7 +40,9 @@ concurrency:
   # Everywhere else cancelling is still the right trade: only the tip of a
   # branch matters there, and the minutes are worth saving.
   group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'tip' }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A merge group has its own ref (gh-readonly-queue/main/pr-N-<sha>), so its own group;
+  # never cancelled here: the queue itself cancels the groups it invalidates.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
   # WHERE THE LIGHT LINUX JOBS RUN (changes, unit, gates, gates-2, growth, check,
@@ -68,9 +77,14 @@ jobs:
     # permanent-release runner: on 09/12 this job waited 9.8 min median, 21.8 p90, in the
     # hosted queue before any other job of the run could start. Everything else stays hosted,
     # so a fork or an offline node never strands the run.
-    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
+    # QUICK SLOT (vars.QUICK_RUNNER == '1'): the seconds-long head of the run on a runner of
+    # its own, `permanent-quick`, exempt from the ci-governor cap (CI_EXEMPT). Measured on
+    # 30 PR runs of 10/12: this job and `changes` run under a minute but queued 2.6 min
+    # median, 29 max, and every other job waits for them. Off until the runner exists
+    # (rollout in openspec/changes/main-judges-its-tip): an absent label strands the run.
+    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
     timeout-minutes: 3
-    if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
+    if: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
     outputs:
       label: ${{ steps.place.outputs.label }}
@@ -118,19 +132,24 @@ jobs:
     timeout-minutes: 10
     needs: light-placement
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    # The quick slot first (see light-placement), same fork rule.
+    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     permissions:
       contents: read
       pull-requests: read
-      actions: read
       checks: read # the annotation a pull request run leaves (tree-verdict)
+      statuses: write # ci/superseded on a commit a newer tip of main judges (ci-supersede.ts)
+      actions: write # a superseded run cancels itself (ci-supersede.ts)
     outputs:
       # A tree already judged reaches no heavy job: every surface answers false.
-      e2e: ${{ steps.proof.outputs.proven == 'true' && 'false' || steps.scope.outputs.e2e }}
-      tauri: ${{ steps.proof.outputs.proven == 'true' && 'false' || steps.scope.outputs.tauri }}
+      e2e: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.e2e }}
+      tauri: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.tauri }}
       tauri_systems: ${{ steps.scope.outputs.tauri_systems }}
-      process_groups: ${{ steps.proof.outputs.proven == 'true' && 'false' || steps.scope.outputs.process_groups }}
-      proven: ${{ steps.proof.outputs.proven }}
+      process_groups: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.process_groups }}
+      # A superseded push (scripts/ci-supersede.ts) skips what a proven one skips: the
+      # newer tip's full run judges this tree and writes the verdict on this commit.
+      proven: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'true' || steps.proof.outputs.proven }}
+      superseded: ${{ steps.supersede.outputs.superseded }}
       # On a pull request: true when e2e or unit run a SUBSET of what main runs.
       reduced: ${{ steps.impact.outputs.reduced }}
     steps:
@@ -193,18 +212,61 @@ jobs:
         timeout-minutes: 2
         run: npx --yes "@armonia-io/spec-flow@$(jq -r '.dependencies["@armonia-io/spec-flow"] // .devDependencies["@armonia-io/spec-flow"]' package.json)" tree-verdict --mark
 
+      # THE MERGE QUEUE ALREADY JUDGED THIS SHA (scripts/ci-supersede.ts queue-proof). Main
+      # moves to the exact commit a merge_group run tested in full: when that run's `verdict`
+      # job is green, the push run skips what a proven tree skips and is green in minutes,
+      # like a tree-verdict proof. Fails open: any doubt, full run.
+      - name: Was this commit already judged by the merge queue?
+        id: queue
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun run scripts/ci-supersede.ts queue-proof --sha "$GITHUB_SHA"
+
       - name: Was this tree already judged by a pull request run?
         id: proof
-        if: github.event_name == 'push'
+        if: ${{ github.event_name == 'push' && steps.queue.outputs.proven != 'true' }}
         continue-on-error: true
         timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
         run: npx --yes "@armonia-io/spec-flow@$(jq -r '.dependencies["@armonia-io/spec-flow"] // .devDependencies["@armonia-io/spec-flow"]' package.json)" tree-verdict --sha "$GITHUB_SHA" --github-output || true
 
+      # MAIN JUDGES ITS TIP (scripts/ci-supersede.ts). A push whose commit is no longer
+      # the tip when this job starts skips every heavy job and marks `ci/superseded`
+      # pending; the full run of the newer tip writes its verdict there. Under a burst
+      # of merges main runs one full suite per burst instead of one per commit, and no
+      # commit is evicted or left without a verdict. Fails open: any doubt, full run.
+      - name: Is this commit still the tip of main?
+        id: supersede
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.queue.outputs.proven != 'true' && steps.proof.outputs.proven != 'true' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun run scripts/ci-supersede.ts check --sha "$GITHUB_SHA" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      # A superseded run judged nothing, so it must not conclude `success`: every
+      # reader of a run's conclusion (release-gate, main-ci-watch, previousPushIsGreen,
+      # topics-pr-in-produzione's check runs) would take the empty run as a tested
+      # green. Cancelled is the standard "superseded" and none of them reads it as
+      # green. If the cancel fails the step fails: red is visible, a false green is not.
+      - name: Cancel this superseded run
+        if: ${{ steps.supersede.outputs.superseded == 'true' }}
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+          # The cancel lands asynchronously: hold the job so nothing after it reports green.
+          sleep 120
+          exit 1
+
       - name: Decide which heavy jobs this change can reach
         id: scope
-        if: ${{ !cancelled() && steps.proof.outputs.proven != 'true' }}
+        if: ${{ !cancelled() && steps.queue.outputs.proven != 'true' && steps.proof.outputs.proven != 'true' && steps.supersede.outputs.superseded != 'true' }}
         run: bun run scripts/ci-changes.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -1448,7 +1510,9 @@ jobs:
     timeout-minutes: 10
     needs: [changes, hcloud]
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.hcloud.outputs.placement || '{}').prep || 'ubuntu-24.04' }}
+    # No prep runner online: the run's booked Hetzner runners (`bundle`, permanent, they take a shard after it) before
+    # GitHub, or the booked runners sit idle while this job queues there (11/12, run 48696908665).
+    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && (fromJSON(needs.hcloud.outputs.placement || '{}').prep || fromJSON(needs.hcloud.outputs.placement || '{}').bundle) || 'ubuntu-24.04' }}
     # Read-only token: this job may run on the permanent node's persistent runner, which
     # pull requests of this repository use too.
     permissions:
@@ -1599,14 +1663,15 @@ jobs:
     # (openspec/changes/ci-elastic-capacity): a PR's prepare-e2e and e2e shards waited
     # p50 14 min each for a GitHub slot, and the PC ran zero jobs all day because only
     # pushes asked for it. Same fork guard as light-placement: a fork never gets here.
-    if: ${{ needs.changes.outputs.e2e != 'false' && ((github.event_name == 'push' && ((vars.PERMANENT_NODE_CI || '1') != '0' || vars.PC_CI == '1')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PC_CI == '1')) }}
+    if: ${{ needs.changes.outputs.e2e != 'false' && (((github.event_name == 'push' || github.event_name == 'merge_group') && ((vars.PERMANENT_NODE_CI || '1') != '0' || vars.PC_CI == '1')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.PC_CI == '1')) }}
     uses: ./.github/workflows/hcloud-runner.yml
     with:
       mode: create
       # The same list as the matrix of `e2e`: the map has one entry per job.
       shards: ${{ github.event_name == 'pull_request' && '[0, 1, 2, 3, 4, 5, 6, 7, 8]' || '[1, 2, 3, 4, 5, 6, 7, 8]' }}
       pc_slots: 4
-      book_node: ${{ github.event_name == 'push' }}
+      # A merge group runs the whole suite like a push, and books the node like one.
+      book_node: ${{ github.event_name == 'push' || github.event_name == 'merge_group' }}
     secrets:
       RUNNER_ADMIN_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
 
@@ -1623,12 +1688,17 @@ jobs:
   client-bundle:
     timeout-minutes: 22
     continue-on-error: true
-    needs: [changes]
+    needs: [changes, hcloud]
     if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
-    # GitHub-hosted on purpose, never the permanent-light pool: this job runs for seconds
-    # but queued 7-15 minutes behind the long jobs of every other run on the 7 shared
-    # runners (runs 46784761643 and 46781449405), and all nine e2e shards wait for it.
-    runs-on: ubuntu-24.04
+    # Never the permanent-light pool: this job runs for seconds but queued 7-15 minutes
+    # behind the long jobs of every other run on the 7 shared runners (runs 46784761643
+    # and 46781449405), and all nine e2e shards wait for it.
+    # ON THE RUN'S OWN BOOKED HETZNER RUNNERS when it has some (`bundle` in the map, see
+    # scripts/e2e-placement.sh), GitHub otherwise: on 11/12 main run 48696908665 kept
+    # nodes 1-4 booked and idle for 2 h 20 while this job sat in GitHub's queue behind
+    # 64 runs, and no shard was ever created. Same attempt guard as `e2e`: a re-run
+    # sent to a label given back would wait forever.
+    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.hcloud.outputs.placement || '{}').bundle || 'ubuntu-24.04' }}
     permissions:
       contents: read
     steps:
@@ -2460,3 +2530,71 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: TOPICS_PTY_BRIDGE_TEST_BIN="$PWD/desktop-tauri/pty-bridge/target/release/pty-bridge" bun test tests/integration/pty-bridge-mjs.test.ts
+
+  # THE VERDICT OF A FULL RUN ON MAIN, WRITTEN ON THE COMMITS IT SUPERSEDED.
+  # scripts/ci-supersede.ts has the rule. Only a run that judged its own tree
+  # (not superseded) writes, and only on commits whose pending mark names this
+  # SHA or one it carries. continue-on-error: a status that could not be written
+  # leaves those commits pending (visible), never turns this run red.
+  # `needs` lists EVERY blocking job (all but the continue-on-error ones):
+  # scripts/ci-supersede.test.ts fails when a new blocking job is missing here.
+  inherit-verdict:
+    name: inherited verdict
+    needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/ci-supersede.ts
+            .bun-version
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Write this run's verdict on the commits it superseded
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Every blocking job with its result: red when one failed or was cancelled
+          # (runVerdict in ci-supersede.ts, also written on this SHA as ci/tip-verdict).
+          NEEDS: ${{ toJSON(needs) }}
+        run: bun run scripts/ci-supersede.ts inherit --sha "$GITHUB_SHA" --needs "$NEEDS" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  # THE ONE REQUIRED CHECK (merge queue, T6). A pull request and a merge group are judged
+  # by this job alone: red when a blocking job failed or was cancelled, green when every one
+  # succeeded or was skipped on purpose (runVerdict in scripts/ci-supersede.ts, the rule the
+  # inherited verdict of main uses). `always()`: a job that never ran must still leave a
+  # verdict, or the check would be missing and the pull request would wait forever.
+  # `needs` lists EVERY blocking job: scripts/ci-supersede.test.ts fails when one is missing.
+  verdict:
+    name: verdict
+    needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/ci-supersede.ts
+            .bun-version
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Red when a blocking job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS"
