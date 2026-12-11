@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the layout defects of the last visual run on this branch as KNOWN
-# entries, in the shape of tests/visual/known.json. CARD is the board card that closes them.
+# entries with their counts, in the shape of tests/visual/known.json. CARD is the board card that closes them.
 set -euo pipefail
 card=${1:?usage: visual-known.sh <card-id>}
 branch=$(git branch --show-current)
