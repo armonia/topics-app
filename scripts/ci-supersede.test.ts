@@ -159,7 +159,7 @@ describe("the verdict covers every blocking job of ci.yml", () => {
   });
 
   it("inherit-verdict needs every blocking job (a new one added to ci.yml must go there too)", () => {
-    const blocking = Object.entries(doc.jobs).filter(([name, j]) => name !== "inherit-verdict" && isBlocking(j)).map(([name]) => name);
+    const blocking = Object.entries(doc.jobs).filter(([name, j]) => !["inherit-verdict", "verdict"].includes(name) && isBlocking(j)).map(([name]) => name);
     const needs = [doc.jobs["inherit-verdict"]!.needs ?? []].flat();
     expect(blocking.filter((j) => !needs.includes(j))).toEqual([]);
     expect(blocking.sort()).toEqual([...BLOCKING].sort());
@@ -180,6 +180,67 @@ describe("the verdict covers every blocking job of ci.yml", () => {
     // changes skipped or cancelled with everything else skipped/green: nothing was judged, red.
     expect(runVerdict({ ...fullGreen, changes: { result: "skipped" } })).toBe("failure");
     expect(runVerdict({})).toBe("failure");
+  });
+});
+
+describe("the merge queue (T6): a full suite per group, one required check", () => {
+  type Job = { name?: string; needs?: string | string[]; if?: string; "continue-on-error"?: unknown };
+  type Doc = { on: Record<string, { types?: string[] } | null>; concurrency: { "cancel-in-progress": string }; jobs: Record<string, Job> };
+  const parse = (text: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(text);
+  const text = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const doc = parse(text);
+  const verdictNeedsAll = (d: Doc) => {
+    const blocking = Object.entries(d.jobs).filter(([n, j]) => !["inherit-verdict", "verdict"].includes(n) && j["continue-on-error"] !== true).map(([n]) => n);
+    const needs = [d.jobs.verdict?.needs ?? []].flat();
+    return blocking.filter((j) => !needs.includes(j));
+  };
+  const triggers = (d: Doc) => d.on.merge_group?.types ?? [];
+
+  it("ci.yml starts on checks_requested of a merge group", () => {
+    expect(triggers(doc)).toEqual(["checks_requested"]);
+    // Mutation: the trigger removed, the same assertion turns red.
+    expect(triggers(parse(text.replace(/\n  merge_group:\n    types: \[checks_requested\]\n/, "\n")))).toEqual([]);
+  });
+
+  it("a merge group is never cancelled by the workflow, only by the queue", () => {
+    expect(doc.concurrency["cancel-in-progress"]).toContain("github.event_name != 'merge_group'");
+  });
+
+  it("the check is named verdict, runs on pull_request and merge_group even when a job failed, and needs every blocking job", () => {
+    const v = doc.jobs.verdict!;
+    expect(v.name).toBe("verdict");
+    expect(v.if).toContain("always()");
+    expect(v.if).toContain("'pull_request'");
+    expect(v.if).toContain("'merge_group'");
+    expect(verdictNeedsAll(doc)).toEqual([]);
+    // Mutation: e2e dropped from needs, its red would not reach the check.
+    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
+  });
+
+  it("nothing but an event-free rule cuts the suite on a merge group: no reduction step is reachable", () => {
+    // Every diff-driven reduction is gated on pull_request; a `!= 'push'` or a bare `push`-only
+    // reduction would silently shrink the queue run.
+    expect(text).not.toMatch(/event_name != 'push'/);
+  });
+
+  const allGreen = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
+  const verdictExit = async (needs: Record<string, { result: string }>) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      return await main(["verdict", "--needs", JSON.stringify(needs)], async () => new Response("", { status: 500 }), quiet);
+    } finally {
+      console.log = log;
+    }
+  };
+
+  it("verdict exits 1 on a failed or cancelled job, 0 when the rest is green or skipped by choice", async () => {
+    expect(await verdictExit(allGreen)).toBe(0);
+    expect(await verdictExit({ ...allGreen, tauri: { result: "skipped" }, "process-groups": { result: "skipped" } })).toBe(0);
+    expect(await verdictExit({ ...allGreen, e2e: { result: "failure" } })).toBe(1);
+    expect(await verdictExit({ ...allGreen, gates: { result: "cancelled" } })).toBe(1);
+    expect(await verdictExit({ ...allGreen, changes: { result: "skipped" } })).toBe(1);
+    expect(await verdictExit({})).toBe(1);
   });
 });
 
