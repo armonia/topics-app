@@ -95,8 +95,9 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // not its skeleton: a skeleton mounted after the check above became a baseline.
   if (await page.getByTestId("chat-input-area").first().isVisible()) await expect(page.getByText("Prepara il preventivo").first()).toBeVisible();
   // The caret is hidden but the focus ring is not: whether the composer holds focus
-  // depends on timing, so the picture has no focus and the ring is asserted apart.
-  await expectVisibleFocus(page, view);
+  // depends on timing, so the picture has no focus and the ring is asserted apart,
+  // AFTER the picture: focusing a field can open its popover (the board's filters).
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expectSoundLayout(page, view, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
   // What no fixture fixes: the machine's live memory and CPU, the connection dot that
@@ -105,6 +106,7 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
     maxDiffPixels: TOLERANCE[view] ?? 0,
     mask: [page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
   });
+  await expectVisibleFocus(page, view);
 }
 
 /**
