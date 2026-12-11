@@ -166,9 +166,17 @@ export function SessionConfigPopover({
             cambio di effort — e l'arrivo stesso dello snapshot dei provider —
             avrebbe spostato tutto ciò che sta a destra nella barra. Con lo slot
             fisso e il testo centrato non si muove un pixel, in nessuno dei tre
-            stati. */}
-        <span className="w-10.5 flex items-center justify-center">
-          <EffortBadge tier={shownTier} overridden={!!effort} className="w-full" />
+            stati.
+            AS WIDE AS THE WIDEST LABEL, NOT FIXED NOR FREE: a fixed 42-pixel
+            slot let the two longest labels spill out of the pill (seen at 402 and at
+            1440), a free one moved the whole bar at every effort change
+            (EFFORTUI-01). Invisible copies of those two labels share the grid cell with
+            the real one, so the slot is always as wide as the longest label
+            and the visible pill fills it. */}
+        <span className="grid items-center justify-items-stretch">
+          <EffortBadge tier="medium" overridden={false} testId="session-effort-badge-sizer" className="invisible col-start-1 row-start-1 whitespace-nowrap" />
+          <EffortBadge tier="xhigh" overridden={false} testId="session-effort-badge-sizer-extra" className="invisible col-start-1 row-start-1 whitespace-nowrap" />
+          <EffortBadge tier={shownTier} overridden={!!effort} className="col-start-1 row-start-1 whitespace-nowrap" />
         </span>
       </button>
 
