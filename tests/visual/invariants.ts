@@ -46,12 +46,15 @@ export async function forceScreenShape(page: Page, shape: ScreenShape): Promise<
   }, shape);
 }
 
+/** The air between the glass and whatever hugs a screen corner (design system step). */
+const CORNER_STEP = 6;
+
 /** One line per broken rule, empty when the screen is sound. */
 export async function layoutViolations(
   page: Page,
   opts: { touch: boolean; shape?: ScreenShape },
 ): Promise<string[]> {
-  return page.evaluate(({ touch, shape }) => {
+  return page.evaluate(({ touch, shape, CORNER_STEP }) => {
     const out: string[] = [];
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
@@ -93,16 +96,21 @@ export async function layoutViolations(
       ),
     ).filter((e) => visible(e) && !(e as HTMLButtonElement).disabled && !e.parentElement?.closest("button, a[href], [role=button]"));
 
-    // Only what a finger can reach: a pane drawn under the phone's column is
-    // legitimately behind it, and is not on screen for the person.
-    const reachable = targets.filter((e) => {
+    // What a finger can reach: a pane drawn under the phone's column is behind
+    // it. Only the overlap rule is limited to these; size and safe area are
+    // checked on every target on screen, covered or not, so a button hidden
+    // under the island's veil is still red.
+    const onScreen = targets.filter((e) => {
       const r = e.getBoundingClientRect();
-      if (r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) return false;
+      return r.top >= 0 && r.bottom <= vh && r.left >= 0 && r.right <= vw;
+    });
+    const reachable = onScreen.filter((e) => {
+      const r = e.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return !!hit && (hit === e || e.contains(hit));
     });
 
-    for (const [i, e] of reachable.entries()) {
+    for (const e of onScreen) {
       const r = e.getBoundingClientRect();
 
       // 2. Finger-sized. Text links inside running prose are exempt (WCAG 2.5.8).
@@ -111,20 +119,23 @@ export async function layoutViolations(
         out.push(`${name(e)} is ${Math.round(r.width)}x${Math.round(r.height)}, under 44x44`);
       }
 
-      // 3. No two reachable targets overlap (1px of shared border is not overlap).
-      for (const o of reachable.slice(i + 1)) {
-        const q = o.getBoundingClientRect();
-        const w = Math.min(r.right, q.right) - Math.max(r.left, q.left);
-        const h = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
-        if (w > 1 && h > 1) out.push(`${name(e)} overlaps ${name(o)} (${Math.round(w)}x${Math.round(h)})`);
-      }
-
       // 4. Out of the safe-area bands.
       if (shape && (r.top < shape.top - 0.5 || r.bottom > vh - shape.bottom + 0.5)) {
         // A slab that runs under the home indicator is fine if its content does not:
         // only the bottom of the box may enter the band, not its middle.
         const mid = r.top + r.height / 2;
-        if (mid < shape.top || mid > vh - shape.bottom) out.push(`${name(e)} sits in the safe area (${Math.round(r.top)}..${Math.round(r.bottom)})`);
+        if (r.top < shape.top - 0.5 || mid > vh - shape.bottom) out.push(`${name(e)} sits in the safe area (${Math.round(r.top)}..${Math.round(r.bottom)})`);
+      }
+    }
+
+    // 3. No two reachable targets overlap (1px of shared border is not overlap).
+    for (const [i, e] of reachable.entries()) {
+      const r = e.getBoundingClientRect();
+      for (const o of reachable.slice(i + 1)) {
+        const q = o.getBoundingClientRect();
+        const w = Math.min(r.right, q.right) - Math.max(r.left, q.left);
+        const h = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
+        if (w > 1 && h > 1) out.push(`${name(e)} overlaps ${name(o)} (${Math.round(w)}x${Math.round(h)})`);
       }
     }
 
@@ -140,17 +151,23 @@ export async function layoutViolations(
         ];
         for (const [prop, dx, dy] of corners) {
           const radius = parseFloat(s.getPropertyValue(prop));
-          // Only a box that really hugs the corner (one 6px step, the app's air from the glass).
+          // A rounded box whose corner lies inside the glass curve hugs that corner,
+          // whatever its distance: it must stand one design-system step (6px) from
+          // both edges and be concentric, screen radius minus 6. Any other margin is red.
+          // Boxes under 24px are glyphs and dots inside a control, not the control.
           // A square screen has no glass curve to follow: a control's own rounding is free there.
-          if (!(radius > 0) || !(shape.radius > 0) || dx < 0 || dy < 0 || dx > 8 || dy > 8) continue;
-          const inset = Math.max(dx, dy);
-          const want = shape.radius - inset;
-          if (Math.abs(radius - want) > 1.5) out.push(`${name(e)} ${prop} ${radius}px, concentric is ${want}px (${inset}px from the edge)`);
+          if (!(radius > 0) || !(shape.radius > 0) || Math.min(r.width, r.height) < 24 || dx < 0 || dy < 0 || dx >= shape.radius || dy >= shape.radius) continue;
+          if (Math.abs(dx - CORNER_STEP) > 0.5 || Math.abs(dy - CORNER_STEP) > 0.5) {
+            out.push(`${name(e)} ${prop}: ${Math.round(dx)}x${Math.round(dy)}px from the corner, the step is ${CORNER_STEP}px`);
+            continue;
+          }
+          const want = shape.radius - CORNER_STEP;
+          if (Math.abs(radius - want) > 1.5) out.push(`${name(e)} ${prop} ${radius}px, concentric is ${want}px`);
         }
       }
     }
     return [...new Set(out)];
-  }, opts);
+  }, { ...opts, CORNER_STEP });
 }
 
 /**
@@ -169,4 +186,32 @@ export async function expectSoundLayout(page: Page, view: string, opts: { touch:
     await page.waitForTimeout(250);
   }
   expect.soft(found, `${view}: layout invariants`).toEqual([]);
+}
+
+/**
+ * The pictures are taken with nothing focused (the ring depends on timing), so
+ * the keyboard focus is checked here instead: every visible text field shows an
+ * outline or a ring when it takes focus from the keyboard.
+ */
+export async function expectVisibleFocus(page: Page, view: string): Promise<void> {
+  const fields = page.locator("input:not([type=hidden]):visible, textarea:visible, [contenteditable=true]:visible");
+  const missing: string[] = [];
+  for (const field of await fields.all()) {
+    await field.focus();
+    await page.keyboard.press("Shift");
+    const ring = await field.evaluate((e) => {
+      const s = getComputedStyle(e);
+      const outline = s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0;
+      const shadow = s.boxShadow !== "none" && s.boxShadow !== "";
+      let parentRing = false;
+      for (let p = e.parentElement, i = 0; p && i < 3; p = p.parentElement, i++) {
+        const ps = getComputedStyle(p);
+        if ((ps.outlineStyle !== "none" && parseFloat(ps.outlineWidth) > 0) || (ps.boxShadow !== "none" && ps.boxShadow !== "")) parentRing = true;
+      }
+      return outline || shadow || parentRing;
+    });
+    if (!ring) missing.push(await field.evaluate((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("aria-label") ?? e.getAttribute("placeholder") ?? ""}]`));
+  }
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect.soft(missing, `${view}: keyboard focus visible`).toEqual([]);
 }
