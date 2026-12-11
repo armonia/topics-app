@@ -123,6 +123,13 @@ PRIORITY_DEFAULT = int(os.environ.get("CI_PRIORITY_DEFAULT", "1"))
 RELEASE_LABEL = os.environ.get("CI_RELEASE_LABEL", "permanent-release").lower()
 
 
+def is_urgent_job(labels):
+    """A queued job that must not wait for the load: a release, or a job of topics-app booked on the node with a pn- label
+    (merge queue group or push of main, scripts/ci-permanent-reserve.sh). 11/12 23:17-23:52Z: the merge group of #3161
+    waited 35 min on pn-48896558510-1 with load1 48 (offload scripts and one e2e of another repo) and 2/5 jobs running."""
+    return RELEASE_LABEL in labels or any(l.startswith("pn-") for l in labels)
+
+
 def tier_of(unit, table=None, default=None):
     table = PRIORITY if table is None else table
     return table.get(unit.split("@", 1)[0], PRIORITY_DEFAULT if default is None else default)
@@ -159,7 +166,9 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     other way round. A Worker is never touched: a better tier only gets the next place that frees. None = one tier.
     RELEASE (10/12): `urgent` = units a queued job labelled RELEASE_LABEL waits for (a PR being shipped, see
     scripts/light-placement.sh). They rank before every tier, so they beat the rotation, starvation and other repos for
-    the next free place, and an awake idle runner of another repo gives its place up to them. The caps still hold.
+    the next free place, and an awake idle runner of another repo gives its place up to them. Since 11/12 (merge queue,
+    pn- booking labels too, see is_urgent_job) they ignore the LOAD cap: load from outside the runners (offload scripts)
+    must not hold every merge on main. MAX_JOBS still holds.
     Ritorna (da_fermare, da_riprendere). Pura a parte `granted`: niente I/O, provata da --selftest."""
     granted = granted if granted is not None else set()
     tier = tier or (lambda u: 0)
@@ -231,6 +240,11 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     # blind admission would only be given up again for the next queued job (07/12 21:09: wake, pause, wake every 4 s)
     if starving and not cont and not queue_known and len(active) + awake_now < max_jobs:
         cont.append(starving[0]); granted.add(starving[0])
+    # URGENT past the load cap: a queued urgent job is admitted while runner jobs stay under max_jobs, whatever the load
+    awake_now = len([u for u in awake if u not in stop]) + len(cont)
+    for u in wanted:
+        if u in (urgent or ()) and u not in cont and len(active) + extra + awake_now < max_jobs:
+            cont.append(u); awake_now += 1
     return stop, stuck + cont
 
 
@@ -512,7 +526,7 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     wanted, covered = match_queue(jobs, live, ident, absorbed, by_unit)
     if urgent is not None:
         urgent.clear()
-        rel = {j[3] for j in jobs if len(j) > 3 and RELEASE_LABEL in j[1]}
+        rel = {j[3] for j in jobs if len(j) > 3 and is_urgent_job(j[1])}
         urgent.update(u for u, jid in by_unit.items() if jid in rel and u in gov)
     waited = {by_unit[u] for u in covered if by_unit.get(u) is not None}
     for jid in list(seen):
@@ -896,8 +910,23 @@ def selftest():
     st, co = decide(rs, 8, N, {"zi": N - 30}, served={"zs": N - 5000}, wanted=["zs", "rel"], covered={"zi"},
                     max_jobs=5, load_cap=16, tier=lambda u: Tr(u, 1), urgent={"rel"})
     assert st == ["zi"] and co == ["rel"], (st, co)    # first in, cap still 5
-    # the load cap still holds: over it, no new place even for a release
+    # the load cap does not hold a release (11/12): over it the release still gets a place under max_jobs
     st, co = decide(rs, 30, N, {"zi": N - 30}, served={}, wanted=["rel"], covered=set(), max_jobs=5, load_cap=16, urgent={"rel"})
+    assert co == ["rel"], (st, co)
+    # MERGE QUEUE (11/12 23:17-23:52Z, run 48896558510): load1 48 > cap 16 from offload scripts, 2/5 jobs running, a pn-
+    # booked job queued 30 min for paused ci-runner@1: woken at once. A non-urgent wanted runner still waits for the load.
+    assert is_urgent_job(frozenset({"self-hosted", "pn-48896558510-1"})) and not is_urgent_job(frozenset({"permanent"}))
+    rs = {"m1": P(1, 0), "h": P(1, 0), "c1": P(0, 1), "c2": P(0, 1), "z": P(0, 1)}
+    T = {"m1": 1, "h": 0, "c1": 2, "c2": 2, "z": 0}.get
+    st, co = decide(rs, 48, N, {}, served={"c1": N - 30 * 60, "z": N - 30 * 60}, wanted=["z", "c1"], covered=set(),
+                    max_jobs=5, load_cap=16, tier=T)
+    assert co == [], (st, co)                          # before: nobody, for 35 minutes
+    st, co = decide(rs, 48, N, {}, served={"c1": N - 30 * 60, "z": N - 30 * 60}, wanted=["z", "c1"], covered=set(),
+                    max_jobs=5, load_cap=16, tier=T, urgent={"c1"})
+    assert co == ["c1"], (st, co)
+    # max_jobs still holds: 5/5 running, the urgent one waits
+    rs5 = dict(rs, a=P(1, 0), b=P(1, 0), d=P(1, 0))
+    st, co = decide(rs5, 48, N, {}, served={}, wanted=["c1"], covered=set(), max_jobs=5, load_cap=16, tier=T, urgent={"c1"})
     assert co == [], (st, co)
     print("selftest ok")
 
