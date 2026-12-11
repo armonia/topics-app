@@ -13,6 +13,7 @@
  */
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { regexLiteralEnd } from "./regex-literal";
 
 import { ACCENTS, STOPWORDS, UI_COPY_WORDS } from "./ui-language-words";
 
@@ -268,24 +269,8 @@ function lex(src: string): Lexed {
       // A regex body can hold backticks and angle brackets. Left alive it opens
       // a phantom template and swallows the rest of the file, which is the
       // false positive `check-emdash.ts` already had to fix once.
-      let j = i + 1;
-      let inClass = false;
-      let closed = false;
-      while (j < src.length && src[j] !== "\n") {
-        if (src[j] === "\\") {
-          j += 2;
-          continue;
-        }
-        if (src[j] === "[") inClass = true;
-        else if (src[j] === "]") inClass = false;
-        else if (src[j] === "/" && !inClass) {
-          j++;
-          closed = true;
-          break;
-        }
-        j++;
-      }
-      if (closed) {
+      const j = regexLiteralEnd(src, i);
+      if (j !== -1) {
         blank(i + 1, j - 1);
         i = j;
         prev = "/";

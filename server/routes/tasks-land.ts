@@ -599,52 +599,20 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * function `dispatchAutoMerge` had exactly one production reader, the
    * worktree GC.
    *
-   * Off ⇒ no merge, and the card SAYS SO: a mute closure with the code still on
-   * the branch is exactly the 10/08 fault in its silent form. The explicit
+   * Off ⇒ no merge: the PATCH refuses a card with code to lose before getting here
+   * (`done_branch_not_on_main`), so only a card with nothing to land closes. The explicit
    * "Landa su main" button still goes through `enqueueLand` directly: that one
    * is a person's choice, not a side effect.
    */
-  function enqueueLandOnDone(projectId: string, taskId: string, branch: string): LandingTicket | null {
+  function enqueueLandOnDone(projectId: string, taskId: string): LandingTicket | null {
     let autoMergeOn = true;
     // Failing to read the settings must not merge "because we did not know":
     // the careful direction is to NOT touch main.
     try { autoMergeOn = svc.getBoardSettings(projectId).dispatchAutoMerge; }
     catch (err) { console.warn("[land] board settings unreadable for", projectId, err); autoMergeOn = false; }
     if (autoMergeOn) return enqueueLand(projectId, taskId);
-    try {
-      svc.addComment({
-        taskId, author: "system",
-        content:
-          // The note quotes the switch by the words printed next to it
-          // (`board.settings.autoMerge` in client/src/lib/i18n.ts) and the
-          // button by the words printed on it (`board.action.land`, the single
-          // action table): a note that names a control the reader cannot find is
-          // a note that gets ignored. Both are pinned by a test in
-          // server/routes/tasks.test.ts, so renaming either label there fails
-          // here rather than quietly drifting.
-          "Chiusa SENZA fondere: il merge automatico è spento per questa board " +
-          `(impostazioni della board, «Fondi su main quando la card arriva in Done»). Il lavoro resta sul branch \`${branch}\`. ` +
-          "Per portarlo su main premi «Landa su main» sulla card, oppure fondilo a mano: " +
-          `\`git merge --no-ff ${branch}\`.`,
-      });
-    } catch (err) { console.warn("[land] skipped-merge note not written for", taskId, err); }
-    // THE NOTE HAS TO REACH THE CARD THAT IS OPEN RIGHT NOW. The PATCH handler
-    // that called us already broadcast `task:updated` with the task as it was
-    // BEFORE this comment, and `addComment` bumps `updated_at` precisely so a
-    // live client refetches the thread (Card.tsx keys its comment effect on
-    // `task.updatedAt`). Without a second broadcast the note exists only in the
-    // db: a closure that looks exactly as mute as the one this whole function
-    // exists to stop. Every other `addComment` in this file re-emits.
-    const noted = svc.get(taskId, { projectId })?.task;
-    if (noted) broadcastToAll({ type: "task:updated", projectId, task: noted });
-    // AND THE WAY OUT THE NOTE NAMES HAS TO EXIST. "Landa su main" on a `done`
-    // card is drawn by ONE surface: the "chiuso ma non su main" banner, behind
-    // `landingState === 'unlanded'` — and `recordDelivery` blanks that column,
-    // so it sits at NULL until the periodic audit runs, up to 30 minutes later
-    // (LANDING_AUDIT_INTERVAL_MS). A note that names a button which is not
-    // there for half an hour hands out a chore instead of a way out, which is
-    // the exact defect the banner was built to close.
-    //
+    // Off: the service already refused a card with code to lose (`done_branch_not_on_main`), so what closes here
+    // has nothing to land.
     // So ASK, don't assert: "ask" makes the audit compute the verdict from the
     // repo now. Claiming `unlanded` outright would be a guess (the branch may
     // already be in main by someone else's hand), and a guess written as a

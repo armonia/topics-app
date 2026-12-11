@@ -109,7 +109,7 @@ export interface BoardRouteDeps {
   triggerUrlProbe: (taskId: string, outputUrl: string | null, projectId?: string) => void;
   cutLiveTurn: (t: { id: string; assignedTopicId: string | null; dispatchState: string | null }, reason: string, cause: StopCause) => boolean;
   enqueueLand: (projectId: string, taskId: string, landOpts?: { force?: boolean }) => LandingTicket;
-  enqueueLandOnDone: (projectId: string, taskId: string, branch: string) => LandingTicket | null;
+  enqueueLandOnDone: (projectId: string, taskId: string) => LandingTicket | null;
   /** A silent CI keeps a dragged-to-Done card in review with the decision to land kept: `true` = held. */
   holdDoneForSilentCi: (projectId: string, taskId: string) => boolean;
   /** The CI phase (`integration-queue.ts`): `true` = the card entered it, `false` = this board has none. */
@@ -1686,6 +1686,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               409,
             );
           }
+          let autoMergeOn = false;
+          if (parsed.patch.status === "done" && prevStatus !== "done") {
+            try { autoMergeOn = svc.getBoardSettings(projectId).dispatchAutoMerge; } catch (err) { console.warn("[done] board settings unreadable for", projectId, err); }
+          }
           // Invalidate probe cache when output_url changes (new URL needs a fresh probe).
           if (parsed.patch.outputUrl !== undefined) {
             const old = svc.get(taskId, { projectId })?.task.outputUrl;
@@ -1694,11 +1698,17 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // A silent CI would hold the land of a card closed here: it stays in review instead of closing unmerged.
           const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && deps.holdDoneForSilentCi(projectId, taskId);
           if (heldForCi) delete parsed.patch.status;
+          // With the merge switch on, Done is the land's verdict, not the drag's: a card with code to land
+          // stays in review and the land closes it once main confirms it (a failed land leaves it there).
+          const heldForLand = !heldForCi && parsed.patch.status === "done" && prevStatus === "review"
+            && autoMergeOn && !!prevTask && hasCodeToLand(prevTask);
+          if (heldForLand) delete parsed.patch.status;
           let task = Object.keys(parsed.patch).length
             ? svc.update({ taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin, patch: parsed.patch })
             : svc.get(taskId, { projectId })!.task;
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);
+          if (heldForLand) enqueueLand(projectId, taskId);
           broadcastToAll({ type: "task:updated", projectId, task });
           emitReviewReadyEdge(broadcastToAll, projectId, task, prevStatus, undefined,
             () => svc.get(taskId)?.comments);
@@ -1729,7 +1739,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // archiving already closed its branch as "will not land".
           const archived = (ctx.db.query("SELECT archived FROM tasks WHERE id = ?").get(taskId) as { archived?: number } | null)?.archived === 1;
           if (prevStatus !== "done" && task.status === "done" && task.deliveryBranch && !archived) {
-            enqueueLandOnDone(projectId, taskId, task.deliveryBranch);
+            enqueueLandOnDone(projectId, taskId);
           }
           return json(task);
         } catch (e) { return fail(e); }
