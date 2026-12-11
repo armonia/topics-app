@@ -2582,6 +2582,7 @@ const IT: Dict = {
   'sidebar.tree': 'Barra laterale',
   'sidebar.archivedMore.one': "Mostra l'ultima archiviata",
   'sidebar.archivedMore.many': 'Mostra altre {count} archiviate, ne restano {remaining}',
+  'sidebar.projectKanban': 'Kanban del progetto',
   'sidebar.pinned': 'Fissato',
   'sidebar.incognito.show': 'Mostra al gruppo',
   'sidebar.incognito.hide': 'Rendi incognito',
