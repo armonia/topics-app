@@ -142,13 +142,13 @@ jobs:
       actions: write # a superseded run cancels itself (ci-supersede.ts)
     outputs:
       # A tree already judged reaches no heavy job: every surface answers false.
-      e2e: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.e2e }}
-      tauri: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.tauri }}
+      e2e: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.e2e }}
+      tauri: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.tauri }}
       tauri_systems: ${{ steps.scope.outputs.tauri_systems }}
-      process_groups: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.process_groups }}
+      process_groups: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.process_groups }}
       # A superseded push (scripts/ci-supersede.ts) skips what a proven one skips: the
       # newer tip's full run judges this tree and writes the verdict on this commit.
-      proven: ${{ (steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'true' || steps.proof.outputs.proven }}
+      proven: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'true' || steps.proof.outputs.proven }}
       superseded: ${{ steps.supersede.outputs.superseded }}
       # On a pull request: true when e2e or unit run a SUBSET of what main runs.
       reduced: ${{ steps.impact.outputs.reduced }}
@@ -212,9 +212,22 @@ jobs:
         timeout-minutes: 2
         run: npx --yes "@armonia-io/spec-flow@$(jq -r '.dependencies["@armonia-io/spec-flow"] // .devDependencies["@armonia-io/spec-flow"]' package.json)" tree-verdict --mark
 
+      # THE MERGE QUEUE ALREADY JUDGED THIS SHA (scripts/ci-supersede.ts queue-proof). Main
+      # moves to the exact commit a merge_group run tested in full: when that run's `verdict`
+      # job is green, the push run skips what a proven tree skips and is green in minutes,
+      # like a tree-verdict proof. Fails open: any doubt, full run.
+      - name: Was this commit already judged by the merge queue?
+        id: queue
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun run scripts/ci-supersede.ts queue-proof --sha "$GITHUB_SHA"
+
       - name: Was this tree already judged by a pull request run?
         id: proof
-        if: github.event_name == 'push'
+        if: ${{ github.event_name == 'push' && steps.queue.outputs.proven != 'true' }}
         continue-on-error: true
         timeout-minutes: 2
         env:
@@ -228,7 +241,7 @@ jobs:
       # commit is evicted or left without a verdict. Fails open: any doubt, full run.
       - name: Is this commit still the tip of main?
         id: supersede
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.proof.outputs.proven != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.queue.outputs.proven != 'true' && steps.proof.outputs.proven != 'true' }}
         continue-on-error: true
         timeout-minutes: 2
         env:
@@ -253,7 +266,7 @@ jobs:
 
       - name: Decide which heavy jobs this change can reach
         id: scope
-        if: ${{ !cancelled() && steps.proof.outputs.proven != 'true' && steps.supersede.outputs.superseded != 'true' }}
+        if: ${{ !cancelled() && steps.queue.outputs.proven != 'true' && steps.proof.outputs.proven != 'true' && steps.supersede.outputs.superseded != 'true' }}
         run: bun run scripts/ci-changes.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
