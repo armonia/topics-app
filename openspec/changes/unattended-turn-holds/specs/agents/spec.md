@@ -67,3 +67,10 @@ thread keeps the question; a person's turn keeps its panels and confirmations.
 - **GIVEN** a woken turn and the goal nudge after it, resent at boot as a free probe (`ripresa: 0` with `resendOf`)
 - **WHEN** its turn calls `ask_user_question`
 - **THEN** the resend counts as the machine's (`resendOf`), the walk reaches the wake and the question is refused
+
+#### Scenario: Two free probes in a row after a woken turn
+- **GIVEN** a woken turn cut by a restart, resent at boot twice as a free probe (`ripresa: 0`, the API still down)
+- **WHEN** the second probe's turn calls `ask_user_question`
+- **THEN** the first probe's copy joined the chain, so the second names the wake again and its question is refused, and the free probes add up on one key (bounded by `MAX_FREE_PROBES`)
+
+Rows written before this change carry no `byPerson` and no `tool-budget-resume` mark: a turn that straddles the update may read a person's Retry as the machine's, or a budget resume as a person's, once; accepted, no migration.
