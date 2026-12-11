@@ -122,17 +122,17 @@ describe("dispatcher: card pinned to a forbidden machine", () => {
 
 describe("nodeStatus carries the RAM note", () => {
   it("a node with no RAM figure keeps its declared seats and the note reaches the capacity line", () => {
-    const h = setup(machines({ [ALLOWED]: { online: true, slots: 4, ramNote: "RAM non riportata" } })); // allow-italian: the text a person reads
+    const h = setup(machines({ [ALLOWED]: { online: true, slots: 4, ramUnreported: true } }));
     const node = h.dispatcher.nodeStatus().find((n) => n.id === ALLOWED)!;
     expect(node.slots).toBe(4);
-    expect(node.ramNote).toBe("RAM non riportata"); // allow-italian: the text a person reads
+    expect(node.ramUnreported).toBe(true);
   });
 
   it("a node closed by its disk carries the disk note to the capacity line", () => {
-    const h = setup(machines({ [ALLOWED]: { online: true, slots: 4, freeDiskGb: 5, diskNote: "disco: 5 GB liberi, sotto il pavimento di 12" } })); // allow-italian: the text a person reads
+    const h = setup(machines({ [ALLOWED]: { online: true, slots: 4, freeDiskGb: 5, diskUnderFloor: { freeGb: 5, floorGb: 12 } } }));
     const node = h.dispatcher.nodeStatus().find((n) => n.id === ALLOWED)!;
     expect(node.slots).toBe(0);
-    expect(node.diskNote).toBe("disco: 5 GB liberi, sotto il pavimento di 12"); // allow-italian: the text a person reads
+    expect(node.diskUnderFloor).toEqual({ freeGb: 5, floorGb: 12 });
   });
 });
 
