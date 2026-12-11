@@ -102,7 +102,7 @@ describe("hasOpenTodos on a real db", () => {
 });
 
 describe("pickFinished", () => {
-  const c = (topicId: string, at: string) => ({ topicId, lastText: "ok. you can close it", lastAt: at });
+  const c = (topicId: string, at: string) => ({ topicId, sessionKey: `k-${topicId}`, lastText: "ok. you can close it", lastAt: at });
   test("waits for the idle time", () => {
     expect(pickFinished([c("a", "2026-12-06T11:50:00Z"), c("b", "2026-12-06T11:00:00Z")], P, NOW)).toEqual(["b"]);
   });
