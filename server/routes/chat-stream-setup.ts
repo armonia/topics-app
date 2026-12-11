@@ -18,6 +18,7 @@ import { isInternalRequest } from "../lib/abort-cause";
 import { createSseNudge, startSsePing } from "../lib/sse-ping";
 import { firstTimes, type ToolTimes, toolTimesOfRow } from "../lib/tool-call-times";
 import type { TurnEndInfo } from "../providers/stop-reason";
+import { isAutomaticWake } from "../lib/chat-turn-origin";
 import type { ChatTurnScope } from "./chat-turn-scope";
 
 /** Sets up the per-turn state of a streamed turn: the row, the blocks, the usage counters and the SSE writers. */
@@ -468,6 +469,14 @@ export function setupTurnStream(turn: ChatTurnScope): void {
     return s;
   };
   turn.ownStream = ownStream;
+  // A turn the machine woke (sub-agent result, process exit, card outcome) has
+  // nobody in front of it: its questions are refused, not shown. A resume never
+  // counts, and neither does a person's message that comes in afterwards: that
+  // one opens another turn.
+  if (!resumeAttempt && isAutomaticWake(body)) {
+    const own = ownStream();
+    if (own) own.unattended = true;
+  }
   // The times a tool was FIRST given win (CHAT-TOOL-12): the ones on
   // this turn's timeline, then the ones the adopted row already had.
   // A re-adoption starts from an empty timeline and replays every tool.

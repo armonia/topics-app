@@ -1027,6 +1027,29 @@ A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) S
 - **WHEN** the sweep runs
 - **THEN** the child's chat is left as it is
 
+### Requirement: SUBAGENT-33 — A turn an automatic wake opened puts no question on screen
+
+A turn opened by a machine wake (the results of sub-agents, a command's end, a card's
+outcome) has nobody in front of it. A question it put on screen would sit in a chat
+nobody watches, the turn would stay open for hours and every `send_chat_message` from
+another agent would answer 409 `stream_in_flight` until someone aborted it by hand. So
+such a turn SHALL be marked `unattended` when it opens (never a resume, and a person's
+message arriving later opens another turn that is not), no panel SHALL be painted for
+its `ask_user_question` (the three runtimes share that one handler), and the `ask-user`
+leg SHALL answer `{cancelled: true}` with a reason telling the model to put the question
+and its options in its reply and end the turn: the answer then comes as a new message.
+A turn a person opened keeps the tool, and its question waits as before.
+
+#### Scenario: A sub-agent's result wakes a chat and the model asks a question
+- **GIVEN** an idle chat and a wake carrying a sub-agent result
+- **WHEN** the woken turn calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}`, no panel is broadcast, the turn ends and the next agent message to the chat is accepted, not refused with 409
+
+#### Scenario: A person's turn asks
+- **GIVEN** a turn opened by a person's message
+- **WHEN** it calls `ask_user_question`
+- **THEN** the question stays pending, and a message from another agent meanwhile gets 409
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.

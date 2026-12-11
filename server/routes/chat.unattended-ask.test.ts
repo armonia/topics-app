@@ -1,0 +1,229 @@
+/**
+ * A TURN AN AUTOMATIC WAKE OPENED PUTS NO QUESTION ON SCREEN.
+ *
+ * Measured on a real chat: a sub-agent's result woke the session, the woken turn
+ * called `ask_user_question`, and the question stayed on screen in a chat nobody
+ * was looking at. The turn stayed open for hours and every `send_chat_message`
+ * from another agent answered 409 `stream_in_flight` until someone aborted by
+ * hand.
+ *
+ * Driven through the real doors: `POST /api/chat` with the body the sub-agent
+ * wake builds (`subagentResults`), the real `ask-user` leg of the permission
+ * router, the real abort route, and a second `POST /api/chat` from an agent to
+ * see whether the session is free. Only the provider is fake: its turn does what
+ * a provider does when the model asks (announces the tool, fires the panel, then
+ * calls the leg) and ends the turn with whatever the leg answered.
+ *
+ * @covers SUBAGENT-33
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { setupTestDataDir, createTestAppContext, testTmpDir } from "../../tests/integration/helpers";
+import { slackMs } from "../../tests/helpers/time-slack";
+import { createChatRouter } from "./chat";
+import { createTopicsRouter } from "./topics";
+import { createPermissionRouter } from "./permission";
+import { cancelAsk } from "../lib/ask-user-bridge";
+import { subagentResultCard } from "../services/subagent-wake";
+import { registerProvider, removeProvider } from "../providers";
+import type { AIProvider, StreamHandler } from "../providers/types";
+import type { AppContext, Topic } from "../types";
+
+const TEST_DATA = testTmpDir("chat-unattended-ask-data");
+beforeAll(() => setupTestDataDir(TEST_DATA));
+
+// The abort route resolves the provider from the registry, not from the chat
+// router's deps: an entry without a key is `connected: false`, so the route
+// does not call a provider abort and the test stays on the route's behaviour.
+registerProvider({ type: "openai", apiKey: "" } as never);
+afterAll(() => { try { removeProvider("openai"); } catch { /* already gone */ } });
+
+const ASK_TOOL = "mcp__topics__ask_user_question";
+const QUESTION = "Which branch?";
+const SCHEMA = { kind: "questions" as const, questions: [{ question: QUESTION, header: "Branch", options: [{ label: "site" }, { label: "app" }] }] };
+
+/** What the provider's turn does: the first send follows `first`, every later one ends at once. */
+type Script = "ask-then-end" | "ask-then-hang" | "throw";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (ready: () => boolean, budgetMs = slackMs(5_000)): Promise<void> => {
+  const deadline = Date.now() + budgetMs;
+  while (!ready() && Date.now() < deadline) await sleep(20);
+};
+
+async function harness(sessionKey: string, script: Script) {
+  const ctx: AppContext = await createTestAppContext();
+  const sent: Array<{ type: string; [k: string]: unknown }> = [];
+  (ctx as { broadcastToAll: (m: unknown) => void }).broadcastToAll = (m) => { sent.push(m as never); };
+  (ctx as { broadcastToTopicSubscribers: (id: string, m: unknown) => void })
+    .broadcastToTopicSubscribers = (_id, m) => { sent.push(m as never); };
+  ctx.saveSingleTopic({
+    id: `t-${sessionKey}`, name: "wake", slug: "wake", parentId: null, links: [],
+    sessionKey, color: "#5865f2", icon: "MessageSquare",
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    archived: false, provider: "openai",
+  } as Topic);
+
+  const topicsRouter = createTopicsRouter(ctx);
+  const permissionRouter = createPermissionRouter(ctx, {});
+  const post = (router: typeof topicsRouter, path: string, body: unknown) => {
+    const url = new URL(`http://topics.test${path}`);
+    return router(new Request(url.toString(), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }), url, url.pathname, "POST") as Promise<Response>;
+  };
+
+  /** What the model's `ask_user_question` does end to end, as the provider sees it. */
+  const legs: Array<Record<string, unknown>> = [];
+  const askLikeAProvider = async (handler: StreamHandler, ending: boolean) => {
+    const id = `toolu_ask_${legs.length}`;
+    handler.onToolStart(id, ASK_TOOL, { questions: SCHEMA.questions } as never);
+    handler.onToolExecStart?.(id);
+    handler.onUserInputRequired?.(id, ASK_TOOL, SCHEMA);
+    const leg = (await (await post(permissionRouter, `/api/sessions/${sessionKey}/ask-user`, {
+      questions: [{ key: "branch", question: QUESTION, options: ["site", "app"] }],
+      legMs: 200,
+    })).json()) as Record<string, unknown>;
+    legs.push(leg);
+    if (!ending) return;
+    handler.onToolResult(id, JSON.stringify(leg), leg.cancelled === true);
+    handler.onDone({ content: [{ type: "text", text: `Asked, got ${JSON.stringify(leg)}` }] } as never);
+  };
+
+  let sends = 0;
+  const handlers: StreamHandler[] = [];
+  const provider = {
+    name: "fake-stream",
+    capabilities: new Set(["streaming", "tool-phases"]),
+    contextStrategy: "history-aware",
+    get connected() { return true; },
+    registerStreamHandler: () => {},
+    unregisterStreamHandler: () => {},
+    sendChat: (_sk: string, _message: string, handler: StreamHandler) => {
+      const nth = sends++;
+      handlers.push(handler);
+      if (nth > 0) { queueMicrotask(() => handler.onDone({ content: [{ type: "text", text: "ok" }] } as never)); return Promise.resolve({ runId: `run-${nth}` }); }
+      if (script === "throw") return Promise.reject(new Error("provider exploded"));
+      void askLikeAProvider(handler, script === "ask-then-end");
+      return Promise.resolve({ runId: `run-${nth}` });
+    },
+    defaultModel: () => "fake-model",
+    abort: async () => {},
+    start: () => {}, stop: () => {},
+    complete: async () => ({ content: "" }),
+  } as unknown as AIProvider;
+
+  const chatRouter = createChatRouter(ctx, {
+    resolveProvider: () => provider,
+    detectLocalhostAutoNav: () => {},
+    bindTopicToProject: () => {},
+    resolveProjectRef: () => null,
+    getProjectIdForTopic: () => null,
+    getWorkspaceProjects: () => [],
+    autoBindProject: () => {},
+    watchSessionForSubagents: () => {},
+    updateUnreadCount: () => {},
+    browserNavigatedTopics: new Set<string>(),
+    WORKSPACE_DIR: testTmpDir("chat-unattended-ask-ws"),
+  } as never);
+
+  const chat = async (body: Record<string, unknown>): Promise<Response> => {
+    const url = new URL("http://topics.test/api/chat");
+    const resp = await chatRouter(new Request(url.toString(), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionKey, ...body }),
+    }), url, "/api/chat", "POST");
+    resp?.body?.cancel().catch(() => {});
+    return resp as Response;
+  };
+
+  /** The exact body the sub-agent wake sends (`services/subagent-wake.ts`). */
+  const wake = () => chat({
+    messages: [{ role: "user", content: "The sub-agent finished." }],
+    subagentResults: [subagentResultCard({ agentId: "a1", name: "scout", turn: 1, status: "completed", partial: false, text: "Two options, site or app." } as never)],
+  });
+  const person = () => chat({ messages: [{ role: "user", content: "Please decide" }] });
+  /** Another agent writing to the chat (`send_chat_message`). */
+  const agentMessage = () => chat({ fromAgent: true, messages: [{ role: "user", content: "ping from another agent" }] });
+  const abort = () => post(topicsRouter, "/api/chat/abort", { sessionKey });
+  const settled = () => until(() => !ctx.isStreaming(sessionKey));
+  const panels = () => sent.filter((m) => m.type === "stream:tool_user_input_required");
+
+  return { ctx, sent, legs, handlers, wake, person, agentMessage, abort, settled, panels, sends: () => sends };
+}
+
+describe("a turn an automatic wake opened refuses to put a question on screen", () => {
+  test("a woken turn asks: the leg is cancelled, no panel, the turn ends and the session is free", async () => {
+    const sk = "topic:unattended-ask-ends";
+    const h = await harness(sk, "ask-then-end");
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.sends()).toBe(1);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(String(h.legs[0].reason)).toContain("nobody opened this turn");
+      expect(h.panels()).toEqual([]);
+
+      await h.settled();
+      expect(h.ctx.isStreaming(sk)).toBeUndefined();
+      expect((await h.agentMessage()).status).toBe(200);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
+    }
+  });
+
+  test("a woken turn that is aborted frees the session for the next agent message", async () => {
+    const sk = "topic:unattended-ask-aborted";
+    const h = await harness(sk, "ask-then-hang");
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      // The provider keeps the turn open after the refusal: only the abort ends it.
+      expect(h.ctx.isStreaming(sk)).toBeDefined();
+      expect((await h.agentMessage()).status).toBe(409);
+
+      expect((await h.abort()).status).toBe(200);
+      await h.settled();
+      expect((await h.agentMessage()).status).toBe(200);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
+    }
+  });
+
+  test("a woken turn whose provider throws frees the session for the next agent message", async () => {
+    const sk = "topic:unattended-ask-throws";
+    const h = await harness(sk, "throw");
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await h.settled();
+      expect(h.sends()).toBe(1);
+      expect((await h.agentMessage()).status).toBe(200);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
+    }
+  });
+
+  test("control: a turn a person opened keeps its question pending, and an agent message gets 409", async () => {
+    const sk = "topic:unattended-ask-person";
+    const h = await harness(sk, "ask-then-hang");
+    try {
+      expect((await h.person()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      // The leg came back after its own 200 ms window with the question still waiting.
+      expect(h.legs[0]).toMatchObject({ pending: true });
+      expect(h.legs[0].cancelled).toBeUndefined();
+      expect(h.panels().length).toBe(1);
+      expect((await h.agentMessage()).status).toBe(409);
+    } finally {
+      cancelAsk(sk);
+      await h.abort();
+      await h.settled();
+    }
+  });
+});

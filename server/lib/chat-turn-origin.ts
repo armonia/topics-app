@@ -47,6 +47,17 @@ export function isMachineBody(body: Record<string, unknown>): boolean {
   return continuationSource(body) !== null;
 }
 
+/**
+ * True when the body is a wake the machine sends by itself: a command's end, the
+ * results of sub-agents, a card's outcome. Narrower than `isMachineBody` (no
+ * nudges, no scheduled job: those carry their own request) and it reads the
+ * payload, so an empty `subagentResults` list is not a wake.
+ */
+export function isAutomaticWake(body: Record<string, unknown>): boolean {
+  if (body.processExit || body.cardOutcome) return true;
+  return Array.isArray(body.subagentResults) && body.subagentResults.length > 0;
+}
+
 export function chatTurnOrigin(input: {
   internal: boolean;
   sentByAgent: boolean;
