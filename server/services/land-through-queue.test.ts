@@ -95,8 +95,8 @@ describe("land con la merge queue", () => {
     const port = queuePort(calls, {
       openPullRequest: async () => ({ ok: true, value: phase === "queued" ? { number: 7, url: "u", headRefOid: H } : null }),
     }, () => (phase === "queued" ? { state: "OPEN", mergeCommit: null, headRefOid: H, armed: true } : { state: "MERGED", mergeCommit: "m".repeat(40), headRefOid: H, armed: false }));
-    const ffs: string[] = [];
-    const ff = async (_c: string, commit: string) => { ffs.push(commit); return { ok: true as const }; };
+    const forwarded: string[] = [];
+    const ff = async (_c: string, commit: string) => { forwarded.push(commit); return { ok: true as const }; };
     expect(await landViaPullRequest(input, port, { fastForwardMain: ff })).toEqual({ status: "queued", pr: 7 });
     expect(calls.filter((c) => c[0] === "auto").length).toBe(0); // already armed: not enqueued twice
     // First pass by this server enqueues; simulate it so the merged PR is recognized once it left the open list.
@@ -106,7 +106,7 @@ describe("land con la merge queue", () => {
     await landViaPullRequest(input, fresh, { fastForwardMain: ff });
     phase = "merged";
     expect(await landViaPullRequest(input, fresh, { fastForwardMain: ff })).toEqual({ status: "merged", commit: "m".repeat(40) });
-    expect(ffs).toEqual(["m".repeat(40)]);
+    expect(forwarded).toEqual(["m".repeat(40)]);
   });
 
   test("coda spenta: percorso di oggi, unione automatica col metodo merge", async () => {
