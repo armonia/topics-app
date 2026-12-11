@@ -21,7 +21,8 @@ const code = readFileSync(join(ROOT, "server/boot/routers-first.ts"), "utf8")
 test("routers-first runs sweepFinishedSessions with the settings phrases and retirementConsequences.archiveTopic", () => {
   const at = code.indexOf("sweepFinishedSessions({");
   expect(at).toBeGreaterThan(-1);
-  const call = code.slice(at, at + 400);
+  const call = code.slice(at, at + 700);
+  expect(call).toMatch(/isLive:\s*\(sk, since\)\s*=>\s*activeStreams\.has\(sk\)/);
   expect(call).toMatch(/phrases:\s*\(\)\s*=>\s*resolveFinishedSessionPhrases\(\)/);
   expect(call).toMatch(/retirementConsequences\.archiveTopic\(id,\s*"finished-session"\)/);
 });
