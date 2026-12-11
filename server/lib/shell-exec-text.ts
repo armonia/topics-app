@@ -32,7 +32,7 @@ function shellFed(tail: string): boolean {
 }
 
 /** Bodies of `$( )` (not `$(( ))`) and backticks inside a text. */
-export function substitutions(text: string): string[] {
+function substitutions(text: string): string[] {
   const found: string[] = [];
   let i = 0;
   while (i < text.length) {
