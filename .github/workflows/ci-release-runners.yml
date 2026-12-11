@@ -32,7 +32,8 @@ jobs:
     # Only runs that can have booked anything. The `hcloud` job of ci.yml books the
     # permanent node and the PC only on a push (pull requests never do, card 8b459c5b),
     # so a pull request run has nothing to give back: decided from the event, no REST.
-    if: github.event.workflow_run.event == 'push'
+    # A merge group books like a push (the whole suite, ci.yml `hcloud`), so it releases like one.
+    if: github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'merge_group'
     # Hosted, not node-0: node-0 also serves main's prep, and node-1..4 are paused by the
     # governor, so a release there queues in front of main or never starts. One hosted
     # job at a time (concurrency above) costs 1 of the 20 slots at most.
