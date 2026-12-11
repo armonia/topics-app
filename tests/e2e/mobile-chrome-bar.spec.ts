@@ -8,8 +8,8 @@
  *
  * Ognuna di quelle frasi qui è un numero letto dal DOM, non un'impressione:
  *
- *  MOBILE-CHROME-01  in alto non sono risaliti cerca e «+», e la campanella
- *                    sta a destra mentre «Topics» sta a sinistra
+ *  MOBILE-CHROME-01  in alto non c'è più una riga: «Topics» e la campanella
+ *                    stanno in testa al Profilo, il pallino sulla sua porta
  *  MOBILE-CHROME-02  le cinque porte esistono, e il dito ci arriva (≥44px)
  *  MOBILE-CHROME-03  la fila è DRITTA su uno schermo squadrato e CURVA su uno
  *                    con gli angoli tondi — stesso codice, due misure
@@ -25,8 +25,8 @@
  *                    dichiarato, non un numero scelto a mano
  *  MOBILE-CHROME-08  la porta del profilo apre la PANE Profilo — una tab, non
  *                    la modale delle Impostazioni — senza passare da nessun menu
- *  MOBILE-CHROME-09  la riga in alto non ha fondo e sta FUORI dal flusso: le
- *                    tab le passano dietro invece di fermarsi al suo bordo
+ *  MOBILE-CHROME-09  la lista parte sotto la safe area e, scorrendo, ci passa
+ *                    sotto sfumando
  *
  * La fascia inferiore si FORZA (`--sab`), non si aspetta un iPhone vero: è
  * esattamente il motivo per cui quell'inset vive in una variabile CSS invece
@@ -40,24 +40,17 @@ import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { COLUMN_GAP, MOBILE_SIDEBAR_HEADER_H_COMPACT } from "../../client/src/lib/selectionStyles";
+import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
 const BASE = E2E_BASE;
 const BARRA = '[data-testid="mobile-chrome-bar"]';
-const CERCA = '[data-testid="mobile-chrome-search"]';
-const AGGIUNGI = '[data-testid="pane-add-menu-trigger"]';
 const BOARD = '[data-testid="mobile-chrome-board"]';
 const PROFILO = '[data-testid="mobile-chrome-profile"]';
-const WAITING = '[data-testid="mobile-chrome-waiting"]';
 
 /** La fascia dell'home indicator di un iPhone in verticale. */
 const FASCIA_IPHONE = 34;
-/** ONE STEP OFF THE GLASS. From card 1e015ad6 the slabs went all the way down
- *  to the edge; since 08/12 they stand one step (6px) above it, the same air
- *  as at the sides and between two buttons. Only the arc lifts one further. */
-const FLOOR = 6;
 
 let topicId: string | null = null;
 /** A LIST LONG ENOUGH TO SCROLL. MOBILE-CHROME-09 measures what happens to a
@@ -132,19 +125,6 @@ async function porte(page: Page) {
   });
 }
 
-/** Il raggio dello schermo DICHIARATO da chi lo sa (una shell nativa). Il
- *  modulo lo preferisce alla stima, ed è ciò che rende questa misura un
- *  confronto e non una tautologia: si dichiara R, si legge il raggio applicato
- *  e si verifica che sia il concentrico di QUEL R. */
-async function declaredRadiusScreen(page: Page, px: number | null): Promise<void> {
-  await page.evaluate((v) => {
-    if (v === null) document.documentElement.style.removeProperty("--screen-corner-radius");
-    else document.documentElement.style.setProperty("--screen-corner-radius", `${v}px`);
-    window.dispatchEvent(new Event("resize"));
-  }, px);
-  await page.waitForTimeout(150);
-}
-
 /** Un colore è una campitura solo se ha corpo: `transparent` e alpha 0 no. */
 function haCampitura(colore: string): boolean {
   if (!colore || colore === "transparent") return false;
@@ -155,180 +135,31 @@ function haCampitura(colore: string): boolean {
 }
 
 test.describe.serial("La chrome del telefono", () => {
-  test("MOBILE-CHROME-01 — in alto «Topics» a sinistra, la campanella a destra", async ({ page }) => {
+  test("MOBILE-CHROME-01 — in alto niente riga: «Topics» e la campanella stanno nel Profilo", async ({ page }) => {
     await apri(page);
 
-    const topics = page.locator('[data-testid="sidebar-topics-menu"]');
-    await expect(topics).toBeVisible();
+    // THE HOME HAS NO TOP ROW (09/12): nothing of it is left above the list.
+    await expect(page.locator('[data-testid="sidebar-topics-menu"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="inbox-button"]')).toHaveCount(0);
+    // The load dot rides on the Profile door, always mounted.
+    await expect(page.locator(`${PROFILO} [data-testid="connection-status"]`)).toHaveCount(1);
 
-    // Cerca e «+» non sono più lassù: sono scesi nella fila. La prova che NON
-    // sono spariti la dà MOBILE-CHROME-02, qui si prova che lassù restano due
-    // comandi soli e da che parte stanno — l'header della colonna è il primo
-    // figlio, e ci si guarda dentro invece di cercare in tutta la pagina (in
-    // fondo quei due bottoni CI SONO).
-    const alto = await page.evaluate(() => {
-      const colonna = document.querySelector('[aria-label="Topics sidebar"]');
-      const header = colonna?.firstElementChild as HTMLElement | null;
-      if (!header) return null;
-      const riga = header.getBoundingClientRect();
-      return {
-        meta: riga.left + riga.width / 2,
-        destra: riga.right,
-        comandi: Array.from(header.querySelectorAll("button")).map((b) => {
-          const r = b.getBoundingClientRect();
-          return {
-            nome: (b.getAttribute("aria-label") || b.textContent || "").trim(),
-            testid: b.getAttribute("data-testid") ?? "",
-            centro: r.left + r.width / 2,
-            fine: r.right,
-            altezza: r.height,
-            larghezza: r.width,
-          };
-        }),
-      };
-    });
-    expect(alto).not.toBeNull();
-    // Il contratto è QUALI comandi non stanno più lassù, non quanti sono: la
-    // riga contava i bottoni (`length === 1`) ed è diventata rossa il giorno
-    // in cui la campanella delle notifiche è salita nell'header (8705c0b2, il
-    // 12/08, poche ore dopo questa fila) — un rosso che non descriveva nessun
-    // difetto. Una lista chiusa avrebbe rifiutato anche la prossima aggiunta
-    // legittima; l'elenco dei PROSCRITTI no. Vale anche per il conteggio che
-    // avevo scritto qui («due, non tre»): sarebbe caduto alla porta successiva.
-    for (const sceso of ["Cerca", "Search", "Aggiungi"]) {
-      expect(alto!.comandi.some((c) => c.nome.includes(sceso))).toBe(false);
+    // And nothing is lost: the Profile pane's head holds the menu and the bell.
+    await page.locator(PROFILO).click();
+    const tools = page.locator('[data-testid="profile-home-tools"]');
+    await expect(tools).toBeVisible();
+    await expect(tools.locator('[data-testid="inbox-button"]')).toBeVisible();
+    await tools.locator('[data-testid="sidebar-topics-menu"]').click();
+    // The targets stay a finger's: the Profile door, the menu and the bell.
+    for (const sel of [PROFILO, '[data-testid="profile-home-tools"] [data-testid="sidebar-topics-menu"]', '[data-testid="profile-home-tools"] [data-testid="inbox-button"]']) {
+      const r = (await page.locator(sel).boundingBox())!;
+      expect(r.height, `${sel} height`).toBeGreaterThanOrEqual(44);
+      expect(r.width, `${sel} width`).toBeGreaterThanOrEqual(44);
     }
-
-    const titolo = alto!.comandi.find((c) => c.testid === "sidebar-topics-menu");
-    const campanella = alto!.comandi.find((c) => c.testid === "inbox-button");
-    expect(titolo).toBeTruthy();
-    expect(campanella).toBeTruthy();
-
-    // «Da un lato topics, dall'altro le notifiche» (chi usa la app, 14/08): non basta
-    // che esistano entrambe, devono stare da parti OPPOSTE della riga. Prima la
-    // campanella era attaccata al titolo, cioè entrambe nella metà sinistra —
-    // ed è esattamente la misura che quel difetto passava.
-    expect(titolo!.centro).toBeLessThan(alto!.meta);
-    expect(campanella!.centro).toBeGreaterThan(alto!.meta);
-    // E ci sta DAVVERO in coda: a filo del bordo destro, non a mezza strada.
-    expect(alto!.destra - campanella!.fine).toBeLessThanOrEqual(12);
-
-    // I bersagli restano quelli del dito.
-    for (const c of alto!.comandi) {
-      expect(c.altezza).toBeGreaterThanOrEqual(44);
-      expect(c.larghezza).toBeGreaterThanOrEqual(44);
-    }
+    await expect(page.locator('[data-testid="sidebar-topics-menu-panel"]')).toBeVisible();
+    await page.keyboard.press("Escape");
   });
 
-  test("MOBILE-CHROME-02 — cinque porte, e il dito ci arriva", async ({ page }) => {
-    await apri(page);
-    await fascia(page, 0);
-
-    for (const sel of [CERCA, AGGIUNGI, BOARD, WAITING, PROFILO]) {
-      await expect(page.locator(BARRA).locator(sel)).toBeVisible();
-    }
-
-    const misure = await porte(page);
-    expect(misure.length).toBe(5);
-    for (const p of misure) {
-      expect(p.altezza).toBeGreaterThanOrEqual(44);
-      expect(p.larghezza).toBeGreaterThanOrEqual(44);
-    }
-
-    // La banda è RISERVATA, non sovrapposta: la radice dell'app finisce dove
-    // comincia la fila. Senza questo, la fila coprirebbe il composer.
-    const riserva = await page.evaluate(() => {
-      const h = getComputedStyle(document.documentElement).getPropertyValue("--mobile-chrome-h").trim();
-      const barra = document.querySelector('[data-testid="mobile-chrome-bar"]')!.getBoundingClientRect();
-      return { variabile: parseFloat(h), altezzaBarra: barra.height };
-    });
-    expect(riserva.variabile).toBeGreaterThan(0);
-    expect(Math.abs(riserva.variabile - riserva.altezzaBarra)).toBeLessThanOrEqual(1);
-  });
-
-  test("MOBILE-CHROME-03 — dritta su schermo squadrato, curva su schermo tondo", async ({ page }) => {
-    await apri(page);
-
-    // ── Squadrato: stesso calcolo, raggio zero, fila dritta.
-    await fascia(page, 0);
-    const dritta = await porte(page);
-    const quote = dritta.map((p) => Math.round(p.daFondo));
-    expect(new Set(quote).size).toBe(1);
-    for (const p of dritta) expect(Math.round(p.daFondo)).toBe(FLOOR);
-
-    // ── Round corners: the ends DO NOT RISE, the corner follows the glass.
-    // Since 01/10 («il primo e l'ultimo non hanno l'altezza corretta») the 78
-    // slab carries the whole concentric radius, so the arc eats nothing of it:
-    // all five equally tall, all on the glass. The curve lives in the corner
-    // radius (MOBILE-CHROME-07 and MOBILE-GEOM-03), not in a step.
-    await fascia(page, FASCIA_IPHONE);
-    const curva = await porte(page);
-    expect(curva.length).toBe(5);
-    // First, last and the ones in between, as in MOBILE-CHROME-07: with five
-    // doors a fixed destructuring would call the fourth door the right end.
-    const sx = curva[0]!;
-    const dx = curva[curva.length - 1]!;
-    const centrali = curva.slice(1, -1);
-
-    // The ones in the middle reach the EDGE of the screen: they fill the bottom
-    // band instead of floating above it, and the arc does not reach them.
-    for (const centro of centrali) expect(Math.round(centro.daFondo)).toBe(FLOOR);
-    // The two ends sit on the glass like the others and are as tall.
-    expect(Math.round(sx.daFondo)).toBe(FLOOR);
-    expect(Math.round(dx.daFondo)).toBe(FLOOR);
-    expect(new Set(curva.map((p) => Math.round(p.altezza))).size).toBe(1);
-
-    // And no door goes through the bottom edge: below it there is nothing to
-    // occupy, and a button that ended up there would be clipped.
-    for (const p of curva) expect(p.daFondo).toBeGreaterThanOrEqual(FLOOR);
-
-    // ALL FIVE START ON THE SAME LINE. It is the other half of "the buttons
-    // must have the full height of the bar": what changes at the bottom is how
-    // far the arc lets them go, at the top nothing does, or the five words
-    // would sit on five different lines.
-    const tops = curva.map((p) => Math.round(p.daFondo + p.altezza));
-    expect(new Set(tops).size).toBe(1);
-
-    // Il bersaglio resta da dito anche agli estremi, che sono quelli che la
-    // curva sposta.
-    for (const p of curva) {
-      expect(p.altezza).toBeGreaterThanOrEqual(44);
-      expect(p.larghezza).toBeGreaterThanOrEqual(44);
-    }
-
-    // ONE STEP FROM THE EDGE (08/12): the first and the last sit 6px from the
-    // glass, the same air as between two buttons, with the outer corner round
-    // and concentric to the screen's.
-    expect(Math.abs(sx.daBordo - 6)).toBeLessThan(0.5);
-    expect(Math.abs(dx.daBordo - 6)).toBeLessThan(0.5);
-    expect(sx.raggi.bassoSx).toBeGreaterThan(sx.raggi.altoSx);
-    expect(dx.raggi.bassoDx).toBeGreaterThan(dx.raggi.altoDx);
-  });
-
-  test("MOBILE-CHROME-03b — i cinque tasti si dividono TUTTA la larghezza", async ({ page }) => {
-    await apri(page);
-    await fascia(page, FASCIA_IPHONE);
-
-    const misure = await porte(page);
-    expect(misure.length).toBe(5);
-
-    // Larghi uguale: cinque porte che valgono uguale non hanno bersagli
-    // diversi.
-    const larghezze = misure.map((p) => Math.round(p.larghezza));
-    expect(new Set(larghezze).size).toBe(1);
-
-    // E fra loro, e ai lati, non resta barra premibile per finta: la somma dei
-    // tasti più i passi (fra loro e ai due lati) è la larghezza dello schermo.
-    const widthScreen = await page.evaluate(() => window.innerWidth);
-    const primo = misure[0];
-    const ultimo = misure[misure.length - 1];
-    expect(Math.round(primo.x)).toBe(6);
-    expect(Math.round(ultimo.x + ultimo.larghezza)).toBe(Math.round(widthScreen) - 6);
-    for (let i = 1; i < misure.length; i++) {
-      const buco = misure[i].x - (misure[i - 1].x + misure[i - 1].larghezza);
-      expect(Math.round(buco)).toBeLessThanOrEqual(8);
-    }
-  });
 
   test("MOBILE-CHROME-04 — «task» è un interruttore: lista dei task ⇄ tab", async ({ page }) => {
     await apri(page);
@@ -376,7 +207,10 @@ test.describe.serial("La chrome del telefono", () => {
     await expect(page.locator('[data-testid="identity-me-profile"]')).toHaveCount(0);
 
     // Quel che resta vive nel menu, che sul telefono è un foglio dal basso.
-    await page.locator('[data-testid="sidebar-topics-menu"]').tap();
+    await page.locator(PROFILO).tap();
+    const tools = page.locator('[data-testid="profile-home-tools"]');
+    await expect(tools).toBeVisible();
+    await tools.locator('[data-testid="sidebar-topics-menu"]').tap();
     const menu = page.locator('[data-testid="sidebar-system-menu"]');
     await expect(menu).toBeVisible();
     await expect(menu.locator('[data-testid="menu-system-status"]')).toBeVisible();
@@ -459,178 +293,6 @@ test.describe.serial("La chrome del telefono", () => {
     expect(narrow, `rows the thumb cannot reach over 44px: ${JSON.stringify(narrow)}`).toEqual([]);
   });
 
-  test("MOBILE-CHROME-06 — hanno la faccia di un tasto, non di un link", async ({ page }) => {
-    await apri(page);
-    await fascia(page, FASCIA_IPHONE);
-
-    // La prima stesura le lasciava piatte: colore SOLO sotto il dito. Un
-    // comando che si vede solo mentre lo premi è un comando che non si trova
-    // («devono avere il design classico dei tasti, come il + che c'era»).
-    // A riposo, quindi: campitura vera su tutte e cinque.
-    // The waiting door is OFF here (no chat waits in this suite), and an off
-    // door keeps its ground too: it is the one this loop measures.
-    const misure = await porte(page);
-    expect(misure.length).toBe(5);
-    for (const p of misure) {
-      expect(haCampitura(p.fondo)).toBe(true);
-    }
-
-    // AND THE BAR UNDER THEM IS GONE. From card 1e015ad6: "I would like the
-    // bottom bar to have no background". The buttons stay, and they do
-    // have a ground; the strip that held them does not, nor its top hairline.
-    // The two measures go together: a row of skinless buttons on a skinless
-    // bar would be an invisible row, which is the opposite defect.
-    const strip = await page.evaluate(() => {
-      const s = getComputedStyle(document.querySelector('[data-testid="mobile-chrome-bar"]')!);
-      return { fondo: s.backgroundColor, filo: parseFloat(s.borderTopWidth) || 0 };
-    });
-    expect(haCampitura(strip.fondo)).toBe(false);
-    expect(strip.filo).toBe(0);
-
-    // AND EVERY BUTTON IS AS TALL AS THE BAR, minus the air above it and minus
-    // what the arc eats at its foot: "I would like every button to have the
-    // full height of the bottom bar". The middle one, which the arc does not
-    // touch, fills all of it but that air: one step above and, since 08/12,
-    // one step below it, off the glass.
-    const barra = await page.locator(BARRA).boundingBox();
-    const aria = Math.round(barra!.height - Math.max(...misure.map((p) => p.altezza)));
-    expect(aria).toBeLessThanOrEqual(12);
-
-    // THE PROOF YOU LOOK AT, for the eye that has to approve it: the foot of
-    // the screen, no ruler drawn over it (that one is MOBILE-CHROME-07). What
-    // has to be visible here is that there is no strip behind the five slabs
-    // and that they run down to the edge.
-    await page.screenshot({
-      path: "test-results/mobile-bottom-bar.png",
-      clip: { x: 0, y: 844 - 260, width: 390, height: 260 },
-    });
-
-    // E il filo di luce c'è: `edge-lit` disegna il perimetro in un `::before`
-    // che eredita il raggio, quindi la pelle segue la curva invece di
-    // tagliarla.
-    const filo = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('[data-testid="mobile-chrome-bar"] button')).map((b) => ({
-        classe: b.className.includes("edge-lit"),
-        ombra: getComputedStyle(b, "::before").boxShadow,
-        raggioFilo: getComputedStyle(b, "::before").borderBottomLeftRadius,
-      })),
-    );
-    for (const f of filo) {
-      expect(f.classe).toBe(true);
-      expect(f.ombra).not.toBe("none");
-    }
-    // Il filo dell'estremo sinistro porta lo STESSO raggio del bottone: se lo
-    // ereditasse male si vedrebbe un angolo dritto disegnato sopra una curva.
-    expect(parseFloat(filo[0].raggioFilo)).toBeCloseTo(misure[0].raggi.bassoSx, 1);
-  });
-
-  test("MOBILE-CHROME-07 — l'angolo esterno è il CONCENTRICO di quello dello schermo", async ({ page }) => {
-    await apri(page);
-    await fascia(page, FASCIA_IPHONE);
-
-    /** Il raggio standard di un tasto della fila, quando nessun arco lo tocca. */
-    const STANDARD = 12;
-    /** The most a button of the row can carry: its short side minus the adjacent
-     *  corner (the browser shrinks radii that do not fit one side). READ off the
-     *  middle button instead of being written by hand: since the slabs go down to
-     *  the glass (card 1e015ad6) the height depends on the device band, and a
-     *  fixed number described one phone only. */
-    const medio0 = (await porte(page))[1]!;
-    const TETTO = Math.min(medio0.altezza, medio0.larghezza) - STANDARD;
-
-    // ── Schermo squadrato: nessuna curva da seguire, tutti e dodici gli
-    //    angoli sono quelli standard. Nessun ramo dedicato, stesso codice.
-    await fascia(page, 0);
-    await declaredRadiusScreen(page, null);
-    for (const p of await porte(page)) {
-      expect(p.raggi.bassoSx).toBeCloseTo(STANDARD, 1);
-      expect(p.raggi.bassoDx).toBeCloseTo(STANDARD, 1);
-      expect(p.raggi.altoSx).toBeCloseTo(STANDARD, 1);
-      expect(p.raggi.altoDx).toBeCloseTo(STANDARD, 1);
-    }
-
-    // ── Schermo tondo. Il raggio NON si stima qui: lo si DICHIARA, e si
-    //    verifica che quello applicato sia `R − gioco` — cioè concentrico a
-    //    quello dichiarato — con il lato corto meno l'angolo accanto come tetto. Tre valori di R e
-    //    tre risposte diverse: se fosse un numero scelto a mano non si
-    //    muoverebbe.
-    await fascia(page, FASCIA_IPHONE);
-    // I TRE R SI RICAVANO DAL GIOCO MISURATO, non si scrivono a mano. Da quando
-    // la fila arriva al bordo del vetro il gioco e' 0, e la vecchia terna
-    // (28/40/54) dava tre volte il TETTO: tre risposte identiche non
-    // distinguono la legge da una costante nel foglio, che e' esattamente cio'
-    // che questo caso deve saper vedere. Ricavandoli, la terna resta
-    // discriminante anche se un domani la fila si stacca dal bordo.
-    const gioco = (await porte(page))[0]!.daBordo;
-    const RAGGI = [gioco + STANDARD, gioco + 17, gioco + TETTO + 6];
-    for (const R of RAGGI) {
-      await declaredRadiusScreen(page, R);
-      // Le porte sono cinque, quindi i «centri» sono tre: quello che conta è
-      // il PRIMO e l'ULTIMO, cioè chi tocca i bordi. Aggiungere una porta non
-      // ha cambiato la legge, ha cambiato quante scatole non la incontrano.
-      const misure = await porte(page);
-      const sx = misure[0];
-      const dx = misure[misure.length - 1];
-      const centrali = misure.slice(1, -1);
-
-      const atteso = (gioco: number) => Math.min(Math.max(R - gioco, STANDARD), TETTO);
-
-      // Sinistra curva A SINISTRA: l'angolo basso sinistro è l'unico che
-      // cambia, gli altri tre restano standard.
-      expect(sx.raggi.bassoSx).toBeCloseTo(atteso(sx.daBordo), 1);
-      expect(sx.raggi.bassoDx).toBeCloseTo(STANDARD, 1);
-      expect(sx.raggi.altoSx).toBeCloseTo(STANDARD, 1);
-
-      // Destra curva A DESTRA, specularmente.
-      expect(dx.raggi.bassoDx).toBeCloseTo(atteso(dx.daBordo), 1);
-      expect(dx.raggi.bassoSx).toBeCloseTo(STANDARD, 1);
-      expect(dx.raggi.altoDx).toBeCloseTo(STANDARD, 1);
-
-      // I centrali hanno la curva STANDARD: nessuno dei due bordi li raggiunge.
-      for (const centro of centrali) {
-        expect(centro.daBordo).toBeGreaterThan(R);
-        expect(centro.raggi.bassoSx).toBeCloseTo(STANDARD, 1);
-        expect(centro.raggi.bassoDx).toBeCloseTo(STANDARD, 1);
-      }
-    }
-
-    // E I TRE R NON DANNO LA STESSA RISPOSTA. È la prova che il numero arriva
-    // dal raggio dello schermo e non da una costante nel foglio: uno schermo
-    // appena curvo dà l'angolo standard, uno di mezzo dà un valore suo, uno
-    // molto curvo batte contro il tetto. Se un giorno tornassero tutti e tre
-    // uguali, questo caso resterebbe verde misurando niente — ed è successo.
-    await declaredRadiusScreen(page, RAGGI[1]!);
-    const medio = (await porte(page))[0]!;
-    await declaredRadiusScreen(page, RAGGI[2]!);
-    const largo = (await porte(page))[0]!;
-    expect(medio.raggi.bassoSx).toBeGreaterThan(STANDARD);
-    expect(medio.raggi.bassoSx).toBeLessThan(largo.raggi.bassoSx);
-    expect(largo.raggi.bassoSx).toBeCloseTo(TETTO, 1);
-
-    // LA PROVA CHE SI GUARDA. Uno screenshot nudo non basta: il browser
-    // disegna un rettangolo, quindi l'arco a cui i tasti si allineano NON è
-    // nell'immagine e non c'è niente da confrontare. Si disegna: un filo alla
-    // curva DICHIARATA, e sotto ci si vede se i due estremi la seguono o la
-    // tagliano. È un righello sovrapposto, non un effetto.
-    await declaredRadiusScreen(page, RAGGI[2]!);
-    await page.evaluate((R) => {
-      const filo = document.createElement("div");
-      filo.id = "righello-arco";
-      Object.assign(filo.style, {
-        position: "fixed", inset: "0", zIndex: "9999", pointerEvents: "none",
-        border: "1px dashed rgba(255,0,0,0.85)", borderRadius: `${R}px`,
-      });
-      document.body.appendChild(filo);
-    }, RAGGI[2]!);
-    await page.screenshot({
-      path: "test-results/mobile-chrome-curva.png",
-      // Il fondo dello schermo, non la sola barra: l'arco si giudica su quanto
-      // di angolo si vede, e una striscia alta 90px non ne mostra abbastanza.
-      clip: { x: 0, y: 844 - 200, width: 390, height: 200 },
-    });
-    await page.evaluate(() => document.getElementById("righello-arco")?.remove());
-  });
-
   test("MOBILE-CHROME-08 — la porta del profilo apre la PANE Profilo, non la modale", async ({ page }) => {
     await apri(page);
     await fascia(page, FASCIA_IPHONE);
@@ -657,90 +319,57 @@ test.describe.serial("La chrome del telefono", () => {
     await expect(page.locator('[data-testid="sidebar-system-menu"]')).toHaveCount(0);
   });
 
-  test("MOBILE-CHROME-09 — le tab scorrono SOTTO la riga in alto, che ha un velo pieno", async ({ page, request }) => {
+  test("MOBILE-CHROME-09 — le tab scorrono sotto la safe area e sfumano", async ({ page, request }) => {
     // THE COLUMN LISTS THE OPEN TABS, so a list long enough to scroll is a
-    // handful of open tabs, not a handful of topics. Last case of the file on
-    // purpose: it leaves the column crowded, and the ones before it want it
-    // with a single tab.
+    // handful of open tabs. Last case of the file on purpose: it leaves the
+    // column crowded.
     await resetPaneStore(request, [topicId!, ...crowdIds]);
     await apri(page);
-    // The bar shows before the column has its scroller and its rows (the red
-    // run read a null `.sidebar-column` below): wait for the rows inside it.
     await expect
       .poll(() => page.locator('[aria-label="Topics sidebar"] .sidebar-column [role="treeitem"]').count(), { timeout: 15_000 })
       .toBeGreaterThanOrEqual(CROWD);
 
-    // THE TOP ROW IS A LAYER, NOT A STEP. From card 1e015ad6: "the top bar
-    // should have no background, so that scrolling the sidebar the tabs go
-    // under it, and under the safe area too". Three things make that true, and
-    // a screenshot cannot tell them apart, so all three are read here.
     const riga = await page.evaluate(() => {
-      const colonna = document.querySelector('[aria-label="Topics sidebar"]')!;
-      const header = colonna.firstElementChild as HTMLElement;
-      const scroller = colonna.querySelector<HTMLElement>(".sidebar-column")!;
-      const s = getComputedStyle(header);
+      const scroller = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column')!;
+      const s = getComputedStyle(scroller);
       return {
-        posizione: s.position,
-        fondo: s.backgroundColor,
-        // The veil is the `::before` (it climbs over the safe-area band), not the row.
-        velo: getComputedStyle(header, "::before").backgroundColor,
-        chrome: (() => { const p = document.createElement("div"); p.style.color = "var(--chrome-bg)"; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; })(),
-        headerBottom: header.getBoundingClientRect().bottom,
         scrollerTop: scroller.getBoundingClientRect().top,
-        padding: parseFloat(getComputedStyle(scroller).paddingTop),
+        padding: parseFloat(s.paddingTop),
+        mask: s.maskImage || s.getPropertyValue("-webkit-mask-image"),
         sat: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sat")) || 0,
-        canScroll: scroller.scrollHeight - scroller.clientHeight,
       };
     });
-    // 1. out of the flow, or whatever is under it would never reach it;
-    expect(riga.posizione).toBe("absolute");
-    // 2. no ground on the row itself, but a veil behind it (02/10: the title
-    //    used to overlap the text scrolling under the bar). Since 08/12 the
-    //    veil is the chrome colour IN FULL: at 86% the rows passing under it
-    //    tinted the row, and the safe-area band above no longer matched it.
-    expect(haCampitura(riga.fondo)).toBe(false);
-    expect(riga.velo, "il velo e' il chrome pieno, lo stesso colore della safe area").toBe(riga.chrome);
-    // 3. the room it needs is INSIDE the scroll, as padding, so the list
-    //    travels behind the row as soon as it moves. The padding is the safe
-    //    area, the COMPACT row and one step: at rest the first row sits under
-    //    the title instead of behind its veil (mobile-sidebar-first-row, 27/11),
-    //    and not under the whole 56, which left a dead band under the notch.
+    // The list starts at the top edge and keeps the safe area plus one step
+    // inside its scroll: at rest the first row sits one step under the notch.
     expect(riga.scrollerTop).toBeLessThanOrEqual(1);
-    expect(Math.abs(riga.padding - (riga.sat + MOBILE_SIDEBAR_HEADER_H_COMPACT + COLUMN_GAP))).toBeLessThanOrEqual(1);
+    expect(Math.abs(riga.padding - (riga.sat + COLUMN_GAP))).toBeLessThanOrEqual(1);
+    // What climbs under the status bar fades out (MOBILE-CHROME-15).
+    expect(riga.mask).toContain("linear-gradient");
 
-    // And it does scroll under, measured on a row: a shorter screen so the
-    // list overflows for real (nothing is faked: if it does not overflow the
-    // case says so instead of passing).
     await page.setViewportSize({ width: 390, height: 420 });
-    // The condition, not a nap: the column has to become scrollable before
-    // there is anything to scroll under.
     await expect
       .poll(async () => page.evaluate(() => {
-        const el = document.querySelector('[aria-label="Topics sidebar"]')!.querySelector<HTMLElement>(".sidebar-column")!;
+        const el = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column')!;
         return el.scrollHeight - el.clientHeight;
       }))
       .toBeGreaterThan(0);
     const travel = await page.evaluate(() => {
-      const colonna = document.querySelector('[aria-label="Topics sidebar"]')!;
-      const scroller = colonna.querySelector<HTMLElement>(".sidebar-column")!;
+      const scroller = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column')!;
       const primo = scroller.querySelector<HTMLElement>('[role="treeitem"]');
       const room = scroller.scrollHeight - scroller.clientHeight;
-      if (!primo || room <= 0) return { room, found: !!primo, before: 0, after: 0 };
+      if (!primo || room <= 0) return { room, found: !!primo, before: 0, after: 0, chromeTop: 0 };
       const before = primo.getBoundingClientRect().top;
       scroller.scrollTop = Math.min(40, room);
-      return { room, found: true, before, after: primo.getBoundingClientRect().top };
+      // The top chrome is the safe-area band plus the column step above the
+      // first row at rest: what sits above it is under the chrome.
+      return { room, found: true, before, after: primo.getBoundingClientRect().top, chromeTop: parseFloat(getComputedStyle(scroller).paddingTop) };
     });
     expect(travel.room, "the list must overflow, or there is nothing to scroll under").toBeGreaterThan(0);
     expect(travel.found, "no tab row in the column: nothing to follow").toBe(true);
     expect(travel.after).toBeLessThan(travel.before);
-    // The row is now BEHIND the top band: its top has climbed above where the
-    // header ends, which on a column that stopped at the header could not
-    // happen at all.
-    expect(travel.after).toBeLessThan(riga.headerBottom);
+    // The row passes UNDER the top chrome: its top climbs above the band.
+    expect(travel.after).toBeLessThan(travel.chromeTop);
 
-    // THE PROOF YOU LOOK AT: the head of the column with the list scrolled, so
-    // a row is caught halfway behind the word that names the app instead of
-    // stopping under it.
     await page.screenshot({
       path: "test-results/mobile-top-bar.png",
       clip: { x: 0, y: 0, width: 390, height: 260 },

@@ -220,6 +220,8 @@ export interface NodeRunReport {
    * would read «the node delivered no branch» over a session that failed.
    */
   reason?: string | null;
+  /** The Claude cloud only: the login that launched this session (a weekly limit belongs to it). */
+  account?: string | null;
   /**
    * The run's card was ARCHIVED on the node (its board DELETE archives the subtree and
    * leaves the status alone, so an archived run still reports `in_progress`). Without this
@@ -307,6 +309,8 @@ export interface NodeVersion {
   hostname: string | null;
   /** Free RAM in MB the node reports; `null` on a node built before it said so. */
   freeMemoryMb?: number | null;
+  /** Free disk in GB the node reports; `null` on a node built before it said so. */
+  freeDiskGb?: number | null;
 }
 
 export interface NodeWorktreeReport {
@@ -716,7 +720,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown; freeDiskGb?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -726,6 +730,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         worktreeStandard: out.worktreeStandard === 1,
         hostname: cleanReportedName(out.hostname),
         freeMemoryMb: typeof out.freeMemoryMb === "number" && Number.isFinite(out.freeMemoryMb) && out.freeMemoryMb >= 0 ? out.freeMemoryMb : null,
+        freeDiskGb: typeof out.freeDiskGb === "number" && Number.isFinite(out.freeDiskGb) && out.freeDiskGb >= 0 ? out.freeDiskGb : null,
       };
     },
 

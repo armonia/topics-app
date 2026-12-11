@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
+import { TextArea } from '../../ui/primitives/Field';
 import { WorktreesPreview } from './WorktreesPreview';
 import { WorktreesMachines } from './WorktreesMachines';
 import { ApiError, appSettingsApi, type AppBehaviorSettings } from '../../lib/api';
@@ -47,6 +48,7 @@ export function WorktreesSection() {
   const t = useT();
   const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
   const [root, setRoot] = useState('');
+  const [phrases, setPhrases] = useState('');
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
 
@@ -56,6 +58,7 @@ export function WorktreesSection() {
       if (!alive.current) return;
       setSettings(s);
       setRoot(s.worktreeRoot ?? '');
+      setPhrases(s.finishedSessionPhrases ?? '');
     }).catch(() => {});
     return () => { alive.current = false; };
   }, []);
@@ -64,7 +67,7 @@ export function WorktreesSection() {
     setError(null);
     try {
       const next = await appSettingsApi.update(body);
-      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); }
+      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); }
       return true;
     } catch (err) {
       const code = 'worktreeRoot' in body ? rootRefusalCode(err) : null;
@@ -177,6 +180,14 @@ export function WorktreesSection() {
           ]}
           onChange={(v) => { void patch({ taskSubagentModel: v === PROFILE_DECIDES ? null : v }); }}
         />
+      </div>
+
+      <div
+        className="border-t border-app-border pt-3"
+        data-testid="finished-session-phrases"
+        onBlur={() => { if (phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
+      >
+        <TextArea label={t('worktrees.finished')} hint={t('worktrees.finished.hint')} value={phrases} onChange={setPhrases} rows={3} />
       </div>
 
       <WorktreesMachines />

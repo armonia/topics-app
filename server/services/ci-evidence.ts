@@ -71,6 +71,7 @@ import { ChecksInterruptedError } from "./checks-gate";
 import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-supersede";
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
+import type { QueueMode } from "./merge-queue";
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
 export const CI_E2E_DEADLINE_MS = 60 * 60_000;
@@ -529,7 +530,14 @@ export interface GithubPort {
    * `merge task <id>: <title>` convention several callers parse off main
    * (task-diff-range.ts, landing-audit.ts) instead of GitHub's own default.
    */
-  enableAutoMerge(cwd: string, repo: string, pr: number, subject: string): Promise<Got<"enabled">>;
+  enableAutoMerge(cwd: string, repo: string, pr: number, subject: string, opts?: { queue?: boolean }): Promise<Got<"enabled">>;
+  /**
+   * Whether `main` of the repo sits behind GitHub's merge queue (cached, merge-queue.ts).
+   * Optional so the fakes of older tests keep compiling: absent means "no queue". "unknown" is never "off".
+   */
+  mergeQueue?(cwd: string, repo: string): Promise<QueueMode>;
+  /** The branch's latest pull request on GitHub, any state, or null: read every land, so a restart sees what the queue did. */
+  queueState?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest | null>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -555,6 +563,8 @@ export type PullRequestState = {
   /** Every concluded check passed and at least one did: no checks at all is not green (#2579). Skipped/neutral jobs do not count. */
   checksGreen?: boolean;
 };
+/** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string };
 
 type Spawned = { code: number; out: string; err: string };
@@ -630,6 +640,80 @@ async function call<T>(argv: string[], cwd: string, parse: (out: string) => T): 
 }
 
 /**
+ * ETag cache of `gh api` GETs. Every card waiting on CI polls runs and jobs once
+ * a minute and the REST quota of the token is shared with every other script:
+ * a 304 answer to If-None-Match does not count against that quota, so an
+ * unchanged run costs nothing. Bounded so a long-lived server does not grow it.
+ */
+const ETAG_CACHE = new Map<string, { etag: string; body: string }>();
+export const ETAG_CACHE_MAX = 500;
+
+/** Splits `gh api -i` output into status line, headers and body. */
+export function splitIncluded(out: string): { status: number; etag: string | null; body: string } {
+  const text = out.replace(/\r\n/g, "\n");
+  const cut = text.indexOf("\n\n");
+  const head = cut < 0 ? text : text.slice(0, cut);
+  const body = cut < 0 ? "" : text.slice(cut + 2);
+  const status = Number(head.match(/^HTTP\/\S+\s+(\d{3})/)?.[1] ?? 0);
+  const etag = head.match(/^etag:\s*(.+)$/im)?.[1]?.trim() ?? null;
+  return { status, etag, body };
+}
+
+/**
+ * The cached copy keeps only what the readers look at. A runs page carries a
+ * `repository` and `head_repository` object per run (most of its ~100 KB) and a
+ * jobs page a full record per step: nested objects of each listed item are
+ * dropped and steps keep name, status and conclusion. Same answer for every
+ * reader (GithubRun, GithubJob, main-ci-watch), a fraction of the memory.
+ */
+export function slimBody(body: string): string {
+  let parsed: unknown;
+  try { parsed = JSON.parse(body); } catch { return body; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return body;
+  const page = parsed as Record<string, unknown>;
+  for (const field of ["workflow_runs", "jobs"]) {
+    const list = page[field];
+    if (!Array.isArray(list)) continue;
+    page[field] = list.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      const kept: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
+        if (k === "steps" && Array.isArray(v)) {
+          kept.steps = v.map((st: Record<string, unknown>) => ({ name: st?.name, status: st?.status, conclusion: st?.conclusion }));
+        } else if (!v || typeof v !== "object" || Array.isArray(v)) kept[k] = v;
+      }
+      return kept;
+    });
+  }
+  return JSON.stringify(page);
+}
+
+/** `gh api <path>` with If-None-Match: a 304 returns the cached body for free. */
+export async function conditionalApi(path: string, cwd: string, run: typeof spawnCapped = spawnCapped): Promise<Spawned> {
+  const cached = ETAG_CACHE.get(path);
+  const argv = ["gh", "api", "-i", path, ...(cached ? ["-H", `If-None-Match: ${cached.etag}`] : [])];
+  const r = await run(argv, cwd);
+  const { status, etag, body } = splitIncluded(r.out);
+  if (cached && status === 304) return { code: 0, out: cached.body, err: "" };
+  if (r.code !== 0) return { ...r, out: body };
+  const slim = slimBody(body);
+  if (etag) {
+    ETAG_CACHE.delete(path);
+    ETAG_CACHE.set(path, { etag, body: slim });
+    if (ETAG_CACHE.size > ETAG_CACHE_MAX) ETAG_CACHE.delete(ETAG_CACHE.keys().next().value as string);
+  }
+  return { code: 0, out: slim, err: r.err };
+}
+
+async function conditionalCall<T>(path: string, parse: (out: string) => T): Promise<Got<T>> {
+  const r = await conditionalApi(path, process.cwd());
+  if (r.code !== 0) return failed(["gh", "api", path], r);
+  try { return { ok: true, value: parse(r.out) }; } catch (e) {
+    return { ok: false, error: `gh api ${path}: unreadable answer (${e instanceof Error ? e.message : String(e)})` };
+  }
+}
+
+/**
  * The array under `field` of a GitHub answer, or an exception the caller turns
  * into a failed read. `gh api` can exit 0 with a body that has no such array
  * (`{"total_count":0}`, an error object): parsed as-is it was `undefined`, and
@@ -686,8 +770,32 @@ export function githubPort(): GithubPort {
     closePullRequest: (cwd, repo, pr, comment) => call(
       ["gh", "pr", "close", String(pr), "--repo", repo, "--comment", comment], cwd, () => "closed" as const),
     markReady: (cwd, repo, pr) => call(["gh", "pr", "ready", String(pr), "--repo", repo], cwd, () => "ready" as const),
-    enableAutoMerge: (cwd, repo, pr, subject) => call(
-      ["gh", "pr", "merge", String(pr), "--repo", repo, "--merge", "--auto", "--subject", subject, "--body", ""], cwd, () => "enabled" as const),
+    // Behind a merge queue the method and the message are the queue's (a squash per the ruleset): passing
+    // --merge or --subject would contradict it, so `--auto` alone puts the pull request in line.
+    enableAutoMerge: (cwd, repo, pr, subject, opts) => call(
+      opts?.queue
+        ? ["gh", "pr", "merge", String(pr), "--repo", repo, "--auto"]
+        : ["gh", "pr", "merge", String(pr), "--repo", repo, "--merge", "--auto", "--subject", subject, "--body", ""],
+      cwd, () => "enabled" as const),
+    mergeQueue: async (cwd, repo) => {
+      const { mergeQueueOn } = await import("./merge-queue");
+      return mergeQueueOn(cwd, repo);
+    },
+    queueState: (cwd, repo, branch) => {
+      const [owner, name] = repo.split("/");
+      return call(["gh", "api", "graphql",
+        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
+        "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
+        type Node = { number: number; state: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
+        const parsed = JSON.parse(o) as { data?: { repository?: { pullRequests?: { nodes?: Node[] } } | null } };
+        const nodes = parsed.data?.repository?.pullRequests?.nodes;
+        if (!nodes) throw new Error("no pull requests in the answer");
+        const p = nodes[0]; if (!p) return null;
+        const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
+        const last = p.timelineItems?.nodes?.at(-1)?.__typename;
+        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent" };
+      });
+    },
     disableAutoMerge: (cwd, repo, pr) => call(
       ["gh", "pr", "merge", String(pr), "--repo", repo, "--disable-auto"], cwd, () => "disabled" as const),
     pullRequestState: (cwd, repo, pr) => call(
@@ -720,9 +828,9 @@ export function githubPort(): GithubPort {
         return { number: n, url };
       });
     },
-    runs: (repo, sha) => call(["gh", "api", `repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=20`], process.cwd(),
+    runs: (repo, sha) => conditionalCall(`repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=20`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
-    jobs: (repo, runId) => call(["gh", "api", `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`], process.cwd(),
+    jobs: (repo, runId) => conditionalCall(`repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
       (o) => listField<GithubJob>(o, "jobs")),
     mergeState: (repo, pr) => call(["gh", "pr", "view", String(pr), "--repo", repo, "--json", "mergeable"], process.cwd(),
       (o) => String((JSON.parse(o) as Record<string, unknown>).mergeable ?? "")),
@@ -730,7 +838,7 @@ export function githubPort(): GithubPort {
     openPullRequests: (cwd, repo) => call(
       ["gh", "pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,headRefOid,title", "--limit", "200"], cwd,
       (o) => JSON.parse(o) as OpenPullRequest[]),
-    branchRuns: (repo, branch) => call(["gh", "api", `repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`], process.cwd(),
+    branchRuns: (repo, branch) => conditionalCall(`repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
     cancelRun: (repo, runId) => call(["gh", "run", "cancel", String(runId), "--repo", repo], process.cwd(), () => undefined),
   };
