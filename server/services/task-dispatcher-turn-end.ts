@@ -12,24 +12,12 @@ import { PARKED_STOPPED, PARKED_WAITED_OUT, statusEventEnters } from "../../shar
 import { consumesAttempt, describeTurnEnd, needsHuman, shouldResume, type TurnEndInfo } from "../providers/stop-reason";
 import { BACKGROUND_WORK_CAP_MS } from "../providers/claude/background-work";
 import { isDeliverySheetPath } from "../../shared/media-kind";
-import { FREE_PROVIDER_ERRORS, MAX_EMPTY_REVIEW_ROUNDS, EMPTY_REVIEW_NOTE, CHIP_NEEDS_INPUT, CHIP_DELIVERED, CHIP_FAILED, CHIP_WAITING, RECOVERABLE_DISPATCH_STATES, parkedEdgeEvent } from "./task-dispatcher-support";
+import { FREE_PROVIDER_ERRORS, MAX_EMPTY_REVIEW_ROUNDS, EMPTY_REVIEW_NOTE, EMPTY_REVIEW_AVOIDED, emptyReviewRounds, CHIP_NEEDS_INPUT, CHIP_DELIVERED, CHIP_FAILED, CHIP_WAITING, RECOVERABLE_DISPATCH_STATES, parkedEdgeEvent } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { clockHM } from "../lib/device-time-zone";
 
 export function createTurnEnd(ctx: DispatcherCtx) {
-  const { attemptCap, avoidProviders, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
-
-  /** Empty reviews already sent back for a card, read from its thread (survives a restart): the notes since the last human comment. */
-  function emptyReviewRoundsOf(taskId: string): number {
-    const comments = deps.svc.get(taskId)?.comments ?? [];
-    let n = 0;
-    for (let i = comments.length - 1; i >= 0; i--) {
-      const c = comments[i]!;
-      if (c.author === "user") break;
-      if (c.content.startsWith(EMPTY_REVIEW_NOTE)) n++;
-    }
-    return n;
-  }
+  const { attemptCap, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
 
   /**
    * Did the agent leave a summary comment for THIS turn — one made after the
@@ -91,6 +79,15 @@ export function createTurnEnd(ctx: DispatcherCtx) {
       if (lastAgent && !commentAsksHuman(lastAgent.content)) return CHIP_DELIVERED;
     } catch { /* default to needs_input */ }
     return CHIP_NEEDS_INPUT;
+  }
+
+  /** The agent's last word is an explicit question to the human. A thread with no agent word at all is NOT a question: a turn that died before speaking leaves it mute. */
+  function agentAskedHuman(taskId: string): boolean {
+    try {
+      const comments = deps.svc.get(taskId)?.comments ?? [];
+      const lastAgent = [...comments].reverse().find((c) => isAgentAuthor(c.author) && c.kind === "comment");
+      return !!lastAgent && commentAsksHuman(lastAgent.content);
+    } catch { return true; }
   }
 
   /**
@@ -220,8 +217,8 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     // the tick will re-dispatch once the window passes. NOT a delivery, NOT a fail.
     if (cur.status === "todo" && cur.dispatchState === CHIP_WAITING) return;
     // Only the LAST turn counts: a later successful turn means the agent chose to deliver, even with nothing to commit.
-    if (cur.status === "review" && end.end !== "error") { providerErrors.delete(taskId); avoidProviders.delete(taskId); }
-    if (cur.status === "review" && end.end === "error" && end.cause !== "process-died" && reviewChipFor(taskId) !== CHIP_NEEDS_INPUT) {
+    if (cur.status === "review" && end.end !== "error") providerErrors.delete(taskId);
+    if (cur.status === "review" && end.end === "error" && end.cause !== "process-died" && !agentAskedHuman(taskId)) {
       // The last turn died on a provider error and the card sits in review: if it carries nothing, it goes back to the queue instead.
       void (async () => {
         if (deps.captureDelivery) {
@@ -233,16 +230,15 @@ export function createTurnEnd(ctx: DispatcherCtx) {
           ? await deps.uncommittedInWorktree(taskId).catch(() => null)
           : null;
         const empty = !t.deliveryFilesChanged && !(dirty && dirty.length > 0);
-        if (!empty) { providerErrors.delete(taskId); avoidProviders.delete(taskId); settleReview(taskId); return; }
-        const rounds = emptyReviewRoundsOf(taskId) + 1;
+        if (!empty) { providerErrors.delete(taskId); settleReview(taskId); return; }
+        const rounds = emptyReviewRounds(deps.svc.get(taskId)?.comments ?? []) + 1;
         providerErrors.delete(taskId);
-        // Read BEFORE the release unbinds the topic: the provider that just failed is skipped by the next Automatic pick.
+        // Read BEFORE the release unbinds the topic. The note below names it, and the next
+        // Automatic pick reads it back from the thread to skip it (a restart loses nothing).
         let failed: string | null = null;
         try { failed = (t.assignedTopicId && deps.topicModelSelection?.(t.assignedTopicId)?.provider) || null; } catch { /* hint only */ }
-        if (failed) avoidProviders.set(taskId, failed);
         const base = `${EMPTY_REVIEW_NOTE}: nessun commit e nessun file toccato (giro ${rounds}/${MAX_EMPTY_REVIEW_ROUNDS}).`;
         if (rounds >= MAX_EMPTY_REVIEW_ROUNDS) {
-          avoidProviders.delete(taskId);
           // A card in review cannot be parked directly: take it out of review first, then park it.
           ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
           ctx.queue.releaseAndEmit({
@@ -253,7 +249,7 @@ export function createTurnEnd(ctx: DispatcherCtx) {
         }
         ctx.queue.releaseAndEmit({
           taskId, requeue: true, rollbackAttempt: true,
-          reason: `${base} Non va in review: torna in coda${failed ? ` e riparte su un altro provider, se ce n'è uno libero (evitato: ${failed})` : " e riparte"}.`,
+          reason: `${base} Non va in review: torna in coda${failed ? ` e riparte su un altro provider, se ce n'è uno libero (${EMPTY_REVIEW_AVOIDED}${failed})` : " e riparte"}.`,
         });
       })();
       return;

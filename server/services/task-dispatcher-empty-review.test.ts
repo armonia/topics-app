@@ -13,6 +13,19 @@ import { createTaskService, type TaskService } from "./tasks";
 import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
 import { type TurnEndInfo } from "../providers/stop-reason";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/**
+ * The bar of the card, to run on the production DB: no card in review with zero
+ * files changed whose agent chat's LAST turn ended in error. `subject_attention`
+ * is where the last turn of every chat is persisted (`last_turn.outcome`).
+ */
+const EMPTY_REVIEW_BAR_SQL = `SELECT t.id FROM tasks t
+  JOIN subject_attention a ON a.subject = 'topic:' || t.assigned_topic_id
+  WHERE t.status = 'review' AND COALESCE(t.delivery_files_changed, 0) = 0
+    AND json_extract(a.last_turn, '$.outcome') = 'error'`;
+const SUBJECT_ATTENTION_DDL = readFileSync(join(import.meta.dir, "../db/migrations/20261003214001-subject-attention.sql"), "utf8");
 
 function freshDb(): Database {
   const db = new Database(":memory:");
@@ -49,8 +62,8 @@ function freshDb(): Database {
 
 const PID = "alpha-abc123";
 
-function harness(overrides: Partial<DispatcherDeps> = {}) {
-  const db = freshDb();
+function harness(overrides: Partial<DispatcherDeps> = {}, existing?: Database) {
+  const db = existing ?? freshDb();
   const svc: TaskService = createTaskService(db);
   const events: Array<{ type?: string; state?: string }> = [];
   let resolveTurn: ((info?: TurnEndInfo) => void) | null = null;
@@ -190,5 +203,52 @@ describe("task-dispatcher: empty review after provider errors", () => {
     }
     expect(h.task("t1")?.status).toBe("backlog");
     expect(h.task("t1")?.dispatchError ?? "").toContain("backlog");
+  });
+  it("the provider to skip is read back from the thread: a restart in between still avoids it", async () => {
+    const h = harness({ topicModelSelection: () => ({ provider: "codex", model: null }) });
+    await startCard(h);
+    h.svc.addComment({ taskId: "t1", author: "agent", content: "non procedo" });
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = 't1'");
+    h.finishTurnWith({ end: "error", cause: "provider-error" });
+    await flush();
+    expect(h.task("t1")?.status).toBe("todo");
+    // A brand-new dispatcher on the same DB: nothing in memory survives.
+    const avoided: Array<string | undefined> = [];
+    const after = harness({
+      pickAutoModel: async (_t, _s, opts) => { avoided.push(opts?.avoidProvider); return { model: null }; },
+    }, h.db);
+    await nextTurn(after);
+    expect(avoided).toEqual(["codex"]);
+  });
+
+  it("a human comment after the empty round lifts the skip", async () => {
+    const h = harness({ topicModelSelection: () => ({ provider: "codex", model: null }) });
+    await startCard(h);
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = 't1'");
+    h.finishTurnWith({ end: "error", cause: "provider-error" });
+    await flush();
+    h.svc.addComment({ taskId: "t1", author: "user", content: "riprova pure" });
+    const avoided: Array<string | undefined> = [];
+    const after = harness({
+      pickAutoModel: async (_t, _s, opts) => { avoided.push(opts?.avoidProvider); return { model: null }; },
+    }, h.db);
+    await nextTurn(after);
+    expect(avoided).toEqual([undefined]);
+  });
+
+  it("bar: the DB query finds no empty card in review after a provider error, and does find one when it is there", async () => {
+    const h = harness();
+    h.db.exec(SUBJECT_ATTENTION_DDL);
+    await startCard(h);
+    const ts = new Date().toISOString();
+    const errored = JSON.stringify({ id: "m1", outcome: "error", at: ts, detail: "provider error" });
+    h.db.run("INSERT INTO subject_attention (subject, state, since, last_turn, updated_at) VALUES ('topic:topic-1', 'finished', ?, ?, ?)", [ts, errored, ts]);
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = 't1'");
+    h.finishTurnWith({ end: "error", cause: "provider-error" });
+    await flush();
+    expect(h.db.query(EMPTY_REVIEW_BAR_SQL).all()).toEqual([]);
+    // Control: the same state without the cure (card left in review, topic bound) is caught by the query.
+    h.db.run("UPDATE tasks SET status = 'review', assigned_topic_id = 'topic-1', delivery_files_changed = 0 WHERE id = 't1'");
+    expect(h.db.query(EMPTY_REVIEW_BAR_SQL).all()).toEqual([{ id: "t1" }]);
   });
 });

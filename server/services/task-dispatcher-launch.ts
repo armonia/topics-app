@@ -5,7 +5,7 @@ import { carryOverKickoffNote, freshStartKickoffNote, releaseDeferredWorktree, l
 import { reusedSessionRouteConflict, reusedSessionRouting, taskModelMatchesSession, taskModelSelection, taskModelValue } from "../../shared/task-coding-models";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { effectiveDelegatedSettings, runWithDelegatedDeadline } from "./task-dispatcher-delegated";
-import { DEFAULT_RETRY_CAP, DEFAULT_AUTO_EFFORT, ATTEMPT_STATS_DEADLINE_MS, withDeadline, CHIP_WORKING, CHIP_FAILED, CHIP_BLOCKED, REUSED_SESSION_ROUTE_REASON, rolePrompt } from "./task-dispatcher-support";
+import { DEFAULT_RETRY_CAP, DEFAULT_AUTO_EFFORT, ATTEMPT_STATS_DEADLINE_MS, withDeadline, CHIP_WORKING, CHIP_FAILED, CHIP_BLOCKED, REUSED_SESSION_ROUTE_REASON, rolePrompt, emptyReviewAvoidedProvider } from "./task-dispatcher-support";
 import { isNodeMirror } from "./node-child-run";
 import { resolveFreeSelection } from "./task-dispatcher-free";
 import type { DispatcherCtx } from "./task-dispatcher-context";
@@ -172,7 +172,7 @@ export function createLaunch(ctx: DispatcherCtx) {
       // automatic effort falls back to medium until a paired value exists;
       // never ask a provider-only classifier to judge another model's effort.
       if (!modelIsConcrete && !reuseTopicId && deps.pickAutoModel) {
-        const picked = await deps.pickAutoModel(task, requestedSelection, { effort: settings.effort, topicsRouting: settings.topicsRouting, avoidProvider: ctx.core.avoidProviders.get(taskId) });
+        const picked = await deps.pickAutoModel(task, requestedSelection, { effort: settings.effort, topicsRouting: settings.topicsRouting, avoidProvider: emptyReviewAvoidedProvider(deps.svc.get(taskId)?.comments ?? []) });
         // Il peso PRIMA di tutto il resto: se questo lancio non doveva avvenire,
         // deve fermarsi qui — prima del worktree, prima del topic, prima
         // dell'agente. (Il modello non si persiste in quel caso: al prossimo giro

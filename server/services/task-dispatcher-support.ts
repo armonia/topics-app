@@ -117,6 +117,36 @@ export const FREE_PROVIDER_ERRORS = 3;
 export const MAX_EMPTY_REVIEW_ROUNDS = 3;
 /** Start of the note a card gets each time it is sent back from an empty review: the thread is where the round count lives, so it survives a restart. */
 export const EMPTY_REVIEW_NOTE = "Consegna vuota dopo errori del provider"; // allow-italian: card thread text
+/** Marker inside that note naming the provider the retry skips: `(evitato: <provider>)`. */
+export const EMPTY_REVIEW_AVOIDED = "evitato: "; // allow-italian: card thread text
+
+/** The empty-review notes the card got since the last human comment, newest first: the thread is the only memory, so a restart loses nothing. */
+function emptyReviewNotesSinceHuman(comments: ReadonlyArray<{ author: string; content: string }>): string[] {
+  const out: string[] = [];
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i]!;
+    if (c.author === "user") break;
+    if (c.content.startsWith(EMPTY_REVIEW_NOTE)) out.push(c.content);
+  }
+  return out;
+}
+
+/** How many empty reviews were already sent back since the last human comment. */
+export function emptyReviewRounds(comments: ReadonlyArray<{ author: string; content: string }>): number {
+  return emptyReviewNotesSinceHuman(comments).length;
+}
+
+/** The provider the newest empty-review note asked the next Automatic pick to skip, if any. */
+export function emptyReviewAvoidedProvider(comments: ReadonlyArray<{ author: string; content: string }>): string | undefined {
+  const last = emptyReviewNotesSinceHuman(comments)[0];
+  if (!last) return undefined;
+  const at = last.indexOf(`(${EMPTY_REVIEW_AVOIDED}`);
+  if (at < 0) return undefined;
+  const rest = last.slice(at + EMPTY_REVIEW_AVOIDED.length + 1);
+  const end = rest.indexOf(")");
+  const provider = (end < 0 ? rest : rest.slice(0, end)).trim();
+  return provider || undefined;
+}
 
 /** How long the post-turn git stat may take before the slot is released without it. */
 export const ATTEMPT_STATS_DEADLINE_MS = 15_000;

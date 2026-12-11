@@ -151,8 +151,6 @@ export function createDispatcherCore(deps: DispatcherDeps) {
    * Sta in memoria di proposito: un riavvio ri-pianifica comunque.
    */
   const providerErrors = new Map<string, number>();
-  /** Provider whose turn left a card empty in review: the next Automatic pick for that card skips it (a hint, in memory). */
-  const avoidProviders = new Map<string, string>();
   // In-flight launches, keyed by taskId — presence means "a turn is running or
   // being set up for this task"; keeps reconcile/tick from double-launching.
   const inFlight = new Map<string, RunSlot>();
@@ -507,5 +505,5 @@ export function createDispatcherCore(deps: DispatcherDeps) {
     reconciling: null as Promise<void> | null,
   };
 
-  return { RECONCILE_GRACE_MS, admissionCountingSince, attemptCap, avoidProviders, backoffMs, beginDelegated, capHeldNoted, clock, commandWaits, delegatedPolicy, deps, evaluateNight, externallyHeldNoted, fanOutBlockedNoted, floorBlockSent, floorHeldNoted, graceMs, graceTimers, heavyHeldNoted, heavyHoldSince, heldOffNoted, heldWritten, inFlight, liveTurns, livenessGraceMs, log, memoryHeldCards, noCheckExemptions, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds, pendingResume, planHeldNoted, projectPauseHeldNoted, providerErrors, recentlyEnded, recordDelegated, remoteClaimDeclinedNoted, retryWaits, shared, slotWaits, spendHeldNoted, usageLedgers, waitingForSlot };
+  return { RECONCILE_GRACE_MS, admissionCountingSince, attemptCap, backoffMs, beginDelegated, capHeldNoted, clock, commandWaits, delegatedPolicy, deps, evaluateNight, externallyHeldNoted, fanOutBlockedNoted, floorBlockSent, floorHeldNoted, graceMs, graceTimers, heavyHeldNoted, heavyHoldSince, heldOffNoted, heldWritten, inFlight, liveTurns, livenessGraceMs, log, memoryHeldCards, noCheckExemptions, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds, pendingResume, planHeldNoted, projectPauseHeldNoted, providerErrors, recentlyEnded, recordDelegated, remoteClaimDeclinedNoted, retryWaits, shared, slotWaits, spendHeldNoted, usageLedgers, waitingForSlot };
 }
