@@ -117,7 +117,7 @@ async function closeDoor(page: Page): Promise<void> {
   await expect(page.locator("[data-door-sheet], [data-exit-ghost]")).toHaveCount(0);
 }
 
-async function measure(page: Page, sel: string) {
+async function measure(page: Page, selector: string) {
   return page.evaluate((s) => {
     const el = document.querySelector(s) as HTMLElement | null;
     if (!el) return null;
@@ -147,7 +147,7 @@ async function measure(page: Page, sel: string) {
       rows: el.querySelectorAll('[data-testid="bell-row"]').length,
       chips: el.querySelectorAll('[data-testid="bell-chip"]').length,
     };
-  }, sel);
+  }, selector);
 }
 
 for (const size of SIZES) {
@@ -156,16 +156,16 @@ for (const size of SIZES) {
     const shots = process.env.DOOR_SHOTS;
     const seen: Record<string, NonNullable<Awaited<ReturnType<typeof measure>>>> = {};
     for (const door of DOORS) {
-      const sel = await openDoor(page, door);
-      await expect(page.locator(sel)).toBeVisible();
+      const selector = await openDoor(page, door);
+      await expect(page.locator(selector)).toBeVisible();
       // Measured at rest: the rise animation moves the box until it ends.
-      await page.waitForFunction((q) => document.querySelector(q)?.getAnimations().length === 0, sel);
+      await page.waitForFunction((q) => document.querySelector(q)?.getAnimations().length === 0, selector);
       if (shots) {
         // The proof shows the surface, not a stray focus ring or a toast.
         await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); document.querySelectorAll<HTMLElement>("[data-sonner-toaster], [data-sonner-toast]").forEach((t) => { t.style.display = "none"; }); });
         await page.screenshot({ path: `${shots}/${door}-${size.name}.png` });
       }
-      const m = await measure(page, sel);
+      const m = await measure(page, selector);
       expect(m, `${door} sheet`).not.toBeNull();
       seen[door] = m!;
       await closeDoor(page);
