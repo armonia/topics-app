@@ -4055,6 +4055,8 @@ const IT: Dict = {
   'worktrees.abandon.hint': 'Giorni senza attività su un ramo mai unito.',
   'worktrees.quarantine': 'Le cartelle avanzate si cancellano dopo',
   'worktrees.quarantine.hint': 'La pulizia non cancella mai subito una cartella avanzata: la sposta in .quarantine nella cartella delle worktree, da dove si può rimettere a posto.',
+  'worktrees.finished': 'Archivia le chat finite',
+  'worktrees.finished.hint': "Una frase per riga. Una chat il cui ultimo messaggio dell'assistente ne contiene una (senza negarla) viene archiviata dopo 30 minuti di quiete. Vuoto = quelle predefinite («you can close this», «puoi chiuderla»); scrivi off per spegnere.",
   'worktrees.cargo': 'Cartella di build di Rust',
   'worktrees.cargo.hint': 'Condivisa: una cartella target per progetto, quindi si compila una volta sola. Una per worktree: ogni checkout compila per conto suo, per gli script di build che fissano percorsi assoluti.',
   'worktrees.cargo.shared': 'Condivisa per progetto',
