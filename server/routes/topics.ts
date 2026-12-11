@@ -1,4 +1,5 @@
 import { restoreToolCallsFromBlocks } from "../utils";
+import { worktreeRootsFor } from "../lib/worktree-roots";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { readFileSync, existsSync, readdirSync, statSync } from "fs";
@@ -55,6 +56,7 @@ import { resolveAdoptedCheckout } from "../lib/adopted-checkout";
 import { EFFORT_TIERS } from "../../shared/effort";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
 import { createAnswerRelay, type AnswerRelay } from "../lib/answer-relay";
+import { createChannelRecall } from "../lib/channel-recall";
 import { markAnswerNotOwed } from "../lib/owed-answers";
 // "Waiting on you" is also read off the ROW: the panel's questions travel over
 // the MCP bridge, not the provider's native channel, and after a restart no
@@ -333,11 +335,14 @@ export function createTopicsRouter(
     log: (m) => console.warn(`[answer-relay] ${m}`),
   });
   extra.exposeAnswerRelay?.(answerRelay);
+  // A question born in a channel comes back there when the chat's turn ends (`lib/channel-recall.ts`).
+  const channelRecall = createChannelRecall({ db: ctx.db as never });
+  channelRecall.start();
   const chatRouter = createChatRouter(ctx, {
     resolveProvider, detectLocalhostAutoNav, bindTopicToProject, resolveProjectRef, knownProjectPaths,
     getProjectIdForTopic, getWorkspaceProjects, autoBindProject,
     watchSessionForSubagents, updateUnreadCount, browserNavigatedTopics, WORKSPACE_DIR,
-    hooks: extra.hooks, goalLoop, answerRelay,
+    hooks: extra.hooks, goalLoop, answerRelay, channelRecall,
   }, browserService);
   goalLoop.useRoute(async (...a) => chatRouter(...a)); // now: a boot check-in may come before any request
 
@@ -470,7 +475,12 @@ export function createTopicsRouter(
       if (wantArchived === "1" || wantArchived === "true") {
         return json({ topics: listShape(loadTopics({ archived: true }).topics) });
       }
-      return json({ topics: listShape(loadTopics({ archived: false }).topics), workspaceProjects: getWorkspaceProjects() });
+      const liveTopics = loadTopics({ archived: false }).topics;
+      const workspaceProjects = getWorkspaceProjects();
+      const known = new Set<string>(workspaceProjects);
+      const topicPaths: string[] = [];
+      for (const t of Object.values(liveTopics)) if (t.projectPath) { topicPaths.push(t.projectPath); known.add(t.projectPath); }
+      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: await worktreeRootsFor(topicPaths, known) });
     }
 
 
