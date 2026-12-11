@@ -1129,6 +1129,11 @@ export type ContentBlock =
    */
   /* `byPerson` as on `goal-nudge`. */
   | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
+   * it continues the turn before it, so it is told by this mark, never by its
+   * words. Not a machine row for the reader (no line of its own); `byPerson` as
+   * on `goal-nudge` (SUBAGENT-34). */
+  | { kind: 'tool-budget-resume'; byPerson?: true }
   /**
    * The auto-continuation stopped on its own, and says why.
    *
