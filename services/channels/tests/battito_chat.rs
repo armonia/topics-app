@@ -546,3 +546,21 @@ async fn a_progress_line_with_no_open_job_does_not_hold_the_round_back() {
     assert_eq!(h.calls().len(), 1, "{:?}", h.calls());
     h.done();
 }
+
+// a round for another promise cannot close one whose promised time is still ahead: the deadline round must still come
+#[tokio::test]
+async fn a_closed_line_does_not_close_a_promise_whose_time_is_still_ahead() {
+    let h = H::with_engine("chiuse-orario", "printf 'Non ancora finito, un passo avanti.\\n**CHIUSE:** #1 #2'");
+    h.turn_at("1", "done", &owner(), dec10(7, 55));
+    let plain = h.promise("1", PROMISE, dec10(8, 0));
+    promises::record_sent(&h.db, "whatsapp", "1", None, "Il quarto giro è in corso: te lo porto qui entro le 10:30.", "invio:2", dec10(8, 10), dec10(8, 10));
+    h.tick(dec10(9, 10)).await;
+    assert_eq!(h.calls().len(), 1, "{:?}", h.calls());
+    assert!(h.closed(plain).is_some(), "the promise with no time is closed by the line");
+    assert_eq!(h.closed(2), None, "the 10:30 promise stays open until its time");
+    h.tick(dec10(10, 32)).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls[1].contains("Avevi promesso per le 10:30"), "{}", calls[1]);
+    h.done();
+}
