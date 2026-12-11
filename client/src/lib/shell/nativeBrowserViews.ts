@@ -49,6 +49,8 @@
  * the page, moves the view into the asking window, and reports its url.
  */
 
+import { STOP_MEDIA_JS } from './paneMedia';
+
 /** The shape of `tauriInvoke` this module needs: command, args, promise. */
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
@@ -139,8 +141,38 @@ export function forgetNativeView(id: string): void {
  * nothing. Either way this document forgets the view: it is not here any more.
  */
 export function closeNativeView(id: string, invoke: Invoke, hostWindow?: string): Promise<unknown> {
+  // Read before forgetting: a view let go of under a move to another window is
+  // no longer recorded here, and that window may be playing it now.
+  const ours = !hostWindow || openedViews.has(id);
   forgetNativeView(id);
+  if (ours) silenceNativeView(id, invoke);
   return invoke('browser_close', hostWindow ? { id, hostWindow } : { id });
+}
+
+/**
+ * A CLOSED TAB IS SILENT, WHATEVER BECOMES OF ITS VIEW.
+ *
+ * Closing a tab asks the shell to destroy the webview, and until 11/12 that was
+ * all it did: the page was never told to stop. The destruction is not the
+ * instant the person pressed the X. The hook's close waits out a 350 ms grace
+ * (or a move's timeout), WebKit tears the view down asynchronously, and a view
+ * that refuses to close stays alive with its label burned (`close_verdict` in
+ * browser_panes.rs), out of everybody's reach. Any of those left the music of
+ * a closed tab playing (card 14c58dfd, 06/12).
+ *
+ * So every close pauses the page's media FIRST, with the same script as a
+ * closed topic window (`STOP_MEDIA_JS`): what plays is paused and what would
+ * start later is paused as it starts. Sent before `browser_close`, in the same
+ * IPC order, so the page hears it while it still exists. Fire-and-forget: a
+ * view that is already gone has nothing to pause.
+ *
+ * A tab that is only HIDDEN (another tab or topic in front) never gets here and
+ * keeps playing, like a background tab (CHAT-BROWSER-04).
+ */
+export function silenceNativeView(id: string, invoke: Invoke): void {
+  try {
+    void invoke('browser_eval_js', { id, js: STOP_MEDIA_JS }).catch(() => {});
+  } catch { /* no shell to ask: nothing is playing either */ }
 }
 
 /**

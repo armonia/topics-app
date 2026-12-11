@@ -38,6 +38,7 @@ import * as browserNavUrl from '../lib/browserNavUrl';
 import type { NativeBrowserHandle } from '../components/Browser/browserDevTypes';
 import { beginNativeViewMove, closeNativeView, isNativeViewOpened, NATIVE_VIEW_MOVE_TIMEOUT_MS } from '../lib/shell/nativeBrowserViews';
 import { teardownNativeBrowserPane } from '../lib/nativeBrowserTeardown';
+import { STOP_MEDIA_JS } from '../lib/shell/paneMedia';
 
 // Same alias registration as the other benches of this hook: `bun test` does not
 // resolve `@/`, and the REAL hook is what has to be driven here.
@@ -557,8 +558,11 @@ describe('useTauriBrowser: a close that overtakes browser_open wins', () => {
     // The view that answered is not this pane's: a close took it first, and the
     // record already closed it again. Placing it would put a page on screen that
     // nobody owns, and a navigation would load into it.
-    const after = invocations.slice(closedAt).filter((i) => i.args.id === ctx).map((i) => i.cmd);
-    expect(after, 'the pane treated a view it lost to a close as its own').toEqual(['browser_close']);
+    // The record's close pauses the page first (`silenceNativeView`): that is
+    // the only script it may get, and it is not this pane steering it.
+    const after = invocations.slice(closedAt).filter((i) => i.args.id === ctx)
+      .map((i) => (i.cmd === 'browser_eval_js' && i.args.js === STOP_MEDIA_JS ? 'pause' : i.cmd));
+    expect(after, 'the pane treated a view it lost to a close as its own').toEqual(['pause', 'browser_close']);
     expect(seen[seen.length - 1]!.ready).toBe(false);
     pane.unmount();
     holdOpens = false;

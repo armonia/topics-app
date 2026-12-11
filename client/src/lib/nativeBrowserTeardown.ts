@@ -20,7 +20,7 @@
  * prima che la vista sparisca.
  */
 
-import { forgetNativeView } from './shell/nativeBrowserViews';
+import { forgetNativeView, silenceNativeView } from './shell/nativeBrowserViews';
 
 /** La forma di `tauriInvoke` che serve qui: comando, argomenti, promessa. */
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -44,6 +44,9 @@ export function teardownNativeBrowserPane(contextId: string, invoke: Invoke): vo
   // Forgotten before the close leaves: a pane reopened under this id inside the
   // hook's close grace must OPEN, not adopt a view that is being destroyed.
   forgetNativeView(contextId);
+  // Quiet before anything else: the close below is not the instant the page
+  // stops playing (see `silenceNativeView`).
+  silenceNativeView(contextId, invoke);
   for (const cmd of NATIVE_BROWSER_TEARDOWN_COMMANDS) {
     void invoke(cmd, { id: contextId }).catch(() => {});
   }
