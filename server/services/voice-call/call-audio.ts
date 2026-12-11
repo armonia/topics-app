@@ -9,6 +9,7 @@ import { echoOf } from "./audio/natural";
 import { CallState } from "./call-state";
 import {
   ACK_AFTER,
+  QUICK_HOLD_MS,
   ACK_FROM,
   ANSWER_MISSING,
   ACTION_WAIT,
@@ -106,7 +107,8 @@ export abstract class CallAudio extends CallState {
       if (this.lateHeld) this.passLate(true);
     } else if (this.greeted && this.lateHeld && !speaking && !this.generating) this.passLate(false);
     const free = !speaking && !this.generating && !this.vad.isOpen() && this.replies.length === 0 && !this.leave && this.hangupAsked === null && this.mouthReady;
-    if (this.ackLine && this.mouth && free) {
+    // held until the brain has been silent for QUICK_HOLD_MS: a quicker answer speaks alone
+    if (this.ackLine && this.mouth && free && now - this.askedAt >= QUICK_HOLD_MS) {
       const { round: r, line: l } = this.ackLine;
       this.ackLine = null;
       if (this.asking?.round === r && this.ackedRound !== r) {

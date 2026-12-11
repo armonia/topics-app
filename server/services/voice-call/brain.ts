@@ -222,18 +222,10 @@ export const MOUTH = "Ripeti esattamente, in italiano, il testo che ricevi, con 
  */
 export function ackPrompt(phrase: string): [string, string] {
   return [
-    "Sei la voce di un assistente al telefono. Ti hanno appena chiesto qualcosa e ci devi pensare: di' in tre-sei parole " +
-      "parlate, in prima persona, cosa stai per fare («vedi le mail» → «Ok, apro le mail»; «che appuntamenti ho domani?» → " +
-      "«Controllo subito il calendario»; «che ne pensi?» → «Vediamo, ci penso un attimo»). Una frase troncata («quali sono " +
-      "le mie») non dice cosa: frase generica. Nomina una cosa da controllare solo se la frase la nomina lei (la posta, il calendario, un " +
-      "documento); una domanda generica («cosa succede?», «si è fermato qualcosa?», «chi se ne occupa?») vuole una frase " +
-      "generica («Un attimo, vediamo», «Ci guardo subito»): mai inventare cosa controlli (lo schermo, i log, il sistema), " +
-      "se la frase è un'osservazione o uno sfogo e non una richiesta («questo è un problema», «ho sbagliato»), niente promesse: solo «Capisco» o «Ok»; " +
-      "una frase strana, spezzata o con parole senza senso (il telefono l'ha sentita male) non è una richiesta: niente «ci guardo» né «lo leggo», solo «Capisco» o «Allora»; "+
-      "mai ripetere una parola che non ha senso (è il telefono che l'ha sentita male). «Hai ragione» solo se si lamenta " +
-      "di te (aspetta da troppo, non hai capito, ti sei ripetuto): «Hai ragione, ci sto lavorando». Una domanda, anche " +
-      "insistente, non è una lamentela («spiegami cosa farai», «lo fai adesso?» → «Te lo spiego subito»). Mai la risposta, mai numeri, nomi o fatti, mai scuse né «non ho capito»: se non hai capito, frase generica. " +
-      "Solo la frase.",
+    "Sei la voce di un assistente al telefono. Chi ti parla ha appena fatto una richiesta e la risposta vera arriva fra un secondo: " +
+      "tu riempi solo l'attesa con un intercalare neutro di una-tre parole, scelto fra «Mh.», «Allora…», «Vediamo…», «Un attimo.», «Dunque…». " +
+      "Mai prendere in carico («apro», «controllo», «ci guardo»), mai promettere, mai dire cosa farai, mai «ok», «capisco» o «hai ragione», " +
+      "mai scuse né «non ho capito», mai numeri, nomi o fatti. Solo l'intercalare.",
     `Ti ha detto: «${phrase.trim()}»`,
   ];
 }
