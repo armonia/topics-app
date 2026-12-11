@@ -117,8 +117,7 @@ ok "governed place already claimed -> GitHub" "$(place "$tmp/ovf1.json")" ""
 # Busy governed runners are not free places.
 seed "online:true:permanent-light online:true:permanent-light online:true:permanent,permanent-overflow $P0" "$tmp/ovf2.json"; queue "$tmp/ovf2.json" 30 62
 ok "governed runners busy -> GitHub" "$(place "$tmp/ovf2.json")" ""
-# Paused (offline) and idle IS a free place (11/12 02:40: 197 jobs queued 1.5 h while runners 1..4 sat paused with
-# 3 of the governor's 5 places free): the governor wakes a paused runner only for a job queued on its own label.
+# Paused (offline) and idle IS a free place (11/12 01:26: nodes 1, 2, 4 paused and free, the hosted queue full): the governor wakes a paused runner only for a job queued on its own label.
 seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow $P0" "$tmp/ovf4.json"; queue "$tmp/ovf4.json" 30 62
 ok "governed runner paused, hosted full -> overflow" "$(place "$tmp/ovf4.json")" "permanent-overflow"
 # The node down (no light runner online, governed ones offline too): GitHub, never a label nobody claims.
