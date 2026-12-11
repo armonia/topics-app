@@ -1,3 +1,9 @@
+/**
+ * The KNOWN ratchet of the layout invariants: the list of known phone defects
+ * only goes down.
+ *
+ * @covers LAYOUT-02
+ */
 import { describe, expect, test } from "bun:test";
 import { ratchet, type KnownDefect } from "./invariants";
 
