@@ -3486,6 +3486,7 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
  * natural (final) styles with zero cost. Nobody is watching the entrance
  * anyway. Add new one-shot entry classes HERE when you create them. */
 .anims-paused .message-appear,
+.anims-paused .connection-row-fade,
 .anims-paused .command-palette-enter,
 .anims-paused .context-pill,
 .anims-paused .animate-timeline-in,
@@ -5110,6 +5111,20 @@ details[open] > :not(summary) {
     right: calc(env(safe-area-inset-right, 0px) + 12px);
     max-width: none;
   }
+}
+
+/* The connection row (ConnectionStatusRow): a phase change re-mounts the icon
+ * and the title, which fade in over the old position instead of swapping. Only
+ * opacity: the box keeps its size in every phase, so nothing around it moves. */
+@keyframes connectionRowFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.connection-row-fade {
+  animation: connectionRowFade var(--motion-fast, 160ms) ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .connection-row-fade { animation: none; }
 }
 
 /* THE EDGE FADE (phone): what scrolls dissolves into the top and bottom chrome

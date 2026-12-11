@@ -3354,6 +3354,7 @@ const IT: Dict = {
   'ws.detail.attempt': 'tentativo {n}',
   'ws.detail.retryIn': 'prossimo tra {s}s',
   'ws.detail.trying': 'provo adesso…',
+  'ws.detail.cached': 'dati salvati: si aggiornano appena il server risponde',
   'ws.detail.updated': 'server aggiornato alla {v}',
   'ws.retryNow': 'Riprova ora',
   'statusBar.wsTitle': 'Stato connessione realtime al server Topics',

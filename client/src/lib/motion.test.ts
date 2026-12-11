@@ -135,3 +135,76 @@ describe('animateEl', () => {
     }
   });
 });
+
+describe('releaseWhenDone through animateEl', () => {
+  // A stand-in for an Animation: it only needs events and a writable timeline.
+  function fakeAnimation(timelineSetter?: () => void) {
+    const target = new EventTarget() as EventTarget & { timeline: unknown };
+    if (timelineSetter) {
+      Object.defineProperty(target, 'timeline', {
+        get: () => ({}),
+        set: timelineSetter,
+      });
+    } else {
+      target.timeline = { document: true };
+    }
+    return target;
+  }
+
+  // Runs `body` with motion allowed (matchMedia says no reduced-motion) and
+  // restores the global afterwards.
+  function withMotionAllowed(body: () => void) {
+    resetReducedMotionCache();
+    const globale = globalThis as { window?: unknown };
+    const before = globale.window;
+    globale.window = { matchMedia: () => ({ matches: false }) };
+    try {
+      body();
+    } finally {
+      if (before === undefined) delete globale.window;
+      else globale.window = before;
+      resetReducedMotionCache();
+    }
+  }
+
+  function elementReturning(animation: unknown): Element {
+    return { animate: () => animation } as unknown as Element;
+  }
+
+  test('default fill: the animation is detached from the timeline on finish', () => {
+    withMotionAllowed(() => {
+      const animation = fakeAnimation();
+      animateEl(elementReturning(animation), [{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.fast });
+      expect(animation.timeline).not.toBeNull();
+      animation.dispatchEvent(new Event('finish'));
+      expect(animation.timeline).toBeNull();
+    });
+  });
+
+  test('fill forwards: finish keeps the held frame, cancel detaches', () => {
+    withMotionAllowed(() => {
+      const animation = fakeAnimation();
+      animateEl(elementReturning(animation), [{ opacity: 0 }, { opacity: 1 }], {
+        duration: MOTION.fast,
+        fill: 'forwards',
+      });
+      animation.dispatchEvent(new Event('finish'));
+      expect(animation.timeline).not.toBeNull();
+      animation.dispatchEvent(new Event('cancel'));
+      expect(animation.timeline).toBeNull();
+    });
+  });
+
+  test('a timeline that cannot be written does not make the listener throw', () => {
+    withMotionAllowed(() => {
+      let attempts = 0;
+      const animation = fakeAnimation(() => {
+        attempts += 1;
+        throw new TypeError('timeline is read-only');
+      });
+      animateEl(elementReturning(animation), [{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.fast });
+      expect(() => animation.dispatchEvent(new Event('finish'))).not.toThrow();
+      expect(attempts).toBe(1);
+    });
+  });
+});

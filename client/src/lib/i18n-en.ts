@@ -3047,6 +3047,7 @@ const EN = {
   'ws.detail.attempt': 'attempt {n}',
   'ws.detail.retryIn': 'next in {s}s',
   'ws.detail.trying': 'trying now…',
+  'ws.detail.cached': 'saved data: it refreshes as soon as the server answers',
   'ws.detail.updated': 'server updated to {v}',
   'ws.retryNow': 'Retry now',
   'statusBar.wsTitle': 'Realtime connection status to the Topics server',
