@@ -51,6 +51,7 @@
         "server/ai-bridge.mjs!", // spawned as a detached daemon
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
         "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
+        "scripts/offload-guard-hook.ts!", // run by the pre-tool hook entry: bun scripts/offload-guard-hook.ts (JSON on stdin)
         "scripts/mail-adapters/gmail-gws.ts!", // the reference mailbox adapter: a command the person writes in the mailbox setting
         "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
         "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
