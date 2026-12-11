@@ -145,14 +145,17 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
   });
 }
 
-test.describe("desktop 1440", () => {
-  test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false });
+// 768 is the tablet width the design-system gate asks a proof for: same check as 1440.
+for (const [width, height] of [[768, 1024], [1440, 900]] as const) {
+  test.describe(`desktop ${width}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: false, isMobile: false });
 
-  test("COMPOSER-BAR-02 — effort pill wraps XHIGH on desktop", async ({ page }) => {
-    await page.goto(`${E2E_BASE}/topic/${topicId}`);
-    const row = page.getByTestId("composer-controls");
-    await expect(row.getByTestId("session-effort-badge")).toContainText(/xhigh/i);
-    await page.screenshot({ path: test.info().outputPath("composer-row-1440.png") });
-    expect(await spilledText(row), "text spills out of its chip").toEqual([]);
+    test(`COMPOSER-BAR-02 — effort pill wraps XHIGH at ${width}px`, async ({ page }) => {
+      await page.goto(`${E2E_BASE}/topic/${topicId}`);
+      const row = page.getByTestId("composer-controls");
+      await expect(row.getByTestId("session-effort-badge")).toContainText(/xhigh/i);
+      await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
+      expect(await spilledText(row), "text spills out of its chip").toEqual([]);
+    });
   });
-});
+}
