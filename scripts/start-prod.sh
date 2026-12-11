@@ -264,7 +264,12 @@ stop_orphaned_watch_process "$WATCH_PIDFILE" "server-watch.sh"
 # the bundle is missing entirely (fresh checkout).
 if [ ! -f "$APP_DIR/public/index.html" ]; then
   echo "[start-prod] /public is empty — bootstrap client build"
-  (cd client && npx vite build 2>&1 | tail -3)
+  # A node that fits engines.node, not whatever launchd's PATH has first (see build-node.sh).
+  if build_node=$(bash "$CODE_DIR/scripts/build-node.sh" "$APP_DIR"); then
+    (export PATH="$(dirname "$build_node"):$PATH"; cd client && npx vite build 2>&1 | tail -3)
+  else
+    echo "[start-prod] $build_node"
+  fi
 fi
 
 # ─── auto_vacuum=INCREMENTAL, once, with the server stopped (2026-10-01) ────
