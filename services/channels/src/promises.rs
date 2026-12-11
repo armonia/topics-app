@@ -44,12 +44,63 @@ pub fn is_promise(text: &str) -> bool {
 /// frase non è entrata nel registro, il lavoro dietro si era perso e nessuno l'ha sollecitata per 20 ore. Stretta: un verbo
 /// di consegna rivolto a qualcuno e un orario («verso/entro le HH», «per le HH:MM»), nella stessa frase.
 fn is_promise_at_time(text: &str) -> bool {
+    promised_clock_times(text).next().is_some()
+}
+
+/// The clock times promised in `text`, as (hour, minute), in the order they appear. A time counts only next to a verb of
+/// delivery addressed to someone (porto, mando, scrivo, riscrivo, do, aggiorno), of arrival (arriva, sarà pronto) or of
+/// slipping (slitta, sposto, rimando), in the same sentence. On 10/12 «arriva per le 18:00», «slitta alle 18:45» and
+/// «ti riscrivo entro le 20:00» were not promises and their times passed in silence.
+fn promised_clock_times(text: &str) -> impl Iterator<Item = (u32, u32)> + '_ {
     static VERB_THEN_TIME: OnceLock<Regex> = OnceLock::new();
     static TIME_THEN_VERB: OnceLock<Regex> = OnceLock::new();
-    const VERB: &str = r"\b(?:ti|vi|te\s+l[oaie]|ve\s+l[oaie])\s+(?:porto|porterò|mando|manderò|scrivo|scriverò|do|darò)\b";
-    const TIME: &str = r"\b(?:(?:verso|entro)\s+le\s+\d{1,2}(?:[:.]\d{2})?|per\s+le\s+\d{1,2}[:.]\d{2})\b";
-    re(&VERB_THEN_TIME, &format!(r"(?i){VERB}[^.!?\n]{{0,100}}{TIME}")).is_match(text)
-        || re(&TIME_THEN_VERB, &format!(r"(?i){TIME}[^.!?\n]{{0,40}}{VERB}")).is_match(text)
+    const VERB: &str = r"(?:\b(?:ti|vi|te\s+l[oaie]|ve\s+l[oaie])\s+(?:porto|porterò|mando|manderò|scrivo|scriverò|riscrivo|riscriverò|do|darò|aggiorno|aggiornerò)\b|\b(?:arriva|arrivano|arriverà|arriveranno|slitta|slittano|sposto|rimando)\b|\b(?:è|sarà|sono|saranno)\s+pront[oaie]\b)";
+    // `per le` and `alle` need the minutes: «per le 3 cose», «alle 15» alone are too common to be a time
+    const TIME: &str = r"\b(?:(?:verso|entro)\s+le\s+(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?|(?:per\s+le|alle)\s+(?P<h2>\d{1,2})[:.](?P<m2>\d{2}))\b";
+    let a = re(&VERB_THEN_TIME, &format!(r"(?i){VERB}[^.!?\n]{{0,100}}?{TIME}"));
+    let b = re(&TIME_THEN_VERB, &format!(r"(?i){TIME}[^.!?\n]{{0,40}}{VERB}"));
+    let mut found: Vec<(usize, u32, u32)> = a
+        .captures_iter(text)
+        .chain(b.captures_iter(text))
+        .filter_map(|c| {
+            let h = c.name("h").or(c.name("h2"))?;
+            let m = c.name("m").or(c.name("m2")).map_or(Some(0), |m| m.as_str().parse().ok())?;
+            Some((h.start(), h.as_str().parse().ok()?, m))
+        })
+        .filter(|(_, h, m)| *h < 24 && *m < 60)
+        .collect();
+    found.sort_unstable();
+    found.into_iter().map(|(_, h, m)| (h, m))
+}
+
+/// The time promised by `text`, in ms, when it names one: a clock time in the owner's zone (the device's, see `fuso.rs`)
+/// or «manca/mancano (circa) N min/ore/mezz'ora» counted from `created`. Only a future time within 24 hours: a clock time
+/// already past today is no time at all (not tomorrow's).
+pub fn promised_at(text: &str, created: i64) -> Option<i64> {
+    let zone = crate::fuso::Zone::Device;
+    let at = chrono::DateTime::from_timestamp_millis(created)?;
+    let day = zone.wall(at).date();
+    let within = |t: i64| (t > created && t - created <= 24 * 3_600_000).then_some(t);
+    for (h, m) in promised_clock_times(text) {
+        let wall = day.and_hms_opt(h, m, 0)?;
+        if let Some(t) = zone.from_wall(wall).map(|t| t.timestamp_millis()).and_then(within) {
+            return Some(t);
+        }
+    }
+    eta_minutes(text).and_then(|min| within(created + min * 60_000))
+}
+
+/// «Mancano circa 20 minuti», «manca un'ora e mezza», «mancano 3 ore», «manca mezz'ora»: the minutes left.
+fn eta_minutes(text: &str) -> Option<i64> {
+    static N: OnceLock<Regex> = OnceLock::new();
+    static WORD: OnceLock<Regex> = OnceLock::new();
+    const LEAD: &str = r"\bmanca(?:no)?\s+(?:ancora\s+)?(?:circa\s+|più\s+o\s+meno\s+|quasi\s+)?";
+    if let Some(c) = re(&N, &format!(r"(?i){LEAD}(\d{{1,3}})\s*(min|minut[oi]|or[ae]|h)\b")).captures(text) {
+        let n: i64 = c[1].parse().ok()?;
+        return Some(if c[2].to_lowercase().starts_with('m') { n } else { n * 60 });
+    }
+    let c = re(&WORD, &format!(r"(?i){LEAD}(?:(una\s+)?mezz'?ora|un'?\s*ora(\s+e\s+mezz[ao])?)\b")).captures(text)?;
+    Some(if c[0].to_lowercase().contains("mezz'ora") || c[0].to_lowercase().contains("mezzora") { 30 } else if c.get(2).is_some() { 90 } else { 60 })
 }
 
 /// Il lavoro detto aperto con un tempo o con la riga di chiusura del resoconto («Resta aperto: aspetto…», «Non chiuderla:
@@ -122,6 +173,7 @@ pub fn record_sent(db: &Db, channel: &str, chat: &str, thread: Option<&str>, tex
     // le righe del tick (`bg:`) non promettono: il lavoro ha già il suo registro e i suoi avvisi, e la riga «manca circa
     // 105 min» diventava una promessa che nessun messaggio dopo chiudeva (02/12, Zeno: tre su nove)
     let (promise, said_done) = (is_promise(text) && !origin.starts_with("bg:"), is_closure(text));
+    let due = if promise { promised_at(text, created) } else { None };
     let long = text.chars().count() > RESULT_CHARS && !promise && !origin.starts_with("bg:");
     if !(promise || said_done || long) {
         return;
@@ -131,6 +183,8 @@ pub fn record_sent(db: &Db, channel: &str, chat: &str, thread: Option<&str>, tex
         return;
     }
     // il testo lungo chiude solo ciò che il proprietario aspetta: in un gruppo di clienti ci vuole il «fatto» detto come tale
+    // A promise with a time is not closed by length: on 10/12 a long «not finished yet» and a cron message on another subject
+    // closed promises for 15:40, 18:00 and 21:30, and those times passed in silence. It needs the «done» or «CHIUSE: #id».
     let closure = said_done || (long && owner);
     let detail = format!("{channel}:{chat} {text}");
     // un thread di Discord è una conversazione a sé: `IS` confronta anche i NULL
@@ -139,7 +193,7 @@ pub fn record_sent(db: &Db, channel: &str, chat: &str, thread: Option<&str>, tex
             .lock()
             .unwrap()
             .execute(
-                "UPDATE promises SET closed = ?1, closed_text = ?2 WHERE channel = ?3 AND chat = ?4 AND thread IS ?5 AND closed IS NULL AND created < ?6 AND (owner = 1 OR ?7)",
+                "UPDATE promises SET closed = ?1, closed_text = ?2 WHERE channel = ?3 AND chat = ?4 AND thread IS ?5 AND closed IS NULL AND created < ?6 AND (owner = 1 OR ?7) AND (due_at IS NULL OR ?7)",
                 (now, text, channel, chat, thread, created, said_done),
             )
             .unwrap();
@@ -151,11 +205,23 @@ pub fn record_sent(db: &Db, channel: &str, chat: &str, thread: Option<&str>, tex
         // lo stesso testo già aperto nella stessa chat (un invio rimandato dopo un crash) non fa un doppione
         let c = db.lock().unwrap();
         let dup = c.query_row("SELECT 1 FROM promises WHERE channel = ?1 AND chat = ?2 AND thread IS ?3 AND text = ?4 AND closed IS NULL", (channel, chat, thread, text), |_| Ok(())).is_ok();
-        if !dup {
-            c.execute("INSERT INTO promises (channel, chat, thread, text, created, owner) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", (channel, chat, thread, text, created, owner)).unwrap();
-            drop(c);
-            note(db, "promessa", &detail);
+        if dup {
+            return;
         }
+        // a new time for the same conversation moves the open timed promise instead of adding one («slitta alle 18:45»
+        // after «arriva per le 18:00»): one promise, the latest time, its beat not run yet and its cadence restarted
+        let moved = due.is_some()
+            && c.execute(
+                "UPDATE promises SET text = ?1, due_at = ?2, due_beaten = 0, nudges = 0 WHERE id = (SELECT id FROM promises WHERE channel = ?3 AND chat = ?4 AND thread IS ?5 AND closed IS NULL AND due_at IS NOT NULL AND owner = ?6 ORDER BY id DESC LIMIT 1)",
+                rusqlite::params![text, due, channel, chat, thread, owner],
+            )
+            .unwrap_or(0)
+                > 0;
+        if !moved {
+            c.execute("INSERT INTO promises (channel, chat, thread, text, created, owner, due_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", rusqlite::params![channel, chat, thread, text, created, owner, due]).unwrap();
+        }
+        drop(c);
+        note(db, if moved { "promessa_spostata" } else { "promessa" }, &detail);
     }
 }
 
@@ -196,6 +262,10 @@ pub struct Open {
     pub watch_checked: i64,
     /// The new state seen by the watcher and not yet handed to the agent.
     pub watch_change: Option<String>,
+    /// The time promised, in ms (`promised_at`); None when the promise named no time.
+    pub due_at: Option<i64>,
+    /// The beat at the promised time already ran.
+    pub due_beaten: bool,
 }
 
 impl Open {
@@ -208,9 +278,9 @@ impl Open {
 /// Le promesse aperte, del proprietario e dei gruppi, dalla più vecchia.
 pub fn open(db: &Db) -> Vec<Open> {
     let c = db.lock().unwrap();
-    let Ok(mut q) = c.prepare("SELECT id, channel, chat, thread, text, created, nudges, owner, watch_cmd, watch_state, watch_checked, watch_change FROM promises WHERE closed IS NULL ORDER BY created, id") else { return vec![] };
+    let Ok(mut q) = c.prepare("SELECT id, channel, chat, thread, text, created, nudges, owner, watch_cmd, watch_state, watch_checked, watch_change, due_at, due_beaten FROM promises WHERE closed IS NULL ORDER BY created, id") else { return vec![] };
     q.query_map([], |r| {
-        Ok(Open { id: r.get(0)?, channel: r.get(1)?, chat: r.get(2)?, thread: r.get(3)?, text: r.get(4)?, created: r.get(5)?, nudges: r.get(6)?, owner: r.get::<_, i64>(7)? == 1, watch: r.get(8)?, watch_state: r.get(9)?, watch_checked: r.get(10)?, watch_change: r.get(11)? })
+        Ok(Open { id: r.get(0)?, channel: r.get(1)?, chat: r.get(2)?, thread: r.get(3)?, text: r.get(4)?, created: r.get(5)?, nudges: r.get(6)?, owner: r.get::<_, i64>(7)? == 1, watch: r.get(8)?, watch_state: r.get(9)?, watch_checked: r.get(10)?, watch_change: r.get(11)?, due_at: r.get(12)?, due_beaten: r.get::<_, i64>(13)? == 1 })
     })
     .map(|m| m.flatten().collect())
     .unwrap_or_default()
@@ -258,6 +328,11 @@ pub fn mark_nudged(db: &Db, ids: &[i64], nudges: i64) {
     }
 }
 
+/// The beat at the promised time ran (or, when it failed for the quota, did not): set before it starts, like `mark_nudged`.
+pub fn mark_due_beaten(db: &Db, id: i64, beaten: bool) {
+    let _ = db.lock().unwrap().execute("UPDATE promises SET due_beaten = ?2 WHERE id = ?1", (id, beaten as i64));
+}
+
 /// Chiusa perché passato il tempo, non perché è stata mantenuta: il motivo resta nella riga e nel registro.
 pub fn expire(db: &Db, p: &Open, now: i64) {
     let _ = db.lock().unwrap().execute("UPDATE promises SET closed = ?2, closed_text = 'scaduta' WHERE id = ?1 AND closed IS NULL", (p.id, now));
@@ -291,4 +366,57 @@ pub fn mark_watch_checked(db: &Db, id: i64, now: i64) {
 /// Sets the change aside once the agent got it (or puts it back when the round did not run).
 pub fn set_watch_change(db: &Db, id: i64, change: Option<&str>) {
     let _ = db.lock().unwrap().execute("UPDATE promises SET watch_change = ?2 WHERE id = ?1", (id, change));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{TimeZone, Utc};
+
+    const MIN: i64 = 60_000;
+
+    /// 10/12 at 15:00 in Rome (14:00 UTC), with the device zone pinned there.
+    fn three_pm() -> i64 {
+        crate::fuso::pin(chrono_tz::Europe::Rome); // tz-fixed: test, the times of 10/12 are Rome's
+        Utc.with_ymd_and_hms(2026, 12, 10, 14, 0, 0).unwrap().timestamp_millis()
+    }
+
+    // the sentences of 10/12 whose times passed in silence
+    #[test]
+    fn the_promised_time_is_read_from_the_sentences_of_10_12() {
+        let t = three_pm();
+        for (text, minutes) in [
+            ("Te la porto qui entro le 15:40.", 40),
+            ("Il 3D arriva per le 18:00, intanto guardo le texture.", 180),
+            ("Il 3D slitta alle 18:45: il render è più lento del previsto.", 225),
+            ("Ok, ti riscrivo entro le 20:00", 300),
+            ("Ti porto la nuova versione entro le 21:30", 390),
+            ("Entro le 18.30 te lo mando qui", 210),
+            ("Entro le 18 te lo mando", 180),
+            ("Mancano circa 20 minuti", 20),
+            ("Manca circa un'ora e mezza. Resta aperto: aspetto che finisca.", 90),
+            ("Manca circa mezz'ora", 30),
+            ("Mancano ancora circa 3 ore", 180),
+        ] {
+            assert_eq!(promised_at(text, t), Some(t + minutes * MIN), "{text}");
+            assert!(is_promise(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_time_without_a_delivery_or_already_past_is_no_promised_time() {
+        let t = three_pm();
+        for text in [
+            "alle 15:40 ho visto il log del server",
+            "Te la porto qui entro le 14:30",
+            "Il 3D arriva per le 09:00",
+            "ti do ragione per le 3 cose che dici",
+            "La riunione è per le 15.",
+            "Ti porto il file. La call è verso le 18",
+            "Te lo scrivo qui",
+        ] {
+            assert_eq!(promised_at(text, t), None, "{text}");
+        }
+        assert!(!is_promise("alle 15:40 ho visto il log del server"));
+    }
 }
