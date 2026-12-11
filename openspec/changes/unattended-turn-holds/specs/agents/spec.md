@@ -5,7 +5,9 @@ The `unattended` mark of SUBAGENT-33 SHALL cover every way a turn can wait for a
 not only `ask_user_question`, and every turn that continues a woken one. A goal or hook
 nudge continues the turn before it: it SHALL be marked when that turn answered a wake
 (the last user row that is neither steered nor a nudge carries the wake's mark), live and
-after a restart, and SHALL NOT be marked after a person's turn. On a marked turn a
+after a restart, and SHALL NOT be marked after a person's turn. The one automatic resume
+after our tool budget cut a turn continues that turn the same way: marked when the cut
+turn was a wake's (or a nudge's that inherited the mark), not after a person's. On a marked turn a
 permission request (the CLI's `approval_prompt` leg) that no rule or free mode already
 allows SHALL answer `{cancelled: true}` with a reason, which the CLI reads as a deny,
 instead of painting a panel and waiting up to its two-hour TTL. The confirmation before
@@ -35,3 +37,8 @@ thread keeps the question; a person's turn keeps its panels and confirmations.
 #### Scenario: A person's turn sends a mail
 - **WHEN** a turn a person opened calls `send_mail`
 - **THEN** the confirmation waits on screen as before
+
+#### Scenario: Our tool budget cuts a woken turn and the resume asks
+- **GIVEN** a turn a wake opened (or a nudge after one), cut by our tool budget
+- **WHEN** the one automatic resume opens the next turn and it calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}` and no panel is broadcast; after a person's turn the question stays pending

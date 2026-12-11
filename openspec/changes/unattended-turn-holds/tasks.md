@@ -2,3 +2,4 @@
 - [x] Permission leg refuses on an unattended turn
 - [x] Outbound confirmation refused on an unattended turn
 - [x] Test through `POST /api/chat` and the real bridges and routes
+- [x] The resume after our tool budget inherits `unattended` from the turn it continues

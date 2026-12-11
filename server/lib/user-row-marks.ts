@@ -24,6 +24,7 @@
  */
 
 import { NOT_STEERED_ROW } from "./steered-row";
+import { TOOL_BUDGET_RESUME_TEXT } from "../services/goal-loop";
 import type { ContentBlock } from "../types";
 import type { SubagentResultCard } from "../../shared/types";
 import { decodeCol } from "../../shared/message-blob";
@@ -215,7 +216,9 @@ const NUDGE_ROW = `(typeof(blocks) = 'text' AND (blocks LIKE '%"kind":"goal-nudg
  * The row is the one a resume names (`resendOf`) when it exists, otherwise the
  * chat's last user row that is neither steered nor a nudge: a goal or hook
  * nudge continues the turn before it, so a nudge after a wake's turn is as
- * unattended as that turn, and one after a person's turn keeps its panel. It is a wake only when its block
+ * unattended as that turn, and one after a person's turn keeps its panel. The
+ * one resume after our tool budget (`TOOL_BUDGET_RESUME_TEXT`, sent without
+ * `resendOf`) is skipped the same way: it continues the turn the budget cut. It is a wake only when its block
  * says `wake: true` (written from the wake's fields, never on a copy: a
  * person's Retry of a wake's words is the person's turn) AND no person steered
  * words in after it: someone is there now (SUBAGENT-33). A steered row an agent
@@ -249,14 +252,14 @@ export function answersWakeRow(
               SELECT 0 AS pick, id FROM messages WHERE id = ?2 AND session_key = ?1 AND role = 'user'
               UNION ALL
               SELECT * FROM (SELECT 1 AS pick, id FROM messages
-                WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} AND NOT ${NUDGE_ROW} ORDER BY sort_order DESC, rowid DESC LIMIT 1)
+                WHERE session_key = ?1 AND role = 'user' AND ${NOT_STEERED_ROW} AND NOT ${NUDGE_ROW} AND content IS NOT ?3 ORDER BY sort_order DESC, rowid DESC LIMIT 1)
             ) ORDER BY pick LIMIT 1)
             UNION ALL
             SELECT c.message_id, up.hop + 1 FROM resend_counts c JOIN up ON c.last_copy_id = up.id
               WHERE c.session_key = ?1 AND up.hop < 8
           ) SELECT id FROM up ORDER BY hop DESC LIMIT 1
         )`,
-    ).get(sessionKey, messageId ?? null) as { blocks: unknown; attended: number } | null;
+    ).get(sessionKey, messageId ?? null, TOOL_BUDGET_RESUME_TEXT) as { blocks: unknown; attended: number } | null;
     if (!row || row.attended) return false;
     const blocks = JSON.parse(decodeCol(row.blocks) ?? "null") as Array<{ kind?: unknown; wake?: unknown }> | null;
     return Array.isArray(blocks) && blocks.some((b) => (b?.kind === "process-exit" || b?.kind === "subagent-result") && b.wake === true);
