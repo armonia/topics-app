@@ -166,9 +166,13 @@ export function SessionConfigPopover({
             cambio di effort — e l'arrivo stesso dello snapshot dei provider —
             avrebbe spostato tutto ciò che sta a destra nella barra. Con lo slot
             fisso e il testo centrato non si muove un pixel, in nessuno dei tre
-            stati. */}
-        <span className="w-10.5 flex items-center justify-center">
-          <EffortBadge tier={shownTier} overridden={!!effort} className="w-full" />
+            stati.
+            MINIMUM, NOT FIXED: 42px fit LOW/HIGH/AUTO, but XHIGH and MEDIUM are
+            wider than that and their last letter spilled out of the pill (seen
+            at 402 and at 1440). The slot keeps 42px as a floor and grows with
+            the text, so the pill always wraps its label. */}
+        <span className="min-w-10.5 flex items-center justify-center">
+          <EffortBadge tier={shownTier} overridden={!!effort} className="w-full whitespace-nowrap" />
         </span>
       </button>
 

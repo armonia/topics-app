@@ -24,6 +24,28 @@ hermetic(test);
 const SAFE_AREA = { t: 62, b: 34 };
 let topicId: string | null = null;
 
+/** Every piece of text in the row must sit inside the box that paints it.
+ *  A clipped label (overflow hidden, ellipsis) is fine; text drawn past its
+ *  pill's edge is the «XHIGH cut off» bug, seen at 402 and at 1440. */
+async function spilledText(row: import("@playwright/test").Locator) {
+  return row.evaluate((root) => {
+    const out: string[] = [];
+    for (const el of [root, ...root.querySelectorAll("*")] as HTMLElement[]) {
+      const own = [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
+      if (!own.length || getComputedStyle(el).overflowX !== "visible") continue;
+      const range = document.createRange();
+      range.setStartBefore(own[0]);
+      range.setEndAfter(own[own.length - 1]);
+      const t = range.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      if (t.left < b.left - 0.5 || t.right > b.right + 0.5) out.push(`${el.dataset.testid ?? el.tagName} «${el.textContent!.trim()}» text ${t.left.toFixed(1)}-${t.right.toFixed(1)} box ${b.left.toFixed(1)}-${b.right.toFixed(1)}`);
+    }
+    return out;
+  });
+}
+
+const LONG_NAME = "Automatico · Claude Opus 5 via Anthropic API Enterprise";
+
 async function sessionKeyOf(request: APIRequestContext, id: string): Promise<string> {
   const res = await request.get(`${E2E_BASE}/api/topics`, { ignoreHTTPSErrors: true });
   const { topics } = (await res.json()) as { topics: Record<string, { sessionKey: string }> };
@@ -95,6 +117,23 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
         expect(k.h, `${k.id} height`).toBeGreaterThanOrEqual(44);
       }
 
+      expect(await spilledText(row), "text spills out of its chip").toEqual([]);
+
+      // A provider name longer than «Automatico · Claude Code»: the chip still
+      // truncates and every sibling stays whole and on screen.
+      await label.evaluate((el, name) => { el.textContent = name; }, LONG_NAME);
+      const long = await row.evaluate((el) => ({
+        scrolls: el.scrollWidth > el.clientWidth + 0.5,
+        right: Math.max(...[...el.children].map((c) => c.getBoundingClientRect().right)),
+        vw: document.documentElement.clientWidth,
+      }));
+      expect(long.scrolls, "long name: row must not scroll").toBe(false);
+      expect(long.right, "long name: last chip inside the viewport").toBeLessThanOrEqual(long.vw);
+      expect(await spilledText(row), "long name: text spills out of its chip").toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`composer-row-long-${width}.png`) });
+      await page.reload();
+      await expect(label).toHaveText(fullName);
+
       // The chip may truncate: the menu it opens on tap names the engine in full.
       await label.tap();
       const inMenu = page.getByText(fullName, { exact: true }).and(page.locator(':not([data-testid="provider-model-picker-label"])'));
@@ -105,3 +144,15 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
     });
   });
 }
+
+test.describe("desktop 1440", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false });
+
+  test("COMPOSER-BAR-02 — effort pill wraps XHIGH on desktop", async ({ page }) => {
+    await page.goto(`${E2E_BASE}/topic/${topicId}`);
+    const row = page.getByTestId("composer-controls");
+    await expect(row.getByTestId("session-effort-badge")).toContainText(/xhigh/i);
+    await page.screenshot({ path: test.info().outputPath("composer-row-1440.png") });
+    expect(await spilledText(row), "text spills out of its chip").toEqual([]);
+  });
+});
