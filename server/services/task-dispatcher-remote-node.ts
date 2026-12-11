@@ -57,6 +57,11 @@ import { SERVER_RESTART_NOTE } from "./rework-notes";
  * lane be tested without a repository.
  */
 export interface NodeDeps {
+  /**
+   * The Claude cloud hit the weekly limit on ONE login: the lane asks the cloud to skip that login.
+   * True = another login can still launch, so the machine-wide hold is not set. Absent = no rotation.
+   */
+  blockCloudAccount?: (account: string, why: string, untilMs: number) => boolean;
   createRun: (input: {
     baseUrl: string;
     token: string;
@@ -1624,8 +1629,16 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       if (limit) break;
     }
     if (!limit) return false;
-    try { setProviderHold({ untilMs: limit.untilMs, window: "seven_day", reason: limit.reason, provider: CLOUD_HOLD_KEY }); }
-    catch (err) { log("nodo: fermo del limite settimanale non registrato", err); }
+    // One login out of quota is not the cloud out of quota: block that login and let the next one take the card.
+    let otherAccountLeft = false;
+    if (report.account) {
+      try { otherAccountLeft = host.client?.blockCloudAccount?.(report.account, limit.reason, limit.untilMs) ?? false; }
+      catch (err) { log("nodo: account cloud non bloccato", err); }
+    }
+    if (!otherAccountLeft) {
+      try { setProviderHold({ untilMs: limit.untilMs, window: "seven_day", reason: limit.reason, provider: CLOUD_HOLD_KEY }); }
+      catch (err) { log("nodo: fermo del limite settimanale non registrato", err); }
+    }
     // A card put on the cloud by hand would come straight back here until the
     // reset: it stays in review with the message, where a person sees why.
     if (report.deliveryBranch || !task || !task.overflowedAt) return false;
@@ -1633,7 +1646,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     log(`nodo: ${taskId} tornata in coda, limite settimanale del cloud fino a ${new Date(limit.untilMs).toISOString()}`);
     requeueOffMachine(taskId,
       `Il Cloud ha risposto col limite settimanale del piano Claude (riprende ${new Date(limit.untilMs).toISOString().slice(0, 16).replace("T", " ")} UTC). ` +
-        "Rimetto la card in coda: finché dura il fermo va sul PC o sul Mac.");
+        (otherAccountLeft ? "Rimetto la card in coda: riparte sul prossimo account del Cloud." : "Rimetto la card in coda: finché dura il fermo va sul PC o sul Mac."));
     return true;
   }
 

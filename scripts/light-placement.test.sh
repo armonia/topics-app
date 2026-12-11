@@ -93,6 +93,12 @@ seed "online:true:permanent-light offline:false:permanent-release" "$tmp/reloff.
 jq '.prlabels = [{name: "rilascio"}]' "$tmp/reloff.json" > "$tmp/reloff2.json"
 ok "release runner offline -> normal rule" "$(PR=2768 place "$tmp/reloff2.json")" "permanent-light"
 
+# Release runners online but all busy (10/12 15:45, #2819: node at the governor cap, 60+ min queued): the normal rule,
+# here the hosted queue is empty so GitHub.
+seed "online:true:permanent-light online:true:permanent-release online:true:permanent-prep,permanent-release" "$tmp/relbusy.json"; queue "$tmp/relbusy.json" 30 0
+jq '.prlabels = [{name: "rilascio"}]' "$tmp/relbusy.json" > "$tmp/relbusy2.json"
+ok "release runners busy, node full -> hosted" "$(PR=2819 place "$tmp/relbusy2.json")" ""
+
 # OVERFLOW (10/12 10:16: 62 hosted jobs queued on the full 20-job cap while node-0 and
 # node-1 sat online and idle): when the hosted queue wins over the light one but is not
 # empty (the cap is full), an idle governed node runner (permanent-overflow, carried only by
