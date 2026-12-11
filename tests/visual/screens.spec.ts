@@ -4,8 +4,8 @@
  * Each state is opened with fixed data and a frozen clock, checked against the
  * invariants that hold on every screen (./invariants.ts), then compared with
  * its baseline png. A deliberate change (an icon that moves) is closed by
- * regenerating the baselines, `bun run test:visual:update` or the
- * `aggiorna-screenshot` label on the PR, without touching this file. An
+ * regenerating the baselines, `bun run test:visual:update` or the PR label
+ * named in .github/workflows/visual.yml, without touching this file. An
  * accidental one (8px of margin nobody asked for) is red, with the diff
  * attached to the PR.
  *
