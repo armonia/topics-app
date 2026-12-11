@@ -748,6 +748,55 @@ fn private_terms_reminder() -> &'static str {
     crate::texts::rule("private-terms-reminder", PRIVATE_TERMS_REMINDER)
 }
 
+/// The chat is the owner's direct chat: by its address (`Rules::is_owner_chat`), or a Discord DM channel where the owner
+/// already wrote as `dm` (its id is the channel's, not the owner's).
+fn owner_direct_chat(db: &Db, rules: &Rules, channel: &str, chat: &str) -> bool {
+    rules.is_owner_chat(channel, chat)
+        || db.lock().unwrap()
+            .query_row(
+                "SELECT 1 FROM turns WHERE channel = ?1 AND chat = ?2 AND chat_type = 'dm' AND COALESCE(json_extract(meta, '$.owner'), 0) = 1 LIMIT 1",
+                [channel, chat],
+                |_| Ok(()),
+            )
+            .is_ok()
+}
+
+#[cfg(test)]
+mod owner_direct_chat_tests {
+    #[test]
+    fn a_discord_dm_channel_counts_once_the_owner_wrote_there() {
+        let db = crate::store::open(":memory:").unwrap();
+        let rules = crate::rules::Rules { owners: vec!["discord:100000000000000001".into()], ..Default::default() };
+        assert!(!super::owner_direct_chat(&db, &rules, "discord", "200000000000000002"), "an unknown channel");
+        db.lock().unwrap().execute("INSERT INTO turns (key, channel, chat, chat_type, text, status, created, meta) VALUES ('k', 'discord', '200000000000000002', 'dm', 'ciao', 'done', 0, '{\"owner\":true}'), ('k', 'discord', '555', 'dm', 'ciao', 'done', 0, '{\"owner\":false}')", []).unwrap();
+        assert!(super::owner_direct_chat(&db, &rules, "discord", "200000000000000002"));
+        assert!(!super::owner_direct_chat(&db, &rules, "discord", "555"), "the DM of someone else");
+    }
+}
+
+/// Everything the turn sent to this chat with `invia` was a file (no plain text among them).
+fn files_only(db: &Db, id: i64, channel: &str, chat: &str) -> bool {
+    db.lock().unwrap()
+        .query_row(
+            "SELECT COUNT(*) = 0 FROM outbox WHERE origin = ?1 AND channel = ?2 AND chat = ?3 AND COALESCE(media, '') = ''",
+            (format!("invio:{id}"), channel, chat),
+            |x| x.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod files_only_tests {
+    #[test]
+    fn a_text_sent_in_this_chat_breaks_it() {
+        let db = crate::store::open(":memory:").unwrap();
+        db.lock().unwrap().execute("INSERT INTO outbox (channel, chat, text, origin, status, next_at, created, media) VALUES ('whatsapp', 'a', '', 'invio:7', 'sent', 0, 0, '/tmp/x.png'), ('whatsapp', 'b', '', 'invio:7', 'sent', 0, 0, NULL), ('whatsapp', 'a', 'ciao', 'invio:8', 'sent', 0, 0, NULL)", []).unwrap();
+        assert!(super::files_only(&db, 7, "whatsapp", "a"));
+        assert!(!super::files_only(&db, 7, "whatsapp", "b"), "a text, already delivered and emptied");
+        assert!(super::files_only(&db, 8, "whatsapp", "c"), "another chat");
+    }
+}
+
 /// Il turno ha già scritto in questa chat con `invia`.
 fn sent_by_turn(db: &Db, id: i64, channel: &str, chat: &str) -> bool {
     db.lock().unwrap()
@@ -2636,11 +2685,23 @@ impl TurnQueue {
             Vec::new()
         };
         let owner_dm = r.meta.owner && r.chat_type == "dm" && !r.meta.walled && !r.meta.internal;
+        // A cron turn that reports to the owner's direct chat speaks to him like his own DM: its final text IS the message,
+        // and a file sent with `jc s` during the turn is not "the answer already given". With chat_type "cron" it was
+        // read as a group report and dropped (11/12, Regia 13:00: turn 999154 sent the image, the text never left).
+        // Only the owner's direct chat: a server channel that has only ever seen cron turns is not a group for
+        // `promises::is_group`, yet the report after a send must not reach it (a client's channel, 11/12 review).
+        // Only when every `jc s` of the turn there was a file: a text the queue delivered is emptied (outbox `text = ''`),
+        // so the duplicate check below cannot see it and the same text would arrive twice (turn 995691, 23/11). And never
+        // AUTOMATION_FAILED: it stays private, the owner hears of it from the failure alert (at most one a day).
+        let private_cron = r.chat_type == "cron"
+            && !text.trim_start().starts_with("AUTOMATION_FAILED")
+            && owner_direct_chat(&self.db, &self.rules, &r.channel, &r.chat)
+            && files_only(&self.db, r.id, &r.channel, &r.chat);
         // Un messaggio del proprietario entrato in questo turno (steer «preso») aspetta la sua risposta, e il testo finale è
         // quella risposta: trattato da resoconto perché il turno aveva già preannunciato con `invia`, spariva (17/11-01/12:
         // 5 messaggi uniti su 69, turni 995494, 995495, 995749, 996281, 996283). Come nella chat privata, resta privato
         // solo se lo stesso contenuto è già partito.
-        let sent_here = final_is_report(owner_dm || took_owner_steer(&self.db, &r), &sent_texts, &text);
+        let sent_here = final_is_report(owner_dm || private_cron || took_owner_steer(&self.db, &r), &sent_texts, &text);
         // il tetto di spesa si dice sempre, come un guasto: nei gruppi a invio esplicito l'ospite resterebbe senza risposta
         let mut deliver = delivers_final(&text, &r.channel, r.meta.explicit_send_only, failed || text == crate::engine::budget_stop(), sent_here);
         // un compito affidato a voce: se la telefonata è ancora aperta Gemini lo riferisce, e la risposta resta anche in chat

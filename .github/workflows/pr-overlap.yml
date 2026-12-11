@@ -30,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The list names single files: cone mode only takes directories and fails on them.
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
             .github/pr-overlap.json
             scripts/pr-overlap.ts
