@@ -20,6 +20,7 @@ const LONER = boardIdOfRow({ path: LONER_PATH });
 
 /** The `projects` table as production has it: the 016 base plus the family migration, executed from the file. */
 function withProjects(db: Database): Database {
+  db.run("DROP TABLE IF EXISTS projects");
   db.run(`CREATE TABLE projects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
     color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -122,6 +123,7 @@ describe("the parent board", () => {
 
   test("a database without the family columns (older schema) lists the literal project", () => {
     const db = freshDb();
+    db.run("DROP TABLE projects");
     db.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, slug TEXT, path TEXT, archived INTEGER DEFAULT 0)");
     const { s } = seed(db);
     expect(texts(s.list({ scope: "project", projectId: PARENT, includeChildBoards: true }))).toEqual(["parent card"]);
