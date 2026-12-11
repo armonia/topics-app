@@ -1,0 +1,7 @@
+[
+  {
+    "component": "client/src/components/Browser/TopicBrowserWindow.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "Nothing on screen changes: the X keeps parking the chat browser window as on main, at every width. The window now passes silenced={hidden} to each sheet so what a parked page plays stops too. The behaviour is checked by ear and by useTauriBrowser.silence.test.ts, not by a screenshot."
+  }
+]
