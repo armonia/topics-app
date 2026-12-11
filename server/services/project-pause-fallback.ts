@@ -1,5 +1,5 @@
 /**
- * The pause announcement of last resort (USAGE-35): when neither the push nor
+ * The pause announcement of last resort (USAGE-36): when neither the push nor
  * the owner's alert command reached anyone, the text goes through the app's
  * scheduled-delivery adapter to the owner destination (the same road as the
  * decision digest), so it lands on a channel somebody reads. With no adapter

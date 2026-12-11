@@ -1,7 +1,7 @@
 /**
  * The last-resort pause announcement goes out of the app through the delivery
  * adapter, not onto the bell where it was already written.
- * @covers USAGE-35
+ * @covers USAGE-36
  */
 import { describe, expect, test } from "bun:test";
 import { deliverPauseToOwner } from "./project-pause-fallback";
