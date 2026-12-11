@@ -219,7 +219,7 @@ test.describe("sidebar: an open project is one card", () => {
         const bar = el.closest<HTMLElement>(".pane-chrome-bar")!.getBoundingClientRect();
         const r = el.getBoundingClientRect();
         const chain: string[] = [];
-        for (let n: HTMLElement | null = el; n && !n.classList.contains("pane-chrome-bar"); n = n.parentElement) {
+        for (let n: HTMLElement | null = el as HTMLElement; n && !n.classList.contains("pane-chrome-bar"); n = n.parentElement) {
           const cs = getComputedStyle(n);
           chain.push(`${n.tagName}.${String(n.className).slice(0, 60)} L${(n.getBoundingClientRect().left - bar.left).toFixed(0)} pl${cs.paddingLeft} ml${cs.marginLeft}`);
         }
