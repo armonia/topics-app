@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decide } from "./release-gate.ts";
 import { previousPushIsGreen } from "./ci-changes.ts";
-import { inheritTargets, isSkipCi, main, measuredTip, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
+import { inheritTargets, isSkipCi, main, measuredTip, queueProof, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
 
 const sha = (n: number) => String(n).padStart(40, "0");
 /** First-parent chain, tip first: commit n has parent n-1. */
@@ -194,6 +194,20 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     const needs = [d.jobs.verdict?.needs ?? []].flat();
     return blocking.filter((j) => !needs.includes(j));
   };
+  /** What would let the verdict job pass, or never run, while a blocking job is red. */
+  const verdictHardened = (t: string): string[] => {
+    const d = parse(t);
+    const v = d.jobs.verdict as Job & { steps?: { run?: string }[] };
+    const bad: string[] = [];
+    if (v?.name !== "verdict") bad.push("name");
+    if (v?.["continue-on-error"] !== undefined) bad.push("continue-on-error");
+    const cond = String(v?.if ?? "");
+    if (!cond.includes("always()") || !cond.includes("'merge_group'") || !cond.includes("'pull_request'")) bad.push("if");
+    const runs = (v?.steps ?? []).map((s) => s.run ?? "").filter(Boolean);
+    const step = runs.find((r) => r.includes("scripts/ci-supersede.ts verdict --needs"));
+    if (!step || step.trim() !== 'bun run scripts/ci-supersede.ts verdict --needs "$NEEDS"' || /\|\||;\s*true|exit 0/.test(runs.join("\n"))) bad.push("step");
+    return bad;
+  };
   const triggers = (d: Doc) => d.on.merge_group?.types ?? [];
 
   it("ci.yml starts on checks_requested of a merge group", () => {
@@ -213,8 +227,19 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     expect(v.if).toContain("'pull_request'");
     expect(v.if).toContain("'merge_group'");
     expect(verdictNeedsAll(doc)).toEqual([]);
+    expect(verdictHardened(text)).toEqual([]);
     // Mutation: e2e dropped from needs, its red would not reach the check.
     expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
+  });
+
+  it("the verdict job cannot be softened: each mutation turns the check red", () => {
+    const step = 'run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS"';
+    const head = "if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}";
+    expect(text).toContain(step);
+    expect(text).toContain(head);
+    expect(verdictHardened(text.replace(step, `${step} || true`))).toEqual(["step"]);
+    expect(verdictHardened(text.replace(head, `${head}\n    continue-on-error: true`))).toEqual(["continue-on-error"]);
+    expect(verdictHardened(text.replace(head, head.replace("always() && ", "")))).toEqual(["if"]);
   });
 
   it("nothing but an event-free rule cuts the suite on a merge group: no reduction step is reachable", () => {
@@ -324,4 +349,62 @@ describe("a commit marked after its tip already judged does not stay pending", (
       expect(gh.status(sha(2))?.state).toBe("pending");
     }),
   );
+});
+
+describe("main does not rerun what the merge queue judged (queue-proof)", () => {
+  const S = "a".repeat(40);
+  type Run = { id: number; event: string; head_sha: string };
+  const api = (runs: Run[], jobs: Record<number, { name: string; conclusion: string | null }[]>, fail = false): Fetcher => async (url) => {
+    const json = (body: unknown) => ({ ok: !fail, json: async () => body });
+    let m: RegExpExecArray | null;
+    if (url.includes("event=merge_group")) return json({ workflow_runs: runs });
+    if ((m = /\/runs\/(\d+)\/jobs\?filter=all/.exec(url))) return json({ jobs: jobs[Number(m[1])] ?? [] });
+    return { ok: false, json: async () => ({}) };
+  };
+  const green = { name: "verdict", conclusion: "success" };
+
+  it("proven when the merge_group run on the same SHA has verdict green", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: S }], { 1: [{ name: "e2e (1)", conclusion: "success" }, green] }))).toBe(true);
+  });
+
+  it("not proven when an attempt had verdict red, even if another is green", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: S }], { 1: [{ name: "verdict", conclusion: "failure" }, green] }))).toBe(false);
+  });
+
+  it("not proven when the run is green but its verdict job is not", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: S }], { 1: [{ name: "verdict", conclusion: "cancelled" }] }))).toBe(false);
+  });
+
+  it("not proven when the merge_group run tested another SHA", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: "b".repeat(40) }], { 1: [green] }))).toBe(false);
+  });
+
+  it("not proven on an API error, and main prints proven=false", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: S }], { 1: [green] }, true))).toBe(false);
+    const thrower: Fetcher = async () => {
+      throw new Error("down");
+    };
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (l: string) => lines.push(l);
+    const keep = { repo: process.env.GITHUB_REPOSITORY, token: process.env.GITHUB_TOKEN };
+    process.env.GITHUB_REPOSITORY = "o/r";
+    process.env.GITHUB_TOKEN = "t";
+    try {
+      expect(await main(["queue-proof", "--sha", S], thrower, quiet)).toBe(0);
+    } finally {
+      console.log = log;
+      process.env.GITHUB_REPOSITORY = keep.repo;
+      process.env.GITHUB_TOKEN = keep.token;
+    }
+    expect(lines).toEqual(["proven=false"]);
+  });
+
+  it("ci.yml: the queue proof skips proof and supersede and counts as proven", () => {
+    const t = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+    expect(t).toContain('ci-supersede.ts queue-proof --sha "$GITHUB_SHA"');
+    for (const out of ["e2e", "tauri", "process_groups", "proven"]) expect(t).toContain(`\n      ${out}: \${{ (steps.queue.outputs.proven == 'true' || `);
+    const step = (name: string) => t.slice(t.indexOf(`id: ${name}\n`), t.indexOf("run:", t.indexOf(`id: ${name}\n`)));
+    for (const id of ["proof", "supersede", "scope"]) expect(step(id)).toContain("steps.queue.outputs.proven != 'true'");
+  });
 });
