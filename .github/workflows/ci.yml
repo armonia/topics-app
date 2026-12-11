@@ -1623,12 +1623,17 @@ jobs:
   client-bundle:
     timeout-minutes: 22
     continue-on-error: true
-    needs: [changes]
+    needs: [changes, hcloud]
     if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
-    # GitHub-hosted on purpose, never the permanent-light pool: this job runs for seconds
-    # but queued 7-15 minutes behind the long jobs of every other run on the 7 shared
-    # runners (runs 46784761643 and 46781449405), and all nine e2e shards wait for it.
-    runs-on: ubuntu-24.04
+    # Never the permanent-light pool: this job runs for seconds but queued 7-15 minutes
+    # behind the long jobs of every other run on the 7 shared runners (runs 46784761643
+    # and 46781449405), and all nine e2e shards wait for it.
+    # ON THE RUN'S OWN BOOKED HETZNER RUNNERS when it has some (`bundle` in the map, see
+    # scripts/e2e-placement.sh), GitHub otherwise: on 11/12 main run 48696908665 kept
+    # nodes 1-4 booked and idle for 2 h 20 while this job sat in GitHub's queue behind
+    # 64 runs, and no shard was ever created. Same attempt guard as `e2e`: a re-run
+    # sent to a label given back would wait forever.
+    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.hcloud.outputs.placement || '{}').bundle || 'ubuntu-24.04' }}
     permissions:
       contents: read
     steps:
