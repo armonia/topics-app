@@ -89,7 +89,6 @@ async function settle(page: Page, shape: ScreenShape = IPHONE) {
 /**
  * The picture starts only when the page is still. toHaveScreenshot stops CSS
  * animations, but not what moves through JS (a sheet pushed by a spring or rAF):
- * a settings-nodes baseline once froze the Profile page 62 px down, mid slide.
  * Still = no running animation and every box in the same place for 2 frames.
  */
 async function waitStill(page: Page) {
@@ -126,6 +125,11 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // depends on timing, so the picture has no focus and the ring is asserted apart,
   // AFTER the picture: focusing a field can open its popover (the board's filters).
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // The app is a fixed shell: the document never scrolls. Focusing a field in a
+  // sheet can scroll it anyway, and that offset outlives the blur: the fixed sheets
+  // stay, the page under them slides up under the notch (a settings-nodes baseline
+  // once had «Profilo» at y=0 instead of below the 62 px notch).
+  await page.evaluate(() => window.scrollTo(0, 0));
   await waitStill(page);
   // The phone and the desktop share view names: the KNOWN key carries the project.
   await expectSoundLayout(page, isPhone() ? view : `desktop ${view}`, { touch: isPhone(), shape: isPhone() ? shape : undefined });
