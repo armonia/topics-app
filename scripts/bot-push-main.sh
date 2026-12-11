@@ -30,7 +30,8 @@ printf '%s\n' "$MAIN_PUSH_DEPLOY_KEY" > "$dir/key"
 chmod 600 "$dir/key"
 # GitHub's published ed25519 host key, pinned: no trust-on-first-use in CI.
 # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
-echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$dir/known_hosts"
+host="github.com"
+echo "$host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$dir/known_hosts"
 
 GIT_SSH_COMMAND="ssh -F /dev/null -i $dir/key -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile=$dir/known_hosts -o StrictHostKeyChecking=yes" \
-  git push "git@github.com:${GITHUB_REPOSITORY}.git" "HEAD:main"
+  git push "git@$host:${GITHUB_REPOSITORY}.git" "HEAD:main"
