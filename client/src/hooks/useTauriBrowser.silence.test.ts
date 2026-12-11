@@ -182,9 +182,9 @@ describe('useTauriBrowser: una superficie chiusa non suona', () => {
 
   test('a page navigated while the window is closed gets the guard again', async () => {
     let props = { isVisible: true, silenced: false };
-    let handle: ReturnType<typeof useTauriBrowser> | null = null;
+    const seen: Array<ReturnType<typeof useTauriBrowser>> = [];
     function Probe(): null {
-      handle = useTauriBrowser('ctx-audio', 'http://127.0.0.1:3333/api/media?path=song.mp3', props.isVisible, undefined, props.isVisible, props.silenced);
+      seen.push(useTauriBrowser('ctx-audio', 'http://127.0.0.1:3333/api/media?path=song.mp3', props.isVisible, undefined, props.isVisible, props.silenced));
       return null;
     }
     const harness = mount(createElement(Probe));
@@ -194,7 +194,7 @@ describe('useTauriBrowser: una superficie chiusa non suona', () => {
     await settle();
     invocations = [];
     // An agent sends the parked page to the next track: a new document, with no guard in it.
-    await handle!.navigate('http://127.0.0.1:3333/api/media?path=next.mp3');
+    await seen[seen.length - 1].navigate('http://127.0.0.1:3333/api/media?path=next.mp3');
     await settle();
     const stops = mediaPauses().filter((p) => String(p.args.js).includes("addEventListener('play'"));
     expect(stops.length).toBeGreaterThanOrEqual(1);
