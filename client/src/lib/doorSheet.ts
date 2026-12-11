@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, UIEvent } from 'react';
 import { useMobile } from '../hooks/useMobile';
 import { raggioSchermo } from './safeAreaArc';
 import { MOBILE_BAR_STEP } from './selectionStyles';
@@ -34,3 +34,11 @@ export function doorSheetBox(bottomRadius: number): CSSProperties {
     paddingBottom: `max(calc(var(--sab, 0px) - ${DOOR_SHEET_INSET}px), 0px)`,
   };
 }
+
+/** A door sheet's scroller rests below its header, not under it: at the top
+ *  the first row is fully opaque, and the fade under the header appears only
+ *  once something has scrolled beneath it (`.edge-fade[data-at-top]`). */
+export const atTopAttrs = {
+  'data-at-top': '',
+  onScroll: (e: UIEvent<HTMLElement>) => e.currentTarget.toggleAttribute('data-at-top', e.currentTarget.scrollTop <= 0),
+};

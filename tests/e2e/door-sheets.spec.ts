@@ -95,6 +95,8 @@ async function openApp(page: Page, size: Size): Promise<void> {
 async function openDoor(page: Page, door: Door): Promise<string> {
   if (door === "search") {
     await page.locator('[data-testid="mobile-chrome-search"]').click();
+    // Same data as the reference: the scene's projects are listed before the shot.
+    await expect(page.getByText("acme-web", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
     // On main (capture-only «before») the palette was a page with no sheet id.
     return process.env.DOOR_SHOTS_ONLY ? '[data-testid="command-palette"]' : '[data-testid="command-palette-sheet"]';
   }
