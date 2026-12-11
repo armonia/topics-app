@@ -112,8 +112,8 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
     // validated on max(rowid)+count of messages: a topic deleted and another seeded
     // within 5 s reuse the same rowids and the boot photograph stays stale, so some
     // runs never get the line (240 px). An app bug, card 1bafe9da; until it is cured
-    // only that line is masked, full or empty, and the row around it is compared.
-    mask: [page.locator('[data-testid="topic-preview"] >> xpath=..'), page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("system-load-gauge"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
+    // only that line is masked, full or empty: title and time stay compared.
+    mask: [page.getByTestId("topic-preview"), page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("system-load-gauge"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
   });
   await expectVisibleFocus(page, isPhone() ? view : `desktop ${view}`);
 }
