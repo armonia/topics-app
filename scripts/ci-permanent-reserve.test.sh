@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Bar of scripts/ci-permanent-reserve.sh. Exit 0 = every case holds.
+# @covers GATE-31
 # A fake GitHub API (a JSON file under a lock) plays the runners; no network.
 # The failure it guards: one runner booked by two runs (a shard waits in the
 # queue behind another run) or a booking that outlives its run.
