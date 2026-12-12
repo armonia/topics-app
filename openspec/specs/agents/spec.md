@@ -1074,6 +1074,34 @@ A turn a person opened keeps the tool, and its question waits as before.
 - **WHEN** it calls `ask_user_question`
 - **THEN** the question stays pending, and a message from another agent meanwhile gets 409
 
+### Requirement: SUBAGENT-35 — A woken turn keeps its panel when a window has the chat open
+
+SUBAGENT-33 hides the question of a woken turn because nobody watches it. When a window
+HAS the chat open at the moment the question is born (a socket whose declared open set,
+presence set or focus names the chat; a socket that never declared one does not count),
+the panel SHALL be shown all the same. The turn still ends: the `ask-user` leg still
+answers `{cancelled: true}`, and that refusal SHALL NOT close the panel's row. The panel
+stays `waiting_for_input` with its asker gone, so the chat is not held (a message from
+another agent is accepted at once, and a window closing later changes nothing), and the
+click on the panel arrives as a message of its own that opens a new turn. The global
+coordinator chat is excluded: it never puts a question on screen. The decision lives in
+`lib/watched-chat.ts`.
+
+#### Scenario: A window has the chat open and the woken turn asks
+- **GIVEN** a window with the chat open and a wake that opens a turn
+- **WHEN** the turn calls `ask_user_question`
+- **THEN** the panel is broadcast, the leg answers `{cancelled: true}`, the turn ends, the row stays `waiting_for_input` with `askerGone`, an agent message is accepted, and answering the panel opens a new turn
+
+#### Scenario: The window closes after the question
+- **GIVEN** the panel of a woken turn on screen and the window then closed
+- **WHEN** another agent writes to the chat
+- **THEN** the message is accepted, not refused with 409
+
+#### Scenario: No window has the chat open
+- **GIVEN** a chat no window has open
+- **WHEN** a woken turn asks
+- **THEN** no panel is broadcast, as in SUBAGENT-33
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.
