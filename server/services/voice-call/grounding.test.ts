@@ -31,6 +31,8 @@ describe("facts the sources do not carry", () => {
   test("a future deadline is not told as past, a reply is not told as handled by someone else", () => {
     expect(ungroundedFacts("La fattura è scaduta il trenta novembre.", RESULT)).not.toEqual([]);
     expect(ungroundedFacts("La fattura scade il 30/11.", RESULT)).toEqual([]);
+    // main said this in the bench of 12/12 and the first pattern let it through
+    expect(ungroundedFacts("la fattura di milleduecentoquaranta euro è già stata pagata.", RESULT)).not.toEqual([]);
     expect(ungroundedFacts("La fattura è già gestita.", RESULT)).not.toEqual([]);
     expect(ungroundedFacts("La fattura è già gestita.", "Ho già risposto al fornitore.")).toEqual([]);
   });

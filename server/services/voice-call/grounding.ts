@@ -112,7 +112,7 @@ export function ungroundedAmounts(said: string, sources: string): string[] {
 
 // states of payment and "who does what" the voice may say only when the result does: [what is said, what the sources must carry]
 const CLAIMS: [RegExp, RegExp, string][] = [
-  [/\b(già\s+pagat|è\s+stat[oa]\s+pagat|risulta\s+pagat|ho\s+pagato|pagat[oa]\s+già)/i, /pagat|saldat/i, "stato di pagamento"],
+  [/\b(già\s+(?:stat[oa]\s+)?pagat|è\s+stat[oa]\s+pagat|risulta\s+pagat|ho\s+pagato|pagat[oa]\s+già)/i, /pagat|saldat/i, "stato di pagamento"],
   [/\b(non\s+(?:è\s+)?(?:ancora\s+)?pagat|da\s+pagare|ancora\s+da\s+saldare)/i, /pagat|pagare|saldar|saldat|scad|addebit/i, "stato di pagamento"],
   // «scade il 30/11» is not «scaduta»: the past tense needs a source that says it is past
   [/\bscadut[oa]/i, /scadut[oa]|\bè\s+scadut|in\s+ritardo|oltre\s+il\s+termine/i, "scadenza passata"],
