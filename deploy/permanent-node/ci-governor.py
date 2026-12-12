@@ -570,6 +570,7 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     return [u for u in wanted if u in gov], {u for u in covered if u in gov}, len(jobs)
 
 
+# @covers GATE-31 (wired in gates-2 by scripts/ci-pr-jobs.test.ts)
 def selftest():
     global LOG
     LOG = os.devnull                                 # a selftest run as root on the node must not write the real log

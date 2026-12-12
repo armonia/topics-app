@@ -7,7 +7,7 @@
  * These tests evaluate the real `if:` expressions of ci.yml for each event, and every
  * guard carries a mutation that must turn it red.
  *
- * @covers GATE-22
+ * @covers GATE-22, GATE-28, GATE-29, GATE-31, GATE-32, GATE-34, GATE-35
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
