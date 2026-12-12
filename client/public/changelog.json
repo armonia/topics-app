@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.101",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "ci-governor: isteresi sul tetto di carico (#3227)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.100",
     "date": "2026-12-12",
     "sections": {
