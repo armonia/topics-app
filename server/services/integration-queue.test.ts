@@ -16,6 +16,7 @@ function world(opts: {
   const gaveUp: string[] = [];
   const abandoned: string[] = [];
   const notes: Array<{ id: string; text: string }> = [];
+  const dropped: string[] = [];
   const q = createIntegrationQueue({
     landed: opts.landed,
     bisect: opts.bisect ? async (_p, ids) => opts.bisect!(ids) : undefined,
@@ -36,11 +37,12 @@ function world(opts: {
     },
     land: async (_p, id) => { landed.push(id); },
     bounce: async (_p, id, why) => { bounced.push({ id, why }); },
+    dropped: (_p, id) => { dropped.push(id); },
     stillWanted: (_p, id) => !gone.has(id) && !landed.includes(id),
     solo: opts.solo ? (_p, id) => opts.solo!.includes(id) : undefined,
   });
   return {
-    q, batches, landed, bounced, gone, notes, gaveUp, abandoned,
+    q, batches, landed, bounced, gone, dropped, notes, gaveUp, abandoned,
     hold() { gate = new Promise((r) => { openGate = r; }); },
     release() { openGate(); },
   };
@@ -212,5 +214,18 @@ describe("integration queue", () => {
     w.release();
     await w.q.idle("p");
     expect(w.bounced).toEqual([]);
+  });
+});
+
+describe("integration queue, a card that is no longer wanted", () => {
+  test("leaves the lane through `dropped`, so the board can release it, and is never measured", async () => {
+    const w = world();
+    w.hold();
+    for (const id of ["a", "b"]) w.q.request("p", id);
+    w.gone.add("a");
+    w.release();
+    await w.q.idle("p");
+    expect(w.dropped).toEqual(["a"]);
+    expect(w.batches).toEqual([["b"]]);
   });
 });
