@@ -97,6 +97,8 @@ export function senderFits(criterion: string, from: string): boolean {
  * Is the sender vouched for by the mailbox's own provider? The `Authentication-Results` line counts only when its
  * `authserv-id` is the one the mailbox trusts, and only with `dmarc=pass` for the domain of the sender that matched
  * (`header.from=`): a line another server wrote proves nothing, and a pass for another domain vouches for that one.
+ * `pec=pass` counts the same: the IMAP adapter writes it, under the PEC mailbox's own authserv-id, only for a message
+ * its provider certified (`server/mail/inbox/imap-adapter.ts`).
  */
 export function senderVerified(authResults: string | null, trustedAuthserv: string, from: string): { ok: boolean; why: string } {
   if (!trustedAuthserv) return { ok: false, why: "the mailbox names no trusted authserv-id" };
@@ -104,7 +106,7 @@ export function senderVerified(authResults: string | null, trustedAuthserv: stri
   const parts = authResults.split(";").map((p) => p.trim());
   const served = (parts[0] ?? "").split(/\s+/)[0]?.toLowerCase() ?? "";
   if (served !== trustedAuthserv.trim().toLowerCase()) return { ok: false, why: "the Authentication-Results line is not from the trusted authserv-id" };
-  const passes = parts.slice(1).filter((p) => /^dmarc=pass(\s|$)/i.test(p));
+  const passes = parts.slice(1).filter((p) => /^(?:dmarc|pec)=pass(\s|$)/i.test(p));
   if (!passes.length) return { ok: false, why: "dmarc did not pass" };
   const domain = domainOf(addressOf(from));
   const vouched = passes.some((p) => /(?:^|\s)header\.from=([^\s;()]+)/i.exec(p)?.[1]?.toLowerCase() === domain);
