@@ -117,6 +117,30 @@ describe("landing_state across the CI phase", () => {
     expect(landingRow(s.id)).toEqual({ state: "landed", witnessed: 1 });
   }, 30_000);
 
+  // A quiet note (an agent's annotation, `board_land`'s `comment` with `quiet: true`) is not a person
+  // speaking: the phase must still land the card, the way `isPersonSpeech` reads it everywhere else.
+  test("a quiet note written on the card during the CI phase does not stop the land", async () => {
+    const s = await setup();
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/land`, {});
+    await s.settle();
+    svc.addComment({ taskId: s.id, author: "user", content: "annotazione di regia", quiet: true });
+    release();
+    await s.settle();
+    expect(s.read().status).toBe("done");
+  }, 30_000);
+
+  test("a person's reply on the card during the CI phase stops the land: it waits for an answer", async () => {
+    const s = await setup();
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/land`, {});
+    await s.settle();
+    svc.addComment({ taskId: s.id, author: "user", content: "aspetta, non ancora" });
+    release();
+    await s.settle();
+    const t = s.read();
+    expect(t.status).toBe("review");
+    expect(t.humanAsk ?? "").toContain("Fase CI ferma");
+  }, 30_000);
+
   test("a deduced 'landed' with nothing merged: the CI phase does not treat it as landed, a person reads why", async () => {
     const s = await setup();
     merge = NOTHING;
