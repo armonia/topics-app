@@ -713,7 +713,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
                   // L'UNICO chip che può stringersi (l'etichetta è troncabile),
                   // con un pavimento: sotto ~5.5rem resterebbero icona e chevron
                   // senza una lettera di nome, che è peggio di far scorrere la riga.
-                  className="flex min-w-22 max-w-52 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 text-compact leading-4 text-app-text hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
+                  className="flex min-w-22 max-w-52 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-compact leading-4 text-app-text hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
                 >
                   {autoTarget
                     ? <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
@@ -748,7 +748,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               onClick={() => setModelOpen(true)}
               data-testid="composer-model-chip"
               title={modelTrigger.line}
-              className="flex shrink-0 items-center gap-1 rounded-md bg-black/5 px-2 py-1 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
+              className="flex shrink-0 items-center gap-1 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
             ><Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" /><span className={CHIP_LABEL}>{modelTrigger.line}</span><ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /></button>
             <TaskModelSelector
               open={modelOpen}
@@ -771,7 +771,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               onClick={() => setPrioOpen(true)}
               data-testid="composer-priority-chip"
               title={prio !== null ? tr('board.composer.priorityNamedTitle', { label: PRIORITY_LABEL[prio] }) : tr('board.composer.priorityAutoTitle')}
-              className="flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
+              className="flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
             >
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${prio !== null ? PRIORITY_DOT[prio] : 'border border-app-text-faint'}`} />
               <span className={CHIP_LABEL}>{prio !== null ? PRIORITY_LABEL[prio] : tr('board.composer.priorityAutoChip')}</span>
@@ -808,7 +808,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               title={`${tr(todo ? 'board.composer.startTodoTitle' : 'board.composer.startBacklogTitle')}${
                 planFirst ? tr('board.composer.startPlanFirstTitle') : ''
               }`}
-              className="flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
+              className="flex shrink-0 items-center gap-1.5 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
             >
               <StatusIcon status={birthStatus} className="h-3 w-3" />
               <span className={CHIP_LABEL}>{STATUS_LABEL[birthStatus]}</span>
@@ -886,8 +886,9 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading || attachments.length >= MAX_ATTACHMENTS}
             title={tr('board.composer.attachTitle')}
+            aria-label={tr('board.composer.attachTitle')}
             data-testid="composer-attach"
-            className="shrink-0 rounded-lg p-1.5 text-app-text-secondary hover:bg-black/10 disabled:opacity-40 dark:hover:bg-white/10"
+            className="flex shrink-0 items-center justify-center rounded-lg p-1.5 coarse:h-11 coarse:w-11 text-app-text-secondary hover:bg-black/10 disabled:opacity-40 dark:hover:bg-white/10"
           >{uploading ? <Spinner size="sm" box={16} tone="current" /> : <Paperclip className="h-4 w-4" />}</button>
           <DictationButton
             testId="task-composer-dictation"
