@@ -18,3 +18,4 @@ export function createBeat(round: () => Promise<unknown>, label: string, everyMs
     stop(): void { if (timer) clearInterval(timer); timer = null; },
   };
 }
+// measure 1797054848
