@@ -210,7 +210,11 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     if short > 0:
         best = tier(wanted[0])
         # nobody waits for it, or only a job of a worse tier than the best wanted one: the worst tier gives up first
-        spare = sorted([u for u in awake if u not in stop and (u not in covered or tier(u) > best)],
+        # over the load cap an urgent runner admitted earlier (granted, same repo as a waiting urgent job) keeps its place:
+        # pausing it for its sibling shard would just swap them every tick
+        hot = {x.split("@", 1)[0] for x in (urgent or ())} if load1 > load_cap else set()
+        spare = sorted([u for u in awake if u not in stop and (u not in covered or tier(u) > best)
+                        and not (u in granted and u.split("@", 1)[0] in hot)],
                        key=lambda u: (-tier(u), u in covered, last_awake.get(u, now), u))
         for u in spare[:short]:
             stop.append(u)
@@ -240,11 +244,21 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     # blind admission would only be given up again for the next queued job (07/12 21:09: wake, pause, wake every 4 s)
     if starving and not cont and not queue_known and len(active) + awake_now < max_jobs:
         cont.append(starving[0]); granted.add(starving[0])
-    # URGENT past the load cap: a queued urgent job is admitted while runner jobs stay under max_jobs, whatever the load
-    awake_now = len([u for u in awake if u not in stop]) + len(cont)
-    for u in wanted:
-        if u in (urgent or ()) and u not in cont and len(active) + extra + awake_now < max_jobs:
-            cont.append(u); awake_now += 1
+    # URGENT past the load cap: ONE urgent job at a time per repo (unit prefix), under max_jobs counting every place
+    # taken (running, awake, pinned, stuck idle with a job arriving). Four shards woken together at load 85 on 16 cores
+    # all timed out (11/12 00:19Z); one at a time keeps the merge queue moving without piling on the load.
+    if urgent and load1 > load_cap:
+        prefix = lambda u: u.split("@", 1)[0]
+        taken = len(active) + extra + len([u for u in awake if u not in stop]) + len(cont) + len(pinned) \
+            + len([u for u in stuck if not runners[u]["worker"]])
+        for u in wanted:
+            if u not in urgent or u in cont or taken >= max_jobs:
+                continue
+            # an idle awake runner of the repo is no load; one admitted here earlier (granted) is: it is about to start
+            mine = [x for x in active + pinned + stuck + cont + list(granted) if prefix(x) == prefix(u)]
+            if mine:
+                continue
+            cont.append(u); granted.add(u); taken += 1
     return stop, stuck + cont
 
 
@@ -924,6 +938,26 @@ def selftest():
     st, co = decide(rs, 48, N, {}, served={"c1": N - 30 * 60, "z": N - 30 * 60}, wanted=["z", "c1"], covered=set(),
                     max_jobs=5, load_cap=16, tier=T, urgent={"c1"})
     assert co == ["c1"], (st, co)
+    # VERIFIER 11/12 (PR #3195): over the load cap the four booked shards of one run wake ONE at a time per repo
+    q4 = {"m1": P(1, 0), "h": P(1, 0), "ci@1": P(0, 1), "ci@2": P(0, 1), "ci@3": P(0, 1), "ci@4": P(0, 1)}
+    U4 = {"ci@1", "ci@2", "ci@3", "ci@4"}
+    g = set()
+    st, co = decide(q4, 85, N, {}, served={}, wanted=sorted(U4), covered=set(), granted=g, max_jobs=5, load_cap=16, urgent=U4)
+    assert co == ["ci@1"], (st, co)
+    q4["ci@1"] = P(0, 0)                               # woken, job not taken yet: the next one still waits
+    st, co = decide(q4, 85, N, {"ci@1": N}, served={}, wanted=["ci@2", "ci@3", "ci@4"], covered=set(), granted=g,
+                    max_jobs=5, load_cap=16, urgent=U4 - {"ci@1"})
+    assert co == [], (st, co)
+    q4["ci@1"] = P(1, 0)                               # running its shard: still one at a time
+    st, co = decide(q4, 85, N, {}, served={}, wanted=["ci@2", "ci@3", "ci@4"], covered=set(), granted=g,
+                    max_jobs=5, load_cap=16, urgent=U4 - {"ci@1"})
+    assert co == [], (st, co)
+    # pinned and stuck places count against max_jobs: 3 running + 1 pinned + 1 stuck idle = 5, no urgent admission
+    rp = {"a": P(1, 0), "b": P(1, 0), "c": P(1, 0), "pin": P(0, 0), "stk": P(0, 1), "u": P(0, 1)}
+    rp["pin"]["pending"] = True
+    rp["stk"]["pending"] = True
+    st, co = decide(rp, 48, N, {"pin": N}, served={}, wanted=["u"], covered=set(), max_jobs=5, load_cap=16, urgent={"u"})
+    assert "u" not in co and len([x for x in rp if rp[x]["worker"]]) + len(co) + 1 <= 5, (st, co)
     # max_jobs still holds: 5/5 running, the urgent one waits
     rs5 = dict(rs, a=P(1, 0), b=P(1, 0), d=P(1, 0))
     st, co = decide(rs5, 48, N, {}, served={}, wanted=["c1"], covered=set(), max_jobs=5, load_cap=16, tier=T, urgent={"c1"})
