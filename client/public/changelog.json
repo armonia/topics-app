@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.95",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "gates leggero sulla PR, budget e lint intero solo in coda (#3192)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.94",
     "date": "2026-12-12",
     "sections": {
