@@ -5,7 +5,7 @@
  * statically (include/exclude, fromJSON, a reusable workflow): then update the constant by hand or simplify the job.
  * Why a test and not a runtime parser: three verifiers in a row (12/12) found shapes a hand-made awk undercounted.
  *
- * @covers GATE-25, GATE-30, GATE-36
+ * @covers GATE-25, GATE-30, GATE-38
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -83,7 +83,7 @@ describe("countLightJobs", () => {
   });
 });
 
-describe("the governed node runners serve the light pool (GATE-36)", () => {
+describe("the governed node runners serve the light pool (GATE-38)", () => {
   test("runners 1..N register with permanent-light and a booking lifts it", () => {
     const runners = readFileSync(join(root, "deploy/permanent-node/ci-runners.sh"), "utf8");
     expect(runners).toContain('[ "$i" -le "$N_GOVERNED_LIGHT" ] && l=$l,permanent-light ;;');

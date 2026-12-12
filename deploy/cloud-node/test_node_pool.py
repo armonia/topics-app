@@ -677,8 +677,9 @@ class SyncRepoIdentity(unittest.TestCase):
         sl = {"ip": "1.2.3.4", "server_id": "s1", "n": 1}
         np.sync_repo(sl, "https://github.com/acme/alpha", "/Users/me/alpha", "Ada Lovelace", "ada@example.test")
 
-        self.assertEqual(len(self.ssh_scripts), 1)
-        script = self.ssh_scripts[0]
+        scripts = [c for c in self.ssh_scripts if "config user.name" in c]
+        self.assertEqual(len(scripts), 1)
+        script = scripts[0]
         self.assertIn('git -C $d config user.name "$(echo ', script)
         self.assertIn('git -C $d config user.email "$(echo ', script)
         self.assertEqual(base64.b64encode(b"Ada Lovelace").decode(), self.name64_in(script))
@@ -689,6 +690,69 @@ class SyncRepoIdentity(unittest.TestCase):
 
     def email64_in(self, script):
         return script.split('git -C $d config user.email "$(echo ')[1].split(" |")[0]
+
+
+class BundleCarriesOnlyWhatTheNodeLacks(unittest.TestCase):
+    """The whole history of topics-app (~250 MB) went to the node at every card dispatch and saturated
+    the home uplink: now the bundle starts from the commit the node already has, or is skipped."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        np.ST = self.tmp
+        np.known_file = lambda ip: os.path.join(self.tmp, "known")
+        self.saved_run, self.saved_ssh = np.subprocess.run, np.ssh
+        self.calls, self.scripts, self.node_has, self.ancestor = [], [], "", True
+
+        def fake_run(args, **kwargs):
+            self.calls.append(list(args))
+            out, rc = "", 0
+            if "symbolic-ref" in args:
+                out = "origin/main"
+            elif "rev-parse" in args:
+                out = "tip\n"
+            elif "merge-base" in args:
+                rc = 0 if self.ancestor else 1
+            elif "bundle" in args and "create" in args:
+                open(args[args.index("create") + 1], "wb").close()
+            return R(rc, out)
+
+        def fake_ssh(ip, cmd, timeout=120, inp=None):
+            self.scripts.append(cmd)
+            if "rev-parse -q --verify" in cmd and "config user.name" not in cmd:
+                return R(0, self.node_has + "\n") if self.node_has else R(1)
+            return R(0)
+
+        np.subprocess.run, np.ssh = fake_run, fake_ssh
+
+    def tearDown(self):
+        np.subprocess.run, np.ssh = self.saved_run, self.saved_ssh
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def go(self):
+        np.sync_repo({"ip": "1.2.3.4", "server_id": "s1", "n": 1}, "https://github.com/acme/alpha", "/repo/alpha", "A", "a@example.test")
+        bundles = [c for c in self.calls if "bundle" in c and "create" in c]
+        return bundles, [c for c in self.calls if c[0] == "scp"], self.scripts[-1]
+
+    def test_node_behind_gets_only_the_new_commits(self):
+        self.node_has = "old"
+        bundles, scps, script = self.go()
+        self.assertEqual(bundles[0][-2:], ["refs/remotes/origin/main", "^old"])
+        self.assertEqual(len(scps), 1)
+        self.assertIn("fetch -q", script)
+
+    def test_node_already_at_the_tip_gets_no_bundle(self):
+        self.node_has = "tip"
+        bundles, scps, script = self.go()
+        self.assertEqual((bundles, scps), ([], []))
+        self.assertNotIn("fetch -q", script)
+        self.assertIn("config user.name", script, "the identity is still set")
+
+    def test_new_node_or_rewritten_history_gets_the_whole_branch(self):
+        for has, anc in (("", True), ("other", False)):
+            self.calls, self.node_has, self.ancestor = [], has, anc
+            bundles, _, _ = self.go()
+            self.assertEqual(bundles[0][-1], "refs/remotes/origin/main")
+            self.assertFalse(any(a.startswith("^") for a in bundles[0]))
 
 
 class BundleNeverStays(unittest.TestCase):
@@ -721,6 +785,7 @@ class BundleNeverStays(unittest.TestCase):
             return Done()
 
         np.subprocess.run = fake_run
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: R(1)
         sl = {"ip": "1.2.3.4", "server_id": "s1", "n": 1}
         with self.assertRaises(np.subprocess.CalledProcessError):
             np.sync_repo(sl, "https://example.test/acme/alpha", "/repo/alpha", "A", "a@example.test")

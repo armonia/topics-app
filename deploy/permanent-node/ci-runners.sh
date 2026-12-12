@@ -38,7 +38,7 @@ set -euo pipefail
 pending=0
 N=${N:-4}
 N_LIGHT=${N_LIGHT:-2}
-# Governed runners 1..N_GOVERNED_LIGHT also carry permanent-light (GATE-36); the rest stay for the pn-* bookings only,
+# Governed runners 1..N_GOVERNED_LIGHT also carry permanent-light (GATE-38); the rest stay for the pn-* bookings only,
 # so a light job can never leave the merge queue without a free runner to book.
 N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
 URL=${URL:-https://github.com/armonia/topics-app}

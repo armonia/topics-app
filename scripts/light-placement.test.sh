@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bar of scripts/light-placement.sh. Exit 0 = every case holds.
-# @covers GATE-25, GATE-36
+# @covers GATE-25, GATE-38
 # A fake GitHub API (a JSON file) plays the runners; no network. This runs the
 # script's REAL entrypoint (`main`, sourced then called), not a reimplementation:
 # a change to the real logic that is not mirrored here would be caught.

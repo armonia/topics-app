@@ -1272,7 +1272,7 @@ su push e merge group senza poter fallire in silenzio.
 - **GIVEN** i runner del pool in pausa o occupati
 - **THEN** `ci-permanent-reserve.sh` SHALL non prenotare niente
 
-### Requirement: GATE-36 — Il nodo da' posti ai job leggeri quando GitHub e' pieno
+### Requirement: GATE-38 — Il nodo da' posti ai job leggeri quando GitHub e' pieno
 
 Il 12/12/2026 alle 18:43 UTC 41 job ospitati erano in corso (tetto 40) e 44 in coda su `ubuntu-24.04`, 7 in coda su
 `permanent-light`, mentre il nodo aveva load 3,7 e i runner governati 1..4 erano in pausa: portavano solo
@@ -1284,7 +1284,8 @@ prenotazioni `pn-*`: un job leggero sveglia e occupa un runner, e la merge queue
 prenotare (`ci-permanent-reserve.sh` prenota solo runner non occupati). Una prenotazione `pn-*` SHALL togliere `permanent-light` come toglie `permanent-overflow`
 (`HELD_LABELS` in `scripts/ci-permanent-reserve.sh`), cosi' merge queue e push tengono i loro runner.
 `scripts/light-placement.sh` SHALL contare nei posti del pool i runner in pausa e non occupati, mai da soli: serve almeno
-un runner del pool online, altrimenti GitHub.
+un runner del pool online, altrimenti GitHub. Installazione, verifica e ritorno indietro sul nodo:
+`deploy/permanent-node/light-label.md`.
 
 #### Scenario: GitHub pieno, runner 1..4 in pausa
 - **GIVEN** 41 job ospitati in corso, 44 in coda, 2 runner light occupati e i runner governati 1 e 2 in pausa con `permanent-light`
@@ -1371,3 +1372,23 @@ scartato NON SHALL essere rilanciati.
 
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
+
+### Requirement: GATE-36 — Un push del bot non cambia la base della merge queue
+
+I dati che la CI misura e che non sono codice (le durate degli shard e2e, la baseline della mutation) SHALL vivere sul
+ramo `ci-state` e SHALL essere scritti e letti con `scripts/ci-state-file.sh`. `e2e-nightly.yml` e `mutation.yml` NON
+SHALL spingere su `main`: ogni push diretto su `main` cambia la base della coda e GitHub rifà da capo tutti i gruppi in
+attesa. Solo il bump di versione di `auto-bump.yml` SHALL passare ancora da `scripts/bot-push-main.sh`. Chi legge quei
+dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando il ramo o il file mancano.
+
+#### Scenario: scrittura dei dati
+- **WHEN** la nightly o la mutation scrivono i dati
+- **THEN** `main` SHALL restare allo stesso commit e `ci-state` SHALL avere il file nuovo
+
+#### Scenario: nessuna novita'
+- **WHEN** il contenuto non cambia
+- **THEN** SHALL NON nascere un commit su `ci-state`
+
+#### Scenario: ramo mancante
+- **WHEN** `ci-state` non esiste
+- **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
