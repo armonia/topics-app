@@ -1,7 +1,7 @@
 /**
- * Todo split in two: "Ready" (the dispatcher can take them, in the order it
- * will serve them) and "Waiting" (scheduled, deferred, queued behind another
- * card, paused project...). The rule is the server's `queueReason.tone`: the
+ * Todo split in two: "Ready" (the dispatcher may pick them, in dispatch order)
+ * and "Waiting" (scheduled, deferred, queued behind a
+ * different card, paused project...). The rule is the server queueReason.tone: the
  * client never re-derives why a card waits. A card with no reason counts as ready.
  */
 import type { BoardTask } from '../../lib/board';
