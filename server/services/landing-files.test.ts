@@ -120,6 +120,34 @@ describe("landingFiles", () => {
     expect(await landingFiles(dir, "topics/z")).toEqual(["server/b.ts"]);
   }, WITH_REAL_GIT);
 
+  test("a diverged local main stays the base even with a remote ref present", async () => {
+    const dir = repo();
+    commit(dir, "client/src/x.tsx", "x\n", "remote only");
+    const remoteTip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "reset", "-q", "--hard", "HEAD~1");
+    commit(dir, "client/src/y.tsx", "y\n", "local only");
+    git(dir, "update-ref", "refs/remotes/origin/main", remoteTip);
+    git(dir, "switch", "-q", "-c", "topics/x");
+    commit(dir, "server/a.ts", "a\n", "ramo: a");
+    git(dir, "switch", "-q", "main");
+
+    expect(await landingFiles(dir, "topics/x")).toEqual(["server/a.ts"]);
+  }, WITH_REAL_GIT);
+
+  test("a custom mainRef picks its own local and remote refs", async () => {
+    const dir = repo();
+    git(dir, "branch", "-m", "trunk");
+    commit(dir, "client/src/x.tsx", "x\n", "remote only");
+    const remoteTip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "reset", "-q", "--hard", "HEAD~1");
+    git(dir, "update-ref", "refs/remotes/origin/trunk", remoteTip);
+    git(dir, "switch", "-q", "-c", "topics/x", remoteTip);
+    commit(dir, "server/a.ts", "a\n", "ramo: a");
+    git(dir, "switch", "-q", "trunk");
+
+    expect(await landingFiles(dir, "topics/x", { mainRef: "trunk" })).toEqual(["server/a.ts"]);
+  }, WITH_REAL_GIT);
+
   test("a branch or a repo git cannot read is unknown, never empty", async () => {
     const dir = repo();
     expect(await landingFiles(dir, "topics/non-esiste")).toBeNull();
