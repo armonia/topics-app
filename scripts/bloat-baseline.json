@@ -768,13 +768,6 @@
       ]
     },
 
-    "tests/integration/primary-role-two-servers.test.ts": {
-      "lines": 878,
-      "why": [
-        "2026-11-19, node pairing scope (card d665f0ba): 616 on main -> 832, the two and three server proofs with real pairing, (a) node cookie refused, (a2) runs confined to the channel, (b) the primary still runs a card, (c) the owner phone unchanged. They share one fleet booted in beforeAll, so splitting the file would boot it twice."
-      ]
-    },
-
     "tests/integration/process-run-command.test.ts": 836,
 
     "tests/unit/ws-outbound-schema.test.ts": 946

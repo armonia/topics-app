@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.107",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/flowing-anvil (card b3dbfef7) (#3260)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.106",
     "date": "2026-12-12",
     "sections": {

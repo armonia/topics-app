@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.107 — 2026-12-12
+
+### Sotto il cofano
+- topics/flowing-anvil (card b3dbfef7) (#3260)
+
 ## 2.5.106 — 2026-12-12
 
 ### Sotto il cofano
