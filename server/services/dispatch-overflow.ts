@@ -149,6 +149,8 @@ export const MODEL_SKIP_MS = 6 * 60 * 60_000;
 export interface OverflowChoice {
   /** The Claude plan has credit (no provider hold). */
   cloudCredit: boolean;
+  /** The cloud account burns faster than its pace and this card is not urgent: the cloud is not chosen for it. */
+  cloudPaced?: boolean;
   /** The project's origin is a GitHub repository: the cloud clones nothing else. */
   githubOrigin: boolean;
   /** The card's model, or the board's: the cloud runs only Claude models. */
@@ -217,7 +219,7 @@ export function pickOverflowMachine(
   // a card the caller already narrowed to the cloud, or every node full, offline or blocked.
   const node = online.filter((m) => m.kind === "node").sort(nodePreference(opts.load))[0];
   if (node) return node;
-  if (opts.cloudCredit && opts.githubOrigin && cloudRunsModel(opts.model)) {
+  if (opts.cloudCredit && !opts.cloudPaced && opts.githubOrigin && cloudRunsModel(opts.model)) {
     return online.find((m) => m.kind === "cloud") ?? null;
   }
   return null;
