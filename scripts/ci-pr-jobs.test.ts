@@ -385,7 +385,7 @@ export function pullRequestGaps(text: string): string[] {
   if (!step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
   // The guard step run with git diff failing: every guard must run, never an early exit 0.
   const guardStep = step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
-  const stubs = 'git() { return 128; }\nbash() { echo "ran $*"; }\nsh() { echo "ran $*"; }\npython3() { echo "ran $*"; }';
+  const stubs = 'git() { return 128; }\nbash() { echo "ran $*"; }\nsh() { echo "ran $*"; }\npython3() { echo "ran $*"; }\nbun() { echo "ran $*"; }';
   const failed = runShell(guardStep, c, stubs);
   if (failed.code !== 0 || failed.out.split("\n").filter((l) => l.startsWith("ran ")).length !== ciScriptGuards(doc).length) gaps.push("gates skips the CI script guards when git diff fails");
   const quiet = runShell(guardStep, c, stubs.replace("return 128;", "echo client/app.tsx;"));
@@ -494,7 +494,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(9);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(10);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
