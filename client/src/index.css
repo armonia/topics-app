@@ -2322,9 +2322,27 @@ input[type="range"]::-webkit-slider-thumb {
   /* The floor is the number (up to «100%»): a flex item's own minimum is its
    * text's width, so without an explicit floor the words never gave way. */
   .row-card:hover > .project-hub-hint { display: inline-flex; flex-wrap: wrap; flex: 0 1 auto; min-width: 4.5ch; height: 16px; line-height: 16px; overflow: hidden; }
-  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 1 0 auto; max-width: calc(100% - 78px); }
-  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 106px); }
+  /* Since LAYOUT-43 the chevron trails the name, so the caps leave it 10 more
+   * (2 of flow plus a gap), and the name does not grow: the arrow stays beside it. */
+  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px); }
+  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
+  /* Who gives way when the row is short (an open project inside its island,
+   * a wide font): the hint's words, then the hub's signals, never the number
+   * or the name (name > arrow > share > signals). The signals' shrink factor
+   * is a rounding error next to the hint's, so they keep their width until
+   * the hint stands at its floor; then they wrap, a whole icon at a time, onto
+   * a second line the fixed height hides. Their tooltips say the same.
+   * A lone signal has nothing before it to wrap after, so it stayed on the
+   * first line and was clipped to a sliver (a stray dot beside the share).
+   * The empty first item gives every signal a line to leave: its negative
+   * margin cancels the gap, so at rest nothing moves. It is a full line tall:
+   * a zero-height first line would let the second one start inside the clip.
+   * One pixel more than the gap is the slack for the signals' tiny shrink
+   * factor: with room the box still loses a fraction of a pixel, and without
+   * the slack that fraction alone wrapped the mark off a row that had room. */
+  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
+  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals::before { content: ""; height: 16px; margin-inline-end: calc(-0.375rem - 1px); }
 }
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────
