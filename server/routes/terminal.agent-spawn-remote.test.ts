@@ -432,7 +432,7 @@ test("spawn_agent in a paused project is refused before any worktree or process 
       url, url.pathname, "POST",
     );
     expect(res?.status).toBe(429);
-    expect(await res?.json()).toMatchObject({ error: "In pausa: limite del progetto" });
+    expect(await res?.json()).toMatchObject({ error: expect.stringContaining("paused because it went over its 24-hour usage limit") });
     expect(created).toBe(0); // never asked a node, let alone started a local process
   } finally {
     try { closeDatabase(); } catch { /* best effort */ }
