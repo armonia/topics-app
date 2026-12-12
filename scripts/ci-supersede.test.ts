@@ -106,10 +106,10 @@ const env = (fn: () => Promise<unknown>) => async () => {
     if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
   }
 };
-const BLOCKING = ["changes", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
+const BLOCKING = ["changes", "unit-scope", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
 const fullGreen: Record<string, { result: string; outputs?: Record<string, string> }> = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
 /** A proven tree: changes skips everything it already saw green (ci.yml, the `proven != 'true'` jobs). */
-const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
+const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-scope", "unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
 
 describe("an inherited green is not a tested green", () => {
   it(
@@ -229,7 +229,7 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     expect(verdictNeedsAll(doc)).toEqual([]);
     expect(verdictHardened(text)).toEqual([]);
     // Mutation: e2e dropped from needs, its red would not reach the check.
-    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
+    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
   });
 
   it("the verdict job cannot be softened: each mutation turns the check red", () => {
