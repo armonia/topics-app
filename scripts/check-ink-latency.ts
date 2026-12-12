@@ -267,4 +267,19 @@ function pad(s: string, n: number): string {
   return s.length >= n ? s + " " : s + " ".repeat(n - s.length);
 }
 
-process.exit(main());
+/**
+ * One re-measure on a red, judged by the SAME budget. A real regression is over
+ * it twice; a scheduling stall on a shared CI node is not. On main, 42 of 43
+ * recent gates runs put "open a card" at 26-31 ms median; bbff9377e alone hit
+ * 108.9 ms and the next merge, same code, measured 23.1 ms. Only a fresh
+ * measurement is repeated: `--no-run` and `--stall` judge what they were given.
+ */
+function judge(): number {
+  const first = main();
+  const args = process.argv.slice(2);
+  if (first !== OVER_BUDGET || args.includes("--no-run") || args.includes("--stall")) return first;
+  console.log("\ncheck:ink: over budget once, measuring again with the same budget…\n");
+  return main();
+}
+
+process.exit(judge());
