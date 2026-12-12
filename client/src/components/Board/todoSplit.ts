@@ -1,6 +1,6 @@
 /**
- * Todo split in two: «Ready» (the dispatcher can take them, in the order it
- * will serve them) and «Waiting» (scheduled, deferred, queued behind another
+ * Todo split in two: "Ready" (the dispatcher can take them, in the order it
+ * will serve them) and "Waiting" (scheduled, deferred, queued behind another
  * card, paused project...). The rule is the server's `queueReason.tone`: the
  * client never re-derives why a card waits. A card with no reason counts as ready.
  */
