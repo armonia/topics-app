@@ -2,6 +2,37 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.97 — 2026-12-12
+
+### Sotto il cofano
+- sulla PR gli e2e partono subito dal piano di changes, bundle dalla cache per hash degli input (#3202)
+
+## 2.5.96 — 2026-12-12
+
+### Sotto il cofano
+- governor e prenotazione: la merge queue non aspetta il carico del nodo (#3195)
+
+## 2.5.95 — 2026-12-12
+
+### Sotto il cofano
+- gates leggero sulla PR, budget e lint intero solo in coda (#3192)
+
+## 2.5.94 — 2026-12-12
+
+### Sotto il cofano
+- cache del setup, macOS e tauri solo se toccati, un job di qualità sulla PR (#3161)
+
+## 2.5.93 — 2026-12-11
+
+### Sotto il cofano
+- run the push-only checks on merge_group too and give gates the parent commit
+- write the unit JUnit on merge_group and dispatch too
+- Pin the app version in screenshot tests so release bumps stop breaking baselines
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-11 [skip ci]
+- Regenerate the phone settings baseline with the pinned version
+- gates fetches main at depth 2 so a push keeps HEAD^1 for check-names
+- le PR non prendono più i runner del nodo che main prenota
+
 ## 2.5.92 — 2026-12-11
 
 ### Correzioni
@@ -44,6 +75,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - push rifiutato (GH013, chiave, auth) diventa rosso, solo il non-fast-forward resta «main moved»; il test verifica che il file della chiave sparisca
 - **visual** · la riga anteprima torna confrontata
 - una card che esce dal Mac prende prima il nodo, poi Cloud Claude
+- Main red: check-names diffs a push against its parent, WebKit growth bench forces a real full GC
 - Baseline del telefono per Cerca e In attesa: i fogli uniformi cambiano solo queste due schermate
 - Test tab archiviate: tipo del gruppo completo
 - Baseline degli schermi rigenerate
@@ -60,6 +92,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Baseline del telefono per Cerca e In attesa sopra #3127, rigenerate in CI
 - il Mac conta ssh come dichiarato, le card tool:ssh non restano ferme
 - lo stesso messaggio non arriva più due volte nella chat diretta col proprietario (#3138)
+- ink re-measures once on a red, same budget, so a shared-node stall is not a regression
 
 ## 2.5.91 — 2026-12-11
 
