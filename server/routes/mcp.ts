@@ -24,6 +24,7 @@ import { readAgentToolsSettings, writeAgentToolsSettings, writeAgentToolFilter }
 import { readAgents, registryHome } from "../agents/registry";
 import { resolveAgentToolFilter, filterByName, parseAgentToolFilter } from "../agents/tool-filter";
 import { homedir } from "node:os";
+import { gatewayHttpHandler } from "../mcp/gateway";
 
 /** Same roster `/api/agent-config` reads: the engine's own agents, by id and name. */
 function registryAgents(): Array<{ id: string; name: string }> {
@@ -34,6 +35,15 @@ export function createMcpRouter(ctx: AppContext): RouteHandler {
   const { json, readJSON, errorResponse } = ctx;
 
   return async (req: Request, url: URL, pathname: string, method: string): Promise<Response | null> => {
+    /**
+     * The gateway: one MCP endpoint a CLI session points at, mounting the
+     * configured child servers on demand. Same credential as every route that
+     * can run a tool for an agent: the daemon token.
+     */
+    if (pathname === "/api/mcp/gateway") {
+      if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
+      return gatewayHttpHandler(req);
+    }
     if (pathname === "/api/mcp/fleet" && method === "GET") {
       // `?peek=1` answers with what is mounted NOW, without mounting: the tail
       // of the user menu's Tools row asks every time the menu opens, and
