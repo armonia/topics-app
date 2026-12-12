@@ -12,6 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { judgeEvent } from "./ci-changes.ts";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
 type Job = { if?: string; needs?: string | string[]; strategy?: { matrix?: Record<string, unknown> }; steps?: Step[] };
@@ -764,7 +765,7 @@ describe("the evaluator reads expressions like GitHub", () => {
 
 describe("merge_group and push are the same as on main", () => {
   const baseText = (() => {
-    const r = Bun.spawnSync(["git", "show", "origin/main:.github/workflows/ci.yml"], { cwd: new URL("..", import.meta.url).pathname });
+    const r = Bun.spawnSync(["git", "show", "origin/main:.github/workflows/ci.yml"], { cwd: new URL("..", import.meta.url).pathname, env: gitEnv() });
     return r.exitCode === 0 ? r.stdout.toString() : TEXT;
   })();
 
