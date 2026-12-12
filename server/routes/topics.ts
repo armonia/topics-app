@@ -12,6 +12,7 @@ import { createTopicProviderResolver } from "../providers/topic-provider-resolve
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { declaredProviderName, fallbackModelFor } from "./commandRouting";
 import { createAutoNameRouter } from "./autoname";
+import { createTranscriptImportRouter } from "./transcript-import";
 import { createHistoryRouter, createHistoryFindRouter, createToolDetailRouter } from "./history";
 import { blocksForDisk, leanMessagesForWire, toolCallsColumnForRow } from "../../shared/lean-tool-call";
 import { redactDeep } from "../lib/secret-redaction";
@@ -296,6 +297,7 @@ export function createTopicsRouter(
   // Auto-naming endpoint extracted to its own router  // Auto-naming endpoint extracted to its own router; it needs two closure
   // helpers injected (they close over this scope), so it's instantiated here.
   const autoNameRouter = createAutoNameRouter(ctx, { resolveProvider, detectProjectPathFromMessages });
+  const transcriptImportRouter = createTranscriptImportRouter(ctx);
   const historyRouter = createHistoryRouter(ctx, { matchHistoryRoute, providerForSessionKey });
   // Il rovescio dello sfoltimento di `/api/history`: la riga di tool arriva col
   // testo svuotato e se lo riprende da qui, la prima volta che qualcuno la apre.
@@ -1421,6 +1423,11 @@ export function createTopicsRouter(
     {
       const autoNameResp = await autoNameRouter(req, url, pathname, method);
       if (autoNameResp) return autoNameResp;
+    }
+
+    {
+      const importResp = await transcriptImportRouter(req, url, pathname, method);
+      if (importResp) return importResp;
     }
 
     {
