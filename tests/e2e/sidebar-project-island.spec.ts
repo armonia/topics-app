@@ -223,6 +223,34 @@ test.describe("sidebar: an open project is one card", () => {
         expect(n.out, `${n.id} sticks out of the nav row`).toBeLessThanOrEqual(0.5);
         expect(n.cut, `${n.id} label is cut`).toBeLessThanOrEqual(0);
       }
+      // The parent header is flush with its card (no margin, same left, right and top
+      // edge), and the glyph and the name of the three tiles sit at the same height.
+      // `nav` above ran at this width, so both sides of the 210px container step are
+      // covered by the viewports.
+      const flush = await page.evaluate((projectName) => {
+        const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
+        const header = toggle?.closest<HTMLElement>("[data-tab-state]");
+        const island = toggle?.closest<HTMLElement>("[data-project-island]");
+        if (!header || !island) return null;
+        const h = header.getBoundingClientRect();
+        const i = island.getBoundingClientRect();
+        const cs = getComputedStyle(header);
+        return { margin: [cs.marginTop, cs.marginRight, cs.marginBottom, cs.marginLeft], left: h.left - i.left, right: i.right - h.right, top: h.top - i.top };
+      }, OPEN);
+      expect(flush, "open project header measured").not.toBeNull();
+      expect(flush!.margin, "parent header has no margin").toEqual(["0px", "0px", "0px", "0px"]);
+      expect(Math.max(Math.abs(flush!.left), Math.abs(flush!.right), Math.abs(flush!.top)), `header flush with its card: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(1);
+      const quota = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[data-testid="sidebar-nav-row"] > [role="treeitem"]')).map((el) => {
+          const glyph = el.querySelector("svg")?.getBoundingClientRect();
+          const label = el.querySelector<HTMLElement>("[data-row-name]");
+          const shown = label && getComputedStyle(label).display !== "none";
+          return { glyphTop: glyph ? Math.round(glyph.top * 2) / 2 : null, labelTop: shown ? Math.round(label.getBoundingClientRect().top * 2) / 2 : null };
+        }),
+      );
+      test.info().annotations.push({ type: "quota", description: JSON.stringify(quota) });
+      expect(new Set(quota.map((q) => q.glyphTop)).size, `glyphs at one height: ${JSON.stringify(quota)}`).toBe(1);
+      expect(new Set(quota.map((q) => q.labelTop)).size, `names at one height: ${JSON.stringify(quota)}`).toBe(1);
       // STATUSLINE-02: the tile counts open work only, icon and number together,
       // and every count lies inside the tile.
       const tile = page.getByTestId("sidebar-board-generale");
