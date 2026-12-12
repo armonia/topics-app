@@ -39,6 +39,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Every build and server in this job shows this number instead of package.json:
+  # a release bump would otherwise change pixels on every screen with the version.
+  TOPICS_PINNED_APP_VERSION: 0.0.0-test
   UPDATE: ${{ (github.event_name == 'workflow_dispatch' && inputs.update) || contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') }}
 
 jobs:

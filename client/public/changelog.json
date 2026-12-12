@@ -1,5 +1,90 @@
 [
   {
+    "version": "2.5.95",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "gates leggero sulla PR, budget e lint intero solo in coda (#3192)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.94",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "cache del setup, macOS e tauri solo se toccati, un job di qualità sulla PR (#3161)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.93",
+    "date": "2026-12-11",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "run the push-only checks on merge_group too and give gates the parent commit",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "write the unit JUnit on merge_group and dispatch too",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Pin the app version in screenshot tests so release bumps stop breaking baselines",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-11 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Regenerate the phone settings baseline with the pinned version",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "gates fetches main at depth 2 so a push keeps HEAD^1 for check-names",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "le PR non prendono più i runner del nodo che main prenota",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.92",
     "date": "2026-12-11",
     "sections": {
@@ -212,6 +297,11 @@
           "breaking": false
         },
         {
+          "it": "Main red: check-names diffs a push against its parent, WebKit growth bench forces a real full GC",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Baseline del telefono per Cerca e In attesa: i fogli uniformi cambiano solo queste due schermate",
           "en": "",
           "scope": null
@@ -293,6 +383,12 @@
         },
         {
           "it": "lo stesso messaggio non arriva più due volte nella chat diretta col proprietario (#3138)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ink re-measures once on a red, same budget, so a shared-node stall is not a regression",
           "en": "",
           "scope": null,
           "breaking": false
