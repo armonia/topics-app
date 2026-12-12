@@ -25,7 +25,9 @@ permissions:
 
 jobs:
   overlap:
-    runs-on: permanent-light
+    # PERMANENT_NODE_CI=0 takes it off the node like every other light job (12/12: pinned here, 3 runs queued behind
+    # 2 busy light runners while the variable said 0); a fork never gets our runner (public repo).
+    runs-on: ${{ (vars.PERMANENT_NODE_CI || '1') != '0' && github.event.pull_request.head.repo.full_name == github.repository && 'permanent-light' || 'ubuntu-latest' }}
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
