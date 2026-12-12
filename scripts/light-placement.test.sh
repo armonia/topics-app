@@ -159,6 +159,10 @@ ok "node at governor cap, 15 hosted places -> GitHub" "$(EVENT=push place "$tmp/
 # The node has a place (an online idle governed runner): the node, as #3186 wants for push and merge group.
 seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/capok.json"; queue "$tmp/capok.json" 6 25 0 25
 ok "node with a free place -> overflow" "$(EVENT=push place "$tmp/capok.json")" "permanent-overflow"
+# A free place on the node AND hosted well under 40 (3 queued + 5 running, org empty): the node all the same, the
+# free-place check comes first (#3186: push and merge group stay on our machines when they have room).
+seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/capfree.json"; queue "$tmp/capfree.json" 6 3 0 5
+ok "node with a free place, hosted under 40 -> overflow" "$(EVENT=push place "$tmp/capfree.json")" "permanent-overflow"
 # GitHub at its 40 cap: the node even if full (the 01:26 deadlock rule: the governor wakes it).
 cp "$tmp/cap.json" "$tmp/cap40.json"; queue "$tmp/cap40.json" 6 25 0 40
 ok "node at cap, hosted at 40 -> overflow" "$(EVENT=merge_group place "$tmp/cap40.json")" "permanent-overflow"
