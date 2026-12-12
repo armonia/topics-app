@@ -222,6 +222,14 @@ test.describe("project row with the hub", () => {
     await expect.poll(nameWhole).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-scuro.png") });
     expect(await nameWhole()).toBe(true);
+    // The agents' mark gives way only when the row runs short: on a row with
+    // room (a closed project, one command in the rail) it stays beside the share.
+    await projectRow(page, "acme-shop").hover();
+    await expect(projectRow(page, "acme-shop").getByTestId("project-hub-week")).toBeVisible();
+    await expect(shop.getByTestId("project-hub-working")).toBeVisible();
+    const [shopMark, shopWorking] = await Promise.all([shop.boundingBox(), shop.getByTestId("project-hub-working").boundingBox()]);
+    expect(shopWorking!.x + shopWorking!.width, "the agents' mark is drawn whole").toBeLessThanOrEqual(shopMark!.x + shopMark!.width + 0.5);
+    expect(shopWorking!.y, "the agents' mark is on the visible line").toBeLessThan(shopMark!.y + shopMark!.height);
   });
 
   test("the menu: the facts in words, the priority written and read back, the budget too", async ({ page }, testInfo) => {
