@@ -1137,6 +1137,13 @@ Il repo e' PUBBLICO: un job di una pull request da un FORK NON SHALL mai ricever
 - **WHEN** gira un job leggero
 - **THEN** il job SHALL girare su `ubuntu-24.04` invece di accodarsi dietro il lavoro altrui
 
+#### Scenario: code non leggibili con il pool pieno
+- **GIVEN** nessun runner `permanent-light` libero e un conteggio dei job in coda illeggibile o incompleto
+  (una lettura `/jobs` fallita, anche nei sottoprocessi paralleli, o la lista di run tagliata)
+- **WHEN** gira un job leggero
+- **THEN** il job SHALL girare su `ubuntu-24.04` e NON SHALL trattare i conteggi parziali come numeri veri
+  (12/12/2026: `0 0 0 ?` mandava ogni run su 2 runner occupati con 14 job in coda)
+
 #### Scenario: pull request da un fork
 - **GIVEN** una pull request aperta da un fork del repo
 - **WHEN** gira un job leggero
