@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { spawnCapped } from "../services/ci-evidence";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -295,6 +296,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // it meant a long-running measure held every other review card still.
     maxConcurrent: checksLanes(),
     remeasureStore: sqliteRemeasureStore(db),
+    githubCiGreen: async (t) => {
+      const repo = (await opts?.integrationRepo?.(t.id).catch(() => null)) ?? "";
+      if (!repo || !t.deliveryCommit) return false;
+      const r = await spawnCapped(["gh", "run", "list", "--commit", t.deliveryCommit, "--workflow", "ci.yml", "--limit", "1", "--json", "status,conclusion", "-q", ".[0] | [.status, .conclusion] | join(\":\")"], repo);
+      return r.code === 0 && r.out.trim() === "completed:success";
+    },
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
   /**
