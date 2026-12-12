@@ -288,6 +288,10 @@ ok "parallel /jobs reads reach the counts" "$(EVENT=pull_request place "$tmp/inc
 ok "every permanent-quick runs-on is gated by PERMANENT_NODE_CI" \
   "$(grep "runs-on:.*'permanent-quick'" "$here/../.github/workflows/ci.yml" | grep -vc PERMANENT_NODE_CI)" "0"
 
+# Same class, other workflows (12/12): no job may be pinned to permanent-light; each must honour PERMANENT_NODE_CI.
+ok "no workflow pins runs-on: permanent-light" "$(grep -rhE "^ *runs-on: *'?permanent-light'? *$" "$here/../.github/workflows" | grep -c .)" "0"
+ok "pr-overlap gated by PERMANENT_NODE_CI" "$(grep -c "runs-on:.*PERMANENT_NODE_CI.*'permanent-light'.*'ubuntu-latest'" "$here/../.github/workflows/pr-overlap.yml")" "1"
+
 # DEFECT 4 (verifier): every overflow runner offline and none online: maybe all dead, never their label.
 seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow offline:false:permanent,permanent-overflow" "$tmp/dead.json"
 queue "$tmp/dead.json" 30 62 0 40
