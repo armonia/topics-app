@@ -58,6 +58,7 @@ const NOT_CARRIED: Record<string, string> = {
   "browser-deps": "a download cache of the browser runtime, rebuilt by the machine that needs it",
   "chromium-sidecar": "the browser profile of this machine",
   "cache": "a rebuildable cache (reasoning translation)",
+  "empty-run-blocks.json": "the last block of each empty node run, a dispatcher memory of THIS machine: the new primary starts with no history",
   "ssh-control": "SSH control sockets of this machine, alive only here",
   "orchestrator-cwd": "a scratch working folder for the orchestrator turns",
   "revisione-pr": "working data of the PR review runs on this machine",
