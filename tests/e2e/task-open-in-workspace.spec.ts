@@ -71,7 +71,16 @@ async function openTestProject(page: Page) {
 async function openGlobalBoardBesideProject(page: Page) {
   await openTestProject(page);
   await page.getByTestId("sidebar-board-generale").click();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
+  // The GLOBAL board, outside the project window. CI run 48952822050 found two
+  // `kanban-board` on screen, this one and a project board inside the project
+  // window (left by an earlier test of this file): a strict-mode red, and the
+  // project board is not the surface this helper opens.
+  await expect(globalBoard(page)).toBeVisible({ timeout: 10000 });
+}
+
+/** The global board: the `kanban-board` that is not inside the project window. */
+function globalBoard(page: Page) {
+  return page.locator('xpath=//*[@data-testid="kanban-board"][not(ancestor::*[@data-testid="project-window"])]');
 }
 
 /**
@@ -280,7 +289,7 @@ test.describe("Apri nel workspace", () => {
       window.addEventListener("browser:request-close", (e) => w.__wsClosed.push((e as CustomEvent).detail?.contextId));
     });
 
-    await page.getByTestId("kanban-column-in_progress").getByText(text).click();
+    await globalBoard(page).getByTestId("kanban-column-in_progress").getByText(text).click();
     const drawer = page.getByTestId("task-detail-drawer");
     await expect(drawer).toBeVisible({ timeout: 10000 });
 
@@ -313,7 +322,7 @@ test.describe("Apri nel workspace", () => {
     await drawer.getByRole("button", { name: /Chiudi il dettaglio del task|Close the task detail/ }).click();
     await expect(drawer).toBeHidden({ timeout: 10000 });
 
-    await page.getByTestId("kanban-column-in_progress").getByText(text).click();
+    await globalBoard(page).getByTestId("kanban-column-in_progress").getByText(text).click();
     await expect(drawer.getByTestId("task-workspace-toggle")).toContainText("2");
     await expect(drawer.getByTestId("task-drawer-body")).toHaveCount(0);
     await drawer.getByRole("button", { name: /Chiudi il dettaglio del task|Close the task detail/ }).click();

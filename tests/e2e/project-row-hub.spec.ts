@@ -422,6 +422,11 @@ test.describe("project row with the hub", () => {
       await openRows(page);
       const row = projectRow(page, "acme-brand-guidelines");
       await expect(page.getByTestId("project-toggle-acme-brand-guidelines")).toBeVisible({ timeout: 20_000 });
+      // The favicon lands after the row and re-renders it; WebKit only gives
+      // :hover back to a re-rendered row on the next pointer move, so a hover
+      // taken before that could be gone by the measure (week and rail without
+      // a box, CI run 48952822050). Hover the settled row.
+      await expect(row.locator('[data-row-glyph-slot="favicon"] img, [data-row-glyph-slot="favicon"] svg').first()).toBeVisible({ timeout: 20_000 });
       await row.hover();
       const week = row.getByTestId("project-hub-week");
       await expect(week).toBeVisible();
