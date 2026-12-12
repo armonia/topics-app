@@ -1015,7 +1015,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         } ${
           hasLeftOverlay
             ? `${CHROME_ROW_ACTION_RESERVE_LEFT} column-toggle-room`
-            : hasLeadingBlock && panes.length === 0
+            // As the title, the row holding it (`cell-title-row`) already
+            // insets 6 from the bar's edge: a second 6 here put the tab 12
+            // from the left against 6 from the top (card 0b363072, point 5).
+            : (hasLeadingBlock && panes.length === 0) || asTitle
               ? 'pl-0'
               : 'pl-1.5'
         }`}

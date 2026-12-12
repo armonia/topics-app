@@ -31,6 +31,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
@@ -111,21 +112,9 @@ async function openProjectBoard(page: Page) {
   const board = page.getByTestId("kanban-board");
   if (await board.first().isVisible({ timeout: 3000 }).catch(() => false)) return;
 
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const item = page.getByTestId("pane-add-menu-kanban");
-  const count = await triggers.count();
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) {
-      await item.click();
-      await expect(board).toBeVisible({ timeout: 10000 });
-      return;
-    }
-    await page.keyboard.press("Escape");
-  }
-  throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
+  await item.click();
+  await expect(board).toBeVisible({ timeout: 10000 });
 }
 
 /** Writes the language in BOTH stores the app reads: `localStorage` paints the
