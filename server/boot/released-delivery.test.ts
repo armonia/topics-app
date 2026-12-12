@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-05
+ */
 import { describe, expect, test } from "bun:test";
 import { releasedDeliverySafe, type ReleasedDeliveryDeps } from "./released-delivery";
 
