@@ -64,7 +64,7 @@ export interface TasksLate {
   enterCiPhase: ReturnType<typeof createCiPhase>["enterCiPhase"];
   landDirect(projectId: string, taskId: string, landOpts?: { force?: boolean }): LandingTicket;
   afterDelivery: ReturnType<typeof createCiPhase>["afterDelivery"];
-  enqueueLandOnDone(projectId: string, taskId: string, branch: string): LandingTicket | null;
+  enqueueLandOnDone(projectId: string, taskId: string): LandingTicket | null;
   autoLander: ReturnType<typeof createAutoLander>;
   tasksRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null>;
   forgetDeliveryMemo(taskId: string): void;

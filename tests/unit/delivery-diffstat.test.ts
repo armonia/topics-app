@@ -22,7 +22,7 @@ import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "../../server/services/tasks";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../../server/db/test-schema";
 
-function conTask(): { svc: TaskService; id: string } {
+function conTask(): { svc: TaskService; id: string; db: Database } {
   const d = new Database(":memory:");
   d.run("PRAGMA foreign_keys = ON");
   d.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, effort TEXT)`);
@@ -46,7 +46,7 @@ function conTask(): { svc: TaskService; id: string } {
   )`);
   const svc = createTaskService(d);
   const t = svc.create({ projectId: "p", text: "una card" });
-  return { svc, id: t.id };
+  return { svc, id: t.id, db: d };
 }
 
 describe("l'entità della consegna arriva alla card", () => {
@@ -222,14 +222,16 @@ describe("diffstat e checks cadono col rifiuto (review -> coda via update)", () 
   });
 
   it("rifiuto via update() azzera anche da done -> todo", () => {
-    const { svc, id } = conTask();
+    const { svc, id, db } = conTask();
     svc.recordDelivery({
       taskId: id, branch: "topics/y", commit: "b".repeat(40),
       stat: { filesChanged: 3, insertions: 10, deletions: 2 },
     });
     svc.recordChecks({ taskId: id, state: "fail", commit: "b".repeat(40), runs: [] });
-    // Porta in done direttamente (simulazione land).
+    // Porta in done direttamente (simulazione land). A branch that is not on main is refused
+    // (`done_branch_not_on_main`), so the fixture marks it landed first, as a real land does.
     svc.update({ taskId: id, actor: "human", by: "test", patch: { status: "review" } });
+    db.prepare("UPDATE tasks SET landing_state = 'landed' WHERE id = ?").run(id);
     svc.update({ taskId: id, actor: "human", by: "test", patch: { status: "done" } });
     const prima = svc.get(id)!.task;
     expect(prima.deliveryFilesChanged).toBe(3);
