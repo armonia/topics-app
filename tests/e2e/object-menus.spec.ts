@@ -19,12 +19,14 @@
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "fs";
-import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, deleteTask, deleteTerminalSession, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { openUserMenuLevel } from "./helpers/user-menu";
+import { openAddMenuItem } from "./helpers/add-menu";
+import { createClaudeTerminal, postHook } from "./helpers/attention";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 
 hermetic(test);
@@ -160,5 +162,85 @@ test.describe("Object menus (CTXMENU-02)", () => {
     // The user menu that holds the row is still open, and the row unfolded its checks.
     await expect(level).toBeVisible();
     await expect(level.getByTestId("machine-security-checks")).toBeVisible();
+  });
+
+  // Photos of the menu open on the most-seen surfaces, at 1440 wide (read from the CI artefacts).
+  test.describe("proof at 1440", () => {
+    test.use({ viewport: { width: 1440, height: 900 } });
+    const projectPath = `${canonicalTmpRoot()}/e2e-objproof-${Date.now()}`;
+    const projectId = boardIdForPath(projectPath);
+    const taskText = `Proof card ${Date.now()}`;
+    let taskId = "";
+    let terminalId = "";
+
+    test.beforeAll(async ({ request }) => {
+      mkdirSync(projectPath, { recursive: true });
+      writeFileSync(`${projectPath}/package.json`, JSON.stringify({ name: "e2e-objproof" }));
+      const created = await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, { data: { text: taskText, status: "todo" } });
+      expect(created.ok()).toBe(true);
+      taskId = ((await created.json()) as { id: string }).id;
+    });
+
+    test.afterAll(async ({ request }) => {
+      if (taskId) await deleteTask(request, projectId, taskId).catch(() => {});
+      if (terminalId) await deleteTerminalSession(request, terminalId).catch(() => {});
+      removeTmpDir(projectPath);
+    });
+
+    async function photo(page: Page, testInfo: import("@playwright/test").TestInfo, name: string): Promise<void> {
+      const path = testInfo.outputPath(`${name}.png`);
+      await page.screenshot({ path });
+      await testInfo.attach(name, { path, contentType: "image/png" });
+      await page.keyboard.press("Escape");
+    }
+
+    test("OBJ-04 top session row", async ({ page }, testInfo) => {
+      await recordContextMenus(page);
+      await page.route("**/api/usage/top-sessions", (route) => route.fulfill({
+        json: {
+          generatedAt: new Date().toISOString(),
+          sessions: [{ id: "11111111-aaaa", title: "Landing page redesign", origin: "desktop", cwd: "/work/acme", model: "claude-opus-4", points24h: 1000, weekShare: 0.4, avgContext: 200_000, openMs: 5 * 3_600_000, shareOfProject: 0.3, dominatesProject: false, hog: false }],
+        },
+      }));
+      await goToApp(page);
+      await expect.poll(() => page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "dashboard" } }));
+        return document.querySelector('[data-testid="dashboard-pane"]') !== null;
+      }), { timeout: 20_000 }).toBe(true);
+      const row = page.getByTestId("top-session-row").first();
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      await openObjectMenu(page, row, "top-session-menu");
+      await photo(page, testInfo, "menu-top-session");
+    });
+
+    test("OBJ-05 board card row", async ({ page }, testInfo) => {
+      await recordContextMenus(page);
+      await goToApp(page);
+      await (await openAddMenuItem(page, "pane-add-menu-board")).click();
+      await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
+      await page.getByTestId("board-view-table").click();
+      const row = page.locator(`[data-testid="board-table-row"][data-task-id="${taskId}"]`);
+      await expect(row).toBeVisible({ timeout: 20_000 });
+      await openObjectMenu(page, row, "board-table-row-menu");
+      await photo(page, testInfo, "menu-board-card");
+    });
+
+    test("OBJ-06 bell notification row", async ({ page, request }, testInfo) => {
+      await recordContextMenus(page);
+      const term = await createClaudeTerminal(request, "Claude Code", projectPath);
+      terminalId = term.id;
+      await postHook(request, "UserPromptSubmit", { session_id: term.claudeSessionId, cwd: term.cwd, prompt: "prepare the release" });
+      await postHook(request, "PreToolUse", {
+        session_id: term.claudeSessionId, cwd: term.cwd, tool_name: "mcp__topics__ask_user_question", tool_use_id: `toolu_ask_${term.id.slice(0, 6)}`,
+        tool_input: { questions: [{ question: "Upload the new certificate?", options: [{ label: "Yes" }, { label: "No" }] }] },
+      });
+      await goToApp(page);
+      await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 20_000 });
+      await page.getByTestId("inbox-button").click();
+      const row = page.getByTestId("inbox-panel").getByTestId("inbox-waiting").locator("li").first();
+      await expect(row).toBeVisible({ timeout: 20_000 });
+      await openObjectMenu(page, row, "bell-row-menu");
+      await photo(page, testInfo, "menu-bell-notification");
+    });
   });
 });
