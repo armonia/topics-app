@@ -11,7 +11,7 @@ import { useT } from '@/hooks/useT';
 import { useAgentGroups } from '@/state/agentGroups';
 import { agentTotals } from '@/lib/agentSessions';
 import { agentsWaitingText } from '@/lib/agentsWaitingText';
-import { ROW_GLYPH, ROW_GLYPH_SLOT, ROW_TRAIL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { ROW_GLYPH, NAV_TILE_LABEL } from '@/lib/selectionStyles';
 import { DoorRow } from './DoorRow';
 import { STATUS_DOT, STATUS_INK } from '@/lib/statusVisual';
 
@@ -20,31 +20,26 @@ export function AgentsRow({ open, focused = false, onClose }: { open: boolean; f
   const groups = useAgentGroups();
   if (groups.length === 0) return null;
   const { working, waiting } = agentTotals(groups);
+  const status = [working > 0 ? tr('agents.working', { n: working }) : '', waiting > 0 ? agentsWaitingText(waiting, tr) : ''].filter(Boolean).join(' · ');
   return (
     <DoorRow
       paneId="__agents__"
       name={tr('agents.open')}
       testId="sidebar-agents"
-      title={tr('agents.rowTitle')}
+      title={status ? `${tr('agents.rowTitle')} · ${status}` : tr('agents.rowTitle')}
       focused={focused}
       open={open}
       onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))}
       onClose={onClose}
+      tile
     >
-      <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
+      <span className="relative flex">
         <Bot size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
+        {(working > 0 || waiting > 0) && (
+          <span className={`absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full ${waiting > 0 ? STATUS_DOT.wait : STATUS_DOT.working}`} aria-hidden="true" />
+        )}
       </span>
-      <span className={`min-w-0 flex-1 truncate text-left ${TAB_LABEL_TYPE}`}>{tr('agents.open')}</span>
-      <span data-testid="sidebar-agents-tail" className={`${ROW_TRAIL} flex-shrink-0 text-mini tabular-nums`}>
-        {working > 0 ? <span className={STATUS_INK.working}>{tr('agents.working', { n: working })}</span> : null}
-        {working > 0 && waiting > 0 ? <span className="text-app-text-muted"> · </span> : null}
-        {waiting > 0 ? (
-          <span className={`inline-flex items-center gap-1 ${STATUS_INK.wait}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT.wait}`} aria-hidden="true" />
-            {agentsWaitingText(waiting, tr)}
-          </span>
-        ) : null}
-      </span>
+      <span className={`${NAV_TILE_LABEL} ${waiting > 0 ? STATUS_INK.wait : ''}`}>{tr('agents.open')}</span>
     </DoorRow>
   );
 }

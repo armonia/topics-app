@@ -16,11 +16,10 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
 import { useT } from '@/hooks/useT';
 import { toFixCount } from '@/lib/automations';
-import { ROW_ACTION_BOX, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_TRAIL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE_LABEL } from '@/lib/selectionStyles';
 import { DoorRow } from './DoorRow';
 import { SEGNALE_ATTESA } from './chromeSignals';
 import { useInboxBadge } from './Inbox';
-import { FittingTail } from './FittingTail';
 
 export function AutomationsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
   const tr = useT();
@@ -37,30 +36,25 @@ export function AutomationsRow({ open, focused = false, onClose }: { open: boole
       open={open}
       onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
       onClose={onClose}
+      tile
     >
-      <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
+      <span className="relative flex">
         <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
+        {/* How many need fixing, on the glyph's corner so it survives the
+            icon-only tile of a narrow column. The sentence is the title and,
+            for a screen reader, the text. */}
+        {(down || (n !== null && n > 0)) && (
+          <span
+            data-testid="sidebar-automations-tail"
+            title={down ? tr('automations.hubDown') : tr('automations.toFix', { n: n! })}
+            className={`absolute -right-2 -top-1.5 text-mini tabular-nums leading-none ${down ? 'text-app-text-muted' : SEGNALE_ATTESA}`}
+          >
+            <span aria-hidden="true">{down ? '!' : n}</span>
+            <span className="sr-only">{down ? tr('automations.hubDown') : tr('automations.toFix', { n: n! })}</span>
+          </span>
+        )}
       </span>
-      {/* The name never yields: it is what the row IS. The tail gives way
-          instead, sentence then bare number then nothing (FittingTail). */}
-      <span className={`flex-shrink-0 whitespace-nowrap text-left ${TAB_LABEL_TYPE}`} data-row-name="automations">{tr('automations.open')}</span>
-      {down ? (
-        <FittingTail
-          testId="sidebar-automations-tail"
-          className={`${ROW_TRAIL} text-mini text-app-text-muted`}
-          label={tr('automations.hubDown')}
-          variants={[{ node: tr('automations.hubDown') }]}
-        />
-      ) : n !== null && n > 0 ? (
-        <FittingTail
-          testId="sidebar-automations-tail"
-          className={`${ROW_TRAIL} text-mini tabular-nums ${SEGNALE_ATTESA}`}
-          label={tr('automations.toFix', { n })}
-          variants={[{ node: tr('automations.toFix', { n }) }, { node: String(n) }]}
-        />
-      ) : (
-        <span data-testid="sidebar-automations-tail" className="min-w-0 flex-1" />
-      )}
+      <span className={NAV_TILE_LABEL} data-row-name="automations">{tr('automations.open')}</span>
     </DoorRow>
   );
 }

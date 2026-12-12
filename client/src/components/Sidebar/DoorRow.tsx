@@ -22,7 +22,7 @@ import { useT } from '@/hooks/useT';
 import { useMobile } from '@/hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
-import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET, NAV_TILE } from '@/lib/selectionStyles';
 import { TabStateRail } from './TabStateRing';
 import { RowMenuItem } from './RowMenuItem';
 
@@ -34,7 +34,7 @@ export interface DoorRowMenuExtra {
   testId?: string;
 }
 
-export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, onClose, menuExtra = [], rowProps, children }: {
+export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, onClose, menuExtra = [], rowProps, tile = false, children }: {
   paneId: string;
   /** The tab's name, for the circle's and the menu's labels. */
   name: string;
@@ -50,6 +50,8 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
   menuExtra?: DoorRowMenuExtra[];
   /** Drag and long-press handlers of a row that has them (the Board). */
   rowProps?: HTMLAttributes<HTMLDivElement> & Record<string, unknown>;
+  /** A tile of the navigation row (glyph over name) instead of a full-width row. */
+  tile?: boolean;
   children: ReactNode;
 }) {
   const tr = useT();
@@ -82,13 +84,15 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
         if (!e.currentTarget.contains(e.target as Node)) return;
         setMenu({ x: e.clientX, y: e.clientY });
       }}
-      className={`group ${ROW_CARD} flex flex-shrink-0 cursor-default items-center gap-2 leading-none ${ROW_PX} ${ROW_H} select-none outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
-        sidebarRowCard({ focused, tab: open ? 'open' : 'closed' })
-      }`}
-      style={{ width: `calc(100% - ${ROW_INSET * 2}px)` }}
+      className={tile
+        ? `group ${NAV_TILE} cursor-default outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${sidebarRowCard({ focused, tab: open ? 'open' : 'closed', inline: true })}`
+        : `group ${ROW_CARD} flex flex-shrink-0 cursor-default items-center gap-2 leading-none ${ROW_PX} ${ROW_H} select-none outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+            sidebarRowCard({ focused, tab: open ? 'open' : 'closed' })
+          }`}
+      style={tile ? undefined : { width: `calc(100% - ${ROW_INSET * 2}px)` }}
     >
       {children}
-      {open && onClose && (
+      {open && onClose && !tile && (
         <TabStateRail className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`} paneId={paneId} name={name} onCloseTab={onClose} />
       )}
       {menu && (
