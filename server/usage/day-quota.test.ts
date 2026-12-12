@@ -118,6 +118,13 @@ describe("the gate on a percentage", () => {
     expect(readProjectLimitSetting(db, "new")).toMatchObject({ unit: "points", value: 7, chosen: false, limit: 7 });
   });
 
+  test("unconfigured project with an unknown day quota: value is the default, limit null; an agent home has no value", () => {
+    db.run("UPDATE app_settings SET quota_default_limit = 10, quota_default_unit = 'pct' WHERE id = 1");
+    expect(readProjectLimitSetting(db, "fresh")).toMatchObject({ value: 10, chosen: false, limit: null });
+    noteAgentHomeProject("home", "/x/.topics/agents/a");
+    expect(readProjectLimitSetting(db, "home")).toMatchObject({ value: null, chosen: false, limit: null });
+  });
+
   test("a project without a row pauses above the default; an explicit None never does", () => {
     const quota50 = { dayQuotaPoints: 50, defaults: { value: 10, unit: "pct" as const } };
     expect(pauseState(null, 45, NOW, quota50).paused).toBe(true);

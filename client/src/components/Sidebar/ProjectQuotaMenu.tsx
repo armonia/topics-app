@@ -49,9 +49,9 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((body: { limit: number | null; value: number | null; unit: QuotaLimitUnit; chosen: boolean }) => {
         if (cancelled) return;
-        // Unconfigured: the default is in force (`body.limit`), so the menu shows it as the applied value;
-        // "none" stays an explicit choice. An agent home gets no default (`limit` null).
-        setLimit(body.chosen ? body.value : body.limit === null ? null : body.value);
+        // Unconfigured: the default is in force (`body.value`), so the menu shows it as the applied value;
+        // "none" stays an explicit choice. An agent home gets no default (`value` null; `limit` is also null when the day quota is unknown).
+        setLimit(body.value);
         setProposal(body.chosen ? null : body.value);
         setUnit(body.unit);
       })

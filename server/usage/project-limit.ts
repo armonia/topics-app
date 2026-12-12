@@ -140,7 +140,7 @@ export function readProjectLimitSetting(db: Database, projectId: string, nowMs: 
   const unit = stored === undefined ? ctx.defaults.unit : unitOfRow(row?.limit_unit, ctx);
   return {
     unit,
-    value: stored === undefined ? ctx.defaults.value : stored,
+    value: stored === undefined ? (ctx.noDefault?.has(projectId) ? null : ctx.defaults.value) : stored,
     chosen: stored !== undefined,
     limit: resolveProjectLimit(projectId, stored, { unit, ctx }),
   };
