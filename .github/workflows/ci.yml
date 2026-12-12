@@ -164,10 +164,6 @@ jobs:
       superseded: ${{ steps.supersede.outputs.superseded }}
       # On a pull request: true when e2e or unit run a SUBSET of what main runs.
       reduced: ${{ steps.impact.outputs.reduced }}
-      # ON A PULL REQUEST the e2e plan is made here ("Plan the e2e shards of this pull
-      # request" below) and prepare-e2e is skipped. Empty on merge_group and push.
-      e2e_plan_ok: ${{ steps.pr-plan.outputs.ok }}
-      e2e_shards: ${{ steps.pr-plan.outputs.shards }}
     steps:
       # Only the directories the script reads: it builds the import closure of what
       # the macOS and Windows legs execute (scripts/ci-changes.ts, osSensitiveFiles),
@@ -287,16 +283,32 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      # THE E2E PLAN OF A PULL REQUEST, MADE IN THIS JOB (verdict of a PR in minutes).
-      # It was `prepare-e2e`, a job of its own after `changes` and `e2e placement`: it
-      # queued for a runner and installed the deps again for ~30 s of work, and on a PR
-      # it ended at p50 5.2, p90 12.8 min from the start of the run (68 runs). Here the
-      # diff is already fetched (step `impact`), so the shards start right after `changes`,
-      # in one wave: no prepare-e2e, no client-bundle in front of them.
-      # ONLY pull_request: merge_group and push keep prepare-e2e and the whole tier
-      # (scripts/ci-pr-jobs.test.ts). Fails open: no `ok`, every shard runs the whole tier.
+  # THE E2E PLAN OF A PULL REQUEST: A JOB OFF THE CRITICAL PATH.
+  # The plan (61 s: deps install, impact, plan) used to be a step of `changes`, which every
+  # other job waits for, so unit-scope, gates and the unit shards started a minute late for
+  # a plan only the e2e shards read. Here only `e2e` waits for it. ONLY pull_request:
+  # merge_group and push keep prepare-e2e and the whole tier (scripts/ci-pr-jobs.test.ts).
+  # Fails open: no `ok`, every shard runs the whole tier.
+  pr-e2e-plan:
+    timeout-minutes: 10
+    needs: [changes, light-placement]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.e2e == 'true' }}
+    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (vars.PERMANENT_NODE_CI || '1') != '0' && github.event.pull_request.head.repo.full_name == github.repository) && 'permanent-quick' || needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.pr-plan.outputs.ok }}
+      shards: ${{ steps.pr-plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
       - name: Setup Node (plan of the PR)
-        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.e2e == 'true' }}
+        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true' }}
         continue-on-error: true
         uses: actions/setup-node@v5
         with:
@@ -304,7 +316,7 @@ jobs:
 
       # Restore only: the shards save this key after rebuilding node-pty, which this job skips.
       - name: Restore node_modules (plan of the PR)
-        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.e2e == 'true' }}
+        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
@@ -315,13 +327,14 @@ jobs:
 
       - name: Plan the e2e shards of this pull request
         id: pr-plan
-        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.e2e == 'true' }}
+        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true' }}
         continue-on-error: true
         timeout-minutes: 5
         env:
           E2E_TIER: pr
         run: |
           git sparse-checkout disable
+          git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" || true
           bun install --frozen-lockfile --ignore-scripts
           (cd client && bun install --frozen-lockfile)
           only=()
@@ -490,7 +503,8 @@ jobs:
       # history of both parents (the same fetch `e2e (0)` does); it also leaves `origin/main` as a ref.
       - name: Fetch the base with its history (pull request)
         if: ${{ github.event_name == 'pull_request' }}
-        run: git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main
+        # Blobless: the selection reads commits and trees, a blob it needs is fetched on demand.
+        run: git fetch --no-tags --filter=blob:none --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main
 
       # THE QUARANTINE (scripts/ci-quarantine.ts): the state lives on the `ci-state` branch, so a
       # flake does not cost main a commit. Missing branch = empty state = the strict gate. HEAD^1 is
@@ -2003,8 +2017,8 @@ jobs:
     # the green `hcloud` job, and a shard sent back to that run's label would wait
     # forever for runners already given back. A re-run shard goes to ubuntu-latest.
     runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
-    needs: [changes, prepare-e2e, hcloud, client-bundle]
-    # On a pull request prepare-e2e is skipped on purpose and the plan comes from `changes`.
+    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]
+    # On a pull request prepare-e2e is skipped on purpose and the plan comes from `pr-e2e-plan`.
     if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}
     # WHEN NOTHING THE SHARDS READ HAS CHANGED the matrix is the single job `e2e (0)`
     # and only its first step runs; every other step of this job carries
@@ -2096,7 +2110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.e2e == 'false' && '[0]' || (github.event_name == 'pull_request' && (needs.changes.outputs.e2e_shards || '[0, 1, 2, 3, 4, 5, 6, 7, 8]') || '[1, 2, 3, 4, 5, 6, 7, 8]')) }}
+        shard: ${{ fromJSON(needs.changes.outputs.e2e == 'false' && '[0]' || (github.event_name == 'pull_request' && (needs.pr-e2e-plan.outputs.shards || '[0, 1, 2, 3, 4, 5, 6, 7, 8]') || '[1, 2, 3, 4, 5, 6, 7, 8]')) }}
     steps:
       - name: Nothing the e2e shards read has changed
         if: ${{ needs.changes.outputs.e2e == 'false' }}
@@ -2341,7 +2355,7 @@ jobs:
           echo "path=$bin" >> "$GITHUB_OUTPUT"
 
       - name: Scarica il piano di sharding
-        if: ${{ matrix.shard != 0 && (github.event_name == 'pull_request' && needs.changes.outputs.e2e_plan_ok || needs.prepare-e2e.outputs.plan-ok) == 'true' }}
+        if: ${{ matrix.shard != 0 && (github.event_name == 'pull_request' && needs.pr-e2e-plan.outputs.ok || needs.prepare-e2e.outputs.plan-ok) == 'true' }}
         uses: actions/download-artifact@v4
         with:
           name: e2e-plan-pr

@@ -1339,3 +1339,23 @@ scartato NON SHALL essere rilanciati.
 
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
+
+### Requirement: GATE-36 — Il piano e2e della PR sta fuori dal percorso critico e i test dei file toccati girano una volta
+
+Su `pull_request` il piano delle shard e2e SHALL essere fatto dal job `pr-e2e-plan`, che aspetta solo `changes` e
+che solo `e2e` aspetta: `changes`, `gates`, `unit-scope`, `unit-shard` e `unit` NON SHALL dipendere da esso, nemmeno
+in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
+(`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
+SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse dipendenze, stesso testo, stessa matrice).
+
+#### Scenario: PR stretta
+- **THEN** il piano e2e non ritarda gates e unit, e i test toccati girano solo in `gates`
+
+#### Scenario: PR larga
+- **THEN** i test toccati girano solo negli `unit-shard`
+
+#### Scenario: merge_group e push
+- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto a `origin/main`
+
+#### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
+- **THEN** il test SHALL diventare rosso

@@ -390,8 +390,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
 
   /** The value of a dotted name, for the few contexts ci.yml reads in the e2e family. Anything else throws. */
   function lookup(path: string, ctx: Ctx): unknown {
-    // The impact-chosen shard list of a PR, planned in `changes`; empty = the fallback list.
-    if (path === "needs.changes.outputs.e2e_shards") return ctx.shards ?? "";
+    // The impact-chosen shard list of a PR, planned in `pr-e2e-plan`; empty = the fallback list.
+    if (path === "needs.pr-e2e-plan.outputs.shards") return ctx.shards ?? "";
     const changes = /^needs\.changes\.outputs\.(\w+)$/.exec(path);
     if (changes) return (ctx.answer as Record<string, string>)[changes[1]!] ?? "";
     if (path === "needs.prepare-e2e.outputs.plan-ok") return "";
