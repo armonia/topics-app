@@ -54,9 +54,9 @@
 # a governed runner that is not busy is a place whatever its status. The pool check above
 # (a light runner online) proves the node and its governor are up; the governor still decides
 # when the job starts, clients first (#2896: a client job queued first gets the next place).
-# A runner that is offline because it is really dead also counts. The damage is bounded: the
-# label is shared, so any live runner 1..N takes the job, and only if ALL of them are dead while
-# the light runners on the same machine are alive would a job wait.
+# A runner that is offline because it is really dead also counts, but only while another runner of the
+# label is online (busy or idle): with ALL of them offline the job goes to GitHub, never to a label
+# that may have no live runner left.
 # No extra REST call: the runner list is read once and the third count comes from the jobs
 # already read.
 #
@@ -116,17 +116,25 @@ is_release() {  # true when PR_NUMBER carries RELEASE_LABEL
 
 queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLOW_POOL> <running hosted>" over the active runs of the repo
   local ids id
-  ids=$( { gh_api GET "/actions/runs?status=queued&per_page=$MAX_RUNS"; gh_api GET "/actions/runs?status=in_progress&per_page=$MAX_RUNS"; } 2>/dev/null |
-    jq -r '.workflow_runs[]?.id' 2>/dev/null | sort -u | head -n "$MAX_RUNS")
+  local all; all=$( { gh_api GET "/actions/runs?status=queued&per_page=$MAX_RUNS"; gh_api GET "/actions/runs?status=in_progress&per_page=$MAX_RUNS"; } 2>/dev/null |
+    jq -r '.workflow_runs[]?.id' 2>/dev/null | sort -u)
+  ids=$(printf '%s\n' $all | head -n "$MAX_RUNS")
   # in parallel (~30 active runs one after the other took ~25 s), one file each: a shared
   # pipe would interleave the JSON of different responses
   local d; d=$(mktemp -d)
   export -f gh_api; export GH_TOKEN GITHUB_REPOSITORY d
   printf '%s\n' $ids | xargs -P 10 -I{} bash -c 'gh_api GET "/actions/runs/{}/jobs?per_page=100" > "$d/{}.json" 2>/dev/null || rm -f "$d/{}.json"'
+  # The running count must be COMPLETE to send a job to GitHub (11/12 verifier: one failed /jobs call dropped 38 running
+  # hosted jobs and sent the run to GitHub at 39/40). A run whose jobs were not read, a run list cut at MAX_RUNS or a
+  # jobs page cut at 100 prints "?" for it: main then keeps the rule without the GitHub branch (fail open).
+  local want got full=1
+  want=$(printf '%s\n' $ids | grep -c .); got=$(find "$d" -name '*.json' | grep -c .)
+  { [ "$want" -eq "$got" ] && [ "$(printf '%s\n' $all | grep -c .)" -lt "$MAX_RUNS" ]; } || full=0
   cat "$d"/*.json 2>/dev/null |
-    jq -s --arg l "$POOL" --arg r "$OVERFLOW_POOL" 'def hosted: any(.labels[]; test("^(ubuntu|windows|macos)-"));
+    jq -s --arg l "$POOL" --arg r "$OVERFLOW_POOL" --argjson full "$full" 'def hosted: any(.labels[]; test("^(ubuntu|windows|macos)-"));
+      ($full == 1 and all(.[]; (.total_count // 0) <= (.jobs | length))) as $complete |
       [.[].jobs[]?] as $all | [$all[] | select(.status == "queued")] |
-      "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(hosted)] | length) \([.[] | select(any(.labels[]; . == $r))] | length) \([$all[] | select(.status == "in_progress" and hosted)] | length)"' -r 2>/dev/null
+      "\([.[] | select(any(.labels[]; . == $l))] | length) \([.[] | select(hosted)] | length) \([.[] | select(any(.labels[]; . == $r))] | length) \(if $complete then ([$all[] | select(.status == "in_progress" and hosted)] | length) else "?" end)"' -r 2>/dev/null
   rm -rf "$d"
 }
 
@@ -169,18 +177,23 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   [ "$(online_with "$POOL" idle)" -gt 0 ] 2>/dev/null && { echo "$POOL"; return; }
   read -r ql qh qr hr <<<"$(queued_counts)"
   [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
-  # ql/n <= qh/HOSTED_SLOTS, in integers
-  if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
   echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?} hosted-running=${hr:-?}" >&2
   # The governor's real free places: online idle overflow runners (see the header). With none left, the org's hosted
-  # jobs (queued + running, every repo: the cap is the org's) below HOSTED_CAP send the run to GitHub. The org count
-  # is read only here, after the cheap checks; unreadable or incomplete keeps today's rule (fail open).
+  # jobs (queued + running, every repo: the cap is the org's) below HOSTED_CAP send the run to GitHub. BEFORE the queue
+  # comparison (verifier, 11/12 incident): with both queues empty `0 <= 0` picked the busy light pool while GitHub had
+  # free places. Unreadable or incomplete counts keep the rule below (fail open).
   if [[ ${hr:-} =~ ^[0-9]+$ && ${qr:-} =~ ^[0-9]+$ ]] && [ "$EVENT_NAME" != "pull_request" ] &&
     [ "$(online_with "$OVERFLOW_POOL" idle)" -le "$qr" ] 2>/dev/null; then
     ho=$(org_hosted_others 2>/dev/null)
     if [[ $ho =~ ^[0-9]+$ ]] && [ $((hr + qh + ho)) -lt "$HOSTED_CAP" ]; then echo ""; return; fi
   fi
-  if [ "$EVENT_NAME" != "pull_request" ] && [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
+  # ql/n <= qh/HOSTED_SLOTS, in integers
+  if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
+  # A paused (offline) overflow runner is a place only while at least one runner of that label is ONLINE: that proves
+  # the governed Listeners are alive and the governor can wake one. All of them offline may be all dead, and a job on
+  # a label nobody serves waits forever (verifier, 11/12), so then GitHub.
+  if [ "$EVENT_NAME" != "pull_request" ] && [ "$qh" -gt 0 ] && [[ ${qr:-} =~ ^[0-9]+$ ]] &&
+    [ "$(online_with "$OVERFLOW_POOL")" -gt 0 ] 2>/dev/null && [ "$(not_busy_with "$OVERFLOW_POOL")" -gt "$qr" ] 2>/dev/null; then
     echo "$OVERFLOW_POOL"
   else
     echo ""

@@ -21,9 +21,10 @@ gh_api() {
   case "$m $p" in
     "GET /actions/runners?"*) echo x >> "$STATE.reads"; jq '{runners}' "$STATE" ;;
     "GET /issues/"*"/labels") jq '.prlabels // []' "$STATE" ;;
-    "GET /actions/runs?status=queued"*) jq '{workflow_runs: [{id: 1}]}' "$STATE" ;;
+    "GET /actions/runs?status=queued"*) jq '{workflow_runs: ([{id: 1}] + (if .run2fails then [{id: 2}] else [] end))}' "$STATE" ;;
     "GET /actions/runs?"*) echo '{"workflow_runs":[]}' ;;
     "GET /actions/runs/1/jobs"*) jq '{jobs: (.jobs // [])}' "$STATE" ;;
+    *) return 22 ;;  # e.g. run 2's jobs (.run2fails): the API error curl -f gives
   esac
 }
 # The rest of the org (.org in the state: {broken, repos: {name: [job status...]}}), one run per repo, all hosted jobs.
@@ -73,9 +74,16 @@ ok "no light runner -> GitHub" "$(place "$tmp/none.json")" ""
 seed "online:false:permanent-light online:true:permanent-light" "$tmp/mixed.json"
 ok "one free, one busy -> label" "$(place "$tmp/mixed.json")" "permanent-light"
 
-# Both online but busy: still our label, a short queue beats the hosted cap.
-seed "online:true:permanent-light online:true:permanent-light" "$tmp/full.json"
-ok "pool online but busy -> label" "$(place "$tmp/full.json")" "permanent-light"
+# Both online but busy with GitHub at its cap (40 running): still our label, a short queue beats the hosted cap.
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/full.json"; queue "$tmp/full.json" 0 0 0 40
+ok "pool online but busy, hosted at cap -> label" "$(place "$tmp/full.json")" "permanent-light"
+
+# DEFECT 1 (verifier, the 11/12 incident): both light runners busy, every queue empty, 1 hosted job of 40 running.
+# `0 <= 0` used to pick the busy pool before the hosted cap was read: push and merge group waited behind 2 busy runners.
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/inc.json"; queue "$tmp/inc.json" 0 0 0 1
+ok "push, light busy, queues empty, hosted 1/40 -> GitHub" "$(EVENT=push place "$tmp/inc.json")" ""
+ok "merge group, light busy, queues empty, hosted 1/40 -> GitHub" "$(EVENT=merge_group place "$tmp/inc.json")" ""
+ok "pull request, light busy, queues empty -> label (no org reads)" "$(EVENT=pull_request place "$tmp/inc.json")" "permanent-light"
 
 # A runner carrying another repo's label of the same name does not count: the
 # pool filter is only the label, scoped per-repo by GITHUB_REPOSITORY already.
@@ -106,7 +114,7 @@ ok "PR without the label -> queues decide" "$(PR=2768 place "$tmp/rel.json")" ""
 # Release runner offline: the release falls back to the normal rule.
 seed "online:true:permanent-light offline:false:permanent-release" "$tmp/reloff.json"
 jq '.prlabels = [{name: "rilascio"}]' "$tmp/reloff.json" > "$tmp/reloff2.json"
-ok "release runner offline -> normal rule" "$(PR=2768 place "$tmp/reloff2.json")" "permanent-light"
+ok "release runner offline -> normal rule" "$(EVENT=pull_request PR=2768 place "$tmp/reloff2.json")" "permanent-light"
 
 # Release runners online but all busy (10/12 15:45, #2819: node at the governor cap, 60+ min queued): the normal rule,
 # here the hosted queue is empty so GitHub.
@@ -133,7 +141,8 @@ ok "governed place already claimed -> GitHub" "$(place "$tmp/ovf1.json")" ""
 seed "online:true:permanent-light online:true:permanent-light online:true:permanent,permanent-overflow $P0" "$tmp/ovf2.json"; queue "$tmp/ovf2.json" 30 62
 ok "governed runners busy -> GitHub" "$(place "$tmp/ovf2.json")" ""
 # Paused (offline) and idle IS a free place (11/12 01:26: nodes 1, 2, 4 paused and free, the hosted queue full): the governor wakes a paused runner only for a job queued on its own label.
-seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow $P0" "$tmp/ovf4.json"; queue "$tmp/ovf4.json" 30 62 0 40
+# One governed runner online and busy proves the Listeners alive (defect 4 below).
+seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow online:true:permanent,permanent-overflow $P0" "$tmp/ovf4.json"; queue "$tmp/ovf4.json" 30 62 0 40
 ok "governed runner paused, hosted full -> overflow" "$(place "$tmp/ovf4.json")" "permanent-overflow"
 # The node down (no light runner online, governed ones offline too): GitHub, never a label nobody claims.
 seed "offline:false:permanent-light offline:false:permanent,permanent-overflow" "$tmp/ovf5.json"; queue "$tmp/ovf5.json" 30 62
@@ -185,6 +194,24 @@ jq '.org = {broken: true}' "$tmp/cap.json" > "$tmp/orgbad.json"; queue "$tmp/org
 ok "org count unreadable -> node (fail open)" "$(EVENT=push place "$tmp/orgbad.json")" "permanent-overflow"
 # Too many active runs to count within ORG_MAX_CALLS: incomplete, so the node as today.
 ok "org count incomplete -> node (fail open)" "$(ORG_MAX_CALLS=2 EVENT=push place "$tmp/snap.json")" "permanent-overflow"
+
+# DEFECT 2 (verifier): run 1 has 6 light + 1 hosted queued, run 2 has 38 hosted running but its /jobs call fails.
+# The running count is incomplete, so never GitHub at a real 39/40: the overflow (a governed runner paused, one busy).
+seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow online:true:permanent,permanent-overflow" "$tmp/pf.json"
+queue "$tmp/pf.json" 6 1; jq '.run2fails = true' "$tmp/pf.json" > "$tmp/pf2.json"
+ok "one jobs call fails -> not GitHub" "$(EVENT=push place "$tmp/pf2.json")" "permanent-overflow"
+# A run list cut at MAX_RUNS is incomplete too.
+ok "run list at MAX_RUNS -> not GitHub" "$(MAX_RUNS=1 EVENT=push place "$tmp/pf.json")" "permanent-overflow"
+ok "same counts, every call read -> GitHub" "$(EVENT=push place "$tmp/pf.json")" ""
+
+# DEFECT 3 (verifier): PERMANENT_NODE_CI=0 must keep every job off the node, the quick slot included.
+ok "every permanent-quick runs-on is gated by PERMANENT_NODE_CI" \
+  "$(grep "runs-on:.*'permanent-quick'" "$here/../.github/workflows/ci.yml" | grep -vc PERMANENT_NODE_CI)" "0"
+
+# DEFECT 4 (verifier): every overflow runner offline and none online: maybe all dead, never their label.
+seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow offline:false:permanent,permanent-overflow" "$tmp/dead.json"
+queue "$tmp/dead.json" 30 62 0 40
+ok "all overflow runners offline -> not overflow" "$(EVENT=push place "$tmp/dead.json")" ""
 
 # The runner list is read ONCE per decision, whatever the path (REST quota of RUNNER_ADMIN_TOKEN).
 reads() { rm -f "$1.reads"; place "$1" >/dev/null 2>&1; wc -l < "$1.reads" | tr -d ' '; }
