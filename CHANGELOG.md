@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.94 — 2026-12-12
+
+### Sotto il cofano
+- cache del setup, macOS e tauri solo se toccati, un job di qualità sulla PR (#3161)
+
 ## 2.5.93 — 2026-12-11
 
 ### Sotto il cofano
