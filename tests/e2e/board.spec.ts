@@ -26,6 +26,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
 // the state left behind by the specs before it. See fixtures/hermetic.ts.
@@ -106,22 +107,7 @@ async function openProjectBoard(page: Page) {
   // that is in the DOM but not on screen; clicking it used to hang on
   // "visible, enabled and stable" until the whole 60s test budget was gone —
   // which is how this file went red in a full-suite run while passing alone.
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const count = await triggers.count();
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    const clicked = await t.click({ timeout: 3000 }).then(() => true, () => false);
-    if (!clicked) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) {
-      opened = true;
-      break;
-    }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -470,50 +456,24 @@ test.describe("Kanban board", () => {
    * quindi non restava nemmeno il «+N» a dire che mancava qualcosa. Una
    * funzione intera scomparsa senza un rosso. Adesso il rosso c'è.
    */
-  test("BOARD-14: la riga della board mostra i progetti dei task aperti", async ({ page }) => {
-    await apiCreateTask(page.request, { text: `Chip probe ${Date.now()}`, status: "todo" });
+  test("BOARD-14: il tile Board mostra i conteggi dei task aperti, dentro il tile", async ({ page }) => {
+    // Since LAYOUT-43 (card 0b363072) the per-project chips are gone from the
+    // Board row: each project's own Board sub-tab says whose tasks they are.
+    // What stays on the tile is the work in progress, and it must sit inside it.
+    await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" });
     await resetPaneStore(page.request, []);
     await page.goto("/");
 
-    const row = page.getByTestId("sidebar-board-generale");
-    await expect(row).toBeVisible({ timeout: 15000 });
+    const tile = page.getByTestId("sidebar-board-generale");
+    await expect(tile).toBeVisible({ timeout: 15000 });
+    const count = tile.getByTestId("board-count-in_progress");
+    await expect(count, "nessun conteggio sul tile della board").toBeVisible({ timeout: 10000 });
+    await expect(tile.locator('[data-testid^="board-project-"]'), "le pastiglie dei progetti sono state tolte").toHaveCount(0);
 
-    // Almeno una pastiglia di progetto, con una larghezza VERA: un contenitore
-    // collassato renderebbe gli elementi «presenti» ma larghi zero, che è
-    // esattamente il modo in cui il difetto era invisibile.
-    // `:not([data-testid="board-project-more"])`: il «+N» condivide il PREFISSO
-    // e `.first()` poteva cadere su di lui — misurando un elemento che non è una
-    // pastiglia. E il rettangolo si POLLA invece di leggerlo una volta: le
-    // pastiglie compaiono quando la sonda dell'icona atterra (dall'08/08 la riga
-    // mostra solo i progetti con un'icona), quindi fra il controllo di
-    // visibilità e la misura l'elemento può staccarsi — `boundingBox()` torna
-    // null e il test muore su un difetto che non esiste.
-    const chip = row
-      .locator('[data-testid^="board-project-"]:not([data-testid="board-project-more"])')
-      .first();
-    await expect(chip, "nessun progetto sulla riga della board").toBeVisible({ timeout: 10000 });
-    let box: { x: number; y: number; width: number; height: number } | null = null;
-    await expect
-      .poll(async () => { box = await chip.boundingBox(); return box?.width ?? 0; }, { timeout: 10000 })
-      .toBeGreaterThan(0);
-    box = box!;
-    // 28 = `CHIP_W_ICON`, il PAVIMENTO dichiarato: la pastiglia più stretta che
-    // il layout ammette — 8 di padding più i 20 dello slot dell'icona. Sotto
-    // quella misura non c'è un degrado, c'è un contenitore collassato.
-    expect(Math.round(box.width), "la pastiglia esiste ma è larga zero").toBeGreaterThanOrEqual(28);
-    // E porta l'ICONA, che dall'08/08 è l'unica identità che la pastiglia
-    // mostra: se questa <img> non c'è, il progetto non aveva titolo di stare
-    // sulla riga e la pastiglia è un guscio.
-    await expect(
-      chip.locator('img[src*="/api/projects/icon"]'),
-      "la pastiglia non porta l'icona del progetto",
-    ).toBeVisible({ timeout: 10000 });
-
-    // E sta DENTRO la riga, non le sborda a destra.
-    const rowBox = (await row.boundingBox())!;
-    expect(Math.round(box.x + box.width), "la pastiglia sborda dalla riga").toBeLessThanOrEqual(
-      Math.round(rowBox.x + rowBox.width) + 1,
-    );
+    const box = (await count.boundingBox())!;
+    const tileBox = (await tile.boundingBox())!;
+    expect(Math.round(box.x + box.width), "il conteggio sborda dal tile").toBeLessThanOrEqual(Math.round(tileBox.x + tileBox.width) + 1);
+    expect(Math.round(box.x), "il conteggio sborda dal tile").toBeGreaterThanOrEqual(Math.round(tileBox.x) - 1);
   });
 
   /**

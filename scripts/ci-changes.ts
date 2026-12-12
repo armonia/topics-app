@@ -188,6 +188,8 @@ export type Verdict = {
   run: Record<Surface, boolean>;
   /** The systems `tauri` runs on, empty when it does not run. */
   tauriSystems: string[];
+  /** A file whose behaviour differs on macOS changed: the macOS legs of a pull request run (5 macOS slots in all). */
+  macos: boolean;
   why: Record<Surface, string>;
 };
 
@@ -199,6 +201,7 @@ export function runEverything(why: string): Verdict {
   return {
     run: { e2e: true, tauri: true, processGroups: true },
     tauriSystems: [...ALL_TAURI_SYSTEMS],
+    macos: true,
     why: { e2e: why, tauri: why, processGroups: why },
   };
 }
@@ -223,6 +226,7 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   return {
     run: { e2e: outsideInert !== undefined, tauri: tauriHit !== undefined, processGroups: processHit !== undefined },
     tauriSystems: tauriHit === undefined ? [] : [...(everySystem ? ALL_TAURI_SYSTEMS : SERVER_ONLY_TAURI_SYSTEMS)],
+    macos: everySystem,
     why: {
       e2e: outsideInert ? `${outsideInert} is read by the shards` : `all ${files.length} files are inert for the shards`,
       tauri: tauriHit ? `${tauriHit} is an input of the job${everySystem ? "" : ", on Ubuntu only"}` : none,
@@ -292,7 +296,7 @@ export async function previousPushIsGreen(repo: string, sha: string, token: stri
 
 /** `name=value` lines for the outputs of the job. */
 export function renderOutputs(verdict: Verdict): string[] {
-  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`];
+  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`, `macos=${verdict.macos}`];
 }
 
 type EventPayload = { pull_request?: { number?: number }; before?: string; after?: string; forced?: boolean };
