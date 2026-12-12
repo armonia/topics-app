@@ -52,6 +52,9 @@ export interface MachineStore {
   getOffloadCleanup(id: string): { root: string | null; afterMin: number | null };
   /** Declare it: where the job folders live and the idle minutes after which one is an orphan. Both null = off. */
   setOffloadCleanup(id: string, root: string | null, afterMin: number | null): Machine | null;
+  /** The just-in-time runner broker settings of a machine (raw JSON, null = off). */
+  getOffloadConfig(id: string): string | null;
+  setOffloadConfig(id: string, json: string | null): Machine | null;
   /**
    * Insert-or-refresh a PAIRED node row, keyed by hostname like the local one.
    * `baseUrl` is where it answers; the device token never comes through here.
@@ -138,6 +141,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     setHostname: db.prepare(`UPDATE machines SET hostname = ?, updated_at = ? WHERE id = ? AND hostname = ?`),
     setSlots: db.prepare(`UPDATE machines SET slots = ?, updated_at = ? WHERE id = ?`),
     getOffload: db.prepare(`SELECT offload_root, offload_orphan_after_min FROM machines WHERE id = ?`),
+    getOffloadConfig: db.prepare(`SELECT offload_config FROM machines WHERE id = ?`),
+    setOffloadConfig: db.prepare(`UPDATE machines SET offload_config = ?, updated_at = ? WHERE id = ?`),
     setOffload: db.prepare(`UPDATE machines SET offload_root = ?, offload_orphan_after_min = ?, updated_at = ? WHERE id = ?`),
     insertNode: db.prepare(`
       INSERT INTO machines
@@ -374,6 +379,14 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     },
     setOffloadCleanup(id, root, afterMin) {
       stmts.setOffload.run(root, afterMin, new Date().toISOString(), id);
+      const row = stmts.getById.get(id);
+      return row ? rowToMachine(row) : null;
+    },
+    getOffloadConfig(id) {
+      return (stmts.getOffloadConfig.get(id) as { offload_config: string | null } | null)?.offload_config ?? null;
+    },
+    setOffloadConfig(id, json) {
+      stmts.setOffloadConfig.run(json, new Date().toISOString(), id);
       const row = stmts.getById.get(id);
       return row ? rowToMachine(row) : null;
     },
