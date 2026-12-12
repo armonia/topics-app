@@ -21,9 +21,10 @@ gh_api() {
   case "$m $p" in
     "GET /actions/runners?"*) echo x >> "$STATE.reads"; jq '{runners}' "$STATE" ;;
     "GET /issues/"*"/labels") jq '.prlabels // []' "$STATE" ;;
-    "GET /actions/runs?status=queued"*) jq '{workflow_runs: ([{id: 1}] + (if .run2fails then [{id: 2}] else [] end))}' "$STATE" ;;
+    "GET /actions/runs?status=queued"*) jq '{workflow_runs: (if .manyruns then [range(1; 21) | {id: .}] else [{id: 1}] + (if .run2fails then [{id: 2}] else [] end) end)}' "$STATE" ;;
     "GET /actions/runs?"*) echo '{"workflow_runs":[]}' ;;
     "GET /actions/runs/1/jobs"*) jq '{jobs: (.jobs // [])}' "$STATE" ;;
+    "GET /actions/runs/"*"/jobs"*) jq -e '.manyruns' "$STATE" >/dev/null || return 22; jq '{jobs: (.jobs // [])}' "$STATE" ;;
     *) return 22 ;;  # e.g. run 2's jobs (.run2fails): the API error curl -f gives
   esac
 }
@@ -93,13 +94,23 @@ ok "merge group, 1 light idle -> pool (unchanged)" "$(EVENT=merge_group place "$
 cp "$tmp/pr1.json" "$tmp/prfull.json"; queue "$tmp/prfull.json" 0 6 0 40
 ok "pull request, 1 light idle, GitHub full -> pool" "$(EVENT=pull_request place "$tmp/prfull.json")" "permanent-light"
 cp "$tmp/pr1.json" "$tmp/prq.json"; queue "$tmp/prq.json" 0 2 0 10
-ok "pull request, 1 light idle, 2 hosted queued but org within cap -> GitHub" "$(EVENT=pull_request place "$tmp/prq.json")" ""
+ok "pull request, 1 light idle, 2 hosted queued -> pool (no org reads)" "$(EVENT=pull_request place "$tmp/prq.json")" "permanent-light"
 jq '.org.broken = true' "$tmp/prq.json" > "$tmp/prqb.json"
-ok "pull request, hosted queued, org unreadable -> pool (fail open)" "$(EVENT=pull_request place "$tmp/prqb.json")" "permanent-light"
+ok "pull request, hosted queued, org unreadable -> pool (the org is never read)" "$(EVENT=pull_request place "$tmp/prqb.json")" "permanent-light"
 seed "$(for i in $(seq 1 11); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
 ok "pull request, an idle light runner per job -> pool" "$(EVENT=pull_request place "$tmp/pr11.json")" "permanent-light"
 jq '.run2fails = true' "$tmp/prq.json" > "$tmp/prdown.json"
-ok "pull request, a jobs read fails -> pool (fail open)" "$(EVENT=pull_request place "$tmp/prdown.json")" "permanent-light"
+ok "pull request, a jobs read fails -> GitHub (fail open to ubuntu-24.04)" "$(EVENT=pull_request place "$tmp/prdown.json")" ""
+# AT MOST 5 REST CALLS FOR A PULL REQUEST (verifier 12/12: ~166 with GitHub full). 20 active runs, GitHub full.
+jq '.manyruns = true' "$tmp/prfull.json" > "$tmp/prmany.json"; : > "$tmp/prcalls"
+ok "pull request, GitHub full, 20 active runs -> pool" "$(CALLS=$tmp/prcalls EVENT=pull_request place "$tmp/prmany.json")" "permanent-light"
+ok "pull request decision spends at most 5 REST calls" "$([ "$(wc -l < "$tmp/prcalls")" -le 5 ] && echo yes || echo "$(wc -l < "$tmp/prcalls") calls")" "yes"
+ok "pull request decision never reads the org" "$(grep -c '/orgs/\|/repos/' "$tmp/prcalls")" "0"
+# HOSTED_SLOTS IS 40, the org's real cap, for push and merge group too: light 3 queued on 2 runners against 30 hosted
+# queued (GitHub at its cap, 40 running). 3/2 > 30/40, so the hosted queue is the shorter; with 20 slots 3/2 <= 30/20.
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/slots.json"; queue "$tmp/slots.json" 3 30 0 40
+ok "push, light 3/2, hosted 30 on 40 slots -> GitHub" "$(EVENT=push place "$tmp/slots.json")" ""
+ok "merge group, light 3/2, hosted 30 on 40 slots -> GitHub" "$(EVENT=merge_group place "$tmp/slots.json")" ""
 
 # Same incident with ONE overflow runner online and idle (verifier 12/12): push and merge group take it, never the
 # busy light pool; a pull request still never takes it.
@@ -194,7 +205,7 @@ ok "hosted has room -> GitHub" "$(place "$tmp/ovf3.json")" ""
 # MAIN NEVER BEHIND A PR (11/12, push run 48867280335): the overflow runners are the ones a push
 # and a merge group book for their e2e shards, so a pull request never takes them, while a push
 # and a merge group still do.
-ok "pull request, hosted full, governed runner idle -> GitHub" "$(EVENT=pull_request place "$tmp/ovf.json")" ""
+ok "pull request, hosted full, governed runner idle -> light pool, never overflow" "$(EVENT=pull_request place "$tmp/ovf.json")" "permanent-light"
 ok "push, hosted full, governed runner idle -> overflow" "$(EVENT=push place "$tmp/ovf.json")" "permanent-overflow"
 ok "merge group, hosted full, governed runner idle -> overflow" "$(EVENT=merge_group place "$tmp/ovf.json")" "permanent-overflow"
 # ci.yml must hand the event over, or every PR silently counts as a push.

@@ -2915,4 +2915,4 @@ jobs:
       - name: Red when a blocking job failed or was cancelled
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS"
+        run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS" --event "${{ github.event_name }}"
