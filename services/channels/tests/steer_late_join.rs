@@ -104,5 +104,10 @@ async fn a_message_put_back_by_a_lane_turn_settling_is_answered() {
     let rows = texts(&e.db, "SELECT id || ' ' || status || ' ' || COALESCE(error, '') FROM turns ORDER BY id");
     let said = texts(&e.db, "SELECT text FROM chat_log WHERE chat = '100@lid' ORDER BY t");
     assert!(rows.get(1).is_some_and(|r| r.starts_with("2 done")), "the second message was put back pending and never ran: {rows:?} said {said:?}");
+    // card 07a3d848, review: the 202 came after the turn in front had ended, so nothing was «in progress» to join
+    let joined_said = texts(&e.db, "SELECT detail FROM log WHERE what = 'unito_detto'");
+    assert!(joined_said.is_empty(), "a read note for a message joined into a turn already over: {joined_said:?}");
+    let read = texts(&e.db, "SELECT text FROM outbox WHERE chat = '100@lid' AND text LIKE '\u{1f4e5}%'");
+    assert!(read.is_empty(), "the read note went out after the turn in front had ended: {read:?}");
     std::fs::remove_dir_all(&e.dir).ok();
 }
