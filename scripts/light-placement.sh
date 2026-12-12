@@ -93,7 +93,24 @@ MAX_RUNS=${MAX_RUNS:-40}
 # not per decision (verifier 12/12: at 39/40 one decision sent ~10 jobs, so 49). Counted from the real workflow
 # (light-placement checks it out next to this script); unreadable means unknown, so never the GitHub branch.
 CI_YML=${CI_YML:-$(dirname "${BASH_SOURCE[0]}")/../.github/workflows/ci.yml}
-JOBS_PER_RUN=${JOBS_PER_RUN:-$(grep -c 'needs.light-placement.outputs.label' "$CI_YML" 2>/dev/null)}
+# Jobs, not runs-on lines (verifier 12/12: unit-shard is a 4-shard matrix, 8 lines placed 11 jobs). Per job whose
+# runs-on reads the label: 1 when the label is guarded by `matrix.os ==` (one leg only), else the product of its
+# inline matrix lists (`shard: [0, 1, 2, 3]`). A matrix this cannot read (fromJSON, multi-line lists) makes the
+# whole count unknown, so the GitHub branch is skipped rather than undercounted.
+count_label_jobs() {  # <ci.yml>: hosted jobs one decision places, empty when unreadable
+  awk '
+    function flush() { if (uses) { if (bad) unknown = 1; else total += (guarded ? 1 : width) } uses = 0; bad = 0; guarded = 0; width = 1; inmx = 0; mxbad = 0 }
+    BEGIN { width = 1 }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); next }
+    /^    matrix:/ || /^      matrix:/ { inmx = 1; next }
+    inmx && /^ *[A-Za-z0-9_-]+: *\[.*\] *$/ { l = $0; sub(/^[^[]*\[/, "", l); sub(/\].*$/, "", l); width *= split(l, a, ","); next }
+    inmx && /^        +[A-Za-z0-9_-]+:/ { mxbad = 1 }
+    /^    runs-on:/ { inmx = 0; if (index($0, "needs.light-placement.outputs.label")) { uses = 1; guarded = index($0, "matrix.os ==") > 0; bad = mxbad && !guarded } mxbad = 0 }
+    /^    [a-z-]+:/ && !/^    (strategy|runs-on):/ { inmx = 0 }
+    END { flush(); if (!unknown && total > 0) print total }
+  ' "$1" 2>/dev/null
+}
+JOBS_PER_RUN=${JOBS_PER_RUN:-$(count_label_jobs "$CI_YML")}
 
 gh_root() {  # <method> <absolute path>: the GitHub REST API, overridden by the test
   local m=$1 p=$2

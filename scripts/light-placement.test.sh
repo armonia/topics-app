@@ -93,13 +93,46 @@ ok "merge group, light busy, 1 overflow idle, queues empty, 1/40 -> overflow" "$
 ok "pull request, light busy, 1 overflow idle -> not overflow" "$(EVENT=pull_request place "$tmp/inco.json")" "permanent-light"
 
 # THE CAP IS PER JOB (verifier 12/12): one decision places JOBS_PER_RUN jobs, counted from the real ci.yml.
-ok "JOBS_PER_RUN counted from ci.yml" "$(bash -c "source '$here/light-placement.sh'; echo \$JOBS_PER_RUN")" \
-  "$(grep -c 'needs.light-placement.outputs.label' "$here/../.github/workflows/ci.yml")"
+# Jobs, not runs-on lines (verifier 12/12): 1 changes + 4 unit shards + process-groups ubuntu leg + gates + gates-2
+# + growth + living-doc + tauri ubuntu leg = 11. A new job (or shard) on the label must update this number.
+jpr=$(bash -c "source '$here/light-placement.sh'; echo \$JOBS_PER_RUN")
+ok "JOBS_PER_RUN counts the real ci.yml jobs, matrices included" "$jpr" 11
+cat > "$tmp/wf.yml" <<'EOW'
+jobs:
+  plain:
+    runs-on: ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+  sharded:
+    strategy:
+      matrix:
+        shard: [0, 1, 2]
+        node: [20, 22]
+    runs-on: ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+  legs:
+    strategy:
+      matrix:
+        os: ${{ fromJSON(needs.changes.outputs.systems) }}
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
+  hosted:
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+EOW
+ok "matrix widths multiply, an os-guarded leg is 1, other jobs 0" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/wf.yml'")" 8
+sed 's/^        os: .*/        shard: ${{ fromJSON(x) }}/; s/matrix.os == .ubuntu-latest. \&\& //' "$tmp/wf.yml" > "$tmp/wf2.yml"
+ok "an unreadable matrix on the label -> unknown count" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/wf2.yml'")" ""
 ok "ci.yml checks itself out for the placement" "$(sed -n '/light-placement:/,/run: echo/p' "$here/../.github/workflows/ci.yml" | grep -c '^ *\.github/workflows/ci.yml$')" "1"
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/c39.json"; queue "$tmp/c39.json" 0 0 0 39
 ok "push, light busy, hosted 39/40 -> not GitHub" "$(EVENT=push place "$tmp/c39.json")" "permanent-light"
 cp "$tmp/c39.json" "$tmp/c25.json"; queue "$tmp/c25.json" 0 0 0 25
 ok "push, light busy, hosted 25/40 -> GitHub" "$(EVENT=push place "$tmp/c25.json")" ""
+cp "$tmp/c39.json" "$tmp/c30.json"; queue "$tmp/c30.json" 0 0 0 30
+ok "push, light busy, hosted 30/40 (+11 = 41) -> not GitHub" "$(EVENT=push place "$tmp/c30.json")" "permanent-light"
+# The boundary: running + this decision's jobs == HOSTED_CAP fits, one more does not.
+cp "$tmp/c39.json" "$tmp/cedge.json"; queue "$tmp/cedge.json" 0 0 0 $((40 - jpr))
+ok "push, hosted CAP-JOBS -> GitHub" "$(EVENT=push place "$tmp/cedge.json")" ""
+cp "$tmp/c39.json" "$tmp/cover.json"; queue "$tmp/cover.json" 0 0 0 $((40 - jpr + 1))
+ok "push, hosted CAP-JOBS+1 -> not GitHub" "$(EVENT=push place "$tmp/cover.json")" "permanent-light"
 
 # A runner carrying another repo's label of the same name does not count: the
 # pool filter is only the label, scoped per-repo by GITHUB_REPOSITORY already.
