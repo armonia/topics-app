@@ -91,6 +91,35 @@ describe("landingFiles", () => {
     expect((await landingFiles(dir, "topics/x"))?.sort()).toEqual(["server/lib/ok.ts", "server/routes/auth.ts"]);
   }, WITH_REAL_GIT);
 
+  test("a stale local main does not count: the base is origin/main when the local main is its ancestor", async () => {
+    const dir = repo();
+    commit(dir, "client/src/x.tsx", "x\n", "remote only");
+    const remoteTip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "reset", "-q", "--hard", "HEAD~1");
+    git(dir, "update-ref", "refs/remotes/origin/main", remoteTip);
+    git(dir, "switch", "-q", "-c", "topics/x", remoteTip);
+    commit(dir, "server/a.ts", "a\n", "ramo: a");
+    git(dir, "switch", "-q", "main");
+
+    expect(await landingFiles(dir, "topics/x")).toEqual(["server/a.ts"]);
+  }, WITH_REAL_GIT);
+
+  test("without a remote ref, or with a local main ahead of it, the local main is the base", async () => {
+    const dir = repo();
+    git(dir, "switch", "-q", "-c", "topics/x");
+    commit(dir, "server/a.ts", "a\n", "ramo: a");
+    git(dir, "switch", "-q", "main");
+    expect(await landingFiles(dir, "topics/x")).toEqual(["server/a.ts"]);
+
+    const old = git(dir, "rev-parse", "HEAD").trim();
+    commit(dir, "client/src/y.tsx", "y\n", "local ahead");
+    git(dir, "update-ref", "refs/remotes/origin/main", old);
+    git(dir, "switch", "-q", "-c", "topics/z");
+    commit(dir, "server/b.ts", "b\n", "ramo: b");
+    git(dir, "switch", "-q", "main");
+    expect(await landingFiles(dir, "topics/z")).toEqual(["server/b.ts"]);
+  }, WITH_REAL_GIT);
+
   test("a branch or a repo git cannot read is unknown, never empty", async () => {
     const dir = repo();
     expect(await landingFiles(dir, "topics/non-esiste")).toBeNull();
