@@ -52,7 +52,7 @@ REMOTE_MNT = f"{REMOTE_VAULT}/private"
 # Nomi (non percorsi) mai portati. Valgono per ogni cartella, come un --exclude di rsync.
 EXCLUDE = ("settings.json", "settings.local.json", ".credentials*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
            ".env", ".env.*", "node_modules", ".git", ".cache", "cache", "caches", "backups", "__pycache__", ".DS_Store",
-           "history.jsonl", "*.sock", "*.lock", ".venv", "venv")
+           "history.jsonl", "*.sock", "*.lock", ".venv*", "venv", "*.log")
 
 
 def log(msg):
@@ -555,24 +555,51 @@ def bitlocker_state(t):
     return False, f"disco non cifrato (BitLocker spento su {drive})"
 
 
+def unit_files(u, extra=()):
+    """{rel: (signature, abs path)} for every file of a unit; the signature is size and mtime, like rsync's quick check."""
+    out = {}
+    for rel in u["rels"]:
+        for r, ap in iter_files(rel, extra):
+            try:
+                st = os.stat(ap)
+            except OSError:
+                continue
+            out[r] = (f"{st.st_size}:{st.st_mtime_ns}", ap)
+    return out
+
+
+def pc_delete(t, rels):
+    """Removes from the PC the files that are gone on the Mac, in batches that fit cmd.exe's 8191-char line."""
+    batch, size = [], 0
+    for r in rels + [None]:
+        part = None if r is None else 'del /f /q "%USERPROFILE%\\' + r.replace("/", "\\") + '" 2>nul'
+        if batch and (part is None or size + len(part) > 7000):
+            pc_ssh(t, " & ".join(batch), timeout=120)
+            batch, size = [], 0
+        if part:
+            batch.append(part)
+            size += len(part) + 3
+
+
 def tar_to_pc(t, units, extra=()):
-    """Manda i file con un tar in streaming (tar.exe c'è in Windows 10+), i link seguiti, nomi con la barra."""
+    """Manda i file con un tar in streaming (tar.exe c'è in Windows 10+), i link seguiti, nomi con la barra.
+    A unit with a "files" list sends only those (the delta), otherwise all of it."""
     p = subprocess.Popen(["ssh", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new",
                           "-o", "LogLevel=ERROR", t["ssh"], 'tar -xf - -C "%USERPROFILE%"'],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=p.stdin, mode="w|", dereference=True) as tf:
             for u in units:
-                for rel in u["rels"]:
-                    for r, ap in iter_files(rel, extra):
-                        try:
-                            ti = tf.gettarinfo(ap, arcname=r.replace(os.sep, "/"))
-                            ti.uid = ti.gid = 0
-                            ti.uname = ti.gname = ""
-                            with open(ap, "rb") as fh:
-                                tf.addfile(ti, fh)
-                        except OSError:
-                            continue
+                files = u["files"] if "files" in u else [x for rel in u["rels"] for x in iter_files(rel, extra)]
+                for r, ap in files:
+                    try:
+                        ti = tf.gettarinfo(ap, arcname=r.replace(os.sep, "/"))
+                        ti.uid = ti.gid = 0
+                        ti.uname = ti.gname = ""
+                        with open(ap, "rb") as fh:
+                            tf.addfile(ti, fh)
+                    except OSError:
+                        continue
         p.stdin.close()
     except (BrokenPipeError, OSError):
         pass
@@ -629,17 +656,35 @@ def sync_windows(t, units, cfg, store, now, force):
     if not todo:
         return res
     store["attempt"][tid] = now
+    # Only changed files travel. Without this every round rewrote whole folders (the private one is ~500 MB) because
+    # a single log or jsonl inside had moved: about 2 GB an hour of constant upload to the PC.
+    manifests = store.setdefault("pc_files", {}).setdefault(tid, {})
     have = [u for u in todo if u["rels"]]
+    send, gone, fresh = [], [], {}
     for u in have:
-        # una cartella intera si rifà da zero (cancella ciò che sul Mac non c'è più); un glob o un file si sovrascrivono
-        if len(u["rels"]) == 1 and u["rels"][0] == u["entry"] and os.path.isdir(os.path.join(HOME, u["entry"])):
-            w = u["entry"].replace("/", "\\")
-            pc_ssh(t, f'if exist "%USERPROFILE%\\{w}" rmdir /s /q "%USERPROFILE%\\{w}"', timeout=120)
-    if have:
-        rc, err = tar_to_pc(t, have, cfg["exclude"])
+        key = f"{u['kind']}:{u['entry']}"
+        cur = unit_files(u, cfg["exclude"])
+        old = manifests.get(key)
+        if old is None:
+            # first delivery: a whole folder is rebuilt from scratch (drops what no longer exists on the Mac)
+            if len(u["rels"]) == 1 and u["rels"][0] == u["entry"] and os.path.isdir(os.path.join(HOME, u["entry"])):
+                w = u["entry"].replace("/", "\\")
+                pc_ssh(t, f'if exist "%USERPROFILE%\\{w}" rmdir /s /q "%USERPROFILE%\\{w}"', timeout=120)
+            files = [(r, ap) for r, (_, ap) in cur.items()]
+        else:
+            files = [(r, ap) for r, (sig, ap) in cur.items() if old.get(r) != sig]
+            gone += [r for r in old if r not in cur]
+        fresh[key] = {r: sig for r, (sig, _) in cur.items()}
+        if files:
+            send.append(dict(u, files=files))
+    if gone:
+        pc_delete(t, gone)
+    if send:
+        rc, err = tar_to_pc(t, send, cfg["exclude"])
         if rc != 0:
             res["error"] = f"tar sul PC fallito (exit {rc}): {tail(err)}"
             return res
+    manifests.update(fresh)
     for u in todo:
         delivered[f"{u['kind']}:{u['entry']}"] = u["fp"]
     return res

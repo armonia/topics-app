@@ -2,6 +2,26 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.108 — 2026-12-12
+
+### Sotto il cofano
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-12 [skip ci]
+- topics/western-valley (#3241)
+- message send accetta --file e rifiuta le opzioni sconosciute con exit 2 (#3273)
+- harness-sync: al PC solo i file cambiati, non intere cartelle a ogni giro (#3268)
+- Dividi il test dei due server in sette file indipendenti che girano in parallelo (#3272)
+- topics/hidden-sycamore (card 9154db18) (#3238)
+
+## 2.5.107 — 2026-12-12
+
+### Sotto il cofano
+- topics/flowing-anvil (card b3dbfef7) (#3260)
+
+## 2.5.106 — 2026-12-12
+
+### Sotto il cofano
+- il primo messaggio in un gruppo con un membro nuovo parte (risolto per LID dopo il 400 del server) (#3266)
+
 ## 2.5.105 — 2026-12-12
 
 ### Sotto il cofano
