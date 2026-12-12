@@ -1053,10 +1053,13 @@ def push_permanent_files(ip, known):
 
 
 OVERFLOW_LABEL = "permanent-overflow"
+# Also carried by the governed runners 1..N (12/12): a queued light job is the only thing that wakes a paused
+# runner, so without this label the four of them sat paused while GitHub was full (scripts/light-placement.sh).
+LIGHT_LABEL = "permanent-light"
 
 
-def overflow_targets(runners, n):
-    """Ids dei runner governati 1..n del nodo permanente senza OVERFLOW_LABEL (scripts/light-placement.sh).
+def overflow_targets(runners, n, label=OVERFLOW_LABEL):
+    """Ids dei runner governati 1..n del nodo permanente senza `label` (OVERFLOW_LABEL o LIGHT_LABEL) (scripts/light-placement.sh).
     Mai node-0 (esente dal governatore, prepara main) né i light; salta chi ha il marker -held o
     un'etichetta pn-*: è prenotato da un run (anche prima del deploy, senza marker) e
     ci-permanent-reserve.sh gli ridà l'etichetta al rilascio."""
@@ -1065,7 +1068,7 @@ def overflow_targets(runners, n):
     for r in runners:
         names = {l.get("name") for l in r.get("labels", [])}
         booked = any(str(x).startswith("pn-") for x in names)
-        if r.get("name") in want and not booked and not names & {OVERFLOW_LABEL, OVERFLOW_LABEL + "-held"}:
+        if r.get("name") in want and not booked and not names & {label, label + "-held"}:
             out.append(r["id"])
     return sorted(out)
 
@@ -1084,11 +1087,12 @@ def add_overflow_label():
         print("node-pool: lista runner illeggibile, etichetta overflow non aggiunta", file=sys.stderr)
         return 1
     bad = 0
-    for rid in overflow_targets(runners, CI_RUNNERS):
-        a = subprocess.run(["gh", "api", "-X", "POST", f"repos/{CI_REPO}/actions/runners/{rid}/labels",
-                            "-f", f"labels[]={OVERFLOW_LABEL}"], capture_output=True, text=True, timeout=60)
-        print(f"runner {rid}: +{OVERFLOW_LABEL}" if a.returncode == 0 else f"runner {rid}: {a.stderr.strip()}")
-        bad |= a.returncode != 0
+    for label in (OVERFLOW_LABEL, LIGHT_LABEL):
+        for rid in overflow_targets(runners, CI_RUNNERS, label):
+            a = subprocess.run(["gh", "api", "-X", "POST", f"repos/{CI_REPO}/actions/runners/{rid}/labels",
+                                "-f", f"labels[]={label}"], capture_output=True, text=True, timeout=60)
+            print(f"runner {rid}: +{label}" if a.returncode == 0 else f"runner {rid}: {a.stderr.strip()}")
+            bad |= a.returncode != 0
     return int(bad)
 
 

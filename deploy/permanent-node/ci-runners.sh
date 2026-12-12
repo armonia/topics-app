@@ -246,7 +246,7 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
       # 10/12). Only 1..N: they are governed (in CI_MAX_JOBS, paused by ci-governor), node-0 is not.
       # Runners registered before carry no such label: node-pool permanent-ci adds it through the
       # REST API (OVERFLOW_LABEL there), no restart, no job touched.
-      *) l=permanent,permanent-release,permanent-overflow ;;
+      *) l=permanent,permanent-release,permanent-overflow,permanent-light ;;
     esac
     # The token goes through the environment (ACTIONS_RUNNER_INPUT_TOKEN), not argv:
     # /proc/<pid>/environ is readable only by that user, a command line by everybody.

@@ -597,7 +597,7 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     return [u for u in wanted if u in gov], {u for u in covered if u in gov}, len(jobs)
 
 
-# @covers GATE-31 (wired in gates-2 by scripts/ci-pr-jobs.test.ts)
+# @covers GATE-31, GATE-36 (wired in gates-2 by scripts/ci-pr-jobs.test.ts)
 def selftest():
     global LOG
     LOG = os.devnull                                 # a selftest run as root on the node must not write the real log
@@ -777,6 +777,20 @@ def selftest():
     live["q1"] = P(1, 0)
     wq, cq = match_queue([("armonia/quadra", fz({"fisso-quadra"}), True)], live, ident, absorbed=["q1"])
     assert wq == [], ("the job q1 just started is the queued one: q2 stays paused", wq)
+    # 12/12 18:43: the light runners l1, l2 busy, governed runners 1..4 paused, light jobs queued. A paused runner wakes only
+    # for a job whose labels it carries, so the four woke for nothing until they carried permanent-light too.
+    LR = "armonia/topics-app"
+    labs_old = fz({"permanent", "permanent-release", "permanent-overflow"})
+    labs_new = labs_old | {"permanent-light"}
+    live = {"l1": P(1, 0), "l2": P(1, 0), **{f"n{i}": P(0, 1) for i in range(1, 5)}}
+    light_job = [(LR, fz({"permanent-light"}), False)]
+    ident = {"l1": (LR, fz({"permanent-light"})), "l2": (LR, fz({"permanent-light"})), **{f"n{i}": (LR, labs_old) for i in range(1, 5)}}
+    assert match_queue(light_job * 7, live, ident) == ([], set()), "without the light label nobody wakes for a light job"
+    ident = {**ident, **{f"n{i}": (LR, labs_new) for i in range(1, 5)}}
+    wq, cq = match_queue(light_job * 7, live, ident)
+    assert wq == ["n1", "n2", "n3", "n4"], ("each paused runner wakes for one queued light job", wq)
+    wq, cq = match_queue([(LR, fz({"pn-9-1"}), False)], live, {**ident, "n1": (LR, labs_new | {"pn-9-1"})})
+    assert wq == ["n1"], ("a booking label still picks the booked runner only", wq)
     # QueueWatch with a fake GitHub: pagination, 304 from the cache, queued jobs in queued and in_progress runs
     calls = []
     pages = {
