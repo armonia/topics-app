@@ -395,6 +395,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const changes = /^needs\.changes\.outputs\.(\w+)$/.exec(path);
     if (changes) return (ctx.answer as Record<string, string>)[changes[1]!] ?? "";
     if (path === "needs.prepare-e2e.outputs.plan-ok") return "";
+    if (path === "needs.pr-e2e-plan.outputs.ok") return "";
     // A documents-only diff reaches few unit tests: `unit-scope` says narrow.
     if (path === "needs.unit-scope.outputs.wide") return "false";
     // The impact-chosen shard list of a PR; empty when the plan step produced none (the fallback list applies).
