@@ -9,7 +9,7 @@
  * the one that gates new cards. A card of high priority passes anyway.
  */
 import { latestReadings } from "./quota-readings";
-import { accountsFromHistory } from "./day-quota";
+import { accountsFromHistory, MAX_READING_AGE_MS } from "./day-quota";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
 
 const HOUR_MS = 3_600_000;
@@ -71,7 +71,7 @@ export function setCloudPaceAccountOrder(order: () => string[], nameOf: (rotatio
 
 export function cloudPace(samples: QuotaHistorySample[], nowMs: number, order: string[] = []): CloudPace {
   const weeks = accountsFromHistory(samples, nowMs);
-  const readings = latestReadings(samples).filter((r) => r.provider === "claude" && r.week);
+  const readings = latestReadings(samples).filter((r) => r.provider === "claude" && r.week && nowMs - r.week.t * 1000 <= MAX_READING_AGE_MS); // same filter as accountsFromHistory: rows and weeks line up by index
   const rows: AccountPace[] = readings.map((r, i) => {
     const week = weeks[i]!;
     const others = weeks.filter((_, j) => j !== i && weeks[j]!.resetsAtMs !== null && weeks[j]!.resetsAtMs! > nowMs);

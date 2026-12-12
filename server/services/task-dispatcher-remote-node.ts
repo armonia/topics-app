@@ -1440,6 +1440,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const producedNothing = planted.planted
       ? !!fresh && planted.commitCount === 0
       : !branch && !report.reason && !report.dispatchError;
+    // A run that produced commits ends the streak: the next empty one is a first, not a repeat.
+    if (!producedNothing) emptyRunBlocks.delete(taskId);
     if (fresh && producedNothing && await returnEmptyNodeRunToTodo(
       { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
       fresh, name,

@@ -61,6 +61,16 @@ describe("cloudPace", () => {
   });
 });
 
+describe("a week reading older than a day", () => {
+  test("does not throw and the gate still sees the fresh account", () => {
+    const hi = series("hi@example.test", 0, 27, NOW + 72 * HOUR);
+    const idle = series("idle@example.test", 0, 0, NOW + 24 * HOUR).map((x) => ({ ...x, t: x.t - 48 * 3600 }));
+    const p = cloudPace([...idle, ...hi], NOW, ["hi@example.test"]);
+    expect(p.accounts.map((a) => a.account)).toEqual(["hi@example.test"]);
+    expect(p.over).toBe(true);
+  });
+});
+
 describe("gate", () => {
   test("high priority bypasses, default does not", () => {
     expect(paceBypass(3)).toBe(true);
