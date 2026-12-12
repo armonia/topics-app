@@ -1,0 +1,7 @@
+[
+  {
+    "component": "client/src/components/Dashboard/HubUsageBoxes.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "Same expandable project row as before; only the detail line changes from three parts (subagents, Jarvis, jcode) to two (Yours, Topics). Diagram in proof.svg."
+  }
+]
