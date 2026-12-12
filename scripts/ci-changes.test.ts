@@ -650,12 +650,15 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     // A server file that is not macOS-sensitive: the macOS leg waits for the merge group.
     expect(run["process-groups"]!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
     expect(plan(answerOf(["server/routes/tasks.ts"]), "push")["process-groups"]!.length).toBe(2);
-    expect(run.tauri!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
+    // tauri never runs on a PR (verdict waits for it): the merge group runs the legs the answer names.
+    expect(run.tauri).toBeUndefined();
+    expect(plan(answerOf(["server/routes/tasks.ts"]), "merge_group").tauri!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
   });
 
   it("a Rust change: tauri on the three systems, and not a single e2e step", () => {
     const run = plan(answerOf(["desktop-tauri/src-tauri/src/lib.rs"]), "pull_request");
-    expect(run.tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
+    expect(run.tauri).toBeUndefined();
+    expect(plan(answerOf(["desktop-tauri/src-tauri/src/lib.rs"]), "merge_group").tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
   });
 
@@ -663,7 +666,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const silent = { e2e: "", tauri: "", process_groups: "", tauri_systems: "" };
     const run = plan(silent, "pull_request");
     expect(run["process-groups"]).toBeDefined();
-    expect(run.tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
+    expect(plan(silent, "merge_group").tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
     expect(run.e2e!.length).toBe(9);
     for (const leg of run.e2e!) expect(leg.steps).not.toContain(EXEMPT);
   });
