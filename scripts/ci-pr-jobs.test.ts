@@ -357,7 +357,9 @@ export function pullRequestGaps(text: string): string[] {
   if (!String(buildEnv.TOPICS_BUILD_SHA ?? "").includes("steps.bundle-key.outputs.key")) gaps.push("a cached bundle carries the sha of the commit that built it");
   if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest"]') gaps.push("process-groups macOS on a PR that touches no macOS file");
   if (runs(doc, "tauri", c)) gaps.push("tauri runs on a PR that touches none of its files");
-  if (!runs(doc, "tauri", ctx("pull_request", { tauriFiles: true }))) gaps.push("tauri skipped on a PR that touches its files");
+  // verdict needs tauri, so on a PR tauri must not run at all, even on its own files: the merge queue judges it.
+  if (runs(doc, "tauri", ctx("pull_request", { tauriFiles: true }))) gaps.push("tauri holds the PR verdict");
+  if (!(doc.jobs.verdict?.needs ?? []).includes("tauri")) gaps.push("verdict does not wait for tauri (merge group)");
   for (const job of ["e2e", "unit-shard"]) {
     const cache = doc.jobs[job]?.steps?.find((s) => s.name === "Restore node_modules");
     if (!cache?.uses?.startsWith("actions/cache") || !JSON.stringify(cache).includes("hashFiles('bun.lock', 'client/bun.lock'")) gaps.push(`${job}: no node_modules cache`);
@@ -468,9 +470,21 @@ describe("a pull request takes the fast path", () => {
 
 describe("tauri and the setup caches", () => {
   it("mutation: tauri forced on every PR, red", () => {
-    const m = TEXT.replace("&& needs.changes.outputs.tauri != 'false' }}", "}}");
+    const m = TEXT.replace("&& github.event_name != 'pull_request' && needs.changes.outputs.tauri != 'false' }}", "}}");
     expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("tauri runs on a PR that touches none of its files");
+  });
+
+  it("mutation: tauri back on a PR that touches its files, red", () => {
+    const m = TEXT.replace("&& github.event_name != 'pull_request' && needs.changes.outputs.tauri != 'false' }}", "&& needs.changes.outputs.tauri != 'false' }}");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("tauri holds the PR verdict");
+  });
+
+  it("mutation: verdict no longer waits for tauri, red", () => {
+    const m = TEXT.replace(/(\n  verdict:\n(?:.*\n)*?    needs: \[[^\]]*), tauri\]/, "$1]");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("verdict does not wait for tauri (merge group)");
   });
 
   it("mutation: tauri skipped on merge_group, red", () => {
