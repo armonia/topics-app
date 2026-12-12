@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Sidebar/BoardTileCounts.tsx",
+    "widths": { "375": "prima-dopo-phone-375.jpg", "768": "prima-dopo-tablet-768.jpg", "1440": "prima-dopo-desktop-1440.jpg", "3440": "prima-dopo-desktop-1440.jpg" },
+    "reference": "Before and after side by side in each shot: the Board row with its per-status summary and project chips becomes a tile of the nav row (Automazioni, Agenti, Board) showing its open counts. At 3440 the sidebar column is as wide as at 1440."
+  },
+  {
+    "component": "client/src/components/Sidebar/SubagentsToggle.tsx",
+    "widths": { "375": "prima-dopo-phone-375.jpg", "768": "prima-dopo-tablet-768.jpg", "1440": "prima-dopo-desktop-1440.jpg", "3440": "prima-dopo-desktop-1440.jpg" },
+    "reference": "No visible change at rest: under a finger the subagents arrow gets a 44 wide hit box with negative margins, so the column does not move. Same shots as the sidebar card."
+  }
+]
