@@ -27,7 +27,9 @@ function setup(boardId: string | null = "work") {
   const svc = createTaskService(db);
   const lines: string[] = [];
   let next = fake(2500);
+  const streak = { over: 0 };
   const round = () => runMemoryWatch({
+    streak,
     measure: async () => next, append: (l) => lines.push(l), svc, boardId: () => boardId, thresholdMB: () => 1536,
   });
   const cards = () => db.query("SELECT id, text FROM tasks WHERE fingerprint = ?").all(MEMORY_WATCH_FINGERPRINT) as { id: string; text: string }[];
@@ -36,15 +38,29 @@ function setup(boardId: string | null = "work") {
 }
 
 describe("hourly memory watch", () => {
+  test("a single spike does not open a card; a sustained excess does", async () => {
+    const w = setup();
+    expect((await w.round()).outcome).toBe("below");
+    w.set(fake(900));
+    expect((await w.round()).outcome).toBe("below");
+    w.set(fake(2500));
+    expect((await w.round()).outcome).toBe("below");
+    expect((await w.round()).outcome).toBe("below");
+    expect(w.cards()).toHaveLength(0);
+    expect((await w.round()).outcome).toBe("created");
+  });
+
   test("over the threshold: one line per round, one card, then the same card updated", async () => {
     const w = setup();
+    await w.round();
+    await w.round();
     expect((await w.round()).outcome).toBe("created");
     w.set(fake(2700));
     expect((await w.round()).outcome).toBe("updated");
     w.set(fake(2900));
     expect((await w.round()).outcome).toBe("updated");
-    expect(w.lines).toHaveLength(3);
-    expect(JSON.parse(w.lines[2]!).totalMB).toBe(2900);
+    expect(w.lines).toHaveLength(5);
+    expect(JSON.parse(w.lines[4]!).totalMB).toBe(2900);
     const cards = w.cards();
     expect(cards).toHaveLength(1);
     expect(cards[0]!.text).toContain("2500 MB");
@@ -64,8 +80,10 @@ describe("hourly memory watch", () => {
 
   test("no investigation board: the line, no card", async () => {
     const w = setup(null);
+    await w.round();
+    await w.round();
     expect((await w.round()).outcome).toBe("off");
-    expect(w.lines).toHaveLength(1);
+    expect(w.lines).toHaveLength(3);
     expect(w.cards()).toHaveLength(0);
   });
 });
