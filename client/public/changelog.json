@@ -1,5 +1,27 @@
 [
   {
+    "version": "2.5.110",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: al nodo solo i commit nuovi, non tutta la storia a ogni card (#3326)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "durate shard e baseline mutation sul ramo ci-state, i push del bot non azzerano più la coda di merge (#3323)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.109",
     "date": "2026-12-12",
     "sections": {
