@@ -153,3 +153,5 @@ const RESULT_SAYS_OWNER = /gestit|gestisc|occup|in carico|riprend|ci sta lavoran
 export function unfoundedOwnership(said: string, sources: string): string[] {
   return CLAIMS_OWNERSHIP.test(said) && !RESULT_SAYS_OWNER.test(sources) ? [`dice chi gestisce il lavoro senza che il risultato lo dica: «${said.match(CLAIMS_OWNERSHIP)![0]}»`] : [];
 }
+
+export { ungroundedFacts } from "../../server/services/voice-call/grounding";

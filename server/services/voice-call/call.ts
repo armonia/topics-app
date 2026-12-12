@@ -16,6 +16,7 @@
 import { unlinkSync } from "node:fs";
 import { progressPrompt, type Thought } from "./brain";
 import { ASK_TOOL, addUsage, usageUsd, type GeminiEvent } from "./gemini";
+import { amountsInWords } from "./grounding";
 import { joinSamples } from "./audio/pcm";
 import { clampSpeed, echoOf, heardWrong } from "./audio/natural";
 import { asksToLeave, namesAssistant, repeatedQuestion } from "./prompts";
@@ -452,15 +453,25 @@ export class Call extends CallAudio {
       // what was held back and what was handed off must stay in the brain's memory of the call
       if (doubled) this.dialog.push(`${this.persona.assistant} (frase non detta, già coperta dal «ok»)`, t.say);
       if (t.task) this.dialog.push(`[Lavoro affidato a ${this.persona.assistant}]`, t.task);
-      const answer = (): void => {
-        if (say) this.answerDue = this.deps.now();
+      const speak = (line: string): void => {
+        if (line) this.answerDue = this.deps.now();
         this.toolResponse(
           id,
           name,
-          say
-            ? `${this.persona.assistant} risponde: «${say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` +
+          line
+            ? `${this.persona.assistant} risponde: «${line}». Dillo adesso così, con naturalezza, senza aggiungere altro.` +
               (this.ackSaid?.round === round ? ` Hai appena detto «${this.ackSaid.line}» per prendere tempo: prosegui da lì, senza ripeterlo né ricominciare.` : "") : `ok`,
         );
+      };
+      const answer = (): void => {
+        const ground = this.deps.ground;
+        // a phrase about a result goes past the grounding check before the voice has it
+        if (!ground || !say || this.resultTexts.length === 0) return speak(say);
+        void ground(say, this.resultTexts.join("\n---\n"), this.waitingJobs > 0).then((g) => {
+          if (this.ended) return;
+          this.deps.log("fondatezza", { ms: g.ms, controllato: g.checked, cambiata: g.changed, prima: g.changed ? say : undefined, dopo: g.changed ? g.say : undefined });
+          speak(g.say);
+        });
       };
       // the close is decided now; the tool answer waits for the handoff, as the Rust one did synchronously
       if (t.close) {
@@ -580,8 +591,11 @@ export class Call extends CallAudio {
     if (this.ended) return;
     this.waitingJobs = Math.max(0, this.waitingJobs - 1);
     this.deps.log("risultato", { testo: [...t].slice(0, 300).join("") });
-    this.dialog.push(`[Risultato di un lavoro affidato a ${this.persona.assistant}, ARRIVATO ma NON ancora detto a voce al chiamante]`, [...t].slice(0, 1500).join(""));
-    this.replies.push(t);
+    // the amounts reach the brain and the voice already in words: they copy words, they cannot garble digits
+    const words = amountsInWords(t);
+    this.dialog.push(`[Risultato di un lavoro affidato a ${this.persona.assistant}, ARRIVATO ma NON ancora detto a voce al chiamante]`, [...words].slice(0, 1500).join(""));
+    this.resultTexts.push(words);
+    this.replies.push(words);
     this.replyAt.push(this.deps.now());
     this.replySince ??= this.deps.now();
   }

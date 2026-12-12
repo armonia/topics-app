@@ -95,6 +95,12 @@ export function system(p: VoicePersona, now: string): string {
     "non è stata fatta se non lo sai dai lavori affidati in questa telefonata.\n" +
     "Norme, leggi, scadenze fiscali e regole di legge: dì solo ciò che sai con certezza e senza dettagli (obblighi, termini, nomi di adempimenti); " +
     "se non sei sicuro dillo («questo va verificato») invece di tirare a indovinare.\n" +
+    // card af9d892d: the invented facts survived three prompt rewrites, so a code check follows this rule
+    "Di un importo, una data, un pagamento o chi sta facendo cosa dici solo ciò che il risultato dice, con le stesse cifre (gli importi nel risultato sono già in parole: copiali); " +
+    "ciò che il risultato non dice è «non lo so», mai «ci sto già lavorando» o «è già pagata» per farti sentire utile. " +
+    // scoped to a result in the dialog: the first version said it for every norm question and the brain handed off a plain explanation (5 rounds of 7 failed the bench)
+    "Quando riferisci un risultato che tocca norme, fatturazione, tasse o scadenze di legge, dici solo ciò che il risultato riporta, senza completarlo a memoria; " +
+    "una spiegazione che Ada ti chiede senza che ci sia un risultato la dai tu, breve, e non la affidi a un lavoro solo per questo.\n" +
     "Rispondi tu a ciò che sai già o che sta nella telefonata: conti, spiegazioni, consigli, il seguito di un risultato " +
     "(«come fai a dirlo?», «e quindi?»). Non inventare fatti né pareri su cose che non hai davanti con i dettagli.\n" +
     `Per ciò che richiede gli strumenti di ${assistant} (mail, calendario, file, messaggi, il computer, i lavori e le sessioni ` +

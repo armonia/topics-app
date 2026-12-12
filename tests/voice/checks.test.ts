@@ -3,7 +3,7 @@
  * @covers CALL-04
  */
 import { describe, expect, test } from "bun:test";
-import { addedWords, contradiction, repeatedChunk, thoughtLeak, unfoundedOwnership, wordsToNumber, wrongAmounts } from "./checks";
+import { addedWords, contradiction, repeatedChunk, thoughtLeak, unfoundedOwnership, ungroundedFacts, wordsToNumber, wrongAmounts } from "./checks";
 
 describe("bench checks on the spoken words", () => {
   test("a thought tag or English is a leak", () => {
@@ -42,5 +42,11 @@ describe("bench checks on the spoken words", () => {
     expect(unfoundedOwnership("Sì, ci sto lavorando io.", "Due sottoagenti si sono interrotti")).not.toEqual([]);
     expect(unfoundedOwnership("Sì, ci sto lavorando io.", "Il lavoro è in corso")).toEqual([]);
     expect(unfoundedOwnership("Non so chi lo gestisce.", "Due sottoagenti si sono interrotti")).toEqual([]);
+  });
+  test("amounts, payment states and who does what absent from the result", () => {
+    const result = "Fattura da 1.240 euro. Ho già risposto al fornitore.";
+    expect(ungroundedFacts("La fattura è di mille euro.", result)).not.toEqual([]);
+    expect(ungroundedFacts("La fattura è già pagata.", result)).not.toEqual([]);
+    expect(ungroundedFacts("La fattura è di milleduecentoquaranta euro e hai già risposto.", result)).toEqual([]);
   });
 });
