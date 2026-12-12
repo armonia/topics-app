@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.97 — 2026-12-12
+
+### Sotto il cofano
+- sulla PR gli e2e partono subito dal piano di changes, bundle dalla cache per hash degli input (#3202)
+
 ## 2.5.96 — 2026-12-12
 
 ### Sotto il cofano
