@@ -1549,6 +1549,14 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: python3 deploy/permanent-node/ci-governor.py --selftest
 
+      # The permanent node's disk guard on offload copies. The failure it guards: a
+      # copy deleted under a live offload run because only the folder's date was read
+      # (10/12); the run's alive file (w/.vivi) must keep it. Dry run in a fake
+      # folder, nothing deleted; about 5 s.
+      - name: Guardiano del disco e copie offload vive (node-disk-guard-alive)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash deploy/permanent-node/test-node-disk-guard-alive.sh
+
       # The booking of the permanent node's runners. The failure it guards: one
       # runner booked by two runs, so a shard queues behind another run. About 20 s.
       - name: Prenotazione dei runner del nodo permanente (ci-permanent-reserve)
