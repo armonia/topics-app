@@ -803,9 +803,14 @@ jobs:
       - name: CI script guards (pull request; gates-2 runs them on merge group and push)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
         run: |
-          if ! git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(scripts|deploy|\.github)/'; then
-            echo "the diff touches no CI script, hook or node file: guards left to the merge queue"
-            exit 0
+          # A failed diff (shallow clone, base not fetched) runs every guard: it never skips them.
+          if files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD"); then
+            if ! printf '%s\n' "$files" | grep -qE '^(scripts|deploy|\.github)/'; then
+              echo "the diff touches no CI script, hook or node file: guards left to the merge queue"
+              exit 0
+            fi
+          else
+            echo "git diff failed: running every CI script guard"
           fi
           bash scripts/e2e-stop-on-red.test.sh
           bash scripts/e2e-placement.test.sh
