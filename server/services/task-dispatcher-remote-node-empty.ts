@@ -48,6 +48,7 @@
  * is set, the card goes to review instead, quoting the person's own words so
  * nobody has to go dig the thread for what was actually asked.
  */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { HUMAN_AUTHOR, isThreadSpeech, pendingQuestionComment } from "../../shared/board";
 import { reopenedByMainRed } from "./red-bounce";
 import { namesMacOnlyPaths } from "./dispatch-overflow";
@@ -78,7 +79,47 @@ export function agentSaysNeedsMac(comments: readonly { author: string; content: 
   return false;
 }
 
+/**
+ * The block an empty run reports: the last words an AGENT wrote, squeezed to letters and digits so a
+ * timestamp or a reworded line does not make the same block look new (card 5837be63: the same
+ * "I redid the checks, the situation is the same" came back run after run and each one burnt cloud quota).
+ */
+export function emptyRunBlock(comments: readonly { author: string; content: string; kind?: string | null }[]): string | null {
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const c = comments[i]!;
+    if (c.author === HUMAN_AUTHOR || c.author === "system" || !isThreadSpeech(c)) continue;
+    const sig = c.content.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 160);
+    return sig || null;
+  }
+  return null;
+}
+
+/**
+ * The block of the last empty run per card, kept across a server restart: a restart between two empty runs
+ * used to forget the first one and the card was relaunched once more. Without a file it stays in memory.
+ */
+export class EmptyRunBlocks extends Map<string, string> {
+  private file: string | null = null;
+  persistTo(file: string): void {
+    this.file = file;
+    try {
+      if (existsSync(file)) {
+        for (const [k, v] of Object.entries(JSON.parse(readFileSync(file, "utf8")) as Record<string, string>)) super.set(k, v);
+      }
+    } catch { /* unreadable file: start empty */ }
+  }
+  private save(): void {
+    if (!this.file) return;
+    try { writeFileSync(this.file, JSON.stringify(Object.fromEntries(this))); } catch { /* best effort */ }
+  }
+  override set(k: string, v: string): this { super.set(k, v); this.save(); return this; }
+  override delete(k: string): boolean { const r = super.delete(k); this.save(); return r; }
+}
+export const emptyRunBlocks = new EmptyRunBlocks();
+
 interface EmptyRunDeps {
+  /** The block of the last empty run per card: a second empty run with the same block is not relaunched. */
+  lastBlock?: Map<string, string>;
   svc: TaskService;
   releaseAndEmit: (args: Parameters<TaskService["release"]>[0]) => Task;
   emit: (task: Task) => void;
@@ -109,6 +150,24 @@ async function mainStillRed(deps: EmptyRunDeps, repoPath: string): Promise<boole
 
 /** `true` = the card is back in the queue (or closed) and the caller has nothing more to do. */
 export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, nodeName: string): Promise<boolean> {
+  // A second empty run with the very same block: relaunching would repeat it. It becomes a question for a person.
+  const block = emptyRunBlock(deps.svc.get(task.id)?.comments ?? []);
+  if (block && deps.lastBlock) {
+    const repeated = deps.lastBlock.get(task.id) === block;
+    deps.lastBlock.set(task.id, block);
+    if (repeated) {
+      try {
+        deps.releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });
+        deps.emit(deps.svc.update({ taskId: task.id, actor: "human", by: "dispatcher", patch: { status: "review" } }));
+        deps.svc.addComment({
+          taskId: task.id, author: "system", kind: "service",
+          content: `La corsa su «${nodeName}» è tornata senza commit e con lo stesso blocco della volta prima. Non la rilancio da sola: serve una decisione (cambiare la card, toglierle il blocco o chiuderla).`,
+        });
+        deps.lastBlock.delete(task.id);
+        return true;
+      } catch (err) { deps.log(`nodo: la card ${task.id} con lo stesso blocco non è andata in review`, err); }
+    }
+  }
   // The card's last recorded delivery, already inside OUR main: nothing to redo, whatever the node thought.
   const priorCommit = task.deliveryCommit ?? task.priorCommit ?? null;
   if (priorCommit && deps.deliveryLanded && deps.repoPathOfTask) {
