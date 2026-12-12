@@ -82,6 +82,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Read-only, for ONE thing: the GraphQL query `mergeQueue(branch:"main")`
+      # that scripts/bot-push-main.sh runs before the push, to wait for an empty
+      # queue (a push to main restarts every merge group). Nothing is written
+      # with it.
+      pull-requests: read
     outputs:
       version: ${{ steps.bump.outputs.version }}
       sha: ${{ steps.push.outputs.sha }}
@@ -163,6 +168,10 @@ jobs:
           VERSION: ${{ steps.bump.outputs.version }}
           APPROVED_SHA: ${{ steps.gate.outputs.sha }}
           MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
+          # Wait for the merge queue to be empty before pushing (60 min cap,
+          # then a red job with the group count, never a silent push).
+          BOT_PUSH_WAIT_QUEUE: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -187,7 +196,7 @@ jobs:
           # (GH013, revoked key, missing secret) exits 1 with an ::error:: and
           # stays red: green-with-no-release at every tick would hide it.
           rc=0; bash scripts/bot-push-main.sh || rc=$?
-          [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit "$rc"
+          [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit "$rc"  # 3 = queue never emptied: red on purpose
           if [ "$rc" -eq 2 ]; then
             echo "::warning::main moved past ${APPROVED_SHA} during the bump: nothing shipped, the next tick will pick up the new tip once the CI has judged it."
             exit 0

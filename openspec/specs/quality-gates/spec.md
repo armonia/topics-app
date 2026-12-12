@@ -1359,3 +1359,7 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 #### Scenario: ramo mancante
 - **WHEN** `ci-state` non esiste
 - **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
+
+#### Scenario: il bump aspetta la coda vuota
+- **WHEN** `auto-bump.yml` sta per spingere il bump e la merge queue di `main` ha dei gruppi
+- **THEN** `scripts/bot-push-main.sh` SHALL aspettare (controllo ogni 45 s) che la coda sia vuota prima del push; a coda vuota SHALL spingere subito; oltre 60 minuti SHALL uscire non-zero con un `::error::` col numero di gruppi, senza spingere

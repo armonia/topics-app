@@ -16,7 +16,15 @@
 # one does not): every caller writes a skip-ci marker in its commit message, so
 # a bot commit starts no CI. The release gate refuses a bump tip anyway.
 #
-# Exit codes: 0 pushed. 2 a real non-fast-forward (main moved under us): the
+# WAITING FOR THE MERGE QUEUE. Every push to main restarts all the merge groups
+# in flight from scratch. With BOT_PUSH_WAIT_QUEUE=1 (the release bump only)
+# the push waits until the queue of main is empty, polling every
+# BOT_PUSH_QUEUE_POLL seconds (default 45), for at most BOT_PUSH_QUEUE_CAP
+# seconds (default 3600). Past the cap it fails with an ::error:: (exit 3) and
+# pushes nothing: a silent push would wreck the queue, and the next tick of the
+# caller retries. Needs GH_TOKEN and GITHUB_REPOSITORY for the GraphQL query.
+#
+# Exit codes: 3 the queue never emptied within the cap, nothing pushed. 0 pushed. 2 a real non-fast-forward (main moved under us): the
 # caller gives up quietly and the next tick retries. 1 anything else (GH013 from
 # the ruleset, revoked key, missing secret, auth): that never heals by retrying,
 # so it is an `::error::` and a red job, not a silent "main moved".
@@ -42,6 +50,41 @@ push() {
   echo "::error::push to main failed for an unknown reason (output above): nothing shipped."
   return 1
 }
+
+# Prints the number of entries in the merge queue of main, "0" when the repo has
+# no queue, and fails when the answer cannot be read.
+queue_size() {
+  local n
+  n="$(gh api graphql \
+    -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
+    -f query='query($owner:String!,$name:String!){repository(owner:$owner,name:$name){mergeQueue(branch:"main"){entries{totalCount}}}}' \
+    --jq '.data.repository.mergeQueue.entries.totalCount // 0' 2>/dev/null)" || return 1
+  case "$n" in ''|*[!0-9]*) return 1 ;; esac
+  echo "$n"
+}
+
+wait_for_empty_queue() {
+  local poll="${BOT_PUSH_QUEUE_POLL:-45}" cap="${BOT_PUSH_QUEUE_CAP:-3600}" waited=0 n last="unreadable"
+  while :; do
+    if n="$(queue_size)"; then
+      last="$n"
+      [ "$n" -eq 0 ] && return 0
+      echo "merge queue of main has $n group(s): waiting (${waited}s of ${cap}s)"
+    else
+      echo "merge queue of main unreadable: waiting (${waited}s of ${cap}s)"
+    fi
+    if [ "$waited" -ge "$cap" ]; then
+      echo "::error::merge queue of main still not empty after ${cap}s (last count: ${last}): the bump was NOT pushed, because a push now would restart every group in the queue. The next tick retries."
+      return 3
+    fi
+    sleep "$poll"
+    waited=$((waited + poll))
+  done
+}
+
+if [ "${BOT_PUSH_WAIT_QUEUE:-}" = "1" ]; then
+  wait_for_empty_queue || exit $?
+fi
 
 if [ -z "${MAIN_PUSH_DEPLOY_KEY:-}" ]; then
   push git push origin "HEAD:main"
