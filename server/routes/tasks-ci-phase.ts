@@ -373,9 +373,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
         return;
       }
       deps.landDirect(projectId, taskId);
-      await deps.whenLanded(taskId)?.catch(() => undefined);
+      const settled = await deps.whenLanded(taskId)?.catch(() => undefined);
       const after = deps.svc.get(taskId, { projectId })?.task;
       if (!after) return;
+      // The pull request waits for GitHub (CI or merge queue): the land intent stays and the next sweep resumes it.
+      if ((settled as { outcome?: string } | undefined)?.outcome === "waiting") return;
       if (after.status === "done") { try { deps.svc.setLandIntent({ taskId, who: null }); } catch { /* landed is what matters */ } return; }
       // Back with the agent (a conflict the land met): the decision stays, the fix comes back here.
       if (after.status !== "review") return;
