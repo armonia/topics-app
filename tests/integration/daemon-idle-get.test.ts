@@ -55,7 +55,7 @@ function alive(): boolean {
 
 beforeAll(async () => {
   server = await spawnRealServer(ROOT);
-  // The server answers HTTP a moment before it writes its state file: wait for it.
+  // The server answers HTTP a moment before it writes its state file, so wait for the file.
   const deadline = Date.now() + 30_000;
   while (!fs.existsSync(join(ROOT, "topics-home", "daemon-state.json")) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 100));
