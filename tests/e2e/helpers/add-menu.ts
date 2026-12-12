@@ -52,9 +52,17 @@ export async function openAddMenuPane(
  * hovered). So every trigger is hovered before it is clicked; the triggers of
  * the content area keep working as before. The last trigger is tried first:
  * the innermost bar, then the sidebar rows of the open projects.
+ *
+ * Hardened against a suite-wide workspace: a pane left by an earlier spec
+ * leaves a trigger in the DOM but off screen, and an unbounded `click()` hangs
+ * on it until the test budget runs out (measured 12/08: 3 reds in a row). So
+ * the walk goes backwards (the newest trigger is the last), skips the
+ * invisible ones before touching them, caps each click at 3s, and the item is
+ * clicked by the caller, outside the walk.
  */
-export async function openAddMenuItem(page: Page, itemTestId = "pane-add-menu-kanban"): Promise<Locator> {
-  const triggers = page.getByTestId("pane-add-menu-trigger");
+export async function openAddMenuItem(page: Page, itemTestId = "pane-add-menu-kanban", scope: Page | Locator = page): Promise<Locator> {
+  // `scope` narrows the triggers (a project window's own «+»); the menu itself is a portal on the page.
+  const triggers = scope.getByTestId("pane-add-menu-trigger");
   const item = page.getByTestId(itemTestId);
   for (let i = (await triggers.count()) - 1; i >= 0; i--) {
     const t = triggers.nth(i);

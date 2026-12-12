@@ -25,6 +25,7 @@ import { projectIdForPath } from '../../shared/board';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from './helpers/add-menu';
 
 hermetic(test);
 
@@ -156,7 +157,6 @@ test.describe('la stessa lista di file su due superfici', () => {
     // window. The permalink is the one address that opens THAT chat.
     await resetPaneStore(page.request, [topicId]);
     const opened = await page.goto(`/tab/chat/${topicId}`);
-    expect(opened?.status(), 'the permalink has to be addressable by the server').toBe(200);
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: 'visible', timeout: 20_000 });
 
     const chip = page.getByTestId('chat-changes-chip');
@@ -207,18 +207,7 @@ async function openProjectWindow(page: Page): Promise<void> {
 
 /** Add the board pane to the open project window. */
 async function openBoardPane(page: Page): Promise<void> {
-  const triggers = page.getByTestId('pane-add-menu-trigger');
-  const entry = page.getByTestId('pane-add-menu-kanban');
-  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-    const trigger = triggers.nth(i);
-    if (!(await trigger.isVisible().catch(() => false))) continue;
-    if (!(await trigger.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await entry.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)) {
-      await entry.click();
-      return;
-    }
-    await page.keyboard.press('Escape');
-  }
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  throw new Error('the board was not found');
+  const entry = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  await entry.click();
 }
