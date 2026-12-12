@@ -1,5 +1,210 @@
 [
   {
+    "version": "2.5.107",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/flowing-anvil (card b3dbfef7) (#3260)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.106",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il primo messaggio in un gruppo con un membro nuovo parte (risolto per LID dopo il 400 del server) (#3266)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.105",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test daemon-idle-get: attende il file di stato invece di correre contro l'avvio (#3234)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.104",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Card vuote in review dopo errori del provider: tornano in coda ed evitano il provider fallito (#3253)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.103",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "progetto in una card con sotto-tab Board, freccia a destra, Automazioni/Agenti/Board su una riga (#3026)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.102",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "smistamento leggero, conteggi letti davvero e GitHub quando non si leggono (#3233)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.101",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "ci-governor: isteresi sul tetto di carico (#3227)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.100",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Spec della CI di stanotte: requisiti GATE-27..34 e change ci-elastic-capacity archiviata (#3228)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.99",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "le PR mettono i job leggeri su GitHub quando ha posto, tauri fuori dal verdict della PR (#3216)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.98",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "prepare-e2e saltato sulla PR non rende più «senza esito» la gamba e2e-ci (#3223)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "niente job leggeri sul nodo al tetto del governor se GitHub ha posto (#3190)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.97",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "sulla PR gli e2e partono subito dal piano di changes, bundle dalla cache per hash degli input (#3202)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.96",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "governor e prenotazione: la merge queue non aspetta il carico del nodo (#3195)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.95",
     "date": "2026-12-12",
     "sections": {
