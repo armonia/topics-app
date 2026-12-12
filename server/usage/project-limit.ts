@@ -11,12 +11,14 @@
  * `resolveProjectLimit` turns whatever is stored into the limit in the unit the
  * project is MEASURED in (points for `pct` and `points`, cents for `currency`),
  * so the pause gate, the meter and the menu share one comparison whatever the
- * unit. A project nobody configured has NO limit: the default of Settings (10
- * percent of the day's quota when nothing is set) is only proposed to a person.
+ * unit. A project nobody configured uses the default of Settings (10 percent of
+ * the day's quota when nothing is set): "None" is a person's explicit choice.
+ * The home folder (id null) and agent homes are not projects and get no default.
  *
  * This only STORES and reads the number. Nothing here pauses anything.
  */
 import type { Database } from "bun:sqlite";
+import { projectIdForPath } from "../../shared/board";
 import { readDayQuotaAccounts, readDayQuotaPoints } from "./day-quota";
 
 export type LimitUnit = "pct" | "points" | "currency";
@@ -33,6 +35,8 @@ export interface LimitContext {
   /** How many Claude accounts that quota is made of (each worth 100% of a week); `null` = unknown. */
   dayQuotaAccounts?: number | null;
   defaults: LimitDefaults;
+  /** Ids that are not projects (agent homes): the default never applies to them. */
+  noDefault?: ReadonlySet<string>;
 }
 
 export function isLimitUnit(v: unknown): v is LimitUnit {
@@ -51,12 +55,16 @@ export interface ProjectLimitOptions {
  * `undefined` when the project has no row. `null` = no limit. The result is in
  * the project's MEASURE unit (points, or cents for `currency`).
  */
-export function resolveProjectLimit(_projectId: string, stored: number | null | undefined, o: ProjectLimitOptions = {}): number | null {
+export function resolveProjectLimit(projectId: string, stored: number | null | undefined, o: ProjectLimitOptions = {}): number | null {
   if (stored === null) return null;
-  // Nobody chose: no limit until a person sets a value. The Settings default is only what the menu proposes.
-  if (stored === undefined) return null;
-  const value = stored;
-  const unit: LimitUnit = o.unit ?? "points";
+  let value: number;
+  let unit: LimitUnit = o.unit ?? "points";
+  if (stored === undefined) {
+    // Nobody chose: the default of Settings applies, except to what is not a project.
+    if (!o.ctx || o.ctx.noDefault?.has(projectId)) return null;
+    value = o.ctx.defaults.value;
+    unit = o.ctx.defaults.unit;
+  } else value = stored;
   if (unit !== "pct") return value;
   const quota = o.ctx?.dayQuotaPoints;
   if (quota === null || quota === undefined) return null;
@@ -77,7 +85,24 @@ export function unitOfRow(rowUnit: string | null | undefined, _ctx?: LimitContex
 // ── The context: day quota and defaults, read at most once in a while ────────
 
 const CONTEXT_TTL_MS = 30_000;
-let cached: { at: number; dayQuotaPoints: number | null; dayQuotaAccounts: number | null } | null = null;
+let cached: { at: number; dayQuotaPoints: number | null; dayQuotaAccounts: number | null; noDefault: Set<string> } | null = null;
+/** Ids seen on a reading whose folder is an agent home (not registered, so the projects table cannot say). */
+const seenAgentHomes = new Set<string>();
+
+const isAgentHome = (folder: string | null | undefined): boolean => !!folder && /[\\/]\.topics[\\/]agents[\\/]/.test(`${folder}/`);
+
+/** Records that this project id is an agent home: it gets no default limit. */
+export function noteAgentHomeProject(projectId: string, folder: string | null | undefined): void {
+  if (isAgentHome(folder)) seenAgentHomes.add(projectId);
+}
+
+function readNoDefault(db: Database): Set<string> {
+  const out = new Set(seenAgentHomes);
+  try {
+    for (const r of db.query("SELECT path FROM projects").all() as Array<{ path: string }>) if (isAgentHome(r.path)) out.add(projectIdForPath(r.path));
+  } catch { /* no table: nothing is exempt */ }
+  return out;
+}
 
 /** @internal Test seam: forgets the cached day quota. */
 export function resetLimitContextForTests(): void { cached = null; }
@@ -92,17 +117,17 @@ function readDefaults(db: Database): LimitDefaults {
 
 /** The day quota (cached half a minute: it moves with five-minute samples) and the defaults. */
 export function limitContext(db: Database, nowMs: number = Date.now()): LimitContext {
-  if (!cached || nowMs - cached.at > CONTEXT_TTL_MS || nowMs < cached.at) cached = { at: nowMs, dayQuotaPoints: readDayQuotaPoints(nowMs), dayQuotaAccounts: readDayQuotaAccounts(nowMs) };
-  return { dayQuotaPoints: cached.dayQuotaPoints, dayQuotaAccounts: cached.dayQuotaAccounts, defaults: readDefaults(db) };
+  if (!cached || nowMs - cached.at > CONTEXT_TTL_MS || nowMs < cached.at) cached = { at: nowMs, dayQuotaPoints: readDayQuotaPoints(nowMs), dayQuotaAccounts: readDayQuotaAccounts(nowMs), noDefault: readNoDefault(db) };
+  return { dayQuotaPoints: cached.dayQuotaPoints, dayQuotaAccounts: cached.dayQuotaAccounts, noDefault: new Set([...cached.noDefault, ...seenAgentHomes]), defaults: readDefaults(db) };
 }
 
 interface LimitRowShape { project_id?: string; limit_24h_pct: number | null; limit_none: number; limit_unit: string | null }
 
 export interface ProjectLimitSetting {
   unit: LimitUnit;
-  /** The number as the person wrote it (in `unit`); `null` = none, or nobody chose and Settings has the default. */
+  /** The number as the person wrote it (in `unit`); `null` = none; the default of Settings when nobody chose. */
   value: number | null;
-  /** Whether a person chose (a row exists with a choice); `false` = the default of Settings applies. */
+  /** Whether a person chose (a row exists with a choice); `false` = the default of Settings applies (or none, for an agent home). */
   chosen: boolean;
   /** The limit in the measure unit (points, or cents for `currency`); `null` = no limit. */
   limit: number | null;
@@ -115,14 +140,14 @@ export function readProjectLimitSetting(db: Database, projectId: string, nowMs: 
   const unit = stored === undefined ? ctx.defaults.unit : unitOfRow(row?.limit_unit, ctx);
   return {
     unit,
-    value: stored === undefined ? ctx.defaults.value : stored,
+    value: stored === undefined ? (ctx.noDefault?.has(projectId) ? null : ctx.defaults.value) : stored,
     chosen: stored !== undefined,
     limit: resolveProjectLimit(projectId, stored, { unit, ctx }),
   };
 }
 
 /** @internal Every project's limit by id, in the measure unit; a project missing from the map has no limit. */
-export function readProjectLimits(db: Database, nowMs: number = Date.now()): { byProject: Map<string, number | null>; unitOf: (id: string) => LimitUnit; defaultLimit: number | null } {
+export function readProjectLimits(db: Database, nowMs: number = Date.now()): { byProject: Map<string, number | null>; unitOf: (id: string) => LimitUnit} {
   const ctx = limitContext(db, nowMs);
   const rows = db.query("SELECT project_id, limit_24h_pct, limit_none, limit_unit FROM project_quota").all() as Array<Required<LimitRowShape>>;
   const byProject = new Map<string, number | null>();
@@ -137,7 +162,6 @@ export function readProjectLimits(db: Database, nowMs: number = Date.now()): { b
   return {
     byProject,
     unitOf: (id) => units.get(id) ?? ctx.defaults.unit,
-    defaultLimit: resolveProjectLimit("", undefined, { ctx }),
   };
 }
 
