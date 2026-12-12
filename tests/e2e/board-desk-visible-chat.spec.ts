@@ -13,6 +13,7 @@ import { createTopic, deleteTopic, deleteTask, resetPaneStore, resetProjectPanes
 import { projectRow } from './helpers/project-row';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { projectIdForPath } from '../../shared/board';
+import { openAddMenuItem } from './helpers/add-menu';
 
 hermetic(test);
 
@@ -61,15 +62,7 @@ async function openDrawer(page: Page, request: APIRequestContext, taskId: string
   if ((await section.count()) > 0 && (await section.getAttribute('aria-expanded')) === 'false') await section.click();
   await projectRow(page, /e2e-desk-visible-chat/).click();
   await expect(page.getByTestId('project-window')).toBeVisible({ timeout: 10_000 });
-  const triggers = page.getByTestId('pane-add-menu-trigger');
-  const item = page.getByTestId('pane-add-menu-kanban');
-  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-    const trigger = triggers.nth(i);
-    if (!(await trigger.isVisible().catch(() => false))) continue;
-    if (!(await trigger.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)) break;
-    await page.keyboard.press('Escape');
-  }
+  const item = await openAddMenuItem(page, 'pane-add-menu-kanban');
   await item.click();
   await expect(page.getByTestId('kanban-board')).toBeVisible({ timeout: 10_000 });
   if (status === 'in_progress') await request.post(`/api/test/tasks/${taskId}/dispatch-state`, { data: { state: 'working' } });
