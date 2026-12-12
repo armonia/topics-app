@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.100 — 2026-12-12
+
+### Sotto il cofano
+- Spec della CI di stanotte: requisiti GATE-27..34 e change ci-elastic-capacity archiviata (#3228)
+
 ## 2.5.99 — 2026-12-12
 
 ### Sotto il cofano
