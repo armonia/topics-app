@@ -1,9 +1,9 @@
 /** @covers GATE-09 */
-import { expect, test } from "bun:test";
+import { describe, expect, it, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { LINT_TARGET_PATHS, lintCachePath } from "./lint";
+import { LINT_TARGET_PATHS, lintCachePath, runTouched, touchedLintPlan, type RunProcess } from "./lint";
 
 test("lint cache is separate by checkout and target, and changes with dependencies", () => {
   const dir = mkdtempSync(join(tmpdir(), "lint-cache-test-"));
@@ -35,4 +35,58 @@ test("the root lint gate runs the server target over server/, shared/ and server
   expect(scripts.lint).toContain("bun run lint:server");
   expect(scripts["lint:server"]).toBe("bun run scripts/lint.ts server");
   expect(LINT_TARGET_PATHS.server).toEqual(["server", "shared", "server.ts"]);
+});
+
+describe("touchedLintPlan: what a pull request lints", () => {
+  it("routes each touched file to its target, client paths relative to client/", () => {
+    expect(touchedLintPlan(["client/src/a.tsx", "server/lib/beat.ts", "server.ts", "relay/x.ts", "shared/y.ts", "scripts/z.ts", "README.md"])).toEqual({
+      client: ["src/a.tsx"],
+      relay: ["relay/x.ts"],
+      server: ["server/lib/beat.ts", "server.ts", "shared/y.ts"],
+    });
+  });
+  it("a config, plugin or lockfile change lints everything", () => {
+    for (const f of ["client/eslint.config.js", "package.json", "client/package.json", "bun.lock", "client/bun.lock", ".bun-version"]) {
+      expect(touchedLintPlan(["server/lib/beat.ts", f])).toBe("wide");
+    }
+  });
+});
+
+describe("runTouched never lets a pull request pass unlinted", () => {
+  // Records every process runTouched starts and answers git diff with the given result.
+  function fakeRun(diff: { status: number; stdout?: string }, lintStatus: number) {
+    const calls: string[] = [];
+    const run: RunProcess = (cmd, args) => {
+      calls.push([cmd, ...args].join(" "));
+      if (cmd === "git") return { status: diff.status, stdout: diff.stdout ?? "", stderr: diff.status ? "fatal: bad revision" : "" };
+      if (cmd === "bun" && args.join(" ") === "run lint") return { status: lintStatus };
+      return { status: 0 };
+    };
+    return { run, calls };
+  }
+
+  test("a failed git diff runs the full lint and returns its exit code", () => {
+    const { run, calls } = fakeRun({ status: 128 }, 7);
+    expect(runTouched("/repo", "origin/does-not-exist", run)).toBe(7);
+    expect(calls).toContain("bun run lint");
+  });
+
+  test("a diff that touches the lint config runs the full lint and returns its exit code", () => {
+    const { run, calls } = fakeRun({ status: 0, stdout: "client/eslint.config.js\n" }, 5);
+    expect(runTouched("/repo", "origin/main", run)).toBe(5);
+    expect(calls).toContain("bun run lint");
+  });
+
+  test("a narrow diff lints only the touched files and propagates an eslint failure", () => {
+    const calls: string[] = [];
+    const run: RunProcess = (cmd, args) => {
+      calls.push([cmd, ...args].join(" "));
+      if (cmd === "git") return { status: 0, stdout: "server/lib/beat.ts\n", stderr: "" };
+      if (cmd.endsWith("/eslint")) return { status: 3 };
+      return { status: 0 };
+    };
+    expect(runTouched("/repo", "origin/main", run)).toBe(3);
+    expect(calls).not.toContain("bun run lint");
+    expect(calls.some((c) => c.endsWith("server/lib/beat.ts"))).toBe(true);
+  });
 });
