@@ -113,6 +113,11 @@ export const DEFAULT_AUTO_EFFORT = "medium";
 
 export const FREE_PROVIDER_ERRORS = 3;
 
+/** A card that reaches review empty after provider errors goes back to the queue this many times, then to backlog. */
+export const MAX_EMPTY_REVIEW_ROUNDS = 3;
+/** Start of the note a card gets each time it is sent back from an empty review: the thread is where the round count lives, so it survives a restart. */
+export const EMPTY_REVIEW_NOTE = "Consegna vuota dopo errori del provider"; // allow-italian: card thread text
+
 /** How long the post-turn git stat may take before the slot is released without it. */
 export const ATTEMPT_STATS_DEADLINE_MS = 15_000;
 export async function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
