@@ -66,13 +66,13 @@ describe("offload broker", () => {
   test("dms reaches a self-signed https Topics on loopback when no url is given", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dms-tls-"));
     const key = join(dir, "k.pem");
-    const cert = join(dir, "c.pem");
-    const gen = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost"]);
+    const pemPath = join(dir, "c.pem");
+    const gen = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", pemPath, "-days", "1", "-subj", "/CN=localhost"]);
     expect(gen.exitCode).toBe(0);
     const got: any[] = [];
     const server = Bun.serve({
       port: 0,
-      tls: { key: Bun.file(key), cert: Bun.file(cert) },
+      tls: { key: Bun.file(key), cert: Bun.file(pemPath) },
       async fetch(req) {
         const url = new URL(req.url);
         if (url.pathname === "/api/heavy-slot") return Response.json({ ok: true });
