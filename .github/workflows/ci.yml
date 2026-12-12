@@ -1569,9 +1569,12 @@ jobs:
       # forever (no self-hosted runner there ever claims it).
       - name: Posto dei job Linux leggeri (light-placement)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: |
-          bash scripts/light-placement.test.sh
-          bun test scripts/light-placement.jobs.test.ts
+        run: bash scripts/light-placement.test.sh
+
+      # JOBS_PER_RUN of light-placement.sh against this file, recounted with a real YAML parser.
+      - name: Job per decisione del posto leggero (light-placement.jobs)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun test scripts/light-placement.jobs.test.ts
 
       # Where a worktree made outside Topics is born: the Claude Code
       # WorktreeCreate / WorktreeRemove hook and `topics-worktree`. The failures
