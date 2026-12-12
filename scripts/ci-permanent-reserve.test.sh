@@ -78,6 +78,17 @@ seed "1:online:true:permanent 2:offline:false:permanent 3:online:false:permanent
 ok "busy and other pools are skipped, a paused (offline) one on a live node is booked" "$(run reserve permanent 4 pn-103-1)" 2
 ok "the prep pool books its own runner" "$(run reserve permanent-prep 1 pn-103-1-prep)" 1
 
+# 11/12 23:17Z, merge group of #3161: the node over its load cap, the governor paused all four idle shard runners
+# (offline, not busy) while busy runners kept the node "up". Booking them meant four shards timed out at 25 min.
+seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent 4:offline:false:permanent 5:online:true:permanent-light 6:online:false:permanent-prep"
+ok "node over its load cap (every idle shard runner paused): nothing booked, shards go to GitHub" "$(run reserve permanent 4 pn-105-1)" 0
+ok "the overloaded node keeps no booking label" "$(booked pn-105-1)" 0
+# Verifier C 12/12 (c2): a BUSY online runner of the pool is not an idle one; the node is over its cap, book nothing
+seed "1:online:true:permanent 2:offline:false:permanent 3:offline:false:permanent"
+ok "only a busy runner of the pool online: nothing booked, shards go to GitHub" "$(run reserve permanent 2 pn-107-1)" 0
+seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent 4:online:false:permanent"
+ok "under the cap (one idle shard runner awake) the paused ones are booked too" "$(run reserve permanent 4 pn-106-1)" 4
+
 seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent-prep"
 ok "whole node offline: nothing booked, shards go to GitHub" "$(run reserve permanent 4 pn-104-1)" 0
 
