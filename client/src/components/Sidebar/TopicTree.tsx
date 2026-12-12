@@ -1426,9 +1426,9 @@ export function TopicTree({
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
     const hasKanban = kanbanOpenCards > 0;
     // Open, the project and its tabs are ONE card, like the panels of the
-    // project sidebar (`sectionIsland`). The rows inside keep their own 6px
-    // inset (ROW_INSET), and 3px of padding plus a row's 3px margin make the
-    // same 6px at the top and bottom edge: one gap all round the children.
+    // project sidebar (`sectionIsland`). The parent header has no margin of its
+    // own (flush with the island, like a section header there); only the child
+    // rows keep their 6px inset (ROW_INSET) and 3px vertical margin.
     const islandOpen = isExpanded && (children.length > 0 || hasKanban);
 
     return (
@@ -1436,7 +1436,6 @@ export function TopicTree({
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
-        style={islandOpen ? { paddingBlock: COLUMN_GAP / 2 } : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
         {/* Project header: not a treeitem, so it says it is a row that
@@ -1463,7 +1462,7 @@ export function TopicTree({
             // dopo aver selezionato altro (prima tornava blu, perché la fase Claude
             // resta `awaiting-user` fino al turno dopo). `folderFilled` resta come
             // valvola per i figli che nessuna soglia può raggiungere.
-            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed' })
+            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed', inline: islandOpen })
           }`}
           data-attention={projTier ?? undefined}
           data-attention-fill={projectFill ?? undefined}
@@ -2146,9 +2145,9 @@ export function TopicTree({
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
                 own Board sub-tab now says whose tasks they are. */}
-            <span className="flex items-center gap-1">
+            <span className="relative flex">
               <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
-              <BoardTileCounts byStatus={boardByStatus} />
+              <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><BoardTileCounts byStatus={boardByStatus} /></span>
             </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />
