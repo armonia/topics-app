@@ -41,8 +41,15 @@ describe("groundedSay", () => {
   test("OK leaves the phrase, a rewrite replaces it", async () => {
     const keep = await groundedSay({ key: "k", model: "m", fetchImpl: reply("OK") }, "Ha scritto Beta.", RESULT, false);
     expect(keep).toMatchObject({ say: "Ha scritto Beta.", changed: false, checked: true });
-    const fix = await groundedSay({ key: "k", model: "m", fetchImpl: reply("La fattura c'è, il resto non lo so.") }, "La fattura è già pagata.", RESULT, false);
-    expect(fix).toMatchObject({ say: "La fattura c'è, il resto non lo so.", changed: true });
+    const fix = await groundedSay({ key: "k", model: "m", fetchImpl: reply("Ha scritto Beta. Non lo so.") }, "Ha scritto Beta. La fattura è già pagata.", RESULT, false);
+    expect(fix).toMatchObject({ say: "Ha scritto Beta. Non lo so.", changed: true });
+  });
+  test("a rewrite that adds words never reaches the voice", async () => {
+    const two = "Ha scritto Beta. La fattura è già pagata.";
+    const added = await groundedSay({ key: "k", model: "m", fetchImpl: reply("Ha scritto Beta. La fattura non è ancora pagata.") }, two, RESULT, false);
+    expect(added.say).toBe("Ha scritto Beta.");
+    const only = await groundedSay({ key: "k", model: "m", fetchImpl: reply("La fattura scade il trenta novembre.") }, "La fattura è scaduta il trenta novembre.", RESULT, false);
+    expect(only.say).toBe("Non lo so con certezza.");
   });
   test("a checker that fails never blocks the voice", async () => {
     const boom = (async () => {

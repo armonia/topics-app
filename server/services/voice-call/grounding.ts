@@ -143,6 +143,25 @@ export function stripUngrounded(said: string, sources: string): string {
   return text || UNKNOWN_LINE;
 }
 
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+// the only words a rewrite may add: the admission itself
+const ADMISSION_WORDS = new Set(["non", "lo", "so", "con", "certezza"]);
+
+/** True when the rewrite only removes or swaps for «I do not know»: it carries no word the phrase did not have. */
+export function deletionOnly(said: string, rewrite: string): boolean {
+  const had = new Set(wordsOf(said));
+  return wordsOf(rewrite).every((w) => had.has(w) || ADMISSION_WORDS.has(w));
+}
+
+/** What survives of the phrase when the checker flagged it but its rewrite added words: only the sentences the rewrite kept as they were. */
+function keptSentences(said: string, rewrite: string): string {
+  const parts = said.split(/(?<=[.!?;])\s+/);
+  const norm = (x: string) => wordsOf(x).join(" ");
+  const flat = norm(rewrite);
+  const kept = parts.filter((p) => flat.includes(norm(p)));
+  return kept.length === parts.length ? said : kept.join(" ").trim() || UNKNOWN_LINE;
+}
+
 export interface GroundingDeps {
   key: string;
   model: string;
@@ -201,7 +220,8 @@ export async function groundedSay(deps: GroundingDeps | null, said: string, sour
       if (typeof c === "string") {
         checked = true;
         const t = c.trim().replace(/^[«"“]+|[»"”]+$/g, "").trim();
-        if (t && !/^ok\.?$/i.test(t)) candidate = t;
+        // a rewrite that adds a word is the checker inventing: it is used only to see which sentences it kept
+        if (t && !/^ok\.?$/i.test(t)) candidate = deletionOnly(said, t) ? t : keptSentences(said, t);
       }
     } catch {
       // no verdict in time: the code's strike below still holds
