@@ -1,7 +1,8 @@
 /**
  * Doors B4 and B8 of the project pause, through the real terminal router:
- * `spawn_agent` and `send_to_agent` belong to the project of whoever LAUNCHES
- * (the parent chat), not the folder the child is pointed at. A paused project
+ * `spawn_agent` is braked by the project of whoever LAUNCHES (the parent chat)
+ * AND by the project of the `cwd` the child is pointed at; `send_to_agent`
+ * by the launcher's. A paused project
  * starts no child turn: a spawn is refused (429), a send is HELD and goes out
  * on "Continua". @covers USAGE-32, USAGE-30
  */
@@ -111,7 +112,7 @@ test("spawn_agent: the paused project is the parent chat's, even when the child 
   const router = createTerminalRouter(makeCtx());
   const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/spawn`, { cwd: elsewhere, prompt: "do something" });
   expect(res?.status).toBe(429);
-  expect(await res?.json()).toMatchObject({ error: "In pausa: limite del progetto" });
+  expect((await res?.json() as { error: string }).error).toContain("went over its 24-hour usage limit");
   expect(getDatabase().query("SELECT COUNT(*) AS n FROM subagents").get()).toEqual({ n: 0 }); // no child row, no process
 });
 
@@ -153,17 +154,28 @@ test("send_to_agent to a child this caller does not own is not parked: it answer
   expect(heldCount(projectId)).toBe(0);
 });
 
-test("spawn_agent: a parent in a running project is not refused because the child is pointed at a paused folder", async () => {
+test("spawn_agent: a parent in a running project IS refused when the child's cwd is in a paused project", async () => {
   parentInProject("proj-running");
   const pausedFolder = join(tempRoot, "paused-elsewhere");
   mkdirSync(pausedFolder, { recursive: true });
   openPauseWithLimit(getDatabase(), projectIdOfFolder(getDatabase(), pausedFolder), 999);
 
   const router = createTerminalRouter(makeCtx());
-  // `model` unknown: the call is refused later, by the launch checks, which proves the brake let it through without starting anything.
   const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/spawn`, { cwd: pausedFolder, prompt: "do something", model: "no-such-model-xyz" });
+  expect(res?.status).toBe(429);
+  expect((await res?.json() as { error: string }).error).toContain("went over its 24-hour usage limit");
+  expect(getDatabase().query("SELECT COUNT(*) AS n FROM subagents").get()).toEqual({ n: 0 });
+});
+
+test("spawn_agent: a cwd in a project that is not paused starts (past the brake)", async () => {
+  parentInProject("proj-running-2");
+  const freeFolder = join(tempRoot, "free-project");
+  mkdirSync(freeFolder, { recursive: true });
+  const router = createTerminalRouter(makeCtx());
+  // `model` unknown: the launch checks refuse it later, which proves the brake let it through without starting anything.
+  const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/spawn`, { cwd: freeFolder, prompt: "do something", model: "no-such-model-xyz" });
   expect(res?.status).toBe(400);
-  expect(JSON.stringify(await res?.json())).not.toContain("In pausa");
+  expect(JSON.stringify(await res?.json())).not.toContain("usage limit");
 });
 
 // 03/12: a night of sub-agents ran on in a project far past its weekly budget: only the 24-hour pause was asked.
