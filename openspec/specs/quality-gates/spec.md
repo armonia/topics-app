@@ -1178,6 +1178,11 @@ pausa/ripresa in 24 h, 240 nell'ora peggiore). Provato da `python3 deploy/perman
 - **WHEN** load1 vale 48 oppure 15
 - **THEN** il runner SHALL essere svegliato in quel giro e NON SHALL essere rimesso in pausa al giro dopo
 
+#### Scenario: riprese per byte arrivati a un runner in pausa
+- **GIVEN** un runner in pausa con load1 fra 18 e 27, tre job in corso e una vista fresca della coda di GitHub
+- **WHEN** nel suo socket arriva più volte la risposta vuota del broker (236-244 byte)
+- **THEN** il runner NON SHALL essere ripreso (al massimo un cambio di stato in tutta la finestra): la risposta vuota non porta job e un job in coda lo sveglia la regola della coda entro un giro di lettura. Un messaggio vero (300 byte o più, un job) SHALL riprenderlo subito e il suo job SHALL partire; senza vista della coda resta la sonda di prima. L'11-12/12 374 delle 482 riprese per byte erano risposte vuote, 303 ripausate entro un minuto
+
 ### Requirement: GATE-28 — Su main si unisce dalla merge queue, con un solo check richiesto `verdict` e la suite piena sul gruppo
 
 `ci.yml` SHALL partire su `merge_group` (`checks_requested`) e il suo gruppo NON SHALL essere annullato dal

@@ -298,12 +298,19 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     return stop, stuck + cont
 
 
-def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_max=PROBE_MAX, real_min=REAL_MSG_MIN):
+def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_max=PROBE_MAX, real_min=REAL_MSG_MIN,
+                 queue_known=False):
     """Does data waiting in a paused Listener's socket wake it? A real message always does; the empty long-poll answer
-    only once per pause and inside the probe window, or every paused Listener would wake each minute for nothing."""
+    only once per pause and inside the probe window, or every paused Listener would wake each minute for nothing.
+    QUEUE KNOWN (12/12, verifier of #3227): with a fresh view of GitHub's queue the empty answer never wakes. It carries
+    no job by size (236-244 bytes), and a job queued for a paused runner is woken by the queue rule within one poll
+    (QUEUE_HOT_S). The probe woke every runner ~40 s after each pause, and over the load cap decide() paused it again
+    12 s later: 374 of 482 data wakes in 24 h (11-12/12) were empty answers, 303 re-paused within a minute."""
     if not nbytes:
         return False
-    return nbytes >= real_min or (since_pause <= probe_window and probes < probe_max)
+    if nbytes >= real_min:
+        return True
+    return not queue_known and since_pause <= probe_window and probes < probe_max
 
 
 def match_queue(jobs, runners, ident, absorbed=(), by_unit=None):
@@ -1100,6 +1107,46 @@ def selftest():
         st, co = decide(rq2, ld, N + 5, {"ci-runner@1": N}, served={}, wanted=[], covered={"ci-runner@1"}, granted=g,
                         held={}, max_jobs=5, load_cap=16, urgent=set(), cap_state={"throttled": True})
         assert "ci-runner@1" not in st, (ld, st, co)
+    # @covers GATE-27
+    # DATA WAKES (12/12 07:48:27-07:52Z): zenocms-runner@1 paused at load 18-27 with 3 jobs running; every ~42 s the
+    # broker's empty answer (242 bytes) reached its socket, the probe woke it, decide() paused it again 12 s later.
+    # Same loop as main(): pending from wake_on_data, decide, apply, probe budget spent and reset as main() does.
+    def data_replay(loads, data, queue_known, worker_on=None):
+        r = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": True, "stopped": False},
+             "a@3": {"worker": True, "stopped": False}, "z@1": {"worker": False, "stopped": False}}
+        flips, la, t, paused, probes, hold, started = 0, {}, N, {}, {}, {}, False
+        for i, ld in enumerate(loads):
+            t += 2
+            nb = data.get(i, 0) if r["z@1"]["stopped"] else 0
+            if worker_on is not None and i >= worker_on and not r["z@1"]["stopped"]:
+                r["z@1"]["worker"] = started = True
+            z = r["z@1"]
+            z["pending"] = z["stopped"] and wake_on_data(nb, t - paused.get("z@1", 0), probes.get("z@1", 0),
+                                                         queue_known=queue_known)
+            z["hold"] = t < hold.get("z@1", 0)
+            st, co = decide(r, ld, t, la, served={}, wanted=[] if queue_known else None, covered=set(), granted=set(),
+                            held={}, max_jobs=5, load_cap=16, cap_state={})
+            for u in st:
+                if not r[u]["stopped"]:
+                    r[u]["stopped"] = True; flips += 1; paused[u] = t
+            for u in co:
+                if r[u]["stopped"]:
+                    if r[u].get("pending"):
+                        hold[u] = t + HOLD_S
+                        if nb < REAL_MSG_MIN:
+                            probes[u] = probes.get(u, 0) + 1
+                    else:
+                        probes[u] = 0
+                    r[u]["stopped"] = False; flips += 1; la[u] = t
+        return flips, started
+    loads = [18 + (i % 10) for i in range(120)]            # 4 minutes at load 18-27
+    empty = {21: 242, 42: 240, 63: 242, 84: 241, 105: 242}
+    f, _ = data_replay(loads, empty, True)
+    assert f == 1, ("oscillation: empty answers must not wake a paused runner with the queue known", f)
+    assert data_replay(loads, empty, False)[0] >= 3, "without the queue the probe still wakes once (proves the replay)"
+    # a job message (570 bytes) to a paused runner at load 27: woken that tick, its Worker starts, it is not re-paused
+    f, started = data_replay(loads, {30: 570}, True, worker_on=32)
+    assert started and f == 2, ("a job assigned to a paused runner must start", f, started)
     print("selftest ok")
 
 
@@ -1353,17 +1400,6 @@ def main():
         for u, r in gov.items():
             if not r["stopped"] and not r["worker"]:
                 last_awake.setdefault(u, now)
-        # JOB IN MANO (23/11): chi ha un dato non letto o ha scritto nel log da pochi secondi sta prendendo un job
-        for u, r in gov.items():
-            r["pending"] = False
-            r["hold"] = now < hold_until.get(u, 0)
-            if r["worker"]:
-                probes.pop(u, None)
-            elif r["stopped"]:                      # congelato: un dato arrivato dopo la pausa e' la risposta del broker
-                r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0))
-            else:
-                r["pending"] = pending_data(r["listener"]) or recent_log(r["listener"])
-        extra = manual_suites()
         for u, r in rs.items():                     # when each job started: a job started after the view is not queued any more
             if r["worker"]:
                 worker_since.setdefault(u, now)
@@ -1371,6 +1407,18 @@ def main():
                 worker_since.pop(u, None)
         urgent = set()
         wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored, urgent=urgent)
+        # JOB IN MANO (23/11): chi ha un dato non letto o ha scritto nel log da pochi secondi sta prendendo un job
+        for u, r in gov.items():
+            r["pending"] = False
+            r["hold"] = now < hold_until.get(u, 0)
+            if r["worker"]:
+                probes.pop(u, None)
+            elif r["stopped"]:                      # congelato: un dato arrivato dopo la pausa e' la risposta del broker
+                r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0),
+                                            queue_known=wanted is not None)
+            else:
+                r["pending"] = pending_data(r["listener"]) or recent_log(r["listener"])
+        extra = manual_suites()
         stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered,
                              tier=tier_of, urgent=urgent, held=held, cap_state=cap_state)
         for u in stop:
