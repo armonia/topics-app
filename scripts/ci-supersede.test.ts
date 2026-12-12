@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decide } from "./release-gate.ts";
 import { previousPushIsGreen } from "./ci-changes.ts";
-import { inheritTargets, isSkipCi, main, measuredTip, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
+import { inheritTargets, isSkipCi, main, measuredTip, queueProof, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
 
 const sha = (n: number) => String(n).padStart(40, "0");
 /** First-parent chain, tip first: commit n has parent n-1. */
@@ -106,10 +106,10 @@ const env = (fn: () => Promise<unknown>) => async () => {
     if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
   }
 };
-const BLOCKING = ["changes", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
+const BLOCKING = ["changes", "unit-scope", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
 const fullGreen: Record<string, { result: string; outputs?: Record<string, string> }> = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
 /** A proven tree: changes skips everything it already saw green (ci.yml, the `proven != 'true'` jobs). */
-const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
+const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-scope", "unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
 
 describe("an inherited green is not a tested green", () => {
   it(
@@ -159,7 +159,7 @@ describe("the verdict covers every blocking job of ci.yml", () => {
   });
 
   it("inherit-verdict needs every blocking job (a new one added to ci.yml must go there too)", () => {
-    const blocking = Object.entries(doc.jobs).filter(([name, j]) => name !== "inherit-verdict" && isBlocking(j)).map(([name]) => name);
+    const blocking = Object.entries(doc.jobs).filter(([name, j]) => !["inherit-verdict", "verdict"].includes(name) && isBlocking(j)).map(([name]) => name);
     const needs = [doc.jobs["inherit-verdict"]!.needs ?? []].flat();
     expect(blocking.filter((j) => !needs.includes(j))).toEqual([]);
     expect(blocking.sort()).toEqual([...BLOCKING].sort());
@@ -180,6 +180,92 @@ describe("the verdict covers every blocking job of ci.yml", () => {
     // changes skipped or cancelled with everything else skipped/green: nothing was judged, red.
     expect(runVerdict({ ...fullGreen, changes: { result: "skipped" } })).toBe("failure");
     expect(runVerdict({})).toBe("failure");
+  });
+});
+
+describe("the merge queue (T6): a full suite per group, one required check", () => {
+  type Job = { name?: string; needs?: string | string[]; if?: string; "continue-on-error"?: unknown };
+  type Doc = { on: Record<string, { types?: string[] } | null>; concurrency: { "cancel-in-progress": string }; jobs: Record<string, Job> };
+  const parse = (text: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(text);
+  const text = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const doc = parse(text);
+  const verdictNeedsAll = (d: Doc) => {
+    const blocking = Object.entries(d.jobs).filter(([n, j]) => !["inherit-verdict", "verdict"].includes(n) && j["continue-on-error"] !== true).map(([n]) => n);
+    const needs = [d.jobs.verdict?.needs ?? []].flat();
+    return blocking.filter((j) => !needs.includes(j));
+  };
+  /** What would let the verdict job pass, or never run, while a blocking job is red. */
+  const verdictHardened = (t: string): string[] => {
+    const d = parse(t);
+    const v = d.jobs.verdict as Job & { steps?: { run?: string }[] };
+    const bad: string[] = [];
+    if (v?.name !== "verdict") bad.push("name");
+    if (v?.["continue-on-error"] !== undefined) bad.push("continue-on-error");
+    const cond = String(v?.if ?? "");
+    if (!cond.includes("always()") || !cond.includes("'merge_group'") || !cond.includes("'pull_request'")) bad.push("if");
+    const runs = (v?.steps ?? []).map((s) => s.run ?? "").filter(Boolean);
+    const step = runs.find((r) => r.includes("scripts/ci-supersede.ts verdict --needs"));
+    if (!step || step.trim() !== 'bun run scripts/ci-supersede.ts verdict --needs "$NEEDS"' || /\|\||;\s*true|exit 0/.test(runs.join("\n"))) bad.push("step");
+    return bad;
+  };
+  const triggers = (d: Doc) => d.on.merge_group?.types ?? [];
+
+  it("ci.yml starts on checks_requested of a merge group", () => {
+    expect(triggers(doc)).toEqual(["checks_requested"]);
+    // Mutation: the trigger removed, the same assertion turns red.
+    expect(triggers(parse(text.replace(/\n  merge_group:\n    types: \[checks_requested\]\n/, "\n")))).toEqual([]);
+  });
+
+  it("a merge group is never cancelled by the workflow, only by the queue", () => {
+    expect(doc.concurrency["cancel-in-progress"]).toContain("github.event_name != 'merge_group'");
+  });
+
+  it("the check is named verdict, runs on pull_request and merge_group even when a job failed, and needs every blocking job", () => {
+    const v = doc.jobs.verdict!;
+    expect(v.name).toBe("verdict");
+    expect(v.if).toContain("always()");
+    expect(v.if).toContain("'pull_request'");
+    expect(v.if).toContain("'merge_group'");
+    expect(verdictNeedsAll(doc)).toEqual([]);
+    expect(verdictHardened(text)).toEqual([]);
+    // Mutation: e2e dropped from needs, its red would not reach the check.
+    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
+  });
+
+  it("the verdict job cannot be softened: each mutation turns the check red", () => {
+    const step = 'run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS"';
+    const head = "if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}";
+    expect(text).toContain(step);
+    expect(text).toContain(head);
+    expect(verdictHardened(text.replace(step, `${step} || true`))).toEqual(["step"]);
+    expect(verdictHardened(text.replace(head, `${head}\n    continue-on-error: true`))).toEqual(["continue-on-error"]);
+    expect(verdictHardened(text.replace(head, head.replace("always() && ", "")))).toEqual(["if"]);
+  });
+
+  it("nothing but an event-free rule cuts the suite on a merge group: no reduction step is reachable", () => {
+    // Every diff-driven reduction is gated on pull_request; a `!= 'push'` or a bare `push`-only
+    // reduction would silently shrink the queue run.
+    expect(text).not.toMatch(/event_name != 'push'/);
+  });
+
+  const allGreen = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
+  const verdictExit = async (needs: Record<string, { result: string }>) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      return await main(["verdict", "--needs", JSON.stringify(needs)], async () => new Response("", { status: 500 }), quiet);
+    } finally {
+      console.log = log;
+    }
+  };
+
+  it("verdict exits 1 on a failed or cancelled job, 0 when the rest is green or skipped by choice", async () => {
+    expect(await verdictExit(allGreen)).toBe(0);
+    expect(await verdictExit({ ...allGreen, tauri: { result: "skipped" }, "process-groups": { result: "skipped" } })).toBe(0);
+    expect(await verdictExit({ ...allGreen, e2e: { result: "failure" } })).toBe(1);
+    expect(await verdictExit({ ...allGreen, gates: { result: "cancelled" } })).toBe(1);
+    expect(await verdictExit({ ...allGreen, changes: { result: "skipped" } })).toBe(1);
+    expect(await verdictExit({})).toBe(1);
   });
 });
 
@@ -263,4 +349,62 @@ describe("a commit marked after its tip already judged does not stay pending", (
       expect(gh.status(sha(2))?.state).toBe("pending");
     }),
   );
+});
+
+describe("main does not rerun what the merge queue judged (queue-proof)", () => {
+  const S = "a".repeat(40);
+  type Run = { id: number; event: string; head_sha: string };
+  const api = (runs: Run[], jobs: Record<number, { name: string; conclusion: string | null }[]>, fail = false): Fetcher => async (url) => {
+    const json = (body: unknown) => ({ ok: !fail, json: async () => body });
+    let m: RegExpExecArray | null;
+    if (url.includes("event=merge_group")) return json({ workflow_runs: runs });
+    if ((m = /\/runs\/(\d+)\/jobs\?filter=all/.exec(url))) return json({ jobs: jobs[Number(m[1])] ?? [] });
+    return { ok: false, json: async () => ({}) };
+  };
+  const green = { name: "verdict", conclusion: "success" };
+
+  it("proven when the merge_group run on the same SHA has verdict green", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: S }], { 1: [{ name: "e2e (1)", conclusion: "success" }, green] }))).toBe(true);
+  });
+
+  it("not proven when an attempt had verdict red, even if another is green", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: S }], { 1: [{ name: "verdict", conclusion: "failure" }, green] }))).toBe(false);
+  });
+
+  it("not proven when the run is green but its verdict job is not", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: S }], { 1: [{ name: "verdict", conclusion: "cancelled" }] }))).toBe(false);
+  });
+
+  it("not proven when the merge_group run tested another SHA", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: "b".repeat(40) }], { 1: [green] }))).toBe(false);
+  });
+
+  it("not proven on an API error, and main prints proven=false", async () => {
+    expect(await queueProof("o/r", S, "t", api([{ id: 1, event: "merge_group", head_sha: S }], { 1: [green] }, true))).toBe(false);
+    const thrower: Fetcher = async () => {
+      throw new Error("down");
+    };
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (l: string) => lines.push(l);
+    const keep = { repo: process.env.GITHUB_REPOSITORY, token: process.env.GITHUB_TOKEN };
+    process.env.GITHUB_REPOSITORY = "o/r";
+    process.env.GITHUB_TOKEN = "t";
+    try {
+      expect(await main(["queue-proof", "--sha", S], thrower, quiet)).toBe(0);
+    } finally {
+      console.log = log;
+      process.env.GITHUB_REPOSITORY = keep.repo;
+      process.env.GITHUB_TOKEN = keep.token;
+    }
+    expect(lines).toEqual(["proven=false"]);
+  });
+
+  it("ci.yml: the queue proof skips proof and supersede and counts as proven", () => {
+    const t = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+    expect(t).toContain('ci-supersede.ts queue-proof --sha "$GITHUB_SHA"');
+    for (const out of ["e2e", "tauri", "process_groups", "proven"]) expect(t).toContain(`\n      ${out}: \${{ (steps.queue.outputs.proven == 'true' || `);
+    const step = (name: string) => t.slice(t.indexOf(`id: ${name}\n`), t.indexOf("run:", t.indexOf(`id: ${name}\n`)));
+    for (const id of ["proof", "supersede", "scope"]) expect(step(id)).toContain("steps.queue.outputs.proven != 'true'");
+  });
 });

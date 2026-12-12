@@ -57,7 +57,7 @@ test("10 commands waiting on a lingering peer for 10 s launch at most 10 ps", as
 
 test("a command that ends with no peers is seen to end within 1 second", async () => {
   const { bin } = shimPs();
-  // An existing private TMPDIR: a missing one makes the wrapper fall back to the real /tmp and leave its snapshot there.
+  // A private TMPDIR keeps the shared snapshot out of the runner's temp dir.
   const tmp2 = join(dir, "tmp2");
   mkdirSync(tmp2);
   const exitPath = join(dir, "quick.exit");

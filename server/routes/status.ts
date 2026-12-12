@@ -4,6 +4,7 @@ import { join } from "path";
 import net from "net";
 import type { AppContext, RouteHandler } from "../types";
 import { readAvailableMemoryMb } from "../lib/available-memory";
+import { freeDiskGB } from "../services/dispatch-capacity";
 import { getFleetUsage } from "../lib/fleet-usage";
 import { machineSharesNow } from "../services/dispatch-capacity";
 import { serverSpawnCounts } from "../lib/spawn-metrics";
@@ -78,7 +79,11 @@ export function _setPtyBridgeHealthSocketForTest(socketPath: string | null): voi
  */
 const BAKED_VERSION = (process.env.TOPICS_APP_VERSION || "").trim();
 
+/** Fixed number for screenshot tests (see client/vite.config.ts); unset in production. */
+const PINNED_VERSION = (process.env.TOPICS_PINNED_APP_VERSION || "").trim();
+
 function readAppVersion(): string {
+  if (PINNED_VERSION) return PINNED_VERSION;
   try {
     const mtimeMs = statSync(PKG_PATH).mtimeMs;
     if (_pkgCache && _pkgCache.mtimeMs === mtimeMs) return _pkgCache.version;
@@ -226,7 +231,9 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
     if (method === "GET" && pathname === "/api/version") {
       // Left out when the platform has no reliable figure: the primary then keeps the declared seats.
       const freeMemoryMb = readAvailableMemoryMb();
-      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}) }), {
+      // Free GB of the volume holding the app data: the primary stops sending cards to a node whose disk is nearly full.
+      const freeDiskGb = freeDiskGB(os.homedir());
+      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}), ...(freeDiskGb !== null ? { freeDiskGb: Math.round(freeDiskGb * 10) / 10 } : {}) }), {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }

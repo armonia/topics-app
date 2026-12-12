@@ -539,6 +539,18 @@ ritira, e i vicini SHALL restare intatti.
 - **GIVEN** una chiusura appena annullabile
 - **THEN** il registro NON SHALL essere cancellato
 
+#### Scenario: la tab del browser della chat archiviata non si riapre da sola
+- **GIVEN** una chat con la sua tab del browser interno salvata fra le superfici di un progetto (`browser:<id>` in `nonChatPanes`) o nello snapshot globale
+- **WHEN** la chat viene archiviata, oppure il server riparte con righe salvate prima di questa regola
+- **THEN** la tab SHALL sparire da ogni forma dello stato, così che la finestra del progetto, quando si monta (anche perché un agente vi apre una pagina), NON SHALL riaprirla
+- **AND** le tab del browser di chat NON archiviate SHALL restare intatte
+
+#### Scenario: una finestra vecchia non rimette la tab della chat archiviata
+- **GIVEN** una finestra che ha ancora `browser:<id>` di una chat archiviata nel suo stato salvato in locale
+- **WHEN** si idrata, o riceve l'archiviazione, e poi riscrive lo stato UI al server (PUT singolo o bulk)
+- **THEN** la finestra NON SHALL mostrarla e il server SHALL scartarla in scrittura, da `nonChatPanes` e da `panes`/`groups` dello snapshot
+- **AND** la tab del browser di una chat attiva SHALL essere salvata com'è
+
 ### Requirement: STATUSLINE-02 — Quel che si disegna non sborda MAI dallo spazio misurato
 
 I riquadri dei progetti e i conteggi per colonna SHALL stare DENTRO lo spazio
@@ -1003,3 +1015,12 @@ From the registry a chat row SHALL open in place on its own instructions and on 
 - **GIVEN** a chat with its instructions and a job at 8:00
 - **WHEN** the senders become «921, 502» and the job's cron «30 7 * * 1-5»
 - **THEN** `/api/agent-config/chat` SHALL receive the senders as a list with the instructions, and `/api/agent-config/job` the new cron
+
+### Requirement: TOPIC-DONE-01 - A chat that says it is done is archived
+
+When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults built in), a topic whose last message is an assistant reply containing one of them (not negated) and untouched for 30 minutes SHALL be archived like any other archive. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived by phrase.
+
+#### Scenario: Only the quiet finished chat is archived
+- **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago
+- **WHEN** the sweep runs
+- **THEN** only the first SHALL be archived

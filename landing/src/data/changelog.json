@@ -1,5 +1,121 @@
 [
   {
+    "version": "2.5.92",
+    "date": "2026-12-11",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "la ripresa dopo il budget dei tool eredita il marchio del turno tagliato",
+          "scope": "chat"
+        },
+        {
+          "text": "tre falle del marchio unattended trovate in revisione",
+          "scope": "chat"
+        },
+        {
+          "text": "la ripresa dopo il budget si riconosce dal marchio, non dalle parole",
+          "scope": "chat"
+        },
+        {
+          "text": "la copia di una sonda gratuita entra nella catena dei reinvii",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.91",
+    "date": "2026-12-11",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il tetto dell'attach non cresce alla finestra di silenzio, late-scan non scambia un runner carico per un daemon morto",
+          "scope": "ci"
+        },
+        {
+          "text": "il watchdog nasce prima del trap su TERM, e un leader già finito non fa fallire il lancio",
+          "scope": "processes"
+        },
+        {
+          "text": "il commento sul tetto in una riga, ai-bridge-client resta sotto le 800 righe",
+          "scope": "ci"
+        },
+        {
+          "text": "un'uscita della CLI arrivata prima del rewind chiude il turno dopo il rewind, non a metà",
+          "scope": "chat"
+        },
+        {
+          "text": "la chiusura dopo la coda aspetta anche un rewind partito mentre la coda era in volo",
+          "scope": "chat"
+        },
+        {
+          "text": "lo scroll non stringe più le righe sotto il dito",
+          "scope": "mobile"
+        },
+        {
+          "text": "il long-press si annulla solo se scorre il contenitore della riga",
+          "scope": "mobile"
+        },
+        {
+          "text": "green the two-speed CI branch (types, inherit-verdict needs, blindspot list)",
+          "scope": "ci"
+        },
+        {
+          "text": "portable link rename on Linux CI, git env in release tests, detached deploy spawn allowed",
+          "scope": "release"
+        },
+        {
+          "text": "superseded runs cancel themselves, inherited green is untested, late marks settle, skips judged per job",
+          "scope": "ci"
+        },
+        {
+          "text": "inherited verdict covers every blocking job, proven tip is green, late marks read the tip's own verdict",
+          "scope": "ci"
+        },
+        {
+          "text": "la finestra dell'app segue il bundle della release, niente più «Build più recente pronta» fisso (#3029)",
+          "scope": "release"
+        },
+        {
+          "text": "conditional gh api GETs with ETag so unchanged CI polls cost no REST quota",
+          "scope": "ci-evidence"
+        },
+        {
+          "text": "identify the bridge by its own socket, not the first pid lsof lists",
+          "scope": "pty-bridge"
+        },
+        {
+          "text": "un solo tokenizer della shell, offload-strip riusa quello del server (#3063)",
+          "scope": "offload"
+        },
+        {
+          "text": "il bundle della finestra segue anche lo switch, non solo il controllo al riavvio (#3036)",
+          "scope": "release"
+        },
+        {
+          "text": "safe-area source exempts only the --sat/--sab/--sal/--sar definitions, and scans all of client/",
+          "scope": "gate"
+        },
+        {
+          "text": "un turno aperto da un risveglio automatico non mette domande a schermo (#3084)",
+          "scope": "chat"
+        },
+        {
+          "text": "niente snapshot ps in /tmp quando TMPDIR manca",
+          "scope": "command-process"
+        },
+        {
+          "text": "un turno senza nessuno davanti non aspetta una persona in nessuna forma",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.90",
     "date": "2026-12-09",
     "sections": {

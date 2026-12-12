@@ -29,6 +29,9 @@ main() {
   workflow=$(jq -r '.workflow_id' <<<"$run")
 
   if [ "$conclusion" = "success" ]; then echo "run $run_id green: nothing to do"; return 0; fi
+  # A red merge group is already out of the queue and its ref deleted: a re-run judges a
+  # group nobody waits for. The pull request goes back in the queue instead.
+  if [ "$event" = "merge_group" ]; then echo "run $run_id is a merge group: the queue dropped it, no re-run"; return 0; fi
   if [ "$attempt" -ge "$max_attempt" ]; then echo "run $run_id at attempt $attempt: no more re-runs"; return 0; fi
 
   # A newer run on the same branch already judges the code. On a pull request re-running

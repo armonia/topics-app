@@ -158,8 +158,8 @@ describe("classify: what each kind of change reaches", () => {
   });
 
   it("renders the outputs the workflow reads, and the systems as JSON", () => {
-    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]']);
-    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]"]);
+    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false"]);
+    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false"]);
   });
 });
 
@@ -374,7 +374,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   const E2E_FAMILY = new Set(["prepare-e2e", "e2e"]);
   const truthyResult = (v: unknown) => !(v === "" || v === 0 || v === false || v === null || v === undefined);
 
-  type Answer = { e2e: string; tauri: string; process_groups: string; tauri_systems: string; proven?: string };
+  type Answer = { e2e: string; tauri: string; process_groups: string; tauri_systems: string; macos?: string; proven?: string };
   const answerOf = (files: string[]): Answer => {
     const v = classify(files, OS_CLOSURE);
     return {
@@ -382,6 +382,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
       tauri: String(v.run.tauri),
       process_groups: String(v.run.processGroups),
       tauri_systems: JSON.stringify(v.tauriSystems),
+      macos: String(v.macos),
     };
   };
 
@@ -392,9 +393,11 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const changes = /^needs\.changes\.outputs\.(\w+)$/.exec(path);
     if (changes) return (ctx.answer as Record<string, string>)[changes[1]!] ?? "";
     if (path === "needs.prepare-e2e.outputs.plan-ok") return "";
+    // A documents-only diff reaches few unit tests: `unit-scope` says narrow.
+    if (path === "needs.unit-scope.outputs.wide") return "false";
     // The impact-chosen shard list of a PR; empty when the plan step produced none (the fallback list applies).
     if (path === "needs.prepare-e2e.outputs.shards") return ctx.shards ?? "";
-    const step = /^steps\.(\w+)\.outputs\.(\w+)$/.exec(path);
+    const step = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(path);
     if (step) return ctx.steps?.[step[1]!]?.[step[2]!] ?? "";
     if (path === "github.event_name") return ctx.event;
     if (path === "github.ref") return ctx.event === "push" ? "refs/heads/main" : "refs/pull/1/merge";
@@ -516,8 +519,18 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     for (const name of ["unit-shard", "gates", "gates-2"]) {
       // `light-placement` only feeds `runs-on` (which runner to use), not the `if`
       // that decides whether the job runs at all.
-      expect(needsOf(jobs[name]!), name).toEqual(["changes", "light-placement"]);
-      expect(jobs[name]!.if, name).toBe("${{ !cancelled() && needs.changes.outputs.proven != 'true' }}");
+      // unit-shard also waits for `unit-scope` (how wide the unit tests of a PR are).
+      expect(needsOf(jobs[name]!), name).toEqual(name === "unit-shard" ? ["changes", "light-placement", "unit-scope"] : ["changes", "light-placement"]);
+      // unit-shard and gates-2 give their pull-request share to `gates` (one job on a PR,
+      // scripts/ci-pr-jobs.test.ts): an event rule, never a path. unit-shard comes back on
+      // a PR only when `unit-scope` finds the diff too wide for one job.
+      expect(jobs[name]!.if, name).toBe(
+        name === "gates"
+          ? "${{ !cancelled() && needs.changes.outputs.proven != 'true' }}"
+          : name === "unit-shard"
+            ? "${{ !cancelled() && needs.changes.outputs.proven != 'true' && (github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}"
+            : "${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}",
+      );
     }
     expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
     // `changes` itself routes to the light pool (also sparse-checkout, also leaving a job stuck
@@ -529,7 +542,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   it("a documents-only pull request: no heavy step runs, and the two jobs the board reads still end success", () => {
     const run = plan(answerOf(["docs/board-protocol.md"]), "pull_request");
     // The quarantine jobs run only on main: a PR never writes the state.
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "gates-2", "light-placement", "prepare-e2e", "unit", "unit-shard"]);
+    // unit-shard, unit and gates-2 are skipped on every PR (ci-pr-jobs.test.ts).
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "light-placement", "prepare-e2e", "unit-scope", "verdict"]);
     expect(run["prepare-e2e"]).toEqual([{ leg: "", steps: [EXEMPT] }]);
     // ONE leg named `e2e (0)`: the board matches /^e2e( \(\d+\))?$/ and wants every one of them success
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
@@ -628,9 +642,11 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(run.e2e!.map((l) => l.leg)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
   });
 
-  it("a server change: process-groups on both systems, tauri on Ubuntu only", () => {
+  it("a server change: process-groups on Ubuntu only on a PR (both on push), tauri on Ubuntu only", () => {
     const run = plan(answerOf(["server/routes/tasks.ts"]), "pull_request");
-    expect(run["process-groups"]!.length).toBe(2);
+    // A server file that is not macOS-sensitive: the macOS leg waits for the merge group.
+    expect(run["process-groups"]!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
+    expect(plan(answerOf(["server/routes/tasks.ts"]), "push")["process-groups"]!.length).toBe(2);
     expect(run.tauri!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
   });
 
@@ -671,7 +687,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const exempt = answerOf(["docs/x.md"]);
     for (const name of ["prepare-e2e", "e2e"]) {
       for (const event of ["pull_request", "push"]) {
-        const legs = plan(exempt, event)[name]!;
+        // prepare-e2e does not run at all on a PR (its plan is made in `changes`).
+        const legs = plan(exempt, event)[name] ?? [];
         for (const leg of legs) expect(leg.steps, `${name} on ${event}`).toEqual([EXEMPT]);
       }
     }

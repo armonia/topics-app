@@ -41,6 +41,7 @@
  */
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
 import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
+import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
 
 /**
  * How many overflowed or hand-sent cards a machine runs at once before the
@@ -69,8 +70,12 @@ export interface OverflowMachine {
   refused?: boolean;
   /** Free RAM the node last reported, in MB (optional heartbeat field). */
   freeMemoryMb?: number;
-  /** A node only: says the machine's line carries no RAM figure, so its declared slots apply (never zero in silence). */
-  ramNote?: string;
+  /** Free disk the node last reported, in GB; absent = not reported, which never closes it. */
+  freeDiskGb?: number;
+  /** A node only: the machine reported no RAM figure, so its declared slots apply; the client words it (never zero in silence). */
+  ramUnreported?: true;
+  /** A node only: its disk is under the dispatch floor, the reason its seats are 0; the client words it (never zero in silence). */
+  diskUnderFloor?: DiskUnderFloor;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
   models?: readonly string[];
   /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
@@ -101,6 +106,8 @@ export const NODE_SAFETY_CEILING = 50;
  */
 export function effectiveSlots(m: OverflowMachine, running = 0): number {
   const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
+  // A node whose disk is under the floor takes no new card: a full disk does not reabsorb itself.
+  if (m.kind === "node" && m.freeDiskGb !== undefined && m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB) return 0;
   if (m.kind !== "node" || m.freeMemoryMb === undefined) return declared;
   if (declared === 0) return 0; // an explicit drain stays a drain
   const ceiling = Math.max(declared, NODE_SAFETY_CEILING);
@@ -171,12 +178,27 @@ export function cloudRunsModel(selection: string | null | undefined): boolean {
   return !model || model === "auto" || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
 }
 
+/** Linux nodes first: the server box has the toolchain; a Windows PC sleeps and lacks tools. */
+const NODE_OS_RANK: Readonly<Record<string, number>> = { linux: 0, macos: 1, windows: 2 };
+
 /**
- * The machine a held card goes to, or `null` when there is none. Cloud first
- * when it can take this card (credit, a GitHub origin, a Claude model: it needs
- * nobody and nothing to wake), then the first online node in the order given
- * (the store lists the freshest heartbeat first), then the first sleeping node
- * that can be woken. A machine at its slots is skipped.
+ * The order nodes are tried in, stable whatever heartbeat arrived last (11/12: the PC,
+ * listed first 3 times in 5, took half the cards with the Linux node free): Linux before
+ * any other OS, then the most free seats, then the id.
+ */
+export function nodePreference(load: (machineId: string) => number) {
+  const free = (m: OverflowMachine) => effectiveSlots(m, load(m.id)) - load(m.id);
+  const rank = (m: OverflowMachine) => NODE_OS_RANK[m.capabilities?.os ?? ""] ?? 3;
+  return (a: OverflowMachine, b: OverflowMachine) =>
+    rank(a) - rank(b) || free(b) - free(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/**
+ * The machine a held card goes to, or `null` when there is none. An online
+ * node first, in `nodePreference` order (never the store's heartbeat order),
+ * then the cloud when it can take this card (credit, a GitHub origin, a Claude
+ * model). A sleeping node is never chosen here (`pickNodeToWake`). A machine
+ * at its slots is skipped.
  */
 export function pickOverflowMachine(
   machines: readonly OverflowMachine[],
@@ -190,12 +212,15 @@ export function pickOverflowMachine(
   // and the remote lane takes an overflowed card off a blocked machine at once on
   // the word of this filter: chosen anyway, the card came back every tick (21/11).
   const online = machines.filter((m) => m.online && room(m) && !opts.wakeBlocked?.(m.id) && !machineLacksModel(m, opts.model));
+  // Nodes first: fixed cost and many seats, while the cloud spends plan quota on 8 seats
+  // (11/12: node at 0-2/50 while the cloud sat at 5-6/8). The cloud takes what no node can:
+  // a card the caller already narrowed to the cloud, or every node full, offline or blocked.
+  const node = online.filter((m) => m.kind === "node").sort(nodePreference(opts.load))[0];
+  if (node) return node;
   if (opts.cloudCredit && opts.githubOrigin && cloudRunsModel(opts.model)) {
-    const cloud = online.find((m) => m.kind === "cloud");
-    if (cloud) return cloud;
+    return online.find((m) => m.kind === "cloud") ?? null;
   }
-  return online.find((m) => m.kind === "node")
-    ?? null;
+  return null;
 }
 
 /**
@@ -433,6 +458,8 @@ export interface OverflowMachineRow {
   models?: readonly string[] | null;
   /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
   freeMemoryMb?: number | null;
+  /** Free disk the node reported on its last probe, in GB; absent = not reported. */
+  freeDiskGb?: number | null;
   /** MACHINE-20: what the node reported it has; absent = never reported. */
   capabilities?: MachineCapabilities | null;
   /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
@@ -441,8 +468,19 @@ export interface OverflowMachineRow {
   lastHeartbeatAt?: string | null;
 }
 
-/** The note on a node's line when it reported no free RAM. */
-export const RAM_NOT_REPORTED = "RAM non riportata"; // allow-italian: the text a person reads
+/** Free and floor GB of a node closed by its disk: data only, the client turns it into words in the user's language. */
+export interface DiskUnderFloor { freeGb: number; floorGb: number }
+
+/** The disk figures of a node under the floor that closes it to new cards; null when the disk is fine or not reported. */
+export function diskUnderFloor(freeDiskGb: number | null | undefined): DiskUnderFloor | null {
+  if (freeDiskGb == null || freeDiskGb >= DEFAULT_WORKTREE_DISK_FLOOR_GB) return null;
+  return { freeGb: freeDiskGb, floorGb: DEFAULT_WORKTREE_DISK_FLOOR_GB };
+}
+
+function withDiskUnderFloor(freeDiskGb: number | null | undefined): { diskUnderFloor?: DiskUnderFloor } {
+  const d = diskUnderFloor(freeDiskGb);
+  return d ? { diskUnderFloor: d } : {};
+}
 
 /** The cloud row's seats: the measured number, unless the row declares a drain. */
 function cloudSeats(declared: number | null | undefined, measured: number | null | undefined): { slots?: number } {
@@ -477,7 +515,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }
