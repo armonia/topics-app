@@ -109,6 +109,26 @@ describe("a delivery that needs no one lands itself", () => {
     expect(after.comments.some((c) => c.content.includes("Atterrata da sola"))).toBe(true);
   }, 30_000);
 
+  const TECHNICAL_NOTE = "Decidi tu, con la consigliata";
+  // Both asks carry the `technical` class, so only the server-wording guard tells them apart.
+  async function sweepAsk(question: string) {
+    const d = await deliver({ autoMerge: false }, { human_ask: question });
+    db.prepare("UPDATE tasks SET human_ask_class = 'technical' WHERE id = ?").run(d.id);
+    await sweep!();
+    return d.read();
+  }
+
+  test("the review sweep sends an agent's technical question back to the agent", async () => {
+    const after = await sweepAsk("Quale libreria uso?");
+    expect(after.comments.some((c) => c.content.startsWith(TECHNICAL_NOTE))).toBe(true);
+  }, 30_000);
+
+  test("the review sweep never sends back a note the server wrote itself (card waiting on the merge queue)", async () => {
+    const after = await sweepAsk("Fase CI ferma: il land dopo la CI verde non è andato");
+    expect(after.comments.some((c) => c.content.startsWith(TECHNICAL_NOTE))).toBe(false);
+    expect(after.task.status).toBe("review");
+  }, 30_000);
+
   test("a delivery that touches only documents is a decision: it stays in review", async () => {
     const d = await deliver({ files: [{ path: "docs/piano.md", added: true }] });
     expect(merges).toEqual([]);
