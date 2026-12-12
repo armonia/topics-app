@@ -1,5 +1,50 @@
 [
   {
+    "version": "2.5.108",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-12 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "topics/western-valley (#3241)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "message send accetta --file e rifiuta le opzioni sconosciute con exit 2 (#3273)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "harness-sync: al PC solo i file cambiati, non intere cartelle a ogni giro (#3268)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dividi il test dei due server in sette file indipendenti che girano in parallelo (#3272)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/hidden-sycamore (card 9154db18) (#3238)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.107",
     "date": "2026-12-12",
     "sections": {
