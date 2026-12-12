@@ -390,6 +390,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
 
   /** The value of a dotted name, for the few contexts ci.yml reads in the e2e family. Anything else throws. */
   function lookup(path: string, ctx: Ctx): unknown {
+    // The impact-chosen shard list of a PR, planned in `changes`; empty = the fallback list.
+    if (path === "needs.changes.outputs.e2e_shards") return ctx.shards ?? "";
     const changes = /^needs\.changes\.outputs\.(\w+)$/.exec(path);
     if (changes) return (ctx.answer as Record<string, string>)[changes[1]!] ?? "";
     if (path === "needs.prepare-e2e.outputs.plan-ok") return "";
@@ -404,7 +406,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     // The Hetzner server of the e2e shards (hcloud jobs): a same-repo event, no server.
     if (path === "github.repository" || path === "github.event.pull_request.head.repo.full_name") return "armonia/topics-app";
     if (path === "needs.hcloud.result") return ctx.answer.e2e === "false" ? "skipped" : "success";
-    if (path === "needs.prepare-e2e.result") return "success";
+    // prepare-e2e never runs on a PR (its plan is made in `changes`).
+    if (path === "needs.prepare-e2e.result") return ctx.event === "pull_request" ? "skipped" : "success";
     if (path === "needs.changes.result") return "success";
     if (path === "needs.client-bundle.result") return ctx.answer.e2e === "false" ? "skipped" : "success";
     // `e2e` always ends success, even when the answer is false (the single `e2e (0)`): the
@@ -543,8 +546,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const run = plan(answerOf(["docs/board-protocol.md"]), "pull_request");
     // The quarantine jobs run only on main: a PR never writes the state.
     // unit-shard, unit and gates-2 are skipped on every PR (ci-pr-jobs.test.ts).
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "light-placement", "prepare-e2e", "unit-scope", "verdict"]);
-    expect(run["prepare-e2e"]).toEqual([{ leg: "", steps: [EXEMPT] }]);
+    // prepare-e2e is skipped on every PR: `changes` plans the shards.
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "light-placement", "unit-scope", "verdict"]);
     // ONE leg named `e2e (0)`: the board matches /^e2e( \(\d+\))?$/ and wants every one of them success
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
     expect(run["process-groups"]).toBeUndefined();
@@ -622,8 +625,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(run.e2e![0]!.steps).toContain("E2E dei file toccati, anche fuori dal tier PR");
     expect(run.e2e![0]!.steps).not.toContain("Run E2E tests (Playwright)");
     expect(run.e2e![3]!.steps).toContain("Run E2E tests (Playwright)");
-    expect(run["prepare-e2e"]![0]!.steps).toContain("Calcola il piano di sharding per durata");
-    expect(run["prepare-e2e"]![0]!.steps).not.toContain(EXEMPT);
+    expect(run["prepare-e2e"]).toBeUndefined();
+    expect(run["client-bundle"]).toBeUndefined();
     expect(run["process-groups"]).toBeUndefined();
     expect(run.tauri).toBeUndefined();
   });
