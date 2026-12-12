@@ -385,16 +385,17 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           ) : slice.rows.map((t) => renderCard(t))}
           {split && split.waiting.length > 0 && (
             <>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="compact"
                 onClick={toggleWaiting}
-                aria-expanded={waitingOpen}
-                data-testid="kanban-todo-waiting-toggle"
-                className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-compact leading-4 font-semibold text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
+                expanded={waitingOpen}
+                testId="kanban-todo-waiting-toggle"
+                className="w-full justify-start font-semibold"
               >
                 <ChevronRight className={`h-3.5 w-3.5 transition-transform ${waitingOpen ? 'rotate-90' : ''}`} aria-hidden />
                 {tr('board.column.waiting', { n: split.waiting.length })}
-              </button>
+              </Button>
               {waitingOpen && <div data-testid="kanban-todo-waiting" className="space-y-2">{split.waiting.map((t) => renderCard(t))}</div>}
             </>
           )}
