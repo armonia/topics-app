@@ -293,6 +293,27 @@ class PcWithoutBitlocker(Base):
         self.go([PC])
         self.assertEqual(len(self.fake.argvs("ssh")), n, "niente da fare = nessuna sessione ssh (terrebbe sveglio il PC)")
 
+    def test_later_rounds_send_only_changed_files_and_delete_vanished_ones(self):
+        put(".agents/skills/a.md", "a")
+        put(".agents/skills/gone.md", "g")
+        put(".agents/big.log", "noise")
+        sent = []
+        hs.tar_to_pc = lambda t, units, extra=(): (sent.append({u["entry"]: sorted(r for r, _ in u["files"]) for u in units}), (0, ""))[1]
+        self.fake.bitlocker = "C: Off FullyDecrypted"
+        self.go([PC])
+        self.assertIn(".agents/skills/a.md", sent[0][".agents"])
+        self.assertNotIn(".agents/big.log", sent[0][".agents"], "logs never travel")
+        n = len(self.fake.argvs("ssh"))
+        put(".agents/AGENTS.md", "agents v2")
+        os.remove(os.path.join(FAKE_HOME, ".agents/skills/gone.md"))
+        self.go([PC], force=True)
+        self.assertEqual(sent[-1], {".agents": [".agents/AGENTS.md"]}, "only the changed file, not the folder")
+        later = [a[-1] for a in self.fake.argvs("ssh")[n:]]
+        dels = [c for c in later if c.startswith("del ")]
+        self.assertEqual(len(dels), 1)
+        self.assertIn("\\.agents\\skills\\gone.md", dels[0])
+        self.assertFalse(any("rmdir" in c for c in later), "after the first delivery the folder is not rebuilt")
+
 
 class StatusContract(Base):
     def test_format_and_atomic_write(self):
