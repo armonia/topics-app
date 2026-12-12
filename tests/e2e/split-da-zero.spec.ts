@@ -46,7 +46,7 @@ const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-l
  * the pointer goes there, and the dragover that lands is fired at that point
  * with the payload a row carries (`startPaneDrag`, PANEL_ID).
  */
-async function dragoverAt(page: Page, x: number, y: number, paneId: string): Promise<void> {
+async function fireDragOverAt(page: Page, x: number, y: number, paneId: string): Promise<void> {
   await page.mouse.move(x, y);
   await page.evaluate(({ x, y, paneId }) => {
     const target = document.elementFromPoint(x, y);
@@ -273,7 +273,7 @@ test.describe("split, from zero", () => {
     await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 6, { steps: 4 });
     // The pane body, above the composer (which takes drops of its own).
     await page.mouse.move(right.x + right.width / 2, right.y + right.height / 3, { steps: 12 });
-    await dragoverAt(page, right.x + right.width / 2, right.y + right.height / 3, a.id);
+    await fireDragOverAt(page, right.x + right.width / 2, right.y + right.height / 3, a.id);
     const centerOverlay = page.locator('[data-grid-split-overlay="center"]');
     await expect(centerOverlay).toBeVisible({ timeout: 5_000 });
     await expect(centerOverlay).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
