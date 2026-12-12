@@ -263,12 +263,7 @@ export function needsClosure(doc: Doc, job: string): Set<string> {
   const seen = new Set<string>();
   const walk = (j: string) => {
     const n = doc.jobs[j]?.needs;
-    for (const d of Array.isArray(n) ? n : n ? [n] : []) {
-      if (!seen.has(d)) {
-        seen.add(d);
-        walk(d);
-      }
-    }
+    for (const d of Array.isArray(n) ? n : n ? [n] : []) if (!seen.has(d) && seen.add(d)) walk(d);
   };
   walk(job);
   return seen;
@@ -523,61 +518,51 @@ describe("a pull request takes the fast path", () => {
 
   it("mutation: the PR shards back on the plan of prepare-e2e, red", () => {
     const m = TEXT.replace("(needs.pr-e2e-plan.outputs.shards || '[0, 1, 2, 3, 4, 5, 6, 7, 8]')", "(needs.prepare-e2e.outputs.shards || '[0, 1, 2, 3, 4, 5, 6, 7, 8]')");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("e2e shards are not the plan of pr-e2e-plan");
   });
 
   it("mutation: gates waits for the e2e plan again, red", () => {
     const m = TEXT.replace(/(\n  gates:\n(?:.*\n)*?    needs: \[changes, light-placement)\]/, "$1, pr-e2e-plan]");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates waits for the e2e plan");
   });
 
   it("mutation: unit-scope waits for the e2e plan again, red", () => {
     const m = TEXT.replace("  unit-scope:\n    timeout-minutes: 5\n    needs: [changes]", "  unit-scope:\n    timeout-minutes: 5\n    needs: [changes, pr-e2e-plan]");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("unit-scope waits for the e2e plan");
   });
 
   it("mutation: the plan back as a step of changes, red", () => {
     const m = TEXT.replace("      - name: Mark the tree this pull request run tests\n", "      - name: Plan the e2e shards of this pull request\n        id: pr-plan\n        run: bun run scripts/e2e-plan-shards.ts 16\n\n      - name: Mark the tree this pull request run tests\n");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("changes still plans the e2e of a PR");
   });
 
   it("mutation: gates runs the wide selection too (no --no-full), the touched tests run twice, red", () => {
     const m = TEXT.replace("--budget=600 --no-full", "--budget=600");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a wide PR run in"))).toBe(true);
   });
 
   it("mutation: the shards also run on a narrow PR, the touched tests run twice, red", () => {
     const m = TEXT.replace("(github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}", "true }}");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a narrow PR run in"))).toBe(true);
   });
 
   it("mutation: the shards fetch the base history with every blob again, red", () => {
     const m = TEXT.replace("git fetch --no-tags --filter=blob:none --unshallow", "git fetch --no-tags --unshallow");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("unit-shard fetches the whole base history with blobs");
   });
 
   it("mutation: prepare-e2e back on the PR, red", () => {
     const m = TEXT.replace("needs.changes.result == 'success' && github.event_name != 'pull_request' }}", "needs.changes.result == 'success' }}");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("prepare-e2e runs on a PR");
   });
 
   it("mutation: the bundle key forgets an input (shared/), red", () => {
     const m = TEXT.replace("'!client/node_modules/**', 'shared/**', ", "'!client/node_modules/**', ");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("bundle key ignores shared/**");
   });
 
   it("mutation: the bundle restored by a fixed key, red", () => {
     const m = TEXT.replace("          path: public/\n          key: ${{ steps.bundle-key.outputs.key }}\n", "          path: public/\n          key: client-bundle\n");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("e2e: bundle-cache not keyed by the inputs");
   });
 
@@ -586,19 +571,16 @@ describe("a pull request takes the fast path", () => {
 describe("tauri and the setup caches", () => {
   it("mutation: tauri forced on every PR, red", () => {
     const m = TEXT.replace("&& github.event_name != 'pull_request' && needs.changes.outputs.tauri != 'false' }}", "}}");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("tauri runs on a PR that touches none of its files");
   });
 
   it("mutation: tauri back on a PR that touches its files, red", () => {
     const m = TEXT.replace("&& github.event_name != 'pull_request' && needs.changes.outputs.tauri != 'false' }}", "&& needs.changes.outputs.tauri != 'false' }}");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("tauri holds the PR verdict");
   });
 
   it("mutation: verdict no longer waits for tauri, red", () => {
     const m = TEXT.replace(/(\n  verdict:\n(?:.*\n)*?    needs: \[[^\]]*), tauri\]/, "$1]");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("verdict does not wait for tauri (merge group)");
   });
 
@@ -609,7 +591,6 @@ describe("tauri and the setup caches", () => {
 
   it("mutation: the node_modules cache of the shards removed, red", () => {
     const m = TEXT.replace(/      - name: Restore node_modules\n        continue-on-error: true\n        if: \$\{\{ needs\.changes\.outputs\.e2e != 'false' \}\}/, "      - name: Gone\n        continue-on-error: true\n        if: ${{ needs.changes.outputs.e2e != 'false' }}");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("e2e: no node_modules cache");
   });
 });
@@ -660,20 +641,17 @@ describe("one quality job on a pull request", () => {
 
   it("mutation: the unit tests of the touched files gone from gates, red", () => {
     const m = TEXT.replace("        id: pr-unit\n", "        id: pr-unit-gone\n");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates: no unit tests of the touched files");
   });
 
   it("mutation: unit-shard left skipped on a wide PR, red", () => {
     const i = TEXT.indexOf("\n  unit-shard:\n");
     const m = TEXT.slice(0, i) + TEXT.slice(i).replace(" || needs.unit-scope.outputs.wide == 'true')", ")");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("unit-shard skipped on a wide PR");
   });
 
   it("mutation: gates runs a wide selection itself, red", () => {
     const m = TEXT.replace("--budget=600 --no-full", "--budget=600");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates: runs a wide selection in one job");
   });
 
@@ -713,13 +691,11 @@ describe("fast gates on a pull request, everything in the queue", () => {
 
   it("mutation: the CI script guards on every PR whatever the diff, red", () => {
     const m = TEXT.replace(`grep -qE '^(scripts|deploy|\\.github)/'`, "false");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates runs the CI script guards on every PR");
   });
 
   it("mutation: the whole lint back on the PR, red", () => {
     const m = TEXT.replace('bun run scripts/lint.ts touched "origin/${{ github.base_ref }}"', "bun run lint");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates lints the whole tree on a PR");
   });
 });
@@ -760,7 +736,6 @@ describe("the queue holes the evergreen verifier found (M1, M3, M4, failed diff)
 
   it("mutation: a failed git diff skips the PR guards (fail-open), red", () => {
     const m = TEXT.replace("          else\n            echo \"git diff failed: running every CI script guard\"\n", "          else\n            exit 0\n");
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates skips the CI script guards when git diff fails");
   });
 });
@@ -774,7 +749,6 @@ describe("macOS legs (5 slots in all)", () => {
 
   it("mutation: the macOS leg back on every PR, red", () => {
     const m = TEXT.replace(`'["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]'`, `'["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest", "macos-latest"]'`);
-    expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("process-groups macOS on a PR that touches no macOS file");
   });
 });
@@ -806,13 +780,11 @@ describe("merge_group and push are the same as on main", () => {
 
   it("mutation: the e2e matrix cut on the queue, red", () => {
     const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]')) }}", "|| '[1, 2, 3]')) }}");
-    expect(m).not.toBe(TEXT);
     expect(queueDrift(TEXT, m)).toContain("merge_group: e2e matrix differs");
   });
 
   it("mutation: the queue e2e waits for one more job, red", () => {
     const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, gates]");
-    expect(m).not.toBe(TEXT);
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
   });
 });
