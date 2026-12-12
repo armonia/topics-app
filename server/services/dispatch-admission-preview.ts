@@ -10,14 +10,19 @@ export function buildDispatchAdmissionPreview(deps: {
     verdict: AdmissionVerdict;
     mem: { ourMemGB: number; usableMemGB: number };
   } | null;
+  /** True when the asked board's project is paused at its quota limit. */
+  projectPaused?(): boolean;
   memoryClause(
     verdict: Pick<AdmissionVerdict, "blockedBy" | "costMemGB" | "freeQuotaMemGB">,
     mem: { ourMemGB: number; usableMemGB: number },
   ): "quota" | "footprint" | null;
 }): DispatchAdmission | null {
   try {
-    const held = (blockedBy: "floor" | "drain", reason: string): DispatchAdmission =>
+    const held = (blockedBy: "floor" | "drain" | "projectPause", reason: string): DispatchAdmission =>
       ({ admit: false, blockedBy, firstAgentExempt: false, costCoreUnits: 0, reason });
+    // The project's own pause comes first: it is the cause for that board's cards,
+    // and a machine-wide line behind it would hide it.
+    if (deps.projectPaused?.()) return held("projectPause", "ferma: progetto in pausa per quota"); // allow-italian: reason shown to the person
     const drain = deps.drainBlock();
     if (drain) return held("drain", drain);
     const floor = (() => { try { return deps.floorVerdict(); } catch { return null; } })();
