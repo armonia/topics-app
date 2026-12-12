@@ -293,11 +293,13 @@ export function replyText(t: string, p: VoicePersona): string {
   // Only what the result says may be said: the old "the rest is minor, find it on <channel>" line was added 20 times out of 20 even with nothing left over, and "a decision is waiting" where the result said "interrupted" (bench 09/12)  allow-italian: quoted phrases
   return (
     `[Risultato del lavoro affidato a ${p.assistant}]\n${cut}\n\n` +
-    "Riferiscilo ora a voce in due o tre frasi, usando solo ciò che il risultato dice: esito, numeri, nomi, scadenze. " +
+    "Riferiscilo ora a voce in due o tre frasi (300 caratteri al massimo), usando solo ciò che il risultato dice: esito, numeri, nomi, scadenze. " +
     // the quick line before it was a short wait phrase: a bare fact right after it sounded cut (bench 10/12)
     "Comincia con un breve raccordo parlato («Allora,», «Dunque,», «Senti,», una parola sola) e poi i fatti, sempre brevi: mai attaccare di botto con un dato. " +
     // the result can land right after a "sorry, I misheard": the report then needs a hinge, not a second voice (bench 10/12)
     "Se un attimo fa hai detto altro (una domanda, «scusa, non ho capito»), aggancia: «Intanto è arrivato il risultato:» o «Tornando alla mail,». " +
+    // «scade il 30/11» became «scaduta» and «ho già risposto» became «già gestita» in the bench: same verb, same tense, same subject
+    "Verbi invariati: «scade» non è «scaduta». Se attende conferma, dillo. " +
     "Una decisione solo se il risultato ne chiede una esplicitamente. Non aggiungere frasi tue: niente «il resto è minore», " +
     "niente rimandi a dove trovare altro, niente consigli. Se hai detto tutto, fermati. Niente link, codici o elenchi letti per intero."
   );

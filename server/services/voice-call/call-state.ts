@@ -173,6 +173,8 @@ export abstract class CallState {
   /** A result handed to Gemini whose spoken turn has not completed: a session resumption in between loses it (card 36062c2d). */
   protected resultInFlight: string | null = null;
   protected replies: string[] = [];
+  /** every result of this call, amounts in words: what the grounding check holds the brain's phrase against */
+  protected resultTexts: string[] = [];
   // when each queued result arrived, and when the brain's question was built: a
   // result already in its dialog is told by the brain, not a second time by Gemini (14/11)
   protected replyAt: number[] = [];
