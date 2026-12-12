@@ -34,7 +34,7 @@ export function validateRule(input: unknown, boxes: Mailbox[]): { box: Mailbox; 
   const actions: RuleAction[] = raw.actions.map((entry): RuleAction => {
     const item = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
     const kind = item.kind;
-    if (!(ACTION_KINDS as readonly unknown[]).includes(kind)) throw new RuleRefused(`the action "${String(kind)}" does not exist: a rule can only alert, open a card or prepare a draft`);
+    if (!(ACTION_KINDS as readonly unknown[]).includes(kind)) throw new RuleRefused(`the action "${String(kind)}" does not exist: a rule can only alert, open a card, prepare a draft or deliver the mail into a chat`);
     if (kind === "card") {
       const projectId = text(item.projectId, 120);
       if (!projectId) throw new RuleRefused("the card action needs the project the card goes to");
@@ -43,6 +43,11 @@ export function validateRule(input: unknown, boxes: Mailbox[]): { box: Mailbox; 
     if (kind === "draft") {
       if (!box.adapter?.canDraft) throw new RuleRefused(`the adapter of mailbox "${box.name}" cannot prepare drafts`);
       return { kind: "draft" };
+    }
+    if (kind === "chat") {
+      const sessionKey = text(item.sessionKey, 200);
+      if (!sessionKey) throw new RuleRefused("the chat action needs the chat the mail goes to");
+      return { kind: "chat", sessionKey };
     }
     return { kind: "alert" };
   });
@@ -99,27 +104,52 @@ export function moveRule(db: Database, id: string, position: number): boolean {
 
 // ---- messages owed to the rules ------------------------------------------------------------------------------
 
-/** Runs in the transaction of the receiving round: a message of the mailbox is owed a look. A sent-by-us message is not. */
-export function oweMessages(db: Database, fresh: StoredMessage[], now: Date): void {
+/**
+ * Runs in the transaction of the receiving round: a message of the mailbox is owed a look. A sent-by-us message is not.
+ * A mailbox with its rules off still owes the look to a message that answers another (`inReplyTo`): it may be the
+ * reply to a mail an agent sent, and that goes to its chat whatever the rules say.
+ */
+export function oweMessages(db: Database, fresh: StoredMessage[], now: Date, rulesEnabled = true): void {
   const insert = db.prepare("INSERT OR IGNORE INTO mail_rule_owed (message_row_id, mailbox, created_at) VALUES (?, ?, ?)");
-  for (const message of fresh) if (!message.own) insert.run(message.rowId, message.mailbox, now.toISOString());
+  for (const message of fresh) if (!message.own && (rulesEnabled || message.inReplyTo)) insert.run(message.rowId, message.mailbox, now.toISOString());
 }
 
 export interface OwedMessage {
   rowId: number; mailbox: string; providerId: string; from: string; to: string[]; subject: string; snippet: string;
+  /** The `Message-ID` this message answers, when it answers one. */
+  inReplyTo: string | null;
   authResults: string | null; sentAt: string | null; receivedAt: string; own: boolean;
 }
 
 export function owedMessages(db: Database, limit = 50): OwedMessage[] {
   const rows = db.query(
-    `SELECT m.id AS row_id, m.mailbox, m.provider_id, m.from_addr, m.to_addrs, m.subject, m.snippet, m.auth_results, m.sent_at, m.received_at, m.own
+    `SELECT m.id AS row_id, m.mailbox, m.provider_id, m.from_addr, m.to_addrs, m.subject, m.snippet, m.in_reply_to, m.auth_results, m.sent_at, m.received_at, m.own
        FROM mail_rule_owed o JOIN mail_messages m ON m.id = o.message_row_id ORDER BY o.message_row_id LIMIT ?`,
   ).all(limit) as Array<Record<string, unknown>>;
   return rows.map((r) => ({
     rowId: Number(r.row_id), mailbox: String(r.mailbox), providerId: String(r.provider_id), from: String(r.from_addr),
     to: JSON.parse(String(r.to_addrs ?? "[]")) as string[], subject: String(r.subject ?? ""), snippet: String(r.snippet ?? ""),
+    inReplyTo: (r.in_reply_to as string | null) ?? null,
     authResults: (r.auth_results as string | null) ?? null, sentAt: (r.sent_at as string | null) ?? null, receivedAt: String(r.received_at), own: r.own === 1,
   }));
+}
+
+/**
+ * The provider ids a reply to `inReplyTo` may stand for in the register of sent mail: the own message of the mailbox
+ * that carries that `Message-ID` (the sent folder is read like any folder), and the value itself for an adapter
+ * whose send answers with the `Message-ID`.
+ */
+export function sentIdsFor(db: Database, mailbox: string, inReplyTo: string): string[] {
+  const rows = db.query("SELECT provider_id FROM mail_messages WHERE mailbox = ? AND own = 1 AND message_id = ?").all(mailbox, inReplyTo) as Array<{ provider_id: string }>;
+  return [...rows.map((row) => row.provider_id), inReplyTo];
+}
+
+/** What a chat delivery says about a stored message. There is no body column: the excerpt is the provider's snippet. */
+export interface MessageFacts { mailbox: string; from: string; subject: string; snippet: string; receivedAt: string; providerId: string; authResults: string | null; inReplyTo: string | null }
+
+export function messageFacts(db: Database, messageRowId: number): MessageFacts | null {
+  const r = db.query("SELECT mailbox, from_addr, subject, snippet, received_at, provider_id, auth_results, in_reply_to FROM mail_messages WHERE id = ?").get(messageRowId) as Record<string, unknown> | null;
+  return r ? { mailbox: String(r.mailbox), from: String(r.from_addr), subject: String(r.subject ?? ""), snippet: String(r.snippet ?? ""), receivedAt: String(r.received_at), providerId: String(r.provider_id), authResults: (r.auth_results as string | null) ?? null, inReplyTo: (r.in_reply_to as string | null) ?? null } : null;
 }
 
 export function clearOwed(db: Database, messageRowId: number): void {
@@ -142,11 +172,18 @@ export function planAction(
   db: Database, rule: MailRule, message: OwedMessage, actionIndex: number, now: Date,
 ): boolean {
   const action = rule.actions[actionIndex]!;
+  const param = action.kind === "card" ? action.projectId : action.kind === "chat" ? action.sessionKey : null;
+  return planRow(db, { id: rule.id, name: rule.name }, message, actionIndex, action.kind, param, now);
+}
+
+/** The same write for an action no rule of the owner holds (the reply to a sent mail): same unique key, so once. */
+export function planRow(
+  db: Database, rule: { id: string; name: string }, message: OwedMessage, actionIndex: number, kind: RuleAction["kind"], param: string | null, now: Date,
+): boolean {
   return db.prepare(
     `INSERT INTO mail_rule_actions (rule_id, rule_name, mailbox, message_row_id, sender, provider_id, action_index, kind, param, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(rule_id, message_row_id, action_index) DO NOTHING`,
-  ).run(rule.id, rule.name, message.mailbox, message.rowId, message.from.slice(0, 200), message.providerId, actionIndex, action.kind,
-    action.kind === "card" ? action.projectId : null, now.toISOString()).changes === 1;
+  ).run(rule.id, rule.name, message.mailbox, message.rowId, message.from.slice(0, 200), message.providerId, actionIndex, kind, param, now.toISOString()).changes === 1;
 }
 
 export function pendingActions(db: Database, limit = 100): RuleActionRow[] {
