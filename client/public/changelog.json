@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.94",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "cache del setup, macOS e tauri solo se toccati, un job di qualità sulla PR (#3161)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.93",
     "date": "2026-12-11",
     "sections": {
