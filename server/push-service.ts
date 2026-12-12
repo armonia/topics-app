@@ -166,7 +166,7 @@ export async function sendPushToAll(payload: OutgoingPushPayload) {
   // One payload PER DEVICE: the "when open" preference decides who draws the
   // banner (service worker or page) and travels with the message, so the
   // worker never keeps a copy of it that can go stale.
-  await deliverPush(
+  return deliverPush(
     subs.map((sub) => ({
       endpoint: sub.endpoint,
       keys_p256dh: sub.keys_p256dh,
