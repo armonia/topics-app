@@ -282,7 +282,7 @@ done
 cp "$tmp/inc14.json" "$tmp/inc14ok.json"; queue "$tmp/inc14ok.json" 1 20 0 5
 ok "pull request, complete counts, light shorter -> label" "$(EVENT=pull_request place "$tmp/inc14ok.json")" "permanent-light"
 # The counts really cross the child shells of xargs: 14 light queued must print as 14, not 0.
-ok "parallel /jobs reads reach the counts" "$(EVENT=pull_request place "$tmp/inc14.json" 2>&1 >/dev/null | grep -o 'light=[0-9]*/2' )" "light=14/2"
+ok "parallel /jobs reads reach the counts" "$(EVENT=push place "$tmp/inc14.json" 2>&1 >/dev/null | grep -o 'light=[0-9]*/2' )" "light=14/2"
 
 # DEFECT 3 (verifier): PERMANENT_NODE_CI=0 must keep every job off the node, the quick slot included.
 ok "every permanent-quick runs-on is gated by PERMANENT_NODE_CI" \
