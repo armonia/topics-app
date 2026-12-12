@@ -1008,6 +1008,25 @@ def selftest():
     st, co = decide(rs, 85, N + 5, {}, served={}, wanted=["ci-runner@1"], covered=set(), held=h, max_jobs=5, load_cap=16,
                     urgent={"ci-runner@1"})
     assert co == ["ci-runner@1"] and "ci-runner@2" not in h, (st, co, h)
+    # VERIFIER C 12/12 (a3): an awake idle runner holds a place in the urgent count. 3 running + web-runner@1 awake
+    # (urgent, admitted and held, so it is not given up) = 4 of 5: only one more urgent wakes, never 6/5
+    U = {"web-runner@1", "ci-runner@1", "zen-runner@1"}
+    rs = {"a@1": P2(1, 0), "b@1": P2(1, 0), "c@1": P2(1, 0), "web-runner@1": P2(0, 0),
+          "ci-runner@1": P2(0, 1), "zen-runner@1": P2(0, 1)}
+    st, co = decide(rs, 85, N, {"web-runner@1": N}, served={}, wanted=["ci-runner@1", "zen-runner@1"], covered=set(),
+                    granted={"web-runner@1"}, held={"web-runner@1": N}, max_jobs=5, load_cap=16, urgent=U)
+    assert co == ["ci-runner@1"] and "web-runner@1" not in st, (st, co)
+    # VERIFIER C 12/12 (b5): a shard admitted by the ordinary wake loop over the load cap is held too, so on the next tick
+    # (awake, job not started) its sibling still waits
+    U = {"ci-runner@0", "ci-runner@1", "ci-runner@2"}
+    rs = {u: P2(0, 1) for u in U}
+    g, h = set(), {}
+    st, co = decide(rs, 85, N, {}, served={}, wanted=sorted(U), covered=set(), granted=g, held=h, max_jobs=5, load_cap=16, urgent=U)
+    assert co == ["ci-runner@0"] and "ci-runner@0" in h, (st, co, h)
+    rs["ci-runner@0"] = P2(0, 0)
+    st, co = decide(rs, 85, N + 5, {"ci-runner@0": N}, served={}, wanted=["ci-runner@1", "ci-runner@2"], covered=set(),
+                    granted=g, held=h, max_jobs=5, load_cap=16, urgent=U - {"ci-runner@0"})
+    assert co == [], (st, co, h)
     print("selftest ok")
 
 
