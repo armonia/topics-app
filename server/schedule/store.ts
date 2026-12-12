@@ -51,8 +51,6 @@ export interface ScheduledJobRow {
   awaiting_owner: number;
   /** When the job got its delivery block: older runs are never delivered. */
   deliver_since: string | null;
-  /** 1: the job only writes `would_run` rows and launches nothing (R32). */
-  shadow: number;
 }
 
 export interface RunRow {
@@ -64,7 +62,7 @@ export interface RunRow {
 
 export interface ScheduledJob {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; policy: JobPolicy;
-  enabled: boolean; nextRunAt: Date | null; deletedAt: string | null; shadow: boolean;
+  enabled: boolean; nextRunAt: Date | null; deletedAt: string | null;
 }
 
 export interface ScheduledRun {
@@ -82,7 +80,6 @@ export function parseJob(row: ScheduledJobRow): ScheduledJob {
     enabled: row.enabled === 1,
     nextRunAt: row.next_run_at ? new Date(row.next_run_at) : null,
     deletedAt: row.deleted_at,
-    shadow: row.shadow === 1,
   };
 }
 

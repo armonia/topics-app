@@ -12,6 +12,7 @@ describe("pickPreviewView", () => {
     expect(pickPreviewView(["client/src/components/Layout/PaneTabBar.tsx"])).toBe("tabs");
     expect(pickPreviewView(["client/src/components/Board/Card.tsx"])).toBe("board");
     expect(pickPreviewView(["client/src/components/Chat/Composer.tsx"])).toBe("chat");
+    expect(pickPreviewView(["client/src/components/Automations/AutomationTable.tsx", "client/src/lib/automations.ts"])).toBe("automations");
   });
   it("takes the most touched view, ties go to the earlier rule", () => {
     expect(pickPreviewView(["client/src/components/Board/A.tsx", "client/src/components/Board/B.tsx", "client/src/components/Sidebar/C.tsx"])).toBe("board");

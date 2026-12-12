@@ -3,22 +3,17 @@
  *
  * The row above the Board says «3 da sistemare» (two broken, one waiting on
  * you) and opens the whole view: «Decidi tu» oldest first, the Jarvis jobs
- * with their three commands, Mac read-only, GitHub, PC and the workflows
- * folded into the "other areas" block, the calendar tab. The «+» menu offers no Cron
- * panel. Every command of a Jarvis job reaches Topics' cron routes (faked
- * here with `page.route`, so the real jarvis-channels is never called), a refused run
- * leaves its reason (CRONUI-01) and a run that works marks its row
- * (CRONUI-01b). Votes, notes and silences reach the hub's feedback log and the
- * detail shows them as read back; «Risolvi tu» reaches the hub's `fix`.
+ * and Mac read-only (no commands: Topics' own jobs live in their section),
+ * GitHub, PC and the workflows folded into the "other areas" block, the
+ * calendar tab. The «+» menu offers no Cron panel. Votes, notes and silences
+ * reach the hub's feedback log and the detail shows them as read back;
+ * «Risolvi tu» reaches the hub's `fix`.
  *
  * The hub is a fake (helpers/fake-hub.ts with `automations`) on the port the
  * test server reads; the real :3360 is never touched, the names are
  * placeholders.
  *
- * Mutation: with `withCronJobs` (lib/automations.ts) left out of the rows, the
- * switched-off job and every Jarvis command vanish and «the commands reach
- * the cron routes» is red; with the vote drawn from what was clicked instead of
- * the model read back, «Va bene pressed» is red against a hub that refuses it.
+ * Mutation: with the vote drawn from what was clicked instead of the model read back, «Va bene pressed» is red against a hub that refuses it.
  *
  * The shots are taken in the mockups' workspace (helpers/shot-scene.ts):
  * acme-web and studio-x with their chats in the sidebar, a chat with messages.
@@ -28,9 +23,6 @@
  *
  * @covers HUBBR-14
  * @covers HUBBR-15
- * @covers CRON-01
- * @covers CRONUI-01
- * @covers CRONUI-01b
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -46,62 +38,12 @@ test.use({ video: VIDEO_ON });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
 const PANE = "automations-pane";
-const HOUR = 3_600_000;
 
 async function waitForHub(request: APIRequestContext): Promise<void> {
   await expect.poll(async () => {
     const snap = (await (await request.get(`${E2E_BASE}/api/hub-live`)).json()) as Record<string, { data?: { needsYou?: number } }>;
     return snap.automations?.data?.needsYou ?? -1;
   }, { timeout: 30_000, message: "the live reader never read the fake hub" }).toBe(2);
-}
-
-interface CronFake {
-  jobs: Array<Record<string, unknown> & { id: string; enabled: boolean }>;
-  calls: Array<{ method: string; path: string; body: unknown }>;
-  refuseRun: boolean;
-}
-
-/** Topics' cron routes, faked in the page: two jobs on, one the hub knows nothing of because it is off. */
-async function fakeCron(page: Page): Promise<CronFake> {
-  const fake: CronFake = {
-    jobs: [
-      { id: "job-docs", name: "Indice dei documenti", enabled: true, schedule: { kind: "every", everyMs: HOUR } },
-      { id: "job-week", name: "Riepilogo settimanale su Discord", enabled: true, schedule: { kind: "cron", expr: "0 9 * * 1" } },
-      { id: "job-mail", name: "Avviso mail importanti", enabled: true, schedule: { kind: "every", everyMs: 60_000 } },
-      { id: "job-day", name: "Giornata di lavoro nel calendario", enabled: true },
-      { id: "job-brief", name: "Brief del mattino", enabled: true },
-      { id: "job-sync", name: "Promemoria e board allineati", enabled: true },
-      { id: "job-costs", name: "Costi della settimana", enabled: true },
-      { id: "job-old", name: "Vecchio riepilogo dei costi", enabled: false, schedule: { kind: "cron", expr: "0 8 * * 1" } },
-    ],
-    calls: [],
-    refuseRun: false,
-  };
-  await page.route("**/api/cron/jobs**", async (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
-    const method = req.method();
-    const body = req.postDataJSON() as unknown;
-    if (method === "GET" && url.pathname === "/api/cron/jobs") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ jobs: fake.jobs }) });
-    }
-    fake.calls.push({ method, path: url.pathname, body });
-    const id = url.pathname.split("/")[4] ?? "";
-    if (method === "POST" && url.pathname.endsWith("/run")) {
-      if (fake.refuseRun) return route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "Scheduler error: jarvis-channels not found on PATH" }) });
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
-    }
-    if (method === "PATCH") {
-      fake.jobs = fake.jobs.map((j) => (j.id === id ? { ...j, ...(body as Record<string, unknown>) } : j));
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
-    }
-    if (method === "DELETE") {
-      fake.jobs = fake.jobs.filter((j) => j.id !== id);
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
-    }
-    return route.fallback();
-  });
-  return fake;
 }
 
 const row = (page: Page, key: string) => page.getByTestId(PANE).locator(`[data-testid="automation-row"][data-key="${key}"]`);
@@ -128,10 +70,9 @@ test.describe("automations", () => {
     await openSceneInSidebar(request, scene);
   });
 
-  test("the row above the Board opens the view: Decidi tu, Jarvis with its commands, Mac read-only, no Cron panel", async ({ page }, testInfo) => {
+  test("the row above the Board opens the view: Decidi tu, Jarvis and Mac read-only, no Cron panel", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
-    const cron = await fakeCron(page);
     await goToApp(page);
     await openMainChat(page, scene!);
 
@@ -153,7 +94,7 @@ test.describe("automations", () => {
     // One Automazioni row in the column, the one above the Board: the open tab adds no second one.
     await expect(page.getByRole("treeitem").filter({ hasText: /^Automazioni/ })).toHaveCount(1);
     await expect(pane.getByTestId("automations-verdict-title")).toHaveText("4 da sistemare, il resto gira.", { timeout: 20_000 });
-    await expect(pane.getByTestId("automations-verdict")).toContainText("2 da decidere · 2 rotte · 12 in ordine su 16 · 412 giri oggi");
+    await expect(pane.getByTestId("automations-verdict")).toContainText("2 da decidere · 2 rotte · 11 in ordine su 15 · 412 giri oggi");
 
     // «Decidi tu»: the broken and the one waiting on you, oldest first; the
     // workflow step waiting for an ok is counted apart, under the list.
@@ -167,31 +108,18 @@ test.describe("automations", () => {
     await expect(pane.getByTestId("automations-own").locator('[data-testid="automation-row"][data-key="launchd:com.example.darkroom"]')).toHaveCount(1);
     await expect(row(page, "launchd:com.example.darkroom")).toHaveCount(1);
     await expect(row(page, "cron:task-quote")).toHaveCount(0);
-    // An agent is already on the backup (the hub's queue); the Jarvis jobs can be run again.
+    // An agent is already on the backup (the hub's queue).
     await expect(decide.nth(1).getByTestId("automations-decide-fixing")).toHaveText("Un agente ci sta già lavorando.");
-    await expect(decide.nth(1).getByTestId("automations-decide-run")).toHaveCount(0);
-    await expect(decide.nth(2).getByTestId("automations-decide-run")).toBeVisible();
 
-    // Jarvis: every Jarvis job with the three commands, the switched-off one listed off.
+    // Jarvis: the hub's jobs and the health finding on one, all read-only.
     const jarvis = pane.locator('[data-testid="automations-system"][data-system="jarvis"]');
-    await expect(jarvis.getByTestId("automation-run").first()).toBeEnabled({ timeout: 20_000 });
     await jarvis.getByTestId("automation-more").click();
-    await expect(row(page, "cron:job-old").getByTestId("automation-toggle")).toHaveAttribute("aria-checked", "false");
-    await expect(row(page, "cron:job-old")).toContainText("spenta");
-    // The hub says nothing of a switched-off job: its schedule, in the detail, comes from jarvis-channels' list.
-    await row(page, "cron:job-old").click();
-    await expect(page.getByTestId("automation-detail")).toContainText("pianificata: 0 8 * * 1");
-    for (const key of ["cron:job-docs", "cron:job-mail", "cron:job-old"]) {
-      await expect(row(page, key).getByTestId("automation-run")).toBeVisible();
-      await expect(row(page, key).getByTestId("automation-remove")).toBeVisible();
-    }
-    // The health finding on a job is Jarvis too, but read-only: it is not a scheduled job.
-    await expect(row(page, "health:job-mail").getByTestId("automation-readonly")).toBeVisible();
-    // Mac: read-only, nothing runs or stops a launchd job from here.
+    await expect(jarvis.getByTestId("automation-row")).toHaveCount(8);
+    // Mac: read-only too.
     const mac = pane.locator('[data-testid="automations-system"][data-system="mac"]');
     await expect(mac.getByTestId("automation-row")).toHaveCount(3);
-    await expect(mac.getByTestId("automation-run")).toHaveCount(0);
-    await expect(mac.getByTestId("automation-readonly")).toHaveCount(3);
+    // No row carries a command: nothing here runs, stops or deletes a job of the hub.
+    await expect(pane.getByTestId("automation-commands")).toHaveCount(0);
     await expect(row(page, "launchd:com.example.backup").getByTestId("automation-last")).toContainText("exit 1");
     await expect(pane).not.toContainText("Vecchio controllo spento");
     // The systems all in order fold.
@@ -217,28 +145,6 @@ test.describe("automations", () => {
     await page.screenshot({ path: testInfo.outputPath("vero-automazioni-vista-chiaro.png") });
     await page.emulateMedia({ colorScheme: "dark" });
 
-    // The three commands reach the cron routes; the run marks its row at once.
-    await row(page, "cron:job-mail").getByTestId("automation-run").click();
-    await expect(row(page, "cron:job-mail").getByTestId("automation-last")).toHaveText("eseguita ora");
-    await row(page, "cron:job-mail").getByTestId("automation-toggle").click();
-    await expect(row(page, "cron:job-mail").getByTestId("automation-toggle")).toHaveAttribute("aria-checked", "false");
-    await row(page, "cron:job-costs").getByTestId("automation-remove").click();
-    await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
-    await expect(row(page, "cron:job-costs")).toHaveCount(0);
-    expect(cron.calls).toEqual([
-      { method: "POST", path: "/api/cron/jobs/job-mail/run", body: null },
-      { method: "PATCH", path: "/api/cron/jobs/job-mail", body: { enabled: false } },
-      { method: "DELETE", path: "/api/cron/jobs/job-costs", body: null },
-    ]);
-
-    // A refused run says why, in Italian, not the scheduler's English.
-    cron.refuseRun = true;
-    await row(page, "cron:job-brief").getByTestId("automation-run").click();
-    const refusal = pane.getByTestId("automations-refusal");
-    await expect(refusal).toHaveText("Esecuzione non partita: il pianificatore di Jarvis non risponde.");
-    await expect(refusal).not.toContainText("Scheduler error");
-    await expect(row(page, "cron:job-brief").getByTestId("automation-last")).not.toHaveText("eseguita ora");
-
     // A system chip: only its rows.
     await pane.getByTestId("automations-chip-mac").click();
     await expect(pane.getByTestId("automations-system")).toHaveCount(1);
@@ -263,7 +169,6 @@ test.describe("automations", () => {
     await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
-    await fakeCron(page);
     await goToApp(page);
     await page.getByTestId("sidebar-automations").click();
     const pane = page.getByTestId(PANE);
@@ -310,7 +215,6 @@ test.describe("automations", () => {
     await row(page, "workflow:audit-dipendenze").click();
     await expect(detail).toHaveAttribute("data-key", "workflow:audit-dipendenze");
     await expect(detail.getByTestId("automation-votes")).toHaveCount(0);
-    await expect(detail.getByTestId("automation-detail-commands")).toHaveCount(0);
     await detail.getByTestId("automation-run-cost-ask").first().click();
     await expect(detail.getByTestId("automation-run-cost").first()).toHaveText("2 agenti · 0,42% della settimana");
   });
@@ -322,7 +226,6 @@ test.describe("automations", () => {
     });
     const page = await ctx.newPage();
     try {
-      await fakeCron(page);
       await page.goto("/");
       await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => page.evaluate(() => {
@@ -359,7 +262,7 @@ test.describe("automations", () => {
       await pane.getByTestId("automations-decide-row").nth(2).locator("button").first().click();
       const sheet = page.getByTestId("automation-sheet");
       await expect(sheet.getByTestId("automation-detail")).toHaveAttribute("data-key", "cron:job-docs");
-      await expect(sheet.getByTestId("automation-detail-run")).toBeVisible();
+      await expect(sheet.getByTestId("automation-fix-go")).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath("vero-automazioni-vista-telefono-dettaglio.png") });
       await sheet.getByTestId("automation-detail-close").click();
       await expect(sheet).toHaveCount(0);

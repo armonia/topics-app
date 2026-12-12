@@ -1,10 +1,10 @@
 /**
  * The agents registry: read from jarvis-channels' files, written back safely.
  *
- * @covers AGCFG-02
+ * @covers AGCFG-02, SCHED-10
  */
 import { describe, test, expect, afterEach } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { applyEdit, createAgentConfigRouter, defaultPaths, readRegistry, type Paths } from "./agent-config";
@@ -129,14 +129,6 @@ describe("defaultPaths", () => {
 });
 
 describe("applyEdit", () => {
-  test("pausing a job writes jobs.json after a backup", () => {
-    const p = fixture();
-    const r = applyEdit(p, { kind: "job", id: "b", paused: true });
-    expect(r.restart).toBe(false);
-    expect(JSON.parse(readFileSync(join(p.home, "jobs.json"), "utf8"))[1].paused).toBe(true);
-    expect(readdirSync(join(p.home, "backups")).some((f) => f.startsWith("jobs.json."))).toBe(true);
-  });
-
   test("a chat edit touches only that agent's rule and asks for a restart", () => {
     const p = fixture();
     const r = applyEdit(p, { kind: "chat", channel: "discord", chat: "42", account: "visione", mention: true });
@@ -178,19 +170,6 @@ describe("applyEdit", () => {
     expect(() => applyEdit(p, { kind: "chat", channel: "telegram", chat: "*", senders: ["a b"] })).toThrow("list of ids");
   });
 
-  test("a job's schedule is validated before it is written", () => {
-    const p = fixture();
-    applyEdit(p, { kind: "job", id: "a", schedule: { kind: "cron", expr: "30 9 * * 1-5", tz: "Europe/Rome" } });
-    expect(JSON.parse(readFileSync(join(p.home, "jobs.json"), "utf8"))[0].schedule.expr).toBe("30 9 * * 1-5");
-    applyEdit(p, { kind: "job", id: "b", schedule: { kind: "every", minutes: 15 } });
-    const before = readFileSync(join(p.home, "jobs.json"), "utf8");
-    expect(() => applyEdit(p, { kind: "job", id: "a", schedule: { kind: "cron", expr: "9 * *" } })).toThrow("5 fields");
-    expect(() => applyEdit(p, { kind: "job", id: "a", schedule: { kind: "every", minutes: 0 } })).toThrow("above 0");
-    expect(() => applyEdit(p, { kind: "job", id: "a", schedule: { kind: "at", at: "domani" } })).toThrow("date and time");
-    expect(() => applyEdit(p, { kind: "job", id: "a" })).toThrow("nothing to change");
-    expect(readFileSync(join(p.home, "jobs.json"), "utf8")).toBe(before);
-  });
-
   test("a route edit adds, replaces and removes a chat -> agent override", () => {
     const p = fixture();
     applyEdit(p, { kind: "route", channel: "discord", chat: "77", agent: "gtm" });
@@ -206,6 +185,20 @@ describe("applyEdit", () => {
     applyEdit(p, { kind: "route", channel: "discord", chat: "77", agent: null });
     routes = JSON.parse(readFileSync(join(p.home, "config.json"), "utf8")).rules.agents;
     expect(routes.some((r: any) => r.chat === "77")).toBe(false);
+  });
+});
+
+describe("scheduled jobs are not written here (R34)", () => {
+  test("POST /api/agent-config/job is no longer a door and jobs.json stays as it was", async () => {
+    const p = fixture();
+    const before = readFileSync(join(p.home, "jobs.json"), "utf8");
+    const res = await createAgentConfigRouter(ctx(), () => p)(
+      new Request("http://x/api/agent-config/job", { method: "POST", body: JSON.stringify({ id: "b", paused: true }) }),
+      new URL("http://x/api/agent-config/job"), "/api/agent-config/job", "POST",
+    );
+    expect(res).toBeNull();
+    expect(() => applyEdit(p, { kind: "job", id: "b", paused: true } as never)).toThrow("unknown edit");
+    expect(readFileSync(join(p.home, "jobs.json"), "utf8")).toBe(before);
   });
 });
 

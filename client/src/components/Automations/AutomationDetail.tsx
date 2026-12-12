@@ -1,7 +1,7 @@
 /**
  * ONE AUTOMATION, OPENED: its state and the sources behind it, what it is and
- * when it runs with every fact the hub knows (AutomationFacts), the commands
- * of a Jarvis job, «Risolvi tu» on what is broken or waits on you, your
+ * when it runs with every fact the hub knows (AutomationFacts), «Risolvi tu»
+ * on what is broken or waits on you, your
  * vote and your notes (HUBBR-15), its scheme step by step, its runs and the
  * technical details. Beside the list on a wide pane, as a sheet from the
  * bottom on a narrow one.
@@ -16,14 +16,13 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, BellOff, CircleCheck, CircleX, Hand, MessageCircle, MessageSquare, Play, ThumbsDown, ThumbsUp, Trash2, Undo2, WandSparkles, X, Flag, PenLine,
+  AlertTriangle, BellOff, CircleCheck, CircleX, Hand, MessageCircle, MessageSquare, ThumbsDown, ThumbsUp, Undo2, WandSparkles, X, Flag, PenLine,
 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { automationJarvisText, jarvisHref } from '../../lib/hubSystem';
 import { useJarvisLinks } from '../../hooks/useJarvisLinks';
-import { Switch } from '../Shared/Switch';
 import { DANGER_TEXT, SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
-import { FEEDBACK_NEEDS_TEXT, feedbackBody, type AutomationRow, type FeedbackAction, type JobCommand } from '../../lib/automations';
+import { FEEDBACK_NEEDS_TEXT, feedbackBody, type AutomationRow, type FeedbackAction } from '../../lib/automations';
 import type { FeedbackResult } from './useAutomationsData';
 import { BUTTON, BUTTON_ON, BUTTON_PRIMARY, SYSTEM_ICON, type Clock } from './automationsUi';
 import { Facts, TechPart } from './AutomationFacts';
@@ -43,27 +42,23 @@ interface DetailProps {
   now: number;
   clock: Clock;
   hubDown: boolean;
-  gatewayDown: boolean;
   fixing: boolean;
   /** The gate's sentence when it holds an agent sent on this automation. */
   brake: string | null;
   onClose(): void;
-  onCommand(c: JobCommand): void;
   feedback(body: Record<string, unknown>): Promise<FeedbackResult>;
   undo(ref: string): Promise<string | null>;
   fix(key: string): Promise<{ ok: boolean; already: boolean; why: string | null }>;
 }
 
-export function AutomationDetail({ row, now, clock, hubDown, gatewayDown, fixing, brake, onClose, onCommand, feedback, undo, fix }: DetailProps) {
+export function AutomationDetail({ row, now, clock, hubDown, fixing, brake, onClose, feedback, undo, fix }: DetailProps) {
   const tr = useT();
   const Icon = SYSTEM_ICON[row.system];
-  const status = row.enabled === false
-    ? { tone: 'text-app-text-secondary', text: tr('auto.status.off'), icon: <BellOff size={13} /> }
-    : row.level === 'va' && row.warn
-      ? { tone: WARNING_TEXT, text: row.warn, icon: <AlertTriangle size={13} /> }
-      : row.level === 'va'
-        ? { tone: SUCCESS_TEXT, text: tr('auto.status.ok'), icon: <CircleCheck size={13} /> }
-        : {
+  const status = row.level === 'va' && row.warn
+    ? { tone: WARNING_TEXT, text: row.warn, icon: <AlertTriangle size={13} /> }
+    : row.level === 'va'
+      ? { tone: SUCCESS_TEXT, text: tr('auto.status.ok'), icon: <CircleCheck size={13} /> }
+      : {
         tone: row.level === 'rotto' ? DANGER_TEXT : WARNING_TEXT,
         text: row.since !== null && row.reason ? tr('auto.status.since', { reason: row.reason, time: clock.dayTime(row.since) }) : row.reason ?? '',
         icon: row.level === 'rotto' ? <CircleX size={13} /> : row.gate ? <Hand size={13} /> : <AlertTriangle size={13} />,
@@ -71,7 +66,6 @@ export function AutomationDetail({ row, now, clock, hubDown, gatewayDown, fixing
   const chip = row.level === 'rotto' ? { cls: `bg-red-500/10 ${DANGER_TEXT}`, text: tr('auto.level.rotto') }
     : row.level === 'te' ? { cls: `bg-amber-500/10 ${WARNING_TEXT}`, text: tr('auto.level.te') }
       : { cls: `bg-emerald-500/10 ${SUCCESS_TEXT}`, text: tr('auto.level.va') };
-  const off = gatewayDown || row.enabled === null;
   return (
     <div data-testid="automation-detail" data-key={row.key} className="flex min-h-0 flex-col">
       <div className={PART}>
@@ -89,20 +83,6 @@ export function AutomationDetail({ row, now, clock, hubDown, gatewayDown, fixing
         </div>
         {brake && <p className="m-0 mt-1 text-mini text-primary" data-testid="automation-detail-brake">{brake}</p>}
         <Facts row={row} now={now} clock={clock} />
-        {row.jobId !== null && (
-          <div className="mt-3 flex flex-wrap gap-1.5" data-testid="automation-detail-commands">
-            <button type="button" className={`${BUTTON} @max-2xl:flex-1`} disabled={off} onClick={() => onCommand({ kind: 'run' })} data-testid="automation-detail-run">
-              <Play size={13} />{tr('auto.cmd.run')}
-            </button>
-            <span className={`${BUTTON} gap-1 @max-2xl:flex-1 ${off ? 'opacity-50' : ''}`}>
-              <Switch checked={row.enabled !== false} disabled={off} label={tr('auto.cmd.toggle', { title: row.title })} testId="automation-detail-toggle" onChange={(on) => onCommand({ kind: 'enable', on })} />
-              {row.enabled === false ? tr('auto.cmd.offLabel') : tr('auto.cmd.on')}
-            </span>
-            <button type="button" className={`${BUTTON} @max-2xl:flex-1 ${DANGER_TEXT}`} disabled={off} onClick={() => onCommand({ kind: 'remove' })} data-testid="automation-detail-remove">
-              <Trash2 size={13} />{tr('auto.cmd.remove')}
-            </button>
-          </div>
-        )}
       </div>
       {row.votable && row.level !== 'va' && !row.gate && <FixPart row={row} fixing={fixing} disabled={hubDown} fix={fix} />}
       {row.gate && <p className={`${PART} m-0 text-mini text-app-text-secondary`} data-testid="automation-gate">{tr('auto.gate.note')}</p>}

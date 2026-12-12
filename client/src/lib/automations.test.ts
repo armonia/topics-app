@@ -1,7 +1,6 @@
 /**
  * Automations as pure reads: the hub's cards by system with the hidden ones
- * left out, the workflows as read-only rows, the Jarvis jobs of Topics
- * merged in (the only rows with commands, the switched-off ones added), the
+ * left out, the workflows as read-only rows, the Jarvis jobs by their key, the
  * 24-hour strip, the verdict and the feedback rows the hub accepts.
  * Inputs are the services' own shapes, trimmed, with placeholder names.
  * @covers HUBBR-14
@@ -9,10 +8,10 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  cronJobId, dayStrip, feedbackBody, fixingKeys, isJarvisJobProvider, jobRequest, readAutomations, readCronJobs, refusalOf, scheduleParts, systemCounts, systemOf, systemRows, toDecide, toFixCount, verdictOf, withCronJobs, workflowTitle,
+  cronJobId, dayStrip, feedbackBody, fixingKeys, isJarvisJobProvider, readAutomations, systemCounts, systemOf, systemRows, toDecide, toFixCount, verdictOf, workflowTitle,
 } from './automations';
 import { calendarDays, readCalendar } from './automationsCalendar';
-import { readCronRuns } from './automationRuns';
+import { readJobRuns } from './automationRuns';
 
 const NOW = new Date(2026, 10, 5, 22, 26, 0).getTime();
 const MIN = 60_000;
@@ -111,47 +110,18 @@ describe('readAutomations: the hub model as rows by system', () => {
   });
 });
 
-describe('commands only on the Jarvis jobs', () => {
+describe('the Jarvis jobs: read-only rows of the hub', () => {
   const rows = readAutomations(MODEL)!.rows;
-  const jobs = readCronJobs({ jobs: [
-    { id: 'job-docs', name: 'Indice dei documenti', enabled: true, schedule: { kind: 'every', everyMs: HOUR } },
-    { id: 'job-mail', name: 'Avviso mail importanti', enabled: true },
-    { id: 'job-old', name: 'Vecchio riepilogo dei costi', enabled: false, schedule: { kind: 'cron', expr: '0 8 * * 1' } },
-  ] });
 
   test('a job id only on a Jarvis key', () => {
     expect(cronJobId('cron:job-docs')).toBe('job-docs');
     expect(cronJobId('launchd:com.example.backup')).toBeNull();
+    expect(rows.find((r) => r.key === 'cron:job-docs')!.jobId).toBe('job-docs');
     expect(rows.find((r) => r.key === 'health:docs')!.jobId).toBeNull();
   });
 
-  test('a one-shot job is an ordinary task: no row, switched on or off', () => {
-    const once = { schedule: { kind: 'at', at: '2026-11-06T09:00:00Z' }, nextRunAt: null };
-    const withOnce = [...(jobs ?? []), { id: 'job-once', name: 'Once', enabled: true, ...once }, { id: 'job-once-off', name: 'Once off', enabled: false, ...once }];
-    const merged = withCronJobs(rows, withOnce);
-    expect(merged.some((r) => r.jobId === 'job-once' || r.jobId === 'job-once-off')).toBe(false);
-    expect(merged.length).toBe(withCronJobs(rows, jobs).length);
-  });
-
-  test('a switched-off job sorts last in its system', () => {
-    const jarvis = systemRows(withCronJobs(rows, jobs), 'jarvis').map((r) => r.key);
-    expect(jarvis[0]).toBe('cron:job-docs');
-    expect(jarvis.at(-1)).toBe('cron:job-old');
-  });
-
-  test('the three commands, as the Topics cron routes take them', () => {
-    expect(jobRequest('job-docs', { kind: 'run' })).toEqual({ path: '/api/cron/jobs/job-docs/run', method: 'POST' });
-    expect(jobRequest('job-docs', { kind: 'enable', on: false })).toEqual({ path: '/api/cron/jobs/job-docs', method: 'PATCH', body: { enabled: false } });
-    expect(jobRequest('job-docs', { kind: 'remove' })).toEqual({ path: '/api/cron/jobs/job-docs', method: 'DELETE' });
-    expect(refusalOf(502)).toBe('gateway');
-    expect(refusalOf(409)).toBe('notRun');
-    expect(refusalOf(400)).toBe('refused');
-  });
-
-  test('the schedule of a job the hub does not describe', () => {
-    expect(scheduleParts(jobs?.[0])).toEqual({ kind: 'hours', n: 1 });
-    expect(scheduleParts(jobs?.[2])).toEqual({ kind: 'expr', expr: '0 8 * * 1' });
-    expect(scheduleParts(undefined)).toBeNull();
+  test('in its system, what needs fixing first, then by title', () => {
+    expect(systemRows(rows, 'jarvis').map((r) => r.key)).toEqual(['cron:job-docs', 'cron:job-week', 'cron:job-mail', 'health:docs']);
   });
 });
 
@@ -242,14 +212,14 @@ describe('votes, notes and silences: the rows the hub feedback log accepts (HUBB
 
 describe('runs, fixes and the calendar', () => {
   test('a run says its first line, the error when it failed', () => {
-    expect(readCronRuns({ runs: [
+    expect(readJobRuns({ runs: [
       { at: NOW - 10 * MIN, ms: 400, outcome: 'error', error: 'cartella non trovata\nstack…', text: 'x' },
       { at: NOW - 70 * MIN, ms: 6100, outcome: 'ok', text: '412 schede, 3 nuove' },
     ] })!.map((r) => ({ at: r.at, ms: r.ms, outcome: r.outcome, text: r.text }))).toEqual([
       { at: NOW - 10 * MIN, ms: 400, outcome: 'error', text: 'cartella non trovata' },
       { at: NOW - 70 * MIN, ms: 6100, outcome: 'ok', text: '412 schede, 3 nuove' },
     ]);
-    expect(readCronRuns({ ok: false })).toBeNull();
+    expect(readJobRuns({ ok: false })).toBeNull();
   });
 
   test('an agent already on a key, from the queue', () => {

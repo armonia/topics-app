@@ -97,17 +97,17 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
           <div className="truncate text-compact font-medium text-app-text" data-testid="sj-name">{job.name}</div>
           <div className="truncate text-mini text-app-text-muted">
             {tr(`sj.action.${job.action.kind}`)} · {rule}
-            {' · '}{job.shadow ? tr('sj.status.would_run') : job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
+            {' · '}{job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
           </div>
         </div>
         <span className="text-mini text-app-text-secondary" data-testid="sj-last" data-status={last?.status ?? 'none'}>
           {last ? <RunStatus run={last} /> : tr('sj.neverRan')}
         </span>
         <span className="ml-auto flex flex-none items-center gap-1">
-          {!job.shadow && <span data-testid="sj-run"><Button icon={Zap} onClick={() => { void data.runNow(job.id).then(() => setOpen(true)); }}>{tr('sj.runNow')}</Button></span>}
-          {!job.shadow && <span data-testid="sj-pause"><IconButton icon={job.enabled ? Pause : Play} label={tr(job.enabled ? 'sj.pause' : 'sj.resume', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: !job.enabled }); }} /></span>}
-          {editable && !job.shadow && <span data-testid="sj-edit"><IconButton icon={Pencil} label={tr('sj.edit', { name: job.name })} onClick={onEdit} /></span>}
-          {!job.shadow && <span data-testid="sj-delete"><IconButton icon={Trash2} label={tr('sj.deleteNamed', { name: job.name })} onClick={onRemove} /></span>}
+          <span data-testid="sj-run"><Button icon={Zap} onClick={() => { void data.runNow(job.id).then(() => setOpen(true)); }}>{tr('sj.runNow')}</Button></span>
+          <span data-testid="sj-pause"><IconButton icon={job.enabled ? Pause : Play} label={tr(job.enabled ? 'sj.pause' : 'sj.resume', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: !job.enabled }); }} /></span>
+          {editable && <span data-testid="sj-edit"><IconButton icon={Pencil} label={tr('sj.edit', { name: job.name })} onClick={onEdit} /></span>}
+          <span data-testid="sj-delete"><IconButton icon={Trash2} label={tr('sj.deleteNamed', { name: job.name })} onClick={onRemove} /></span>
         </span>
       </div>
       {open && <RunHistory job={job} data={data} />}
