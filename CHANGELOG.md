@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.103 — 2026-12-12
+
+### Sotto il cofano
+- progetto in una card con sotto-tab Board, freccia a destra, Automazioni/Agenti/Board su una riga (#3026)
+
 ## 2.5.102 — 2026-12-12
 
 ### Sotto il cofano
