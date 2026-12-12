@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.97",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "sulla PR gli e2e partono subito dal piano di changes, bundle dalla cache per hash degli input (#3202)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.96",
     "date": "2026-12-12",
     "sections": {
