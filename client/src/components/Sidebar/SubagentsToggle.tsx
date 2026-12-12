@@ -34,7 +34,13 @@ export function SubagentsToggle({ state }: { state: SubagentsToggleState }) {
       data-testid="subagents-accordion"
       data-agents={state.agents || undefined}
       data-needs-you={state.needsYou || undefined}
-      className={cn(ROW_CHEVRON_SLOT, 'tap-expand-y h-full transition-colors', state.needsYou ? STATUS_INK.wait : state.agents > 0 && STATUS_INK.working)}
+      className={cn(
+        ROW_CHEVRON_SLOT,
+        // Under a finger the hit box is 44 wide while the flow keeps the 8px
+        // the slot takes (-16 left into the indent, -20 right): the column
+        // does not move, and z-10 keeps the arrow above the name it overlaps.
+        'pointer-coarse:w-11 pointer-coarse:-ml-4 pointer-coarse:-mr-5 relative z-10',
+        'tap-expand-y h-full transition-colors', state.needsYou ? STATUS_INK.wait : state.agents > 0 && STATUS_INK.working)}
     >
       <ChevronRight size={ROW_CHEVRON} className={cn('transition-transform duration-fast', state.open && 'rotate-90')} />
     </button>

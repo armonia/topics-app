@@ -3,13 +3,13 @@
  * and the verdict of the tip reaches every commit it superseded, also through a
  * tip that was itself superseded before its run started.
  *
- * @covers GATE-22
+ * @covers GATE-22, GATE-28, GATE-33
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decide } from "./release-gate.ts";
 import { previousPushIsGreen } from "./ci-changes.ts";
-import { inheritTargets, isSkipCi, main, measuredTip, queueProof, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
+import { eventVerdict, inheritTargets, isSkipCi, main, measuredTip, queueProof, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
 
 const sha = (n: number) => String(n).padStart(40, "0");
 /** First-parent chain, tip first: commit n has parent n-1. */
@@ -106,10 +106,10 @@ const env = (fn: () => Promise<unknown>) => async () => {
     if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
   }
 };
-const BLOCKING = ["changes", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
+const BLOCKING = ["changes", "unit-scope", "unit-shard", "unit", "process-groups", "gates", "gates-2", "growth", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
 const fullGreen: Record<string, { result: string; outputs?: Record<string, string> }> = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
 /** A proven tree: changes skips everything it already saw green (ci.yml, the `proven != 'true'` jobs). */
-const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
+const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-scope", "unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
 
 describe("an inherited green is not a tested green", () => {
   it(
@@ -181,6 +181,26 @@ describe("the verdict covers every blocking job of ci.yml", () => {
     expect(runVerdict({ ...fullGreen, changes: { result: "skipped" } })).toBe("failure");
     expect(runVerdict({})).toBe("failure");
   });
+
+  it("verdict: a skipped tauri is green on a pull request, red on a merge group", () => {
+    const skipped = { ...fullGreen, tauri: { result: "skipped" } };
+    expect(eventVerdict(skipped, "pull_request").state).toBe("success");
+    expect(eventVerdict(skipped, "merge_group")).toEqual({ state: "failure", red: ["tauri (skipped on merge_group)"] });
+    expect(eventVerdict({ ...fullGreen, tauri: { result: "success" } }, "merge_group").state).toBe("success");
+    expect(eventVerdict({ ...fullGreen, tauri: { result: "failure" } }, "pull_request")).toEqual({ state: "failure", red: ["tauri"] });
+  });
+
+  it("verdict: ci.yml hands the event to the verdict step", () => {
+    const doc = (Bun as unknown as { YAML: { parse(t: string): { jobs: Record<string, { steps?: { run?: string }[] }> } } }).YAML.parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
+    const run = doc.jobs.verdict?.steps?.map((st) => st.run ?? "").find((r) => r.includes("ci-supersede.ts verdict")) ?? "";
+    expect(run).toContain('--event "${{ github.event_name }}"');
+  });
+
+  it("verdict CLI: tauri skipped on a merge group exits 1, on a pull request 0", async () => {
+    const needs = JSON.stringify({ ...fullGreen, tauri: { result: "skipped" } });
+    expect(await main(["verdict", "--needs", needs, "--event", "merge_group"])).toBe(1);
+    expect(await main(["verdict", "--needs", needs, "--event", "pull_request"])).toBe(0);
+  });
 });
 
 describe("the merge queue (T6): a full suite per group, one required check", () => {
@@ -205,7 +225,7 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     if (!cond.includes("always()") || !cond.includes("'merge_group'") || !cond.includes("'pull_request'")) bad.push("if");
     const runs = (v?.steps ?? []).map((s) => s.run ?? "").filter(Boolean);
     const step = runs.find((r) => r.includes("scripts/ci-supersede.ts verdict --needs"));
-    if (!step || step.trim() !== 'bun run scripts/ci-supersede.ts verdict --needs "$NEEDS"' || /\|\||;\s*true|exit 0/.test(runs.join("\n"))) bad.push("step");
+    if (!step || step.trim() !== 'bun run scripts/ci-supersede.ts verdict --needs "$NEEDS" --event "${{ github.event_name }}"' || /\|\||;\s*true|exit 0/.test(runs.join("\n"))) bad.push("step");
     return bad;
   };
   const triggers = (d: Doc) => d.on.merge_group?.types ?? [];
@@ -229,11 +249,11 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     expect(verdictNeedsAll(doc)).toEqual([]);
     expect(verdictHardened(text)).toEqual([]);
     // Mutation: e2e dropped from needs, its red would not reach the check.
-    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
+    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
   });
 
   it("the verdict job cannot be softened: each mutation turns the check red", () => {
-    const step = 'run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS"';
+    const step = 'run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS" --event "${{ github.event_name }}"';
     const head = "if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}";
     expect(text).toContain(step);
     expect(text).toContain(head);
@@ -249,11 +269,11 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
   });
 
   const allGreen = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
-  const verdictExit = async (needs: Record<string, { result: string }>) => {
+  const verdictExit = async (needs: Record<string, { result: string }>, event = "pull_request") => {
     const log = console.log;
     console.log = () => {};
     try {
-      return await main(["verdict", "--needs", JSON.stringify(needs)], async () => new Response("", { status: 500 }), quiet);
+      return await main(["verdict", "--needs", JSON.stringify(needs), "--event", event], async () => new Response("", { status: 500 }), quiet);
     } finally {
       console.log = log;
     }
@@ -262,6 +282,9 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
   it("verdict exits 1 on a failed or cancelled job, 0 when the rest is green or skipped by choice", async () => {
     expect(await verdictExit(allGreen)).toBe(0);
     expect(await verdictExit({ ...allGreen, tauri: { result: "skipped" }, "process-groups": { result: "skipped" } })).toBe(0);
+    // tauri is skipped by ci.yml only on a pull request: on a merge group a skipped tauri is red.
+    expect(await verdictExit({ ...allGreen, tauri: { result: "skipped" } }, "merge_group")).toBe(1);
+    expect(await verdictExit({ ...allGreen, "process-groups": { result: "skipped" } }, "merge_group")).toBe(0);
     expect(await verdictExit({ ...allGreen, e2e: { result: "failure" } })).toBe(1);
     expect(await verdictExit({ ...allGreen, gates: { result: "cancelled" } })).toBe(1);
     expect(await verdictExit({ ...allGreen, changes: { result: "skipped" } })).toBe(1);
