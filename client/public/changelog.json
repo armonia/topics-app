@@ -1,5 +1,45 @@
 [
   {
+    "version": "2.5.99",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "le PR mettono i job leggeri su GitHub quando ha posto, tauri fuori dal verdict della PR (#3216)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.98",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "prepare-e2e saltato sulla PR non rende più «senza esito» la gamba e2e-ci (#3223)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "niente job leggeri sul nodo al tetto del governor se GitHub ha posto (#3190)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.97",
     "date": "2026-12-12",
     "sections": {

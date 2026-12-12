@@ -2,6 +2,17 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.99 — 2026-12-12
+
+### Sotto il cofano
+- le PR mettono i job leggeri su GitHub quando ha posto, tauri fuori dal verdict della PR (#3216)
+
+## 2.5.98 — 2026-12-12
+
+### Sotto il cofano
+- prepare-e2e saltato sulla PR non rende più «senza esito» la gamba e2e-ci (#3223)
+- niente job leggeri sul nodo al tetto del governor se GitHub ha posto (#3190)
+
 ## 2.5.97 — 2026-12-12
 
 ### Sotto il cofano
