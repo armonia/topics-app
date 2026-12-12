@@ -12,12 +12,24 @@ import { PARKED_STOPPED, PARKED_WAITED_OUT, statusEventEnters } from "../../shar
 import { consumesAttempt, describeTurnEnd, needsHuman, shouldResume, type TurnEndInfo } from "../providers/stop-reason";
 import { BACKGROUND_WORK_CAP_MS } from "../providers/claude/background-work";
 import { isDeliverySheetPath } from "../../shared/media-kind";
-import { FREE_PROVIDER_ERRORS, CHIP_NEEDS_INPUT, CHIP_DELIVERED, CHIP_FAILED, CHIP_WAITING, RECOVERABLE_DISPATCH_STATES, parkedEdgeEvent } from "./task-dispatcher-support";
+import { FREE_PROVIDER_ERRORS, MAX_EMPTY_REVIEW_ROUNDS, EMPTY_REVIEW_NOTE, CHIP_NEEDS_INPUT, CHIP_DELIVERED, CHIP_FAILED, CHIP_WAITING, RECOVERABLE_DISPATCH_STATES, parkedEdgeEvent } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { clockHM } from "../lib/device-time-zone";
 
 export function createTurnEnd(ctx: DispatcherCtx) {
-  const { attemptCap, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
+  const { attemptCap, avoidProviders, backoffMs, deps, inFlight, log, pendingResume, providerErrors, recentlyEnded, retryWaits } = ctx.core;
+
+  /** Empty reviews already sent back for a card, read from its thread (survives a restart): the notes since the last human comment. */
+  function emptyReviewRoundsOf(taskId: string): number {
+    const comments = deps.svc.get(taskId)?.comments ?? [];
+    let n = 0;
+    for (let i = comments.length - 1; i >= 0; i--) {
+      const c = comments[i]!;
+      if (c.author === "user") break;
+      if (c.content.startsWith(EMPTY_REVIEW_NOTE)) n++;
+    }
+    return n;
+  }
 
   /**
    * Did the agent leave a summary comment for THIS turn — one made after the
@@ -109,6 +121,37 @@ export function createTurnEnd(ctx: DispatcherCtx) {
       .join(" / ");
   }
 
+  /** The review handling of a card the agent (or the system) just delivered: chip, preview, slimming. */
+  function settleReview(taskId: string): void {
+    // It's the human's now — but distinguish WHY: a question as the agent's
+    // last word = "serve te" (decision required); anything else = "delivered"
+    // (the agent believes it's done, ready to approve). Binding stays for the
+    // deep-link and the resume-on-answer path either way.
+    // (The agent already summarised THIS turn: the review_needs_summary gate
+    // rejects a self-delivery without a fresh comment, so the thread is never
+    // mute here and the chip detection below reads real, current words.)
+    //
+    // The test is `commentAsksHuman`, not the presence of the fence: this very
+    // envelope orders a landable delivery to attach `options=["Landa su main"]`,
+    // so reading the fence chipped every finished delivery "serve te".
+    const chip = reviewChipFor(taskId);
+    try { ctx.queue.emit(deps.svc.setDispatchState({ taskId, state: chip })); } catch { /* best-effort */ }
+    // Review-ready preview: boot a live server from the worktree, set output_url
+    // to the local deep-link, attach a screenshot. Best-effort, fire-and-forget.
+    //
+    // Lo snellimento viene DOPO, incatenato: l'anteprima è un `bun run dev` che
+    // gira dentro quel worktree, e togliergli `node_modules` sotto i piedi
+    // mentre parte lo ucciderebbe. Aspettare che il tentativo si concluda toglie
+    // la corsa; se un'anteprima è rimasta viva, `slimWorktree` se ne accorge e
+    // non tocca niente (la passata del GC ci riproverà quando sarà spenta).
+    try {
+      void Promise.resolve(deps.preparePreview?.(taskId))
+        .catch(() => { /* best-effort: un'anteprima fallita non blocca il resto */ })
+        .then(() => deps.slimWorktree?.(taskId))
+        .catch(() => { /* best-effort */ });
+    } catch { /* best-effort */ }
+  }
+
   /** `afterCommandWait`: called by `pollCommandWaits`, whose wait is over and must not start again. */
   function onTurnEnd(taskId: string, turnMs?: number, turnEnd?: TurnEndInfo, afterCommandWait = false): void {
     recentlyEnded.set(taskId, Date.now());
@@ -176,34 +219,47 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     // leave the chip/deferral intact — the else-branch below would wipe it, and
     // the tick will re-dispatch once the window passes. NOT a delivery, NOT a fail.
     if (cur.status === "todo" && cur.dispatchState === CHIP_WAITING) return;
+    // Only the LAST turn counts: a later successful turn means the agent chose to deliver, even with nothing to commit.
+    if (cur.status === "review" && end.end !== "error") { providerErrors.delete(taskId); avoidProviders.delete(taskId); }
+    if (cur.status === "review" && end.end === "error" && end.cause !== "process-died" && reviewChipFor(taskId) !== CHIP_NEEDS_INPUT) {
+      // The last turn died on a provider error and the card sits in review: if it carries nothing, it goes back to the queue instead.
+      void (async () => {
+        if (deps.captureDelivery) {
+          try { await deps.captureDelivery(taskId); } catch { /* never block on git */ }
+        }
+        const t = deps.svc.get(taskId)?.task ?? cur;
+        if (t.status !== "review") return;
+        const dirty = !t.deliveryFilesChanged && deps.uncommittedInWorktree
+          ? await deps.uncommittedInWorktree(taskId).catch(() => null)
+          : null;
+        const empty = !t.deliveryFilesChanged && !(dirty && dirty.length > 0);
+        if (!empty) { providerErrors.delete(taskId); avoidProviders.delete(taskId); settleReview(taskId); return; }
+        const rounds = emptyReviewRoundsOf(taskId) + 1;
+        providerErrors.delete(taskId);
+        // Read BEFORE the release unbinds the topic: the provider that just failed is skipped by the next Automatic pick.
+        let failed: string | null = null;
+        try { failed = (t.assignedTopicId && deps.topicModelSelection?.(t.assignedTopicId)?.provider) || null; } catch { /* hint only */ }
+        if (failed) avoidProviders.set(taskId, failed);
+        const base = `${EMPTY_REVIEW_NOTE}: nessun commit e nessun file toccato (giro ${rounds}/${MAX_EMPTY_REVIEW_ROUNDS}).`;
+        if (rounds >= MAX_EMPTY_REVIEW_ROUNDS) {
+          avoidProviders.delete(taskId);
+          // A card in review cannot be parked directly: take it out of review first, then park it.
+          ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
+          ctx.queue.releaseAndEmit({
+            taskId, requeue: false, parkState: CHIP_FAILED,
+            reason: `${base} Parcheggiata in backlog: il provider continua a fallire.`,
+          });
+          return;
+        }
+        ctx.queue.releaseAndEmit({
+          taskId, requeue: true, rollbackAttempt: true,
+          reason: `${base} Non va in review: torna in coda${failed ? ` e riparte su un altro provider, se ce n'è uno libero (evitato: ${failed})` : " e riparte"}.`,
+        });
+      })();
+      return;
+    }
     if (cur.status === "review") {
-      // It's the human's now — but distinguish WHY: a question as the agent's
-      // last word = "serve te" (decision required); anything else = "delivered"
-      // (the agent believes it's done, ready to approve). Binding stays for the
-      // deep-link and the resume-on-answer path either way.
-      // (The agent already summarised THIS turn: the review_needs_summary gate
-      // rejects a self-delivery without a fresh comment, so the thread is never
-      // mute here and the chip detection below reads real, current words.)
-      //
-      // The test is `commentAsksHuman`, not the presence of the fence: this very
-      // envelope orders a landable delivery to attach `options=["Landa su main"]`,
-      // so reading the fence chipped every finished delivery "serve te".
-      const chip = reviewChipFor(taskId);
-      try { ctx.queue.emit(deps.svc.setDispatchState({ taskId, state: chip })); } catch { /* best-effort */ }
-      // Review-ready preview: boot a live server from the worktree, set output_url
-      // to the local deep-link, attach a screenshot. Best-effort, fire-and-forget.
-      //
-      // Lo snellimento viene DOPO, incatenato: l'anteprima è un `bun run dev` che
-      // gira dentro quel worktree, e togliergli `node_modules` sotto i piedi
-      // mentre parte lo ucciderebbe. Aspettare che il tentativo si concluda toglie
-      // la corsa; se un'anteprima è rimasta viva, `slimWorktree` se ne accorge e
-      // non tocca niente (la passata del GC ci riproverà quando sarà spenta).
-      try {
-        void Promise.resolve(deps.preparePreview?.(taskId))
-          .catch(() => { /* best-effort: un'anteprima fallita non blocca il resto */ })
-          .then(() => deps.slimWorktree?.(taskId))
-          .catch(() => { /* best-effort */ });
-      } catch { /* best-effort */ }
+      settleReview(taskId);
       return;
     }
     if (cur.status === "in_progress") {
