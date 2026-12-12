@@ -42,18 +42,26 @@ export function touchedLintPlan(files: string[]): "wide" | Record<LintTarget, st
   return plan;
 }
 
-function runTouched(root: string, base: string): number {
-  const diff = spawnSync("git", ["diff", "--name-only", "--diff-filter=d", `${base}...HEAD`], { cwd: root, encoding: "utf8" });
+/** Runs a process the way runTouched needs it; injectable so tests can execute every branch. */
+export type RunProcess = (cmd: string, args: string[], opts: { cwd: string; encoding?: "utf8"; stdio?: "inherit" }) => {
+  status: number | null;
+  stdout?: string | Buffer;
+  stderr?: string | Buffer;
+};
+
+// A failed diff must never let the PR pass unlinted: both the failure and the "wide" plan fall back to the full lint.
+export function runTouched(root: string, base: string, run: RunProcess = (cmd, args, opts) => spawnSync(cmd, args, opts)): number {
+  const diff = run("git", ["diff", "--name-only", "--diff-filter=d", `${base}...HEAD`], { cwd: root, encoding: "utf8" });
   if (diff.status !== 0) {
     console.error(`git diff against ${base} failed: linting everything\n${diff.stderr}`);
-    return spawnSync("bun", ["run", "lint"], { cwd: root, stdio: "inherit" }).status ?? 1;
+    return run("bun", ["run", "lint"], { cwd: root, stdio: "inherit" }).status ?? 1;
   }
-  const plan = touchedLintPlan(diff.stdout.split("\n").filter(Boolean));
+  const plan = touchedLintPlan(String(diff.stdout ?? "").split("\n").filter(Boolean));
   if (plan === "wide") {
     console.log("the diff changes the lint config, a plugin or a lockfile: linting everything");
-    return spawnSync("bun", ["run", "lint"], { cwd: root, stdio: "inherit" }).status ?? 1;
+    return run("bun", ["run", "lint"], { cwd: root, stdio: "inherit" }).status ?? 1;
   }
-  let status = spawnSync("bun", ["run", "scripts/check-client-deps.ts"], { cwd: root, stdio: "inherit" }).status ?? 1;
+  let status = run("bun", ["run", "scripts/check-client-deps.ts"], { cwd: root, stdio: "inherit" }).status ?? 1;
   const linter = resolve(root, "client/node_modules/.bin/eslint");
   for (const target of ["client", "relay", "server"] as const) {
     const files = plan[target];
@@ -61,7 +69,7 @@ function runTouched(root: string, base: string): number {
     if (files.length === 0) continue;
     // --no-warn-ignored: a touched file the config ignores is not an error, as on the whole tree.
     const args = [...(target === "client" ? [] : ["--config", "client/eslint.config.js"]), "--no-warn-ignored", ...files];
-    const r = spawnSync(linter, args, { cwd: target === "client" ? resolve(root, "client") : root, stdio: "inherit" });
+    const r = run(linter, args, { cwd: target === "client" ? resolve(root, "client") : root, stdio: "inherit" });
     if (r.status !== 0) status = r.status ?? 1;
   }
   return status;
