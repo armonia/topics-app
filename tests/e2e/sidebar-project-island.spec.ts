@@ -1,0 +1,181 @@
+/**
+ * AN OPEN PROJECT IN THE SIDEBAR IS ONE CARD, measured in the live DOM.
+ *
+ * Card 0b363072 (owner, 06/12): the project tabs in the sidebar wrap their
+ * child cards the way the panels of the project sidebar do (`sectionIsland`,
+ * the same component), the accordion arrow sits to the RIGHT of the title, and
+ * a «Project Kanban» row opens the board filtered on the project.
+ *
+ * Two things are demanded of the real layout, at the phone, tablet and desktop
+ * widths:
+ *   1. every child row of the open project lies INSIDE the project's card;
+ *   2. the accordion arrow starts to the right of the project title.
+ *
+ * `SIDEBAR_ISLAND_SHOTS` names a folder for the pictures, so the same file
+ * captures the before and the after.
+ */
+import { test, expect, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { createTopic, deleteTask, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
+import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { projectRow } from "./helpers/project-row";
+import { waitForLayoutSettled } from "./helpers/layout";
+import { hermetic } from "./fixtures/hermetic";
+import { E2E_BASE } from "./helpers/test-server";
+import { projectIdForPath as boardIdForPath } from "../../shared/board";
+
+hermetic(test);
+const SIDE_TABS = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
+test.use({ storageState: SIDE_TABS });
+
+const SHOTS = process.env.SIDEBAR_ISLAND_SHOTS;
+const OPEN = "sito-armonia";
+const CLOSED = "crm-clienti";
+const OPEN_CHATS = ["Rifinire la landing", "Form contatti", "Prezzi in pagina", "Foto del team"];
+const CLOSED_CHATS = ["Import dei contatti", "Report mensile", "Errori di login"];
+
+const VIEWPORTS = [
+  { name: "phone-402", width: 402, height: 874, touch: true, sat: 62, sab: 34 },
+  { name: "tablet-768", width: 768, height: 1024, touch: false, sat: 0, sab: 0 },
+  { name: "desktop-1440", width: 1440, height: 900, touch: false, sat: 0, sab: 0 },
+];
+
+interface IslandRead {
+  island: boolean;
+  /** Child rows whose box leaves the project's card, with the overflow. */
+  escaped: string[];
+  children: number;
+  titleRight: number | null;
+  chevronLeft: number | null;
+  horizontalScroll: boolean;
+}
+
+async function readIsland(page: Page, name: string): Promise<IslandRead> {
+  return page.evaluate((projectName) => {
+    const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
+    const island = toggle?.closest<HTMLElement>("[data-project-island]") ?? null;
+    const titleEl = toggle?.querySelector<HTMLElement>('[data-row-name="project"]') ?? null;
+    const chevron = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] button[aria-label$=" ${projectName}"][aria-expanded]`);
+    const out: string[] = [];
+    let children = 0;
+    if (island) {
+      const box = island.getBoundingClientRect();
+      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-kanban-"]'))) {
+        const r = row.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        children++;
+        // Out of the card, or closer than the 6px gap to its side edges.
+        const d = Math.max(box.left + 5 - r.left, r.right - (box.right - 5), box.top - r.top, r.bottom - box.bottom);
+        if (d > 0.5) out.push(`${(row.textContent ?? "").trim().slice(0, 30)} +${d.toFixed(1)}px`);
+      }
+    }
+    const scroller = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column');
+    return {
+      island: !!island,
+      escaped: out,
+      children,
+      titleRight: titleEl ? titleEl.getBoundingClientRect().right : null,
+      chevronLeft: chevron ? chevron.getBoundingClientRect().left : null,
+      horizontalScroll: scroller ? scroller.scrollWidth > scroller.clientWidth + 1 : false,
+    };
+  }, name);
+}
+
+test.describe("sidebar: an open project is one card", () => {
+  const made: string[] = [];
+  const tasks: Array<[string, string]> = [];
+  const paths: Record<string, string> = {};
+  const ids: Record<string, string[]> = {};
+
+  test.beforeAll(async ({ request }) => {
+    // Real-looking names: the shot goes in front of a person. Uniqueness lives in the folder above.
+    const root = canonicalTmpDir("e2e-sidebar-island");
+    for (const [name, chats] of [[OPEN, OPEN_CHATS], [CLOSED, CLOSED_CHATS]] as const) {
+      const dir = join(root, name);
+      mkdirSync(dir, { recursive: true });
+      execFileSync("git", ["init", "-q"], { cwd: dir });
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name }));
+      paths[name] = dir;
+      ids[name] = [];
+      for (const c of chats) {
+        const id = (await createTopic(request, c, { projectPath: dir, provider: "claude-code" })).id;
+        made.push(id);
+        ids[name]!.push(id);
+      }
+    }
+    const board = boardIdForPath(paths[OPEN]!);
+    for (const text of ["Sistemare il footer", "Testi della home", "SEO delle pagine"]) {
+      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: "todo" } });
+      if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
+    }
+  });
+
+  test.afterAll(async ({ request }) => {
+    await resetPaneStore(request, []).catch(() => {});
+    for (const [b, t] of tasks) await deleteTask(request, b, t).catch(() => {});
+    for (const id of made) await deleteTopic(request, id).catch(() => {});
+    for (const p of Object.values(paths)) removeTmpDir(join(p, ".."));
+  });
+
+  for (const vp of VIEWPORTS) {
+    test(`${vp.name}: children stay inside the card, arrow right of the title`, async ({ browser, request }) => {
+      test.info().annotations.push({ type: "spec", description: "SIDEISLE-01" });
+      const context = await browser.newContext({
+        storageState: SIDE_TABS,
+        viewport: { width: vp.width, height: vp.height },
+        hasTouch: vp.touch,
+        isMobile: vp.touch,
+      });
+      const page = await context.newPage();
+      await resetPaneStore(request, []);
+      await seedProjectPane(request, paths[OPEN]!);
+      await seedProjectPane(request, paths[CLOSED]!);
+      await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
+      await seedProjectInnerChats(request, paths[CLOSED]!, ids[CLOSED]!);
+      await page.goto(`${E2E_BASE}/?windowChrome=mac`);
+      if (vp.touch) {
+        await page.evaluate(({ sat, sab }) => {
+          document.documentElement.style.setProperty("--sat", `${sat}px`);
+          document.documentElement.style.setProperty("--sab", `${sab}px`);
+          window.dispatchEvent(new Event("resize"));
+        }, vp);
+      }
+      await expect(projectRow(page, OPEN)).toBeVisible({ timeout: 20_000 });
+      await expect(projectRow(page, CLOSED)).toBeVisible();
+      // One project open, one closed: the closed one is folded by its own arrow.
+      const collapse = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Collapse ${CLOSED}"]`);
+      if (await collapse.count()) await collapse.first().click();
+      await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+
+      if (SHOTS) {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: join(SHOTS, `${vp.name}.png`) });
+      }
+
+      const m = await readIsland(page, OPEN);
+      test.info().annotations.push({ type: "misure", description: JSON.stringify(m) });
+      expect(m.island, "the open project is wrapped in its card").toBe(true);
+      expect(m.children, "the card holds the project's child rows").toBeGreaterThanOrEqual(OPEN_CHATS.length);
+      expect(m.escaped, "no child row leaves the project's card").toEqual([]);
+      expect(m.titleRight, "project title measured").not.toBeNull();
+      expect(m.chevronLeft, "accordion arrow measured").not.toBeNull();
+      expect(m.chevronLeft!, "the accordion arrow sits to the right of the title").toBeGreaterThanOrEqual(m.titleRight! - 0.5);
+      expect(m.horizontalScroll, "no horizontal scroll in the sidebar").toBe(false);
+      if (vp.touch) {
+        // Under a finger every accordion in the tree is a 44x44 target (the glyph stays 14).
+        const small = await page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-testid^="project-chevron-"], [aria-label="Topics sidebar"] [data-testid="topic-cards-nest"] > button'))
+            .map((el) => ({ el, r: el.getBoundingClientRect() }))
+            .filter(({ r }) => r.width > 0 && (r.width < 43.5 || r.height < 43.5))
+            .map(({ el, r }) => `${el.getAttribute("aria-label") ?? el.textContent?.trim()} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`),
+        );
+        expect(small, "touch targets under 44x44").toEqual([]);
+      }
+      const closed = await readIsland(page, CLOSED);
+      expect(closed.island, "a closed project is a plain row, not a card").toBe(false);
+      await context.close();
+    });
+  }
+});
