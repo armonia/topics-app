@@ -29,6 +29,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
 import { projectIdForPath } from "../../shared/board";
 import { VIDEO_ON } from "./video-evidence";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -209,17 +210,7 @@ test.describe("run_command: a command of the topic, seen, surviving and reportin
     await expect(win).toHaveCount(1, { timeout: 15_000 });
 
     // The board, from one of the window's + menus.
-    const triggers = win.getByTestId("pane-add-menu-trigger");
-    const kanban = page.getByTestId("pane-add-menu-kanban");
-    let opened = false;
-    for (let i = (await triggers.count()) - 1; i >= 0 && !opened; i--) {
-      const trigger = triggers.nth(i);
-      if (!(await trigger.isVisible().catch(() => false))) continue;
-      if (!(await trigger.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-      opened = await kanban.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false);
-      if (!opened) await page.keyboard.press("Escape");
-    }
-    expect(opened, "a + menu with the Board entry").toBe(true);
+    const kanban = await openAddMenuItem(page, "pane-add-menu-kanban", win);
     await kanban.click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 

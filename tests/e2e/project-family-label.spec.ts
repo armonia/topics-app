@@ -12,6 +12,7 @@
  *
  * Shot at 375, 768, 1440 and 3440 px for the delivery review.
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -97,8 +98,8 @@ test.describe("project family label (accorpa)", () => {
       localStorage.setItem("topics.board.showDone", "true");
     });
     await page.reload();
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    const item = await openAddMenuItem(page, "pane-add-menu-board");
+    await item.click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
 
     // 1. The grid (default view): the child's card, in the parent's lane, carries

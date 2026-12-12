@@ -1,3 +1,4 @@
+import { openAddMenuItem } from "./helpers/add-menu";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -45,17 +46,8 @@ async function openBoard(page: Page): Promise<void> {
   await projectRow(page, new RegExp(PROJECT_DIR)).click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
   if (!(await page.getByTestId("kanban-board").isVisible().catch(() => false))) {
-    const triggers = page.getByTestId("pane-add-menu-trigger");
-    let opened = false;
-    for (let index = (await triggers.count()) - 1; index >= 0; index--) {
-      const trigger = triggers.nth(index);
-      if (!(await trigger.isVisible().catch(() => false))) continue;
-      await trigger.click();
-      const item = page.getByTestId("pane-add-menu-kanban");
-      if (await item.isVisible().catch(() => false)) { await item.click(); opened = true; break; }
-      await page.keyboard.press("Escape");
-    }
-    if (!opened) throw new Error("nessun menu + con la voce Board");
+    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+    await item.click();
   }
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
 }
