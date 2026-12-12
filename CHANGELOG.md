@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.95 — 2026-12-12
+
+### Sotto il cofano
+- gates leggero sulla PR, budget e lint intero solo in coda (#3192)
+
 ## 2.5.94 — 2026-12-12
 
 ### Sotto il cofano
