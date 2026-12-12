@@ -158,9 +158,10 @@ describe("release-gate: the nightly's commit on top of a measured one", () => {
     }))).toEqual({ publish: true, sha: TIP });
   });
 
-  it("the mutation job's commit carries [skip ci], or the gate would wait for a run that never comes", () => {
+  it("the mutation job no longer commits on main: its baseline goes to ci-state", () => {
     const mutation = readFileSync(new URL("../../.github/workflows/mutation.yml", import.meta.url), "utf8");
-    expect(mutation).toMatch(/git commit -m "mutation: baseline follows[^"]*\[skip ci\]"/);
+    expect(mutation).not.toMatch(/git commit/);
+    expect(mutation).toContain("ci-state-file.sh put mutation-baseline.json");
   });
 
   it("any other file in between does not go out on another commit's verdict", () => {
