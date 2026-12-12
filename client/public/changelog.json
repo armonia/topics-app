@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.111",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "a message joined into the running turn hears back right away (#3132)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la risposta a una mail mandata da una chat torna in quella chat (#3334)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.110",
     "date": "2026-12-12",
     "sections": {
