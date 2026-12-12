@@ -32,7 +32,7 @@ repo() {  # <method> <path in this repo>
     "GET /issues/"*"/labels") jq '.prlabels // []' "$STATE" ;;
     "GET /actions/runs?status=queued"*) jq '{workflow_runs: (if .manyruns then [range(1; 21) | {id: .}] else [{id: 1}] + (if .run2fails then [{id: 2}] else [] end) end)}' "$STATE" ;;
     "GET /actions/runs?"*) echo '{"workflow_runs":[]}' ;;
-    "GET /actions/runs/1/jobs"*) jq '{jobs: (.jobs // [])}' "$STATE" ;;
+    "GET /actions/runs/1/jobs"*) jq -e '.jobsfail | not' "$STATE" >/dev/null || exit 22; jq '{jobs: (.jobs // [])}' "$STATE" ;;
     "GET /actions/runs/"*"/jobs"*) jq -e '.manyruns' "$STATE" >/dev/null || exit 22; jq '{jobs: (.jobs // [])}' "$STATE" ;;
     *) exit 22 ;;  # e.g. run 2's jobs (.run2fails): the API error curl -f gives
   esac
@@ -272,6 +272,11 @@ seed "online:true:permanent-light online:true:permanent-light" "$tmp/inc14.json"
 jq '.run2fails = true' "$tmp/inc14.json" > "$tmp/inc14b.json"
 for e in pull_request merge_group push; do
   ok "$e, 2 light busy, 14 queued, jobs unreadable -> GitHub" "$(EVENT=$e place "$tmp/inc14b.json")" ""
+done
+# Exactly what CI printed: EVERY /jobs read fails, so the counts are "0 0 0 ?". `0 <= 0` must not pick the busy pool.
+jq '.jobsfail = true' "$tmp/inc14.json" > "$tmp/inc14c.json"
+for e in pull_request merge_group push; do
+  ok "$e, 2 light busy, every jobs read fails (0 0 0 ?) -> GitHub" "$(EVENT=$e place "$tmp/inc14c.json")" ""
 done
 # Same pool, every read complete, light queue shorter per runner than hosted per slot: the pool as before.
 cp "$tmp/inc14.json" "$tmp/inc14ok.json"; queue "$tmp/inc14ok.json" 1 20 0 5
