@@ -71,6 +71,8 @@ export interface DispatcherDeps {
   measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
   /** Publishes the planted branch of a node delivery (push, pull request): a refusal text keeps the card out of review. */
   publishBeforeReview?: (taskId: string) => Promise<string | null>;
+  /** How long that publish check may take before the card is parked (host default: 10 minutes). */
+  publishBeforeReviewCeilingMs?: number;
   /** Wall-clock ceiling of that measure (default 90 minutes). */
   measureBeforeReviewCeilingMs?: number;
   /** Land one of a node's own attachments under this machine's own media. See `RemoteNodeHost.saveNodeMedia`. */
