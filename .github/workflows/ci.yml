@@ -89,7 +89,7 @@ jobs:
     # 30 PR runs of 10/12: this job and `changes` run under a minute but queued 2.6 min
     # median, 29 max, and every other job waits for them. Off until the runner exists
     # (rollout in openspec/changes/main-judges-its-tip): an absent label strands the run.
-    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (vars.PERMANENT_NODE_CI || '1') != '0' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
     timeout-minutes: 3
     if: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
@@ -98,7 +98,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: scripts/light-placement.sh
+          sparse-checkout: |
+            scripts/light-placement.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
           # Own directory: on node-0 (release PRs) the workspace is persistent, and a sparse
@@ -142,7 +143,7 @@ jobs:
     needs: light-placement
     if: ${{ !cancelled() }}
     # The quick slot first (see light-placement), same fork rule.
-    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.QUICK_RUNNER == '1' && (vars.PERMANENT_NODE_CI || '1') != '0' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     permissions:
       contents: read
       pull-requests: read
@@ -885,6 +886,7 @@ jobs:
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
           bash scripts/light-placement.test.sh
+          bun test scripts/light-placement.jobs.test.ts
           sh scripts/claude-hooks/worktree-hook.test.sh
           sh scripts/claude-hooks/post-hook.test.sh
           sh scripts/topics-worktree.test.sh
@@ -1568,6 +1570,11 @@ jobs:
       - name: Posto dei job Linux leggeri (light-placement)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/light-placement.test.sh
+
+      # JOBS_PER_RUN of light-placement.sh against this file, recounted with a real YAML parser.
+      - name: Job per decisione del posto leggero (light-placement.jobs)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun test scripts/light-placement.jobs.test.ts
 
       # Where a worktree made outside Topics is born: the Claude Code
       # WorktreeCreate / WorktreeRemove hook and `topics-worktree`. The failures
