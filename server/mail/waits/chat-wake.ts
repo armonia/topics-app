@@ -30,7 +30,10 @@ export interface ChatWakeDeps {
   pollMs?: number;
 }
 
-export function chatWake(deps: ChatWakeDeps): (wait: MailWait) => Promise<"done" | "retry" | "gone"> {
+/** What a wake needs of its subject: the key it is delivered under, the chat, the words. A wait and a rule action both fit. */
+export type ChatWakeTarget = Pick<MailWait, "id" | "ownerId" | "wakeText">;
+
+export function chatWake(deps: ChatWakeDeps): (wait: ChatWakeTarget) => Promise<"done" | "retry" | "gone"> {
   return async (wait) => {
     const sessionKey = wait.ownerId;
     if (!deps.chatOpen(sessionKey)) return "gone";

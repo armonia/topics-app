@@ -1,18 +1,21 @@
 /**
  * THE SHAPE OF A RULE (rule P9).
  *
- * The actions are a closed union of three: tell the owner, open a card, prepare a draft. There is no
- * action that sends, replies or forwards, and there must never be one: `ACTION_KINDS` is the whole list,
+ * The actions are a closed union of four: tell the owner, open a card, prepare a draft, deliver the mail
+ * into a chat. There is no action that sends, replies or forwards, and there must never be one:
+ * `ACTION_KINDS` is the whole list,
  * the saving of a rule refuses anything else, and the type test fails to compile if a sending kind is added.
  */
-export const ACTION_KINDS = ["alert", "card", "draft"] as const;
+export const ACTION_KINDS = ["alert", "card", "draft", "chat"] as const;
 
 export type RuleAction =
   | { kind: "alert" }
   /** A card in the backlog of this project: it never starts by itself. */
   | { kind: "card"; projectId: string }
   /** An empty reply draft in the mailbox, only when the adapter answers `draft`. */
-  | { kind: "draft" };
+  | { kind: "draft" }
+  /** One turn in the chat with this session key: the mail's headers (and excerpt, if the sender is verified) as data. */
+  | { kind: "chat"; sessionKey: string };
 
 export interface RuleCondition {
   /** An address (`a@example.com`) or a domain (`@example.com`); the sender must also be verified as in P4. */
@@ -54,5 +57,8 @@ export interface RuleActionRow {
   createdAt: string;
   doneAt: string | null;
 }
+
+/** The rule id the replies to a sent mail are recorded under: not a rule of the owner, so it never shows in the list of rules. */
+export const REPLY_RULE_ID = "reply-to-sent-mail";
 
 export class RuleRefused extends Error {}

@@ -202,7 +202,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   late.mailWaits = mailWaits;
   // The rules of a mailbox (P9): they look at what the round stored and never send; a card they open stays in the backlog.
   const mailRules = startMailRules({
-    db: ctx.db, svc: dispatcherSvc, alert: scheduleDelivery.alert, now: scheduleNow,
+    db: ctx.db, svc: dispatcherSvc, alert: scheduleDelivery.alert, now: scheduleNow, wakeChat: () => late.mailWakeChat,
     onCardCreated: (taskId, projectId) => {
       const created = dispatcherSvc.get(taskId)?.task;
       if (created) ctx.broadcastToAll({ type: "task:created", projectId, task: created });
