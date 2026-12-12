@@ -1027,6 +1027,12 @@ def selftest():
     st, co = decide(rs, 85, N + 5, {"ci-runner@0": N}, served={}, wanted=["ci-runner@1", "ci-runner@2"], covered=set(),
                     granted=g, held=h, max_jobs=5, load_cap=16, urgent=U - {"ci-runner@0"})
     assert co == [], (st, co, h)
+    # VERIFIER D 12/12 (d1): a runner woken by the ordinary loop in this tick counts in the urgent places. Load 85, nothing
+    # running, six urgent units of six repos: 5 woken, never 6/5
+    U = [f"r{i}-runner@1" for i in range(6)]
+    st, co = decide({u: P2(0, 1) for u in U}, 85, N, {}, served={}, wanted=U, covered=set(), granted=set(), held={},
+                    max_jobs=5, load_cap=16, urgent=set(U))
+    assert len(co) == 5, (st, co)
     print("selftest ok")
 
 
