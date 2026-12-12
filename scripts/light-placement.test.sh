@@ -121,9 +121,20 @@ EOW
 ok "matrix widths multiply, an os-guarded leg is 1, other jobs 0" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/wf.yml'")" 8
 sed 's/^        os: .*/        shard: ${{ fromJSON(x) }}/; s/matrix.os == .ubuntu-latest. \&\& //' "$tmp/wf.yml" > "$tmp/wf2.yml"
 ok "an unreadable matrix on the label -> unknown count" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/wf2.yml'")" ""
+# FAIL CLOSED on every matrix shape not read explicitly (verifier 12/12, the two repros on the real ci.yml).
+ci="$here/../.github/workflows/ci.yml"
+awk '/^  unit-shard:/{u=1} u && /^      matrix:$/{print "      matrix: ${{ fromJSON(needs.x.outputs.m) }}"; getline; u=0; next} {print}' "$ci" > "$tmp/ci-mxjson.yml"
+ok "whole-matrix fromJSON on a label job -> unknown count" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/ci-mxjson.yml'")" ""
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/c32.json"; queue "$tmp/c32.json" 0 0 0 32
+ok "push, light busy, 32/40, whole-matrix fromJSON -> not GitHub" "$(CI_YML=$tmp/ci-mxjson.yml EVENT=push place "$tmp/c32.json")" "permanent-light"
+awk '{print} /^  process-groups:/{p=1} p && /^        os: /{print "        node: [20, 22]"; p=0}' "$ci" > "$tmp/ci-node.yml"
+ok "os-guarded job counts its other dimensions (11 + 1 ubuntu leg)" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/ci-node.yml'")" 12
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/c29.json"; queue "$tmp/c29.json" 0 0 0 29
+ok "push, light busy, 29/40, guarded job with node x2 (29 + 12 = 41) -> not GitHub" "$(CI_YML=$tmp/ci-node.yml EVENT=push place "$tmp/c29.json")" "permanent-light"
 ok "ci.yml checks itself out for the placement" "$(sed -n '/light-placement:/,/run: echo/p' "$here/../.github/workflows/ci.yml" | grep -c '^ *\.github/workflows/ci.yml$')" "1"
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/c39.json"; queue "$tmp/c39.json" 0 0 0 39
 ok "push, light busy, hosted 39/40 -> not GitHub" "$(EVENT=push place "$tmp/c39.json")" "permanent-light"
+ok "push, light busy, 39/40, JOBS_PER_RUN=0 -> not GitHub" "$(JOBS_PER_RUN=0 EVENT=push place "$tmp/c39.json")" "permanent-light"
 cp "$tmp/c39.json" "$tmp/c25.json"; queue "$tmp/c25.json" 0 0 0 25
 ok "push, light busy, hosted 25/40 -> GitHub" "$(EVENT=push place "$tmp/c25.json")" ""
 cp "$tmp/c39.json" "$tmp/c30.json"; queue "$tmp/c30.json" 0 0 0 30

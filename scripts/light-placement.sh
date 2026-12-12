@@ -94,20 +94,33 @@ MAX_RUNS=${MAX_RUNS:-40}
 # (light-placement checks it out next to this script); unreadable means unknown, so never the GitHub branch.
 CI_YML=${CI_YML:-$(dirname "${BASH_SOURCE[0]}")/../.github/workflows/ci.yml}
 # Jobs, not runs-on lines (verifier 12/12: unit-shard is a 4-shard matrix, 8 lines placed 11 jobs). Per job whose
-# runs-on reads the label: 1 when the label is guarded by `matrix.os ==` (one leg only), else the product of its
-# inline matrix lists (`shard: [0, 1, 2, 3]`). A matrix this cannot read (fromJSON, multi-line lists) makes the
-# whole count unknown, so the GitHub branch is skipped rather than undercounted.
+# runs-on reads the label: the product of its inline matrix lists (`shard: [0, 1, 2, 3]`), where an `os` dimension
+# counts 1 when the label is guarded by `matrix.os ==` (one os leg, but every leg of the OTHER dimensions).
+# FAIL CLOSED: only those shapes give a number. Anything else on a label job (whole-matrix `matrix: ${{ fromJSON() }}`
+# or a flow map on the matrix line, fromJSON or multi-line dimensions, include/exclude, an unreadable os when not
+# guarded) makes the whole count unknown, so the GitHub branch is skipped rather than undercounted (verifier 12/12).
 count_label_jobs() {  # <ci.yml>: hosted jobs one decision places, empty when unreadable
   awk '
-    function flush() { if (uses) { if (bad) unknown = 1; else total += (guarded ? 1 : width) } uses = 0; bad = 0; guarded = 0; width = 1; inmx = 0; mxbad = 0 }
-    BEGIN { width = 1 }
-    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); next }
-    /^    matrix:/ || /^      matrix:/ { inmx = 1; next }
-    inmx && /^ *[A-Za-z0-9_-]+: *\[.*\] *$/ { l = $0; sub(/^[^[]*\[/, "", l); sub(/\].*$/, "", l); width *= split(l, a, ","); next }
-    inmx && /^        +[A-Za-z0-9_-]+:/ { mxbad = 1 }
-    /^    runs-on:/ { inmx = 0; if (index($0, "needs.light-placement.outputs.label")) { uses = 1; guarded = index($0, "matrix.os ==") > 0; bad = mxbad && !guarded } mxbad = 0 }
-    /^    [a-z-]+:/ && !/^    (strategy|runs-on):/ { inmx = 0 }
-    END { flush(); if (!unknown && total > 0) print total }
+    function reset() { uses = 0; guarded = 0; width = 1; osw = 1; osbad = 0; inmx = 0; mxbad = 0 }
+    function flush() { if (uses) total += width } 
+    BEGIN { reset() }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { reset(); next }
+    /^ +matrix:/ { inmx = 1; if ($0 ~ /^ +matrix:[[:space:]]*[^[:space:]#]/) mxbad = 1; next }
+    inmx && /^        +os:/ {
+      if ($0 ~ /^ *os: *\[[^]]*\] *$/) { l = $0; sub(/^[^[]*\[/, "", l); sub(/\].*$/, "", l); osw = split(l, a, ",") } else osbad = 1
+      next }
+    inmx && /^        +[A-Za-z0-9_-]+: *\[[^]]*\] *$/ { l = $0; sub(/^[^[]*\[/, "", l); sub(/\].*$/, "", l); width *= split(l, a, ","); next }
+    inmx && /^        +[^[:space:]#]/ { mxbad = 1 }
+    /^    runs-on:/ {
+      inmx = 0
+      if (index($0, "needs.light-placement.outputs.label")) {
+        guarded = index($0, "matrix.os ==") > 0
+        if (mxbad || (osbad && !guarded)) unknown = 1
+        else { uses = 1; if (!guarded) width *= osw; flush() }
+      }
+      reset(); next }
+    /^    [a-z-]+:/ && !/^    strategy:/ { inmx = 0 }
+    END { if (!unknown && total > 0) print total }
   ' "$1" 2>/dev/null
 }
 JOBS_PER_RUN=${JOBS_PER_RUN:-$(count_label_jobs "$CI_YML")}
