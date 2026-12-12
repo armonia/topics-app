@@ -26,7 +26,7 @@ type Ctx = Record<string, unknown>;
 
 function tokenize(src: string): string[] {
   const out: string[] = [];
-  const re = /\s*(?:('(?:[^']|'')*')|(==|!=|&&|\|\||<=|>=|[!()<>,[\].])|(-?\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_-]*))/y;
+  const re = /\s*(?:(\x27(?:[^\x27]|\x27\x27)*\x27)|(==|!=|&&|\|\||<=|>=|[!()<>,[\].])|(-?\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_-]*))/y;
   let i = 0;
   while (i < src.length) {
     if (/^\s*$/.test(src.slice(i))) break;
@@ -169,12 +169,16 @@ function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: bo
           proven: "false",
           superseded: "",
           reduced: event === "pull_request" ? "true" : "",
+          // The PR plan made in `changes`; empty on merge_group and push (step skipped).
+          e2e_plan_ok: event === "pull_request" ? "true" : "",
+          e2e_shards: event === "pull_request" ? "[0, 1, 2]" : "",
         },
       },
       hcloud: skipped,
       "unit-scope": event === "pull_request" ? { ...ok, outputs: { wide: over.wide ?? "false" } } : skipped,
-      "prepare-e2e": { ...ok, outputs: { "plan-ok": "true", shards: event === "pull_request" ? "[0, 1, 2]" : "" } },
-      "client-bundle": ok,
+      // On a pull request prepare-e2e and client-bundle are skipped: `changes` plans, the cache builds.
+      "prepare-e2e": event === "pull_request" ? skipped : { ...ok, outputs: { "plan-ok": "true", shards: "" } },
+      "client-bundle": event === "pull_request" ? skipped : ok,
       "process-groups": ok,
       "unit-shard": ok,
       unit: ok,
@@ -199,6 +203,9 @@ const matrix = (doc: Doc, job: string, c: Ctx, key: string) => {
 const step = (doc: Doc, job: string, name: string) => doc.jobs[job]?.steps?.find((s) => s.name === name || s.id === name);
 
 const FULL_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+/** Every file `bun run build:client` reads (vite.config.ts, scripts/build-client*.ts and their imports). */
+const BUNDLE_INPUTS = ["client/**", "shared/**", "scripts/build-client.ts", "scripts/build-client-publish.ts", "server/lib/client-bundle.ts", "server/lib/path-containment.ts", "server/lib/real-path.ts", "package.json", "bun.lock", ".bun-version"];
 
 /** The gates steps a pull request leaves to the merge queue (they need a build or a browser). */
 export const QUEUE_ONLY_GATES = [
@@ -272,6 +279,23 @@ export function mergeGroupGaps(text: string): string[] {
     if (JSON.stringify(shards) !== JSON.stringify(FULL_SHARDS)) gaps.push(`${event}: e2e shards ${JSON.stringify(shards)}`);
     // The whole tier: the plan of prepare-e2e reduces only on a pull request.
     const plan = step(doc, "prepare-e2e", "plan")?.run ?? "";
+    // The PR plan of `changes` and the bundle cache never reach the queue: the shards read
+    // the plan and the bundle of prepare-e2e and client-bundle, as before.
+    const scoped = { ...c, steps: { scope: { outputs: { e2e: "true" } } } };
+    for (const name of ["pr-plan", "Restore node_modules (plan of the PR)"]) {
+      const st = step(doc, "changes", name);
+      if (!st || truthy(evaluate(String(st.if ?? "true"), scoped))) gaps.push(`${event}: changes runs ${name}`);
+    }
+    const key = step(doc, "e2e", "bundle-key");
+    if (!key || truthy(evaluate(String(key.if ?? "true"), c))) gaps.push(`${event}: e2e takes the bundle from the PR cache`);
+    const download = step(doc, "e2e", "Scarica il piano di sharding");
+    const planFrom = (prepOk: string, changesOk: string) => {
+      const x = structuredClone(c) as { needs: Record<string, { outputs?: Record<string, string> }> };
+      x.needs["prepare-e2e"]!.outputs = { "plan-ok": prepOk };
+      x.needs.changes!.outputs!.e2e_plan_ok = changesOk;
+      return truthy(evaluate(String(download?.if ?? "false"), x as Ctx));
+    };
+    if (!planFrom("true", "") || planFrom("false", "true")) gaps.push(`${event}: e2e plan not from prepare-e2e`);
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
     // gates and gates-2 walked step by step: every step runs here (setup included, so no
     // measure is skipped behind it), except the PR share of gates that the queue runs elsewhere.
@@ -311,10 +335,26 @@ export function pullRequestGaps(text: string): string[] {
   const doc = parse(text);
   const c = ctx("pull_request");
   const gaps: string[] = [];
-  // The e2e of a PR stay as on main: prepare-e2e plans them from the diff.
-  if (!runs(doc, "prepare-e2e", c)) gaps.push("prepare-e2e does not run on a PR");
+  // The e2e of a PR: `changes` plans them from the diff and they start in one wave,
+  // with no prepare-e2e or client-bundle job in front of them.
+  for (const job of ["prepare-e2e", "client-bundle"]) if (runs(doc, job, c)) gaps.push(`${job} runs on a PR`);
   if (!runs(doc, "e2e", c)) gaps.push("e2e does not run on a PR");
-  if (JSON.stringify(matrix(doc, "e2e", c, "shard")) !== "[0,1,2]") gaps.push("e2e shards are not the plan of prepare-e2e");
+  if (JSON.stringify(matrix(doc, "e2e", c, "shard")) !== "[0,1,2]") gaps.push("e2e shards are not the plan of changes");
+  const plan = step(doc, "changes", "pr-plan");
+  if (!plan || !truthy(evaluate(String(plan.if), { ...c, steps: { scope: { outputs: { e2e: "true" } } } })) || !plan.run?.includes("e2e-plan-shards.ts")) gaps.push("changes does not plan the e2e of a PR");
+  const download = step(doc, "e2e", "Scarica il piano di sharding");
+  if (!truthy(evaluate(String(download?.if ?? "false"), c))) gaps.push("e2e does not download the plan of changes");
+  // The bundle key is the hash of every input of the build, and the bundle is named by it.
+  const key = step(doc, "e2e", "bundle-key");
+  if (!key || !truthy(evaluate(String(key.if), c))) gaps.push("e2e: no bundle cache on a PR");
+  const run = key?.run ?? "";
+  const hashArgs = run.slice(run.indexOf("hashFiles("), run.indexOf(") }}"));
+  for (const input of BUNDLE_INPUTS) if (!hashArgs.includes(`'${input}'`)) gaps.push(`bundle key ignores ${input}`);
+  for (const name of ["bundle-cache", "Save the client bundle by input hash (pull request)"]) {
+    if (!JSON.stringify(step(doc, "e2e", name) ?? {}).includes("${{ steps.bundle-key.outputs.key }}")) gaps.push(`e2e: ${name} not keyed by the inputs`);
+  }
+  const buildEnv = (step(doc, "e2e", "Build client, and install Playwright browsers (Chromium + WebKit) meanwhile") as { env?: Record<string, string> } | undefined)?.env ?? {};
+  if (!String(buildEnv.TOPICS_BUILD_SHA ?? "").includes("steps.bundle-key.outputs.key")) gaps.push("a cached bundle carries the sha of the commit that built it");
   if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest"]') gaps.push("process-groups macOS on a PR that touches no macOS file");
   if (runs(doc, "tauri", c)) gaps.push("tauri runs on a PR that touches none of its files");
   if (!runs(doc, "tauri", ctx("pull_request", { tauriFiles: true }))) gaps.push("tauri skipped on a PR that touches its files");
@@ -345,7 +385,7 @@ export function pullRequestGaps(text: string): string[] {
   if (!step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
   // The guard step run with git diff failing: every guard must run, never an early exit 0.
   const guardStep = step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
-  const stubs = 'git() { return 128; }\nbash() { echo "ran $*"; }\nsh() { echo "ran $*"; }\npython3() { echo "ran $*"; }';
+  const stubs = 'git() { return 128; }\nbash() { echo "ran $*"; }\nsh() { echo "ran $*"; }\npython3() { echo "ran $*"; }\nbun() { echo "ran $*"; }';
   const failed = runShell(guardStep, c, stubs);
   if (failed.code !== 0 || failed.out.split("\n").filter((l) => l.startsWith("ran ")).length !== ciScriptGuards(doc).length) gaps.push("gates skips the CI script guards when git diff fails");
   const quiet = runShell(guardStep, c, stubs.replace("return 128;", "echo client/app.tsx;"));
@@ -368,6 +408,24 @@ describe("the merge queue runs the whole suite whatever the diff", () => {
   });
 
 
+  it("mutation: prepare-e2e skipped on merge_group, red", () => {
+    const m = TEXT.replace("needs.changes.result == 'success' && github.event_name != 'pull_request' }}", "needs.changes.result == 'success' && github.event_name == 'push' }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: prepare-e2e does not run");
+  });
+
+  it("mutation: the PR plan of changes run on merge_group too, red", () => {
+    const m = TEXT.replace("        id: pr-plan\n        if: ${{ github.event_name == 'pull_request'", "        id: pr-plan\n        if: ${{ github.event_name != 'push'");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: changes runs pr-plan");
+  });
+
+  it("mutation: the shards read the plan of changes on merge_group, red", () => {
+    const m = TEXT.replace("(github.event_name == 'pull_request' && needs.changes.outputs.e2e_plan_ok || needs.prepare-e2e.outputs.plan-ok)", "(needs.changes.outputs.e2e_plan_ok || needs.prepare-e2e.outputs.plan-ok)");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: e2e plan not from prepare-e2e");
+  });
+
   it("mutation: the full e2e matrix cut on merge_group, red", () => {
     const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]')) }}", "|| '[1, 2]')) }}");
     expect(m).not.toBe(TEXT);
@@ -378,8 +436,32 @@ describe("the merge queue runs the whole suite whatever the diff", () => {
 });
 
 describe("a pull request takes the fast path", () => {
-  it("only the jobs its diff needs; the e2e shards are the plan of prepare-e2e, as on main", () => {
+  it("only the jobs its diff needs; the e2e shards are the plan of changes, in one wave", () => {
     expect(pullRequestGaps(TEXT)).toEqual([]);
+  });
+
+  it("mutation: the PR shards back on the plan of prepare-e2e, red", () => {
+    const m = TEXT.replace("(needs.changes.outputs.e2e_shards || '[0, 1, 2, 3, 4, 5, 6, 7, 8]')", "(needs.prepare-e2e.outputs.shards || '[0, 1, 2, 3, 4, 5, 6, 7, 8]')");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("e2e shards are not the plan of changes");
+  });
+
+  it("mutation: prepare-e2e back on the PR, red", () => {
+    const m = TEXT.replace("needs.changes.result == 'success' && github.event_name != 'pull_request' }}", "needs.changes.result == 'success' }}");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("prepare-e2e runs on a PR");
+  });
+
+  it("mutation: the bundle key forgets an input (shared/), red", () => {
+    const m = TEXT.replace("'!client/node_modules/**', 'shared/**', ", "'!client/node_modules/**', ");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("bundle key ignores shared/**");
+  });
+
+  it("mutation: the bundle restored by a fixed key, red", () => {
+    const m = TEXT.replace("          path: public/\n          key: ${{ steps.bundle-key.outputs.key }}\n", "          path: public/\n          key: client-bundle\n");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("e2e: bundle-cache not keyed by the inputs");
   });
 
 });
@@ -412,7 +494,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(9);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(10);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
