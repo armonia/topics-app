@@ -9,7 +9,8 @@
  * `check:bloat` ceiling.
  */
 import { createElement, useState } from 'react';
-import { Inbox as InboxIcon } from 'lucide-react';
+import { Copy, ExternalLink, Inbox as InboxIcon, Link } from 'lucide-react';
+import { useObjectMenu, useCopyWithToast } from '../Shared/ObjectMenu';
 import { historyRowIcon, historyTitle } from '../../lib/notify/historyGlyph';
 import { useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
@@ -145,14 +146,27 @@ function HistoryRow({ row, lit, onClose }: { row: NotificationRow; lit: boolean;
   const system = row.kind === 'system';
   const title = historyTitle(row.title);
   const at = Date.parse(row.createdAt);
+  const copy = useCopyWithToast();
+  const openRow = () => { if (row.targetUrl && openDeepLinkInApp(row.targetUrl)) onClose(); };
+  const rowMenu = useObjectMenu({
+    label: system ? tr('inbox.system') : title,
+    testId: 'inbox-history-row-menu',
+    items: [
+      row.targetUrl && { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: openRow },
+      row.targetUrl && { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: Link, run: () => copy(new URL(row.targetUrl!, window.location.origin).href) },
+      { id: 'copy-text', label: tr('objectMenu.copyText'), icon: Copy, run: () => copy([title, row.body].filter(Boolean).join('\n')) },
+    ],
+  });
+  // The menu sits on the <li>: a disabled button (no target) gets no mouse events, yet its text can still be copied.
   return (
-    <li>
+    <li {...rowMenu.target}>
+      {rowMenu.menu}
       <button
         type="button"
         data-inbox-row=""
         tabIndex={-1}
         disabled={!row.targetUrl}
-        onClick={() => { if (row.targetUrl && openDeepLinkInApp(row.targetUrl)) onClose(); }}
+        onClick={openRow}
         className={`w-full flex items-center gap-2.5 text-left enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default ${isMobile ? 'min-h-11 pl-3.5 pr-3 py-2' : 'min-h-10 pl-3 pr-2.5 py-1'}`}
         data-testid="inbox-history-row"
         data-lit={lit ? 'true' : undefined}
