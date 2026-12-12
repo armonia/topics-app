@@ -943,7 +943,7 @@ export interface WSAgentActiveMessage {
 }
 
 export interface WSDashboardUpdatedMessage {
-  type: 'dashboard:updated' | 'cron:updated';
+  type: 'dashboard:updated';
 }
 
 // --- Misc resource-update broadcasts ---------------------------------------

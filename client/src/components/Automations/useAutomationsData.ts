@@ -3,38 +3,36 @@
  *
  * Reads: the hub's model (`/api/hub/automations`, about a megabyte, so it is
  * read when the view opens and again only when the hub's live summary changes,
- * never on a timer), the Jarvis jobs as Topics lists them (`/api/cron/jobs`),
- * the calendar and the queue (to know which «Risolvi tu» agents are already at
- * work). Writes: the commands on a job go to Topics' cron routes, the votes and
- * notes to the hub's feedback log, «Risolvi tu» to the hub's `fix`. After every
+ * never on a timer), the calendar and the queue (to know which «Risolvi tu»
+ * agents are already at work). Writes: the votes and notes to the hub's
+ * feedback log, «Risolvi tu» to the hub's `fix`. After every
  * write the view reads again what the service says: the screen shows what was
  * read back, never what was hoped for.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../lib/shell/net';
 import { refreshHubLive, useHubLive } from '../../state/hubLive';
 import {
-  feedbackRowId, fixingKeys, jobRequest, readAutomations, readCronJobs, refusalOf, undoBody, withCronJobs,
-  type AutomationRow, type AutomationsModel, type CronJob, type JobCommand,
+  feedbackRowId, fixingKeys, readAutomations, undoBody, type AutomationRow, type AutomationsModel,
 } from '../../lib/automations';
 import { readCalendar, type CalendarEntry } from '../../lib/automationsCalendar';
 
-async function getJson(path: string): Promise<{ ok: boolean; status: number; body: unknown }> {
+async function getJson(path: string): Promise<{ ok: boolean; body: unknown }> {
   try {
     const r = await apiFetch(path);
     const body: unknown = await r.json().catch(() => null);
-    return { ok: r.ok, status: r.status, body };
+    return { ok: r.ok, body };
   } catch {
-    return { ok: false, status: 0, body: null };
+    return { ok: false, body: null };
   }
 }
 
-async function send(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: Record<string, unknown>): Promise<{ ok: boolean; status: number; error: string | null; body: unknown }> {
+async function post(path: string, body: Record<string, unknown>): Promise<{ ok: boolean; status: number; error: string | null; body: unknown }> {
   try {
     const r = await apiFetch(path, {
-      method,
-      headers: body ? { 'content-type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
     });
     const parsed: unknown = await r.json().catch(() => null);
     const error = parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string' ? (parsed as { error: string }).error : null;
@@ -44,12 +42,12 @@ async function send(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: Re
   }
 }
 
+const NO_ROWS: AutomationRow[] = [];
+
 export interface FeedbackResult {
   error: string | null;
   ref: string | null;
 }
-
-export type JobRefusal = { what: JobCommand['kind'] | 'disable'; why: 'gateway' | 'notRun' | 'refused' };
 
 export interface AutomationsData {
   rows: AutomationRow[];
@@ -58,17 +56,10 @@ export interface AutomationsData {
   readAt: number | null;
   /** The hub answers neither the model nor the live summary. */
   hubDown: boolean;
-  /** jarvis-channels did not list the Jarvis jobs: their commands are off. */
-  gatewayDown: boolean;
   calendar: CalendarEntry[] | null;
   /** Who runs each dated reminder, by its key, from the hub's model. */
   fixing: ReadonlySet<string>;
-  /** When a job was run from here, by key: the receipt the row shows at once. */
-  ranAt: Readonly<Record<string, number>>;
-  refusal: JobRefusal | null;
-  clearRefusal(): void;
   retry(): Promise<void>;
-  command(row: AutomationRow, c: JobCommand): Promise<boolean>;
   /** Written and read back (`error` null, `ref` the hub's id of the row, for the undo button), or the hub's reason. */
   feedback(body: Record<string, unknown>): Promise<FeedbackResult>;
   /** Takes back a feedback row by its id; null when done and read back. */
@@ -76,20 +67,13 @@ export interface AutomationsData {
   fix(key: string): Promise<{ ok: boolean; already: boolean; why: string | null }>;
 }
 
-/** `describe` words the schedule of a Jarvis job the hub leaves out (a switched-off one). */
-export function useAutomationsData(describe?: (job: CronJob) => string | null): AutomationsData {
+export function useAutomationsData(): AutomationsData {
   const summary = useHubLive().automations;
   const [model, setModel] = useState<AutomationsModel | null>(null);
   const [readAt, setReadAt] = useState<number | null>(null);
   const [modelFailing, setModelFailing] = useState(false);
-  const [jobs, setJobs] = useState<CronJob[] | null>(null);
-  const [gatewayDown, setGatewayDown] = useState(false);
   const [calendar, setCalendar] = useState<CalendarEntry[] | null>(null);
   const [fixing, setFixing] = useState<Set<string>>(() => new Set());
-  const [ranAt, setRanAt] = useState<Record<string, number>>({});
-  const [refusal, setRefusal] = useState<JobRefusal | null>(null);
-  // Jobs deleted from here: the hub keeps their card until its next round of jarvis-channels.
-  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const alive = useRef(true);
 
   const readModel = useCallback(async () => {
@@ -99,14 +83,6 @@ export function useAutomationsData(describe?: (job: CronJob) => string | null): 
     setModelFailing(!m);
     // A failed read keeps the last good model: the band says how old it is.
     if (m) { setModel(m); setReadAt(Date.now()); }
-  }, []);
-
-  const readJobs = useCallback(async () => {
-    const r = await getJson('/api/cron/jobs');
-    if (!alive.current) return;
-    const list = r.ok ? readCronJobs(r.body) : null;
-    setGatewayDown(!list);
-    setJobs(list);
   }, []);
 
   const readSide = useCallback(async () => {
@@ -120,10 +96,9 @@ export function useAutomationsData(describe?: (job: CronJob) => string | null): 
     alive.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- first read on mount: the state is set after the fetch resolves, not synchronously
     void readModel();
-    void readJobs();
     void readSide();
     return () => { alive.current = false; };
-  }, [readModel, readJobs, readSide]);
+  }, [readModel, readSide]);
 
   // The hub pushes its summary only when it changes: a new one means the model changed too.
   const summaryData = summary?.data;
@@ -136,54 +111,32 @@ export function useAutomationsData(describe?: (job: CronJob) => string | null): 
   }, [summaryData, readModel]);
 
   const retry = useCallback(async () => {
-    await Promise.all([refreshHubLive(), readModel(), readJobs(), readSide()]);
-  }, [readModel, readJobs, readSide]);
-
-  const command = useCallback(async (row: AutomationRow, c: JobCommand) => {
-    if (!row.jobId) return false;
-    setRefusal(null);
-    const req = jobRequest(row.jobId, c);
-    const r = await send(req.path, req.method, req.body);
-    if (!r.ok) {
-      setRefusal({ what: c.kind === 'enable' && !c.on ? 'disable' : c.kind, why: refusalOf(r.status || 502) });
-      await readJobs();
-      return false;
-    }
-    if (c.kind === 'run') setRanAt((prev) => ({ ...prev, [row.key]: Date.now() }));
-    if (c.kind === 'remove') setRemoved((prev) => new Set(prev).add(row.key));
-    await readJobs();
-    // The hub reads jarvis-channels on its own round: the run's outcome reaches the model a little later.
-    if (c.kind !== 'enable') window.setTimeout(() => { void readModel(); }, 1500);
-    return true;
-  }, [readJobs, readModel]);
+    await Promise.all([refreshHubLive(), readModel(), readSide()]);
+  }, [readModel, readSide]);
 
   const feedback = useCallback(async (body: Record<string, unknown>): Promise<FeedbackResult> => {
-    const r = await send('/api/hub/feedback', 'POST', body);
+    const r = await post('/api/hub/feedback', body);
     if (!r.ok) return { error: r.error ?? `HTTP ${r.status || 502}`, ref: null };
     await Promise.all([readModel(), refreshHubLive()]);
     return { error: null, ref: feedbackRowId(r.body) };
   }, [readModel]);
 
   const undo = useCallback(async (ref: string) => {
-    const r = await send('/api/hub/feedback', 'POST', undoBody(ref));
+    const r = await post('/api/hub/feedback', undoBody(ref));
     if (!r.ok) return r.error ?? `HTTP ${r.status || 502}`;
     await Promise.all([readModel(), refreshHubLive()]);
     return null;
   }, [readModel]);
 
   const fix = useCallback(async (key: string) => {
-    const r = await send('/api/hub/fix', 'POST', { key });
+    const r = await post('/api/hub/fix', { key });
     const b = r.body as { already?: unknown } | null;
     if (r.ok) setFixing((prev) => new Set(prev).add(key));
     return { ok: r.ok, already: r.ok && b?.already === true, why: r.ok ? null : r.error ?? `HTTP ${r.status || 502}` };
   }, []);
 
-  const rows = useMemo(
-    () => withCronJobs(model?.rows ?? [], jobs, describe).filter((r) => !removed.has(r.key)),
-    [model, jobs, describe, removed],
-  );
+  const rows = model?.rows ?? NO_ROWS;
   const hubDown = modelFailing || summary?.error !== undefined;
-  const clearRefusal = useCallback(() => setRefusal(null), []);
 
-  return { rows, model, readAt, hubDown, gatewayDown, calendar, fixing, ranAt, refusal, clearRefusal, retry, command, feedback, undo, fix };
+  return { rows, model, readAt, hubDown, calendar, fixing, retry, feedback, undo, fix };
 }

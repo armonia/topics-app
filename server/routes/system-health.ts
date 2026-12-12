@@ -39,7 +39,7 @@ function soulHoldsRules(workspace: string): boolean {
 }
 
 export function jobsInput(db: AppContext["db"]): HealthInput["jobs"] {
-  const rows = db.query("SELECT id, name, action_json FROM scheduled_jobs WHERE deleted_at IS NULL AND shadow = 0").all() as Array<{ id: string; name: string; action_json: string }>;
+  const rows = db.query("SELECT id, name, action_json FROM scheduled_jobs WHERE deleted_at IS NULL").all() as Array<{ id: string; name: string; action_json: string }>;
   const jobs: HealthInput["jobs"] = [];
   for (const row of rows) {
     let action: Record<string, unknown>;

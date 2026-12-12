@@ -11,11 +11,11 @@
  *                                               each layer — see
  *                                               `server/agents/persona.ts`
  *   POST /api/agent-config/chat         { channel, chat, account?, active?, mention? }
- *   POST /api/agent-config/job          { id, paused }
  *   POST /api/agent-config/persona      { agent, file: "IDENTITY.md"|"SOUL.md", text }
  *
  * Every write: validate, copy the file to backups/<name>.<stamp> first, write
- * atomically (tmp + rename). jobs.json is watched by the service (mtime); the
+ * atomically (tmp + rename). Scheduled jobs are not written here: they live in
+ * Topics (`/api/scheduled-jobs`), and jobs.json is only read to list them. The
  * personality is read at each turn; config.json is read only at start, so a
  * chat edit restarts the service, but only when no turn is in flight
  * (inflight.json empty), otherwise it says it applies at the next restart.
@@ -28,7 +28,6 @@ import { readIdentity, registryHome } from "../agents/registry";
 import { readJson as readJsonFile, safeWrite } from "../agents/config-files";
 import { assemblePersona } from "../agents/persona";
 import type { RegistryIssue } from "../../shared/agents-health";
-import { ownedByTopics, ownedByTopicsMessage } from "../schedule/ownership";
 import type { AppContext, RouteHandler } from "../types";
 
 export type AgentId = string;
@@ -179,45 +178,12 @@ export function readRegistry(paths: Paths) {
 
 export type Edit =
   | { kind: "chat"; channel: string; chat: string; account?: string; active?: boolean; mention?: boolean; system?: string; senders?: string[] }
-  | { kind: "job"; id: string; paused?: boolean; schedule?: Json }
   | { kind: "persona"; agent: AgentId; file: string; text: string }
   /** `agent: null` removes the override — the chat goes back to its default (unrouted) agent. */
   | { kind: "route"; channel: string; chat: string; agent: AgentId | null };
 
-const CRON_FIELD = /^[\d*,/-]+$/;
-/** A schedule jarvis-channels can run: a 5-field cron, every N minutes, or one ISO time. */
-export function validateSchedule(s: Json): void {
-  if (!s || typeof s !== "object") throw new Error("schedule missing");
-  if (s.kind === "cron") {
-    const f = String(s.expr ?? "").trim().split(/\s+/);
-    if (f.length !== 5 || !f.every((x) => CRON_FIELD.test(x))) throw new Error("cron must have 5 fields");
-    return;
-  }
-  if (s.kind === "every") {
-    if (!Number.isInteger(s.minutes) || s.minutes < 1) throw new Error("minutes must be a whole number above 0");
-    return;
-  }
-  if (s.kind === "at") {
-    if (Number.isNaN(Date.parse(String(s.at)))) throw new Error("at must be a date and time");
-    return;
-  }
-  throw new Error("unknown schedule kind");
-}
-
 /** Applies one edit; returns what changed and whether the service must be restarted. */
 export function applyEdit(paths: Paths, e: Edit): { file: string; backup: string | null; restart: boolean } {
-  if (e.kind === "job") {
-    if (e.paused === undefined && e.schedule === undefined) throw new Error("nothing to change");
-    if (e.paused !== undefined && typeof e.paused !== "boolean") throw new Error("paused must be true or false");
-    if (e.schedule !== undefined) validateSchedule(e.schedule);
-    const file = join(paths.home, "jobs.json");
-    const jobs: Json[] = readJson(file);
-    const j = jobs.find((x) => x.id === e.id);
-    if (!j) throw new Error(`job ${e.id} not found`);
-    if (e.paused !== undefined) j.paused = e.paused;
-    if (e.schedule !== undefined) j.schedule = e.schedule;
-    return { file, backup: safeWrite(file, JSON.stringify(jobs, null, 2) + "\n", paths.home), restart: false };
-  }
   if (e.kind === "persona") {
     const engine: Json = existsSync(join(paths.home, "engine.json")) ? readJson(join(paths.home, "engine.json")) : {};
     if (!engine.agents?.[e.agent]?.workspace) throw new Error("unknown agent");
@@ -349,13 +315,9 @@ export function createAgentConfigRouter(ctx: Pick<AppContext, "json"> & Partial<
     }
     if (method !== "POST") return null;
     const kind = pathname.slice("/api/agent-config/".length);
-    if (!["chat", "job", "persona", "route"].includes(kind)) return null;
+    if (!["chat", "persona", "route"].includes(kind)) return null;
     let body: Json;
     try { body = await req.json(); } catch { return ctx.json({ error: "invalid JSON body" }, 400); }
-    // R33: the edit would switch a job on again in the old scheduler while Topics already runs it.
-    if (kind === "job" && ctx.db && typeof body.id === "string" && ownedByTopics(ctx.db, body.id)) {
-      return ctx.json({ error: ownedByTopicsMessage(body.id) }, 409);
-    }
     try {
       const res = applyEdit(p, { ...body, kind } as Edit);
       const service = res.restart ? await reload(p) : "live";

@@ -457,7 +457,7 @@ export function AgentConfigure({
       case 'channels': return <ChannelTree agent={agent} post={post} allAgents={allAgents} titles={titles} places={places} />;
       case 'people': return <PeopleSection agent={agent} />;
       case 'permissions': return <PermissionsSection agent={agent} allAgents={allAgents} onNavigate={onSection} />;
-      case 'jobs': return <AgentJobsSection agent={agent} post={post} />;
+      case 'jobs': return <AgentJobsSection agent={agent} />;
       case 'tools': return <ToolsRow agentId={agent.id} />;
       case 'memory': return <MemorySection agentId={agent.id} />;
       case 'model': return <AgentModelSection agent={agent} />;

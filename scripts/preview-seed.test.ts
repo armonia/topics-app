@@ -55,6 +55,12 @@ describe("seedPreviewData", () => {
     ]);
   });
 
+  it("opens the Automations view through its hub bookmark, with no example topic", async () => {
+    const h = io();
+    expect(await seedPreviewData(h.deps, "automations")).toBeNull();
+    expect(h.calls).toEqual(["PUT /api/app-settings", "announce /#automations"]);
+  });
+
   it("still announces the page when every example message is refused", async () => {
     const h = io((method, path) => path.endsWith("/system-message"));
     expect(await seedPreviewData(h.deps)).toBe("topic-1");

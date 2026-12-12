@@ -2,13 +2,13 @@
  * «Decidi tu»: what is broken or waits on you, oldest first. Each row says
  * why, how many runs in a row failed, what you could lose while it stays so
  * (the hub's purpose table), the brake that holds an agent sent on it, and
- * carries «Fix it», «Retry» on a Jarvis job and the run on GitHub.
+ * carries «Fix it» and the run on GitHub.
  *
  * A workflow step waiting for your ok is not here: no agent can fix it. The
  * note under the list counts them and says where the ones that are yours go.
  */
 import { useState } from 'react';
-import { AlertTriangle, CircleX, ExternalLink, Hand, Play, WandSparkles } from 'lucide-react';
+import { AlertTriangle, CircleX, ExternalLink, Hand, WandSparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { failStreak, ifBrokenToYou, type AutomationRow } from '../../lib/automations';
@@ -22,10 +22,9 @@ interface Props {
   selectedKey: string | null;
   data: AutomationsData;
   onSelect(r: AutomationRow): void;
-  onRun(r: AutomationRow): void;
 }
 
-export function DecideList({ rows, gates, selectedKey, data, onSelect, onRun }: Props) {
+export function DecideList({ rows, gates, selectedKey, data, onSelect }: Props) {
   const tr = useT();
   const [said, setSaid] = useState<Record<string, string>>({});
   const brakes = data.model?.brakes ?? {};
@@ -76,11 +75,6 @@ export function DecideList({ rows, gates, selectedKey, data, onSelect, onRun }: 
                           <WandSparkles size={13} />{tr('auto.fix.go')}
                         </button>
                       )
-                    )}
-                    {r.jobId !== null && (
-                      <button type="button" className={`${BUTTON} @max-2xl:flex-1`} disabled={data.gatewayDown || r.enabled === null} onClick={() => onRun(r)} data-testid="automations-decide-run">
-                        <Play size={13} />{tr('auto.cmd.retry')}
-                      </button>
                     )}
                     {gh && (
                       <a href={gh} target="_blank" rel="noopener noreferrer" className={`${BUTTON} @max-2xl:flex-1`} data-testid="automations-decide-github">

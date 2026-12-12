@@ -16,7 +16,7 @@ import {
   areaGroups, failStreak, feedbackRowId, ifBrokenToYou, gatesWaiting, matchesQuery, matchesStatus, readAutomations, sortRows, toDecide, undoBody,
 } from './automations';
 import { silentSources, usageTotal } from './automationsHead';
-import { prettyModel, readCronRuns, runsSummary } from './automationRuns';
+import { prettyModel, readJobRuns, runsSummary } from './automationRuns';
 import { modelStory, noIds, readGraph } from './automationGraph';
 import { readCalendar } from './automationsCalendar';
 
@@ -178,7 +178,7 @@ describe('what the lists show', () => {
 });
 
 describe('the runs of a job, in full', () => {
-  const runs = readCronRuns({ runs: [
+  const runs = readJobRuns({ runs: [
     { at: NOW - 10 * MIN, ms: 400, outcome: 'error', error: 'cartella non trovata\nstack completo', text: null, manual: true, wrote: null, whyNot: 'consegna fallita: timeout' },
     { at: NOW - 70 * MIN, ms: 6100, outcome: 'ok', text: '412 schede', wrote: { channel: 'whatsapp' }, model: 'claude-sonnet-5-5', tokens: 12_400,
       report: { path: '~/.cache/report/2026-11-05.md', text: '# Report\n| a |\n|---|\nTutto bene' } },

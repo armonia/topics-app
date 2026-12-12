@@ -10,7 +10,7 @@
 import { asRecord, num, str } from './automationsHead';
 import type { RunOutcome } from './automations';
 
-export interface CronRun {
+export interface JobRun {
   at: number;
   ms: number | null;
   outcome: RunOutcome | null;
@@ -43,10 +43,10 @@ function outcomeOf(v: unknown): RunOutcome | null {
 }
 
 /** The runs of a Jarvis job, as the hub's `automations/runs` answers them. */
-export function readCronRuns(raw: unknown): CronRun[] | null {
+export function readJobRuns(raw: unknown): JobRun[] | null {
   const runs = asRecord(raw)?.runs;
   if (!Array.isArray(runs)) return null;
-  return runs.flatMap((r): CronRun[] => {
+  return runs.flatMap((r): JobRun[] => {
     const o = asRecord(r);
     const at = o && num(o.at);
     if (!o || at === null) return [];
@@ -72,7 +72,7 @@ export function readCronRuns(raw: unknown): CronRun[] | null {
 }
 
 /** How many of the runs wrote to you, and how many failed: the heading of the list. */
-export function runsSummary(runs: CronRun[]): { wrote: number; failed: number } {
+export function runsSummary(runs: JobRun[]): { wrote: number; failed: number } {
   return { wrote: runs.filter((r) => r.wrote).length, failed: runs.filter((r) => r.outcome === 'error').length };
 }
 

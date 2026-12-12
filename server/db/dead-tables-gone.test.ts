@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { closeDatabase, initDatabase } from "../db";
 
-const DEAD = ["scheduled_card_instances", "scheduled_cards", "task_dependencies"];
+const DEAD = ["scheduled_card_instances", "scheduled_cards", "task_dependencies", "cron_runs", "scheduled_shadow_runs"];
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 const dataRoot = mkdtempSync(join(tmpdir(), "dead-tables-"));
 

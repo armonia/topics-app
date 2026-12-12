@@ -217,7 +217,6 @@ describe('outbound registry contract', () => {
       'clear',
       'command-run:updated',
       'connected',
-      'cron:updated',
       'dashboard:updated',
       'drag:accepted',
       'drag:end',
@@ -460,8 +459,10 @@ describe('outbound registry contract', () => {
   // `/api/reasoning/translate`), not pushed by the server any more (card 6c40f660).
   // 112 -> 113: `server:restarting`, the restart notice the connection alarm
   // names (CONNECTION-PROGRESS-01).
-  test('all 113 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(113);
+  // 113 -> 112: `cron:updated` was removed with the external scheduler bridge
+  // (`server/routes/cron.ts`); Topics' own jobs live in `/api/scheduled-jobs`.
+  test('all 112 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(112);
   });
 });
 
@@ -560,7 +561,7 @@ describe('validateOutbound — message cluster', () => {
   });
 });
 
-describe('validateOutbound — misc domain (browser/cron/machine/memory/open-project/etc)', () => {
+describe('validateOutbound — misc domain (browser/machine/memory/open-project/etc)', () => {
   test('browser:navigate requires topicId + url', () => {
     expect(validateOutbound({
       type: 'browser:navigate', topicId: 't-1', url: 'https://x',
@@ -570,11 +571,6 @@ describe('validateOutbound — misc domain (browser/cron/machine/memory/open-pro
 
   test('clear is minimal', () => {
     expect(validateOutbound({ type: 'clear' }).ok).toBe(true);
-  });
-
-  test('cron:updated requires jobs array', () => {
-    expect(validateOutbound({ type: 'cron:updated', jobs: [] }).ok).toBe(true);
-    expect(validateOutbound({ type: 'cron:updated' }).ok).toBe(false);
   });
 
   test('hub:live requires a known topic and a timestamp', () => {
