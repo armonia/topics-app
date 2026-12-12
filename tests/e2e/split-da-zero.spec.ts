@@ -34,27 +34,22 @@ const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
 const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-label="${name}"]`).first();
 
 /**
- * The dragover a native drag owes the page at (x, y), fired there.
+ * Brings a real drag to rest at (x, y): the pointer goes there, then one more
+ * step over the same element and back.
  *
- * Under Playwright, Chromium hands the page only some of a drag's dragovers
- * and fires none of the periodic ones a real drag does. Measured with a
- * capture listener on window, 12 pointer steps: on main 8 reached the page
- * (the target never did; main passed because its last delivered step, x=1060,
- * fell inside the target's centre band), on this branch 7, none after the
- * left cell's edge band, two frames of wait per step or not. A person's drag
- * keeps firing at rest, so the preview at the target is what this test owes:
- * the pointer goes there, and the dragover that lands is fired at that point
- * with the payload a row carries (`startPaneDrag`, PANEL_ID).
+ * Measured with a capture listener on window (12 pointer steps, main and this
+ * branch alike, 12/12): under Playwright each pointer step that crosses into a
+ * new element delivers dragenter/dragleave and no dragover, and a drag at rest
+ * fires none of the periodic dragovers a person's drag does. The overlay is
+ * decided on dragover, so the step that arrives on the target can leave the
+ * previous one (or none) on screen. A second step inside the target is the
+ * dragover a hand resting there owes the page: one deterministic move, no
+ * synthetic event, no retry.
  */
-async function fireDragOverAt(page: Page, x: number, y: number, paneId: string): Promise<void> {
+async function restDragAt(page: Page, x: number, y: number): Promise<void> {
   await page.mouse.move(x, y);
-  await page.evaluate(({ x, y, paneId }) => {
-    const target = document.elementFromPoint(x, y);
-    if (!target) throw new Error(`nothing at ${x},${y}`);
-    const dataTransfer = new DataTransfer();
-    dataTransfer.setData("application/x-panel-id", paneId);
-    target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer }));
-  }, { x, y, paneId });
+  await page.mouse.move(x + 2, y + 2);
+  await page.mouse.move(x, y);
 }
 
 /** The row menu's Layout level, then one side. */
@@ -253,6 +248,7 @@ test.describe("split, from zero", () => {
     await page.mouse.down();
     await page.mouse.move(src.x + src.width / 2 + 12, src.y + src.height / 2 + 6, { steps: 4 });
     await page.mouse.move(main.x + main.width - 24, main.y + main.height / 2, { steps: 12 });
+    await restDragAt(page, main.x + main.width - 24, main.y + main.height / 2);
 
     // The footprint is the right half, and it carries the name of what lands.
     const footprint = page.locator('[data-grid-split-overlay="right"]');
@@ -273,7 +269,7 @@ test.describe("split, from zero", () => {
     await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 6, { steps: 4 });
     // The pane body, above the composer (which takes drops of its own).
     await page.mouse.move(right.x + right.width / 2, right.y + right.height / 3, { steps: 12 });
-    await fireDragOverAt(page, right.x + right.width / 2, right.y + right.height / 3, a.id);
+    await restDragAt(page, right.x + right.width / 2, right.y + right.height / 3);
     const centerOverlay = page.locator('[data-grid-split-overlay="center"]');
     await expect(centerOverlay).toBeVisible({ timeout: 5_000 });
     await expect(centerOverlay).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -416,6 +412,7 @@ test.describe("split, from zero", () => {
       await page.mouse.down();
       await page.mouse.move(src.x + src.width / 2 + 12, src.y + src.height / 2 + 6, { steps: 4 });
       await page.mouse.move(target.x + target.width - 24, target.y + target.height / 2, { steps: 12 });
+      await restDragAt(page, target.x + target.width - 24, target.y + target.height / 2);
       await expect(page.locator('[data-grid-split-overlay="right"]')).toBeVisible({ timeout: 5_000 });
       await page.mouse.up();
       await expect.poll(async () => (await cellTitles(page)).filter(Boolean).at(-1)).toContain(projectName);
