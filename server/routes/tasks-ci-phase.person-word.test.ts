@@ -1,8 +1,8 @@
 /**
  * A word written on a card while it is in the CI phase stops its land: a person who writes "wait" is waiting for
  * an answer, not for a merge. Automation that writes as the user (origin `api` or `mcp`: the delegation queue's
- * reviewer, a coordinator's note) is not that person. On 12/12 an automatic «Revisione automatica: da unire» sent
- * the green card 0680a145 back to an agent with «hai scritto sulla card mentre era in fase CI», twice.
+ * reviewer, a coordinator's note) is not that person. On 12/12 an automatic "review: merge it" note sent the green
+ * card 0680a145 back to an agent with the CI phase's "you wrote on the card" refusal, twice.
  *
  * @covers LAND-16
  */
