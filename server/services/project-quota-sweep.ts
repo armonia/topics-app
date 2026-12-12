@@ -11,6 +11,7 @@
  * the one-per-pause alert through `onPauseOpened`.
  */
 import type { Database } from "bun:sqlite";
+import { noteAgentHomeProject } from "../usage/project-limit";
 import { projectQuota, sharedProjectQuota, type ProjectQuotaOptions } from "../usage/project-quota";
 import { projectIsPaused, reconcilePause } from "./project-pause";
 
@@ -55,6 +56,7 @@ export function runProjectQuotaPauseSweep(db: Database, deps: ProjectQuotaSweepD
     if (!row.projectId) continue; // "outside projects": nothing to pause
     try {
       seen.add(row.projectId);
+      noteAgentHomeProject(row.projectId, row.projectPath);
       // What the brake weighs is `measured24h` (the project's unit, without sessions outside Topics).
       const t = reconcilePause(db, row.projectId, row.measured24h, now);
       if (t === "opened") deps.onPauseOpened?.(row.projectId, row.measured24h, row.projectPath);
