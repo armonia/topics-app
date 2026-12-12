@@ -307,6 +307,8 @@ export interface RemoteNodeHost {
   measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
   /** The publish check of a planted node delivery; a string = the refusal, and the card does not enter review. */
   publishDelivery?: (taskId: string) => Promise<string | null>;
+  /** How long the publish check may take before the card is parked; 10 minutes when unset. */
+  publishCeilingMs?: number;
   /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
   /**
@@ -449,8 +451,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const proving = new Set<string>();
   /** Cards whose delivery is being measured before review: no run is open, but nobody else may take them. */
   const measuringBeforeReview = new Set<string>();
-  /** Longest a node delivery waits for its branch to be published before it is parked. */
-  const PUBLISH_CEILING_MS = 30_000;
+  /**
+   * Longest a node delivery waits for its branch to be published before it is parked. A slow push (the pre-push
+   * hook plus a loaded machine) is not a refusal: the push finishes and succeeds, so the wait is generous and only a
+   * push that hangs for good parks the card.
+   */
+  const PUBLISH_CEILING_MS = host.publishCeilingMs ?? 600_000;
 
   /**
    * Consecutive STARTS of a task answered with a cloud account error
