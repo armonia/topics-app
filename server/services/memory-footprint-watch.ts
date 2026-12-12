@@ -156,7 +156,11 @@ export async function runMemoryWatch(deps: MemoryWatchDeps): Promise<{ outcome: 
   }
   if (deps.streak && ++deps.streak.over < MEMORY_WATCH_SUSTAINED_ROUNDS) return { outcome: "below", sample };
   const boardId = deps.boardId();
-  if (!boardId) return { outcome: "off", sample };
+  if (!boardId) {
+    // Board off: forget the run, so switching it on later needs a fresh sustained streak.
+    if (deps.streak) deps.streak.over = 0;
+    return { outcome: "off", sample };
+  }
   const note = describe(sample, threshold);
   const open = deps.svc.findOpenTwin({ projectId: boardId, fingerprint: MEMORY_WATCH_FINGERPRINT });
   if (open) {

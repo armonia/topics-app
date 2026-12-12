@@ -21,7 +21,8 @@ function fake(totalMB: number): FootprintSample {
   return { at: "2026-12-09T04:00:00.000Z", totalMB, serverMB: 400, appMB: 242, webkitMB: totalMB - 660, terminalsMB: 18, webkitMaxMB: 944, processes: 9 };
 }
 
-function setup(boardId: string | null = "work") {
+function setup(initialBoard: string | null = "work") {
+  let boardId = initialBoard;
   const db = Database.deserialize(SCHEMA);
   db.run("PRAGMA foreign_keys = OFF");
   const svc = createTaskService(db);
@@ -34,7 +35,7 @@ function setup(boardId: string | null = "work") {
   });
   const cards = () => db.query("SELECT id, text FROM tasks WHERE fingerprint = ?").all(MEMORY_WATCH_FINGERPRINT) as { id: string; text: string }[];
   const notes = (id: string) => db.query("SELECT content FROM task_comments WHERE task_id = ?").all(id) as { content: string }[];
-  return { lines, round, cards, notes, set: (s: FootprintSample) => { next = s; } };
+  return { lines, round, cards, notes, set: (s: FootprintSample) => { next = s; }, setBoard: (b: string | null) => { boardId = b; } };
 }
 
 describe("hourly memory watch", () => {
@@ -85,6 +86,15 @@ describe("hourly memory watch", () => {
     expect((await w.round()).outcome).toBe("off");
     expect(w.lines).toHaveLength(3);
     expect(w.cards()).toHaveLength(0);
+  });
+
+  test("readings taken while the board is off do not count towards the streak", async () => {
+    const w = setup(null);
+    for (let i = 0; i < 4; i++) await w.round();
+    w.setBoard("work");
+    expect((await w.round()).outcome).toBe("below");
+    expect(w.cards()).toHaveLength(0);
+    expect((await w.round()).outcome).toBe("created");
   });
 });
 
