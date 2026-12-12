@@ -123,15 +123,15 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
   it("un push più lento del tetto ma riuscito non parcheggia la card: arriva in review", async () => {
     const phase: { current: "running" | "unknown" | "review" } = { current: "running" };
     const h = restartHarness(phase, {
-      publishBeforeReviewCeilingMs: 200,
-      publishBeforeReview: () => new Promise<string | null>((resolve) => setTimeout(() => resolve(null), 50)),
+      publishBeforeReviewCeilingMs: 40,
+      publishBeforeReview: () => new Promise<string | null>((resolve) => setTimeout(() => resolve(null), 120)), // after the ceiling
     });
     h.seed();
     await dispatch(h);
     phase.current = "review";
     await h.dispatcher.reconcile({ reason: "poll" });
     await flush(40);
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 250));
     await flush(40);
     expect(h.task().status).toBe("review");
   });
@@ -139,15 +139,15 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
   it("un push che non finisce entro il tetto parcheggia la card con il motivo", async () => {
     const phase: { current: "running" | "unknown" | "review" } = { current: "running" };
     const h = restartHarness(phase, {
-      publishBeforeReviewCeilingMs: 50,
-      publishBeforeReview: () => new Promise<string | null>((resolve) => setTimeout(() => resolve(null), 2000)),
+      publishBeforeReviewCeilingMs: 20,
+      publishBeforeReview: () => new Promise<string | null>((resolve) => setTimeout(() => resolve(null), 3000)),
     });
     h.seed();
     await dispatch(h);
     phase.current = "review";
     await h.dispatcher.reconcile({ reason: "poll" });
     await flush(40);
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 300));
     await flush(40);
     expect(h.task().status).not.toBe("review");
     expect(h.comments().some((c) => c.content.includes("took more than"))).toBe(true);

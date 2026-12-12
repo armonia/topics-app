@@ -452,11 +452,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   /** Cards whose delivery is being measured before review: no run is open, but nobody else may take them. */
   const measuringBeforeReview = new Set<string>();
   /**
-   * Longest a node delivery waits for its branch to be published before it is parked. A slow push (the pre-push
-   * hook plus a loaded machine) is not a refusal: the push finishes and succeeds, so the wait is generous and only a
-   * push that hangs for good parks the card.
+   * How long a node delivery waits for its branch to be published before the push counts as slow. Passing it is NOT
+   * a refusal (the pre-push hook plus a loaded machine finish and succeed a minute later): the wait goes on, up to
+   * PUBLISH_HARD_CAP_MS, and only a push that fails or hangs past the cap parks the card.
    */
   const PUBLISH_CEILING_MS = host.publishCeilingMs ?? 600_000;
+  const PUBLISH_HARD_CAP_MS = PUBLISH_CEILING_MS * 6;
 
   /**
    * Consecutive STARTS of a task answered with a cloud account error
@@ -1490,11 +1491,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       if (planted.planted && !l.dispatchError) {
         const publish = host.publishDelivery;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        const slowTimer = setTimeout(() => log(`nodo: il push del ramo \`${branch}\` supera ${PUBLISH_CEILING_MS / 1000} s, continuo ad aspettarlo`), PUBLISH_CEILING_MS);
         const refusal = await Promise.race([
           publish ? publish(taskId) : Promise.resolve(`the publish check is not wired, the branch \`${branch}\` cannot be verified on origin`),
-          new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${PUBLISH_CEILING_MS / 1000} s`), PUBLISH_CEILING_MS); }),
+          new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${PUBLISH_HARD_CAP_MS / 1000} s`), PUBLISH_HARD_CAP_MS); }),
         ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
-          .finally(() => clearTimeout(timer));
+          .finally(() => { clearTimeout(timer); clearTimeout(slowTimer); });
         const card = svc.get(taskId)?.task;
         if (refusal && card) { parkNodeCard(card, `La consegna del nodo «${name}» non è in review: ${refusal}`); return; }
       }
