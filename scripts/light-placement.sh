@@ -129,7 +129,9 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLO
   # in parallel (~30 active runs one after the other took ~25 s), one file each: a shared
   # pipe would interleave the JSON of different responses
   local d; d=$(mktemp -d)
-  export -f gh_api; export GH_TOKEN GITHUB_REPOSITORY d
+  # Every function gh_api calls must be exported too (12/12: #3190 split gh_root out of gh_api and exported only gh_api,
+  # so each child died on "gh_root: command not found", every count read 0 and was marked incomplete for 2 hours).
+  export -f gh_api gh_root; export GH_TOKEN GITHUB_REPOSITORY d
   printf '%s\n' $ids | xargs -P 10 -I{} bash -c 'gh_api GET "/actions/runs/{}/jobs?per_page=100" > "$d/{}.json" 2>/dev/null || rm -f "$d/{}.json"'
   # The running count must be COMPLETE to send a job to GitHub (11/12 verifier: one failed /jobs call dropped 38 running
   # hosted jobs and sent the run to GitHub at 39/40). A run whose jobs were not read, a run list cut at MAX_RUNS or a
@@ -210,8 +212,12 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   # Read from the runner list already in RUNNERS, so the list is still read once per decision.
   [ "$(online_with "$POOL" idle)" -gt 0 ] 2>/dev/null && { echo "$POOL"; return; }
   read -r ql qh qr hr <<<"$(queued_counts)"
-  [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
-  echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?} hosted-running=${hr:-?}" >&2
+  echo "light=${ql:-?}/$n hosted=${qh:-?} overflow-queued=${qr:-?} hosted-running=${hr:-?}" >&2
+  # Unreadable or incomplete counts are not numbers (12/12, 08:06: every /jobs read failed, the counts came out
+  # "0 0 0 ?" and `0 <= 0` sent every run to 2 busy light runners with 14 jobs queued; a merge group waited 45 min).
+  # With no idle light runner (checked above) the pool is a queue of unknown length, GitHub always drains: go there.
+  # Still fail open: GitHub takes any job, no run is ever left without a runner.
+  [[ ${ql:-} =~ ^[0-9]+$ && ${qh:-} =~ ^[0-9]+$ && ${hr:-} =~ ^[0-9]+$ ]] || { echo "counts unreliable: GitHub" >&2; echo ""; return; }
   # Push and merge group, no idle light runner (verifier 12/12): first an online idle overflow runner not yet claimed
   # by a queued job (a real free place on the node), then GitHub while the org's hosted jobs, queued + running + the
   # JOBS_PER_RUN this decision places, stay within HOSTED_CAP, and only then the queue comparison. With both queues
