@@ -123,6 +123,18 @@ export function runVerdict(needs: Record<string, Need>): State {
   return entries.every((n) => n.result === "success" || n.result === "skipped") ? "success" : "failure";
 }
 
+/**
+ * The required `verdict` of a pull request or a merge group: runVerdict, plus tauri must have RUN outside a pull request.
+ * ci.yml skips tauri on a pull request only (verdict needs it, and a `needs` cannot change per event), so a skipped tauri
+ * on a merge group means a broken `if`, and the queue would land a tree nobody built for the desktop.
+ */
+export function eventVerdict(needs: Record<string, Need>, event: string): { state: State; red: string[] } {
+  const red = Object.entries(needs).filter(([, n]) => n.result !== "success" && n.result !== "skipped").map(([name]) => name);
+  if (event !== "pull_request" && needs.tauri && needs.tauri.result !== "success" && !red.includes("tauri")) red.push(`tauri (${needs.tauri.result} on ${event})`);
+  const state = runVerdict(needs) === "success" && !red.length ? "success" : "failure";
+  return { state, red };
+}
+
 /** The status the inherit job of a full run writes on its own SHA: runVerdict, for late marks. */
 export const VERDICT_CONTEXT = "ci/tip-verdict";
 
@@ -325,10 +337,9 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
   // The required check of pull requests and merge groups (ci.yml `verdict`): no network, the exit code is the verdict.
   if (argv[0] === "verdict") {
     const needs = parseNeeds(arg(argv, "--needs"));
-    const red = Object.entries(needs).filter(([, n]) => n.result !== "success" && n.result !== "skipped");
+    const { state, red } = eventVerdict(needs, arg(argv, "--event"));
     for (const [name, n] of Object.entries(needs)) console.log(`${name}: ${n.result}`);
-    const state = runVerdict(needs);
-    console.log(state === "success" ? "verdict: green" : `verdict: red (${red.map(([name]) => name).join(", ") || "changes did not succeed"})`);
+    console.log(state === "success" ? "verdict: green" : `verdict: red (${red.join(", ") || "changes did not succeed"})`);
     return state === "success" ? 0 : 1;
   }
 

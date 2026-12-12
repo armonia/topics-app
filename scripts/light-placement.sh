@@ -84,7 +84,7 @@ POOL=${LIGHT_POOL:-permanent-light}
 RELEASE_POOL=${RELEASE_POOL:-permanent-release}
 RELEASE_LABEL=${RELEASE_LABEL:-rilascio}
 OVERFLOW_POOL=${OVERFLOW_POOL:-permanent-overflow}
-HOSTED_SLOTS=${HOSTED_SLOTS:-20}
+HOSTED_SLOTS=${HOSTED_SLOTS:-40}  # the org's real hosted cap since 12/12 (it was the Free plan's 20)
 HOSTED_CAP=${HOSTED_CAP:-40}
 ORG_ACTIVE_H=${ORG_ACTIVE_H:-24}      # other org repos pushed within this many hours are the ones that can have active runs
 ORG_MAX_CALLS=${ORG_MAX_CALLS:-80}    # REST calls the org count may spend; more means incomplete, so fail open
@@ -145,6 +145,21 @@ queued_counts() {  # prints "<queued on POOL> <queued hosted> <queued on OVERFLO
   rm -rf "$d"
 }
 
+PR_MAX_CALLS=${PR_MAX_CALLS:-5}  # REST calls a pull request decision may spend, the runner list included
+pr_hosted_queued() {  # hosted jobs queued in the newest active runs of this repo, read with at most PR_MAX_CALLS - 1 calls
+  # The newest runs are the ones a full cap holds back first (GitHub starts queued jobs oldest first), so a hosted job
+  # queued there is the sign the cap is full; none queued there means a new job starts at once. Nothing on any failure.
+  local runs=$((PR_MAX_CALLS - 3)) ids id body n=0
+  [ "$runs" -gt 0 ] || return 1
+  ids=$( { gh_api GET "/actions/runs?status=queued&per_page=$runs" && gh_api GET "/actions/runs?status=in_progress&per_page=$runs"; } 2>/dev/null |
+    jq -rs '[.[].workflow_runs[]?] | sort_by(.created_at // "") | reverse | .[].id' 2>/dev/null | awk '!seen[$0]++' | head -n "$runs") || return 1
+  for id in $ids; do
+    body=$(gh_api GET "/actions/runs/$id/jobs?per_page=100" 2>/dev/null) || return 1
+    n=$((n + $(jq -e '[.jobs[] | select(.status == "queued" and any(.labels[]; test("^(ubuntu|windows|macos)-")))] | length' <<<"$body" 2>/dev/null || echo x))) 2>/dev/null || return 1
+  done
+  echo "$n"
+}
+
 org_hosted_others() {  # hosted jobs queued + in progress in the OTHER active repos of the org; prints nothing on any failure
   # The 40 cap is the org's. Cost measured 11/12 22:40: 9 repos pushed in 24 h, so 1 + 2 per repo + 1 per active run.
   local org=${GITHUB_REPOSITORY%%/*} me=${GITHUB_REPOSITORY#*/} since repos r ids id body n=0 calls=1 c
@@ -177,6 +192,18 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0
   [ "$n" -gt 0 ] || { echo ""; return; }
+  # A pull request goes to GitHub while the hosted queue has room (12/12, fake PR #3204: verdict at 31.7 min because one
+  # idle light runner sent all 9 light jobs to the 2 light runners of the node at its governor cap, unit 0-3 and tauri
+  # waited up to 14 min, GitHub started them in 2 s). The pool only when it has an idle runner for every job of the run,
+  # or when GitHub is full. At most PR_MAX_CALLS REST calls in all (verifier 12/12: the full count costs ~166 per PR run
+  # with GitHub full, 25 PR runs an hour would eat the 5000/h the token shares): see pr_hosted_queued. Unreadable: GitHub.
+  if [ "$EVENT_NAME" = "pull_request" ] && [[ ${JOBS_PER_RUN:-} =~ ^[1-9][0-9]*$ ]] &&
+    ! [ "$(online_with "$POOL" idle)" -ge "$JOBS_PER_RUN" ] 2>/dev/null; then
+    qh=$(pr_hosted_queued)
+    echo "pr: light-runners=$n hosted-queued(newest runs)=${qh:-?}" >&2
+    if [[ $qh =~ ^[0-9]+$ ]] && [ "$qh" -gt 0 ]; then echo "$POOL"; else echo ""; fi
+    return
+  fi
   # 10/12: queued_counts costs up to 2 + MAX_RUNS REST calls per CI run on the shared quota of
   # RUNNER_ADMIN_TOKEN. An idle online light runner means the light queue is empty in practice
   # (it takes the next job at once), so the comparison would pick the pool anyway: skip it.
