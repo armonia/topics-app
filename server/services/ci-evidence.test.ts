@@ -71,6 +71,20 @@ describe("readE2eEvidence", () => {
     expect(readE2eEvidence(SHA, [run({ status: "in_progress", conclusion: null })], jobs).kind).toBe("pending");
   });
 
+  // @covers KANBAN-84
+  test("a pull request run with prepare-e2e skipped and every shard green is a pass (run 48933257776)", () => {
+    const real = JSON.parse(readFileSync(join(import.meta.dir, "__fixtures__/ci-run-48933257776-jobs.json"), "utf8")) as { name: string; status: string; conclusion: string | null }[];
+    const jobs = real.map((j) => job(j.name, j.conclusion, { status: j.status }));
+    expect(jobs.find((j) => j.name === "prepare-e2e")?.conclusion).toBe("skipped");
+    const out = readE2eEvidence(SHA, [run()], jobs);
+    expect(out.kind).toBe("pass");
+    if (out.kind === "pass") expect(out.jobs).toHaveLength(9);
+  });
+
+  test("prepare-e2e skipped and no e2e job at all stays not measured", () => {
+    expect(readE2eEvidence(SHA, [run()], [job("prepare-e2e", "skipped"), job("verdict", "success")]).kind).toBe("notMeasured");
+  });
+
   test("prepare-e2e red with skipped shards is not measured and names prepare-e2e", () => {
     const jobs = [job("prepare-e2e", "failure"), ...[1, 2, 3, 4].map((n) => job(`e2e (${n})`, "skipped"))];
     const out = readE2eEvidence(SHA, [run({ conclusion: "failure" })], jobs);
