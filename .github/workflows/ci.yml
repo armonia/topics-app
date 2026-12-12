@@ -98,7 +98,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: scripts/light-placement.sh
+          # ci.yml too: the script counts the jobs one decision places (JOBS_PER_RUN).
+          sparse-checkout: |
+            scripts/light-placement.sh
+            .github/workflows/ci.yml
           sparse-checkout-cone-mode: false
           persist-credentials: false
           # Own directory: on node-0 (release PRs) the workspace is persistent, and a sparse

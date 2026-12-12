@@ -85,6 +85,22 @@ ok "push, light busy, queues empty, hosted 1/40 -> GitHub" "$(EVENT=push place "
 ok "merge group, light busy, queues empty, hosted 1/40 -> GitHub" "$(EVENT=merge_group place "$tmp/inc.json")" ""
 ok "pull request, light busy, queues empty -> label (no org reads)" "$(EVENT=pull_request place "$tmp/inc.json")" "permanent-light"
 
+# Same incident with ONE overflow runner online and idle (verifier 12/12): push and merge group take it, never the
+# busy light pool; a pull request still never takes it.
+seed "online:true:permanent-light online:true:permanent-light online:false:permanent,permanent-overflow" "$tmp/inco.json"; queue "$tmp/inco.json" 0 0 0 1
+ok "push, light busy, 1 overflow idle, queues empty, 1/40 -> overflow" "$(EVENT=push place "$tmp/inco.json")" "permanent-overflow"
+ok "merge group, light busy, 1 overflow idle, queues empty, 1/40 -> overflow" "$(EVENT=merge_group place "$tmp/inco.json")" "permanent-overflow"
+ok "pull request, light busy, 1 overflow idle -> not overflow" "$(EVENT=pull_request place "$tmp/inco.json")" "permanent-light"
+
+# THE CAP IS PER JOB (verifier 12/12): one decision places JOBS_PER_RUN jobs, counted from the real ci.yml.
+ok "JOBS_PER_RUN counted from ci.yml" "$(bash -c "source '$here/light-placement.sh'; echo \$JOBS_PER_RUN")" \
+  "$(grep -c 'needs.light-placement.outputs.label' "$here/../.github/workflows/ci.yml")"
+ok "ci.yml checks itself out for the placement" "$(sed -n '/light-placement:/,/run: echo/p' "$here/../.github/workflows/ci.yml" | grep -c '^ *\.github/workflows/ci.yml$')" "1"
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/c39.json"; queue "$tmp/c39.json" 0 0 0 39
+ok "push, light busy, hosted 39/40 -> not GitHub" "$(EVENT=push place "$tmp/c39.json")" "permanent-light"
+cp "$tmp/c39.json" "$tmp/c25.json"; queue "$tmp/c25.json" 0 0 0 25
+ok "push, light busy, hosted 25/40 -> GitHub" "$(EVENT=push place "$tmp/c25.json")" ""
+
 # A runner carrying another repo's label of the same name does not count: the
 # pool filter is only the label, scoped per-repo by GITHUB_REPOSITORY already.
 seed "online:false:permanent" "$tmp/wrong-label.json"

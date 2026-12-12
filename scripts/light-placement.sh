@@ -89,6 +89,11 @@ HOSTED_CAP=${HOSTED_CAP:-40}
 ORG_ACTIVE_H=${ORG_ACTIVE_H:-24}      # other org repos pushed within this many hours are the ones that can have active runs
 ORG_MAX_CALLS=${ORG_MAX_CALLS:-80}    # REST calls the org count may spend; more means incomplete, so fail open
 MAX_RUNS=${MAX_RUNS:-40}
+# Hosted jobs ONE decision places: every job of ci.yml whose runs-on reads this script's label. The cap is per job,
+# not per decision (verifier 12/12: at 39/40 one decision sent ~10 jobs, so 49). Counted from the real workflow
+# (light-placement checks it out next to this script); unreadable means unknown, so never the GitHub branch.
+CI_YML=${CI_YML:-$(dirname "${BASH_SOURCE[0]}")/../.github/workflows/ci.yml}
+JOBS_PER_RUN=${JOBS_PER_RUN:-$(grep -c 'needs.light-placement.outputs.label' "$CI_YML" 2>/dev/null)}
 
 gh_root() {  # <method> <absolute path>: the GitHub REST API, overridden by the test
   local m=$1 p=$2
@@ -178,14 +183,19 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   read -r ql qh qr hr <<<"$(queued_counts)"
   [[ $ql =~ ^[0-9]+$ && $qh =~ ^[0-9]+$ ]] || { echo "$POOL"; return; }  # API trouble: the old rule
   echo "light=$ql/$n hosted=$qh overflow-queued=${qr:-?} hosted-running=${hr:-?}" >&2
-  # The governor's real free places: online idle overflow runners (see the header). With none left, the org's hosted
-  # jobs (queued + running, every repo: the cap is the org's) below HOSTED_CAP send the run to GitHub. BEFORE the queue
-  # comparison (verifier, 11/12 incident): with both queues empty `0 <= 0` picked the busy light pool while GitHub had
-  # free places. Unreadable or incomplete counts keep the rule below (fail open).
-  if [[ ${hr:-} =~ ^[0-9]+$ && ${qr:-} =~ ^[0-9]+$ ]] && [ "$EVENT_NAME" != "pull_request" ] &&
-    [ "$(online_with "$OVERFLOW_POOL" idle)" -le "$qr" ] 2>/dev/null; then
+  # Push and merge group, no idle light runner (verifier 12/12): first an online idle overflow runner not yet claimed
+  # by a queued job (a real free place on the node), then GitHub while the org's hosted jobs, queued + running + the
+  # JOBS_PER_RUN this decision places, stay within HOSTED_CAP, and only then the queue comparison. With both queues
+  # empty `0 <= 0` picked the busy light pool while the overflow runner or GitHub had room. Pull requests never take
+  # the overflow (main books it), an empty EVENT_NAME (tests, old callers) keeps the older order. Unreadable or
+  # incomplete counts skip the GitHub branch (fail open).
+  local overflow_idle; overflow_idle=$(online_with "$OVERFLOW_POOL" idle)
+  if [[ $EVENT_NAME == push || $EVENT_NAME == merge_group ]] && [[ ${qr:-} =~ ^[0-9]+$ ]] &&
+    [ "$overflow_idle" -gt "$qr" ] 2>/dev/null; then echo "$OVERFLOW_POOL"; return; fi
+  if [[ ${hr:-} =~ ^[0-9]+$ && ${qr:-} =~ ^[0-9]+$ && ${JOBS_PER_RUN:-} =~ ^[1-9][0-9]*$ ]] &&
+    [ "$EVENT_NAME" != "pull_request" ] && [ "$overflow_idle" -le "$qr" ] 2>/dev/null; then
     ho=$(org_hosted_others 2>/dev/null)
-    if [[ $ho =~ ^[0-9]+$ ]] && [ $((hr + qh + ho)) -lt "$HOSTED_CAP" ]; then echo ""; return; fi
+    if [[ $ho =~ ^[0-9]+$ ]] && [ $((hr + qh + ho + JOBS_PER_RUN)) -le "$HOSTED_CAP" ]; then echo ""; return; fi
   fi
   # ql/n <= qh/HOSTED_SLOTS, in integers
   if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
