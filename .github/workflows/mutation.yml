@@ -3,7 +3,7 @@ name: Mutation (indice solido)
 # The "solido" index, spec-flow D9 Tier A: the mutation score of the modules in
 # spec-flow.completeness.json (mutation.tierA). Runs every night on main and on PRs that touch
 # those modules or their tests. Red when a module falls under spec-flow.mutation-baseline.json.
-# At night, when one rises, the baseline follows it onto main: the ratchet tightens by itself.
+# At night, when one rises, the baseline follows it onto the ci-state branch: the ratchet tightens by itself.
 # quality-bar reads the last finished run on main (measure `mutation-main`).
 
 on:
@@ -61,21 +61,16 @@ jobs:
         run: bun run mutation --concurrency 4
 
       - name: Ratchet against the baseline
-        run: bun run check:mutation
+        run: |
+          bash scripts/ci-state-file.sh get mutation-baseline.json spec-flow.mutation-baseline.json
+          bun run check:mutation
 
       - name: Score rose, the baseline follows (main only, not PRs)
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env:
-          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
         run: |
           bun run check:mutation --update-baseline
-          if git diff --quiet spec-flow.mutation-baseline.json; then exit 0; fi
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git add spec-flow.mutation-baseline.json
-          git commit -m "mutation: baseline follows the scores that rose tonight [skip ci]"
-          rc=0; bash scripts/bot-push-main.sh || rc=$?
-          if [ "$rc" -eq 2 ]; then echo "::warning::main moved, the baseline rises on the next run"; elif [ "$rc" -ne 0 ]; then exit "$rc"; fi
+          # The baseline lives on ci-state, not main: a bot push to main resets the merge queue.
+          bash scripts/ci-state-file.sh put mutation-baseline.json spec-flow.mutation-baseline.json "mutation: baseline follows the scores that rose tonight"
 
       - name: Report
         if: always()
