@@ -93,34 +93,56 @@ MAX_RUNS=${MAX_RUNS:-40}
 # not per decision (verifier 12/12: at 39/40 one decision sent ~10 jobs, so 49). Counted from the real workflow
 # (light-placement checks it out next to this script); unreadable means unknown, so never the GitHub branch.
 CI_YML=${CI_YML:-$(dirname "${BASH_SOURCE[0]}")/../.github/workflows/ci.yml}
-# Jobs, not runs-on lines (verifier 12/12: unit-shard is a 4-shard matrix, 8 lines placed 11 jobs). Per job whose
-# runs-on reads the label: the product of its inline matrix lists (`shard: [0, 1, 2, 3]`), where an `os` dimension
-# counts 1 when the label is guarded by `matrix.os ==` (one os leg, but every leg of the OTHER dimensions).
-# FAIL CLOSED: only those shapes give a number. Anything else on a label job (whole-matrix `matrix: ${{ fromJSON() }}`
-# or a flow map on the matrix line, fromJSON or multi-line dimensions, include/exclude, an unreadable os when not
-# guarded) makes the whole count unknown, so the GitHub branch is skipped rather than undercounted (verifier 12/12).
+# Jobs, not runs-on lines (verifier 12/12: unit-shard is a 4-shard matrix, 8 lines placed 11 jobs).
+# WHITELIST, FAIL CLOSED (verifier 12/12, twice: a matrix after runs-on, a multi-line runs-on, each undercounted).
+# A job is a label job when ANY of its lines reads `light-placement.outputs`. A label job counts only when its
+# block has exactly the shape ci.yml uses today, line by line:
+#   - an optional `    strategy:` BEFORE runs-on, whose children are only `fail-fast: true|false` and a bare
+#     `matrix:`, whose children are only `name: [a, b, ...]` (one line, flow list) or `os: ${{ ... }}` (one line),
+#     plus comment lines;
+#   - exactly one `    runs-on: ${{ ... }}` on ONE line.
+# Width = product of the list lengths; an `os` dimension counts 1 when runs-on is guarded by `matrix.os ==`, its
+# list length when it is a list, unknown otherwise. Any other line in strategy/matrix (include, exclude, nested
+# values, flow maps, anchors), strategy after runs-on, a multi-line, list or plain runs-on, or a second runs-on on a
+# label job makes the WHOLE count empty, so the GitHub branch is skipped (the behaviour before the count existed).
 count_label_jobs() {  # <ci.yml>: hosted jobs one decision places, empty when unreadable
   awk '
-    function reset() { uses = 0; guarded = 0; width = 1; osw = 1; osbad = 0; inmx = 0; mxbad = 0 }
-    function flush() { if (uses) total += width } 
+    function reset() { lab = 0; bad = 0; ron = 0; guarded = 0; width = 1; osw = 1; osbad = 0; sect = "" }
+    function flush() {
+      if (!lab) return
+      if (bad || ron != 1 || (osbad && !guarded)) { unknown = 1; return }
+      total += guarded ? width : width * osw
+    }
+    function listlen(l,   a) { sub(/^[^[]*\[/, "", l); sub(/\].*$/, "", l); return split(l, a, ",") }
     BEGIN { reset() }
-    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { reset(); next }
-    /^ +matrix:/ { inmx = 1; if ($0 ~ /^ +matrix:[[:space:]]*[^[:space:]#]/) mxbad = 1; next }
-    inmx && /^        +os:/ {
-      if ($0 ~ /^ *os: *\[[^]]*\] *$/) { l = $0; sub(/^[^[]*\[/, "", l); sub(/\].*$/, "", l); osw = split(l, a, ",") } else osbad = 1
-      next }
-    inmx && /^        +[A-Za-z0-9_-]+: *\[[^]]*\] *$/ { l = $0; sub(/^[^[]*\[/, "", l); sub(/\].*$/, "", l); width *= split(l, a, ","); next }
-    inmx && /^        +[^[:space:]#]/ { mxbad = 1 }
-    /^    runs-on:/ {
-      inmx = 0
-      if (index($0, "needs.light-placement.outputs.label")) {
+    /^jobs:[[:space:]]*$/ { injobs = 1; next }
+    !injobs { next }
+    /^[^[:space:]#]/ { flush(); reset(); injobs = 0; next }
+    /^  [^[:space:]#]/ { flush(); reset(); if ($0 !~ /^  [A-Za-z0-9_-]+:[[:space:]]*$/) unknown = 1; next }
+    index($0, "light-placement.outputs") { lab = 1 }
+    /^[[:space:]]*(#|$)/ { next }
+    /^    [^[:space:]]/ {
+      sect = ""
+      if ($0 ~ /^    strategy:[[:space:]]*$/) { if (ron) bad = 1; sect = "strategy"; next }
+      if ($0 ~ /^    runs-on:/) {
+        ron++
+        if ($0 !~ /^    runs-on: \$\{\{[^}]*\}\}[[:space:]]*$/) bad = 1
         guarded = index($0, "matrix.os ==") > 0
-        if (mxbad || (osbad && !guarded)) unknown = 1
-        else { uses = 1; if (!guarded) width *= osw; flush() }
-      }
-      reset(); next }
-    /^    [a-z-]+:/ && !/^    strategy:/ { inmx = 0 }
-    END { if (!unknown && total > 0) print total }
+        next }
+      if ($0 ~ /^    (strategy|runs-on)/) bad = 1
+      next }
+    sect == "strategy" && /^      [^[:space:]]/ {
+      if ($0 ~ /^      fail-fast: (true|false)[[:space:]]*$/) next
+      if ($0 ~ /^      matrix:[[:space:]]*$/) { sect = "matrix"; next }
+      bad = 1; next }
+    sect == "matrix" && /^      [^[:space:]]/ { sect = "strategy"; if ($0 ~ /^      fail-fast: (true|false)[[:space:]]*$/) next; bad = 1; next }
+    sect == "matrix" && /^        [^[:space:]]/ {
+      if ($0 ~ /^        os: \[[^]&*]*\][[:space:]]*$/) { osw = listlen($0); next }
+      if ($0 ~ /^        os: \$\{\{[^}]*\}\}[[:space:]]*$/) { osbad = 1; next }
+      if ($0 ~ /^        [A-Za-z0-9_-]+: \[[^]&*{]*\][[:space:]]*$/ && $0 !~ /^        (include|exclude):/) { width *= listlen($0); next }
+      bad = 1; next }
+    sect != "" { bad = 1 }
+    END { flush(); if (!unknown && total > 0) print total }
   ' "$1" 2>/dev/null
 }
 JOBS_PER_RUN=${JOBS_PER_RUN:-$(count_label_jobs "$CI_YML")}

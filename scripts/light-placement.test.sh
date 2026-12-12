@@ -131,6 +131,25 @@ awk '{print} /^  process-groups:/{p=1} p && /^        os: /{print "        node:
 ok "os-guarded job counts its other dimensions (11 + 1 ubuntu leg)" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/ci-node.yml'")" 12
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/c29.json"; queue "$tmp/c29.json" 0 0 0 29
 ok "push, light busy, 29/40, guarded job with node x2 (29 + 12 = 41) -> not GitHub" "$(CI_YML=$tmp/ci-node.yml EVENT=push place "$tmp/c29.json")" "permanent-light"
+# WHITELIST (verifier 12/12, second red): only the exact shape ci.yml uses counts, anything else empties the count.
+cnt() { bash -c "source '$here/light-placement.sh'; count_label_jobs '$1'"; }
+ok "real ci.yml -> 11 jobs" "$(cnt "$ci")" 11
+awk '/^  unit-shard:/{u=1} u && /^    strategy:$/{s=1; next} s && /^      /{buf=buf $0 "\n"; next} s && /^    runs-on:/{print; printf "    strategy:\n%s", buf; s=0; u=0; next} {print}' "$ci" > "$tmp/ci-mxafter.yml"
+ok "matrix written after runs-on -> unknown count (repro a)" "$(cnt "$tmp/ci-mxafter.yml")" ""
+cat > "$tmp/wf-ml.yml" <<'EOW'
+jobs:
+  a:
+    runs-on: >-
+      ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+  b:
+    runs-on:
+      - ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+  c:
+    runs-on: ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+EOW
+ok "multi-line and list runs-on -> unknown count (repro b)" "$(cnt "$tmp/wf-ml.yml")" ""
+sed 's/^      fail-fast: false$/      max-parallel: 2/' "$ci" > "$tmp/ci-unkey.yml"
+ok "unknown key inside strategy -> unknown count" "$(cnt "$tmp/ci-unkey.yml")" ""
 ok "ci.yml checks itself out for the placement" "$(sed -n '/light-placement:/,/run: echo/p' "$here/../.github/workflows/ci.yml" | grep -c '^ *\.github/workflows/ci.yml$')" "1"
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/c39.json"; queue "$tmp/c39.json" 0 0 0 39
 ok "push, light busy, hosted 39/40 -> not GitHub" "$(EVENT=push place "$tmp/c39.json")" "permanent-light"
