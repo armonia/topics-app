@@ -1033,6 +1033,11 @@ def selftest():
     st, co = decide({u: P2(0, 1) for u in U}, 85, N, {}, served={}, wanted=U, covered=set(), granted=set(), held={},
                     max_jobs=5, load_cap=16, urgent=set(U))
     assert len(co) == 5, (st, co)
+    # (e6) hand-launched suites count too: with extra=3 only 2 of the six urgent units wake (3 + 2 = 5, never 8/5).
+    # With this every term of `taken` (active, extra, awake, cont, pinned, stuck idle) has a case of its own.
+    st, co = decide({u: P2(0, 1) for u in U}, 85, N, {}, served={}, wanted=U, covered=set(), granted=set(), held={},
+                    max_jobs=5, load_cap=16, urgent=set(U), extra=3)
+    assert len(co) == 2, (st, co)
     print("selftest ok")
 
 
