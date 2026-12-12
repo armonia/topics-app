@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.102 — 2026-12-12
+
+### Sotto il cofano
+- smistamento leggero, conteggi letti davvero e GitHub quando non si leggono (#3233)
+
 ## 2.5.101 — 2026-12-12
 
 ### Sotto il cofano
