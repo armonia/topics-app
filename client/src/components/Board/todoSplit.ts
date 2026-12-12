@@ -6,15 +6,15 @@
  */
 import type { BoardTask } from '../../lib/board';
 
-type Splittable = Pick<BoardTask, 'queueReason'>;
+type QueueReasonCarrier = Pick<BoardTask, 'queueReason'>;
 
-export function isWaitingCard(task: Splittable): boolean {
+export function isWaitingCard(task: QueueReasonCarrier): boolean {
   const tone = task.queueReason?.tone;
   return tone === 'waiting' || tone === 'stalled';
 }
 
 /** Stable partition: both groups keep the column's order. */
-export function splitReadyWaiting<T extends Splittable>(tasks: readonly T[]): { ready: T[]; waiting: T[] } {
+export function splitReadyWaiting<T extends QueueReasonCarrier>(tasks: readonly T[]): { ready: T[]; waiting: T[] } {
   const ready: T[] = [];
   const waiting: T[] = [];
   for (const t of tasks) (isWaitingCard(t) ? waiting : ready).push(t);
