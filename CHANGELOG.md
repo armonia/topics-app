@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.104 — 2026-12-12
+
+### Sotto il cofano
+- Card vuote in review dopo errori del provider: tornano in coda ed evitano il provider fallito (#3253)
+
 ## 2.5.103 — 2026-12-12
 
 ### Sotto il cofano
