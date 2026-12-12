@@ -1,6 +1,6 @@
 /**
  * The project quota brake: default limit, the two confirmations, fail-open.
- * @covers USAGE-32, USAGE-30
+ * @covers USAGE-32, USAGE-30, USAGE-35
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -270,6 +270,7 @@ describe("integrazione: il freno nel dispatcher (USAGE-32)", () => {
     db.run("INSERT INTO project_quota (project_id, limit_24h_pct, updated_at) VALUES (?, 10, 'x')", [PID]);
     const svc: TaskService = createTaskService(db);
     const turns: { sessionKey: string; content: string }[] = [];
+    const logs: string[] = [];
     const deps: DispatcherDeps = {
       svc,
       resolveProject: () => ({ path: "/tmp/paused", projectStoreId: "store-1" }),
@@ -284,11 +285,11 @@ describe("integrazione: il freno nel dispatcher (USAGE-32)", () => {
       broadcast: () => {},
       graceMs: 0,
       retryBackoffMs: 0,
-      log: () => {},
+      log: (...a: unknown[]) => { logs.push(a.map(String).join(" ")); },
     };
     const dispatcher = createTaskDispatcher(deps);
     return {
-      db, svc, dispatcher, turns,
+      db, svc, dispatcher, turns, logs,
       task: (id: string) => svc.get(id)?.task,
       pauseNotes: (id: string) =>
         (svc.get(id)?.comments ?? []).filter((c) => c.content.includes("In pausa: limite del progetto")).length,
@@ -310,6 +311,36 @@ describe("integrazione: il freno nel dispatcher (USAGE-32)", () => {
 
     expect(h.task("p1")!.status).toBe("todo");
     expect(h.pauseNotes("p1")).toBe(1);
+  });
+
+  test("the pause is named in the log and in the capacity preview, not only the machine-wide line", async () => {
+    const h = harness();
+    board(h);
+    openPauseIfNeeded(h.db, PID, 10.4);
+    seedTask(h.db, "p3");
+
+    for (let i = 0; i < 3; i++) { await h.dispatcher.tick(PID); await new Promise((r) => setTimeout(r, 0)); }
+
+    expect(h.logs.filter((l) => l.includes("progetto in pausa per quota"))).toHaveLength(1);
+    expect(h.dispatcher.admissionPreview?.(PID)).toMatchObject({ admit: false, blockedBy: "projectPause" });
+    expect(h.dispatcher.admissionPreview?.("another-project")?.blockedBy).not.toBe("projectPause");
+  });
+
+  test("a seat on a node is held only by a card that can start: a todo behind an open blocker holds none", () => {
+    const h = harness();
+    h.db.run("PRAGMA foreign_keys = OFF");
+    const ts = new Date().toISOString();
+    const put = (id: string, status: string, blocker: string | null) => h.db.run(
+      `INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, dispatch_attempts, machine_id, blocked_by_task_id)
+       VALUES (?, ?, 't', ?, ?, ?, 0, 'node-1', ?)`,
+      [id, PID, status, ts, ts, blocker],
+    );
+    put("blocker", "in_progress", null);
+    put("free", "todo", null);
+    put("stuck", "todo", "blocker");
+    expect(h.svc.countOnMachine("node-1")).toBe(1); // only "free": "blocker" has no open run, "stuck" cannot start
+    h.db.run("UPDATE tasks SET status = 'done' WHERE id = 'blocker'");
+    expect(h.svc.countOnMachine("node-1")).toBe(2); // the blocker finished: "stuck" can start now
   });
 
   test("un progetto non in pausa parte normalmente", async () => {
