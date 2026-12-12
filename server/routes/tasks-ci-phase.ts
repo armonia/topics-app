@@ -420,7 +420,9 @@ export function createCiPhase(deps: CiPhaseDeps) {
       if (!t || t.stage !== STAGE_CI) return;
       deps.db.prepare("UPDATE tasks SET stage = NULL WHERE id = ? AND stage = ?").run(taskId, STAGE_CI);
       const ask = (t.humanAsk ?? "").trim();
-      if (ask) deps.svc.addComment({ taskId, author: "system", kind: "service", content: `Tolta dalla fase CI: ${ask.slice(0, 300)}` });
+      // Always leave a note: a card that leaves the CI column without one is invisible.
+      const reason = ask ? ask.slice(0, 300) : "nessuna domanda registrata: la card non è più attesa dalla coda";
+      deps.svc.addComment({ taskId, author: "system", kind: "service", content: `Tolta dalla fase CI: ${reason}` });
       const after = deps.svc.get(taskId, { projectId })?.task;
       if (after) deps.broadcast({ type: "task:updated", projectId, task: after });
     },
