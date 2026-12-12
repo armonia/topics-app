@@ -120,20 +120,26 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       const tessera = root.querySelector('[data-testid="pinned-tile"]');
       const righe = Array.from(root.querySelectorAll('[role="treeitem"]'))
         .filter((e) => !e.closest('[data-testid^="pinned-tile"]'))
+        // The nav row's tiles (LAYOUT-43) sit side by side: not rows of the list.
+        .filter((e) => !e.closest('[data-testid="sidebar-nav-row"]'))
         .filter((e) => e.getBoundingClientRect().width > 100);
-      if (!tessera || !righe.length) return null;
-      return { tessera: profilo(tessera), riga: profilo(righe[0]) };
+      // Every topic row on the phone is an open tab (it has a ground on
+      // purpose): the surface at rest is a closed door, since LAYOUT-43 a tile
+      // of the nav row.
+      const atRest = root.querySelector('[data-testid="sidebar-nav-row"] [data-tab-state="closed"]');
+      if (!tessera || !righe.length || !atRest) return null;
+      return { tessera: profilo(tessera), riga: profilo(righe[0]), atRest: profilo(atRest) };
     });
 
     expect(misure, "tessera o righe non montate").not.toBeNull();
-    const { tessera, riga } = misure as { tessera: Profilo; riga: Profilo };
+    const { tessera, riga, atRest } = misure as { tessera: Profilo; riga: Profilo; atRest: Profilo };
 
     // The ground at rest. Until 25/11 tile and row had to wear the same one;
     // since then a ground says "active" (open, pinned, selected), and a row at
     // rest has none on the phone too ("if not active in some way, no
     // background, as the tabs"). The pinned tile keeps its own.
     expect(tessera.dipinge, "the pinned tile has its ground").toBe(true);
-    expect(riga.dipinge, "a row at rest paints nothing").toBe(false);
+    expect(atRest.dipinge, "a row at rest paints nothing").toBe(false);
     // L'incasso orizzontale: ROW_PX, «l'incasso canonico di una riga di
     // contenuto», su entrambe.
     expect(tessera.paddingLeft).toBe(riga.paddingLeft);
@@ -181,6 +187,8 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       .poll(async () => (await colonna.boundingBox())?.width ?? 0, { timeout: 15000 })
       .toBeGreaterThan(200);
 
+    // The toggle sits over the nav row: off it, or the tile reads its hover.
+    await page.mouse.move(195, 840);
     const fondi = await page.evaluate((nome) => {
       const dipinto = (el: Element): string => {
         const c = getComputedStyle(el).backgroundColor;
@@ -190,9 +198,12 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       if (!root) return null;
       const righe = Array.from(root.querySelectorAll('[role="treeitem"]'))
         .filter((e) => !e.closest('[data-testid^="pinned-tile"]'))
+        // The nav row's tiles (LAYOUT-43) sit side by side: not rows of the list.
+        .filter((e) => !e.closest('[data-testid="sidebar-nav-row"]'))
         .filter((e) => e.getBoundingClientRect().width > 100);
       const scelta = righe.find((e) => (e.textContent ?? "").includes(nome));
-      const riposo = righe.find((e) => !(e.textContent ?? "").includes(nome));
+      // The surface at rest: a closed door of the nav row (see TAB-COERENZA-1).
+      const riposo = root.querySelector('[data-testid="sidebar-nav-row"] [data-tab-state="closed"]');
       if (!scelta || !riposo) return null;
       return { scelta: dipinto(scelta), riposo: dipinto(riposo) };
     }, `E2E-Sel-Scelta-${stamp}`);
@@ -238,6 +249,8 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       if (!root) return null;
       const candidate = Array.from(root.querySelectorAll('[role="treeitem"]'))
         .filter((e) => !e.closest('[data-testid^="pinned-tile"]'))
+        // The nav row's tiles (LAYOUT-43) sit side by side: not rows of the list.
+        .filter((e) => !e.closest('[data-testid="sidebar-nav-row"]'))
         .filter((e) => e.getBoundingClientRect().width > 100);
       // Only DIRECT siblings: two rows at different levels owe each other no
       // step. The group is picked as the LARGEST set sharing a parent, not by
@@ -247,9 +260,12 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       // first, it lives under a different parent, and anchoring on it filtered
       // every real topic row away. The measurement then had nothing to measure
       // and the test read as a layout regression, which it was not.
+      // A topic row sits in a wrapper of its own: then the siblings are the
+      // wrappers, and the shared parent is one level up.
       const perParent = new Map<Element, Element[]>();
       for (const e of candidate) {
-        const p = e.parentElement;
+        const own = e.parentElement;
+        const p = own && own.children.length === 1 ? own.parentElement : own;
         if (!p) continue;
         perParent.set(p, [...(perParent.get(p) ?? []), e]);
       }

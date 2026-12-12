@@ -13,6 +13,7 @@ import { projectIdForPath } from '../../shared/board';
 import { createTopic, deleteTopic } from './helpers/api-fixtures';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from './helpers/add-menu';
 
 hermetic(test);
 
@@ -64,20 +65,9 @@ async function openBoard(page: Page): Promise<void> {
   await projectEntry.click();
   await expect(page.getByTestId('project-window')).toBeVisible({ timeout: 20_000 });
 
-  const triggers = page.getByTestId('pane-add-menu-trigger');
-  const kanbanEntry = page.getByTestId('pane-add-menu-kanban');
-  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await kanbanEntry.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)) {
-      await kanbanEntry.click();
-      return;
-    }
-    await page.keyboard.press('Escape');
-  }
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  throw new Error('non si e\' trovata la board');
+  const kanbanEntry = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  await kanbanEntry.click();
 }
 
 test.describe('full-screen before/after evidence', () => {

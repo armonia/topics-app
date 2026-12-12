@@ -18,6 +18,7 @@
  * il NODO è lo stesso di prima. Ogni test marchia l'elemento e verifica che il
  * marchio sopravviva — un remount lo cancellerebbe.
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page, type Locator } from "@playwright/test";
@@ -44,8 +45,8 @@ const CARD_TEXT = `Task da aprire ${STAMP}`;
 
 /** Apre la Board generale dal «+» della barra standalone. */
 async function openGlobalBoard(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
@@ -64,21 +65,9 @@ async function openProjectBoard(page: Page) {
   await row.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
 
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const item = page.getByTestId("pane-add-menu-kanban");
-  const count = await triggers.count();
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) {
-      await item.click();
-      await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
-      return;
-    }
-    await page.keyboard.press("Escape");
-  }
-  throw new Error("nessun menu «+» con la voce Board");
+  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  await item.click();
+  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
 
 /**
