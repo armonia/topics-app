@@ -87,7 +87,7 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
         setMenu({ x: e.clientX, y: e.clientY });
       }}
       className={tile
-        ? `group relative ${NAV_TILE} cursor-default outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${sidebarRowCard({ focused, tab: open ? 'open' : 'closed', inline: true })}`
+        ? `group relative ${ROW_CARD} ${NAV_TILE} cursor-default outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${sidebarRowCard({ focused, tab: open ? 'open' : 'closed', inline: true })}`
         : `group ${ROW_CARD} flex flex-shrink-0 cursor-default items-center gap-2 leading-none ${ROW_PX} ${ROW_H} select-none outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
           sidebarRowCard({ focused, tab: open ? 'open' : 'closed' })
         }`}

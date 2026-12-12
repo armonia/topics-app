@@ -265,6 +265,9 @@ export function GroupLayout({
   // side-by-side. On a phone we FLATTEN every group's panes into a single tab
   // strip and show one pane at a time (see the mobile branch in the return).
   const isMobile = useLayoutMobile();
+  // The tabs sit in the sidebar BESIDE the content: on a desktop without a tab
+  // strip. On a phone the sidebar is another screen, so the content keeps its «+».
+  const tabsBeside = chromeless && !isMobile;
 
   const { getBadgeCount } = useTabNotifications();
   const tr = useT();
@@ -1316,10 +1319,10 @@ export function GroupLayout({
               onActivate={() => {}}
               onClose={() => {}}
               onAddPane={(type, subType) => (onAddPaneWhenEmpty ?? (() => {}))(type, subType)}
-              availableTypes={chromeless ? NO_PANE_TYPES : emptyAvailableTypes}
+              availableTypes={tabsBeside ? NO_PANE_TYPES : emptyAvailableTypes}
               dndScope={dndScope}
               onResetLayout={canFlatten ? handleResetLayout : undefined}
-              onNewChat={onNewChatInGroup && !chromeless ? () => onNewChatInGroup('') : undefined}
+              onNewChat={onNewChatInGroup && !tabsBeside ? () => onNewChatInGroup('') : undefined}
             />
           </div>
         </div>
@@ -1419,8 +1422,8 @@ export function GroupLayout({
             onClose={(paneId) => onClosePane(gid, paneId)}
             onCloseImmediate={onClosePaneImmediate ? (paneId) => onClosePaneImmediate(gid, paneId) : undefined}
             onAddPane={(type, subType) => onAddPaneToGroup(gid, type, subType)}
-            // Tabs live in the sidebar (`chromeless`): its project "+" creates them, so no second one up here.
-            availableTypes={title || chromeless ? NO_PANE_TYPES : availableTypesForGroup(group.type, gid)}
+            // Tabs live in the sidebar beside (`tabsBeside`): its project "+" creates them, so no second one up here.
+            availableTypes={title || tabsBeside ? NO_PANE_TYPES : availableTypesForGroup(group.type, gid)}
             groupType={group.type}
             groupId={gid}
             dndScope={dndScope}
@@ -1432,7 +1435,7 @@ export function GroupLayout({
             // handler routes the new chat into the project's
             // existing chat group (or creates one) — it does
             // NOT add a chat into a non-chat group.
-            onNewChat={onNewChatInGroup && !title && !chromeless
+            onNewChat={onNewChatInGroup && !title && !tabsBeside
               ? () => onNewChatInGroup(gid)
               : undefined
             }
@@ -1743,9 +1746,9 @@ export function GroupLayout({
                 onActivate={() => {}}
                 onClose={() => {}}
                 onAddPane={(type, subType) => (onAddPaneWhenEmpty ?? (() => {}))(type, subType)}
-                availableTypes={chromeless ? NO_PANE_TYPES : availableTypesForGroup('chat', '')}
+                availableTypes={tabsBeside ? NO_PANE_TYPES : availableTypesForGroup('chat', '')}
                 dndScope={dndScope}
-                onNewChat={onNewChatInGroup && !chromeless ? () => onNewChatInGroup('') : undefined}
+                onNewChat={onNewChatInGroup && !tabsBeside ? () => onNewChatInGroup('') : undefined}
               />
             </div>
           </div>

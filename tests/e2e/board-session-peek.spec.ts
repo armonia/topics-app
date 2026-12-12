@@ -10,6 +10,7 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { beat, didascalia } from "./helpers/evidence";
 import { VIDEO_ON } from "./video-evidence";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -27,17 +28,7 @@ async function openBoard(page: Page): Promise<void> {
   await projectRow(page, /e2e-board-peek/).click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
   if (!(await page.getByTestId("kanban-board").isVisible().catch(() => false))) {
-    const triggers = page.getByTestId("pane-add-menu-trigger");
-    const item = page.getByTestId("pane-add-menu-kanban");
-    let opened = false;
-    for (let index = (await triggers.count()) - 1; index >= 0; index--) {
-      const trigger = triggers.nth(index);
-      if (!(await trigger.isVisible().catch(() => false))) continue;
-      await trigger.click();
-      if (await item.isVisible().catch(() => false)) { opened = true; break; }
-      await page.keyboard.press("Escape");
-    }
-    if (!opened) throw new Error("no + menu with a Board entry");
+    const item = await openAddMenuItem(page);
     await item.click();
   }
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
