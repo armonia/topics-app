@@ -51,7 +51,7 @@ export const MAIN_RED_NOTE = "La CI su main è rossa dopo il land";
 export function reopenedByMainRed(comments: readonly RedBounceComment[]): boolean {
   for (let i = comments.length - 1; i >= 0; i--) {
     const c = comments[i]!;
-    if (c.author === HUMAN_AUTHOR && (c.kind ?? "comment") === "comment") return false;
+    if (isPersonWord(c)) return false;
     if (c.author === "system" && c.content.startsWith(MAIN_RED_NOTE)) return true;
   }
   return false;
@@ -131,12 +131,20 @@ function sameCommit(a: string | null, b: string | null): boolean {
   return n >= 7 && a.slice(0, n) === b.slice(0, n);
 }
 
+/**
+ * A word a person wrote on the card: signed `user`, a plain comment, and not automation that writes as the
+ * user (`api`, `mcp`: reviewers, coordinators, scripts). One rule for every place that waits on a person.
+ */
+export function isPersonWord(c: Omit<RedBounceComment, "content">): boolean {
+  return c.author === HUMAN_AUTHOR && c.origin !== "api" && c.origin !== "mcp" && (c.kind ?? "comment") === "comment";
+}
+
 /** Bounces since the last word a person wrote on the card. */
 export function bouncesSinceHuman(comments: readonly RedBounceComment[]): number {
   let n = 0;
   for (let i = comments.length - 1; i >= 0; i--) {
     const c = comments[i]!;
-    if (c.author === HUMAN_AUTHOR && c.origin !== "api" && c.origin !== "mcp" && (c.kind ?? "comment") === "comment") break;
+    if (isPersonWord(c)) break;
     if (c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE))) n += 1;
   }
   return n;
