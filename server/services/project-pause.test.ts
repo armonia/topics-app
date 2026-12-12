@@ -187,13 +187,14 @@ describe("a row the brake creates itself", () => {
 });
 
 describe("projectPauseInfo", () => {
-  test("a project never configured has no limit and is not stopped at 35 points", () => {
+  test("a project never configured is judged by the default of Settings (unknown day quota: fail open)", () => {
     const db = makeDb();
+    db.exec("CREATE TABLE app_settings (id INTEGER PRIMARY KEY, quota_default_limit REAL, quota_default_unit TEXT); INSERT INTO app_settings VALUES (1, 10, 'points')");
     const info = projectPauseInfo(db, "q", 35);
-    expect(info.limit).toBeNull();
-    expect(info.paused).toBe(false);
-    expect(openPauseIfNeeded(db, "q", 35, 1_700_000_000_000)).toBe(false);
-    expect(projectIsPaused(db, "q", 1_700_000_000_000)).toBe(false);
+    expect(info.limit).toBe(10);
+    expect(info.paused).toBe(true);
+    expect(openPauseIfNeeded(db, "q", 35, 1_700_000_000_000)).toBe(true);
+    expect(projectIsPaused(db, "q", 1_700_000_000_000)).toBe(true);
   });
 
   test("a project with an explicit row at 10 stops at 35 points and Continue releases it", () => {
