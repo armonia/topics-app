@@ -9,8 +9,11 @@ import type { BoardTask } from '../../lib/board';
 type QueueReasonCarrier = Pick<BoardTask, 'queueReason'>;
 
 export function isWaitingCard(task: QueueReasonCarrier): boolean {
-  const tone = task.queueReason?.tone;
-  return tone === 'waiting' || tone === 'stalled';
+  const reason = task.queueReason;
+  // `dispatch_off` is a property of the whole board, identical on every card: it says nothing about this one, and
+  // counting it would fold the entire column away whenever the switch is off.
+  if (!reason || reason.kind === 'dispatch_off') return false;
+  return reason.tone === 'waiting' || reason.tone === 'stalled';
 }
 
 /** Stable partition: both groups keep the column's order. */

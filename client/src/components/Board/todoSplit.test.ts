@@ -13,4 +13,11 @@ describe('splitReadyWaiting', () => {
     expect((ready as unknown as Row[]).map((t) => t.id)).toEqual(['b', 'c', 'e']);
     expect((waiting as unknown as Row[]).map((t) => t.id)).toEqual(['a', 'd']);
   });
+
+  it('keeps a card ready when the only reason is the board-wide dispatch switch', () => {
+    const off = { id: 'x', queueReason: { kind: 'dispatch_off', tone: 'stalled', key: 'k' } };
+    const { ready, waiting } = splitReadyWaiting([off, card('a', 'waiting')] as never[]);
+    expect((ready as unknown as Row[]).map((t) => t.id)).toEqual(['x']);
+    expect((waiting as unknown as Row[]).map((t) => t.id)).toEqual(['a']);
+  });
 });
