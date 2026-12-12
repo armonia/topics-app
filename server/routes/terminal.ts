@@ -753,12 +753,14 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         if (!spawnGate.allowed) {
           return errorResponse(429, spawnGate.message ?? PROJECT_PAUSED_SPAWN_REFUSAL);
         }
-        // The project the child WORKS in is braked too: a coordinator outside any
+        // The project the child WORKS in is braked too: a coordinator outside every
         // project that points its child at a project folder spends that project's day.
         // Both checks hold, so aiming elsewhere never dodges the launcher's own brake.
         if (typeof body.cwd === "string" && body.cwd) {
           let targetProject: string | null = null;
-          try { targetProject = projectIdOfFolder(getDatabase(), body.cwd); } catch { /* fail open */ }
+          try { targetProject = projectIdOfFolder(getDatabase(), body.cwd); } catch {
+            // fail open: an unreadable lookup never blocks a launch
+          }
           if (targetProject && !turnGate(getDatabase(), automation("agent-spawn"), targetProject).allowed) {
             return errorResponse(429, PROJECT_PAUSED_SPAWN_REFUSAL);
           }
