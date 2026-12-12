@@ -7,6 +7,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { isCiEvidenceCheck } from "../../shared/board";
+import { isPersonSpeech } from "../../shared/board-questions";
 import type { CiPhaseMode } from "../../shared/workflow";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
@@ -360,7 +361,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       if (!measured || !now || measured !== now) { integration.request(projectId, taskId); return; }
       // A person who wrote on the card while it was in the phase ("wait", "not this") is waiting for an answer, not for a merge.
       const since = (deps.db.query("SELECT land_intent_at FROM tasks WHERE id = ?").get(taskId) as { land_intent_at?: string | null } | null)?.land_intent_at;
-      const spoke = since && (deps.svc.get(taskId, { projectId })?.comments ?? []).some((c) => c.author === "user" && (c.kind ?? "comment") === "comment" && !!c.createdAt && c.createdAt > since);
+      const spoke = since && (deps.svc.get(taskId, { projectId })?.comments ?? []).some((c) => isPersonSpeech(c) && !!c.createdAt && c.createdAt > since);
       if (spoke) { giveUp(projectId, taskId, "hai scritto sulla card mentre era in fase CI: non la atterro finché non rispondi"); return; }
       // The automatic land's gate holds here too: with the scheduled review on, an automatic decision lands only
       // the commit the review cleared. A card that moved to another commit in the phase has no row for it yet.
