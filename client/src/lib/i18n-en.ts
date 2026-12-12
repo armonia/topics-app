@@ -2389,6 +2389,8 @@ const EN = {
   'sidebar.restoreProject': 'Restore project',
   'sidebar.closeTab': 'Close',
   'sidebar.archiveRow': 'Archive',
+  'chat.closeChat': 'Archive chat',
+  'chat.closeChatDone': 'Chat archived',
   'sidebar.openTab': 'Open',
   'sidebar.undoPending': 'Undo',
   'sidebar.archiveProject': 'Archive project',
