@@ -630,7 +630,7 @@ export async function initProviders(): Promise<AIProvider[]> {
  * l'alternativa per provarlo sarebbe far partire `initProviders` intero — cioè
  * spawnare CLI vere per misurare una decisione che è una riga di filtro.
  */
-function freeModelsConfigured(): boolean {
+export function freeModelsConfigured(): boolean {
   try {
     return listDirectEndpoints().some((endpoint) => endpoint.id === FREE_ENDPOINT_ID);
   } catch {
