@@ -19,6 +19,7 @@ import type { CheckRun } from "../../shared/board";
 import { createNodeDeliveryMeter } from "../services/node-delivery-meter";
 import type { StopCause } from "../lib/abort-cause";
 import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
+import { githubPort } from "../services/ci-evidence";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
@@ -278,6 +279,16 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     integrationRepo: opts?.integrationRepo, mainCiPort: opts?.mainCiPort,
     integrationMeasure: opts?.integrationMeasure,
     integrationCollectMs: opts?.integrationCollectMs,
+    mergeQueueMode: opts?.mergeQueueMode ?? (opts?.integrationRepo
+      ? async (taskId) => {
+        const cwd = await opts.integrationRepo!(taskId).catch(() => null);
+        if (!cwd) return "unknown";
+        const gh = githubPort();
+        const repo = await gh.repo(cwd).catch(() => null);
+        if (!repo?.ok || !gh.mergeQueue) return "unknown";
+        return gh.mergeQueue(cwd, repo.value).catch(() => "unknown" as const);
+      }
+      : undefined),
     filesBetween: opts?.integrationFilesBetween ?? (opts?.integrationRepo
       ? async (taskId, from, to) => {
         const repo = await opts.integrationRepo!(taskId).catch(() => null);
