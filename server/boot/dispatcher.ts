@@ -53,6 +53,8 @@ const fseventsdSeatBrake = createFseventsdSeatBrake({
 });
 import { isThisServerPrimary } from "../lib/primary-role";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
+import { emptyRunBlocks } from "../services/task-dispatcher-remote-node-empty";
+import { cloudPaceHoldReason } from "../usage/cloud-pace";
 import { decodeCol } from "../../shared/message-blob";
 
 /** Project id -> GitHub owner/repo, filled by the overflow's origin lookup: the cloud's per-repository refusals are read through it. */
@@ -62,6 +64,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
   const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
   persistNodeBreakers(join(ctx.STATE_DIR, NODE_BREAKERS_FILE));
+  // An empty run's block survives the restart, so the second identical one still becomes a question.
+  emptyRunBlocks.persistTo(join(ctx.STATE_DIR, "empty-run-blocks.json"));
   // The wake breaker yields to a proof of life: the node's own beat (the 30 s probe in heartbeat.ts),
   // never the cloud row, whose beat this server writes itself and proves no run starts there.
   const nodeBeat = (machineId: string) => {
@@ -450,6 +454,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       },
       // The Claude cloud signs its own branch: no checkout identity to pass or to require.
       skipsGitIdentity: (baseUrl) => isCloudBaseUrl(baseUrl),
+      cloudPaceHold: (task, baseUrl) => (isCloudBaseUrl(baseUrl) ? cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) : null),
       plantBranch: (input) => nodeBranchPlanter.plantBranch(input),
       // A card that already has a branch carries it to the node: pushed first,
       // from this machine's checkout (`branch-on-origin.ts`).
@@ -464,6 +469,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // memory floor can go. The cloud has no heartbeat: it is there while its
     // login is; a paired node only while its heartbeat says online.
     // Cloud Claude clones only from GitHub: the overflow asks before choosing it.
+    cloudPaced: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) !== null,
     githubOriginOf: async (projectId) => {
       const origin = await nodeBranchPlanter.originUrlOf(projectId);
       const slug = origin ? await Promise.resolve(resolveGithubSlug(origin)).catch(() => null) : null;
