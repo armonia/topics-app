@@ -2,22 +2,20 @@
  * The rows of one section, as a table on a wide pane and as small cards on a
  * narrow one: name (with the project's icon, the brake or the remark of a row
  * in order, where it runs and its steps), the next run, the last 24 hours led
- * by the row's state, the tokens of 7 days, the last run, your vote and, on an
- * Jarvis job only, the three commands. A launchd or GitHub row says it is
- * read-only instead: nothing here can run or stop it.
+ * by the row's state, the tokens of 7 days, the last run and your vote. Every
+ * row is read-only: nothing here can run or stop it.
  *
  * A row's steps open inside the row (the chevron, or «p» on the row).
  */
-import { ChevronRight, CircleX, Hand, ListTree, MessageSquare, Play, ThumbsDown, ThumbsUp, Trash2, BellOff } from 'lucide-react';
+import { ChevronRight, CircleX, Hand, ListTree, MessageSquare, ThumbsDown, ThumbsUp, BellOff } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
-import { Switch } from '../Shared/Switch';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
-import { dayStrip, type AutomationRow, type JobCommand, type StripCell } from '../../lib/automations';
+import { dayStrip, type AutomationRow, type StripCell } from '../../lib/automations';
 import { usageTotal } from '../../lib/automationsHead';
-import { ICON_BUTTON, lastRunWords, modelBrands, nextRunWords, providerName, tokenWords, type Clock } from './automationsUi';
+import { lastRunWords, modelBrands, nextRunWords, providerName, tokenWords, type Clock } from './automationsUi';
 import { BrandMark, FlowSteps, ProjectMark } from './AutomationMarks';
 
-const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_166px_62px_86px_44px_82px] items-center gap-x-2.5 px-3 @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:gap-y-1.5';
+const GRID = 'grid grid-cols-[minmax(0,1fr)_96px_166px_62px_86px_44px] items-center gap-x-2.5 px-3 @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:gap-y-1.5';
 
 const CELL: Record<StripCell, string> = {
   ok: 'bg-emerald-500/75 dark:bg-emerald-400/70',
@@ -36,7 +34,6 @@ const CELL: Record<StripCell, string> = {
  */
 function StateGlyph({ row }: { row: AutomationRow }) {
   const tr = useT();
-  if (row.enabled === false) return <span className="h-2 w-2 flex-none rounded-full bg-app-text-faint" title={tr('auto.glyph.off')} data-glyph="off" />;
   if (row.level === 'te') return <Hand size={13} className={`flex-none ${WARNING_TEXT}`} aria-label={tr('auto.glyph.te')} data-glyph="te" />;
   if (row.level === 'rotto') return <CircleX size={13} className={`flex-none ${DANGER_TEXT}`} aria-label={tr('auto.glyph.rotto')} data-glyph="rotto" />;
   const o = row.last.outcome;
@@ -47,7 +44,7 @@ function StateGlyph({ row }: { row: AutomationRow }) {
 
 export function DayStrip({ row, now, className = '', glyph = false }: { row: AutomationRow; now: number; className?: string; glyph?: boolean }) {
   const tr = useT();
-  const strip = dayStrip(row.day, now, row.enabled === false ? null : row.next);
+  const strip = dayStrip(row.day, now, row.next);
   const label = strip.runs === 0 ? tr('auto.strip.none')
     : `${tr(strip.runs === 1 ? 'auto.strip.runsOne' : 'auto.strip.runs', { n: strip.runs })}${strip.failed ? `, ${tr(strip.failed === 1 ? 'auto.strip.failedOne' : 'auto.strip.failed', { n: strip.failed })}` : ''}`;
   return (
@@ -124,22 +121,16 @@ interface RowProps {
   now: number;
   clock: Clock;
   selected: boolean;
-  gatewayDown: boolean;
-  ran: boolean;
   brake: string | null;
   flowOpen: boolean;
   onFlow(): void;
   onSelect(): void;
-  onCommand(c: JobCommand): void;
 }
 
-function TableRow({ row, now, clock, selected, gatewayDown, ran, brake, flowOpen, onFlow, onSelect, onCommand }: RowProps) {
+function TableRow({ row, now, clock, selected, brake, flowOpen, onFlow, onSelect }: RowProps) {
   const tr = useT();
   const last = lastRunWords(row, clock, tr);
   const bad = row.last.outcome === 'error';
-  const job = row.jobId !== null;
-  const off = gatewayDown || row.enabled === null;
-  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const note = brake ?? row.warn;
   return (
     <div
@@ -169,29 +160,14 @@ function TableRow({ row, now, clock, selected, gatewayDown, ran, brake, flowOpen
         <RowMeta row={row} open={flowOpen} onFlow={onFlow} />
       </span>
       <span className="truncate text-mini tabular-nums text-app-text-secondary @max-2xl:order-4" title={row.when ?? undefined} data-testid="automation-next">
-        {row.enabled === false ? tr('auto.off') : nextRunWords(row, now, clock)}
+        {nextRunWords(row, now, clock)}
       </span>
       <DayStrip row={row} now={now} glyph className="@max-2xl:order-3 @max-2xl:col-span-2" />
       <span className="@max-2xl:hidden"><UsageCell row={row} /></span>
-      <span className={`truncate whitespace-nowrap text-mini tabular-nums @max-2xl:order-2 @max-2xl:text-right ${ran ? 'text-primary' : bad ? DANGER_TEXT : 'text-app-text-muted'}`} data-testid="automation-last">
-        {ran ? tr('auto.cmd.ranNow') : last}
+      <span className={`truncate whitespace-nowrap text-mini tabular-nums @max-2xl:order-2 @max-2xl:text-right ${bad ? DANGER_TEXT : 'text-app-text-muted'}`} data-testid="automation-last">
+        {last}
       </span>
       <span className="@max-2xl:order-5 @max-2xl:justify-self-end"><VoteMark row={row} /></span>
-      <span className="flex items-center justify-end gap-0.5 @max-2xl:hidden" onClick={stop} onKeyDown={stop} data-testid="automation-commands">
-        {job ? (
-          <>
-            <button type="button" className={ICON_BUTTON} title={tr('auto.cmd.run')} aria-label={tr('auto.cmd.run')} disabled={off} data-testid="automation-run" onClick={() => onCommand({ kind: 'run' })}>
-              <Play size={13} />
-            </button>
-            <Switch checked={row.enabled !== false} disabled={off} label={tr('auto.cmd.toggle', { title: row.title })} testId="automation-toggle" onChange={(on) => onCommand({ kind: 'enable', on })} />
-            <button type="button" className={ICON_BUTTON} title={tr('auto.cmd.remove')} aria-label={tr('auto.cmd.remove')} disabled={off} data-testid="automation-remove" onClick={() => onCommand({ kind: 'remove' })}>
-              <Trash2 size={13} />
-            </button>
-          </>
-        ) : (
-          <span className="pr-1 text-mini text-app-text-faint" data-testid="automation-readonly">{tr('auto.readOnly')}</span>
-        )}
-      </span>
       {flowOpen && <FlowSteps row={row} label={tr('auto.flow.label', { title: row.title })} />}
     </div>
   );
@@ -204,18 +180,15 @@ interface TableProps {
   now: number;
   clock: Clock;
   selectedKey: string | null;
-  gatewayDown: boolean;
-  ranAt: Readonly<Record<string, number>>;
   brakes: Readonly<Record<string, { text: string }>>;
   flowOpen: ReadonlySet<string>;
   onFlow(key: string): void;
   onSelect(row: AutomationRow): void;
-  onCommand(row: AutomationRow, c: JobCommand): void;
   onMore?(): void;
   onLess?(): void;
 }
 
-export function AutomationTable({ rows, limit, now, clock, selectedKey, gatewayDown, ranAt, brakes, flowOpen, onFlow, onSelect, onCommand, onMore, onLess }: TableProps) {
+export function AutomationTable({ rows, limit, now, clock, selectedKey, brakes, flowOpen, onFlow, onSelect, onMore, onLess }: TableProps) {
   const tr = useT();
   const shown = limit === null ? rows : rows.slice(0, limit);
   const hidden = rows.length - shown.length;
@@ -228,7 +201,6 @@ export function AutomationTable({ rows, limit, now, clock, selectedKey, gatewayD
         <span>{tr('auto.col.usage')}</span>
         <span>{tr('auto.col.last')}</span>
         <span>{tr('auto.col.vote')}</span>
-        <span className="text-right">{tr('auto.col.commands')}</span>
       </div>
       {shown.map((r) => (
         <TableRow
@@ -237,13 +209,10 @@ export function AutomationTable({ rows, limit, now, clock, selectedKey, gatewayD
           now={now}
           clock={clock}
           selected={r.key === selectedKey}
-          gatewayDown={gatewayDown}
-          ran={(ranAt[r.key] ?? 0) > now - 60_000}
           brake={brakes[r.key]?.text ?? null}
           flowOpen={flowOpen.has(r.key)}
           onFlow={() => onFlow(r.key)}
           onSelect={() => onSelect(r)}
-          onCommand={(c) => onCommand(r, c)}
         />
       ))}
       {hidden > 0 && onMore && (

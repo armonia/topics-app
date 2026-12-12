@@ -492,7 +492,7 @@ const PANEL_NEXT: Record<string, TabNextStep> = {
   agents: { tool: "list_agents", args: {} },
   dashboard: { tool: "GET /api/dashboard/kpis", args: {} },
   activity: { tool: "GET /api/activity/recent", args: {} },
-  cron: { tool: "GET /api/cron/jobs", args: {} },
+  cron: { tool: "GET /api/scheduled-jobs", args: {} },
 };
 
 const PANEL_TITLE: Record<string, string> = {

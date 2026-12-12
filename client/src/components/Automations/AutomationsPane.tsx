@@ -1,17 +1,16 @@
 /**
  * AUTOMAZIONI (hub-smistamento, HUBBR-14 and HUBBR-15): the hub's scheduled
  * jobs in a whole view, opened from the row above the Board. It takes the
- * place of the Cron panel: the Jarvis jobs are one of its systems, with
- * their commands, so the same jobs are no longer in two places.
+ * place of the Cron panel: the Jarvis jobs are one of its systems, read-only
+ * like the others; Topics' own jobs sit in their section, with their commands.
  *
  * At the top the verdict (how many need fixing, the rest in order, how fresh
  * the numbers are, the tokens and the sources in pills), then «Decidi tu»:
  * what is broken or waits on you, oldest first, each with «Risolvi tu». A
  * status filter (all, in order, problems) and a search («/» brings the
  * focus there) narrow every list. The rows are grouped by system or, as the
- * hub grouped them, by what they do for you. By system: Jarvis (run, switch on and off,
- * delete, through Topics' cron routes, off when jarvis-channels does not answer),
- * Mac and GitHub read-only, PC and the workflows. A system all in order folds
+ * hub grouped them, by what they do for you. By system: Jarvis, Mac, GitHub,
+ * PC and the workflows. A system all in order folds
  * into the "other areas" block. A row opens its detail: votes and notes written to the
  * hub's feedback log and read back, and the runs. The Calendar tab holds the
  * hub's dated reminders and jobs. Under the lists, «Computer e app» (the
@@ -25,19 +24,18 @@
  * Loaded as its own chunk, only where the hub is part of the installation.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlarmClock, ChevronRight, CircleCheck, CloudOff, LayoutGrid, Search, TriangleAlert, Workflow, X } from 'lucide-react';
+import { AlarmClock, ChevronRight, CircleCheck, CloudOff, LayoutGrid, Search, TriangleAlert, Workflow } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
-import { useConfirm } from '../../hooks/useConfirm';
 import { addCatalogue } from '../../lib/i18n';
 import AUTOMATIONS_IT from '../../lib/i18n-automations-it';
 import AUTOMATIONS_EN from '../../lib/i18n-automations-en';
 import { useHubEverRead } from '../../state/hubLive';
 import { AUTOMATION_TARGET_EVENT, peekAutomationTarget, settleAutomationTarget, takeCalendarTarget } from '../../state/automationTarget';
 import { startVisibleInterval } from '../../state/documentVisibility';
-import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { WARNING_TEXT } from '../../lib/popoverStyles';
 import {
-  AUTOMATION_SYSTEMS, gatesWaiting, isProblem, matchesQuery, matchesStatus, scheduleParts, systemCounts, systemRows, toDecide, verdictOf,
-  type AutomationRow, type AutomationSystem, type CronJob, type JobCommand, type StatusFilter,
+  AUTOMATION_SYSTEMS, gatesWaiting, isProblem, matchesQuery, matchesStatus, systemCounts, systemRows, toDecide, verdictOf,
+  type AutomationRow, type AutomationSystem, type StatusFilter,
 } from '../../lib/automations';
 import { AutomationTable, DayStrip } from './AutomationTable';
 import { AutomationDetail } from './AutomationDetail';
@@ -49,7 +47,7 @@ import { useAutomationsKeys } from './useAutomationsKeys';
 import { useAutomationsData, type AutomationsData } from './useAutomationsData';
 import { TopicsCheckRow } from './TopicsCheckRow';
 import { ScheduledJobsSection } from './ScheduledJobsSection';
-import { BUTTON, SECTION, SECTION_COUNT, SECTION_REST, SYSTEM_ICON, makeClock, scheduleWords, type Clock } from './automationsUi';
+import { BUTTON, SECTION, SECTION_COUNT, SECTION_REST, SYSTEM_ICON, makeClock, type Clock } from './automationsUi';
 
 // The view's strings travel with its chunk, before its first render.
 addCatalogue('it', AUTOMATIONS_IT);
@@ -105,9 +103,7 @@ function AutomationsView() {
   const now = useNow();
   // eslint-disable-next-line react-hooks/purity -- the clock is a reader called when a schedule is described, not a value read during render
   const clock = useMemo(() => makeClock(locale, () => Date.now()), [locale]);
-  const describe = useCallback((j: CronJob) => scheduleWords(scheduleParts(j), clock, tr), [clock, tr]);
-  const data = useAutomationsData(describe);
-  const confirm = useConfirm();
+  const data = useAutomationsData();
   const [ref, width] = useWidth();
   // «Agenti e lavori» opens the view on its Calendar tab.
   const [tab, setTab] = useState<'list' | 'calendar'>(() => (takeCalendarTarget() ? 'calendar' : 'list'));
@@ -148,12 +144,6 @@ function AutomationsView() {
   const [expanded, setExpanded] = useState<ReadonlySet<AutomationSystem>>(new Set());
   const [opened, setOpened] = useState<ReadonlySet<AutomationSystem>>(new Set());
 
-  const onCommand = useCallback(async (row: AutomationRow, c: JobCommand) => {
-    if (c.kind === 'remove' && !(await confirm({ title: tr('auto.confirm.remove', { title: row.title }), body: tr('auto.confirm.removeBody'), confirmLabel: tr('auto.cmd.remove') }))) return;
-    const ok = await data.command(row, c);
-    if (ok && c.kind === 'remove' && selectedKey === row.key) setSelectedKey(null);
-  }, [confirm, data, selectedKey, tr]);
-
   const rows = data.rows;
   const own = data.model?.own ?? [];
   const pick = useCallback((r: AutomationRow) => matchesQuery(r, query, tr(`auto.system.${r.system}`)), [query, tr]);
@@ -168,8 +158,8 @@ function AutomationsView() {
   useEffect(() => { if (selected) settleAutomationTarget(selected.key); }, [selected]);
   const side = width >= SIDE_PANEL_MIN;
   const table: SectionTableProps = {
-    now, clock, selectedKey, gatewayDown: data.gatewayDown, ranAt: data.ranAt, brakes: data.model?.brakes ?? {}, flowOpen, onFlow,
-    onSelect: (r) => setSelectedKey(r.key), onCommand: (r, c) => { void onCommand(r, c); },
+    now, clock, selectedKey, brakes: data.model?.brakes ?? {}, flowOpen, onFlow,
+    onSelect: (r) => setSelectedKey(r.key),
   };
 
   const detail = selected && (
@@ -178,11 +168,9 @@ function AutomationsView() {
       now={now}
       clock={clock}
       hubDown={data.hubDown}
-      gatewayDown={data.gatewayDown}
       fixing={data.fixing.has(selected.key)}
       brake={data.model?.brakes[selected.key]?.text ?? null}
       onClose={close}
-      onCommand={(c) => { void onCommand(selected, c); }}
       feedback={data.feedback}
       undo={data.undo}
       fix={data.fix}
@@ -194,14 +182,6 @@ function AutomationsView() {
       <section className="min-w-0 flex-1 overflow-auto px-5 pb-6 pt-4 @max-2xl:px-3 @max-2xl:pb-8 @max-2xl:pt-3">
         <Verdict data={data} verdict={verdict} clock={clock} />
         {data.hubDown && <HubDownBand data={data} clock={clock} />}
-        {data.refusal && (
-          <div role="alert" data-testid="automations-refusal" className={`mt-2.5 flex items-center gap-2 rounded border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-compact ${DANGER_TEXT}`}>
-            <span className="min-w-0 flex-1">
-              {tr(`auto.refusal.${data.refusal.why}`, { what: tr(`auto.what.${data.refusal.what}`) })}
-            </span>
-            <button type="button" aria-label={tr('auto.close')} onClick={data.clearRefusal} className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-xs hover:bg-red-500/10"><X size={13} /></button>
-          </div>
-        )}
 
         <div className="mt-3.5 flex items-end gap-2 @max-2xl:block">
           <div role="tablist" className="inline-flex gap-0.5 rounded border border-app-border-subtle bg-app-inset p-0.5 @max-2xl:flex @max-2xl:w-full">
@@ -265,7 +245,6 @@ function AutomationsView() {
                 selectedKey={selectedKey}
                 data={data}
                 onSelect={(r) => setSelectedKey(r.key)}
-                onRun={(r) => { void onCommand(r, { kind: 'run' }); }}
               />
             )}
             {grouping === 'area' ? <AreaSections rows={visible} table={table} /> : (
@@ -276,7 +255,6 @@ function AutomationsView() {
                 now={now}
                 clock={clock}
                 table={table}
-                gatewayDown={data.gatewayDown}
                 expanded={expanded}
                 opened={opened}
                 onExpand={(s, on) => setExpanded((prev) => { const n = new Set(prev); if (on) n.add(s); else n.delete(s); return n; })}
@@ -382,22 +360,20 @@ interface SystemsProps {
   now: number;
   clock: Clock;
   table: SectionTableProps;
-  gatewayDown: boolean;
   expanded: ReadonlySet<AutomationSystem>;
   opened: ReadonlySet<AutomationSystem>;
   onExpand(s: AutomationSystem, on: boolean): void;
   onOpen(s: AutomationSystem): void;
 }
 
-function Systems({ rows, system, searching, now, clock, table, gatewayDown, expanded, opened, onExpand, onOpen }: SystemsProps) {
+function Systems({ rows, system, searching, now, clock, table, expanded, opened, onExpand, onOpen }: SystemsProps) {
   const tr = useT();
   const open: AutomationSystem[] = [];
   const closed: AutomationSystem[] = [];
   for (const s of AUTOMATION_SYSTEMS) {
     const mine = rows.filter((r) => r.system === s);
     if (mine.length === 0) continue;
-    // Jarvis stays open: its rows carry the commands the Cron panel had.
-    const showAll = s === 'jarvis' || system !== null || searching || mine.some((r) => r.level !== 'va') || opened.has(s);
+    const showAll = system !== null || searching || mine.some((r) => r.level !== 'va') || opened.has(s);
     (showAll ? open : closed).push(s);
   }
   return (
@@ -413,9 +389,6 @@ function Systems({ rows, system, searching, now, clock, table, gatewayDown, expa
               <span className={SECTION_COUNT}>{list.length}</span>
               <span className={SECTION_REST}>{tr(`auto.systemNote.${s}`)}</span>
             </h2>
-            {s === 'jarvis' && gatewayDown && (
-              <p className="m-0 mb-1.5 text-mini text-app-text-secondary" data-testid="automations-gateway-down">{tr('auto.gatewayOff')}</p>
-            )}
             <AutomationTable
               {...table}
               rows={list}

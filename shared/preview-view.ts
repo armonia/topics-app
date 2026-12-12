@@ -12,7 +12,7 @@
  * preview script, which has no server to ask.
  */
 
-export type PreviewView = "sidebar" | "tabs" | "board" | "chat";
+export type PreviewView = "sidebar" | "tabs" | "board" | "chat" | "automations";
 
 /** Ordered: the first rule that matches a file decides that file's view. */
 const RULES: ReadonlyArray<readonly [RegExp, PreviewView]> = [
@@ -25,6 +25,8 @@ const RULES: ReadonlyArray<readonly [RegExp, PreviewView]> = [
   [/^client\/src\/components\/Board\//, "board"],
   [/^client\/src\/lib\/openTaskLink/, "board"],
   [/^client\/src\/components\/Chat\//, "chat"],
+  [/^client\/src\/components\/Automations\//, "automations"],
+  [/^client\/src\/lib\/(automation|scheduledJobs)/, "automations"],
 ];
 
 /** Test files never decide the view: they show nothing. */

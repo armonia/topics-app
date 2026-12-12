@@ -9,10 +9,9 @@
  *   ones its summary counts: the computer's own apps (`own`) and the tasks
  *   (`tasks`) sit in its `cards` index too, but outside the verdict, so a row
  *   of theirs would make «Decidi tu» disagree with the sidebar's number;
- * - the workflows of the last days, from the same model, as read-only rows;
- * - the Jarvis jobs as Topics reads them (`/api/cron/jobs`): the only ones
- *   with commands (run, on and off, remove), and the only source for the jobs
- *   switched off, which the hub leaves out of its model.
+ * - the workflows of the last days, from the same model, as read-only rows.
+ *
+ * Every row is read-only here: Topics' own jobs live in `/api/scheduled-jobs`.
  *
  * Votes, notes and silences are written to the hub's feedback log and read
  * back with the model: `feedbackBody` builds the row the hub accepts.
@@ -93,14 +92,12 @@ export interface AutomationRow {
   feedback: AutomationFeedback;
   /** The fingerprint the hub stamps on a vote, to tell when a job changed after it. */
   fp: string | null;
-  /** The Jarvis job behind the row: the only rows with commands. */
+  /** The Jarvis job behind the row: the only rows whose runs the hub reads in full. */
   jobId: string | null;
-  /** As jarvis-channels says; null where Topics has no word on it. */
-  enabled: boolean | null;
   /** A row the hub keeps a feedback log for (not a workflow). */
   votable: boolean;
   workflowRuns: WorkflowRun[];
-  /** What it does for you, by the hub's areas; null for a row with no card (workflow, switched-off job). */
+  /** What it does for you, by the hub's areas; null for a row with no card (a workflow). */
   area: AutomationArea | null;
   /** What you could lose while it stays broken, from the hub's purpose table. */
   ifBroken: string | null;
@@ -138,14 +135,6 @@ export interface AutomationsModel extends AutomationsHead {
   runsToday: number;
 }
 
-export interface CronJob {
-  id: string;
-  name: string;
-  enabled: boolean;
-  schedule: { kind: string; everyMs?: number; expr?: string; at?: string } | null;
-  nextRunAt: number | null;
-}
-
 const EMPTY_FEEDBACK: AutomationFeedback = { vote: null, changedSinceVote: false, mute: null, open: 0, notes: [] };
 
 /** A row with nothing known but its key, system and title: every reader starts from here. */
@@ -153,7 +142,7 @@ function blankRow(key: string, system: AutomationSystem, title: string): Automat
   return {
     key, system, title, level: 'va', reason: null, since: null, when: null, next: null, what: null,
     last: { at: null, outcome: null, exit: null, error: null }, day: [], runsToday: 0, feedback: EMPTY_FEEDBACK, fp: null,
-    jobId: null, enabled: null, votable: true, workflowRuns: [], area: null, ifBroken: null, warn: null, history: [],
+    jobId: null, votable: true, workflowRuns: [], area: null, ifBroken: null, warn: null, history: [],
     nextApprox: false, usage: null, delivered: null, proof: null, who: null, means: null,
     tech: { schedule: null, command: null, prompt: null, url: null }, sources: [], project: null, where: null, flow: null, gate: false, own: false,
   };
@@ -163,7 +152,7 @@ function outcome(v: unknown): RunOutcome | null {
   return v === 'ok' || v === 'error' || v === 'skipped' ? v : null;
 }
 
-/** The hub provider of Jarvis' scheduled jobs: the only cards with commands. */
+/** The hub provider of Jarvis' scheduled jobs. */
 export function isJarvisJobProvider(provider: unknown): boolean {
   return provider === 'jarvis';
 }
@@ -385,79 +374,6 @@ export function readAutomations(raw: unknown): AutomationsModel | null {
   };
 }
 
-/** The Jarvis jobs as `/api/cron/jobs` lists them. */
-export function readCronJobs(raw: unknown): CronJob[] | null {
-  const list = asRecord(raw)?.jobs;
-  if (!Array.isArray(list)) return null;
-  return list.flatMap((j) => {
-    const o = asRecord(j);
-    const id = o && str(o.id);
-    if (!o || !id) return [];
-    const s = asRecord(o.schedule);
-    const next = str(o.nextRunAt);
-    return [{
-      id,
-      name: str(o.name) ?? id,
-      enabled: o.enabled !== false,
-      schedule: s && typeof s.kind === 'string' ? { kind: s.kind, everyMs: num(s.everyMs) ?? undefined, expr: str(s.expr) ?? undefined, at: str(s.at) ?? undefined } : null,
-      nextRunAt: next ? Date.parse(next) : null,
-    }];
-  });
-}
-
-/** A job that fires once (`at`) and never repeats. */
-function isOneShot(job: CronJob): boolean {
-  return job.schedule?.kind === 'at';
-}
-
-/**
- * The hub's rows with jarvis-channels' word on each Jarvis job: on or off, and
- * the jobs switched off (the hub leaves them out) as rows of their own, so
- * they can be switched back on from here. `describe` words the schedule of
- * those rows, which the hub does not describe.
- */
-export function withCronJobs(rows: AutomationRow[], jobs: CronJob[] | null, describe?: (job: CronJob) => string | null): AutomationRow[] {
-  if (!jobs) return rows;
-  const byId = new Map(jobs.map((j) => [j.id, j]));
-  const seen = new Set<string>();
-  const out = rows.flatMap((r) => {
-    const j = r.jobId ? byId.get(r.jobId) : undefined;
-    if (!j) return [r];
-    seen.add(j.id);
-    // A one-shot job is an ordinary task, not an automation: it stays out of the list.
-    if (isOneShot(j)) return [];
-    return [{ ...r, enabled: j.enabled }];
-  });
-  for (const j of jobs) {
-    if (seen.has(j.id) || isOneShot(j)) continue;
-    out.push({ ...blankRow(`cron:${j.id}`, 'jarvis', j.name), when: describe?.(j) ?? null, next: j.enabled ? j.nextRunAt : null, jobId: j.id, enabled: j.enabled });
-  }
-  return out;
-}
-
-/** The schedule of a job the hub does not describe, as parts the view words. */
-export type ScheduleParts =
-  | { kind: 'minutes' | 'hours' | 'days'; n: number }
-  | { kind: 'expr'; expr: string }
-  | { kind: 'at'; at: number };
-
-export function scheduleParts(job: CronJob | undefined): ScheduleParts | null {
-  const s = job?.schedule;
-  if (!s) return null;
-  if (s.kind === 'every' && s.everyMs) {
-    const min = Math.round(s.everyMs / 60_000);
-    if (min % 1440 === 0) return { kind: 'days', n: min / 1440 };
-    if (min % 60 === 0) return { kind: 'hours', n: min / 60 };
-    return { kind: 'minutes', n: Math.max(1, min) };
-  }
-  if (s.kind === 'cron' && s.expr) return { kind: 'expr', expr: s.expr };
-  if (s.kind === 'at' && s.at) {
-    const at = Date.parse(s.at);
-    return Number.isNaN(at) ? null : { kind: 'at', at };
-  }
-  return null;
-}
-
 /**
  * What waits on you, oldest first: the broken ones and the ones to decide.
  * A workflow step waiting for your ok is not one: no agent can fix it, and
@@ -509,9 +425,9 @@ export function systemCounts(rows: AutomationRow[]): SystemCount[] {
   }).filter((c) => c.total > 0);
 }
 
-/** Rows in the view's order: what waits on you first, the costliest next, the switched-off ones last, then by title. */
+/** Rows in the view's order: what waits on you first, the costliest next, then by title. */
 export function sortRows(rows: AutomationRow[]): AutomationRow[] {
-  const rank = (r: AutomationRow) => (r.level === 'va' ? (r.enabled === false ? 2 : 1) : 0);
+  const rank = (r: AutomationRow) => (r.level === 'va' ? 1 : 0);
   return [...rows].sort((a, b) => rank(a) - rank(b) || usageTotal(b.usage) - usageTotal(a.usage) || a.title.localeCompare(b.title, 'it'));
 }
 
@@ -563,7 +479,7 @@ export function verdictOf(rows: AutomationRow[], now: number): Verdict {
   const decide = rows.filter((r) => r.level === 'te').length;
   const broken = rows.filter((r) => r.level === 'rotto').length;
   let next: Verdict['next'] = null;
-  for (const r of rows) if (r.next !== null && r.next > now && r.enabled !== false && (!next || r.next < next.at)) next = { title: r.title, at: r.next };
+  for (const r of rows) if (r.next !== null && r.next > now && (!next || r.next < next.at)) next = { title: r.title, at: r.next };
   return { toFix: decide + broken, decide, broken, ok: rows.length - decide - broken, total: rows.length, next };
 }
 
@@ -654,23 +570,6 @@ export function undoBody(ref: string): Record<string, unknown> {
 /** The id of the row the hub wrote, from its answer to a feedback post. */
 export function feedbackRowId(answer: unknown): string | null {
   return str(asRecord(asRecord(answer)?.row)?.id);
-}
-
-/** The command of a job, as the Topics route takes it. */
-export type JobCommand = { kind: 'run' } | { kind: 'enable'; on: boolean } | { kind: 'remove' };
-
-export function jobRequest(jobId: string, c: JobCommand): { path: string; method: 'POST' | 'PATCH' | 'DELETE'; body?: Record<string, unknown> } {
-  const path = `/api/cron/jobs/${encodeURIComponent(jobId)}`;
-  if (c.kind === 'run') return { path: `${path}/run`, method: 'POST' };
-  if (c.kind === 'enable') return { path, method: 'PATCH', body: { enabled: c.on } };
-  return { path, method: 'DELETE' };
-}
-
-/** Why a command was refused, for the view to word: the scheduler's English stays out. */
-export function refusalOf(status: number): 'gateway' | 'notRun' | 'refused' {
-  if (status === 409) return 'notRun';
-  if (status === 502 || status === 503 || status === 504) return 'gateway';
-  return 'refused';
 }
 
 /** The keys a «Risolvi tu» agent is already on, from the hub's queue. */

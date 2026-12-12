@@ -24,8 +24,7 @@
  * read back, «Undo» for 5 seconds, the letters from the keyboard.
  * Calendar: a row opens on what it will do and what it writes.
  *
- * The hub is a fake (helpers/fake-hub.ts with `automations`); Topics' cron
- * routes are faked in the page. Names are placeholders.
+ * The hub is a fake (helpers/fake-hub.ts with `automations`). Names are placeholders.
  *
  * Mutation: with `readHead` (lib/automationsHead.ts) left out of
  * `readAutomations`, the pills, the foot and the brake vanish and the first
@@ -57,18 +56,9 @@ async function waitForHub(request: APIRequestContext): Promise<void> {
   }, { timeout: 30_000, message: "the live reader never read the fake hub" }).toBe(2);
 }
 
-/** Topics' cron routes, read only: jarvis-channels lists the docs index and the mail alert. */
-async function fakeCron(page: Page): Promise<void> {
-  await page.route("**/api/cron/jobs**", (route) => route.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ jobs: [{ id: "job-docs", name: "Indice dei documenti", enabled: true }, { id: "job-mail", name: "Avviso mail importanti", enabled: true }] }),
-  }));
-}
-
 async function openView(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });
-  await fakeCron(page);
   await goToApp(page);
   await page.getByTestId("sidebar-automations").click();
   await expect(page.getByTestId(PANE).getByTestId("automations-verdict-title")).toHaveText("4 da sistemare, il resto gira.", { timeout: 20_000 });
@@ -285,7 +275,6 @@ test.describe("automations, as the hub told them", () => {
     });
     const page = await ctx.newPage();
     try {
-      await fakeCron(page);
       await page.goto("/");
       await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => page.evaluate(() => {

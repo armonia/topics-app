@@ -31,7 +31,6 @@ const GOLDEN_ORDER = [
   "nodesRouter",
   "filesRouter",
   "browserRouter",
-  "cronRouter",
   "contextRouter",
   "terminalRouter",
   "statusRouter",

@@ -991,12 +991,12 @@ che TOPIC-02 chiede già.
 
 ### Requirement: AGCFG-01 — Anagrafica di Jarvis e Visione nella vista Agenti
 
-The Agents view SHALL open, where jarvis-channels is installed, on a registry with one tab per always-on agent (Jarvis, Visione) carrying the channels' health from `jarvis-channels health`, the incoherences of its configuration, its personality (`IDENTITY.md`, `SOUL.md`) editable and saved explicitly, its model and accounts (tokens named by their Keychain entry, never shown), its chats with a switch for «Risponde» and one for «Solo se citato», and its scheduled jobs with a switch each. A switch SHALL write only that agent's rule (Visione's chat carries Visione's account). Without jarvis-channels the view SHALL stay the sessions list.
+The Agents view SHALL open, where jarvis-channels is installed, on a registry with one tab per always-on agent (Jarvis, Visione) carrying the channels' health from `jarvis-channels health`, the incoherences of its configuration, its personality (`IDENTITY.md`, `SOUL.md`) editable and saved explicitly, its model and accounts (tokens named by their Keychain entry, never shown), its chats with a switch for «Risponde» and one for «Solo se citato», and its scheduled jobs, read only (they are created, paused and moved in Automazioni, SCHED-10). A switch SHALL write only that agent's rule (Visione's chat carries Visione's account). Without jarvis-channels the view SHALL stay the sessions list.
 
 #### Scenario: Switches write to the right agent
 - **GIVEN** Jarvis and Visione both with a rule for the same Discord chat
-- **WHEN** Visione's «Solo se citato» is switched on and Jarvis's morning brief switched off
-- **THEN** `/api/agent-config/chat` SHALL receive Visione's account and `/api/agent-config/job` the job's id with `paused: true`, and the note SHALL say it is saved
+- **WHEN** Visione's «Solo se citato» is switched on
+- **THEN** `/api/agent-config/chat` SHALL receive Visione's account, and the note SHALL say it is saved
 
 ### Requirement: AGCFG-02 — Scritture sicure nei file di jarvis-channels
 
@@ -1007,14 +1007,14 @@ Every write from the registry SHALL be validated, SHALL copy the file into `jarv
 - **WHEN** an edit names a chat that does not exist, a non-boolean switch, a file outside IDENTITY/SOUL or an empty personality
 - **THEN** it SHALL be refused and the file SHALL be byte-identical
 
-### Requirement: AGCFG-03 - Istruzioni per chat, chi può scrivere e orari dei lavori
+### Requirement: AGCFG-03 - Istruzioni per chat e chi può scrivere
 
-From the registry a chat row SHALL open in place on its own instructions and on who may write (ids, empty means everyone), and a job row on its schedule (a 5-field cron, every N minutes, or once at a time). Saving SHALL go through the same safe write as AGCFG-02; a schedule jarvis-channels cannot run SHALL be refused and the file left identical. A chat both agents answer because it is routed to Visione SHALL read «due agenti, voluto» and SHALL NOT be listed as an incoherence.
+From the registry a chat row SHALL open in place on its own instructions and on who may write (ids, empty means everyone). Saving SHALL go through the same safe write as AGCFG-02. A job row SHALL only be read: its schedule is changed in Automazioni, and no job of the channels service is written from here (SCHED-10). A chat both agents answer because it is routed to Visione SHALL read «due agenti, voluto» and SHALL NOT be listed as an incoherence.
 
-#### Scenario: Instructions, senders and schedule are saved
+#### Scenario: Instructions and senders are saved, jobs are only read
 - **GIVEN** a chat with its instructions and a job at 8:00
-- **WHEN** the senders become «921, 502» and the job's cron «30 7 * * 1-5»
-- **THEN** `/api/agent-config/chat` SHALL receive the senders as a list with the instructions, and `/api/agent-config/job` the new cron
+- **WHEN** the senders become «921, 502» and the jobs section is opened
+- **THEN** `/api/agent-config/chat` SHALL receive the senders as a list with the instructions, the job SHALL be listed with no switch and no editor, and nothing SHALL be posted to `/api/agent-config/job`
 
 ### Requirement: TOPIC-DONE-01 - A chat that says it is done is archived
 

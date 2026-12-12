@@ -15,7 +15,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { apiFetch } from '../../lib/shell/net';
 import { DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { todayRuns, type AutomationRow, type RunOutcome } from '../../lib/automations';
-import { prettyModel, readCronRuns, readRunCost, runsSummary, type CronRun } from '../../lib/automationRuns';
+import { prettyModel, readJobRuns, readRunCost, runsSummary, type JobRun } from '../../lib/automationRuns';
 import { noIds } from '../../lib/automationGraph';
 import { BUTTON, runWhen, secondsWords, tokenWords, type Clock } from './automationsUi';
 
@@ -31,7 +31,7 @@ function RunMark({ outcome }: { outcome: RunOutcome | null | 'running' }) {
 const CHANNEL: Record<string, string> = { whatsapp: 'WhatsApp', discord: 'Discord', telegram: 'Telegram' };
 
 /** One run of a Jarvis job: a line, and when it has more to say a fold that opens on the rest. */
-function CronRunRow({ r, now, clock }: { r: CronRun; now: number; clock: Clock }) {
+function JobRunRow({ r, now, clock }: { r: JobRun; now: number; clock: Clock }) {
   const tr = useT();
   const locale = useLocale();
   const said = r.wrote
@@ -70,7 +70,7 @@ function CronRunRow({ r, now, clock }: { r: CronRun; now: number; clock: Clock }
 export function RunsPart({ row, now, clock, part, partTitle, partRest }: { row: AutomationRow; now: number; clock: Clock; part: string; partTitle: string; partRest: string }) {
   const tr = useT();
   const locale = useLocale();
-  const [runs, setRuns] = useState<CronRun[] | null | 'reading'>(row.jobId ? 'reading' : null);
+  const [runs, setRuns] = useState<JobRun[] | null | 'reading'>(row.jobId ? 'reading' : null);
   const read = useCallback(() => {
     if (!row.jobId) return () => {};
     let alive = true;
@@ -78,7 +78,7 @@ export function RunsPart({ row, now, clock, part, partTitle, partRest }: { row: 
     apiFetch(`/api/hub/automations/runs?key=${encodeURIComponent(row.key)}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
-      .then((b: unknown) => { if (alive) setRuns(readCronRuns(b)); });
+      .then((b: unknown) => { if (alive) setRuns(readJobRuns(b)); });
     return () => { alive = false; };
   }, [row.key, row.jobId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the read starts when the detail opens; the state is set when the fetch resolves
@@ -86,10 +86,10 @@ export function RunsPart({ row, now, clock, part, partTitle, partRest }: { row: 
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   const today = todayRuns(row.day, start.getTime());
-  const cron = Array.isArray(runs) ? runs : null;
-  const sum = cron ? runsSummary(cron) : null;
+  const jobRuns = Array.isArray(runs) ? runs : null;
+  const sum = jobRuns ? runsSummary(jobRuns) : null;
   const rest = sum
-    ? [tr('auto.runs.last', { n: cron!.length }), sum.failed ? tr(sum.failed === 1 ? 'auto.runs.failedOne' : 'auto.runs.failedMany', { n: sum.failed }) : null,
+    ? [tr('auto.runs.last', { n: jobRuns!.length }), sum.failed ? tr(sum.failed === 1 ? 'auto.runs.failedOne' : 'auto.runs.failedMany', { n: sum.failed }) : null,
       tr(sum.wrote === 1 ? 'auto.runs.wroteOne' : 'auto.runs.wroteMany', { n: sum.wrote })].filter(Boolean).join(' · ')
     : today.total > 0 ? tr('auto.runs.today', { n: today.total, ok: today.ok }) : '';
   const other: Array<{ at: number; outcome: RunOutcome | 'running'; text: string | null; ms: number | null; runId?: string }> =
@@ -109,9 +109,9 @@ export function RunsPart({ row, now, clock, part, partTitle, partRest }: { row: 
           <button type="button" className={BUTTON} onClick={() => { read(); }} data-testid="automation-runs-retry">{tr('auto.retry')}</button>
         </p>
       )}
-      {cron ? (
-        cron.length === 0 ? <p className="m-0 text-mini text-app-text-muted">{tr('auto.runs.none')}</p> : (
-          <div className="flex flex-col tabular-nums">{cron.map((r) => <CronRunRow key={r.at} r={r} now={now} clock={clock} />)}</div>
+      {jobRuns ? (
+        jobRuns.length === 0 ? <p className="m-0 text-mini text-app-text-muted">{tr('auto.runs.none')}</p> : (
+          <div className="flex flex-col tabular-nums">{jobRuns.map((r) => <JobRunRow key={r.at} r={r} now={now} clock={clock} />)}</div>
         )
       ) : runs !== 'reading' && (
         other.length === 0 ? <p className="m-0 text-mini text-app-text-muted">{tr('auto.runs.none')}</p> : (

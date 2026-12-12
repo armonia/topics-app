@@ -110,16 +110,14 @@ test("the registry of Jarvis and Visione reads and writes through /api/agent-con
   await expect.poll(() => posts.find((p) => p.kind === "chat")?.body).toEqual({ channel: "discord", chat: "100", account: "default", system: "Rispondi in una frase.", senders: ["921", "502"] });
   await expect(page.getByTestId("agent-chat-editor")).toHaveCount(0);
 
+  // The agent's jobs are listed, read only: they are managed in Automations, nothing is posted from here.
   await page.getByTestId("agent-configure-section").filter({ hasText: "Lavori a orario" }).click();
-  await page.getByTestId("agent-job-edit").first().click();
-  await page.getByTestId("agent-job-cron").fill("30 7 * * 1-5");
-  await page.getByTestId("agent-job-save").click();
-  await expect.poll(() => posts.find((p) => p.kind === "job" && p.body.schedule)?.body).toEqual({ id: "j1", schedule: { kind: "cron", expr: "30 7 * * 1-5", tz: "Europe/Rome" } });
+  await expect(page.getByTestId("agent-job").first()).toBeVisible();
+  await expect(page.getByTestId("agent-jobs-managed")).toContainText("Automazioni");
+  await expect(page.getByTestId("agent-job-edit")).toHaveCount(0);
+  await expect(page.getByTestId("agent-job-on")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("vero-agenti-anagrafica.png"), fullPage: true });
-
-  await page.getByTestId("agent-job-on").first().click();
-  await expect.poll(() => posts.find((p) => p.kind === "job" && "paused" in p.body)?.body).toEqual({ id: "j1", paused: true });
-  await expect(page.getByTestId("agent-note")).toContainText("Salvato");
+  expect(posts.filter((p) => p.kind === "job")).toEqual([]);
 
   await page.getByTestId("agent-detail-back").click();
   await page.getByTestId("agent-overview-card").filter({ hasText: "Visione" }).click();
