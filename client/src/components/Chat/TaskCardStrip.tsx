@@ -14,18 +14,33 @@
  * sessione di board si chiama come il task solo nei primi 60 caratteri — e
  * perché senza il titolo il bottone chiederebbe di fidarsi.
  */
-import { ClipboardList } from 'lucide-react';
+import { ClipboardList, Link as LinkIcon, ExternalLink } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { openTaskInApp } from '../../lib/openTaskLink';
+import { buildTaskLink, openTaskInApp } from '../../lib/openTaskLink';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { useTopicTask } from '../../state/taskSessions';
 
 export function TaskCardStrip({ topicId }: { topicId: string }) {
   const tr = useT();
   const task = useTopicTask(topicId);
+  const copy = useCopyWithToast();
+  // The strip IS the chat's task: right-click / long press offers the same
+  // «open» as the button plus a copyable deep-link. Hooks run before the
+  // early return; `enabled` keeps the system menu while there is no task.
+  const taskMenu = useObjectMenu({
+    label: task?.text ?? '',
+    testId: 'chat-task-card-strip-menu',
+    enabled: !!task,
+    items: task ? [
+      { id: 'open', label: tr('objectMenu.openTask'), icon: ExternalLink, run: () => openTaskInApp({ taskId: task.taskId }) },
+      { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: LinkIcon, run: () => copy(buildTaskLink(task.taskId, task.text)) },
+    ] : [],
+  });
   if (!task) return null;
 
   return (
     <div
+      {...taskMenu.target}
       data-testid="chat-task-card-strip"
       className="chat-measure flex flex-shrink-0 items-center gap-2 border-b border-app-border px-3 py-1.5"
     >
@@ -49,6 +64,7 @@ export function TaskCardStrip({ topicId }: { topicId: string }) {
         title={tr('chat.session.openTaskCardTitle')}
         className="flex-shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-mini text-app-text-heading hover:bg-white/10"
       >{tr('chat.session.openTaskCard')}</button>
+      {taskMenu.menu}
     </div>
   );
 }

@@ -1,8 +1,11 @@
 import { useCallback, useState } from 'react';
+import { Copy, UserCheck, UserPlus, UserRound } from 'lucide-react';
 import { peopleApi, type PersonSummary } from '@/lib/api';
 import { useT } from '@/hooks/useT';
 import { openPersonProfile } from '@/state/profileTarget';
 import { PersonAvatar } from './PersonAvatar';
+import { useCopyWithToast } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 
 /**
  * A LIST OF PEOPLE WHERE EVERY ROW IS A DOOR.
@@ -25,6 +28,7 @@ export function PeopleList({ people, emptyText, testId }: {
 }) {
   const t = useT();
   const [follows, setFollows] = useState<Record<string, boolean>>({});
+  const copy = useCopyWithToast();
 
   const toggleFollow = useCallback(async (p: PersonSummary) => {
     const current = follows[p.id] ?? p.viewerFollows;
@@ -47,39 +51,53 @@ export function PeopleList({ people, emptyText, testId }: {
         const isFollowing = follows[p.id] ?? p.viewerFollows;
         return (
           <li key={p.id} className="rounded-md border border-app-border">
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => openPersonProfile(p.id)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openPersonProfile(p.id); }}
-              data-testid={`person-row-${p.id}`}
-              className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left hover:bg-app-hover coarse:min-h-11"
+            {/* The row's door and its follow button, plus the name. */}
+            <WithObjectMenu
+              label={p.github?.name || p.displayName}
+              testId="person-row-menu"
+              items={[
+                { id: 'open', label: t('objectMenu.open'), icon: UserRound, run: () => openPersonProfile(p.id) },
+                !p.isMe && { id: isFollowing ? 'unfollow' : 'follow', label: t(isFollowing ? 'profile.unfollow' : 'profile.follow'), icon: isFollowing ? UserCheck : UserPlus, run: () => toggleFollow(p) },
+                { id: 'copy-name', label: t('objectMenu.copyName'), icon: Copy, run: () => copy(p.github?.name || p.displayName), separated: true },
+              ]}
             >
-              <PersonAvatar github={p.github} size={36} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-prose text-app-text">
-                  {p.github?.name || p.displayName}
-                </span>
-                <span className="block truncate text-mini text-app-text-muted">
-                  {p.githubLogin ? `@${p.githubLogin}` : t('profile.noGithub')}
-                </span>
-              </span>
-              {!p.isMe && (
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); void toggleFollow(p); }}
-                  aria-pressed={isFollowing}
-                  data-testid={`person-follow-${p.id}`}
-                  className={`flex-shrink-0 rounded border px-2 py-1 text-compact coarse:min-h-11 ${
-                    isFollowing
-                      ? 'border-app-border text-app-text-secondary hover:bg-app-hover'
-                      : 'border-primary text-primary hover:bg-primary/10'
-                  }`}
+              {(menuTarget) => (
+                <div
+                  {...menuTarget}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openPersonProfile(p.id)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openPersonProfile(p.id); }}
+                  data-testid={`person-row-${p.id}`}
+                  className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left hover:bg-app-hover coarse:min-h-11"
                 >
-                  {isFollowing ? t('profile.unfollow') : t('profile.follow')}
-                </button>
+                  <PersonAvatar github={p.github} size={36} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-prose text-app-text">
+                      {p.github?.name || p.displayName}
+                    </span>
+                    <span className="block truncate text-mini text-app-text-muted">
+                      {p.githubLogin ? `@${p.githubLogin}` : t('profile.noGithub')}
+                    </span>
+                  </span>
+                  {!p.isMe && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); void toggleFollow(p); }}
+                      aria-pressed={isFollowing}
+                      data-testid={`person-follow-${p.id}`}
+                      className={`flex-shrink-0 rounded border px-2 py-1 text-compact coarse:min-h-11 ${
+                        isFollowing
+                          ? 'border-app-border text-app-text-secondary hover:bg-app-hover'
+                          : 'border-primary text-primary hover:bg-primary/10'
+                      }`}
+                    >
+                      {isFollowing ? t('profile.unfollow') : t('profile.follow')}
+                    </button>
+                  )}
+                </div>
               )}
-            </div>
+            </WithObjectMenu>
           </li>
         );
       })}
