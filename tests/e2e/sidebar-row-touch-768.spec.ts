@@ -19,10 +19,10 @@ for (const width of [375, 768]) {
     // The Automations row is always drawn, so wait for it instead of reading
     // the DOM before the sidebar has rendered, then for a measurable row.
     await page.getByTestId("sidebar-automations").waitFor();
-    await expect(page.locator('[class*="coarse:h-11"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[class*="coarse:h-11"], [data-testid="sidebar-nav-row"] > [role="treeitem"]').first()).toBeVisible({ timeout: 30_000 });
     const heights = await page.evaluate(() => {
       const out: number[] = [];
-      for (const el of Array.from(document.querySelectorAll<HTMLElement>('[class*="coarse:h-11"]'))) {
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>('[class*="coarse:h-11"], [data-testid="sidebar-nav-row"] > [role="treeitem"]'))) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) out.push(Math.round(r.height));
       }
