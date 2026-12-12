@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Bar of scripts/light-placement.sh. Exit 0 = every case holds.
+# @covers GATE-25
 # A fake GitHub API (a JSON file) plays the runners; no network. This runs the
 # script's REAL entrypoint (`main`, sourced then called), not a reimplementation:
 # a change to the real logic that is not mirrored here would be caught.
@@ -13,9 +14,17 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fail=0
 ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2' want '$3'"; fail=1; fi; }
 
-cat > "$tmp/fake.sh" <<'EOS'
-source "$HERE/light-placement.sh"
-gh_api() {
+# The fake sits UNDER the script, at `curl` on PATH: gh_root, gh_api and the parallel `xargs bash -c` of queued_counts
+# all run for real, so a function or variable the child shell cannot see fails here as it fails in CI (12/12: gh_root
+# not exported, every /jobs read died with "command not found" while a fake gh_api in the parent shell kept it green).
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/curl" <<'EOS'
+#!/usr/bin/env bash
+m=GET auth=
+while [ $# -gt 1 ]; do case $1 in -X) m=$2; shift ;; -H) case $2 in "Authorization: Bearer "?*) auth=1 ;; esac; shift ;; esac; shift; done
+p=${1#https://api.github.com}
+[ -n "$auth" ] || exit 22  # no GH_TOKEN in this shell: the 401 GitHub gives
+repo() {  # <method> <path in this repo>
   local m=$1 p=$2
   [ -n "${CALLS:-}" ] && echo "$m $p" >> "$CALLS"
   case "$m $p" in
@@ -24,26 +33,27 @@ gh_api() {
     "GET /actions/runs?status=queued"*) jq '{workflow_runs: (if .manyruns then [range(1; 21) | {id: .}] else [{id: 1}] + (if .run2fails then [{id: 2}] else [] end) end)}' "$STATE" ;;
     "GET /actions/runs?"*) echo '{"workflow_runs":[]}' ;;
     "GET /actions/runs/1/jobs"*) jq '{jobs: (.jobs // [])}' "$STATE" ;;
-    "GET /actions/runs/"*"/jobs"*) jq -e '.manyruns' "$STATE" >/dev/null || return 22; jq '{jobs: (.jobs // [])}' "$STATE" ;;
-    *) return 22 ;;  # e.g. run 2's jobs (.run2fails): the API error curl -f gives
+    "GET /actions/runs/"*"/jobs"*) jq -e '.manyruns' "$STATE" >/dev/null || exit 22; jq '{jobs: (.jobs // [])}' "$STATE" ;;
+    *) exit 22 ;;  # e.g. run 2's jobs (.run2fails): the API error curl -f gives
   esac
 }
+case "$p" in /repos/armonia/topics-app/*) repo "$m" "${p#/repos/armonia/topics-app}"; exit ;; esac
 # The rest of the org (.org in the state: {broken, repos: {name: [job status...]}}), one run per repo, all hosted jobs.
-gh_root() {
-  local m=$1 p=$2
-  case "$p" in /repos/"$GITHUB_REPOSITORY"/*) gh_api "$m" "${p#/repos/$GITHUB_REPOSITORY}"; return ;; esac
-  [ -n "${CALLS:-}" ] && echo "$m $p" >> "$CALLS"
-  jq -e '.org.broken | not' "$STATE" >/dev/null || return 22
-  case "$p" in
-    /orgs/*/repos*) jq --arg now "$(date -u +%FT%TZ)" '[(.org.repos // {}) | keys[] | {name: ., pushed_at: $now}] + [{name: "stale", pushed_at: "2020-01-01T00:00:00Z"}]' "$STATE" ;;
-    */actions/runs\?status=queued*) echo '{"workflow_runs":[{"id":7}]}' ;;
-    */actions/runs\?*) echo '{"workflow_runs":[{"id":7}]}' ;;
-    */actions/runs/7/jobs*) r=${p#/repos/*/}; r=${r%%/*}; jq --arg r "$r" '{jobs: (.org.repos[$r] | map({status: ., labels: ["ubuntu-latest"]}))}' "$STATE" ;;
-    *) return 22 ;;
-  esac
-}
-export GITHUB_REPOSITORY=armonia/topics-app
+[ -n "${CALLS:-}" ] && echo "$m $p" >> "$CALLS"
+jq -e '.org.broken | not' "$STATE" >/dev/null || exit 22
+case "$p" in
+  /orgs/*/repos*) jq --arg now "$(date -u +%FT%TZ)" '[(.org.repos // {}) | keys[] | {name: ., pushed_at: $now}] + [{name: "stale", pushed_at: "2020-01-01T00:00:00Z"}]' "$STATE" ;;
+  */actions/runs\?*) echo '{"workflow_runs":[{"id":7}]}' ;;
+  */actions/runs/7/jobs*) r=${p#/repos/*/}; r=${r%%/*}; jq --arg r "$r" '{jobs: (.org.repos[$r] | map({status: ., labels: ["ubuntu-latest"]}))}' "$STATE" ;;
+  *) exit 22 ;;
+esac
 EOS
+chmod +x "$tmp/bin/curl"
+cat > "$tmp/fake.sh" <<'EOS'
+source "$HERE/light-placement.sh"
+export GITHUB_REPOSITORY=armonia/topics-app GH_TOKEN=fake PATH="$TMPD/bin:$PATH"
+EOS
+export TMPD=$tmp
 export HERE=$here
 place() { ORG_MAX_CALLS="${ORG_MAX_CALLS:-80}" STATE="$1" PR_NUMBER="${PR:-}" EVENT_NAME="${EVENT:-}" bash -c "source '$tmp/fake.sh'; main"; }
 queue() {  # <json file> <queued light> <queued hosted> [queued overflow] [running hosted]: add fake jobs
@@ -227,12 +237,12 @@ ok "node with a free place, hosted under 40 -> overflow" "$(EVENT=push place "$t
 # GitHub at its 40 cap: the node even if full (the 01:26 deadlock rule: the governor wakes it).
 cp "$tmp/cap.json" "$tmp/cap40.json"; queue "$tmp/cap40.json" 6 25 0 40
 ok "node at cap, hosted at 40 -> overflow" "$(EVENT=merge_group place "$tmp/cap40.json")" "permanent-overflow"
-# Running count unreadable: today's rule (fail open), the paused runner still counts.
+# Running count unreadable: GitHub (12/12), never a number read as one; still fail open, GitHub takes any job.
 cat > "$tmp/fake-broken.sh" <<'EOS'
 source "$TMPD/fake.sh"
 queued_counts() { echo "6 25 0 garbage"; }
 EOS
-ok "running count unreadable -> today's rule" "$(STATE="$tmp/cap.json" TMPD=$tmp EVENT_NAME=push bash -c "source '$tmp/fake-broken.sh'; main" 2>/dev/null)" "permanent-overflow"
+ok "running count unreadable -> GitHub" "$(STATE="$tmp/cap.json" EVENT_NAME=push bash -c "source '$tmp/fake-broken.sh'; main" 2>/dev/null)" ""
 
 # REAL SNAPSHOT of push run 48827887210 (11/12 16:43): light=6/2, hosted=25 queued, governor 5/5 (governed runners paused
 # or busy), other org repos with 3 hosted jobs: GitHub (28 of 40).
@@ -248,13 +258,26 @@ ok "org count unreadable -> node (fail open)" "$(EVENT=push place "$tmp/orgbad.j
 ok "org count incomplete -> node (fail open)" "$(ORG_MAX_CALLS=2 EVENT=push place "$tmp/snap.json")" "permanent-overflow"
 
 # DEFECT 2 (verifier): run 1 has 6 light + 1 hosted queued, run 2 has 38 hosted running but its /jobs call fails.
-# The running count is incomplete, so never GitHub at a real 39/40: the overflow (a governed runner paused, one busy).
+# The running count is incomplete: GitHub (12/12). Its queue drains on 40 places; a count read as a number did not
+# (08:06: "0 0 0 ?" sent every run to 2 busy light runners with 14 queued).
 seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow online:true:permanent,permanent-overflow" "$tmp/pf.json"
 queue "$tmp/pf.json" 6 1; jq '.run2fails = true' "$tmp/pf.json" > "$tmp/pf2.json"
-ok "one jobs call fails -> not GitHub" "$(EVENT=push place "$tmp/pf2.json")" "permanent-overflow"
+ok "one jobs call fails -> GitHub" "$(EVENT=push place "$tmp/pf2.json")" ""
 # A run list cut at MAX_RUNS is incomplete too.
-ok "run list at MAX_RUNS -> not GitHub" "$(MAX_RUNS=1 EVENT=push place "$tmp/pf.json")" "permanent-overflow"
+ok "run list at MAX_RUNS -> GitHub" "$(MAX_RUNS=1 EVENT=push place "$tmp/pf.json")" ""
 ok "same counts, every call read -> GitHub" "$(EVENT=push place "$tmp/pf.json")" ""
+
+# THE 12/12 08:06 INCIDENT: 2 light runners busy, 14 jobs queued on them, the /jobs reads failing in the child shell.
+seed "online:true:permanent-light online:true:permanent-light" "$tmp/inc14.json"; queue "$tmp/inc14.json" 14 0 0 5
+jq '.run2fails = true' "$tmp/inc14.json" > "$tmp/inc14b.json"
+for e in pull_request merge_group push; do
+  ok "$e, 2 light busy, 14 queued, jobs unreadable -> GitHub" "$(EVENT=$e place "$tmp/inc14b.json")" ""
+done
+# Same pool, every read complete, light queue shorter per runner than hosted per slot: the pool as before.
+cp "$tmp/inc14.json" "$tmp/inc14ok.json"; queue "$tmp/inc14ok.json" 1 20 0 5
+ok "pull request, complete counts, light shorter -> label" "$(EVENT=pull_request place "$tmp/inc14ok.json")" "permanent-light"
+# The counts really cross the child shells of xargs: 14 light queued must print as 14, not 0.
+ok "parallel /jobs reads reach the counts" "$(EVENT=pull_request place "$tmp/inc14.json" 2>&1 >/dev/null | grep -o 'light=[0-9]*/2' )" "light=14/2"
 
 # DEFECT 3 (verifier): PERMANENT_NODE_CI=0 must keep every job off the node, the quick slot included.
 ok "every permanent-quick runs-on is gated by PERMANENT_NODE_CI" \
