@@ -100,11 +100,12 @@ export interface TasksRouterOpts {
   taskHasBranchAttempt?: (taskId: string) => boolean;
   /**
    * Is the card's delivery already on main (its commit, or its branch tip, is an
-   * ancestor of main)? When the worktree is gone and this says yes, the
-   * review gate has nothing left to protect: no work can be lost, so it accepts
-   * the review instead of answering `cannot verify the worktree state`.
+   * ancestor of main) AND is every worktree still on that branch confirmed clean
+   * (or gone)? Only then, with the card's own worktree unreachable, does the review
+   * gate accept instead of answering `cannot verify the worktree state`. Unknown
+   * (git cannot answer, a probe cannot read) must come back false.
    */
-  taskDeliveryOnMain?: (taskId: string, projectId: string) => Promise<boolean>;
+  taskReleasedDeliverySafe?: (taskId: string, projectId: string) => Promise<boolean>;
   /**
    * Il progetto di questa board può davvero avere un worktree isolato?
    *

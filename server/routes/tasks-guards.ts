@@ -587,10 +587,10 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
           const hasBranch =
             !!reviewGateTask?.task.deliveryBranch ||
             opts.taskHasBranchAttempt?.(taskId) === true;
-          // Worktree released AFTER the land: the work is already on main, so there
-          // is nothing uncommitted to lose and the review must not be refused.
-          const onMain = hasBranch && opts.taskDeliveryOnMain
-            ? await withinDeadline(opts.taskDeliveryOnMain(taskId, projectId).catch(() => false), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS)
+          // Worktree released AFTER the land: the work is on main and no worktree of the
+          // branch holds uncommitted changes (confirmed, not assumed), so accept.
+          const onMain = hasBranch && opts.taskReleasedDeliverySafe
+            ? await withinDeadline(opts.taskReleasedDeliverySafe(taskId, projectId).catch(() => false), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS)
             : false;
           if (hasBranch && onMain !== true) {
             return json({

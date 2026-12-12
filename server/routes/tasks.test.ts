@@ -2880,14 +2880,28 @@ describe("cancello review_needs_commit: null = non so, non = pulito", () => {
     expect((await resp.json()).code).toBe("review_needs_commit");
   });
 
-  test("(a2) probe null + branch attempt but delivery already on main → 200", async () => {
+  test("(a2) probe null, delivery on main but cleanliness not confirmed → 409", async () => {
     const taskId = await makeTaskProntoPerReview();
     db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
             VALUES ('att-2', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
     const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
       taskWorktreeDirtProbe: async () => null,
       taskHasBranchAttempt: (_id) => true,
-      taskDeliveryOnMain: async () => true,
+      taskReleasedDeliverySafe: async () => false,
+    });
+    const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
+    expect(resp.status).toBe(409);
+    expect((await resp.json()).code).toBe("review_needs_commit");
+  });
+
+  test("(a3) probe null, delivery on main and released worktree confirmed clean → 200", async () => {
+    const taskId = await makeTaskProntoPerReview();
+    db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
+            VALUES ('att-3', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
+    const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskWorktreeDirtProbe: async () => null,
+      taskHasBranchAttempt: (_id) => true,
+      taskReleasedDeliverySafe: async () => true,
     });
     const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
     expect(resp.status).toBe(200);
