@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.96",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "governor e prenotazione: la merge queue non aspetta il carico del nodo (#3195)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.95",
     "date": "2026-12-12",
     "sections": {
