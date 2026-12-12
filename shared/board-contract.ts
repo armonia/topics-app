@@ -674,7 +674,7 @@ export interface DispatchAdmission {
    * the only verdicts a count-mode reading carries. `frozen`: the budget has
    * room but a frozen check has not restarted yet, and it restarts first.
    */
-  blockedBy: "cpu" | "memory" | "floor" | "drain" | "frozen" | null;
+  blockedBy: "cpu" | "memory" | "floor" | "drain" | "frozen" | "projectPause" | null; // projectPause: the asked board is over its quota limit
   /** The pass is owed only to nothing running yet. */
   firstAgentExempt: boolean;
   /** What one more agent is priced at, in core-units (median of measured ones). */
