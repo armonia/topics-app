@@ -1,5 +1,39 @@
 [
   {
+    "version": "2.5.103",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "progetto in una card con sotto-tab Board, freccia a destra, Automazioni/Agenti/Board su una riga (#3026)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.102",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "smistamento leggero, conteggi letti davvero e GitHub quando non si leggono (#3233)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.101",
     "date": "2026-12-12",
     "sections": {
