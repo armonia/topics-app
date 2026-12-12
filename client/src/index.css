@@ -531,6 +531,15 @@
   --bg-panel: #1e1e1e;
   --bg-input: hsl(220 4.9% 98.1%);
   --bg-inset: hsl(220 4.9% 97.4%);
+  /* The veil under a phone sheet or modal, and the text that sits on --primary: same in both themes. */
+  --scrim: rgb(0 0 0 / 0.4);
+  --on-primary: #fff;
+  /* A search hit (<mark>) and a control's stronger outline; dark values under .dark. */
+  --search-hit: oklch(94.5% 0.129 101.54);
+  --border-strong: rgb(0 0 0 / 0.15);
+  /* A quiet fill for neutral chips and segmented rails, and Claude's brand orange. */
+  --fill-subtle: rgb(0 0 0 / 0.05);
+  --brand-claude: #D97757;
   /* La bolla dei TUOI messaggi.
    * Grigio di sistema, non il blu del marchio: in questa app il blu è
    * l'accento delle AZIONI e del caricamento, e un messaggio non è un'azione.
@@ -698,6 +707,9 @@
   --bg-panel: hsl(222 4.9% 11.5%);
   --bg-input: hsl(220 4.5% 13%);
   --bg-inset: hsl(222 5.2% 10%);
+  --search-hit: oklch(47.6% 0.114 61.907);
+  --border-strong: rgb(255 255 255 / 0.2);
+  --fill-subtle: rgb(255 255 255 / 0.06);
   /* In dark il gradino va nell'altro verso: la bolla è più CHIARA della
    * pagina. Sopra `--bg-hover` (17%) così si distingue anche da una riga in
    * hover, e sulla stessa tinta fredda del resto del tema.
@@ -2310,9 +2322,27 @@ input[type="range"]::-webkit-slider-thumb {
   /* The floor is the number (up to «100%»): a flex item's own minimum is its
    * text's width, so without an explicit floor the words never gave way. */
   .row-card:hover > .project-hub-hint { display: inline-flex; flex-wrap: wrap; flex: 0 1 auto; min-width: 4.5ch; height: 16px; line-height: 16px; overflow: hidden; }
-  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 1 0 auto; max-width: calc(100% - 78px); }
-  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 106px); }
+  /* Since LAYOUT-43 the chevron trails the name, so the caps leave it 10 more
+   * (2 of flow plus a gap), and the name does not grow: the arrow stays beside it. */
+  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px); }
+  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
+  /* Who gives way when the row is short (an open project inside its island,
+   * a wide font): the hint's words, then the hub's signals, never the number
+   * or the name (name > arrow > share > signals). The signals' shrink factor
+   * is a rounding error next to the hint's, so they keep their width until
+   * the hint stands at its floor; then they wrap, a whole icon at a time, onto
+   * a second line the fixed height hides. Their tooltips say the same.
+   * A lone signal has nothing before it to wrap after, so it stayed on the
+   * first line and was clipped to a sliver (a stray dot beside the share).
+   * The empty first item gives every signal a line to leave: its negative
+   * margin cancels the gap, so at rest nothing moves. It is a full line tall:
+   * a zero-height first line would let the second one start inside the clip.
+   * One pixel more than the gap is the slack for the signals' tiny shrink
+   * factor: with room the box still loses a fraction of a pixel, and without
+   * the slack that fraction alone wrapped the mark off a row that had room. */
+  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
+  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals::before { content: ""; height: 16px; margin-inline-end: calc(-0.375rem - 1px); }
 }
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────
@@ -5171,6 +5201,8 @@ details[open] > :not(summary) {
   }
   /* The defaults: a plain scroller fades into its own edges. */
   .edge-fade, .scroll-under-chrome, .chat-under-chrome, .sidebar-column { --edge-t0: 0px; --edge-b0: 100%; }
+  /* A door sheet's list at rest sits below its header: no top fade until it scrolls (lib/doorSheet atTopAttrs). */
+  .edge-fade[data-at-top] { --edge-t0: calc(var(--edge-fade) * -1); }
 
   /* The chat transcript rises under the pane's header (`.chat-under-chrome`):
    * hidden under the header row, so the title has nothing behind it, and the

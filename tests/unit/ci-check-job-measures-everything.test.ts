@@ -82,7 +82,10 @@ describe("il job `gates` misura tutto anche quando qualcosa e' rosso", () => {
   });
 
   it("i passi che avevano gia' una condizione la conservano", () => {
-    const withOwnCondition = steps.filter((s) =>
+    // Only the measuring steps: a preparation step may skip itself on an event (the browser
+    // install on a pull request) and must not carry the guard.
+    const i = steps.findIndex((s) => /^\s*id: setup$/m.test(s.body));
+    const withOwnCondition = steps.slice(i + 1).filter((s) =>
       /hashFiles\(|github\.event_name/.test(s.body),
     );
     expect(withOwnCondition.length).toBeGreaterThan(0);

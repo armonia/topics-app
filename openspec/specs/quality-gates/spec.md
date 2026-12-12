@@ -1137,6 +1137,13 @@ Il repo e' PUBBLICO: un job di una pull request da un FORK NON SHALL mai ricever
 - **WHEN** gira un job leggero
 - **THEN** il job SHALL girare su `ubuntu-24.04` invece di accodarsi dietro il lavoro altrui
 
+#### Scenario: code non leggibili con il pool pieno
+- **GIVEN** nessun runner `permanent-light` libero e un conteggio dei job in coda illeggibile o incompleto
+  (una lettura `/jobs` fallita, anche nei sottoprocessi paralleli, o la lista di run tagliata)
+- **WHEN** gira un job leggero
+- **THEN** il job SHALL girare su `ubuntu-24.04` e NON SHALL trattare i conteggi parziali come numeri veri
+  (12/12/2026: `0 0 0 ?` mandava ogni run su 2 runner occupati con 14 job in coda)
+
 #### Scenario: pull request da un fork
 - **GIVEN** una pull request aperta da un fork del repo
 - **WHEN** gira un job leggero
@@ -1152,3 +1159,183 @@ SHALL contare) e uscire non-zero quando il p50 supera 15 minuti o il p90 supera 
 - **GIVEN** una corsa il cui job di pulizia dei runner termina dopo tutti gli altri
 - **WHEN** si calcola la latenza
 - **THEN** il verdetto SHALL finire all'ultimo job che decide, non al job di pulizia
+
+### Requirement: GATE-27 — Il governatore del nodo fisso non pausa e riprende a scatti attorno al tetto di carico
+
+`deploy/permanent-node/ci-governor.py` SHALL applicare un'isteresi al tetto di carico per le ammissioni
+ordinarie: frena quando load1 supera `CI_LOAD_CAP`, e smette di frenare solo quando load1 scende a
+`CI_LOAD_CAP - CI_LOAD_MARGIN` o sotto (margine predefinito 3). Le regole urgenti (release e job `pn-*`
+della merge queue), la fame e il JOB IN MANO NON SHALL cambiare: un job `pn-*` in coda SHALL essere
+svegliato nello stesso giro di prima, anche dentro la banda. Il 12/12 03:34-03:46Z load1 fra 15,6 e
+17,8 col tetto a 16 metteva in pausa e riprendeva due runner zenocms ogni 10-20 s (1738 righe
+pausa/ripresa in 24 h, 240 nell'ora peggiore). Provato da `python3 deploy/permanent-node/ci-governor.py --selftest`.
+
+#### Scenario: load che oscilla attorno al tetto
+- **GIVEN** tre job in corso, due runner svegli senza job, tetto 16
+- **WHEN** load1 alterna 15 e 17 per 40 giri
+- **THEN** ogni runner SHALL cambiare stato al massimo una volta, mentre col tetto semplice la stessa serie cambia stato ad ogni giro
+
+#### Scenario: load stabilmente sopra o sotto
+- **GIVEN** gli stessi runner
+- **WHEN** load1 resta a 17, poi scende a 12
+- **THEN** i runner liberi SHALL andare in pausa e poi SHALL essere ripresi
+
+#### Scenario: job pn-* con load alto o dentro la banda
+- **GIVEN** il freno attivo e un job `pn-*` in coda per un runner in pausa
+- **WHEN** load1 vale 48 oppure 15
+- **THEN** il runner SHALL essere svegliato in quel giro e NON SHALL essere rimesso in pausa al giro dopo
+
+#### Scenario: riprese per byte arrivati a un runner in pausa
+- **GIVEN** un runner in pausa con load1 fra 18 e 27, tre job in corso e una vista fresca della coda di GitHub
+- **WHEN** nel suo socket arriva più volte la risposta vuota del broker (236-244 byte)
+- **THEN** il runner NON SHALL essere ripreso (al massimo un cambio di stato in tutta la finestra): la risposta vuota non porta job e un job in coda lo sveglia la regola della coda entro un giro di lettura. Un messaggio vero (300 byte o più, un job) SHALL riprenderlo subito e il suo job SHALL partire; senza vista della coda resta la sonda di prima. L'11-12/12 374 delle 482 riprese per byte erano risposte vuote, 303 ripausate entro un minuto
+
+### Requirement: GATE-28 — Su main si unisce dalla merge queue, con un solo check richiesto `verdict` e la suite piena sul gruppo
+
+`ci.yml` SHALL partire su `merge_group` (`checks_requested`) e il suo gruppo NON SHALL essere annullato dal
+workflow, solo dalla coda. Il check richiesto da main SHALL essere uno solo, `verdict`: gira su
+`pull_request` e `merge_group` anche quando un job e' fallito, ha in `needs` ogni job bloccante di `ci.yml`
+ed esce 1 se uno di loro e' fallito, annullato o mancante. Sul `merge_group` `scripts/ci-changes.ts` SHALL
+rispondere «tutto» qualunque sia il diff: `prepare-e2e`, la matrice e2e intera, `tauri`, `unit-shard` e la
+gamba macOS girano, e nessun passo di riduzione guidato dal diff e' raggiungibile.
+
+#### Scenario: un gruppo della coda senza file elencati
+- **GIVEN** un evento `merge_group`
+- **THEN** `ci-changes` SHALL rispondere «tutto» e ogni job pesante SHALL girare con la matrice e2e intera
+
+#### Scenario: `verdict` ammorbidito
+- **GIVEN** il passo di `verdict` con `|| true`, `continue-on-error` o un job bloccante tolto da `needs`
+- **THEN** il test SHALL diventare rosso
+
+#### Scenario: un job rosso o annullato sotto `verdict`
+- **GIVEN** `e2e` in `failure` o `gates` in `cancelled`
+- **THEN** `verdict` SHALL uscire 1, mentre `tauri` saltato per scelta lascia `verdict` a 0
+
+### Requirement: GATE-29 — Sulla PR gli e2e sono quelli scelti dal diff e partono in un'ondata
+
+Su `pull_request` le shard e2e SHALL leggere il piano di `changes` (non quello di `prepare-e2e`, che sulla PR
+non gira) e partire tutte insieme. Il bundle del client SHALL tornare dalla cache per hash di TUTTI i suoi
+ingressi (anche `shared/`), mai da una chiave fissa. Sul `merge_group` le shard NON SHALL leggere il piano
+ridotto della PR (vedi [[GATE-28]]).
+
+#### Scenario: una PR che tocca il client
+- **GIVEN** una pull request
+- **THEN** girano solo i job che il diff chiede, e le shard e2e sono il piano di `changes`, in una sola ondata
+
+#### Scenario: la chiave del bundle dimentica un ingresso
+- **GIVEN** la chiave della cache del bundle senza `shared/`, o fissa
+- **THEN** il test SHALL diventare rosso
+
+### Requirement: GATE-30 — Un job leggero va sul nodo solo se c'e' posto, su GitHub sotto il tetto di 40, e nel dubbio come oggi
+
+Oltre a [[GATE-25]], `scripts/light-placement.sh` SHALL mandare un job leggero di push o merge group sul
+pool `permanent-overflow` del nodo quando il nodo ha un posto libero (un runner governato online e inattivo),
+SHALL mandarlo su GitHub quando il nodo e' al tetto del governor e GitHub, contato su tutta l'organizzazione,
+ha posti sotto i 40, e SHALL tornare sul nodo quando GitHub e' a 40. Una pull request NON SHALL mai andare
+in overflow. Se il conto dei job in corso non si legge SHALL valere la regola di prima (fail open).
+`JOBS_PER_RUN` SHALL essere uguale ai job che `ci.yml` mette sulla label leggera.
+
+#### Scenario: nodo al tetto, GitHub con 15 posti
+- **GIVEN** i runner governati in pausa o occupati e 25 job ospitati
+- **THEN** il job leggero SHALL andare su GitHub
+
+#### Scenario: GitHub a 40
+- **GIVEN** il nodo al tetto e 40 job ospitati nell'organizzazione
+- **THEN** il job SHALL andare su `permanent-overflow`
+
+#### Scenario: conto illeggibile
+- **GIVEN** l'API dei job in corso che fallisce
+- **THEN** SHALL valere la regola di prima, senza fermare il job
+
+#### Scenario: un job leggero in piu' in `ci.yml`
+- **GIVEN** un job nuovo con la label leggera
+- **THEN** il test di `JOBS_PER_RUN` SHALL diventare rosso finche' la costante non lo conta
+
+### Requirement: GATE-31 — Il governor del nodo ha un tetto di job su tutto il server, e i job `pn-*` non muoiono di fame
+
+`deploy/permanent-node/ci-governor.py` SHALL tenere i job di runner sotto `CI_MAX_JOBS` su tutto il server,
+contando in corso, suite a mano, svegli, svegliati nello stesso giro, pinned e stuck. Un job urgente
+(label `pn-*` della merge queue o di main, o `permanent-release`) SHALL entrare anche oltre il tetto di
+carico finche' i job sono sotto `CI_MAX_JOBS`, uno per repo alla volta (prenotazione di `CI_URGENT_HOLD_S`).
+`scripts/ci-permanent-reserve.sh` NON SHALL prenotare runner del nodo oltre il tetto di carico (nessun
+runner inattivo online): gli shard vanno su GitHub. Il `--selftest` del governor SHALL girare in `gates-2`
+su push e merge group senza poter fallire in silenzio.
+
+#### Scenario: merge queue con load 48 su tetto 16
+- **GIVEN** 2 job su 5 in corso e uno shard `pn-` in coda da 30 minuti
+- **THEN** lo shard SHALL essere svegliato subito, un runner non urgente aspetta il carico
+
+#### Scenario: quattro shard `pn-` dello stesso run oltre il tetto
+- **THEN** si svegliano uno alla volta, e mai piu' di `CI_MAX_JOBS` job sul server
+
+#### Scenario: nodo oltre il tetto quando si prenota
+- **GIVEN** i runner del pool in pausa o occupati
+- **THEN** `ci-permanent-reserve.sh` SHALL non prenotare niente
+
+### Requirement: GATE-32 — Sulla PR `gates` e' leggero, i controlli pesanti girano in coda
+
+Su `pull_request` `gates` SHALL fare il lint dei soli file toccati (`scripts/lint.ts touched`), gli unit dei
+file toccati e i guard degli script CI solo se il diff tocca `scripts/`, `deploy/` o `.github/`; `gates-2` NON
+SHALL girare. Su `merge_group` e push SHALL girare il lint intero, `gates-2` con ogni guard degli script CI
+(senza `|| true` ne' `continue-on-error`), l'installazione dei browser e i budget (`QUEUE_ONLY_GATES`:
+overlay di sviluppo, dimensione del bundle, latenza delle rotte). Un `git diff` fallito, una modifica alla
+configurazione del lint o al lockfile SHALL fare il lint intero (fail closed).
+
+#### Scenario: un budget riportato sulla PR o tolto dalla coda
+- **GIVEN** un passo di `QUEUE_ONLY_GATES` senza il filtro `!= 'pull_request'`, o col filtro invertito
+- **THEN** il test SHALL diventare rosso
+
+#### Scenario: diff illeggibile
+- **GIVEN** `git diff` che fallisce sulla PR
+- **THEN** il lint SHALL girare intero e restituire il suo codice d'uscita
+
+#### Scenario: il lint intero tornato sulla PR
+- **THEN** il test SHALL diventare rosso
+
+### Requirement: GATE-33 — Main non rifà la suite che la coda ha gia' provato sullo stesso commit
+
+Su un push a main `scripts/ci-supersede.ts queue-proof` SHALL cercare una run `merge_group` sullo stesso SHA
+con `verdict` verde in ogni tentativo; in quel caso `ci.yml` salta proof e supersede e il commit conta come
+provato. Un `verdict` rosso in un tentativo, una run su un altro SHA o un errore dell'API SHALL dare
+`proven=false` e la suite piena.
+
+#### Scenario: gruppo verde sullo stesso SHA
+- **THEN** il commit e' provato e main non rifà la suite
+
+#### Scenario: un tentativo rosso, un altro verde
+- **THEN** non e' provato
+
+#### Scenario: errore dell'API
+- **THEN** non e' provato e main stampa `proven=false`
+
+### Requirement: GATE-34 — Le shard e2e vanno sui runner nostri fino a quanti ce ne sono, il bundle mai su un runner effimero
+
+`scripts/e2e-placement.sh` SHALL dare a ogni shard la label di un runner nostro (PC o nodo) finche' ce ne
+sono, mai piu' shard che runner, la shard 0 per ultima; un conteggio non numerico o una label vuota contano
+zero. Il bundle del client SHALL andare su un runner prenotato del nodo, mai sul PC (effimero); senza runner
+del nodo resta su GitHub. `prepare-e2e` SHALL andare sul runner di preparazione se e' online.
+
+#### Scenario: 3 runner online
+- **THEN** 3 shard sui runner nostri, le altre su GitHub
+
+#### Scenario: solo il PC
+- **THEN** le shard sul PC e il bundle su GitHub
+
+#### Scenario: niente di nostro
+- **THEN** ogni shard su GitHub
+
+### Requirement: GATE-35 — Un job affamato si rilancia, un rosso vero no
+
+`scripts/ci-rerun-starved.sh` SHALL rilanciare una run annullata solo se i suoi job annullati non hanno mai
+avuto un runner, al massimo fino al secondo tentativo e solo se e' l'ultima run del ramo. Un annullamento
+umano, un job partito e poi annullato, un rosso vero accanto, una run superata o un gruppo della coda gia'
+scartato NON SHALL essere rilanciati.
+
+#### Scenario: solo job affamati
+- **THEN** la run SHALL essere rilanciata
+
+#### Scenario: un rosso vero accanto all'affamato
+- **THEN** nessun rilancio
+
+#### Scenario: un gruppo della merge queue affamato
+- **THEN** nessun rilancio

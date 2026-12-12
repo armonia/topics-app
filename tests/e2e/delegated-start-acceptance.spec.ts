@@ -9,6 +9,7 @@
  *
  * @covers GUEST-20
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "fs";
@@ -51,18 +52,8 @@ async function openProjectBoard(page: Page, projectName: RegExp): Promise<void> 
     if ((await existing.count()) > 0) {
       await existing.first().click();
     } else {
-      const triggers = page.getByTestId("pane-add-menu-trigger");
-      for (let index = (await triggers.count()) - 1; index >= 0; index--) {
-        const trigger = triggers.nth(index);
-        if (!(await trigger.isVisible().catch(() => false))) continue;
-        await trigger.click();
-        const item = page.getByTestId("pane-add-menu-kanban");
-        if (await item.isVisible().catch(() => false)) {
-          await item.click();
-          break;
-        }
-        await page.keyboard.press("Escape");
-      }
+      const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+      await item.click();
     }
   }
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });

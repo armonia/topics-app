@@ -243,10 +243,6 @@ const IT: Dict = {
   'sidebar.board.brake': 'Frenato',
   'sidebar.board.brakeTitle': 'Card in Todo che aspettano il freno di {who}: {n}',
   'sidebar.board.brakeSpendTitle': 'Card in Todo ferme per il tetto di spesa delle 24 ore: {n}',
-  'sidebar.cards.one': '1 card',
-  'sidebar.cards.many': '{n} card',
-  'sidebar.cards.waiting': 'Una card aspetta un agente',
-  'sidebar.cards.working': 'Una card è in lavorazione',
   'sidebar.subagents.one': '1 sotto-agente',
   'sidebar.subagents.many': '{n} sotto-agenti',
   'sidebar.subagents.needsYou': 'Un sotto-agente ti aspetta',
@@ -3042,6 +3038,7 @@ const IT: Dict = {
   // ── Palette dei comandi.
   'palette.searchProjects': 'Cerca progetti…',
   'palette.searchWithFiles': 'Cerca file, topic, messaggi…',
+  'palette.sheetTitle': 'Cerca',
   'palette.search': 'Cerca topic, messaggi…',
   'palette.recentProjects': 'Ultimi progetti',
   'palette.projects': 'Progetti',
