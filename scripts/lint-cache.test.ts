@@ -1,4 +1,4 @@
-/** @covers GATE-09, GATE-31 */
+/** @covers GATE-09, GATE-32 */
 import { describe, expect, it, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

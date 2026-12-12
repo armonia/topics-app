@@ -1153,7 +1153,7 @@ SHALL contare) e uscire non-zero quando il p50 supera 15 minuti o il p90 supera 
 - **WHEN** si calcola la latenza
 - **THEN** il verdetto SHALL finire all'ultimo job che decide, non al job di pulizia
 
-### Requirement: GATE-27 — Su main si unisce dalla merge queue, con un solo check richiesto `verdict` e la suite piena sul gruppo
+### Requirement: GATE-28 — Su main si unisce dalla merge queue, con un solo check richiesto `verdict` e la suite piena sul gruppo
 
 `ci.yml` SHALL partire su `merge_group` (`checks_requested`) e il suo gruppo NON SHALL essere annullato dal
 workflow, solo dalla coda. Il check richiesto da main SHALL essere uno solo, `verdict`: gira su
@@ -1174,12 +1174,12 @@ gamba macOS girano, e nessun passo di riduzione guidato dal diff e' raggiungibil
 - **GIVEN** `e2e` in `failure` o `gates` in `cancelled`
 - **THEN** `verdict` SHALL uscire 1, mentre `tauri` saltato per scelta lascia `verdict` a 0
 
-### Requirement: GATE-28 — Sulla PR gli e2e sono quelli scelti dal diff e partono in un'ondata
+### Requirement: GATE-29 — Sulla PR gli e2e sono quelli scelti dal diff e partono in un'ondata
 
 Su `pull_request` le shard e2e SHALL leggere il piano di `changes` (non quello di `prepare-e2e`, che sulla PR
 non gira) e partire tutte insieme. Il bundle del client SHALL tornare dalla cache per hash di TUTTI i suoi
 ingressi (anche `shared/`), mai da una chiave fissa. Sul `merge_group` le shard NON SHALL leggere il piano
-ridotto della PR (vedi [[GATE-27]]).
+ridotto della PR (vedi [[GATE-28]]).
 
 #### Scenario: una PR che tocca il client
 - **GIVEN** una pull request
@@ -1189,7 +1189,7 @@ ridotto della PR (vedi [[GATE-27]]).
 - **GIVEN** la chiave della cache del bundle senza `shared/`, o fissa
 - **THEN** il test SHALL diventare rosso
 
-### Requirement: GATE-29 — Un job leggero va sul nodo solo se c'e' posto, su GitHub sotto il tetto di 40, e nel dubbio come oggi
+### Requirement: GATE-30 — Un job leggero va sul nodo solo se c'e' posto, su GitHub sotto il tetto di 40, e nel dubbio come oggi
 
 Oltre a [[GATE-25]], `scripts/light-placement.sh` SHALL mandare un job leggero di push o merge group sul
 pool `permanent-overflow` del nodo quando il nodo ha un posto libero (un runner governato online e inattivo),
@@ -1214,7 +1214,7 @@ in overflow. Se il conto dei job in corso non si legge SHALL valere la regola di
 - **GIVEN** un job nuovo con la label leggera
 - **THEN** il test di `JOBS_PER_RUN` SHALL diventare rosso finche' la costante non lo conta
 
-### Requirement: GATE-30 — Il governor del nodo ha un tetto di job su tutto il server, e i job `pn-*` non muoiono di fame
+### Requirement: GATE-31 — Il governor del nodo ha un tetto di job su tutto il server, e i job `pn-*` non muoiono di fame
 
 `deploy/permanent-node/ci-governor.py` SHALL tenere i job di runner sotto `CI_MAX_JOBS` su tutto il server,
 contando in corso, suite a mano, svegli, svegliati nello stesso giro, pinned e stuck. Un job urgente
@@ -1235,7 +1235,7 @@ su push e merge group senza poter fallire in silenzio.
 - **GIVEN** i runner del pool in pausa o occupati
 - **THEN** `ci-permanent-reserve.sh` SHALL non prenotare niente
 
-### Requirement: GATE-31 — Sulla PR `gates` e' leggero, i controlli pesanti girano in coda
+### Requirement: GATE-32 — Sulla PR `gates` e' leggero, i controlli pesanti girano in coda
 
 Su `pull_request` `gates` SHALL fare il lint dei soli file toccati (`scripts/lint.ts touched`), gli unit dei
 file toccati e i guard degli script CI solo se il diff tocca `scripts/`, `deploy/` o `.github/`; `gates-2` NON
@@ -1255,7 +1255,7 @@ configurazione del lint o al lockfile SHALL fare il lint intero (fail closed).
 #### Scenario: il lint intero tornato sulla PR
 - **THEN** il test SHALL diventare rosso
 
-### Requirement: GATE-32 — Main non rifà la suite che la coda ha gia' provato sullo stesso commit
+### Requirement: GATE-33 — Main non rifà la suite che la coda ha gia' provato sullo stesso commit
 
 Su un push a main `scripts/ci-supersede.ts queue-proof` SHALL cercare una run `merge_group` sullo stesso SHA
 con `verdict` verde in ogni tentativo; in quel caso `ci.yml` salta proof e supersede e il commit conta come
@@ -1271,7 +1271,7 @@ provato. Un `verdict` rosso in un tentativo, una run su un altro SHA o un errore
 #### Scenario: errore dell'API
 - **THEN** non e' provato e main stampa `proven=false`
 
-### Requirement: GATE-33 — Le shard e2e vanno sui runner nostri fino a quanti ce ne sono, il bundle mai su un runner effimero
+### Requirement: GATE-34 — Le shard e2e vanno sui runner nostri fino a quanti ce ne sono, il bundle mai su un runner effimero
 
 `scripts/e2e-placement.sh` SHALL dare a ogni shard la label di un runner nostro (PC o nodo) finche' ce ne
 sono, mai piu' shard che runner, la shard 0 per ultima; un conteggio non numerico o una label vuota contano
@@ -1287,7 +1287,7 @@ del nodo resta su GitHub. `prepare-e2e` SHALL andare sul runner di preparazione 
 #### Scenario: niente di nostro
 - **THEN** ogni shard su GitHub
 
-### Requirement: GATE-34 — Un job affamato si rilancia, un rosso vero no
+### Requirement: GATE-35 — Un job affamato si rilancia, un rosso vero no
 
 `scripts/ci-rerun-starved.sh` SHALL rilanciare una run annullata solo se i suoi job annullati non hanno mai
 avuto un runner, al massimo fino al secondo tentativo e solo se e' l'ultima run del ramo. Un annullamento
