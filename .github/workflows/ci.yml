@@ -2872,7 +2872,7 @@ jobs:
   # scripts/ci-supersede.test.ts fails when a new blocking job is missing here.
   inherit-verdict:
     name: inherited verdict
-    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, pr-e2e-plan, e2e, tauri]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2909,7 +2909,7 @@ jobs:
   # `needs` lists EVERY blocking job: scripts/ci-supersede.test.ts fails when one is missing.
   verdict:
     name: verdict
-    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, pr-e2e-plan, e2e, tauri]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
