@@ -115,8 +115,6 @@ export interface GrowthBaseline {
    */
   webkit?: {
     budget: { dom_nodes: number; retained_nodes: number };
-    /** Metrics printed but never failing: the WebKit live-node census follows GC timing. */
-    advisory?: RatioKey[];
     guards: GrowthGuards;
     baseline_cycle: number;
     cycles: number;
@@ -191,13 +189,7 @@ export function judge(m: GrowthMeasure, b: GrowthBaseline, notBefore?: Date): Gr
       blockers.push(`the ratio \`${key}\` is not a number (${JSON.stringify(got)}): the bench wrote a shape this gate cannot read`);
       continue;
     }
-    if (!within) {
-      if (webkit && b.webkit!.advisory?.includes(key)) {
-        rows.push(`  (advisory: ${key} is reported, not judged, on WebKit)`);
-      } else {
-        over.push(`${key}: x${got} > x${max} (${meaning})`);
-      }
-    }
+    if (!within) over.push(`${key}: x${got} > x${max} (${meaning})`);
   }
 
   const g = webkit ? b.webkit!.guards : b.guards;

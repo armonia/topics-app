@@ -226,17 +226,24 @@ describe("judge on WebKit", () => {
 
   it("holds WebKit to a tighter DOM budget than Chromium's, over its longer run", () => {
     expect(BASELINE.webkit!.budget.dom_nodes).toBeLessThan(BASELINE.budget.dom_nodes);
-    expect(BASELINE.webkit!.budget.retained_nodes).toBeLessThan(BASELINE.budget.dom_nodes);
     // x1.30 passes Chromium's x1.40 and must be red here.
     expect(judge(with_({ ratio: { dom_nodes: 1.3 } }), RECORDED).code).toBe(0);
     expect(judge(webkitWith({ ratio: { dom_nodes: 1.3 } }), RECORDED).code).toBe(1);
   });
 
-  it("reports live nodes as advisory on WebKit: GC timing must not turn main red", () => {
-    const o = judge(webkitWith({ ratio: { retained_nodes: 3.2 } }), RECORDED);
-    expect(o.code).toBe(0);
-    expect(o.over).toEqual([]);
-    expect(o.rows.join("\n")).toContain("advisory");
+  it("goes red on detached subtrees that stay alive while the attached DOM is flat", () => {
+    const o = judge(webkitWith({ ratio: { retained_nodes: 5 } }), RECORDED);
+    expect(o.code).toBe(1);
+    expect(o.over).toHaveLength(1);
+    expect(o.over[0]).toContain("retained_nodes");
+  });
+
+  it("keeps the live-nodes noise measured on unchanged code inside the recorded budget", () => {
+    // Ratios read on main across CI runs of one afternoon, same commit (card 6a1c7005).
+    for (const noise of [0.85, 1.26, 2.42, 3.08]) {
+      const o = judge(webkitWith({ ratio: { retained_nodes: noise } }), RECORDED);
+      expect({ noise, code: o.code, over: o.over }).toEqual({ noise, code: 0, over: [] });
+    }
   });
 
   it("refuses a WebKit run as short as a Chromium one", () => {
