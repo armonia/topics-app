@@ -196,8 +196,28 @@ fn message(home: &Path, argv: &[String]) -> i32 {
     if argv.first().map(String::as_str) != Some("send") {
         return unsupported(&format!("message {}", argv.first().map_or("", |s| s)));
     }
-    let (o, _) = opts(&argv[1..], &["channel", "target", "to", "account", "message", "thread-id", "reply-to", "media"], &[("-m", "--message"), ("-t", "--target")]);
-    let media = o.get("media").map(|m| engine::exp(m).display().to_string());
+    let (o, pos) = opts(&argv[1..], &["channel", "target", "to", "account", "message", "thread-id", "reply-to", "media", "file"], &[("-m", "--message"), ("-t", "--target")]);
+    // un'opzione che non conosciamo non si ignora: `--file` ignorato ha mandato un messaggio senza l'allegato (12/12)
+    const KNOWN: [&str; 9] = ["channel", "target", "to", "account", "message", "thread-id", "reply-to", "media", "file"];
+    if let Some(k) = o.keys().filter(|k| !KNOWN.contains(&k.as_str())).min() {
+        eprintln!("message send: opzione sconosciuta --{k} (note: {})", KNOWN.map(|k| format!("--{k}")).join(" "));
+        return 2;
+    }
+    if let Some(p) = pos.first() {
+        eprintln!("message send: argomento inatteso «{p}»");
+        return 2;
+    }
+    if o.contains_key("media") && o.contains_key("file") {
+        eprintln!("message send: un allegato per messaggio: usa --media oppure --file, non entrambi");
+        return 2;
+    }
+    let media = o.get("media").or(o.get("file")).map(|m| engine::exp(m).display().to_string());
+    if let Some(m) = media.as_deref().filter(|m| !m.contains("://")) {
+        if !Path::new(m).is_absolute() || !Path::new(m).exists() {
+            eprintln!("message send: l'allegato {m} deve essere un percorso assoluto di un file esistente");
+            return 2;
+        }
+    }
     if media.as_deref().is_some_and(|m| m.contains("://")) {
         return unsupported("message send --media con un indirizzo web (solo file locali)");
     }
