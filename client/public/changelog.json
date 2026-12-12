@@ -1,5 +1,38 @@
 [
   {
+    "version": "2.5.102",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "smistamento leggero, conteggi letti davvero e GitHub quando non si leggono (#3233)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.101",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "ci-governor: isteresi sul tetto di carico (#3227)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.100",
     "date": "2026-12-12",
     "sections": {
