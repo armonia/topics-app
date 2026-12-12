@@ -11,7 +11,7 @@ import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { E2E_BASE } from "./helpers/test-server";
+import { E2E_BASE, sessionTokenHeaders } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
@@ -72,6 +72,16 @@ test.describe("Todo: Ready and Waiting", () => {
     const ready = await createTask(request, { text: "Ready card", status: "todo" });
     const waiting = await createTask(request, { text: "Queued card", status: "todo", blockedByTaskId: blocker.id });
 
+    // A card parked until a future time (wait_reason + wait_minutes), created through the session door.
+    const sessionKey = `topic:${projectTopicId!.slice(0, 8)}`;
+    const deferredRes = await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks`, {
+      data: { text: "Deferred card", wait_reason: "Wait for tomorrow", wait_minutes: 600 },
+      headers: sessionTokenHeaders(sessionKey),
+    });
+    expect(deferredRes.status()).toBe(201);
+    const deferred = (await deferredRes.json()) as { id: string };
+    createdTasks.push(`${PROJECT_ID}:${deferred.id}`);
+
     await page.goto("/");
     await openBoard(page);
 
@@ -79,10 +89,12 @@ test.describe("Todo: Ready and Waiting", () => {
     await expect(column.locator(`[data-task-card="${ready.id}"]`)).toBeVisible({ timeout: 10000 });
     await expect(column.getByTestId("kanban-todo-ready-header")).toContainText("(1)");
     const toggle = column.getByTestId("kanban-todo-waiting-toggle");
-    await expect(toggle).toContainText("(1)");
+    await expect(toggle).toContainText("(2)");
     await expect(column.locator(`[data-task-card="${waiting.id}"]`)).toHaveCount(0);
+    await expect(column.locator(`[data-task-card="${deferred.id}"]`)).toHaveCount(0);
 
     await toggle.click();
+    await expect(column.locator(`[data-task-card="${deferred.id}"]`)).toBeVisible();
     await expect(column.locator(`[data-task-card="${waiting.id}"]`)).toBeVisible();
     await expect(column.locator(`[data-task-card="${waiting.id}"]`).getByTestId("card-blocked-by")).toBeVisible();
 

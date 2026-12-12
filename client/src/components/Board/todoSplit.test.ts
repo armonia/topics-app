@@ -20,4 +20,12 @@ describe('splitReadyWaiting', () => {
     expect((ready as unknown as Row[]).map((t) => t.id)).toEqual(['x']);
     expect((waiting as unknown as Row[]).map((t) => t.id)).toEqual(['a']);
   });
+
+  it('puts a deferred card and a card of a paused project in the waiting group', () => {
+    const deferred = { id: 'd', queueReason: { kind: 'deferred', tone: 'waiting', key: 'k' } };
+    const paused = { id: 'p', queueReason: { kind: 'project-paused', tone: 'waiting', key: 'k' } };
+    const { ready, waiting } = splitReadyWaiting([deferred, card('r', 'queued'), paused] as never[]);
+    expect((ready as unknown as Row[]).map((t) => t.id)).toEqual(['r']);
+    expect((waiting as unknown as Row[]).map((t) => t.id)).toEqual(['d', 'p']);
+  });
 });
