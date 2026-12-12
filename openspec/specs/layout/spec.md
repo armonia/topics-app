@@ -4671,3 +4671,15 @@ archive (shown archived, pinned) SHALL NOT play the exit.
 - **GIVEN** the column with a chat above other rows, ordinary motion preference
 - **WHEN** the user archives the chat from its context menu
 - **THEN** a copy of the row SHALL fade and slide left where it was, the row below SHALL travel up, and the copy SHALL be gone once played
+
+### Requirement: SIDEISLE-01 — An open project in the sidebar is one card
+
+An open project in the sidebar (tabs at the side) SHALL wrap its child rows in a
+single card, the same `sectionIsland` the project sidebar panels use, with the
+accordion arrow to the right of the project title. Every child row SHALL lie
+inside the card, at the phone, tablet and desktop widths. A «Project Kanban» row
+SHALL open the board filtered on the project.
+
+#### Scenario: an open project at the phone width
+- **GIVEN** the tabs at the side and a project with several chats, open
+- **THEN** every child row SHALL lie inside the project's card and the arrow SHALL start to the right of the title
