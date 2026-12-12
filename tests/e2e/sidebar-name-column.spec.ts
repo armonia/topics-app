@@ -106,6 +106,12 @@ test.describe("sidebar: the name column", () => {
     const sidebar = page.locator('[aria-label="Topics sidebar"]');
     await expect(sidebar.locator(`[aria-label="ROWALIGN-colour-${stamp}"] [data-topic-color]`)).toBeVisible({ timeout: 10000 });
     await expect(sidebar.locator(`[aria-label="ROWALIGN-plain-${stamp}"] [data-row-name="chat"]`)).toBeVisible();
+    // A project row keeps its favicon slot while the icon probe is in flight
+    // (`projectGlyphSlotShown`: only a settled «none» drops it). Measured
+    // before the probe answered, the seeded project read glyph=true. Wait for
+    // the answer: the project's favicon slot is gone once it says «none».
+    await expect(sidebar.locator('[data-row-name="project"]').first()).toBeVisible();
+    await expect(sidebar.locator('[data-row-glyph-slot="favicon"]')).toHaveCount(0, { timeout: 10000 });
 
     const names = await readNames(page);
     expect(names.length, "no sidebar name was measurable").toBeGreaterThan(1);

@@ -105,10 +105,18 @@ test.describe("sidebar utility names", () => {
       await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: testInfo.outputPath(`sidebar-nomi-${width}.png`) });
 
       // A name is whole or not drawn at all, never cut, and which one is fixed
-      // by the width: under 210px of nav row (the 180 column) the tiles are
-      // icon-only, at 256 both names are drawn (LAYOUT-43). Either way the
+      // by the width: under 210px of nav row the tiles are icon-only, at 256
+      // both names are drawn (LAYOUT-43). Either way the
       // tile keeps its name for the pointer and a screen reader.
-      const drawn = width >= 256;
+      // The tile's container query (@[210px]) decides, so the expectation is
+      // read from that container's measured width, never guessed from the column.
+      const navRow = await page.getByTestId("sidebar-automations").evaluate((el) => {
+        const c = el.closest(".\\@container");
+        return c ? c.getBoundingClientRect().width : -1;
+      });
+      expect(navRow, "the nav row is a size container").toBeGreaterThan(0);
+      const drawn = navRow >= 210;
+      if (width >= 256) expect(drawn, `at ${width}px the nav row (${navRow}px) draws the names`).toBe(true);
       for (const [label, n] of [["automations", auto], ["board", board]] as const) {
         expect(n, `the ${label} tile has a name box`).not.toBeNull();
         expect(n!.scrollWidth, `${label} name cut: ${JSON.stringify(n)}`).toBeLessThanOrEqual(n!.clientWidth);
