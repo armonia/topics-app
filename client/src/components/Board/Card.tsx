@@ -3,7 +3,7 @@ import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExterna
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
-import { AlarmClock, AlertTriangle, ArchiveRestore, ArrowRightLeft, CalendarClock, CircleHelp, CircleSlash, ClipboardList, Clock, Copy, GitBranch, Link2, ListTree, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Square, Timer, Trash2, UserRound, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArchiveRestore, ArrowRightLeft, CalendarClock, ChevronRight, CircleHelp, CircleSlash, ClipboardList, Clock, Copy, GitBranch, Link2, ListTree, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Square, Timer, Trash2, UserRound, X } from 'lucide-react';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
@@ -18,6 +18,7 @@ import { TextField } from '../../ui/primitives/Field';
 import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, subtaskWorkChip, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
 import { deferredToFoot } from './deferredCards';
+import { splitReadyWaiting, readWaitingOpen, writeWaitingOpen } from './todoSplit';
 import { recallColumnPages, rememberColumnPages } from '../../lib/columnPages';
 import { cardCommentsFromRow, cardDetailNeed, isMachineVoice, selectCardComments, showsCardThread, type CardComments } from './cardComments';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -171,6 +172,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
     return () => window.clearInterval(timer);
   }, []);
   const tasks = useMemo(() => (archived ? allTasks : deferredToFoot(allTasks, tasksById, clock)), [allTasks, tasksById, archived, clock]);
+  // Todo only: the cards that wait (by the server's `queueReason.tone`) sit in a folded group under the ready ones.
+  const splitTodo = status === 'todo' && !archived;
+  const split = useMemo(() => (splitTodo ? splitReadyWaiting(allTasks) : null), [splitTodo, allTasks]);
+  const [waitingOpen, setWaitingOpen] = useState(() => readWaitingOpen(paneBoardId));
+  const toggleWaiting = () => { const next = !waitingOpen; setWaitingOpen(next); writeWaitingOpen(paneBoardId, next); };
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
   const submit = () => { const v = text.trim(); if (v) { onCreate(v); } setText(''); setAdding(false); };
@@ -199,7 +205,9 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // SortableContext value, which re-renders every `useSortable` card under it
   // at identical props. Same ids in the same order = the same array.
   const virtualized = status === 'backlog' || status === 'todo' || status === 'in_progress';
-  const sortableRows = virtualized ? tasks : slice.rows;
+  const readyTasks = split ? split.ready : tasks;
+  const waitingTasks = split && waitingOpen ? split.waiting : [];
+  const sortableRows = virtualized ? [...readyTasks, ...waitingTasks] : slice.rows;
   const idsKey = sortableRows.map((t) => t.id).join('\n');
   const itemIds = useMemo(() => (idsKey ? idsKey.split('\n') : []), [idsKey]);
   const onVirtualScroll = useCallback((element: HTMLDivElement | null) => {
@@ -363,15 +371,34 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
         {draft && <DraftCard draft={draft} />}
+        {split && split.waiting.length > 0 && (
+          <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>
+        )}
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           {virtualized ? (
             <VirtualizedCards
-              tasks={tasks}
+              tasks={readyTasks}
               activeId={activeId}
               viewport={virtualViewport}
               renderCard={renderCard}
             />
           ) : slice.rows.map((t) => renderCard(t))}
+          {split && split.waiting.length > 0 && (
+            <>
+              <Button
+                variant="ghost"
+                size="compact"
+                onClick={toggleWaiting}
+                expanded={waitingOpen}
+                testId="kanban-todo-waiting-toggle"
+                className="w-full justify-start font-semibold"
+              >
+                <ChevronRight className={`h-3.5 w-3.5 transition-transform ${waitingOpen ? 'rotate-90' : ''}`} aria-hidden />
+                {tr('board.column.waiting', { n: split.waiting.length })}
+              </Button>
+              {waitingOpen && <div data-testid="kanban-todo-waiting" className="space-y-2">{split.waiting.map((t) => renderCard(t))}</div>}
+            </>
+          )}
         </SortableContext>
         {/* La coda della colonna: quante card ci sono ancora e il gesto per
             tirarne su un'altra pagina. Si dice il numero perché una colonna
