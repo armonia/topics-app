@@ -2,7 +2,7 @@
  * THE PROJECT'S QUOTA BRAKE (project quota limits, USAGE-32/30).
  *
  * A project pauses when its last-24h points (`server/usage/project-quota.ts`)
- * go past its limit. A project nobody configured has no limit for now (the default is decided in `resolveProjectLimit`, card 64b1f052). Pausing is
+ * go past its limit. A project nobody configured uses the default of Settings (`resolveProjectLimit`); "None" is a person's explicit choice. Pausing is
  * a STATE, not an event: `project_quota.paused_at` is set once, read from
  * everywhere (dispatcher, `spawn_agent`, the goal nudge, every UI surface),
  * and cleared by one of the two confirmations:
