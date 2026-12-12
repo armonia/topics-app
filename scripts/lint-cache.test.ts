@@ -89,4 +89,19 @@ describe("runTouched never lets a pull request pass unlinted", () => {
     expect(calls).not.toContain("bun run lint");
     expect(calls.some((c) => c.endsWith("server/lib/beat.ts"))).toBe(true);
   });
+
+  // A worktree without client deps must not pass the narrow lint: check-client-deps red
+  // (97 = NOT MEASURED) is the exit code even when every eslint target is green.
+  test("a narrow diff propagates a check-client-deps failure with eslint green", () => {
+    const calls: string[] = [];
+    const run: RunProcess = (cmd, args) => {
+      calls.push([cmd, ...args].join(" "));
+      if (cmd === "git") return { status: 0, stdout: "server/lib/beat.ts\nclient/src/a.tsx\n", stderr: "" };
+      if (cmd === "bun" && args.join(" ") === "run scripts/check-client-deps.ts") return { status: 97 };
+      return { status: 0 };
+    };
+    expect(runTouched("/repo", "origin/main", run)).toBe(97);
+    expect(calls).toContain("bun run scripts/check-client-deps.ts");
+    expect(calls).not.toContain("bun run lint");
+  });
 });

@@ -163,6 +163,10 @@ jobs:
       superseded: ${{ steps.supersede.outputs.superseded }}
       # On a pull request: true when e2e or unit run a SUBSET of what main runs.
       reduced: ${{ steps.impact.outputs.reduced }}
+      # ON A PULL REQUEST the e2e plan is made here ("Plan the e2e shards of this pull
+      # request" below) and prepare-e2e is skipped. Empty on merge_group and push.
+      e2e_plan_ok: ${{ steps.pr-plan.outputs.ok }}
+      e2e_shards: ${{ steps.pr-plan.outputs.shards }}
     steps:
       # Only the directories the script reads: it builds the import closure of what
       # the macOS and Windows legs execute (scripts/ci-changes.ts, osSensitiveFiles),
@@ -281,6 +285,69 @@ jobs:
         run: bun run scripts/ci-changes.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
+
+      # THE E2E PLAN OF A PULL REQUEST, MADE IN THIS JOB (verdict of a PR in minutes).
+      # It was `prepare-e2e`, a job of its own after `changes` and `e2e placement`: it
+      # queued for a runner and installed the deps again for ~30 s of work, and on a PR
+      # it ended at p50 5.2, p90 12.8 min from the start of the run (68 runs). Here the
+      # diff is already fetched (step `impact`), so the shards start right after `changes`,
+      # in one wave: no prepare-e2e, no client-bundle in front of them.
+      # ONLY pull_request: merge_group and push keep prepare-e2e and the whole tier
+      # (scripts/ci-pr-jobs.test.ts). Fails open: no `ok`, every shard runs the whole tier.
+      - name: Setup Node (plan of the PR)
+        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.e2e == 'true' }}
+        continue-on-error: true
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      # Restore only: the shards save this key after rebuilding node-pty, which this job skips.
+      - name: Restore node_modules (plan of the PR)
+        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.e2e == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            client/node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
+
+      - name: Plan the e2e shards of this pull request
+        id: pr-plan
+        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.e2e == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          E2E_TIER: pr
+        run: |
+          git sparse-checkout disable
+          bun install --frozen-lockfile --ignore-scripts
+          (cd client && bun install --frozen-lockfile)
+          only=()
+          if bun run scripts/ci-impact.ts --base "origin/${{ github.base_ref }}" --plan-out only.json && [ -f only.json ]; then
+            only=(--only only.json)
+          fi
+          # 16 = 8 runners x 2 Playwright processes, as in prepare-e2e.
+          bun run scripts/e2e-plan-shards.ts 16 --out plan "${only[@]}"
+          if [ "${#only[@]}" -gt 0 ]; then
+            last=0
+            for f in plan/shard-*.txt; do
+              n="${f##*/shard-}"; n="${n%.txt}"
+              if [ -s "$f" ] && [ "$n" -gt "$last" ]; then last=$n; fi
+            done
+            list="0"; for i in $(seq 1 $(( (last + 1) / 2 ))); do list="$list, $i"; done
+            echo "shards=[$list]" >> "$GITHUB_OUTPUT"
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the e2e plan of the PR
+        if: ${{ steps.pr-plan.outputs.ok == 'true' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-plan-pr
+          path: plan/
+          retention-days: 1
 
   # THE UNIT SUITE: ONE JOB, ONE `bun test` PROCESS PER FILE, FOUR AT A TIME.
   #
@@ -1683,7 +1750,9 @@ jobs:
   prepare-e2e:
     timeout-minutes: 10
     needs: [changes, hcloud]
-    if: ${{ !cancelled() && needs.changes.result == 'success' }}
+    # Not on a pull request: `changes` makes its plan. Merge group and push plan the
+    # whole tier here, as always.
+    if: ${{ !cancelled() && needs.changes.result == 'success' && github.event_name != 'pull_request' }}
     # No prep runner online: the run's booked Hetzner runners (`bundle`, permanent, they take a shard after it) before
     # GitHub, or the booked runners sit idle while this job queues there (11/12, run 48696908665).
     runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && (fromJSON(needs.hcloud.outputs.placement || '{}').prep || fromJSON(needs.hcloud.outputs.placement || '{}').bundle) || 'ubuntu-24.04' }}
@@ -1863,7 +1932,10 @@ jobs:
     timeout-minutes: 22
     continue-on-error: true
     needs: [changes, hcloud]
-    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' }}
+    # Not on a pull request: there every shard restores the bundle from the cache keyed
+    # by the hash of its inputs (see the e2e job), so no shard waits for this job (it
+    # ended at p50 4.6 min on 68 PR runs). Merge group and push: unchanged.
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' && github.event_name != 'pull_request' }}
     # Never the permanent-light pool: this job runs for seconds but queued 7-15 minutes
     # behind the long jobs of every other run on the 7 shared runners (runs 46784761643
     # and 46781449405), and all nine e2e shards wait for it.
@@ -1925,7 +1997,8 @@ jobs:
     # forever for runners already given back. A re-run shard goes to ubuntu-latest.
     runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
     needs: [changes, prepare-e2e, hcloud, client-bundle]
-    if: ${{ !cancelled() && needs.prepare-e2e.result == 'success' }}
+    # On a pull request prepare-e2e is skipped on purpose and the plan comes from `changes`.
+    if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}
     # WHEN NOTHING THE SHARDS READ HAS CHANGED the matrix is the single job `e2e (0)`
     # and only its first step runs; every other step of this job carries
     # `needs.changes.outputs.e2e != 'false'`. It ends `success`, which is what the
@@ -2016,7 +2089,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.e2e == 'false' && '[0]' || (github.event_name == 'pull_request' && (needs.prepare-e2e.outputs.shards || '[0, 1, 2, 3, 4, 5, 6, 7, 8]') || '[1, 2, 3, 4, 5, 6, 7, 8]')) }}
+        shard: ${{ fromJSON(needs.changes.outputs.e2e == 'false' && '[0]' || (github.event_name == 'pull_request' && (needs.changes.outputs.e2e_shards || '[0, 1, 2, 3, 4, 5, 6, 7, 8]') || '[1, 2, 3, 4, 5, 6, 7, 8]')) }}
     steps:
       - name: Nothing the e2e shards read has changed
         if: ${{ needs.changes.outputs.e2e == 'false' }}
@@ -2154,6 +2227,25 @@ jobs:
           name: client-bundle
           path: public/
 
+      # A PULL REQUEST HAS NO client-bundle JOB: the bundle is cached by the hash of EVERY
+      # file the build reads (client/, shared/, the build scripts and the server/lib files
+      # they import, package.json for the version, the lockfiles, Bun). Same key = same
+      # inputs = same bundle; the build sha shown in the app is set to that hash below, so
+      # a hit never carries the identity of another commit. Miss: built here, saved after.
+      - name: Key of the client bundle (pull request)
+        id: bundle-key
+        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.e2e != 'false' }}
+        run: echo "key=client-bundle-v1-${{ runner.os }}-${{ hashFiles('client/**', '!client/node_modules/**', 'shared/**', 'scripts/build-client.ts', 'scripts/build-client-publish.ts', 'server/lib/client-bundle.ts', 'server/lib/path-containment.ts', 'server/lib/real-path.ts', 'package.json', 'bun.lock', '.bun-version') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the client bundle by input hash (pull request)
+        id: bundle-cache
+        if: ${{ steps.bundle-key.outputs.key != '' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: public/
+          key: ${{ steps.bundle-key.outputs.key }}
+
       # The browsers by Playwright version (a hosted runner starts empty; ours keep them).
       - name: Read the Playwright version
         id: pw-version
@@ -2174,11 +2266,16 @@ jobs:
         shell: bash scripts/e2e-stop-on-red.sh {0}
         env:
           E2E_STOP_TOKEN: ${{ github.token }}
-          BUNDLE_OUTCOME: ${{ steps.bundle.outcome }}
+          BUNDLE_OUTCOME: ${{ (steps.bundle.outcome == 'success' || steps.bundle-cache.outputs.cache-hit == 'true') && 'success' || steps.bundle.outcome }}
+          # A bundle built for the cache is named by its inputs, not by this commit.
+          TOPICS_BUILD_SHA: ${{ steps.bundle-key.outputs.key != '' && format('in-{0}', steps.bundle-key.outputs.key) || '' }}
         run: |
           build_log="$RUNNER_TEMP/build-client.log"
           if [ "$BUNDLE_OUTCOME" = success ] && [ -f public/index.html ]; then
-            echo "client bundle from the client-bundle job: no build here" > "$build_log"
+            echo "client bundle from the client-bundle job or the cache: no build here" > "$build_log"
+            # A cached bundle keeps its old mtimes: global-setup would read it as older than
+            # this checkout. Its inputs are the ones of its key, so it is current.
+            find public -type f -exec touch {} +
             true &
           else
             bun run build:client > "$build_log" 2>&1 &
@@ -2211,6 +2308,14 @@ jobs:
           fi
           cat "$build_log"
 
+      - name: Save the client bundle by input hash (pull request)
+        if: ${{ steps.bundle-key.outputs.key != '' && steps.bundle-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: public/
+          key: ${{ steps.bundle-key.outputs.key }}
+
       # global-setup.ts and server/browser-service.ts auto-discover a cached
       # Chromium only under macOS's `~/Library/Caches/ms-playwright` layout,
       # so that lookup finds nothing on a Linux runner. Resolve the binary
@@ -2229,7 +2334,7 @@ jobs:
           echo "path=$bin" >> "$GITHUB_OUTPUT"
 
       - name: Scarica il piano di sharding
-        if: ${{ matrix.shard != 0 && needs.prepare-e2e.outputs.plan-ok == 'true' }}
+        if: ${{ matrix.shard != 0 && (github.event_name == 'pull_request' && needs.changes.outputs.e2e_plan_ok || needs.prepare-e2e.outputs.plan-ok) == 'true' }}
         uses: actions/download-artifact@v4
         with:
           name: e2e-plan-pr
