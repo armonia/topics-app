@@ -2322,10 +2322,10 @@ input[type="range"]::-webkit-slider-thumb {
   /* The floor is the number (up to «100%»): a flex item's own minimum is its
    * text's width, so without an explicit floor the words never gave way. */
   .row-card:hover > .project-hub-hint { display: inline-flex; flex-wrap: wrap; flex: 0 1 auto; min-width: 4.5ch; height: 16px; line-height: 16px; overflow: hidden; }
-  /* Since LAYOUT-43 the chevron trails the name, so the caps leave it 22 more
-   * (measured with its 24 box), and the name does not grow: the arrow stays beside it. */
-  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 100px); }
-  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 128px); }
+  /* Since LAYOUT-43 the chevron trails the name, so the caps leave it 10 more
+   * (2 of flow plus a gap), and the name does not grow: the arrow stays beside it. */
+  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px); }
+  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
 }
 
