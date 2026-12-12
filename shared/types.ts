@@ -1513,7 +1513,7 @@ export interface Machine {
   /** Cards this node may run at once, as declared (1-8). `null` = the default of its kind. */
   slots: number | null;
   /** The Cloud Claude row only: sessions alive, the seats measured against the account and why they last changed. */
-  cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null } | null;
+  cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null; pace?: { account: string; usedPct: number; ratePerHour: number; allowedPerHour: number; resetsAtMs: number | null; over: boolean }[] } | null;
   /** Coding model ids the node last reported it can run (heartbeat probe); absent = not reported yet. */
   models?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
