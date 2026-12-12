@@ -27,6 +27,7 @@
  *
  * Screenshots for the delivery review go to ~/.topics/media/board-tabella.
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -74,8 +75,8 @@ async function createTask(request: Req, seed: Seed): Promise<string> {
 }
 
 async function openGlobalBoard(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 

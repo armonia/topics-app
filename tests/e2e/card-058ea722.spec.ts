@@ -265,11 +265,25 @@ test.describe("card 058ea722: spacing, pinned names, attachments, ghost card", (
       expect(darkroom, "the standalone chat is in the tree: " + JSON.stringify(names)).toBeTruthy();
       expect(finance!.hasGlyph, "a project without a favicon draws no glyph box").toBe(false);
       expect(finance!.gutter, `its name starts right after the accordion: ${JSON.stringify(finance)}`).toBeLessThanOrEqual(SIDEBAR_LABEL_GUTTER_BARE_MAX);
-      // Since LAYOUT-43 the project's accordion trails its title, so the name
-      // opens the row: never later than a chat's, which keeps its own column.
-      expect(finance!.gutter, "and never after a chat without a glyph").toBeLessThanOrEqual(darkroom!.gutter);
-      // The Board is no longer a row of this column but a tile of the nav row
-      // (LAYOUT-43): its glyph sits over its name, so it has no gutter here.
+      // Since LAYOUT-43 the project's accordion trails its title, so nothing
+      // comes before the name: it starts at its own row's padding, exactly.
+      const financeRowPad = await projectRow(page, /e2e-058-finance/).evaluate((row) => {
+        const tree = document.querySelector('[role="tree"]');
+        const left = (tree?.parentElement ?? tree)!.getBoundingClientRect().left;
+        return row.getBoundingClientRect().left + parseFloat(getComputedStyle(row).paddingLeft) - left;
+      });
+      expect(Math.abs(finance!.gutter - financeRowPad), `the name opens its row: ${JSON.stringify(finance)} vs ${financeRowPad}`).toBeLessThanOrEqual(1);
+      // A chat keeps its leading accordion column, one box and a gap further in.
+      expect(darkroom!.gutter - finance!.gutter, "a chat's name sits one accordion box after a project's").toBeGreaterThan(0);
+      // The Board is a tile of the nav row (LAYOUT-43): its glyph sits OVER its name.
+      // Under 210px of nav row the label steps aside and the tile is named by aria-label.
+      const boardTile = await page.getByTestId("sidebar-board-generale").evaluate((tile) => {
+        const glyph = tile.querySelector("svg")!.getBoundingClientRect();
+        const name = tile.querySelector("[data-row-name]")!.getBoundingClientRect();
+        return { glyphBottom: glyph.bottom, nameTop: name.top, nameShown: name.height > 0, label: tile.getAttribute("aria-label") };
+      });
+      if (boardTile.nameShown) expect(boardTile.glyphBottom, `${width}px: the Board glyph is over its name`).toBeLessThanOrEqual(boardTile.nameTop + 0.5);
+      else expect(boardTile.label, `${width}px: an icon-only Board tile is named`).toMatch(/Board/);
 
       await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: `${SHOTS}/sidebar-${width}.png` });
     }

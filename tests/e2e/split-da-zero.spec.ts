@@ -33,6 +33,30 @@ const cells = (page: Page) => page.locator("[data-split-card]");
 const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
 const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-label="${name}"]`).first();
 
+/**
+ * The dragover a native drag owes the page at (x, y), fired there.
+ *
+ * Under Playwright, Chromium hands the page only some of a drag's dragovers
+ * and fires none of the periodic ones a real drag does. Measured with a
+ * capture listener on window, 12 pointer steps: on main 8 reached the page
+ * (the target never did; main passed because its last delivered step, x=1060,
+ * fell inside the target's centre band), on this branch 7, none after the
+ * left cell's edge band, two frames of wait per step or not. A person's drag
+ * keeps firing at rest, so the preview at the target is what this test owes:
+ * the pointer goes there, and the dragover that lands is fired at that point
+ * with the payload a row carries (`startPaneDrag`, PANEL_ID).
+ */
+async function dragoverAt(page: Page, x: number, y: number, paneId: string): Promise<void> {
+  await page.mouse.move(x, y);
+  await page.evaluate(({ x, y, paneId }) => {
+    const target = document.elementFromPoint(x, y);
+    if (!target) throw new Error(`nothing at ${x},${y}`);
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData("application/x-panel-id", paneId);
+    target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer }));
+  }, { x, y, paneId });
+}
+
 /** The row menu's Layout level, then one side. */
 async function openBeside(page: Page, name: string, side: RegExp): Promise<void> {
   await row(page, name).click({ button: "right" });
@@ -249,16 +273,9 @@ test.describe("split, from zero", () => {
     await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 6, { steps: 4 });
     // The pane body, above the composer (which takes drops of its own).
     await page.mouse.move(right.x + right.width / 2, right.y + right.height / 3, { steps: 12 });
+    await dragoverAt(page, right.x + right.width / 2, right.y + right.height / 3, a.id);
     const centerOverlay = page.locator('[data-grid-split-overlay="center"]');
-    // Chromium drops the dragover of a step that lands while the page is still
-    // painting the previous preview (measured: the window got none past the
-    // left cell's edge band). A nudge at the target, repeated, delivers the last one.
-    let nudge = 0;
-    await expect.poll(async () => {
-      nudge = 1 - nudge;
-      await page.mouse.move(right.x + right.width / 2 + nudge, right.y + right.height / 3);
-      return centerOverlay.isVisible();
-    }, { timeout: 5_000 }).toBe(true);
+    await expect(centerOverlay).toBeVisible({ timeout: 5_000 });
     await expect(centerOverlay).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(centerOverlay.locator("[data-drop-label]")).toContainText(a.name);
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2, { steps: 8 });
