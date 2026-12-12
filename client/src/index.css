@@ -2327,6 +2327,13 @@ input[type="range"]::-webkit-slider-thumb {
   .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px); }
   .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
+  /* Who gives way when the row is short (an open project inside its island,
+   * a wide font): the hint's words, then the hub's signals, never the number
+   * or the name (name > arrow > share > signals). The signals' shrink factor
+   * is a rounding error next to the hint's, so they keep their width until
+   * the hint stands at its floor; then they wrap, a whole icon at a time, onto
+   * a second line the fixed height hides. Their tooltips say the same. */
+  .row-card:hover:has(> .project-hub-hint) > .project-hub-signals { flex: 0 0.001 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; }
 }
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────
