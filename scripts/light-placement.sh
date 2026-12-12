@@ -84,7 +84,7 @@ POOL=${LIGHT_POOL:-permanent-light}
 RELEASE_POOL=${RELEASE_POOL:-permanent-release}
 RELEASE_LABEL=${RELEASE_LABEL:-rilascio}
 OVERFLOW_POOL=${OVERFLOW_POOL:-permanent-overflow}
-HOSTED_SLOTS=${HOSTED_SLOTS:-20}
+HOSTED_SLOTS=${HOSTED_SLOTS:-40}  # the org's real hosted cap since 12/12 (it was the Free plan's 20)
 HOSTED_CAP=${HOSTED_CAP:-40}
 ORG_ACTIVE_H=${ORG_ACTIVE_H:-24}      # other org repos pushed within this many hours are the ones that can have active runs
 ORG_MAX_CALLS=${ORG_MAX_CALLS:-80}    # REST calls the org count may spend; more means incomplete, so fail open
@@ -177,6 +177,21 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0
   [ "$n" -gt 0 ] || { echo ""; return; }
+  # A pull request goes to GitHub while the hosted queue has room (12/12, fake PR #3204: verdict at 31.7 min because one
+  # idle light runner sent all 9 light jobs to the 2 light runners of the node at its governor cap, unit 0-3 and tauri
+  # waited up to 14 min, GitHub started them in 2 s). The pool only when it has an idle runner for every job of the run,
+  # or when GitHub is full. Room: no hosted job queued in this repo (queued only happens at the cap, no org reads), else
+  # the org count of the push branch below within HOSTED_CAP. Any unreadable count: the rule below, as before.
+  if [ "$EVENT_NAME" = "pull_request" ] && [[ ${JOBS_PER_RUN:-} =~ ^[1-9][0-9]*$ ]] &&
+    ! [ "$(online_with "$POOL" idle)" -ge "$JOBS_PER_RUN" ] 2>/dev/null; then
+    read -r ql qh qr hr <<<"$(queued_counts)"
+    echo "pr: light=${ql:-?}/$n hosted=${qh:-?} hosted-running=${hr:-?}" >&2
+    [ "${qh:-}" = 0 ] && { echo ""; return; }
+    if [[ ${qh:-} =~ ^[0-9]+$ && ${hr:-} =~ ^[0-9]+$ ]]; then
+      ho=$(org_hosted_others 2>/dev/null)
+      if [[ $ho =~ ^[0-9]+$ ]] && [ $((hr + qh + ho + JOBS_PER_RUN)) -le "$HOSTED_CAP" ]; then echo ""; return; fi
+    fi
+  fi
   # 10/12: queued_counts costs up to 2 + MAX_RUNS REST calls per CI run on the shared quota of
   # RUNNER_ADMIN_TOKEN. An idle online light runner means the light queue is empty in practice
   # (it takes the next job at once), so the comparison would pick the pool anyway: skip it.

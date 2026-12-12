@@ -2659,7 +2659,10 @@ jobs:
     # success() of a plain `if` would skip tauri whenever process-groups is skipped
     # or red, so the status is spelled out here, and only a cancelled run stops it.
     needs: [changes, process-groups, light-placement]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.tauri != 'false' }}
+    # NOT ON A PULL REQUEST (12/12): `verdict` needs tauri, and a `needs` cannot change per event, so a running tauri held
+    # the PR verdict (run 48924888633: verdict started the second tauri ended). The merge queue still runs it on every
+    # tree main will get, so a tauri break is caught before main, one queue round later than before.
+    if: ${{ !cancelled() && needs.changes.result == 'success' && github.event_name != 'pull_request' && needs.changes.outputs.tauri != 'false' }}
     strategy:
       fail-fast: false
       matrix:
