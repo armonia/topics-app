@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.99 — 2026-12-12
+
+### Sotto il cofano
+- le PR mettono i job leggeri su GitHub quando ha posto, tauri fuori dal verdict della PR (#3216)
+
 ## 2.5.98 — 2026-12-12
 
 ### Sotto il cofano
