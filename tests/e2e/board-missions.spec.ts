@@ -28,6 +28,7 @@ import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjec
 import { mkdirSync, writeFileSync } from "fs";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
@@ -64,22 +65,7 @@ async function openProjectBoard(page: Page) {
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
 
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const count = await triggers.count();
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    const clicked = await t.click({ timeout: 3000 }).then(() => true, () => false);
-    if (!clicked) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) {
-      opened = true;
-      break;
-    }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }

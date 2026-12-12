@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /**
  * Helper condiviso per le pane utility (Dashboard, Board).
@@ -40,4 +40,29 @@ export async function openAddMenuPane(
   const row = page.getByTestId(`pane-add-menu-${type}`);
   await row.waitFor({ state: "visible", timeout: 5000 });
   await row.click();
+}
+
+/**
+ * Opens the add-pane «+» menu that carries `itemTestId` and returns that item,
+ * visible and ready to click. Throws when no «+» offers it.
+ *
+ * Since LAYOUT-43 a project window whose tabs live in the sidebar has no «+»
+ * in its own tab bar: the project's «+» is the one on its sidebar row, inside
+ * the hover rail (`.row-actions`, transparent and untouchable until the row is
+ * hovered). So every trigger is hovered before it is clicked; the triggers of
+ * the content area keep working as before. The last trigger is tried first:
+ * the innermost bar, then the sidebar rows of the open projects.
+ */
+export async function openAddMenuItem(page: Page, itemTestId = "pane-add-menu-kanban"): Promise<Locator> {
+  const triggers = page.getByTestId("pane-add-menu-trigger");
+  const item = page.getByTestId(itemTestId);
+  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
+    const t = triggers.nth(i);
+    if (!(await t.isVisible().catch(() => false))) continue;
+    await t.hover({ force: true, timeout: 3000 }).catch(() => {});
+    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
+    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) return item;
+    await page.keyboard.press("Escape");
+  }
+  throw new Error(`no + menu with a ${itemTestId} entry found`);
 }

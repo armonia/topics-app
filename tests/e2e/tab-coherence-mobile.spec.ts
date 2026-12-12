@@ -120,6 +120,8 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       const tessera = root.querySelector('[data-testid="pinned-tile"]');
       const righe = Array.from(root.querySelectorAll('[role="treeitem"]'))
         .filter((e) => !e.closest('[data-testid^="pinned-tile"]'))
+        // The nav row's tiles (LAYOUT-43) sit side by side: not rows of the list.
+        .filter((e) => !e.closest('[data-testid="sidebar-nav-row"]'))
         .filter((e) => e.getBoundingClientRect().width > 100);
       if (!tessera || !righe.length) return null;
       return { tessera: profilo(tessera), riga: profilo(righe[0]) };
@@ -190,6 +192,8 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       if (!root) return null;
       const righe = Array.from(root.querySelectorAll('[role="treeitem"]'))
         .filter((e) => !e.closest('[data-testid^="pinned-tile"]'))
+        // The nav row's tiles (LAYOUT-43) sit side by side: not rows of the list.
+        .filter((e) => !e.closest('[data-testid="sidebar-nav-row"]'))
         .filter((e) => e.getBoundingClientRect().width > 100);
       const scelta = righe.find((e) => (e.textContent ?? "").includes(nome));
       const riposo = righe.find((e) => !(e.textContent ?? "").includes(nome));
@@ -238,6 +242,8 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       if (!root) return null;
       const candidate = Array.from(root.querySelectorAll('[role="treeitem"]'))
         .filter((e) => !e.closest('[data-testid^="pinned-tile"]'))
+        // The nav row's tiles (LAYOUT-43) sit side by side: not rows of the list.
+        .filter((e) => !e.closest('[data-testid="sidebar-nav-row"]'))
         .filter((e) => e.getBoundingClientRect().width > 100);
       // Only DIRECT siblings: two rows at different levels owe each other no
       // step. The group is picked as the LARGEST set sharing a parent, not by
