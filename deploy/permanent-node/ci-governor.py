@@ -781,14 +781,14 @@ def selftest():
     # for a job whose labels it carries, so the four woke for nothing until they carried permanent-light too.
     LR = "armonia/topics-app"
     labs_old = fz({"permanent", "permanent-release", "permanent-overflow"})
-    labs_new = labs_old | {"permanent-light"}
+    labs_new = labs_old | {"permanent-light"}      # runners 1 and 2 only: 3 and 4 stay free for the pn-* bookings
     live = {"l1": P(1, 0), "l2": P(1, 0), **{f"n{i}": P(0, 1) for i in range(1, 5)}}
     light_job = [(LR, fz({"permanent-light"}), False)]
     ident = {"l1": (LR, fz({"permanent-light"})), "l2": (LR, fz({"permanent-light"})), **{f"n{i}": (LR, labs_old) for i in range(1, 5)}}
     assert match_queue(light_job * 7, live, ident) == ([], set()), "without the light label nobody wakes for a light job"
-    ident = {**ident, **{f"n{i}": (LR, labs_new) for i in range(1, 5)}}
+    ident = {**ident, **{f"n{i}": (LR, labs_new) for i in (1, 2)}}
     wq, cq = match_queue(light_job * 7, live, ident)
-    assert wq == ["n1", "n2", "n3", "n4"], ("each paused runner wakes for one queued light job", wq)
+    assert wq == ["n1", "n2"], ("only the paused runners that carry the light label wake; n3 and n4 stay paused, bookable", wq)
     wq, cq = match_queue([(LR, fz({"pn-9-1"}), False)], live, {**ident, "n1": (LR, labs_new | {"pn-9-1"})})
     assert wq == ["n1"], ("a booking label still picks the booked runner only", wq)
     # QueueWatch with a fake GitHub: pagination, 304 from the cache, queued jobs in queued and in_progress runs

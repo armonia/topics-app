@@ -1277,21 +1277,28 @@ su push e merge group senza poter fallire in silenzio.
 Il 12/12/2026 alle 18:43 UTC 41 job ospitati erano in corso (tetto 40) e 44 in coda su `ubuntu-24.04`, 7 in coda su
 `permanent-light`, mentre il nodo aveva load 3,7 e i runner governati 1..4 erano in pausa: portavano solo
 `permanent-overflow` e le prenotazioni `pn-*`, e il governor sveglia un runner in pausa solo per un job in coda con le SUE
-etichette. I runner governati 1..N SHALL portare anche `permanent-light` (`deploy/permanent-node/ci-runners.sh` alla
-registrazione, `node-pool permanent-overflow-label` sui vivi), cosi' un job leggero in coda ne sveglia uno, sotto il tetto
-di carico del governor. Una prenotazione `pn-*` SHALL togliere `permanent-light` come toglie `permanent-overflow`
+etichette. I primi due runner governati (1 e 2, `N_GOVERNED_LIGHT`) SHALL portare anche `permanent-light`
+(`deploy/permanent-node/ci-runners.sh` alla registrazione, `node-pool permanent-overflow-label` sui vivi), cosi' un job
+leggero in coda ne sveglia uno, sotto il tetto di carico del governor. Gli altri (3 e 4) SHALL restare solo per le
+prenotazioni `pn-*`: un job leggero sveglia e occupa un runner, e la merge queue SHALL avere sempre posti liberi da
+prenotare (`ci-permanent-reserve.sh` prenota solo runner non occupati). Una prenotazione `pn-*` SHALL togliere `permanent-light` come toglie `permanent-overflow`
 (`HELD_LABELS` in `scripts/ci-permanent-reserve.sh`), cosi' merge queue e push tengono i loro runner.
 `scripts/light-placement.sh` SHALL contare nei posti del pool i runner in pausa e non occupati, mai da soli: serve almeno
 un runner del pool online, altrimenti GitHub.
 
 #### Scenario: GitHub pieno, runner 1..4 in pausa
-- **GIVEN** 41 job ospitati in corso, 44 in coda, 2 runner light occupati e 4 runner governati in pausa con `permanent-light`
+- **GIVEN** 41 job ospitati in corso, 44 in coda, 2 runner light occupati e i runner governati 1 e 2 in pausa con `permanent-light`
 - **WHEN** gira un job leggero di push, merge group o pull request
 - **THEN** il job SHALL andare su `permanent-light`, e il governor SHALL svegliare un runner in pausa per ogni job in coda
 
 #### Scenario: nessun runner del pool online
 - **GIVEN** solo runner `permanent-light` in pausa o offline
 - **THEN** il job SHALL andare su GitHub
+
+#### Scenario: job leggeri sui runner 1 e 2, arriva un gruppo della merge queue
+- **GIVEN** i runner 1 e 2 occupati da job leggeri e i runner 3 e 4 liberi senza `permanent-light`
+- **WHEN** arriva un gruppo della merge queue
+- **THEN** `ci-permanent-reserve.sh` SHALL prenotare i runner 3 e 4, e gli shard SHALL restare sul nodo
 
 #### Scenario: runner prenotato
 - **GIVEN** un runner con una prenotazione `pn-*`

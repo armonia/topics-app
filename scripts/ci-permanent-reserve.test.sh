@@ -90,6 +90,11 @@ ok "only a busy runner of the pool online: nothing booked, shards go to GitHub" 
 seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent 4:online:false:permanent"
 ok "under the cap (one idle shard runner awake) the paused ones are booked too" "$(run reserve permanent 4 pn-106-1)" 4
 
+# Verifier 12/12 (GATE-36): runners 1 and 2 carry permanent-light and woke for light jobs, so they are busy when a merge
+# group arrives. Runners 3 and 4 never carry it: the group still books both, and its shards stay on the node.
+seed "1:online:true:permanent 2:online:true:permanent 3:online:false:permanent 4:offline:false:permanent"
+ok "light jobs on runners 1 and 2, merge group arrives: runners 3 and 4 are still booked" "$(run reserve permanent 8 pn-108-1)" 2
+
 seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent-prep"
 ok "whole node offline: nothing booked, shards go to GitHub" "$(run reserve permanent 4 pn-104-1)" 0
 

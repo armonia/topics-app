@@ -38,6 +38,9 @@ set -euo pipefail
 pending=0
 N=${N:-4}
 N_LIGHT=${N_LIGHT:-2}
+# Governed runners 1..N_GOVERNED_LIGHT also carry permanent-light (GATE-36); the rest stay for the pn-* bookings only,
+# so a light job can never leave the merge queue without a free runner to book.
+N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
 URL=${URL:-https://github.com/armonia/topics-app}
 PW_VERSION=${PW_VERSION:-1.59.1}
 export DEBIAN_FRONTEND=noninteractive
@@ -246,7 +249,8 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
       # 10/12). Only 1..N: they are governed (in CI_MAX_JOBS, paused by ci-governor), node-0 is not.
       # Runners registered before carry no such label: node-pool permanent-ci adds it through the
       # REST API (OVERFLOW_LABEL there), no restart, no job touched.
-      *) l=permanent,permanent-release,permanent-overflow,permanent-light ;;
+      *) l=permanent,permanent-release,permanent-overflow
+         [ "$i" -le "$N_GOVERNED_LIGHT" ] && l=$l,permanent-light ;;
     esac
     # The token goes through the environment (ACTIONS_RUNNER_INPUT_TOKEN), not argv:
     # /proc/<pid>/environ is readable only by that user, a command line by everybody.

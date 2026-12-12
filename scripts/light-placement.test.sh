@@ -285,14 +285,19 @@ ok "pull request, complete counts, light shorter -> label" "$(EVENT=pull_request
 ok "parallel /jobs reads reach the counts" "$(EVENT=push place "$tmp/inc14.json" 2>&1 >/dev/null | grep -o 'light=[0-9]*/2' )" "light=14/2"
 
 # THE 12/12 18:43 CASE: 41 hosted running, 44 queued, 6 light jobs queued; the 2 light runners busy and runners 1..4 PAUSED
-# (offline, not busy) carrying permanent-light as well. Six places, not two: the light job goes to the pool, where the governor
+# (offline, not busy), runners 1 and 2 carrying permanent-light as well (3 and 4 stay for the pn-* bookings). Four places, not two,
+# so 4 queued light jobs (1 per place against 1.1 per hosted slot) go to the pool: the light job goes to the pool, where the governor
 # wakes a paused runner for it. With only the 2 online runners counted the pool looked 3 times longer and the job went to
 # the overflow label instead, which nobody serves faster.
 GL=offline:false:permanent,permanent-release,permanent-overflow,permanent-light   # a governed runner paused by the governor
-seed "online:true:permanent-light online:true:permanent-light $GL $GL $GL $GL" "$tmp/node1218.json"; queue "$tmp/node1218.json" 6 44 0 41
-ok "push, hosted full, 4 paused runners carry the light label -> pool" "$(EVENT=push place "$tmp/node1218.json")" "permanent-light"
+NG=offline:false:permanent,permanent-release,permanent-overflow   # runner 3 or 4: no light label, never a light place
+seed "online:true:permanent-light online:true:permanent-light $GL $GL $NG $NG" "$tmp/node1218.json"; queue "$tmp/node1218.json" 4 44 0 41
+ok "push, hosted full, 2 paused runners carry the light label -> pool" "$(EVENT=push place "$tmp/node1218.json")" "permanent-light"
 ok "merge group, same case -> pool" "$(EVENT=merge_group place "$tmp/node1218.json")" "permanent-light"
 ok "pull request, same case -> pool" "$(EVENT=pull_request place "$tmp/node1218.json")" "permanent-light"
+# Six queued on four places is 1.5 per place against 1.1 per hosted slot: GitHub, by the same comparison as always.
+cp "$tmp/node1218.json" "$tmp/node1218s.json"; queue "$tmp/node1218s.json" 6 44 0 41
+ok "push, 6 light queued on 4 places -> GitHub" "$(EVENT=push place "$tmp/node1218s.json")" ""
 # The same queues with the 4 runners BUSY: no extra places, the pool is as long as it looks.
 seed "online:true:permanent-light online:true:permanent-light $(for i in 1 2 3 4; do printf 'online:true:permanent,permanent-light '; done)" "$tmp/node1218b.json"; queue "$tmp/node1218b.json" 6 44 0 41
 ok "push, same queues, the 4 runners busy -> pool (6 places, none of them paused)" "$(EVENT=push place "$tmp/node1218b.json")" "permanent-light"
@@ -300,7 +305,7 @@ ok "push, same queues, the 4 runners busy -> pool (6 places, none of them paused
 seed "offline:false:permanent-light $GL $GL" "$tmp/node1218c.json"; queue "$tmp/node1218c.json" 6 44 0 41
 ok "no light runner online, paused ones only -> GitHub" "$(EVENT=push place "$tmp/node1218c.json")" ""
 # The runner script and the booking keep the label contract.
-ok "ci-runners.sh gives runners 1..N the light label" "$(grep -c '\*) l=permanent,permanent-release,permanent-overflow,permanent-light ;;' "$here/../deploy/permanent-node/ci-runners.sh")" "1"
+ok "ci-runners.sh gives only runners 1..N_GOVERNED_LIGHT the light label" "$(grep -c '"$i" -le "$N_GOVERNED_LIGHT" \] && l=$l,permanent-light' "$here/../deploy/permanent-node/ci-runners.sh")" "1"
 ok "a booking lifts the light label too" "$(grep -c 'HELD_LABELS:-"permanent-overflow permanent-light"' "$here/ci-permanent-reserve.sh")" "1"
 
 # DEFECT 3 (verifier): PERMANENT_NODE_CI=0 must keep every job off the node, the quick slot included.

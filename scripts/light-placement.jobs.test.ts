@@ -86,7 +86,8 @@ describe("countLightJobs", () => {
 describe("the governed node runners serve the light pool (GATE-36)", () => {
   test("runners 1..N register with permanent-light and a booking lifts it", () => {
     const runners = readFileSync(join(root, "deploy/permanent-node/ci-runners.sh"), "utf8");
-    expect(runners).toContain("*) l=permanent,permanent-release,permanent-overflow,permanent-light ;;");
+    expect(runners).toContain('[ "$i" -le "$N_GOVERNED_LIGHT" ] && l=$l,permanent-light ;;');
+    expect(runners).toContain("N_GOVERNED_LIGHT=\${N_GOVERNED_LIGHT:-2}");
     const reserve = readFileSync(join(root, "scripts/ci-permanent-reserve.sh"), "utf8");
     expect(reserve).toContain('HELD_LABELS=${HELD_LABELS:-"permanent-overflow permanent-light"}');
   });
