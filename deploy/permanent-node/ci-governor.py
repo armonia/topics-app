@@ -57,6 +57,12 @@ ROTATE_S = int(os.environ.get("CI_ROTATE_S", "600"))
 REAP_GRACE = int(os.environ.get("CI_REAP_GRACE", "60"))
 # un runner che non e' stato svegliato da tanto ha quasi certamente un job in coda su GitHub: passa avanti a tutto
 STARVE_S = int(os.environ.get("CI_STARVE_S", "1200"))
+# Hysteresis on LOAD_CAP for ordinary admissions: throttled once load1 > LOAD_CAP, free again only at load1 <= LOAD_CAP -
+# LOAD_MARGIN. Without it load1 swinging 15.6/17.8 around cap 16 paused and resumed two zenocms runners every 10-20 s
+# (12/12 03:34-03:46Z, 1738 pause/resume lines in 24 h, 240 in the worst hour). Urgent/pn- rules keep the plain cap.
+LOAD_MARGIN = float(os.environ.get("CI_LOAD_MARGIN", "3"))
+# Over the load cap an urgent job admitted for a repo makes the repo's next urgent job wait at most this long (see decide).
+URGENT_HOLD_S = int(os.environ.get("CI_URGENT_HOLD_S", "120"))
 STATE = os.environ.get("CI_GOV_STATE", "/var/lib/ci-governor-served.json")
 TICK = float(os.environ.get("CI_TICK", "2"))
 # Un Listener congelato con SIGSTOP puo' ricevere un job nel secondo in cui lo si ferma (23/11 03:53:48: zenocms-runner@1 aveva
@@ -123,6 +129,13 @@ PRIORITY_DEFAULT = int(os.environ.get("CI_PRIORITY_DEFAULT", "1"))
 RELEASE_LABEL = os.environ.get("CI_RELEASE_LABEL", "permanent-release").lower()
 
 
+def is_urgent_job(labels):
+    """A queued job that must not wait for the load: a release, or a job of topics-app booked on the node with a pn- label
+    (merge queue group or push of main, scripts/ci-permanent-reserve.sh). 11/12 23:17-23:52Z: the merge group of #3161
+    waited 35 min on pn-48896558510-1 with load1 48 (offload scripts and one e2e of another repo) and 2/5 jobs running."""
+    return RELEASE_LABEL in labels or any(l.startswith("pn-") for l in labels)
+
+
 def tier_of(unit, table=None, default=None):
     table = PRIORITY if table is None else table
     return table.get(unit.split("@", 1)[0], PRIORITY_DEFAULT if default is None else default)
@@ -136,7 +149,8 @@ def job_limit_s(unit, table=None, default=None):
 
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
-           starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None, urgent=None):
+           starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None, urgent=None, held=None,
+           hold_s=URGENT_HOLD_S, cap_state=None, margin=LOAD_MARGIN):
     """runners: {unit: {"worker": bool, "stopped": bool, "pending": bool, "hold": bool}} (solo i non esenti con un Listener;
     pending e hold facoltativi).
     extra: suite Playwright lanciate a mano sul server con systemd-run (agenti): non sono job di un runner e
@@ -159,9 +173,20 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     other way round. A Worker is never touched: a better tier only gets the next place that frees. None = one tier.
     RELEASE (10/12): `urgent` = units a queued job labelled RELEASE_LABEL waits for (a PR being shipped, see
     scripts/light-placement.sh). They rank before every tier, so they beat the rotation, starvation and other repos for
-    the next free place, and an awake idle runner of another repo gives its place up to them. The caps still hold.
-    Ritorna (da_fermare, da_riprendere). Pura a parte `granted`: niente I/O, provata da --selftest."""
+    the next free place, and an awake idle runner of another repo gives its place up to them. Since 11/12 (merge queue,
+    pn- booking labels too, see is_urgent_job) they ignore the LOAD cap: load from outside the runners (offload scripts)
+    must not hold every merge on main. MAX_JOBS still holds.
+    HELD (12/12, verifier of #3195): `held` {unit: admitted_at} (dict modified here) = urgent units admitted over the load
+    cap. Over the cap a repo gets ONE urgent admission at a time: a wanted urgent unit waits while another unit of its repo
+    is in `held`, by either path (urgent loop or the ordinary wake loop). An entry ends when its unit is paused idle or
+    after hold_s seconds, so the next shard waits at most hold_s (no starvation), and only urgent admissions count: a PR
+    job of the same repo on a light runner never blocks the merge queue.
+    HYSTERESIS (12/12): `cap_state` (dict modified here, None = plain cap) remembers whether ordinary admissions are
+    throttled: on above load_cap, off only at load1 <= load_cap - margin. Only `slots` uses it; the urgent rules,
+    starvation and JOB IN MANO keep reading load1 against the plain cap, so a pn- job is woken exactly as before.
+    Ritorna (da_fermare, da_riprendere). Pura a parte `granted` e `held`: niente I/O, provata da --selftest."""
     granted = granted if granted is not None else set()
+    held = held if held is not None else {}
     tier = tier or (lambda u: 0)
     if urgent:
         base, urgent = tier, set(urgent)
@@ -174,7 +199,15 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     active = [u for u, r in runners.items() if r["worker"]]
     idle = [u for u, r in runners.items() if not r["worker"]]
     busy = len(active) + extra
-    slots = max_jobs if load1 <= load_cap else min(max_jobs, busy)
+    if cap_state is None:
+        throttled = load1 > load_cap
+    else:
+        if load1 > load_cap:
+            cap_state["throttled"] = True
+        elif load1 <= load_cap - margin:
+            cap_state["throttled"] = False
+        throttled = cap_state.get("throttled", False)
+    slots = min(max_jobs, busy) if throttled else max_jobs
     free = max(slots - busy, 0)
     if not active:                  # almeno un job di runner alla volta passa sempre: le suite a mano non affamano la CI
         free = max(free, 1)
@@ -184,6 +217,12 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     # who took a job or was paused is no longer an admission; one pinned (writing its log right after the wake) still is
     granted &= set(awake) | set(pinned)
     free = max(free - len([u for u in awake if u in granted]), 0)
+    for x in list(held):            # a hold ends after hold_s, or when its unit is paused without a job
+        if now - held[x] >= hold_s or x not in runners or (runners[x]["stopped"] and x not in stuck):
+            del held[x]
+    over = urgent and load1 > load_cap
+    prefix = lambda u: u.split("@", 1)[0]
+    blocked = lambda u: over and u in urgent and any(prefix(x) == prefix(u) for x in held if x != u)
     queue_known = wanted is not None
     covered = set(covered or ())
     wanted = sorted([u for u in (wanted or ()) if u in stopped], key=tier)   # stable: job age within a tier
@@ -201,7 +240,11 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     if short > 0:
         best = tier(wanted[0])
         # nobody waits for it, or only a job of a worse tier than the best wanted one: the worst tier gives up first
-        spare = sorted([u for u in awake if u not in stop and (u not in covered or tier(u) > best)],
+        # over the load cap an urgent runner admitted earlier (granted, same repo as a waiting urgent job) keeps its place:
+        # pausing it for its sibling shard would just swap them every tick
+        hot = {x.split("@", 1)[0] for x in (urgent or ())} if load1 > load_cap else set()
+        spare = sorted([u for u in awake if u not in stop and (u not in covered or tier(u) > best)
+                        and not (u in granted and u.split("@", 1)[0] in hot)],
                        key=lambda u: (-tier(u), u in covered, last_awake.get(u, now), u))
         for u in spare[:short]:
             stop.append(u)
@@ -221,6 +264,10 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
                 continue                            # appena ceduto: il turno è degli altri
             if room == 0:
                 break
+            if blocked(u):
+                continue                            # one urgent admission per repo over the load cap
+            if over and u in urgent:
+                held[u] = now
             cont.append(u); room -= 1
     # fame: il piu' vecchio fra i fermi da piu' di starve_s passa avanti, entro max_jobs job di runner
     served = served or {}
@@ -231,15 +278,39 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     # blind admission would only be given up again for the next queued job (07/12 21:09: wake, pause, wake every 4 s)
     if starving and not cont and not queue_known and len(active) + awake_now < max_jobs:
         cont.append(starving[0]); granted.add(starving[0])
+    # URGENT past the load cap: ONE urgent job at a time per repo (unit prefix), under max_jobs counting every place
+    # taken (running, awake, pinned, stuck idle with a job arriving). Four shards woken together at load 85 on 16 cores
+    # all timed out (11/12 00:19Z); one at a time keeps the merge queue moving without piling on the load.
+    # Inside the hysteresis band (throttled, load1 <= load_cap) urgent units get the places the plain cap gave them:
+    # same max_jobs count, no per-repo hold (there was none under the cap).
+    band = urgent and throttled and load1 <= load_cap
+    if over or band:
+        taken = len(active) + extra + len([u for u in awake if u not in stop]) + len(cont) + len(pinned) \
+            + len([u for u in stuck if not runners[u]["worker"]])
+        for u in wanted:
+            if u not in urgent or u in cont or taken >= max_jobs:
+                continue
+            if blocked(u):
+                continue
+            cont.append(u); granted.add(u); taken += 1
+            if over:
+                held[u] = now
     return stop, stuck + cont
 
 
-def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_max=PROBE_MAX, real_min=REAL_MSG_MIN):
+def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_max=PROBE_MAX, real_min=REAL_MSG_MIN,
+                 queue_known=False):
     """Does data waiting in a paused Listener's socket wake it? A real message always does; the empty long-poll answer
-    only once per pause and inside the probe window, or every paused Listener would wake each minute for nothing."""
+    only once per pause and inside the probe window, or every paused Listener would wake each minute for nothing.
+    QUEUE KNOWN (12/12, verifier of #3227): with a fresh view of GitHub's queue the empty answer never wakes. It carries
+    no job by size (236-244 bytes), and a job queued for a paused runner is woken by the queue rule within one poll
+    (QUEUE_HOT_S). The probe woke every runner ~40 s after each pause, and over the load cap decide() paused it again
+    12 s later: 374 of 482 data wakes in 24 h (11-12/12) were empty answers, 303 re-paused within a minute."""
     if not nbytes:
         return False
-    return nbytes >= real_min or (since_pause <= probe_window and probes < probe_max)
+    if nbytes >= real_min:
+        return True
+    return not queue_known and since_pause <= probe_window and probes < probe_max
 
 
 def match_queue(jobs, runners, ident, absorbed=(), by_unit=None):
@@ -512,7 +583,7 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     wanted, covered = match_queue(jobs, live, ident, absorbed, by_unit)
     if urgent is not None:
         urgent.clear()
-        rel = {j[3] for j in jobs if len(j) > 3 and RELEASE_LABEL in j[1]}
+        rel = {j[3] for j in jobs if len(j) > 3 and is_urgent_job(j[1])}
         urgent.update(u for u, jid in by_unit.items() if jid in rel and u in gov)
     waited = {by_unit[u] for u in covered if by_unit.get(u) is not None}
     for jid in list(seen):
@@ -526,6 +597,7 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     return [u for u in wanted if u in gov], {u for u in covered if u in gov}, len(jobs)
 
 
+# @covers GATE-31 (wired in gates-2 by scripts/ci-pr-jobs.test.ts)
 def selftest():
     global LOG
     LOG = os.devnull                                 # a selftest run as root on the node must not write the real log
@@ -896,9 +968,185 @@ def selftest():
     st, co = decide(rs, 8, N, {"zi": N - 30}, served={"zs": N - 5000}, wanted=["zs", "rel"], covered={"zi"},
                     max_jobs=5, load_cap=16, tier=lambda u: Tr(u, 1), urgent={"rel"})
     assert st == ["zi"] and co == ["rel"], (st, co)    # first in, cap still 5
-    # the load cap still holds: over it, no new place even for a release
+    # the load cap does not hold a release (11/12): over it the release still gets a place under max_jobs
     st, co = decide(rs, 30, N, {"zi": N - 30}, served={}, wanted=["rel"], covered=set(), max_jobs=5, load_cap=16, urgent={"rel"})
+    assert co == ["rel"], (st, co)
+    # MERGE QUEUE (11/12 23:17-23:52Z, run 48896558510): load1 48 > cap 16 from offload scripts, 2/5 jobs running, a pn-
+    # booked job queued 30 min for paused ci-runner@1: woken at once. A non-urgent wanted runner still waits for the load.
+    assert is_urgent_job(frozenset({"self-hosted", "pn-48896558510-1"})) and not is_urgent_job(frozenset({"permanent"}))
+    rs = {"m1": P(1, 0), "h": P(1, 0), "c1": P(0, 1), "c2": P(0, 1), "z": P(0, 1)}
+    T = {"m1": 1, "h": 0, "c1": 2, "c2": 2, "z": 0}.get
+    st, co = decide(rs, 48, N, {}, served={"c1": N - 30 * 60, "z": N - 30 * 60}, wanted=["z", "c1"], covered=set(),
+                    max_jobs=5, load_cap=16, tier=T)
+    assert co == [], (st, co)                          # before: nobody, for 35 minutes
+    st, co = decide(rs, 48, N, {}, served={"c1": N - 30 * 60, "z": N - 30 * 60}, wanted=["z", "c1"], covered=set(),
+                    max_jobs=5, load_cap=16, tier=T, urgent={"c1"})
+    assert co == ["c1"], (st, co)
+    # VERIFIER 11/12 (PR #3195): over the load cap the four booked shards of one run wake ONE at a time per repo
+    q4 = {"m1": P(1, 0), "h": P(1, 0), "ci@1": P(0, 1), "ci@2": P(0, 1), "ci@3": P(0, 1), "ci@4": P(0, 1)}
+    U4 = {"ci@1", "ci@2", "ci@3", "ci@4"}
+    g, h = set(), {}
+    st, co = decide(q4, 85, N, {}, served={}, wanted=sorted(U4), covered=set(), granted=g, held=h, max_jobs=5, load_cap=16, urgent=U4)
+    assert co == ["ci@1"], (st, co)
+    q4["ci@1"] = P(0, 0)                               # woken, job not taken yet: the next one still waits
+    st, co = decide(q4, 85, N, {"ci@1": N}, served={}, wanted=["ci@2", "ci@3", "ci@4"], covered=set(), granted=g, held=h,
+                    max_jobs=5, load_cap=16, urgent=U4 - {"ci@1"})
+    assert co == [] and "ci@1" not in st, (st, co)   # nor paused for its sibling
+    q4["ci@1"] = P(1, 0)                               # running its shard: still one at a time
+    st, co = decide(q4, 85, N, {}, served={}, wanted=["ci@2", "ci@3", "ci@4"], covered=set(), granted=g, held=h,
+                    max_jobs=5, load_cap=16, urgent=U4 - {"ci@1"})
     assert co == [], (st, co)
+    # pinned and stuck places count against max_jobs: 3 running + 1 pinned + 1 stuck idle = 5, no urgent admission
+    rp = {"a": P(1, 0), "b": P(1, 0), "c": P(1, 0), "pin": P(0, 0), "stk": P(0, 1), "u": P(0, 1)}
+    rp["pin"]["pending"] = True
+    rp["stk"]["pending"] = True
+    st, co = decide(rp, 48, N, {"pin": N}, served={}, wanted=["u"], covered=set(), max_jobs=5, load_cap=16, urgent={"u"})
+    assert "u" not in co and len([x for x in rp if rp[x]["worker"]]) + len(co) + 1 <= 5, (st, co)
+    # max_jobs still holds: 5/5 running, the urgent one waits
+    rs5 = dict(rs, a=P(1, 0), b=P(1, 0), d=P(1, 0))
+    st, co = decide(rs5, 48, N, {}, served={}, wanted=["c1"], covered=set(), max_jobs=5, load_cap=16, tier=T, urgent={"c1"})
+    assert co == [], (st, co)
+    # VERIFIER B 12/12 (1): at load 85 a place freed by another repo's runner must not wake a second topics-app shard while
+    # the first admitted one has not started yet
+    P2 = lambda w, st: {"worker": w, "stopped": st}
+    g, h = set(), {}
+    U = {"ci-runner@1", "ci-runner@2", "ci-runner@3", "ci-runner@4", "web-runner@1"}
+    rs = {"x@1": P2(1, 0), "x@2": P2(1, 0), **{u: P2(0, 1) for u in U}}
+    st, co = decide(rs, 85, N, {}, served={}, wanted=sorted(U), covered=set(), granted=g, held=h, max_jobs=5, load_cap=16, urgent=U)
+    assert co == ["ci-runner@1", "web-runner@1"], (st, co)
+    for u in co:
+        rs[u] = P2(0, 0)
+    U2 = {"ci-runner@1", "ci-runner@2", "ci-runner@3", "ci-runner@4"}
+    st, co = decide(rs, 85, N + 10, {u: N for u in co}, served={}, wanted=["ci-runner@2", "ci-runner@3", "ci-runner@4"],
+                    covered={"ci-runner@1"}, granted=g, held=h, max_jobs=5, load_cap=16, urgent=U2)
+    assert co == [], (st, co)
+    # ... and the hold is bounded: after URGENT_HOLD_S the next shard goes, still under max_jobs
+    rs["ci-runner@1"] = P2(1, 0)
+    st, co = decide(rs, 85, N + 130, {}, served={}, wanted=["ci-runner@2", "ci-runner@3", "ci-runner@4"],
+                    covered=set(), granted=g, held=h, max_jobs=5, load_cap=16, urgent=U2 - {"ci-runner@1"}, hold_s=120)
+    assert co == ["ci-runner@2"], (st, co)
+    # VERIFIER B 12/12 (2): a topics-app PR job on a light runner does not block a pn- shard over the load cap
+    rs = {"ci-runner@l1": P2(1, 0), "zenocms-runner@1": P2(1, 0), "ci-runner@1": P2(0, 1)}
+    st, co = decide(rs, 30, N, {}, served={}, wanted=["ci-runner@1"], covered=set(), held={}, max_jobs=5, load_cap=24,
+                    urgent={"ci-runner@1"})
+    assert co == ["ci-runner@1"], (st, co)
+    # a hold ends when its unit is paused without a job: the sibling is not blocked by a dead admission
+    h = {"ci-runner@2": N}
+    rs = {"x@1": P2(1, 0), "ci-runner@2": P2(0, 1), "ci-runner@1": P2(0, 1)}
+    st, co = decide(rs, 85, N + 5, {}, served={}, wanted=["ci-runner@1"], covered=set(), held=h, max_jobs=5, load_cap=16,
+                    urgent={"ci-runner@1"})
+    assert co == ["ci-runner@1"] and "ci-runner@2" not in h, (st, co, h)
+    # VERIFIER C 12/12 (a3): an awake idle runner holds a place in the urgent count. 3 running + web-runner@1 awake
+    # (urgent, admitted and held, so it is not given up) = 4 of 5: only one more urgent wakes, never 6/5
+    U = {"web-runner@1", "ci-runner@1", "zen-runner@1"}
+    rs = {"a@1": P2(1, 0), "b@1": P2(1, 0), "c@1": P2(1, 0), "web-runner@1": P2(0, 0),
+          "ci-runner@1": P2(0, 1), "zen-runner@1": P2(0, 1)}
+    st, co = decide(rs, 85, N, {"web-runner@1": N}, served={}, wanted=["ci-runner@1", "zen-runner@1"], covered=set(),
+                    granted={"web-runner@1"}, held={"web-runner@1": N}, max_jobs=5, load_cap=16, urgent=U)
+    assert co == ["ci-runner@1"] and "web-runner@1" not in st, (st, co)
+    # VERIFIER C 12/12 (b5): a shard admitted by the ordinary wake loop over the load cap is held too, so on the next tick
+    # (awake, job not started) its sibling still waits
+    U = {"ci-runner@0", "ci-runner@1", "ci-runner@2"}
+    rs = {u: P2(0, 1) for u in U}
+    g, h = set(), {}
+    st, co = decide(rs, 85, N, {}, served={}, wanted=sorted(U), covered=set(), granted=g, held=h, max_jobs=5, load_cap=16, urgent=U)
+    assert co == ["ci-runner@0"] and "ci-runner@0" in h, (st, co, h)
+    rs["ci-runner@0"] = P2(0, 0)
+    st, co = decide(rs, 85, N + 5, {"ci-runner@0": N}, served={}, wanted=["ci-runner@1", "ci-runner@2"], covered=set(),
+                    granted=g, held=h, max_jobs=5, load_cap=16, urgent=U - {"ci-runner@0"})
+    assert co == [], (st, co, h)
+    # VERIFIER D 12/12 (d1): a runner woken by the ordinary loop in this tick counts in the urgent places. Load 85, nothing
+    # running, six urgent units of six repos: 5 woken, never 6/5
+    U = [f"r{i}-runner@1" for i in range(6)]
+    st, co = decide({u: P2(0, 1) for u in U}, 85, N, {}, served={}, wanted=U, covered=set(), granted=set(), held={},
+                    max_jobs=5, load_cap=16, urgent=set(U))
+    assert len(co) == 5, (st, co)
+    # (e6) hand-launched suites count too: with extra=3 only 2 of the six urgent units wake (3 + 2 = 5, never 8/5).
+    # With this every term of `taken` (active, extra, awake, cont, pinned, stuck idle) has a case of its own.
+    st, co = decide({u: P2(0, 1) for u in U}, 85, N, {}, served={}, wanted=U, covered=set(), granted=set(), held={},
+                    max_jobs=5, load_cap=16, urgent=set(U), extra=3)
+    assert len(co) == 2, (st, co)
+    # @covers GATE-27
+    # HYSTERESIS (12/12 03:34-03:46Z): 3 jobs running, two zenocms runners idle, load1 swinging around cap 16.
+    # Each tick applies the decision; the runners must change state at most once, not every tick.
+    def replay(loads, cap_state, wanted=None, urgent=None):
+        r = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": True, "stopped": False},
+             "a@3": {"worker": True, "stopped": False}, "z@1": {"worker": False, "stopped": False},
+             "z@2": {"worker": False, "stopped": False}}
+        flips, la, t = 0, {}, N
+        for ld in loads:
+            t += 5
+            st, co = decide(r, ld, t, la, served={}, wanted=wanted, covered=set(), granted=set(), held={},
+                            max_jobs=5, load_cap=16, urgent=urgent, cap_state=cap_state)
+            for u in st:
+                if not r[u]["stopped"]:
+                    r[u]["stopped"] = True; flips += 1
+            for u in co:
+                if r[u]["stopped"]:
+                    r[u]["stopped"] = False; flips += 1; la[u] = t
+        return flips, r
+    osc = [15, 17] * 20
+    f, r = replay(osc, {})
+    assert f <= 2 and r["z@1"]["stopped"] and r["z@2"]["stopped"], ("oscillation must not flap", f)
+    assert replay(osc, None)[0] >= 20, "the plain cap flaps on the same series (proves the test sees the bug)"
+    f, r = replay([17] * 10, {})
+    assert r["z@1"]["stopped"] and r["z@2"]["stopped"] and f == 2, ("steadily above: paused", f)
+    cs = {}
+    replay([17] * 5, cs)
+    f, r = replay([12] * 5, cs)
+    assert not r["z@1"]["stopped"] and not r["z@2"]["stopped"], "steadily below: resumed"
+    # pn- job with high load and the throttle on: woken at once, as with the plain cap
+    rq = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": True, "stopped": False},
+          "ci-runner@1": {"worker": False, "stopped": True}}
+    for ld in (48, 15):                 # 15: inside the band, still throttled for ordinary admissions
+        st, co = decide(rq, ld, N, {}, served={}, wanted=["ci-runner@1"], covered=set(), granted=set(), held={},
+                        max_jobs=5, load_cap=16, urgent={"ci-runner@1"}, cap_state={"throttled": True})
+        assert co == ["ci-runner@1"], (ld, st, co)
+        g = {"ci-runner@1"}             # next tick: awake idle, its job about to arrive, it keeps its place
+        rq2 = dict(rq, **{"ci-runner@1": {"worker": False, "stopped": False}})
+        st, co = decide(rq2, ld, N + 5, {"ci-runner@1": N}, served={}, wanted=[], covered={"ci-runner@1"}, granted=g,
+                        held={}, max_jobs=5, load_cap=16, urgent=set(), cap_state={"throttled": True})
+        assert "ci-runner@1" not in st, (ld, st, co)
+    # @covers GATE-27
+    # DATA WAKES (12/12 07:48:27-07:52Z): zenocms-runner@1 paused at load 18-27 with 3 jobs running; every ~42 s the
+    # broker's empty answer (242 bytes) reached its socket, the probe woke it, decide() paused it again 12 s later.
+    # Same loop as main(): pending from wake_on_data, decide, apply, probe budget spent and reset as main() does.
+    def data_replay(loads, data, queue_known, worker_on=None):
+        r = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": True, "stopped": False},
+             "a@3": {"worker": True, "stopped": False}, "z@1": {"worker": False, "stopped": False}}
+        flips, la, t, paused, probes, hold, started = 0, {}, N, {}, {}, {}, False
+        for i, ld in enumerate(loads):
+            t += 2
+            nb = data.get(i, 0) if r["z@1"]["stopped"] else 0
+            if worker_on is not None and i >= worker_on and not r["z@1"]["stopped"]:
+                r["z@1"]["worker"] = started = True
+            z = r["z@1"]
+            z["pending"] = z["stopped"] and wake_on_data(nb, t - paused.get("z@1", 0), probes.get("z@1", 0),
+                                                         queue_known=queue_known)
+            z["hold"] = t < hold.get("z@1", 0)
+            st, co = decide(r, ld, t, la, served={}, wanted=[] if queue_known else None, covered=set(), granted=set(),
+                            held={}, max_jobs=5, load_cap=16, cap_state={})
+            for u in st:
+                if not r[u]["stopped"]:
+                    r[u]["stopped"] = True; flips += 1; paused[u] = t
+            for u in co:
+                if r[u]["stopped"]:
+                    if r[u].get("pending"):
+                        hold[u] = t + HOLD_S
+                        if nb < REAL_MSG_MIN:
+                            probes[u] = probes.get(u, 0) + 1
+                    else:
+                        probes[u] = 0
+                    r[u]["stopped"] = False; flips += 1; la[u] = t
+        return flips, started
+    loads = [18 + (i % 10) for i in range(120)]            # 4 minutes at load 18-27
+    empty = {21: 242, 42: 240, 63: 242, 84: 241, 105: 242}
+    f, _ = data_replay(loads, empty, True)
+    assert f == 1, ("oscillation: empty answers must not wake a paused runner with the queue known", f)
+    assert data_replay(loads, empty, False)[0] >= 3, "without the queue the probe still wakes once (proves the replay)"
+    # a job message (570 bytes) to a paused runner at load 27: woken that tick, its Worker starts, it is not re-paused
+    f, started = data_replay(loads, {30: 570}, True, worker_on=32)
+    assert started and f == 2, ("a job assigned to a paused runner must start", f, started)
     print("selftest ok")
 
 
@@ -1113,7 +1361,7 @@ def main():
         else:
             print(f"coda di GitHub: nessun token in {GH_TOKEN_FILE}")
         return
-    last_awake, idle_since, last_load, served, granted = {}, {}, 0, {}, set()
+    last_awake, idle_since, last_load, served, granted, held, cap_state = {}, {}, 0, {}, set(), {}, {}
     paused_at, probes, hold_until = {}, {}, {}
     try:                                            # un riavvio non azzera l'attesa di chi e' fermo da ore
         served = {k: float(v) for k, v in json.load(open(STATE)).items()}
@@ -1152,17 +1400,6 @@ def main():
         for u, r in gov.items():
             if not r["stopped"] and not r["worker"]:
                 last_awake.setdefault(u, now)
-        # JOB IN MANO (23/11): chi ha un dato non letto o ha scritto nel log da pochi secondi sta prendendo un job
-        for u, r in gov.items():
-            r["pending"] = False
-            r["hold"] = now < hold_until.get(u, 0)
-            if r["worker"]:
-                probes.pop(u, None)
-            elif r["stopped"]:                      # congelato: un dato arrivato dopo la pausa e' la risposta del broker
-                r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0))
-            else:
-                r["pending"] = pending_data(r["listener"]) or recent_log(r["listener"])
-        extra = manual_suites()
         for u, r in rs.items():                     # when each job started: a job started after the view is not queued any more
             if r["worker"]:
                 worker_since.setdefault(u, now)
@@ -1170,8 +1407,20 @@ def main():
                 worker_since.pop(u, None)
         urgent = set()
         wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored, urgent=urgent)
+        # JOB IN MANO (23/11): chi ha un dato non letto o ha scritto nel log da pochi secondi sta prendendo un job
+        for u, r in gov.items():
+            r["pending"] = False
+            r["hold"] = now < hold_until.get(u, 0)
+            if r["worker"]:
+                probes.pop(u, None)
+            elif r["stopped"]:                      # congelato: un dato arrivato dopo la pausa e' la risposta del broker
+                r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0),
+                                            queue_known=wanted is not None)
+            else:
+                r["pending"] = pending_data(r["listener"]) or recent_log(r["listener"])
+        extra = manual_suites()
         stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered,
-                             tier=tier_of, urgent=urgent)
+                             tier=tier_of, urgent=urgent, held=held, cap_state=cap_state)
         for u in stop:
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
             if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or recent_log(fresh["listener"])):

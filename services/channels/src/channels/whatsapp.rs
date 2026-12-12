@@ -109,6 +109,68 @@ fn once_options(delivery: &str) -> whatsapp_rust::SendOptions {
     }
 }
 
+/// Un invio a un gruppo che è fallito su una richiesta al server (IQ) e che vale la pena riprovare dopo aver
+/// risolto i membri per LID. Il 12/12 il primo messaggio in un gruppo nuovo falliva sempre con «IQ request failed:
+/// … code=400, text=bad-request»: whatsapp-rust (f077a5d) chiede la chiave del telefono di un membro mai risolto
+/// sotto il suo NUMERO, e dal 07/12 il server rifiuta quella forma. Lo stesso membro chiesto per LID passa.
+fn group_send_needs_lid_warmup(chat: &str, error: &str) -> bool {
+    chat.ends_with("@g.us") && error.starts_with("IQ request failed")
+}
+
+/// I membri di un gruppo da risolvere per LID: chi ne ha uno (in un gruppo lid è l'id stesso, in uno pn sta accanto).
+fn lid_members(members: impl IntoIterator<Item = (String, Option<String>)>) -> Vec<String> {
+    let mut out: Vec<String> = members
+        .into_iter()
+        .filter_map(|(jid, lid)| lid.filter(|l| l.ends_with("@lid")).or_else(|| jid.ends_with("@lid").then_some(jid)))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Chiede i dispositivi dei membri del gruppo per LID: la libreria li salva, e il nuovo tentativo d'invio li trova
+/// già risolti invece di rifare la richiesta per numero che il server rifiuta. Torna quanti membri ha chiesto.
+#[cfg(feature = "whatsapp")]
+async fn warm_group_members_by_lid(client: &whatsapp_rust::Client, group: &whatsapp_rust::Jid) -> Result<usize, String> {
+    let meta = client.groups().fetch_metadata(group).await.map_err(|e| e.to_string())?;
+    let lids: Vec<whatsapp_rust::Jid> = lid_members(meta.participants.iter().map(|p| (p.jid.to_string(), p.lid.as_ref().map(|l| l.to_string()))))
+        .iter()
+        .filter_map(|l| l.parse().ok())
+        .collect();
+    if lids.is_empty() {
+        return Ok(0);
+    }
+    client.signal().get_user_devices(&lids).await.map_err(|e| e.to_string())?;
+    Ok(lids.len())
+}
+
+/// Un invio, e per un gruppo che fallisce su una IQ un secondo tentativo dopo aver risolto i membri per LID.
+/// Lo stesso message id a entrambi i tentativi (lo mette chi chiama nelle opzioni): niente doppioni.
+#[cfg(feature = "whatsapp")]
+async fn send_with_group_retry<T, E, Fut>(client: &whatsapp_rust::Client, jid: &whatsapp_rust::Jid, send: impl Fn() -> Fut) -> Result<T, E>
+where
+    E: std::fmt::Display,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    let first = send().await;
+    let chat = jid.to_string();
+    match &first {
+        Err(e) if group_send_needs_lid_warmup(&chat, &e.to_string()) => {}
+        _ => return first,
+    }
+    match warm_group_members_by_lid(client, jid).await {
+        Ok(0) => first,
+        Ok(n) => {
+            eprintln!("whatsapp: {chat}: invio fallito su una IQ, {n} membri risolti per LID, riprovo");
+            send().await
+        }
+        Err(e) => {
+            eprintln!("whatsapp: {chat}: membri non risolti per LID: {e}");
+            first
+        }
+    }
+}
+
 /// Una chat a cui si può scrivere: un numero (col + o senza) o un id che il canale usa (…@s.whatsapp.net, …@lid,
 /// …@g.us). Un nome diventava «Owner@s.whatsapp.net», che WhatsApp non rifiuta e non consegna: il 06/11 un
 /// messaggio è rimasto in coda 12 ore, 27 tentativi da 90 s l'uno.
@@ -286,8 +348,8 @@ impl WhatsApp {
                 document_message(up, o)
             }
         };
-        let options = delivery.map(once_options).unwrap_or_default();
-        match client.send(whatsapp_rust::SendRequest::new(&jid, msg).with_options(options)).await {
+        let send = || client.send(whatsapp_rust::SendRequest::new(&jid, msg.clone()).with_options(delivery.map(once_options).unwrap_or_default()));
+        match send_with_group_retry(&client, &jid, send).await {
             Ok(r) => SendResult::ok_id(r.message_id.to_string()),
             Err(e) => SendResult::err(e),
         }
@@ -483,7 +545,8 @@ impl Channel for WhatsApp {
             Ok(j) => j,
             Err(e) => return SendResult::permanent(format!("jid non valido: {e:?}")),
         };
-        match client.send_text(jid, crate::markup::whatsapp(text)).await {
+        let body = crate::markup::whatsapp(text);
+        match send_with_group_retry(&client, &jid, || client.send_text(jid.clone(), body.clone())).await {
             Ok(r) => SendResult::ok_id(r.message_id),
             Err(e) => SendResult::err(e),
         }
@@ -502,7 +565,8 @@ impl Channel for WhatsApp {
             Err(e) => return SendResult::permanent(format!("jid non valido: {e:?}")),
         };
         let msg = whatsapp_rust::waproto::whatsapp::Message::text(crate::markup::whatsapp(text));
-        match client.send(whatsapp_rust::SendRequest::new(&jid, msg).with_options(once_options(delivery))).await {
+        let send = || client.send(whatsapp_rust::SendRequest::new(&jid, msg.clone()).with_options(once_options(delivery)));
+        match send_with_group_retry(&client, &jid, send).await {
             Ok(r) => SendResult::ok_id(r.message_id.to_string()),
             Err(e) => SendResult::err(e),
         }
@@ -659,6 +723,26 @@ mod tests {
         assert!(to_inbound(Raw { mentions: &m, own: &own, ..raw("1@g.us", "x@lid", true) }).unwrap().mentioned);
         assert!(to_inbound(Raw { quoted_from: Some("39331@s.whatsapp.net"), own: &own, ..raw("1@g.us", "x@lid", true) }).unwrap().mentioned);
         assert!(!to_inbound(Raw { own: &own, ..raw("1@g.us", "x@lid", true) }).unwrap().mentioned);
+    }
+
+    #[test]
+    fn only_a_group_send_failed_on_an_iq_is_retried_by_lid() {
+        let iq = "IQ request failed: received a server error response: code=400, text=bad-request, class=None, backoff=None";
+        assert!(group_send_needs_lid_warmup("500000000000000002@g.us", iq));
+        assert!(!group_send_needs_lid_warmup("393331234567@s.whatsapp.net", iq));
+        assert!(!group_send_needs_lid_warmup("500000000000000002@g.us", "client is not connected"));
+    }
+
+    #[test]
+    fn group_members_are_resolved_by_their_lid() {
+        let s = |x: &str| x.to_string();
+        let members = [
+            (s("1000000000001@lid"), None),
+            (s("300000000001@s.whatsapp.net"), Some(s("1000000000002@lid"))),
+            (s("300000000002@s.whatsapp.net"), None),
+            (s("1000000000002@lid"), Some(s("1000000000002@lid"))),
+        ];
+        assert_eq!(lid_members(members), vec![s("1000000000001@lid"), s("1000000000002@lid")]);
     }
 
     #[test]

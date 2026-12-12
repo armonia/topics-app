@@ -201,7 +201,9 @@ export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[
     return { kind: "notMeasured", run, reason: "the latest CI run for this commit was cancelled or superseded" };
   }
   const prepare = jobs.find((j) => j.name === PREPARE_JOB);
-  if (prepare && prepare.status === "completed" && prepare.conclusion !== "success") {
+  // Since #3202 a pull request skips `prepare-e2e` (the e2e plan lives in `changes`):
+  // skipped is not a red, only a real failure means the shards could not start.
+  if (prepare && prepare.status === "completed" && prepare.conclusion !== "success" && prepare.conclusion !== "skipped") {
     return { kind: "notMeasured", run, reason: `${PREPARE_JOB} concluded ${prepare.conclusion ?? "without a conclusion"}: the e2e shards did not run` };
   }
   const e2e = jobs.filter((j) => E2E_JOB.test(j.name));

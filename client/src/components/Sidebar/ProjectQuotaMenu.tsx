@@ -35,7 +35,7 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
   // in disguise: a menu that shows 10 while the server said nothing lies.
   const [limit, setLimit] = useState<number | null | undefined>(undefined);
   const [unit, setUnit] = useState<QuotaLimitUnit>('pct');
-  // The value offered to a project nobody configured: a suggestion, never a limit in force.
+  // The default of Settings, in force for a project nobody configured (null once a person chose).
   const [proposal, setProposal] = useState<number | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -49,8 +49,9 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((body: { limit: number | null; value: number | null; unit: QuotaLimitUnit; chosen: boolean }) => {
         if (cancelled) return;
-        // Unconfigured: "none" stays the marked choice and the default is only proposed.
-        setLimit(body.chosen ? body.value : null);
+        // Unconfigured: the default is in force (`body.value`), so the menu shows it as the applied value;
+        // "none" stays an explicit choice. An agent home gets no default (`value` null; `limit` is also null when the day quota is unknown).
+        setLimit(body.value);
         setProposal(body.chosen ? null : body.value);
         setUnit(body.unit);
       })
@@ -104,7 +105,7 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
         testId="project-quota-limit"
         disabled={busy}
       />
-      {proposal !== null && limit === null && (
+      {proposal !== null && (
         <div data-testid="project-quota-proposal" title={tr('projectQuota.defaultTitle')} className="text-mini text-app-text-tertiary">
           {tr('projectQuota.default')}: {stepLabel(unit, proposal)}
         </div>
