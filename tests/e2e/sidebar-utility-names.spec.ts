@@ -104,21 +104,36 @@ test.describe("sidebar utility names", () => {
       const board = await readName(page, "sidebar-board-generale", '[data-row-name="board"]');
       await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: testInfo.outputPath(`sidebar-nomi-${width}.png`) });
 
-      // A name is whole or not drawn at all (the icon-only tile of a narrow
-      // column, LAYOUT-43): never cut. Either way the tile keeps its name.
+      // A name is whole or not drawn at all, never cut, and which one is fixed
+      // by the width: under 210px of nav row (the 180 column) the tiles are
+      // icon-only, at 256 both names are drawn (LAYOUT-43). Either way the
+      // tile keeps its name for the pointer and a screen reader.
+      const drawn = width >= 256;
       for (const [label, n] of [["automations", auto], ["board", board]] as const) {
         expect(n, `the ${label} tile has a name box`).not.toBeNull();
         expect(n!.scrollWidth, `${label} name cut: ${JSON.stringify(n)}`).toBeLessThanOrEqual(n!.clientWidth);
         expect(n!.outside, `${label} name sticks out of the tile`).toBeLessThanOrEqual(0);
       }
+      const autoName = page.getByTestId("sidebar-automations").locator('[data-row-name="automations"]');
+      const boardName = page.getByTestId("sidebar-board-generale").locator('[data-row-name="board"]');
+      if (drawn) {
+        await expect(autoName).toBeVisible();
+        await expect(autoName).toHaveText("Automazioni");
+        await expect(boardName).toBeVisible();
+      } else {
+        await expect(autoName).toBeHidden();
+        await expect(boardName).toBeHidden();
+      }
       await expect(page.getByTestId("sidebar-automations")).toHaveAttribute("aria-label", "Automazioni");
-      if (width >= 256) expect(auto!.text).toBe("Automazioni");
 
       // The full sentence never disappears: the pointer gets it as a title and
       // a screen reader as text, and the count stays inside the tile.
       const tail = page.getByTestId("sidebar-automations-tail");
       await expect(tail).toHaveAttribute("title", "4 da sistemare");
       await expect(tail).toHaveAttribute("aria-label", "4 da sistemare");
+      // What is painted is the count alone, on the glyph's corner.
+      await expect(tail).toBeVisible();
+      await expect(tail).toHaveText("4");
       const tailOut = await tail.evaluate((el) => {
         const row = el.closest('[data-testid="sidebar-automations"]')!.getBoundingClientRect();
         const r = el.getBoundingClientRect();

@@ -155,13 +155,15 @@ test.describe("sidebar: the name column", () => {
       "the seeded project (no favicon) must draw no glyph box: " + topNames.map((n) => `${n.kind}:${n.text} glyph=${n.hasGlyph}`).join(" | "),
     ).toBe(true);
     // Since LAYOUT-43 a project's accordion trails its title, so a bare
-    // project name opens its card: never right of a bare chat name.
+    // project name opens its card: never right of a bare chat name. Each kind
+    // still starts at ONE x, as every bare name did on main.
     const bareProjects = bare.filter((n) => n.kind === "project");
     const bareChats = bare.filter((n) => n.kind !== "project");
-    if (bareChats.length) {
-      for (const p of bareProjects) expect(p.left, `project ${p.text} starts right of the chats`).toBeLessThanOrEqual(Math.min(...bareChats.map((n) => n.left)));
-    }
-    const bareStarts = [...new Set((bareChats.length ? bareChats : bare).map((n) => n.left))];
+    expect(bareChats.length, "the seeded plain chat must draw no glyph box: " + topNames.map((n) => `${n.kind}:${n.text} glyph=${n.hasGlyph}`).join(" | ")).toBeGreaterThan(0);
+    const projectStarts = [...new Set(bareProjects.map((n) => n.left))];
+    expect(projectStarts.length, `bare project names start at ${projectStarts.join(", ")}`).toBe(1);
+    expect(projectStarts[0]!, "a bare project name starts right of the bare chats").toBeLessThanOrEqual(Math.min(...bareChats.map((n) => n.left)));
+    const bareStarts = [...new Set(bareChats.map((n) => n.left))];
     expect(
       bareStarts.length,
       `rows without a glyph start at ${bareStarts.length} different x: ${bareStarts.join(", ")}. Names: ` +

@@ -157,6 +157,7 @@ test.describe('la stessa lista di file su due superfici', () => {
     // window. The permalink is the one address that opens THAT chat.
     await resetPaneStore(page.request, [topicId]);
     const opened = await page.goto(`/tab/chat/${topicId}`);
+    expect(opened?.status(), 'the permalink has to be addressable by the server').toBe(200);
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: 'visible', timeout: 20_000 });
 
     const chip = page.getByTestId('chat-changes-chip');
