@@ -1661,3 +1661,11 @@ README.md e bench/README.md riportano lo stesso intervallo di memoria per l'app 
 #### Scenario: i due file divergono
 - **WHEN** uno dei due file cambia intervallo e l'altro no
 - **THEN** il test di concordanza fallisce
+
+### Requirement: MEMGROW-06 - Un job notturno sulla macchina fissa diventa rosso se uno dei tre numeri del README esce dal suo valore
+
+`bun run bench:footprint` misura app intera, 200 sessioni e pendenza per progetto, e esce 1 se una cifra esce dall'intervallo in `bench/footprint-bounds.json` o manca. L'intervallo dell'app intera in quel file e' lo stesso di README e bench/README; un test unit lo confronta.
+
+#### Scenario: l'intervallo dei limiti diverge dal README
+- **WHEN** `bench/footprint-bounds.json` e README.md dicono intervalli diversi
+- **THEN** il test di concordanza fallisce
