@@ -2,6 +2,21 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.107 — 2026-12-12
+
+### Sotto il cofano
+- topics/flowing-anvil (card b3dbfef7) (#3260)
+
+## 2.5.106 — 2026-12-12
+
+### Sotto il cofano
+- il primo messaggio in un gruppo con un membro nuovo parte (risolto per LID dopo il 400 del server) (#3266)
+
+## 2.5.105 — 2026-12-12
+
+### Sotto il cofano
+- Test daemon-idle-get: attende il file di stato invece di correre contro l'avvio (#3234)
+
 ## 2.5.104 — 2026-12-12
 
 ### Sotto il cofano
