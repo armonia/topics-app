@@ -485,10 +485,10 @@ export const MessageBubble = memo(function MessageBubble({
               {onDeleteMessage && !msg.partial && (
                 <button
                   onClick={handleDeleteClick}
-                  className={`h-7 flex items-center justify-center rounded transition-colors ${
+                  className={`h-7 coarse:h-11 flex items-center justify-center rounded transition-colors ${
                     deleteArmed
-                      ? 'px-1.5 gap-1 text-red-600 dark:text-red-400 bg-red-500/10 text-mini font-medium'
-                      : 'w-7 text-app-text-muted hover:text-red-500'
+                      ? 'px-1.5 coarse:px-3 gap-1 text-red-600 dark:text-red-400 bg-red-500/10 text-mini font-medium'
+                      : 'w-7 coarse:w-11 text-app-text-muted hover:text-red-500'
                   }`}
                   title={deleteArmed ? tr('chat.message.deleteArmed') : tr('chat.message.delete')}
                   aria-label={deleteArmed ? tr('chat.message.deleteConfirmAria') : tr('chat.message.deleteAria')}
