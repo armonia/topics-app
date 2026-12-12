@@ -89,63 +89,13 @@ HOSTED_CAP=${HOSTED_CAP:-40}
 ORG_ACTIVE_H=${ORG_ACTIVE_H:-24}      # other org repos pushed within this many hours are the ones that can have active runs
 ORG_MAX_CALLS=${ORG_MAX_CALLS:-80}    # REST calls the org count may spend; more means incomplete, so fail open
 MAX_RUNS=${MAX_RUNS:-40}
-# Hosted jobs ONE decision places: every job of ci.yml whose runs-on reads this script's label. The cap is per job,
-# not per decision (verifier 12/12: at 39/40 one decision sent ~10 jobs, so 49). Counted from the real workflow
-# (light-placement checks it out next to this script); unreadable means unknown, so never the GitHub branch.
-CI_YML=${CI_YML:-$(dirname "${BASH_SOURCE[0]}")/../.github/workflows/ci.yml}
-# Jobs, not runs-on lines (verifier 12/12: unit-shard is a 4-shard matrix, 8 lines placed 11 jobs).
-# WHITELIST, FAIL CLOSED (verifier 12/12, twice: a matrix after runs-on, a multi-line runs-on, each undercounted).
-# A job is a label job when ANY of its lines reads `light-placement.outputs`. A label job counts only when its
-# block has exactly the shape ci.yml uses today, line by line:
-#   - an optional `    strategy:` BEFORE runs-on, whose children are only `fail-fast: true|false` and a bare
-#     `matrix:`, whose children are only `name: [a, b, ...]` (one line, flow list) or `os: ${{ ... }}` (one line),
-#     plus comment lines;
-#   - exactly one `    runs-on: ${{ ... }}` on ONE line.
-# Width = product of the list lengths; an `os` dimension counts 1 when runs-on is guarded by `matrix.os ==`, its
-# list length when it is a list, unknown otherwise. Any other line in strategy/matrix (include, exclude, nested
-# values, flow maps, anchors), strategy after runs-on, a multi-line, list or plain runs-on, or a second runs-on on a
-# label job makes the WHOLE count empty, so the GitHub branch is skipped (the behaviour before the count existed).
-count_label_jobs() {  # <ci.yml>: hosted jobs one decision places, empty when unreadable
-  awk '
-    function reset() { lab = 0; bad = 0; ron = 0; guarded = 0; width = 1; osw = 1; osbad = 0; sect = "" }
-    function flush() {
-      if (!lab) return
-      if (bad || ron != 1 || (osbad && !guarded)) { unknown = 1; return }
-      total += guarded ? width : width * osw
-    }
-    function listlen(l,   a) { sub(/^[^[]*\[/, "", l); sub(/\].*$/, "", l); return split(l, a, ",") }
-    BEGIN { reset() }
-    /^jobs:[[:space:]]*$/ { injobs = 1; next }
-    !injobs { next }
-    /^[^[:space:]#]/ { flush(); reset(); injobs = 0; next }
-    /^  [^[:space:]#]/ { flush(); reset(); if ($0 !~ /^  [A-Za-z0-9_-]+:[[:space:]]*$/) unknown = 1; next }
-    index($0, "light-placement.outputs") { lab = 1 }
-    /^[[:space:]]*(#|$)/ { next }
-    /^    [^[:space:]]/ {
-      sect = ""
-      if ($0 ~ /^    strategy:[[:space:]]*$/) { if (ron) bad = 1; sect = "strategy"; next }
-      if ($0 ~ /^    runs-on:/) {
-        ron++
-        if ($0 !~ /^    runs-on: \$\{\{[^}]*\}\}[[:space:]]*$/) bad = 1
-        guarded = index($0, "matrix.os ==") > 0
-        next }
-      if ($0 ~ /^    (strategy|runs-on)/) bad = 1
-      next }
-    sect == "strategy" && /^      [^[:space:]]/ {
-      if ($0 ~ /^      fail-fast: (true|false)[[:space:]]*$/) next
-      if ($0 ~ /^      matrix:[[:space:]]*$/) { sect = "matrix"; next }
-      bad = 1; next }
-    sect == "matrix" && /^      [^[:space:]]/ { sect = "strategy"; if ($0 ~ /^      fail-fast: (true|false)[[:space:]]*$/) next; bad = 1; next }
-    sect == "matrix" && /^        [^[:space:]]/ {
-      if ($0 ~ /^        os: \[[^]&*]*\][[:space:]]*$/) { osw = listlen($0); next }
-      if ($0 ~ /^        os: \$\{\{[^}]*\}\}[[:space:]]*$/) { osbad = 1; next }
-      if ($0 ~ /^        [A-Za-z0-9_-]+: \[[^]&*{]*\][[:space:]]*$/ && $0 !~ /^        (include|exclude):/) { width *= listlen($0); next }
-      bad = 1; next }
-    sect != "" { bad = 1 }
-    END { flush(); if (!unknown && total > 0) print total }
-  ' "$1" 2>/dev/null
-}
-JOBS_PER_RUN=${JOBS_PER_RUN:-$(count_label_jobs "$CI_YML")}
+# Hosted jobs ONE decision places: every job of ci.yml that runs on this script's label, matrix legs included (1 changes
+# + 4 unit shards + the ubuntu leg of process-groups and tauri + gates + gates-2 + growth + living-doc = 11). The cap
+# is per job, not per decision (verifier 12/12: at 39/40 one decision sent ~10 jobs, so 49).
+# A CONSTANT, not parsed at run time (12/12: three verifiers in a row found YAML shapes a hand-made parser undercounted).
+# scripts/light-placement.jobs.test.ts recounts ci.yml with a real YAML parser and goes red when this number is stale
+# or the workflow has a shape it cannot count. Empty or 0 means unknown: never the GitHub branch.
+JOBS_PER_RUN=${JOBS_PER_RUN:-11}
 
 gh_root() {  # <method> <absolute path>: the GitHub REST API, overridden by the test
   local m=$1 p=$2

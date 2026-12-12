@@ -92,65 +92,11 @@ ok "push, light busy, 1 overflow idle, queues empty, 1/40 -> overflow" "$(EVENT=
 ok "merge group, light busy, 1 overflow idle, queues empty, 1/40 -> overflow" "$(EVENT=merge_group place "$tmp/inco.json")" "permanent-overflow"
 ok "pull request, light busy, 1 overflow idle -> not overflow" "$(EVENT=pull_request place "$tmp/inco.json")" "permanent-light"
 
-# THE CAP IS PER JOB (verifier 12/12): one decision places JOBS_PER_RUN jobs, counted from the real ci.yml.
-# Jobs, not runs-on lines (verifier 12/12): 1 changes + 4 unit shards + process-groups ubuntu leg + gates + gates-2
-# + growth + living-doc + tauri ubuntu leg = 11. A new job (or shard) on the label must update this number.
+# THE CAP IS PER JOB (verifier 12/12): one decision places JOBS_PER_RUN jobs, a constant of the script. That it matches
+# ci.yml is checked by scripts/light-placement.jobs.test.ts (a real YAML parser), not here.
 jpr=$(bash -c "source '$here/light-placement.sh'; echo \$JOBS_PER_RUN")
-ok "JOBS_PER_RUN counts the real ci.yml jobs, matrices included" "$jpr" 11
-cat > "$tmp/wf.yml" <<'EOW'
-jobs:
-  plain:
-    runs-on: ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
-  sharded:
-    strategy:
-      matrix:
-        shard: [0, 1, 2]
-        node: [20, 22]
-    runs-on: ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
-  legs:
-    strategy:
-      matrix:
-        os: ${{ fromJSON(needs.changes.outputs.systems) }}
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
-  hosted:
-    strategy:
-      matrix:
-        shard: [0, 1, 2, 3, 4]
-    runs-on: ubuntu-24.04
-EOW
-ok "matrix widths multiply, an os-guarded leg is 1, other jobs 0" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/wf.yml'")" 8
-sed 's/^        os: .*/        shard: ${{ fromJSON(x) }}/; s/matrix.os == .ubuntu-latest. \&\& //' "$tmp/wf.yml" > "$tmp/wf2.yml"
-ok "an unreadable matrix on the label -> unknown count" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/wf2.yml'")" ""
-# FAIL CLOSED on every matrix shape not read explicitly (verifier 12/12, the two repros on the real ci.yml).
-ci="$here/../.github/workflows/ci.yml"
-awk '/^  unit-shard:/{u=1} u && /^      matrix:$/{print "      matrix: ${{ fromJSON(needs.x.outputs.m) }}"; getline; u=0; next} {print}' "$ci" > "$tmp/ci-mxjson.yml"
-ok "whole-matrix fromJSON on a label job -> unknown count" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/ci-mxjson.yml'")" ""
-seed "online:true:permanent-light online:true:permanent-light" "$tmp/c32.json"; queue "$tmp/c32.json" 0 0 0 32
-ok "push, light busy, 32/40, whole-matrix fromJSON -> not GitHub" "$(CI_YML=$tmp/ci-mxjson.yml EVENT=push place "$tmp/c32.json")" "permanent-light"
-awk '{print} /^  process-groups:/{p=1} p && /^        os: /{print "        node: [20, 22]"; p=0}' "$ci" > "$tmp/ci-node.yml"
-ok "os-guarded job counts its other dimensions (11 + 1 ubuntu leg)" "$(bash -c "source '$here/light-placement.sh'; count_label_jobs '$tmp/ci-node.yml'")" 12
-seed "online:true:permanent-light online:true:permanent-light" "$tmp/c29.json"; queue "$tmp/c29.json" 0 0 0 29
-ok "push, light busy, 29/40, guarded job with node x2 (29 + 12 = 41) -> not GitHub" "$(CI_YML=$tmp/ci-node.yml EVENT=push place "$tmp/c29.json")" "permanent-light"
-# WHITELIST (verifier 12/12, second red): only the exact shape ci.yml uses counts, anything else empties the count.
-cnt() { bash -c "source '$here/light-placement.sh'; count_label_jobs '$1'"; }
-ok "real ci.yml -> 11 jobs" "$(cnt "$ci")" 11
-awk '/^  unit-shard:/{u=1} u && /^    strategy:$/{s=1; next} s && /^      /{buf=buf $0 "\n"; next} s && /^    runs-on:/{print; printf "    strategy:\n%s", buf; s=0; u=0; next} {print}' "$ci" > "$tmp/ci-mxafter.yml"
-ok "matrix written after runs-on -> unknown count (repro a)" "$(cnt "$tmp/ci-mxafter.yml")" ""
-cat > "$tmp/wf-ml.yml" <<'EOW'
-jobs:
-  a:
-    runs-on: >-
-      ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
-  b:
-    runs-on:
-      - ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
-  c:
-    runs-on: ${{ needs.light-placement.outputs.label || 'ubuntu-24.04' }}
-EOW
-ok "multi-line and list runs-on -> unknown count (repro b)" "$(cnt "$tmp/wf-ml.yml")" ""
-sed 's/^      fail-fast: false$/      max-parallel: 2/' "$ci" > "$tmp/ci-unkey.yml"
-ok "unknown key inside strategy -> unknown count" "$(cnt "$tmp/ci-unkey.yml")" ""
-ok "ci.yml checks itself out for the placement" "$(sed -n '/light-placement:/,/run: echo/p' "$here/../.github/workflows/ci.yml" | grep -c '^ *\.github/workflows/ci.yml$')" "1"
+ok "JOBS_PER_RUN is a positive constant" "$([[ $jpr =~ ^[1-9][0-9]*$ ]] && echo yes)" "yes"
+ok "the placement no longer reads ci.yml" "$(grep -c 'ci\.yml' <(sed -n '/^  light-placement:/,/run: echo/p' "$here/../.github/workflows/ci.yml" | grep -v '^ *#'))" "0"
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/c39.json"; queue "$tmp/c39.json" 0 0 0 39
 ok "push, light busy, hosted 39/40 -> not GitHub" "$(EVENT=push place "$tmp/c39.json")" "permanent-light"
 ok "push, light busy, 39/40, JOBS_PER_RUN=0 -> not GitHub" "$(JOBS_PER_RUN=0 EVENT=push place "$tmp/c39.json")" "permanent-light"
