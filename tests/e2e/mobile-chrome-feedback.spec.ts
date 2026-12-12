@@ -265,43 +265,51 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
   await expect(pal).toBeVisible();
   await waitForLayoutSettled(page, '[data-testid="command-palette"]');
 
-  const m = await page.evaluate(() => {
-    const root = document.querySelector("[data-testid=\"command-palette\"]") as HTMLElement;
-    const panel = root.children[0] as HTMLElement;
-    // The app background, read from the same variable that declares it.
-    const probe = document.createElement("div");
-    probe.style.background = "var(--bg)";
-    document.body.appendChild(probe);
-    const appBg = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    const input = root.querySelector("input")!;
-    // Every node crossing the screen must end above the indicator: the
-    // page keeps `--sab` of clearance at the bottom, not only `--sat` on top.
+  // The door sheet every bottom-bar door opens (DoorSheet), not a full-screen page.
+  const sheet = page.locator('[data-testid="command-palette-sheet"]');
+  await expect(sheet).toHaveAttribute("data-door-sheet", "");
+  const m = await sheet.evaluate((panel) => {
+    const input = panel.querySelector("input")!;
+    // Every node as SEEN must end above the indicator: a row scrolled past the
+    // body's edge is clipped by its scroller, so it counts only up to that edge.
+    const seenBottom = (el: Element): number => {
+      let bottom = el.getBoundingClientRect().bottom;
+      for (let a = el.parentElement; a && a !== panel.parentElement; a = a.parentElement) {
+        const o = getComputedStyle(a);
+        if (o.overflowY !== "visible" || o.overflowX !== "visible") bottom = Math.min(bottom, a.getBoundingClientRect().bottom - parseFloat(o.paddingBottom) - parseFloat(o.borderBottomWidth));
+      }
+      return bottom;
+    };
     let worst = 0;
     for (const el of Array.from(panel.querySelectorAll("*"))) {
       const r = (el as HTMLElement).getBoundingClientRect();
-      if (r.bottom > 0 && r.top < window.innerHeight) worst = Math.max(worst, r.bottom);
+      if (r.height > 0 && r.top < seenBottom(el)) worst = Math.max(worst, seenBottom(el));
     }
+    // The DS sheet surface, read from the same class that declares it: no other grey.
+    const probe = document.createElement("div");
+    probe.className = "glass-surface";
+    document.body.appendChild(probe);
+    const surfaceBg = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const r = panel.getBoundingClientRect();
     return {
-      panelTop: panel.getBoundingClientRect().top,
-      panelBg: getComputedStyle(panel).backgroundColor,
-      appBg,
-      paddingBottom: parseFloat(getComputedStyle(panel).paddingBottom),
-      inputTop: input.getBoundingClientRect().top,
-      worstBottom: worst,
-      vh: window.innerHeight,
+      panelTop: r.top, panelBottom: r.bottom, panelLeft: r.left, panelWidth: r.width,
+      panelBg: getComputedStyle(panel).backgroundColor, surfaceBg,
+      inputTop: input.getBoundingClientRect().top, worstBottom: worst, vh: window.innerHeight, vw: window.innerWidth,
     };
   });
-  // The background is the app's, painted from y=0: no seam at the notch.
-  expect(m.panelBg).toBe(m.appBg);
-  expect(m.panelTop).toBeLessThanOrEqual(1);
-  // And the content stays inside the safe area, top and bottom.
+  // The DS sheet surface, and the sheet's own geometry: 6px off the glass on three sides.
+  expect(m.panelBg).toBe(m.surfaceBg);
+  expect(Math.round(m.vh - m.panelBottom)).toBe(6);
+  expect(Math.round(m.panelLeft)).toBe(6);
+  expect(Math.round(m.panelWidth)).toBe(m.vw - 12);
+  // Inside the safe area, top and bottom.
+  expect(m.panelTop).toBeGreaterThanOrEqual(NOTCH);
   expect(m.inputTop).toBeGreaterThanOrEqual(NOTCH);
-  expect(m.paddingBottom).toBeGreaterThanOrEqual(BAND - 1);
   expect(m.worstBottom).toBeLessThanOrEqual(m.vh - BAND + 1);
 
-  // It is closed with the back button (the first on the page) and it is gone.
-  await pal.locator("button").first().tap();
+  // It is closed from the sheet's close button, and it is gone.
+  await sheet.getByTestId("door-sheet-close").tap();
   await expect(pal).toHaveCount(0);
 });
 

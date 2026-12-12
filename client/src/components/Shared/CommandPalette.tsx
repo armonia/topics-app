@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
 import {
-  Search, Moon, Sun, Monitor, File, TerminalSquare, RotateCcw, Grid2x2, Link2, ArrowLeft, MonitorCog, Gauge, Workflow, BarChart3, Blocks, Bot, Layers, ScrollText} from 'lucide-react';
+  Search, Moon, Sun, Monitor, File, TerminalSquare, RotateCcw, Grid2x2, Link2, MonitorCog, Gauge, Workflow, BarChart3, Blocks, Bot, Layers, ScrollText} from 'lucide-react';
 import { useHubEverRead } from '../../state/hubLive';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { openSystemPlace } from '../System/systemNav';
 import { openProcessesLog } from '../../state/processesLog';
 import { EmptyState } from './EmptyState';
+import { DoorSheet, DoorSheetHeader } from './DoorSheet';
 import { TextField } from '../../ui/primitives/Field';
-import { DANGER_TEXT } from '../../lib/popoverStyles';
+import { DANGER_TEXT, SEARCH_HIT } from '../../lib/popoverStyles';
 import { ClaudeIcon } from './ClaudeIcon';
 import { CodexIcon } from './CodexIcon';
 import { ProjectFavicon } from './ProjectFavicon';
@@ -25,7 +26,6 @@ import { useCopyTabLink } from '../../hooks/useCopyTabLink';
 import { describeTabTarget } from '../../../../shared/tab-link';
 import {
   MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER,
-  MODAL_PAGE_CONTAINER, MODAL_PAGE_PANEL, MODAL_PAGE_INSET,
 } from '../../lib/modalStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -690,51 +690,13 @@ export function CommandPalette({
     );
   };
 
-  return (
-    <div
-      ref={rootRef}
-      data-testid="command-palette"
-      // Which scope the palette was opened in, stated in the DOM. The only
-      // other outward sign is the input placeholder, and that one is
-      // translated: reading the scope off it makes a gate that turns red the
-      // day the UI speaks another language, while saying nothing about the
-      // scope itself.
-      data-scope={scope}
-      data-page={isMobile ? 'true' : undefined}
-      className={isMobile
-        ? MODAL_PAGE_CONTAINER
-        : `fixed inset-0 ${MODAL_LAYER} flex items-start justify-center pt-[12vh]`}
-      onClick={isMobile ? undefined : onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command palette"
-    >
-      {!isMobile && <div className={MODAL_BACKDROP} />}
-      <div
-        ref={panelRef}
-        className={isMobile
-          ? MODAL_PAGE_PANEL
-          : `relative w-full max-w-4xl mx-4 flex flex-col ${MODAL_PANEL}`}
-        onClick={e => e.stopPropagation()}
-        // A FIXED height, not a ceiling: sized by its content, the card grew
-        // and shrank on every keystroke as the results changed, and the footer
-        // and the rows under the pointer jumped with it. Fixed-size palettes
-        // (Raycast, Linear) keep the box still and scroll the results inside.
-        style={isMobile ? MODAL_PAGE_INSET : { height: PALETTE_HEIGHT }}
-      >
+  // One body, two frames: the desktop card and the phone's door sheet.
+  const paletteBody = (
+    <>
         {/* Search input */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-app-border flex-shrink-0">
-          {isMobile ? (
-            <button
-              onClick={onClose}
-              aria-label={t('common.close')}
-              className="w-11 h-11 -ml-3 flex items-center justify-center flex-shrink-0 text-app-text-secondary"
-            >
-              <ArrowLeft size={20} />
-            </button>
-          ) : (
-            <Search size={16} className="text-app-text-secondary flex-shrink-0" />
-          )}
+        {isMobile && <DoorSheetHeader title={t('palette.sheetTitle')} onClose={onClose} closeLabel={t('common.close')} />}
+        <div className={`flex items-center flex-shrink-0 ${isMobile ? 'px-3 py-1.5' : 'gap-3 px-4 py-3 border-b border-app-border'}`}>
+          {!isMobile && <Search size={16} className="text-app-text-secondary flex-shrink-0" />}
           {/* The design system's search field, the same as every other
               search of the app; on a phone the finger size (44 tall, body-size
               text so iOS does not zoom on focus). On the desktop the header is
@@ -947,7 +909,47 @@ export function CommandPalette({
             <span className="flex items-center gap-1"><kbd className="kbd">esc</kbd> {t('palette.hint.close')}</span>
           </div>
         )}
+    </>
+  );
+
+  return (
+    <div
+      ref={rootRef}
+      data-testid="command-palette"
+      // Which scope the palette was opened in, stated in the DOM. The only
+      // other outward sign is the input placeholder, and that one is
+      // translated: reading the scope off it makes a gate that turns red the
+      // day the UI speaks another language, while saying nothing about the
+      // scope itself.
+      data-scope={scope}
+      className={`fixed inset-0 ${MODAL_LAYER} flex items-start justify-center pt-[12vh]`}
+      onClick={isMobile ? undefined : onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+    >
+      {!isMobile && <div className={MODAL_BACKDROP} />}
+      {isMobile && <div className="fixed inset-0 bg-scrim modal-backdrop-enter" onClick={onClose} aria-hidden="true" />}
+      {isMobile ? (
+        // The phone: the bottom doors' one sheet (`DoorSheet`), the same frame
+        // as Waiting and New. It used to be a full-screen page of its own.
+        <DoorSheet panelRef={panelRef} ariaLabel={t('palette.sheetTitle')} testId="command-palette-sheet" onClick={e => e.stopPropagation()}>
+          {paletteBody}
+        </DoorSheet>
+      ) : (
+      <div
+        ref={panelRef}
+        className={`relative w-full max-w-4xl mx-4 flex flex-col ${MODAL_PANEL}`}
+        onClick={e => e.stopPropagation()}
+        // A FIXED height, not a ceiling: sized by its content, the card grew
+        // and shrank on every keystroke as the results changed, and the footer
+        // and the rows under the pointer jumped with it. Fixed-size palettes
+        // (Raycast, Linear) keep the box still and scroll the results inside.
+        style={{ height: PALETTE_HEIGHT }}
+      >
+        {paletteBody}
       </div>
+      )}
     </div>
   );
 }
@@ -1082,7 +1084,7 @@ function highlightQuery(text: string, query: string): React.ReactNode {
   const parts = text.split(new RegExp(`(${pattern})`, 'gi'));
   return parts.map((part, i) =>
     i % 2 === 1
-      ? <mark key={i} className="bg-yellow-200 dark:bg-yellow-800 text-inherit rounded px-0.5">{part}</mark>
+      ? <mark key={i} className={`${SEARCH_HIT} rounded px-0.5`}>{part}</mark>
       : part
   );
 }

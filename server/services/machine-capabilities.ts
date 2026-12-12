@@ -110,6 +110,20 @@ export const KNOWN_TOOLS = [
   "playwright", "launchctl", "security", "osascript", "xcodebuild", "systemctl", "age", "litestream", "ffmpeg",
 ] as const;
 
+/**
+ * Tools a machine has only when its owner says so: being on the PATH proves nothing (every
+ * Windows and Linux box has `ssh`, few hold the keys a card needs). The machine lists them in
+ * `TOPICS_DECLARED_TOOLS` (comma separated); a name outside this list or not on the PATH is ignored.
+ * The Mac declares `ssh` by default: it is the owner's machine and holds his keys.
+ */
+export const DECLARED_TOOLS = ["ssh"] as const;
+
+/** The declared tools from the environment value, kept only when valid and on the PATH. */
+export function declaredTools(raw: string | undefined, which: (name: string) => string | null): string[] {
+  const asked = new Set((raw ?? "").split(",").map((t) => t.trim()).filter(Boolean));
+  return DECLARED_TOOLS.filter((t) => asked.has(t) && (() => { try { return !!which(t); } catch { return false; } })());
+}
+
 /** Secret NAMES present in this machine's store. Never a value: on macOS the attribute lookup has no `-w`. */
 export async function presentSecretNames(opts: {
   stateDir: string;
@@ -147,11 +161,19 @@ export function localCapabilities(opts: {
   platform?: NodeJS.Platform;
   which?: (name: string) => string | null;
   secretNames?: readonly string[];
+  declared?: string;
 } = {}): MachineCapabilities {
   const which = opts.which ?? ((name: string) => Bun.which(name));
+  const platform = opts.platform ?? process.platform;
   return {
-    os: osOfPlatform(opts.platform ?? process.platform),
-    tools: KNOWN_TOOLS.filter((t) => { try { return !!which(t); } catch { return false; } }),
+    os: osOfPlatform(platform),
+    tools: [
+      ...KNOWN_TOOLS.filter((t) => { try { return !!which(t); } catch { return false; } }),
+      ...declaredTools(
+        [("declared" in opts ? opts.declared : process.env.TOPICS_DECLARED_TOOLS) ?? "", platform === "darwin" ? "ssh" : ""].join(","),
+        which,
+      ),
+    ],
     secrets: [...(opts.secretNames ?? [])].sort(),
   };
 }

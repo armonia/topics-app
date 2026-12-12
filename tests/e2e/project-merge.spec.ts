@@ -24,6 +24,7 @@
  *
  * @covers WORKTREE-STD-06
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -98,8 +99,8 @@ async function showGlobalBoard(page: Page) {
     localStorage.setItem("topics.board.showDone", "true");
   });
   await page.reload();
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  await item.click();
   // The boards of earlier steps stay mounted behind their tabs (a device copy of the pane store
   // brings them back on reload): only the one on screen is this step's, so every handle is scoped to it.
   const onScreen = (testId: string) => page.locator(`[data-testid="${testId}"]:visible`).first();
@@ -136,14 +137,8 @@ async function showParentBoard(page: Page) {
   if ((await tab.count()) > 0) {
     await tab.first().click();
   } else {
-    const triggers = page.getByTestId("pane-add-menu-trigger");
-    const item = page.getByTestId("pane-add-menu-kanban");
-    for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-      if (!(await triggers.nth(i).isVisible().catch(() => false))) continue;
-      await triggers.nth(i).click({ timeout: 3_000 }).catch(() => {});
-      if (await item.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)) { await item.click(); break; }
-      await page.keyboard.press("Escape");
-    }
+    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+await item.click();
   }
   await expect(projectBoard).toBeVisible({ timeout: 15_000 });
 }
