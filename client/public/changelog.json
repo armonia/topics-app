@@ -1,5 +1,418 @@
 [
   {
+    "version": "2.5.96",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "governor e prenotazione: la merge queue non aspetta il carico del nodo (#3195)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.95",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "gates leggero sulla PR, budget e lint intero solo in coda (#3192)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.94",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "cache del setup, macOS e tauri solo se toccati, un job di qualità sulla PR (#3161)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.93",
+    "date": "2026-12-11",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "run the push-only checks on merge_group too and give gates the parent commit",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "write the unit JUnit on merge_group and dispatch too",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Pin the app version in screenshot tests so release bumps stop breaking baselines",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-11 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Regenerate the phone settings baseline with the pinned version",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "gates fetches main at depth 2 so a push keeps HEAD^1 for check-names",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "le PR non prendono più i runner del nodo che main prenota",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.92",
+    "date": "2026-12-11",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "la ripresa dopo il budget dei tool eredita il marchio del turno tagliato",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "tre falle del marchio unattended trovate in revisione",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "la ripresa dopo il budget si riconosce dal marchio, non dalle parole",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "la copia di una sonda gratuita entra nella catena dei reinvii",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Pillola dell'effort: commento senza sigle per il gate dei nomi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Coda di merge: stato sconosciuto non è mai «niente coda» e lo stato della PR si legge da GitHub",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "La build del client sceglie un node adatto a engines.node, non quello del PATH di chi la lancia",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Maschera anteprima: riferimento alla card del bug di cache",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "KNOWN dei difetti di layout con i conteggi, raccolti dalla CI",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Conta app-settings.ts nel tetto dei file lunghi dopo il merge di main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "publish.sh senza argomenti pubblica la testa di origin/main, non il main locale (#3108)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Coda di merge: commenti più corti in ci-evidence per restare sotto il tetto di check-bloat",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline rifatte dalla CI dopo il merge di main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il Retry di una persona di un sollecito porta byPerson",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "Test della build: @covers, env a git, build-node.sh da CODE_DIR",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "due campi senza anello di focus nelle impostazioni del telefono",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Prove visive della riga composer rifatte sullo slot fisso, con main e PR affiancate a 1440 in LOW e XHIGH",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Coda di merge: l'ultimo stato noto sopravvive al riavvio e una PR unita si verifica dopo il fetch",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il test della build passa TMPDIR: bun install non scrive nella /tmp vera",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prova visiva per BellHistoryTools: solo cambio di token, stesso pixel",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il testo finale di un cron parte nella chat del proprietario dopo un jc s --file (solo file, mai AUTOMATION_FAILED) (#3112)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Maschera solo sulla riga d'anteprima; il title entra nella chiave dei difetti ma non vale come nome",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "le sonde gratuite del test incontrano l'API giù, come nel boot vero",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "Baseline dalla CI con la maschera ristretta alla riga d'anteprima; KNOWN da ricontare con le chiavi nuove",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "i bot spingono su main con la chiave di deploy, pronti per la coda di merge",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "l'host del push dei bot in una variabile, il controllo delle stringhe d'istanza lo leggeva come un indirizzo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il gate di rilascio regge anche con il bump marcato e il padre verde misurato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "KNOWN ricontato con il title nella chiave degli anonimi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "publish.sh di un checkout indietro rilancia la versione di origin/main (#3117)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il push dei bot tracciato a GATE-22 e il tipo dell'env che il typecheck rifiutava",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "tipi e copertura dichiarata nel test del push dei bot",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "In attesa e Nuova come in main: --fill-subtle per chip e binario, --brand-claude per yolo, niente sfumatura sulla prima riga a riposo; lo scatto di Cerca aspetta i progetti",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Tab del browser di una chat archiviata: non si riapre più da sola",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Tab del browser archiviate: tipi espliciti al posto di any (tetto any-budget)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "push rifiutato (GH013, chiave, auth) diventa rosso, solo il non-fast-forward resta «main moved»; il test verifica che il file della chiave sparisca",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la riga anteprima torna confrontata",
+          "en": "",
+          "scope": "visual",
+          "breaking": false
+        },
+        {
+          "it": "una card che esce dal Mac prende prima il nodo, poi Cloud Claude",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Main red: check-names diffs a push against its parent, WebKit growth bench forces a real full GC",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline del telefono per Cerca e In attesa: i fogli uniformi cambiano solo queste due schermate",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test tab archiviate: tipo del gruppo completo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline degli schermi rigenerate",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test tab archiviate: tipo con closedStack",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "nome inglese per il caso non-fast-forward",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il turno pesante libera il posto Cloud solo col PC spento; file di test entro il tetto",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Freno ai segnali nel bash del motore nativo: kill/pkill/killall solo sui processi dell'agente",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Scatti visivi solo a pagina ferma: aspetta animazioni e posizioni stabili per 2 frame",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Scatti visivi: documento sempre a scroll zero, il focus di un campo nel foglio lo spostava di 62 px",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Hetzner (Linux) prima del PC in ordine fisso, ssh solo dove la macchina lo dichiara",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Freno ai kill: chiuse command/builtin kill, unset -f e bash -c; tetto per cwd nel workspace a 20",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la riassegnazione col cloud bloccato va a un nodo, quale lo decide l'ordine fisso",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Tab del browser archiviate: il server le scarta in scrittura e la finestra non le riapre dal suo stato locale",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline del telefono per Cerca e In attesa sopra #3127, rigenerate in CI",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il Mac conta ssh come dichiarato, le card tool:ssh non restano ferme",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "lo stesso messaggio non arriva più due volte nella chat diretta col proprietario (#3138)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ink re-measures once on a red, same budget, so a shared-node stall is not a regression",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.91",
     "date": "2026-12-11",
     "sections": {
@@ -84,6 +497,12 @@
           "breaking": false
         },
         {
+          "it": "identify the bridge by its own socket, not the first pid lsof lists",
+          "en": "",
+          "scope": "pty-bridge",
+          "breaking": false
+        },
+        {
           "it": "un solo tokenizer della shell, offload-strip riusa quello del server (#3063)",
           "en": "",
           "scope": "offload",
@@ -111,6 +530,12 @@
           "it": "niente snapshot ps in /tmp quando TMPDIR manca",
           "en": "",
           "scope": "command-process",
+          "breaking": false
+        },
+        {
+          "it": "un turno senza nessuno davanti non aspetta una persona in nessuna forma",
+          "en": "",
+          "scope": "chat",
           "breaking": false
         }
       ],
@@ -152,6 +577,11 @@
         },
         {
           "it": "Prova visiva per States.tsx: RetryBoundary mostra ErrorState con Riprova alle quattro larghezze",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Card per progetto: una voce di task-sync o una card di chat va sulla board del progetto che il titolo nomina (card 74545db0)",
           "en": "",
           "scope": null
         },
@@ -372,6 +802,12 @@
           "scope": null
         },
         {
+          "it": "accetta in baseline i tre avvisi css-what della landing",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        },
+        {
           "it": "Cancello dipendenze: accettati i tre avvisi css-what della landing (fix solo in css-what 8, css-select 6 e svgo chiedono ^7); usability audit: sul telefono la campanella si apre dal Profilo",
           "en": "",
           "scope": null
@@ -551,6 +987,11 @@
           "breaking": false
         },
         {
+          "it": "Rilancia la CI: e2e rossi su command-palette e PTY, file non toccati dal diff",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "topics/playful-juniper (card 54f90560) (#2795)",
           "en": "",
           "scope": null,
@@ -624,6 +1065,11 @@
           "breaking": false
         },
         {
+          "it": "Board per titolo: anche un titolo senza prefisso che nomina un solo progetto va su quella board (card f7e78395)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "PALETTE-19 e filtri cronologia sul telefono seguono MOBILE-CHROME-13 (#2928)",
           "en": "",
           "scope": null,
@@ -642,7 +1088,28 @@
           "breaking": false
         },
         {
+          "it": "Test readVersion: include freeDiskGb nel risultato atteso",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la tabella projects entra nel DB di prova delle rotte (card f7e78395)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Schermi del telefono confrontati come immagini, con invarianti DOM generiche",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Rilascio da versione immutabile: release.sh, current atomico, start-prod in modalità release",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Le spec del telefono smettono di fissare la geometria a mano: la coprono baseline e invarianti",
           "en": "",
           "scope": null
         },
@@ -670,6 +1137,12 @@
         },
         {
           "it": "niente più distacchi a raffica e una sola riga di connessione",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "unzip e compilatori nell'immagine prima di setup-bun",
           "en": "",
           "scope": null,
           "breaking": false
@@ -712,6 +1185,12 @@
           "scope": null
         },
         {
+          "it": "niente cartella del repo nei dati, memoria mascherata, niente retry",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "figlia con id corto trova la madre (#2916)",
           "en": "",
           "scope": null,
@@ -725,6 +1204,34 @@
         },
         {
           "it": "e2e desktop dopo il telefono: la colonna si giudica a schermo (translateX la lascia «visibile» per Playwright) e si riapre dalla sua porta; LAYOUT-03 sul toggle dell'header",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "invarianti solo sui bersagli raggiungibili, soft per avere anche la foto",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "difetti già su main elencati per riga, angoli concentrici solo a ridosso dell'angolo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "impostazioni solo sul telefono, commento solo se c'è un diff di pixel",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Baseline degli schermi rigenerate (aggiorna-screenshot)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "PROVA DA RIMUOVERE: 8px di margine non voluti",
           "en": "",
           "scope": null
         },
@@ -749,6 +1256,28 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Revert \"PROVA DA RIMUOVERE: 8px di margine non voluti\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "modulo caricato prima della foto, valori vivi mascherati, tolleranza 0,1%",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "livelli del menu fotografati col campo caricato; il commento col diff non muore sul primo pull",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "visual-baselines: tracce aggiornate",
+          "en": "",
+          "scope": null
         },
         {
           "it": "ci-governor: meno chiamate a GitHub (cache ETag persistente, job dei run in corso ogni 2 min) (#2905)",
@@ -800,12 +1329,28 @@
           "breaking": false
         },
         {
+          "it": "i topic di prova nascono in millisecondi diversi, l'ordine della lista è fisso",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Riga di connessione: firefox fra le parole del progetto, l'e2e misura la barra in basso e la fase dati in cache",
           "en": "",
           "scope": null
         },
         {
           "it": "Test delle PR sovrapposte: dichiara i requisiti che copre",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Auto-archivio chat finite: frasi predefinite (off per spegnere), campi su righe separate, mappa della pulizia worktree; tolto il codice estraneo (maintainer, offload-strip, test-placement)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Mappa della pulizia worktree sui servizi Topics",
           "en": "",
           "scope": null
         },
@@ -838,12 +1383,29 @@
           "breaking": false
         },
         {
+          "it": "baseline rigenerate e spinte da chi lancia il comando (il commit del bot lasciava la PR senza CI); ordine e caricamento fissi",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il bottone Cronologia sotto i 44px, già su main, elencato",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Consegne dal nodo ferme: test del recupero al boot senza marcatori",
           "en": "",
           "scope": null
         },
         {
           "it": "Nome in inglese per il buffer dell'output del server",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline degli schermi rigenerate",
           "en": "",
           "scope": null
         },
@@ -882,9 +1444,27 @@
           "scope": null
         },
         {
+          "it": "attività dei topic in secondi distinti, foglio fermo prima della foto",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "mobile-edge-fade: la chat davanti (cassetto chiuso) e il titolo a schermo, così lo scatto 402 mostra la chat e non la home",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "il foglio si aspetta fermo sul suo bordo, non sul body che non si ferma mai",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un solo topic, l'ordine di quattro a pari attività non è fissabile",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "sul non scritto nel risultato si affida, non si risponde non lo so",
@@ -934,6 +1514,12 @@
           "breaking": false
         },
         {
+          "it": "nessuna foto mentre lo schermo carica (scheletri e «Carico»)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Riga di connessione: icona su size-4 della scala, niente misure grezze",
           "en": "",
           "scope": null
@@ -948,6 +1534,12 @@
           "it": "Porta Profilo: conteggio notifiche come badge, ripristinati i test 44px e le guardie di MOBILE-CHROME-09",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "anche la CPU viva mascherata",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "le tab chiuse si archiviano davvero, anche dal tasto destro (#2991)",
@@ -988,6 +1580,16 @@
           "scope": null
         },
         {
+          "it": "Le regole di layout tornano a 375 e 390 e sullo schermo squadrato, il blocco di codice scorre di nuovo sotto test, e i difetti noti sono corretti invece che tollerati",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Su schermo squadrato i tasti tengono il loro raggio, e i fogli delle impostazioni si misurano quando si fermano",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Baseline bloat: cancello di pubblicazione nel dispatcher nodi (card 175d67c2)",
           "en": "",
           "scope": null
@@ -999,6 +1601,11 @@
         },
         {
           "it": "Rilascio immutabile: un riavvio rinviato non torna indietro, salute al riavvio vero, prune dopo ogni rilascio, leave aggiorna public/, supervisore dalla release",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "I fogli delle impostazioni si misurano dal localizzatore che apre il foglio",
           "en": "",
           "scope": null
         },
@@ -1033,6 +1640,21 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Riga sotto il composer: sul telefono il chip del modello si accorcia, niente più XHIGH tagliato",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Commento JSX fuori dall'espressione: il typecheck del client torna a passare",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Spec chat: requisito COMPOSER-BAR-02, la riga dei controlli sta nel telefono",
+          "en": "",
+          "scope": null
         },
         {
           "it": "English identifier in the supersede test",
@@ -1100,6 +1722,12 @@
           "breaking": false
         },
         {
+          "it": "il menu Topics del telefono si apre dal Profilo, come nella home senza riga in alto",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "i lavori avviati prima del thread del turno ne seguono il thread, l'esito non ne apre un secondo (card 6cf9a7e9)",
           "en": "",
           "scope": null,
@@ -1122,6 +1750,22 @@
           "scope": null
         },
         {
+          "it": "Riga del composer sul telefono: gap 6px al tocco, e2e controlla gap, sovrapposizioni e scroll della pagina",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "niente token dentro l'URL di visual.yml (gh auth setup-git) e tetto skip a 30: i cinque nuovi sono skip di progetto onesti (solo telefono)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Prova visiva della riga del composer a 375 e 402, prima e dopo affiancati",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Consegna nodo: nessun fail-open se il controllo di pubblicazione non è collegato (card 175d67c2)",
           "en": "",
           "scope": null
@@ -1132,12 +1776,44 @@
           "scope": null
         },
         {
+          "it": "commento in inglese (il nome della label sta nel workflow)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Le porte della barra in basso aprono un solo foglio",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Etichette dei fogli in i18n e commenti in inglese",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "abbassa i debiti di lingua che il ramo ha ridotto",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Guardia PR sovrapposte: file di test come registri, area condivisa con file diversi diventa segnalazione debole con label propria",
           "en": "",
           "scope": null
         },
         {
           "it": "Il test del cancello safe area dichiara cosa copre",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Fix sintassi della stringa italiana delle frasi di chiusura (virgolette annidate)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "MRA-01: la palette sul telefono è il foglio delle porte, non più una pagina",
           "en": "",
           "scope": null
         },
@@ -1215,6 +1891,11 @@
           "scope": null
         },
         {
+          "it": "Un solo header per In attesa; la spec dei fogli aspetta eventi, non timer",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Guardia PR sovrapposte: via prAreas, sostituita da prFiles",
           "en": "",
           "scope": null
@@ -1231,6 +1912,11 @@
           "scope": null
         },
         {
+          "it": "Riga del composer: la cura vale solo al tocco, il desktop scorre come su main; e2e sullo stato vero del bug",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "i job leggeri vanno sui runner del nodo anche quando il governor li tiene in pausa",
           "en": "",
           "scope": null,
@@ -1241,6 +1927,31 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Archivio chat finite: conta solo una chiusura netta e non tocca chi lavora ancora",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Design system: niente fallback in px su --sat/--sab (sempre definite in index.css); spec temporanea per la prova visiva",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "e2e riga composer: nome in inglese da dizionario per il gate dei nomi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Archivio chat finite: la frase conta se chiude la sua frase, misurata su 100 messaggi veri",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prova visiva di PanelGrid a 375/768/1440/3440, catturata in CI",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Guardia PR sovrapposte: playwright.config e i18n come registri, commento con forti e deboli separate",
@@ -1254,15 +1965,66 @@
           "breaking": false
         },
         {
+          "it": "In attesa si misura con la coda piena su tre telefoni veri; scrim e testo su primary diventano token",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Archivio chat finite: non archivia chi aspetta una scelta o ha ancora lavoro acceso",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il binario delle tab di In attesa non alza l'header oltre 44 sul telefono",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Archivio chat finite: una domanda ovunque blocca, e lo sweep ferma solo l'anteprima",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "I bottoni delle righe di In attesa (Jarvis) sono almeno 44 anche in larghezza",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Bottoni delle righe di In attesa: testo e bordo dai token",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Archivio chat finite: il «?» di un URL non è una domanda",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "client-bundle sui runner del nodo già prenotati dalla run",
           "en": "",
           "scope": null,
           "breaking": false
         },
         {
+          "it": "Pillola dell'effort larga quanto il suo testo: XHIGH non esce più dallo sfondo, telefono e desktop; e2e lo controlla con un nome provider più lungo",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "anche prepare-e2e sui runner prenotati, governor rilegge subito le etichette pn-",
           "en": "",
           "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il bordo dei bottoni secondari di In attesa torna com'era: il token più vicino lo rendeva invisibile sul foglio",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "offload-strip reuses substitutions() from shell-exec-text instead of a copy",
+          "en": "",
+          "scope": "offload",
           "breaking": false
         },
         {
@@ -1278,7 +2040,39 @@
           "breaking": false
         },
         {
+          "it": "Baseline degli schermi rigenerate dopo il merge di main",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "data fissa sui messaggi, la home desktop aspetta la chat vera (non lo scheletro), niente focus nella foto",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "tentativi esauriti non apre più una card d'indagine",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Allinea il test dei Keychain a Helium e riduce la duplicazione nel baseline",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline rigenerate: chat con data fissa, home desktop con la chat vera, niente anello di focus",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test archivio chat finite: sessionKey nel candidato",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "DoorSheet è solo markup: l'uscita la suonano i suoi host; nomi in inglese nello spec",
           "en": "",
           "scope": null
         },
@@ -1294,15 +2088,55 @@
           "scope": null
         },
         {
+          "it": "La geometria del foglio sta solo in lib/doorSheet; prova visiva di DoorSheet",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "dimensione e safe area anche sui bersagli coperti, angolo concentrico a qualunque distanza col passo di 6, soglia per file a zero pixel, invariante del focus da tastiera",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "slimBody fixture carries every field readers use, cache must hold the slim copy",
           "en": "",
           "scope": "ci-evidence",
           "breaking": false
         },
         {
+          "it": "la regola concentrica giudica solo l'angolo vero (zona di quattro passi)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "KNOWN è un cricchetto (nuovo = rosso, voce che non scatta più = rosso), con test e script che rigenera le voci; debug temporaneo sull'angolo del Profilo",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "conta ogni bersaglio con una parte sullo schermo (il tasto del Profilo stava 2px sopra il bordo), focus nel cricchetto, via il debug",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Ogni velo del telefono usa il token bg-scrim; i test lo cercano per token",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Browser della chat: prova visiva per TopicBrowserWindow, a schermo non cambia niente (si sente, non si vede)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "KNOWN in known.json (430 voci, card 161ee06c), il focus si controlla dopo la foto",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "le promesse a orario si tengono all'orario, non si chiudono per lunghezza (#3071)",
@@ -1317,15 +2151,73 @@
           "breaking": false
         },
         {
+          "it": "via le voci KNOWN che non scattano più (401), baseline col focus controllato dopo la foto",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "tolleranza per file misurata su settings (barra del carico) e home-square (pallino di presenza)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la chat sul telefono si apre davvero (la baseline era la home), lettura delle invarianti finché sta ferma",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Righe chiuse senza cerchio, Automazioni/Agenti/Board/Sistema come schede (#3028)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "KNOWN vuota per rileggere tutte le voci",
+          "en": "",
+          "scope": null,
+          "breaking": false
         },
         {
           "it": "un battito non chiude una promessa il cui orario è ancora davanti (#3094)",
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Lo spec di In attesa sul telefono segue il foglio unico: 6px dal fondo e dai lati",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "KNOWN riletta da zero (427 voci, 31 difetti, card 161ee06c), chat del telefono fotografata davvero",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la chiave KNOWN separa telefono e desktop; tre baseline prese dalla run di confronto (la run di aggiornamento le scattava prima che si fermassero)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "maschera sulla barra del carico, tolleranza per file sulla chat desktop (riga che passa da non letta a letta)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "settings, settings-plan e settings-nodes con la barra del carico mascherata",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il test dell'accorpamento riparte dalla tabella projects che il DB di prova ora ha già",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Browser della chat: dopo la X resta muto anche il brano che parte dopo (playlist, autoplay, pagina nuova)",
@@ -1338,7 +2230,110 @@
           "scope": null
         },
         {
+          "it": "il test del cricchetto nomina il requisito; proposta allineata a zero pixel e known.json",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "MOBILE-CHROME-10: Cerca si apre nel foglio delle porte; spec e test seguono",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "coda di merge su main, suite piena sul merge_group e un solo check richiesto (verdict)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "MOBILE-CHROME-10 resta forte: fondo della superficie DS e geometria del foglio, oltre alla safe area",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Browser della chat: il test di navigazione cattura il hook come gli altri test (regola react-hooks/globals)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Land del board via merge queue: con la coda su main niente push, la PR va in coda",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "MOBILE-CHROME-10 misura ciò che si vede: una riga oltre il bordo dello scroller conta fino al bordo",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "tolgo la voce ridondante di e2e-failed-titles (il workflow la rende già entry)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il piano di una PR include verdict, e la coda non annulla le proprie run",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la riga della chat aperta è letta prima della foto, via la tolleranza della chat desktop",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "cricchetto che conta le occorrenze, bersaglio senza nome accessibile è un difetto, focus separato fra telefono e desktop (KNOWN vuota per rileggerla)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il nodo chiuso dal disco lo dice sulla sua riga: disco X GB liberi, sotto il pavimento di 12",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Revert \"knip: tolgo la voce ridondante di e2e-failed-titles (il workflow la rende già entry)\"",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Coda di merge: import dinamico destrutturato e seam di test @internal (knip)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Baseline bloat: app-settings supera 800 per la colonna delle frasi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la foto aspetta l'anteprima della riga (era lei a cambiare 240 px, non lo stato letto), sheet fermo per 1,5 s",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Riga composer: prova visiva a 768 e commento senza misure in px per il gate design-system",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Le note del nodo (RAM e disco) arrivano come dati e il client le scrive nella lingua dell'utente",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "maschera solo l'anteprima della riga (piena o vuota), al posto dell'attesa che a volte non arriva mai",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Coda di merge: nome inglese nel test",
           "en": "",
           "scope": null
         },
@@ -1347,6 +2342,32 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Anteprime chat: la cache si valida su ogni scrittura, non su max(rowid)+count",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Pillola dell'effort: slot largo quanto la sigla più lunga, XHIGH resta dentro e cambiare effort non sposta la barra",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "main non rifà la suite sul commit già provato dalla coda, e il job verdict non si può ammorbidire",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "La palette del desktop torna gialla, ora dal token --search-hit; --border-strong per i tre bordi dei controlli di In attesa",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "PR overlap: checkout sparso senza cone mode",
+          "en": "",
+          "scope": null
         }
       ]
     }
@@ -1385,7 +2406,27 @@
           "breaking": false
         },
         {
+          "it": "Auto-archivio chat finite: campo nelle impostazioni, test di collegamento, @covers unico",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Collega maintainer-core con un runner e i tre script offload a comandi bun run",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Scioglie il ciclo di import provider-hold -> quota-readings -> quota-sampler -> usage-window: l'account attivo della quota passa in un modulo foglia",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Campo frasi: usa il TextArea del design system",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dichiara il ciclo di import della frenata quota arrivato da main",
           "en": "",
           "scope": null
         },
@@ -1440,6 +2481,11 @@
           "scope": null
         },
         {
+          "it": "drop stale import-cycle exemption",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "la finestra finta dei test del canale di progetto vive in un helper solo",
           "en": "",
           "scope": null,
@@ -1474,6 +2520,11 @@
         },
         {
           "it": "Test del mirror senza nomi di macchina",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il disco libero dei nodi entra nella tabella machines: sotto il pavimento un nodo non riceve card",
           "en": "",
           "scope": null
         },
@@ -1530,6 +2581,11 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Spostamento board: una card in review o chiusa porta con sé la chat legata (card 207c5833)",
+          "en": "",
+          "scope": null
         },
         {
           "it": "Card su una macchina muta da più di 15 minuti: passa da sola a una macchina libera che la regge (#2758)",
@@ -1660,12 +2716,52 @@
       "perf": [],
       "internal": [
         {
+          "it": "Riepilogo delle decisioni: testo numerato di ciò che aspetta il proprietario, inviato alle ore scelte, con risposte corte applicate alle card",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Riepilogo decisioni: la rotta nasce in routers-second, dove il controllo delle rotte la trova",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Sposta il report in scripts: era codice morto lato produzione",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rilancia la CI: il rosso F14 dipende dallo swap del runner",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Test del check giornaliero: istanti costruiti nel fuso che il servizio legge, non in quello del processo",
           "en": "",
           "scope": null
         },
         {
           "it": "Test freno quota: id e nomi finti al posto di quelli reali",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Porta in Topics il nucleo maintainer (card guasto, dead man's switch) e offload-strip, generici",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "README e bench/README: stesso intervallo di memoria, con test di concordanza (card abb64bc7)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "spec MEMGROW-03 per il test di concordanza",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rinomina desc e delim: nomi inglesi richiesti dal cancello",
           "en": "",
           "scope": null
         },
@@ -1823,6 +2919,11 @@
           "breaking": false
         },
         {
+          "it": "Rigenera il manifest delle migrazioni",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Refuse human asks that request leave to restart Topics",
           "en": "",
           "scope": null
@@ -1838,7 +2939,27 @@
           "scope": null
         },
         {
+          "it": "Rientra nel tetto di righe di app-settings",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Feedback gate: tags only in kickoff, update tests that deliver with human comments",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Report su dove girano i test lunghi, generico e senza macchine personali",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Requisito MACHINE-09 per il report dei giri lunghi",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Requisito MACHINE-30 (09 era preso)",
           "en": "",
           "scope": null
         },
@@ -2253,6 +3374,16 @@
       "perf": [],
       "internal": [
         {
+          "it": "Requisito TOPIC-DONE-01 per l'archivio delle chat finite",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Rientra nel tetto di righe di app-settings",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Ponte Mac→cloud (senza esporre il Mac) e cloud prima di default (#2597)",
           "en": "",
           "scope": null
@@ -2306,7 +3437,17 @@
           "scope": null
         },
         {
+          "it": "Archivia da sole le chat che dicono di essere finite (frasi da impostazione)",
+          "en": "",
+          "scope": null
+        },
+        {
           "it": "Requisito LOOPLAG-02 e @covers del test del guardiano",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Commento in inglese",
           "en": "",
           "scope": null
         }
