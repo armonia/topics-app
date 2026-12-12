@@ -55,6 +55,12 @@ function alive(): boolean {
 
 beforeAll(async () => {
   server = await spawnRealServer(ROOT);
+  // The state file is written once the server listens, a beat after the first
+  // successful status probe: wait for it instead of racing it.
+  const deadline = Date.now() + 30_000;
+  while (!fs.existsSync(join(ROOT, "topics-home", "daemon-state.json")) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
   ({ pid, token } = readDaemonState());
 }, 90_000);
 
