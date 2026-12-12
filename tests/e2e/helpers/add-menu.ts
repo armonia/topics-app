@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * Helper condiviso per le pane utility (Dashboard, Board).
@@ -40,4 +40,40 @@ export async function openAddMenuPane(
   const row = page.getByTestId(`pane-add-menu-${type}`);
   await row.waitFor({ state: "visible", timeout: 5000 });
   await row.click();
+}
+
+/**
+ * Opens the add-pane «+» menu that carries `itemTestId` and returns that item,
+ * visible and ready to click. Throws when no «+» offers it.
+ *
+ * Since LAYOUT-43 a project window whose tabs live in the sidebar has no «+»
+ * in its own tab bar: the project's «+» is the one on its sidebar row, inside
+ * the hover rail (`.row-actions`, transparent and untouchable until the row is
+ * hovered). So every trigger is hovered before it is clicked; the triggers of
+ * the content area keep working as before. The last trigger is tried first:
+ * the innermost bar, then the sidebar rows of the open projects.
+ *
+ * Hardened against a suite-wide workspace: a pane left by an earlier spec
+ * leaves a trigger in the DOM but off screen, and an unbounded `click()` hangs
+ * on it until the test budget runs out (measured 12/08: 3 reds in a row). So
+ * the walk goes backwards (the newest trigger is the last), skips the
+ * invisible ones before touching them, caps each click at 3s, and the item is
+ * clicked by the caller, outside the walk.
+ */
+export async function openAddMenuItem(page: Page, itemTestId = "pane-add-menu-kanban", scope: Page | Locator = page): Promise<Locator> {
+  // `scope` narrows the triggers (a project window's own «+»); the menu itself is a portal on the page.
+  const triggers = scope.getByTestId("pane-add-menu-trigger");
+  const item = page.getByTestId(itemTestId);
+  // Wait for a trigger instead of counting them: right after a goto the shell
+  // may not have mounted yet, and a count of 0 gave up in about a second.
+  await expect(triggers.locator("visible=true").first()).toBeVisible();
+  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
+    const t = triggers.nth(i);
+    if (!(await t.isVisible().catch(() => false))) continue;
+    await t.hover({ force: true, timeout: 3000 }).catch(() => {});
+    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
+    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) return item;
+    await page.keyboard.press("Escape");
+  }
+  throw new Error(`no + menu with a ${itemTestId} entry found`);
 }
