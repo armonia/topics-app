@@ -325,7 +325,7 @@ describe("la sonda vera distingue «no» da «non lo so»", () => {
     const parent = mkdtempSync(join(tmpdir(), "delivery-probe-real-"));
     const repo = join(parent, "repo");
     try {
-      execFileSync("git", ["clone", "--shared", "--no-checkout", ROOT, repo], { env: gitEnv(), stdio: "ignore" });
+      execFileSync("git", ["clone", "--shared", ROOT, repo], { env: gitEnv(), stdio: "ignore" });
       const p = await prepared(probeForRoot(repo), `Fatto (commit ${head}).`);
       expect(p.shaExists(head)).toBe(true);
     } finally {

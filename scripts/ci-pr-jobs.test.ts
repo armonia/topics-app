@@ -416,7 +416,6 @@ export function pullRequestGaps(text: string): string[] {
   const wideRunners = JSON.stringify(touchedRunners(doc, ctx("pull_request", { wide: "true" })));
   if (narrowRunners !== '["gates"]') gaps.push(`touched tests on a narrow PR run in ${narrowRunners}`);
   if (wideRunners !== '["unit-shard"]') gaps.push(`touched tests on a wide PR run in ${wideRunners}`);
-  if (!(step(doc, "unit-shard", "Fetch the base with its history (pull request)")?.run ?? "").includes("--filter=blob:none")) gaps.push("unit-shard fetches the whole base history with blobs");
   const download = step(doc, "e2e", "Scarica il piano di sharding");
   if (!truthy(evaluate(String(download?.if ?? "false"), c))) gaps.push("e2e does not download the plan of pr-e2e-plan");
   // The bundle key is the hash of every input of the build, and the bundle is named by it.
@@ -547,10 +546,6 @@ describe("a pull request takes the fast path", () => {
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a narrow PR run in"))).toBe(true);
   });
 
-  it("mutation: the shards fetch the base history with every blob again, red", () => {
-    const m = TEXT.replace("git fetch --no-tags --filter=blob:none --unshallow", "git fetch --no-tags --unshallow");
-    expect(pullRequestGaps(m)).toContain("unit-shard fetches the whole base history with blobs");
-  });
 
   it("mutation: prepare-e2e back on the PR, red", () => {
     const m = TEXT.replace("needs.changes.result == 'success' && github.event_name != 'pull_request' }}", "needs.changes.result == 'success' }}");

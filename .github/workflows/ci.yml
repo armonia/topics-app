@@ -503,8 +503,7 @@ jobs:
       # history of both parents (the same fetch `e2e (0)` does); it also leaves `origin/main` as a ref.
       - name: Fetch the base with its history (pull request)
         if: ${{ github.event_name == 'pull_request' }}
-        # Blobless: the selection reads commits and trees, a blob it needs is fetched on demand.
-        run: git fetch --no-tags --filter=blob:none --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main
+        run: git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main
 
       # THE QUARANTINE (scripts/ci-quarantine.ts): the state lives on the `ci-state` branch, so a
       # flake does not cost main a commit. Missing branch = empty state = the strict gate. HEAD^1 is
