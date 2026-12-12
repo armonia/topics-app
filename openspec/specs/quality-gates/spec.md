@@ -1137,6 +1137,13 @@ Il repo e' PUBBLICO: un job di una pull request da un FORK NON SHALL mai ricever
 - **WHEN** gira un job leggero
 - **THEN** il job SHALL girare su `ubuntu-24.04` invece di accodarsi dietro il lavoro altrui
 
+#### Scenario: code non leggibili con il pool pieno
+- **GIVEN** nessun runner `permanent-light` libero e un conteggio dei job in coda illeggibile o incompleto
+  (una lettura `/jobs` fallita, anche nei sottoprocessi paralleli, o la lista di run tagliata)
+- **WHEN** gira un job leggero
+- **THEN** il job SHALL girare su `ubuntu-24.04` e NON SHALL trattare i conteggi parziali come numeri veri
+  (12/12/2026: `0 0 0 ?` mandava ogni run su 2 runner occupati con 14 job in coda)
+
 #### Scenario: pull request da un fork
 - **GIVEN** una pull request aperta da un fork del repo
 - **WHEN** gira un job leggero
@@ -1152,6 +1159,36 @@ SHALL contare) e uscire non-zero quando il p50 supera 15 minuti o il p90 supera 
 - **GIVEN** una corsa il cui job di pulizia dei runner termina dopo tutti gli altri
 - **WHEN** si calcola la latenza
 - **THEN** il verdetto SHALL finire all'ultimo job che decide, non al job di pulizia
+
+### Requirement: GATE-27 — Il governatore del nodo fisso non pausa e riprende a scatti attorno al tetto di carico
+
+`deploy/permanent-node/ci-governor.py` SHALL applicare un'isteresi al tetto di carico per le ammissioni
+ordinarie: frena quando load1 supera `CI_LOAD_CAP`, e smette di frenare solo quando load1 scende a
+`CI_LOAD_CAP - CI_LOAD_MARGIN` o sotto (margine predefinito 3). Le regole urgenti (release e job `pn-*`
+della merge queue), la fame e il JOB IN MANO NON SHALL cambiare: un job `pn-*` in coda SHALL essere
+svegliato nello stesso giro di prima, anche dentro la banda. Il 12/12 03:34-03:46Z load1 fra 15,6 e
+17,8 col tetto a 16 metteva in pausa e riprendeva due runner zenocms ogni 10-20 s (1738 righe
+pausa/ripresa in 24 h, 240 nell'ora peggiore). Provato da `python3 deploy/permanent-node/ci-governor.py --selftest`.
+
+#### Scenario: load che oscilla attorno al tetto
+- **GIVEN** tre job in corso, due runner svegli senza job, tetto 16
+- **WHEN** load1 alterna 15 e 17 per 40 giri
+- **THEN** ogni runner SHALL cambiare stato al massimo una volta, mentre col tetto semplice la stessa serie cambia stato ad ogni giro
+
+#### Scenario: load stabilmente sopra o sotto
+- **GIVEN** gli stessi runner
+- **WHEN** load1 resta a 17, poi scende a 12
+- **THEN** i runner liberi SHALL andare in pausa e poi SHALL essere ripresi
+
+#### Scenario: job pn-* con load alto o dentro la banda
+- **GIVEN** il freno attivo e un job `pn-*` in coda per un runner in pausa
+- **WHEN** load1 vale 48 oppure 15
+- **THEN** il runner SHALL essere svegliato in quel giro e NON SHALL essere rimesso in pausa al giro dopo
+
+#### Scenario: riprese per byte arrivati a un runner in pausa
+- **GIVEN** un runner in pausa con load1 fra 18 e 27, tre job in corso e una vista fresca della coda di GitHub
+- **WHEN** nel suo socket arriva più volte la risposta vuota del broker (236-244 byte)
+- **THEN** il runner NON SHALL essere ripreso (al massimo un cambio di stato in tutta la finestra): la risposta vuota non porta job e un job in coda lo sveglia la regola della coda entro un giro di lettura. Un messaggio vero (300 byte o più, un job) SHALL riprenderlo subito e il suo job SHALL partire; senza vista della coda resta la sonda di prima. L'11-12/12 374 delle 482 riprese per byte erano risposte vuote, 303 ripausate entro un minuto
 
 ### Requirement: GATE-28 — Su main si unisce dalla merge queue, con un solo check richiesto `verdict` e la suite piena sul gruppo
 
