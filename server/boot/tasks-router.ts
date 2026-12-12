@@ -12,6 +12,7 @@ import { pushMainToOrigin } from "../services/main-on-origin";
 import { CI_BASE_BRANCH, awaitCiEvidence, githubPort, spawnCapped } from "../services/ci-evidence";
 import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
+import { releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
@@ -180,22 +181,15 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     },
     taskReleasedDeliverySafe: async (taskId, projectId) => {
       const repo = deliveryBranchDeps().boardRepoPath(projectId);
-      if (!repo) return false;
       const row = ctx.db.prepare(`SELECT delivery_commit AS c, delivery_branch AS b FROM tasks WHERE id = ?`).get(taskId) as { c: string | null; b: string | null } | undefined;
-      const onMain =
-        (!!row?.c && (await commitIsAncestor(repo, row.c)) === true) ||
-        (!!row?.b && (await branchStatusFromRepo(repo, row.b)) === "merged");
-      if (!onMain) return false;
-      // On main is not enough: a worktree still checked out on that branch may hold
-      // uncommitted work. Safe only when each such worktree reads clean, or none is left.
-      const listed = await listRepoWorktrees(defaultRunGit, repo);
-      if (!listed) return false;
-      const left = listed.filter((w) => (row?.b && w.branch === row.b) || (row?.c && w.head === row.c));
-      for (const w of left) {
-        const probe = await worktreeDirtProbe(w.path);
-        if (!probe.ok || probe.paths.length > 0) return false;
-      }
-      return true;
+      return releasedDeliverySafe({
+        repoPath: repo ?? null,
+        delivery: row ? { commit: row.c, branch: row.b } : null,
+        commitIsAncestor: (c) => commitIsAncestor(repo as string, c),
+        branchIsMerged: async (b) => (await branchStatusFromRepo(repo as string, b)) === "merged",
+        listWorktrees: () => listRepoWorktrees(defaultRunGit, repo as string),
+        dirtProbe: (p) => worktreeDirtProbe(p),
+      });
     },
     // Post-landing reap guard: the branch's state relative to main read by
     // CONTENT (survives squash-landing). null = no branch worktree to protect.
