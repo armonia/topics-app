@@ -119,6 +119,55 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
     expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
   });
 
+  // 12/12: a push slower than the old 30 s ceiling parked two cards whose branch reached origin a minute later.
+  it("un push più lento del tetto ma riuscito non parcheggia la card: arriva in review", async () => {
+    const phase: { current: "running" | "unknown" | "review" } = { current: "running" };
+    const h = restartHarness(phase, {
+      publishBeforeReviewCeilingMs: 200,
+      publishBeforeReview: () => new Promise<string | null>((resolve) => setTimeout(() => resolve(null), 50)),
+    });
+    h.seed();
+    await dispatch(h);
+    phase.current = "review";
+    await h.dispatcher.reconcile({ reason: "poll" });
+    await flush(40);
+    await new Promise((r) => setTimeout(r, 120));
+    await flush(40);
+    expect(h.task().status).toBe("review");
+  });
+
+  it("un push che non finisce entro il tetto parcheggia la card con il motivo", async () => {
+    const phase: { current: "running" | "unknown" | "review" } = { current: "running" };
+    const h = restartHarness(phase, {
+      publishBeforeReviewCeilingMs: 50,
+      publishBeforeReview: () => new Promise<string | null>((resolve) => setTimeout(() => resolve(null), 2000)),
+    });
+    h.seed();
+    await dispatch(h);
+    phase.current = "review";
+    await h.dispatcher.reconcile({ reason: "poll" });
+    await flush(40);
+    await new Promise((r) => setTimeout(r, 150));
+    await flush(40);
+    expect(h.task().status).not.toBe("review");
+    expect(h.comments().some((c) => c.content.includes("took more than"))).toBe(true);
+  });
+
+  it("un push che fallisce parcheggia la card col motivo", async () => {
+    const phase: { current: "running" | "unknown" | "review" } = { current: "running" };
+    const h = restartHarness(phase, {
+      publishBeforeReviewCeilingMs: 200,
+      publishBeforeReview: () => Promise.resolve("push rejected"),
+    });
+    h.seed();
+    await dispatch(h);
+    phase.current = "review";
+    await h.dispatcher.reconcile({ reason: "poll" });
+    await flush(40);
+    expect(h.task().status).not.toBe("review");
+    expect(h.comments().some((c) => c.content.includes("push rejected"))).toBe(true);
+  });
+
   it("il nodo dice che la corsa non esiste: la card torna in coda con la nota del riavvio", async () => {
     const phase: { current: "running" | "unknown" | "review" } = { current: "unknown" };
     const h = restartHarness(phase);
