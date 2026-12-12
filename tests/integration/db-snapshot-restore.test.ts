@@ -127,34 +127,34 @@ describe("retention", () => {
       return `topics-${d.toISOString().slice(0, 10)}.db.zst`;
     });
 
-  test("il 15esimo giorno esce, i primi 14 restano", () => {
+  test("l'ottavo giorno esce, i primi 7 restano", () => {
     // The oldest is a Tuesday (2026-09-08): not a Monday, so nothing saves it.
-    const names = days(15, "2026-09-08").reverse();
-    expect(pruneCandidates(names)).toEqual([names[14]]);
+    const names = days(8, "2026-09-08").reverse();
+    expect(pruneCandidates(names)).toEqual([names[7]]);
   });
 
-  test("un lunedi' oltre la finestra resta, fino a otto; il nono esce", () => {
-    const recent = days(14, "2026-09-08").reverse();
+  test("un lunedi' oltre la finestra resta, fino a quattro; il quinto esce", () => {
+    const recent = days(7, "2026-09-08").reverse();
     // Ten weekly Mondays, newest first: 2026-08-31 and back.
     const mondays = Array.from({ length: 10 }, (_, i) => `topics-${new Date(Date.parse("2026-08-31T00:00:00Z") - i * 7 * 86_400_000).toISOString().slice(0, 10)}.db.zst`);
     const doomed = pruneCandidates([...recent, ...mondays]);
-    expect(doomed).toEqual(mondays.slice(8));
+    expect(doomed).toEqual(mondays.slice(4));
   });
 
   test("la potatura toglie un file solo e lascia stare i nomi estranei", () => {
     const dir = freshBackups("snap-prune");
     mkdirSync(dir, { recursive: true });
-    const names = days(15, "2026-09-08").reverse();
+    const names = days(8, "2026-09-08").reverse();
     for (const n of [...names, "attic-2026-09-08.json.zst", "topics.db.bak-pre-x"]) writeFileSync(path.join(dir, n), "x");
     // `remove` injected: in production the default is `trash` (see
     // `import.meta.main` in db-snapshot.ts), but calling it here would mean
     // filling the Trash on every run on the Mac, and a red on ubuntu-latest,
     // which has no `trash`. What is proven is WHICH files go.
     const removed: string[] = [];
-    expect(pruneSnapshots(dir, (p) => { removed.push(path.basename(p)); unlinkSync(p); })).toEqual([names[14]]);
-    expect(removed).toEqual([names[14]]);
-    expect(existsSync(path.join(dir, names[14]))).toBe(false);
-    expect(listSnapshots(dir)).toHaveLength(14);
+    expect(pruneSnapshots(dir, (p) => { removed.push(path.basename(p)); unlinkSync(p); })).toEqual([names[7]]);
+    expect(removed).toEqual([names[7]]);
+    expect(existsSync(path.join(dir, names[7]))).toBe(false);
+    expect(listSnapshots(dir)).toHaveLength(7);
     expect(readdirSync(dir)).toContain("attic-2026-09-08.json.zst");
     expect(readdirSync(dir)).toContain("topics.db.bak-pre-x");
   });
