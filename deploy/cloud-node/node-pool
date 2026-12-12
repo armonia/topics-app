@@ -12,7 +12,8 @@ guardiano fa sì che quel nodo esista quando serve e non costi quando non serve.
   node-pool stato       posti, server, spesa del mese del pool
   node-pool spegni      cancella subito ogni server del pool
   node-pool permanent-ci    installa o riallinea i runner della CI sul nodo permanente (deploy/permanent-node/ci-runners.sh)
-  node-pool permanent-overflow-label  SOLO l'etichetta permanent-overflow via API ai runner 1..N vivi: nessun riavvio
+  node-pool permanent-overflow-label  SOLO le etichette via API, nessun riavvio: permanent-overflow ai runner 1..N vivi,
+                        permanent-light ai runner 1..2 (GATE-38, deploy/permanent-node/light-label.md)
   node-pool uplink      only the uplink half of giro: on a secondary, tunnel to the primary up and paired as a node
   node-pool handover-check  exit 0 only once a real handover named this host primary (ExecStartPre, see below)
   node-pool --selftest  le decisioni pure, senza rete

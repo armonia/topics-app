@@ -40,5 +40,8 @@ for n in 1 2; do
 done
 ```
 
-Poi `git revert` della PR via merge queue. Un runner registrato nel frattempo con il `ci-runners.sh` nuovo porta
-l'etichetta dalla registrazione: il ciclo sopra la toglie anche a lui (il nome e' lo stesso).
+Poi `git revert` della PR via merge queue. Non lanciare `node-pool permanent-ci` né `permanent-overflow-label` fra le
+due cose: con il codice di questa PR ancora sul Mac rimettono `permanent-light` ai runner 1 e 2. Dopo il revert, rimanda sul
+nodo il `ci-runners.sh` vecchio (`git pull --ff-only` e poi `deploy/cloud-node/node-pool permanent-ci`), cosi' una
+nuova registrazione non porta piu' l'etichetta. Un runner registrato nel frattempo la porta dalla registrazione: il
+ciclo sopra la toglie anche a lui (il nome e' lo stesso).
