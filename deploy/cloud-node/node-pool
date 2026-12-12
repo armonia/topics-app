@@ -1611,15 +1611,27 @@ def sync_repo(sl, origin, repo, git_name, git_email):
     branch = head.split("/", 1)[1]
     ref = f"refs/remotes/origin/{branch}"
     bundle = os.path.join(ST, f"{name}-{os.getpid()}{BUNDLE_SUFFIX}")
+    # Only the commits the node lacks travel. A bundle of the whole history (topics-app: ~250 MB) went at
+    # every card dispatch, up to 80 times a day: tens of GB of home upload at 4 MB/s, the line saturated.
+    have = ssh(sl["ip"], f"su - topics -c 'git -C {d} rev-parse -q --verify {ref}' 2>/dev/null", timeout=60)
+    base = (have.stdout or "").strip() if have.returncode == 0 else ""
+    tip = subprocess.run(["git", "-C", repo, "rev-parse", ref], capture_output=True, text=True).stdout.strip()
+    if base and base == tip:
+        revs = None   # already there: no bundle at all
+    elif base and subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", base, ref], capture_output=True).returncode == 0:
+        revs = [ref, f"^{base}"]
+    else:
+        revs = [ref]
     # The local bundle goes in every outcome: a failed or timed-out scp used to leave it here,
     # and nothing else ever removed it (26 bundles, 2.7 GB in ten days).
     try:
-        b = subprocess.run(["git", "-C", repo, "bundle", "create", bundle, ref], capture_output=True, text=True, timeout=300)
-        if b.returncode != 0:
-            raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
-        _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
-        known = known_file(sl['ip'])
-        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
+        if revs:
+            b = subprocess.run(["git", "-C", repo, "bundle", "create", bundle, *revs], capture_output=True, text=True, timeout=300)
+            if b.returncode != 0:
+                raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
+            _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
+            known = known_file(sl['ip'])
+            subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
     finally:
         try:
             os.remove(bundle)
@@ -1629,16 +1641,17 @@ def sync_repo(sl, origin, repo, git_name, git_email):
     # sits inside a single-quoted `su -c '...'` that a stray one would break out of.
     name64 = base64.b64encode(git_name.encode()).decode()
     email64 = base64.b64encode(git_email.encode()).decode()
+    fetch = f"""git -C $d fetch -q '$B' "+{ref}:{ref}"
+""" if revs else ""
     script = f"""set -e
 B=/tmp/{os.path.basename(bundle)}
 trap 'rm -f $B' EXIT
-chmod 644 $B
+[ -f $B ] && chmod 644 $B
 su - topics -c '
 set -e
 d={d}
 if [ ! -d $d/.git ]; then mkdir -p $d && git init -q $d && git -C $d remote add origin {origin}; fi
-git -C $d fetch -q '$B' "+{ref}:{ref}"
-git -C $d symbolic-ref refs/remotes/origin/HEAD {ref}
+{fetch}git -C $d symbolic-ref refs/remotes/origin/HEAD {ref}
 if ! git -C $d rev-parse -q --verify HEAD >/dev/null; then git -C $d checkout -q -B {branch} {ref}
 elif [ -z "$(git -C $d status --porcelain)" ]; then git -C $d checkout -q {branch} && git -C $d merge -q --ff-only {ref} || true; fi
 git -C $d config user.name "$(echo {name64} | base64 -d)"
