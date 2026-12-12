@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.105",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test daemon-idle-get: attende il file di stato invece di correre contro l'avvio (#3234)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.104",
     "date": "2026-12-12",
     "sections": {
