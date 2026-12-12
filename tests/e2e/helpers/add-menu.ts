@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * Helper condiviso per le pane utility (Dashboard, Board).
@@ -64,6 +64,9 @@ export async function openAddMenuItem(page: Page, itemTestId = "pane-add-menu-ka
   // `scope` narrows the triggers (a project window's own «+»); the menu itself is a portal on the page.
   const triggers = scope.getByTestId("pane-add-menu-trigger");
   const item = page.getByTestId(itemTestId);
+  // Wait for a trigger instead of counting them: right after a goto the shell
+  // may not have mounted yet, and a count of 0 gave up in about a second.
+  await expect(triggers.locator("visible=true").first()).toBeVisible();
   for (let i = (await triggers.count()) - 1; i >= 0; i--) {
     const t = triggers.nth(i);
     if (!(await t.isVisible().catch(() => false))) continue;
