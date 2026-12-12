@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContractMessage, ListAdapter, ListRequest, ListResponse } from "./contract";
 import type { Mailbox } from "./mailboxes";
+import type { ImapSession } from "./imap-adapter";
 
 const MIGRATIONS = join(import.meta.dir, "../../db/migrations");
 const FILES = ["20261126100000-scheduled-delivery.sql", "20261128100000-mail-inbox.sql", "20261128140000-mail-waits.sql", "20261129190000-mail-rules.sql"];
@@ -67,4 +68,37 @@ export function scriptedAdapter(all: ContractMessage[]) {
     return { messages, cursor: newest === null ? request.cursor : String(newest), more: after.length > messages.length, expired: false };
   };
   return { adapter, requests, state };
+}
+
+/** One message as an IMAP server holds it: UID, INTERNALDATE and the raw header block. */
+export interface ImapSeed { uid: number; internalDate: string; headers: string[] }
+
+/**
+ * An IMAP folder on recorded answers, with the quirks of a real server: `UID n:*` answers the highest UID even when it
+ * is below n, and SINCE compares days, not instants. `state.uidValidity` can change, like a server rebuilding the folder.
+ */
+export function recordedImap(seed: ImapSeed[], uidValidity = "1611163929") {
+  const state = { uidValidity, folder: [...seed], fetches: [] as number[][] };
+  const session: ImapSession = {
+    async open() {
+      const top = Math.max(0, ...state.folder.map((item) => item.uid));
+      return { uidValidity: state.uidValidity, uidNext: top + 1 };
+    },
+    async search(query) {
+      const uids = state.folder.map((item) => item.uid).sort((a, b) => a - b);
+      if ("fromUid" in query) {
+        const after = uids.filter((uid) => uid >= query.fromUid);
+        return after.length ? after : uids.slice(-1);
+      }
+      const day = (value: Date | string) => new Date(value).toISOString().slice(0, 10);
+      return state.folder.filter((item) => day(item.internalDate) >= day(query.since)).map((item) => item.uid);
+    },
+    async fetch(uids) {
+      state.fetches.push(uids);
+      return state.folder
+        .filter((item) => uids.includes(item.uid))
+        .map((item) => ({ uid: item.uid, internalDate: new Date(item.internalDate), headers: item.headers.join("\r\n") + "\r\n\r\n" }));
+    },
+  };
+  return { session, state };
 }
