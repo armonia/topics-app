@@ -295,14 +295,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // Same cap the checks gate itself holds: a second serialization on top of
     // it meant a long-running measure held every other review card still.
     maxConcurrent: checksLanes(),
-    remeasureStore: sqliteRemeasureStore(db),
-    githubCiGreen: async (t) => {
-      const repo = (await opts?.integrationRepo?.(t.id).catch(() => null)) ?? "";
+    remeasureStore: sqliteRemeasureStore(db), githubCiGreen: async (t) => {
+      const repo = await opts?.integrationRepo?.(t.id).catch(() => null);
       if (!repo || !t.deliveryCommit) return false;
       const r = await spawnCapped(["gh", "run", "list", "--commit", t.deliveryCommit, "--workflow", "ci.yml", "--limit", "1", "--json", "status,conclusion", "-q", ".[0] | [.status, .conclusion] | join(\":\")"], repo);
       return r.code === 0 && r.out.trim() === "completed:success";
-    },
-  });
+    }});
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
   /**
    * The card that waits for a broken CI unblocks itself: the zero-job runs of
