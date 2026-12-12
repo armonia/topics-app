@@ -1607,7 +1607,10 @@ export function TopicTree({
             // To the right of the title, as in the project sidebar's panels.
             // Under a finger the box is 44 wide (the glyph stays 14): it trails
             // the title, so the extra width takes nothing from a neighbour.
-            className={`${ROW_CHEVRON_SLOT_BARE} pointer-coarse:w-11 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
+            // With a mouse the box is 24 (WCAG target size) yet the flow keeps
+            // only 2: -ml-2 eats the gap before it, so it starts where the title
+            // ends and steals none of it, and -mr-3.5 gives the rest back.
+            className={`${ROW_CHEVRON_SLOT_BARE} w-6 -ml-2 -mr-3.5 pointer-coarse:w-11 pointer-coarse:mx-0 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
             data-testid={`project-chevron-${item.name}`}
             aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
             aria-expanded={isExpanded}

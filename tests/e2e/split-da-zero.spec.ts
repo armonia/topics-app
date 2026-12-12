@@ -250,7 +250,15 @@ test.describe("split, from zero", () => {
     // The pane body, above the composer (which takes drops of its own).
     await page.mouse.move(right.x + right.width / 2, right.y + right.height / 3, { steps: 12 });
     const centerOverlay = page.locator('[data-grid-split-overlay="center"]');
-    await expect(centerOverlay).toBeVisible({ timeout: 5_000 });
+    // Chromium drops the dragover of a step that lands while the page is still
+    // painting the previous preview (measured: the window got none past the
+    // left cell's edge band). A nudge at the target, repeated, delivers the last one.
+    let nudge = 0;
+    await expect.poll(async () => {
+      nudge = 1 - nudge;
+      await page.mouse.move(right.x + right.width / 2 + nudge, right.y + right.height / 3);
+      return centerOverlay.isVisible();
+    }, { timeout: 5_000 }).toBe(true);
     await expect(centerOverlay).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(centerOverlay.locator("[data-drop-label]")).toContainText(a.name);
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2, { steps: 8 });
@@ -651,13 +659,15 @@ test.describe("split, from zero", () => {
           island: box(proc?.closest("[data-section-island]")),
         };
       }, inner.name) as Promise<Record<string, Box>>;
+      // Since LAYOUT-43 Board is a tile of the nav row: 44 high, the tile's own
+      // 4px inset, and no ground at rest like every row here.
       const row = (ground: string) => ({ h: 34, pl: "8px", pr: "8px", ground });
       // Pointer parked on the page, colours settled (`transition-colors`).
       await page.mouse.move(900, 500);
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
         // The reference: an open tab has its ground, it is active.
         tab: { ...row(NONE), ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
-        board: row(NONE), system: row(NONE), me: row(NONE), header: row(NONE),
+        board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, system: row(NONE), me: row(NONE), header: row(NONE),
         // A closed island is only its header: no ground of its own either.
         island: { h: 34, pl: "0px", pr: "0px", ground: NONE },
       });
