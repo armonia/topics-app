@@ -2,6 +2,52 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.105 — 2026-12-12
+
+### Sotto il cofano
+- Test daemon-idle-get: attende il file di stato invece di correre contro l'avvio (#3234)
+
+## 2.5.104 — 2026-12-12
+
+### Sotto il cofano
+- Card vuote in review dopo errori del provider: tornano in coda ed evitano il provider fallito (#3253)
+
+## 2.5.103 — 2026-12-12
+
+### Sotto il cofano
+- progetto in una card con sotto-tab Board, freccia a destra, Automazioni/Agenti/Board su una riga (#3026)
+
+## 2.5.102 — 2026-12-12
+
+### Sotto il cofano
+- smistamento leggero, conteggi letti davvero e GitHub quando non si leggono (#3233)
+
+## 2.5.101 — 2026-12-12
+
+### Sotto il cofano
+- ci-governor: isteresi sul tetto di carico (#3227)
+
+## 2.5.100 — 2026-12-12
+
+### Sotto il cofano
+- Spec della CI di stanotte: requisiti GATE-27..34 e change ci-elastic-capacity archiviata (#3228)
+
+## 2.5.99 — 2026-12-12
+
+### Sotto il cofano
+- le PR mettono i job leggeri su GitHub quando ha posto, tauri fuori dal verdict della PR (#3216)
+
+## 2.5.98 — 2026-12-12
+
+### Sotto il cofano
+- prepare-e2e saltato sulla PR non rende più «senza esito» la gamba e2e-ci (#3223)
+- niente job leggeri sul nodo al tetto del governor se GitHub ha posto (#3190)
+
+## 2.5.97 — 2026-12-12
+
+### Sotto il cofano
+- sulla PR gli e2e partono subito dal piano di changes, bundle dalla cache per hash degli input (#3202)
+
 ## 2.5.96 — 2026-12-12
 
 ### Sotto il cofano

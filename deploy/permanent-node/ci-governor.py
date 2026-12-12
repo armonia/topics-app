@@ -57,6 +57,10 @@ ROTATE_S = int(os.environ.get("CI_ROTATE_S", "600"))
 REAP_GRACE = int(os.environ.get("CI_REAP_GRACE", "60"))
 # un runner che non e' stato svegliato da tanto ha quasi certamente un job in coda su GitHub: passa avanti a tutto
 STARVE_S = int(os.environ.get("CI_STARVE_S", "1200"))
+# Hysteresis on LOAD_CAP for ordinary admissions: throttled once load1 > LOAD_CAP, free again only at load1 <= LOAD_CAP -
+# LOAD_MARGIN. Without it load1 swinging 15.6/17.8 around cap 16 paused and resumed two zenocms runners every 10-20 s
+# (12/12 03:34-03:46Z, 1738 pause/resume lines in 24 h, 240 in the worst hour). Urgent/pn- rules keep the plain cap.
+LOAD_MARGIN = float(os.environ.get("CI_LOAD_MARGIN", "3"))
 # Over the load cap an urgent job admitted for a repo makes the repo's next urgent job wait at most this long (see decide).
 URGENT_HOLD_S = int(os.environ.get("CI_URGENT_HOLD_S", "120"))
 STATE = os.environ.get("CI_GOV_STATE", "/var/lib/ci-governor-served.json")
@@ -146,7 +150,7 @@ def job_limit_s(unit, table=None, default=None):
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
            starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None, urgent=None, held=None,
-           hold_s=URGENT_HOLD_S):
+           hold_s=URGENT_HOLD_S, cap_state=None, margin=LOAD_MARGIN):
     """runners: {unit: {"worker": bool, "stopped": bool, "pending": bool, "hold": bool}} (solo i non esenti con un Listener;
     pending e hold facoltativi).
     extra: suite Playwright lanciate a mano sul server con systemd-run (agenti): non sono job di un runner e
@@ -177,6 +181,9 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     is in `held`, by either path (urgent loop or the ordinary wake loop). An entry ends when its unit is paused idle or
     after hold_s seconds, so the next shard waits at most hold_s (no starvation), and only urgent admissions count: a PR
     job of the same repo on a light runner never blocks the merge queue.
+    HYSTERESIS (12/12): `cap_state` (dict modified here, None = plain cap) remembers whether ordinary admissions are
+    throttled: on above load_cap, off only at load1 <= load_cap - margin. Only `slots` uses it; the urgent rules,
+    starvation and JOB IN MANO keep reading load1 against the plain cap, so a pn- job is woken exactly as before.
     Ritorna (da_fermare, da_riprendere). Pura a parte `granted` e `held`: niente I/O, provata da --selftest."""
     granted = granted if granted is not None else set()
     held = held if held is not None else {}
@@ -192,7 +199,15 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     active = [u for u, r in runners.items() if r["worker"]]
     idle = [u for u, r in runners.items() if not r["worker"]]
     busy = len(active) + extra
-    slots = max_jobs if load1 <= load_cap else min(max_jobs, busy)
+    if cap_state is None:
+        throttled = load1 > load_cap
+    else:
+        if load1 > load_cap:
+            cap_state["throttled"] = True
+        elif load1 <= load_cap - margin:
+            cap_state["throttled"] = False
+        throttled = cap_state.get("throttled", False)
+    slots = min(max_jobs, busy) if throttled else max_jobs
     free = max(slots - busy, 0)
     if not active:                  # almeno un job di runner alla volta passa sempre: le suite a mano non affamano la CI
         free = max(free, 1)
@@ -266,7 +281,10 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     # URGENT past the load cap: ONE urgent job at a time per repo (unit prefix), under max_jobs counting every place
     # taken (running, awake, pinned, stuck idle with a job arriving). Four shards woken together at load 85 on 16 cores
     # all timed out (11/12 00:19Z); one at a time keeps the merge queue moving without piling on the load.
-    if over:
+    # Inside the hysteresis band (throttled, load1 <= load_cap) urgent units get the places the plain cap gave them:
+    # same max_jobs count, no per-repo hold (there was none under the cap).
+    band = urgent and throttled and load1 <= load_cap
+    if over or band:
         taken = len(active) + extra + len([u for u in awake if u not in stop]) + len(cont) + len(pinned) \
             + len([u for u in stuck if not runners[u]["worker"]])
         for u in wanted:
@@ -274,16 +292,25 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
                 continue
             if blocked(u):
                 continue
-            cont.append(u); granted.add(u); held[u] = now; taken += 1
+            cont.append(u); granted.add(u); taken += 1
+            if over:
+                held[u] = now
     return stop, stuck + cont
 
 
-def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_max=PROBE_MAX, real_min=REAL_MSG_MIN):
+def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_max=PROBE_MAX, real_min=REAL_MSG_MIN,
+                 queue_known=False):
     """Does data waiting in a paused Listener's socket wake it? A real message always does; the empty long-poll answer
-    only once per pause and inside the probe window, or every paused Listener would wake each minute for nothing."""
+    only once per pause and inside the probe window, or every paused Listener would wake each minute for nothing.
+    QUEUE KNOWN (12/12, verifier of #3227): with a fresh view of GitHub's queue the empty answer never wakes. It carries
+    no job by size (236-244 bytes), and a job queued for a paused runner is woken by the queue rule within one poll
+    (QUEUE_HOT_S). The probe woke every runner ~40 s after each pause, and over the load cap decide() paused it again
+    12 s later: 374 of 482 data wakes in 24 h (11-12/12) were empty answers, 303 re-paused within a minute."""
     if not nbytes:
         return False
-    return nbytes >= real_min or (since_pause <= probe_window and probes < probe_max)
+    if nbytes >= real_min:
+        return True
+    return not queue_known and since_pause <= probe_window and probes < probe_max
 
 
 def match_queue(jobs, runners, ident, absorbed=(), by_unit=None):
@@ -570,6 +597,7 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     return [u for u in wanted if u in gov], {u for u in covered if u in gov}, len(jobs)
 
 
+# @covers GATE-31 (wired in gates-2 by scripts/ci-pr-jobs.test.ts)
 def selftest():
     global LOG
     LOG = os.devnull                                 # a selftest run as root on the node must not write the real log
@@ -1038,6 +1066,87 @@ def selftest():
     st, co = decide({u: P2(0, 1) for u in U}, 85, N, {}, served={}, wanted=U, covered=set(), granted=set(), held={},
                     max_jobs=5, load_cap=16, urgent=set(U), extra=3)
     assert len(co) == 2, (st, co)
+    # @covers GATE-27
+    # HYSTERESIS (12/12 03:34-03:46Z): 3 jobs running, two zenocms runners idle, load1 swinging around cap 16.
+    # Each tick applies the decision; the runners must change state at most once, not every tick.
+    def replay(loads, cap_state, wanted=None, urgent=None):
+        r = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": True, "stopped": False},
+             "a@3": {"worker": True, "stopped": False}, "z@1": {"worker": False, "stopped": False},
+             "z@2": {"worker": False, "stopped": False}}
+        flips, la, t = 0, {}, N
+        for ld in loads:
+            t += 5
+            st, co = decide(r, ld, t, la, served={}, wanted=wanted, covered=set(), granted=set(), held={},
+                            max_jobs=5, load_cap=16, urgent=urgent, cap_state=cap_state)
+            for u in st:
+                if not r[u]["stopped"]:
+                    r[u]["stopped"] = True; flips += 1
+            for u in co:
+                if r[u]["stopped"]:
+                    r[u]["stopped"] = False; flips += 1; la[u] = t
+        return flips, r
+    osc = [15, 17] * 20
+    f, r = replay(osc, {})
+    assert f <= 2 and r["z@1"]["stopped"] and r["z@2"]["stopped"], ("oscillation must not flap", f)
+    assert replay(osc, None)[0] >= 20, "the plain cap flaps on the same series (proves the test sees the bug)"
+    f, r = replay([17] * 10, {})
+    assert r["z@1"]["stopped"] and r["z@2"]["stopped"] and f == 2, ("steadily above: paused", f)
+    cs = {}
+    replay([17] * 5, cs)
+    f, r = replay([12] * 5, cs)
+    assert not r["z@1"]["stopped"] and not r["z@2"]["stopped"], "steadily below: resumed"
+    # pn- job with high load and the throttle on: woken at once, as with the plain cap
+    rq = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": True, "stopped": False},
+          "ci-runner@1": {"worker": False, "stopped": True}}
+    for ld in (48, 15):                 # 15: inside the band, still throttled for ordinary admissions
+        st, co = decide(rq, ld, N, {}, served={}, wanted=["ci-runner@1"], covered=set(), granted=set(), held={},
+                        max_jobs=5, load_cap=16, urgent={"ci-runner@1"}, cap_state={"throttled": True})
+        assert co == ["ci-runner@1"], (ld, st, co)
+        g = {"ci-runner@1"}             # next tick: awake idle, its job about to arrive, it keeps its place
+        rq2 = dict(rq, **{"ci-runner@1": {"worker": False, "stopped": False}})
+        st, co = decide(rq2, ld, N + 5, {"ci-runner@1": N}, served={}, wanted=[], covered={"ci-runner@1"}, granted=g,
+                        held={}, max_jobs=5, load_cap=16, urgent=set(), cap_state={"throttled": True})
+        assert "ci-runner@1" not in st, (ld, st, co)
+    # @covers GATE-27
+    # DATA WAKES (12/12 07:48:27-07:52Z): zenocms-runner@1 paused at load 18-27 with 3 jobs running; every ~42 s the
+    # broker's empty answer (242 bytes) reached its socket, the probe woke it, decide() paused it again 12 s later.
+    # Same loop as main(): pending from wake_on_data, decide, apply, probe budget spent and reset as main() does.
+    def data_replay(loads, data, queue_known, worker_on=None):
+        r = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": True, "stopped": False},
+             "a@3": {"worker": True, "stopped": False}, "z@1": {"worker": False, "stopped": False}}
+        flips, la, t, paused, probes, hold, started = 0, {}, N, {}, {}, {}, False
+        for i, ld in enumerate(loads):
+            t += 2
+            nb = data.get(i, 0) if r["z@1"]["stopped"] else 0
+            if worker_on is not None and i >= worker_on and not r["z@1"]["stopped"]:
+                r["z@1"]["worker"] = started = True
+            z = r["z@1"]
+            z["pending"] = z["stopped"] and wake_on_data(nb, t - paused.get("z@1", 0), probes.get("z@1", 0),
+                                                         queue_known=queue_known)
+            z["hold"] = t < hold.get("z@1", 0)
+            st, co = decide(r, ld, t, la, served={}, wanted=[] if queue_known else None, covered=set(), granted=set(),
+                            held={}, max_jobs=5, load_cap=16, cap_state={})
+            for u in st:
+                if not r[u]["stopped"]:
+                    r[u]["stopped"] = True; flips += 1; paused[u] = t
+            for u in co:
+                if r[u]["stopped"]:
+                    if r[u].get("pending"):
+                        hold[u] = t + HOLD_S
+                        if nb < REAL_MSG_MIN:
+                            probes[u] = probes.get(u, 0) + 1
+                    else:
+                        probes[u] = 0
+                    r[u]["stopped"] = False; flips += 1; la[u] = t
+        return flips, started
+    loads = [18 + (i % 10) for i in range(120)]            # 4 minutes at load 18-27
+    empty = {21: 242, 42: 240, 63: 242, 84: 241, 105: 242}
+    f, _ = data_replay(loads, empty, True)
+    assert f == 1, ("oscillation: empty answers must not wake a paused runner with the queue known", f)
+    assert data_replay(loads, empty, False)[0] >= 3, "without the queue the probe still wakes once (proves the replay)"
+    # a job message (570 bytes) to a paused runner at load 27: woken that tick, its Worker starts, it is not re-paused
+    f, started = data_replay(loads, {30: 570}, True, worker_on=32)
+    assert started and f == 2, ("a job assigned to a paused runner must start", f, started)
     print("selftest ok")
 
 
@@ -1252,7 +1361,7 @@ def main():
         else:
             print(f"coda di GitHub: nessun token in {GH_TOKEN_FILE}")
         return
-    last_awake, idle_since, last_load, served, granted, held = {}, {}, 0, {}, set(), {}
+    last_awake, idle_since, last_load, served, granted, held, cap_state = {}, {}, 0, {}, set(), {}, {}
     paused_at, probes, hold_until = {}, {}, {}
     try:                                            # un riavvio non azzera l'attesa di chi e' fermo da ore
         served = {k: float(v) for k, v in json.load(open(STATE)).items()}
@@ -1291,17 +1400,6 @@ def main():
         for u, r in gov.items():
             if not r["stopped"] and not r["worker"]:
                 last_awake.setdefault(u, now)
-        # JOB IN MANO (23/11): chi ha un dato non letto o ha scritto nel log da pochi secondi sta prendendo un job
-        for u, r in gov.items():
-            r["pending"] = False
-            r["hold"] = now < hold_until.get(u, 0)
-            if r["worker"]:
-                probes.pop(u, None)
-            elif r["stopped"]:                      # congelato: un dato arrivato dopo la pausa e' la risposta del broker
-                r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0))
-            else:
-                r["pending"] = pending_data(r["listener"]) or recent_log(r["listener"])
-        extra = manual_suites()
         for u, r in rs.items():                     # when each job started: a job started after the view is not queued any more
             if r["worker"]:
                 worker_since.setdefault(u, now)
@@ -1309,8 +1407,20 @@ def main():
                 worker_since.pop(u, None)
         urgent = set()
         wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored, urgent=urgent)
+        # JOB IN MANO (23/11): chi ha un dato non letto o ha scritto nel log da pochi secondi sta prendendo un job
+        for u, r in gov.items():
+            r["pending"] = False
+            r["hold"] = now < hold_until.get(u, 0)
+            if r["worker"]:
+                probes.pop(u, None)
+            elif r["stopped"]:                      # congelato: un dato arrivato dopo la pausa e' la risposta del broker
+                r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0),
+                                            queue_known=wanted is not None)
+            else:
+                r["pending"] = pending_data(r["listener"]) or recent_log(r["listener"])
+        extra = manual_suites()
         stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered,
-                             tier=tier_of, urgent=urgent, held=held)
+                             tier=tier_of, urgent=urgent, held=held, cap_state=cap_state)
         for u in stop:
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
             if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or recent_log(fresh["listener"])):
