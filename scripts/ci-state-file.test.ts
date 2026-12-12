@@ -1,0 +1,97 @@
+/**
+ * Bot data (shard durations, mutation baseline) goes to `ci-state`, never to main:
+ * a push to main resets every group of the merge queue.
+ *
+ * @covers GATE-36
+ */
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const root = new URL("..", import.meta.url).pathname;
+const script = join(root, "scripts/ci-state-file.sh");
+const workflow = (name: string) => readFileSync(join(root, ".github/workflows", name), "utf8");
+const tmp = mkdtempSync(join(tmpdir(), "ci-state-"));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+const sh = (cwd: string, args: string[], env: Record<string, string> = {}) => {
+  const r = Bun.spawnSync(args, { cwd, env: { ...process.env, RUNNER_TEMP: tmp, GIT_CONFIG_GLOBAL: "/dev/null", ...env } });
+  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
+};
+const git = (cwd: string, ...a: string[]) => sh(cwd, ["git", ...a]).out.trim();
+
+let remote = "";
+let clone = "";
+let n = 0;
+beforeEach(() => {
+  n++;
+  remote = join(tmp, `remote-${n}.git`);
+  clone = join(tmp, `clone-${n}`);
+  sh(tmp, ["git", "init", "-q", "--bare", "-b", "main", remote]);
+  sh(tmp, ["git", "clone", "-q", remote, clone]);
+  git(clone, "config", "user.name", "t");
+  git(clone, "config", "user.email", "t@example.com");
+  writeFileSync(join(clone, "seed.txt"), "seed");
+  git(clone, "add", ".");
+  git(clone, "commit", "-qm", "seed");
+  git(clone, "push", "-q", "origin", "HEAD:main");
+});
+
+const put = (name: string, content: string) => {
+  const src = join(tmp, `src-${n}`);
+  writeFileSync(src, content);
+  return sh(clone, ["bash", script, "put", name, src, "data"]);
+};
+
+test("put writes the file on ci-state and leaves main at the same commit", () => {
+  const before = git(remote, "rev-parse", "main");
+  expect(put("d.json", "{\"a\":1}").code).toBe(0);
+  expect(git(remote, "rev-parse", "main")).toBe(before);
+  expect(git(remote, "show", "ci-state:d.json")).toBe("{\"a\":1}");
+});
+
+test("put with unchanged content makes no commit; changed content makes one", () => {
+  put("d.json", "1");
+  const first = git(remote, "rev-parse", "ci-state");
+  expect(put("d.json", "1").code).toBe(0);
+  expect(git(remote, "rev-parse", "ci-state")).toBe(first);
+  put("d.json", "2");
+  expect(git(remote, "rev-parse", "ci-state")).not.toBe(first);
+});
+
+test("get reads from ci-state, and keeps the checkout copy when the branch or file is missing", () => {
+  const dest = join(clone, "d.json");
+  writeFileSync(dest, "seed-copy");
+  expect(sh(clone, ["bash", script, "get", "d.json", dest]).code).toBe(0);
+  expect(readFileSync(dest, "utf8")).toBe("seed-copy");
+  put("d.json", "from-state");
+  sh(clone, ["bash", script, "get", "d.json", dest]);
+  expect(readFileSync(dest, "utf8")).toBe("from-state");
+  writeFileSync(dest, "seed-copy");
+  sh(clone, ["bash", script, "get", "other.json", dest]);
+  expect(readFileSync(dest, "utf8")).toBe("seed-copy");
+});
+
+test("two files coexist on ci-state", () => {
+  put("a.json", "A");
+  put("b.json", "B");
+  expect(git(remote, "show", "ci-state:a.json")).toBe("A");
+  expect(git(remote, "show", "ci-state:b.json")).toBe("B");
+});
+
+test("the nightly and the mutation workflows never push main; they use ci-state", () => {
+  for (const name of ["e2e-nightly.yml", "mutation.yml"]) {
+    const text = workflow(name);
+    expect(text).not.toContain("bot-push-main.sh");
+    expect(text).not.toMatch(/git push/);
+    expect(text).toContain("ci-state-file.sh put");
+  }
+});
+
+test("every reader of the shard durations takes them from ci-state first", () => {
+  expect(workflow("mutation.yml")).toContain("ci-state-file.sh get mutation-baseline.json");
+  for (const [name, count] of [["ci.yml", 2], ["e2e-nightly.yml", 2]] as const) {
+    expect(workflow(name).split("ci-state-file.sh get e2e-durations.json").length - 1).toBeGreaterThanOrEqual(count);
+  }
+});
