@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Bar of scripts/ci-rerun-starved.sh. Exit 0 = every case holds. No network: a fake
+# @covers GATE-34
 # gh_api serves JSON from a temp dir. The failure it guards: a real red re-run until it
 # turns green by luck, a human cancel undone, or an old run re-run that cancels the new one.
 set -uo pipefail

@@ -5,7 +5,7 @@
  * statically (include/exclude, fromJSON, a reusable workflow): then update the constant by hand or simplify the job.
  * Why a test and not a runtime parser: three verifiers in a row (12/12) found shapes a hand-made awk undercounted.
  *
- * @covers GATE-25
+ * @covers GATE-25, GATE-29
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

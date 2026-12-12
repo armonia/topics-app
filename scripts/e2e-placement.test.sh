@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Bar of scripts/e2e-placement.sh. Exit 0 = every case holds.
+# @covers GATE-33, GATE-28
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 p="$here/e2e-placement.sh"

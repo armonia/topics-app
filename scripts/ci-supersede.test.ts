@@ -3,7 +3,7 @@
  * and the verdict of the tip reaches every commit it superseded, also through a
  * tip that was itself superseded before its run started.
  *
- * @covers GATE-22
+ * @covers GATE-22, GATE-27, GATE-32
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
