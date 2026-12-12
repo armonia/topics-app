@@ -7,7 +7,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { isCiEvidenceCheck } from "../../shared/board";
-import type { CiPhaseMode } from "../../shared/workflow";
+import { STAGE_CI, type CiPhaseMode } from "../../shared/workflow";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
@@ -413,6 +413,16 @@ export function createCiPhase(deps: CiPhaseDeps) {
     solo: (projectId, taskId) => {
       const t = deps.svc.get(taskId, { projectId })?.task;
       return !t || t.checksState !== "pass" || !t.deliveryCommit || t.checksCommit !== t.deliveryCommit;
+    },
+    // Out of the lane: the card leaves the CI column and says why, so it reads as "waiting for an answer".
+    dropped: (projectId, taskId) => {
+      const t = deps.svc.get(taskId, { projectId })?.task;
+      if (!t || t.stage !== STAGE_CI) return;
+      deps.db.prepare("UPDATE tasks SET stage = NULL WHERE id = ? AND stage = ?").run(taskId, STAGE_CI);
+      const ask = (t.humanAsk ?? "").trim();
+      if (ask) deps.svc.addComment({ taskId, author: "system", kind: "service", content: `Tolta dalla fase CI: ${ask.slice(0, 300)}` });
+      const after = deps.svc.get(taskId, { projectId })?.task;
+      if (after) deps.broadcast({ type: "task:updated", projectId, task: after });
     },
     stillWanted: (projectId, taskId) => {
       const t = deps.svc.get(taskId, { projectId })?.task;
