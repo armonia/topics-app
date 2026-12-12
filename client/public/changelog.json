@@ -1,5 +1,38 @@
 [
   {
+    "version": "2.5.96",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "governor e prenotazione: la merge queue non aspetta il carico del nodo (#3195)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.95",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "gates leggero sulla PR, budget e lint intero solo in coda (#3192)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.94",
     "date": "2026-12-12",
     "sections": {
