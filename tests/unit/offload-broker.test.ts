@@ -63,6 +63,34 @@ describe("offload broker", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  test("dms reaches a self-signed https Topics on loopback when no url is given", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dms-tls-"));
+    const key = join(dir, "k.pem");
+    const cert = join(dir, "c.pem");
+    const gen = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost"]);
+    expect(gen.exitCode).toBe(0);
+    const got: any[] = [];
+    const server = Bun.serve({
+      port: 0,
+      tls: { key: Bun.file(key), cert: Bun.file(cert) },
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/heavy-slot") return Response.json({ ok: true });
+        got.push({ path: url.pathname, body: await req.json() });
+        return Response.json({ ok: true });
+      },
+    });
+    try {
+      const code = await Bun.spawn(["bun", "scripts/offload-broker.ts", "dms", join(dir, "missing.beat"), "--max-minutes", "5"], {
+        env: { ...process.env, TOPICS_URL: "", PORT: String(server.port) },
+      }).exited;
+      expect(code).toBe(0);
+      expect(got.at(-1)?.path).toBe("/api/notifications");
+    } finally {
+      server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   test("queue count is strict and the tunnel backoff grows then resets", () => {
     expect(parseQueueCount("3\n")).toBe(3);
     expect(() => parseQueueCount("many")).toThrow();

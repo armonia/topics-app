@@ -17,6 +17,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { loopbackFetchOptions, resolveHeavyBase } from "./heavy-slot-client";
 import { deadManSwitch } from "./maintainer-core";
 import { parseOffloadConfig, parseQueueCount, parseRunnerList, runnersToDrop, runnersToLaunch, sshArgs, tunnelArgs, tunnelBackoff } from "./offload-broker-core";
 
@@ -108,7 +109,8 @@ if (cmd === "plan" && subject) {
     const ageMin = existsSync(subject) ? (Date.now() - statSync(subject).mtimeMs) / 60_000 : Number.POSITIVE_INFINITY;
     const actions = deadManSwitch(ageMin, maxMin);
     const hook = flag("--webhook") ?? process.env.TOPICS_DMS_WEBHOOK;
-    const base = (flag("--topics-url") ?? process.env.TOPICS_URL ?? "http://127.0.0.1:3333").replace(/\/$/, "");
+    // Topics serves self-signed TLS on loopback: without an explicit url, probe https then http like the heavy-slot client.
+    const base = await resolveHeavyBase({ url: flag("--topics-url") ?? process.env.TOPICS_URL, port: process.env.PORT }) ?? "https://127.0.0.1:3333";
     for (const a of actions) {
       if (rest.includes("--print")) {
         console.log(JSON.stringify(a));
@@ -118,7 +120,7 @@ if (cmd === "plan" && subject) {
       const body = hook ? a : a.kind === "ask" ? { kind: "system", title: a.title, body: a.why, dedupeKey: a.key, push: true } : null;
       if (!body) continue; // the card action only matters to a webhook that opens cards
       try {
-        const res = await fetch(target, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const res = await fetch(target, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), ...loopbackFetchOptions(target) });
         if (!res.ok) throw new Error(`answered ${res.status}`);
       } catch (e) {
         console.error(`alarm not delivered to ${target}: ${(e as Error).message}`);
