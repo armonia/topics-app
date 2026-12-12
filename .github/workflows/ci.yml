@@ -329,6 +329,7 @@ jobs:
             only=(--only only.json)
           fi
           # 16 = 8 runners x 2 Playwright processes, as in prepare-e2e.
+          bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
           bun run scripts/e2e-plan-shards.ts 16 --out plan "${only[@]}"
           if [ "${#only[@]}" -gt 0 ]; then
             last=0
@@ -1830,6 +1831,7 @@ jobs:
               only=(--only only.json)
             fi
           fi
+          bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
           if bun run scripts/e2e-plan-shards.ts 16 --out plan "${only[@]}"; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
             if [ "${#only[@]}" -gt 0 ]; then
