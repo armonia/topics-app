@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.104",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Card vuote in review dopo errori del provider: tornano in coda ed evitano il provider fallito (#3253)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.103",
     "date": "2026-12-12",
     "sections": {
