@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.109 — 2026-12-12
+
+### Sotto il cofano
+- Fase CI: una nota dell'automazione non ferma il land (#3294)
+- topics/electric-puzzle (card 918bc437) (#3274)
+
 ## 2.5.108 — 2026-12-12
 
 ### Sotto il cofano
