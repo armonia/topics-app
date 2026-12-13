@@ -1042,7 +1042,13 @@ countOnMachine(machineId: string): number {
             AND (
               (status = 'in_progress' AND node_run_open = 1)
               OR (status = 'in_progress' AND node_run_open = 0 AND dispatch_state = 'starting')
-              OR (status = 'todo' AND node_run_open = 0)
+              OR (status = 'todo' AND node_run_open = 0
+                  AND (blocked_by_task_id IS NULL OR EXISTS (
+                        SELECT 1 FROM tasks bk
+                         WHERE bk.id = tasks.blocked_by_task_id AND bk.status = 'done' AND bk.archived = 0)
+                       OR EXISTS (
+                        SELECT 1 FROM tasks bk
+                         WHERE bk.id = tasks.blocked_by_task_id AND bk.archived = 1)))
             )
             AND NOT (${RESTING_RUN_SQL})`,
       ).get(machineId) as { n: number } | null;
