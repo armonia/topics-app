@@ -615,6 +615,10 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 - **GIVEN** una card approvata da una persona e rimandata per un rosso
 - **THEN** la sua riconsegna verde SHALL atterrare senza un nuovo gesto della persona
 
+#### Scenario: una nota dell'automazione non è la parola di una persona
+- **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
+- **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
+
 ### Requirement: LAND-17 — Le card tecniche atterrano da sole
 
 Una consegna SHALL aspettare una persona solo se tocca interfaccia, sito
