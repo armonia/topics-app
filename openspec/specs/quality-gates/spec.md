@@ -1384,5 +1384,7 @@ cosi' la review vede che il cancello cambia di proposito. Contano solo le righe 
 - **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in `.github/ci-queue-changes.txt`
 - **THEN** il test SHALL passare, e la stessa PR senza la riga SHALL restare rossa
 
+> Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con `origin/main`).
+
 #### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
 - **THEN** il test SHALL diventare rosso

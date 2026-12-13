@@ -12,6 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { judgeEvent } from "./ci-changes.ts";
+import { declaredQueueChanges, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
@@ -325,23 +326,6 @@ export function queueDrift(baseText: string, mineText: string): string[] {
     }
   }
   return drift;
-}
-
-/**
- * A change to what the queue or push runs is allowed only when the pull request declares it, line by line, in
- * QUEUE_CHANGES_FILE: the declaration sits in the diff, so the review sees that the gate changes on purpose. Without
- * it, a PR that only meant to speed up pull requests could quietly weaken the queue (GATE-37). Only the lines the
- * change adds against origin/main count (declaredByThisChange): a line left by an older PR declares nothing.
- */
-export const QUEUE_CHANGES_FILE = ".github/ci-queue-changes.txt";
-/** Only the lines this change adds count: a line already on main covers a whole step, not the next edit to it. */
-export function declaredByThisChange(mineText: string, mainText: string): string {
-  const onMain = new Set(mainText.split("\n").map((l) => l.trim()));
-  return mineText.split("\n").filter((l) => !onMain.has(l.trim())).join("\n");
-}
-export function undeclaredDrift(drift: string[], declaredText: string): string[] {
-  const declared = new Set(declaredText.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")));
-  return drift.filter((d) => !declared.has(d));
 }
 
 /** What the merge queue must run whatever the diff: every guard, one line per violation. */
@@ -776,37 +760,13 @@ describe("the evaluator reads expressions like GitHub", () => {
 });
 
 describe("merge_group and push are the same as on main", () => {
-  const DECLARED = (() => {
-    let mine = "";
-    try {
-      mine = readFileSync(new URL(`../${QUEUE_CHANGES_FILE}`, import.meta.url), "utf8");
-    } catch {
-      return "";
-    }
-    const r = Bun.spawnSync(["git", "show", `origin/main:${QUEUE_CHANGES_FILE}`], { cwd: new URL("..", import.meta.url).pathname, env: gitEnv() });
-    return declaredByThisChange(mine, r.exitCode === 0 ? r.stdout.toString() : "");
-  })();
   const baseText = (() => {
     const r = Bun.spawnSync(["git", "show", "origin/main:.github/workflows/ci.yml"], { cwd: new URL("..", import.meta.url).pathname, env: gitEnv() });
     return r.exitCode === 0 ? r.stdout.toString() : TEXT;
   })();
 
   it("every job and step that runs on the queue and on push is what origin/main runs, or is declared", () => {
-    expect(undeclaredDrift(queueDrift(baseText, TEXT), DECLARED)).toEqual([]);
-  });
-
-  it("a declared queue change passes, an undeclared one stays red", () => {
-    const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]')) }}", "|| '[1, 2, 3]')) }}");
-    const drift = queueDrift(TEXT, m);
-    expect(undeclaredDrift(drift, "")).toContain("merge_group: e2e matrix differs");
-    expect(undeclaredDrift(drift, "# comment\nmerge_group: e2e matrix differs\npush: e2e matrix differs\n")).toEqual([]);
-  });
-
-  it("a line already on main declares nothing for the next change to the same step", () => {
-    const line = "merge_group: e2e matrix differs\npush: e2e matrix differs\n";
-    const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]')) }}", "|| '[1, 2, 3]')) }}");
-    expect(undeclaredDrift(queueDrift(TEXT, m), declaredByThisChange(line, line))).toContain("merge_group: e2e matrix differs");
-    expect(undeclaredDrift(queueDrift(TEXT, m), declaredByThisChange(line, ""))).toEqual([]);
+    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges())).toEqual([]);
   });
 
   it("mutation: a step of unit-shard left off the queue, red", () => {
