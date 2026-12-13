@@ -1522,6 +1522,10 @@ export interface Machine {
   freeDiskGb?: number | null;
   /** CPU busy % the node last reported (heartbeat probe); absent = not reported. Over the threshold the node takes no new card (MACHINE-35). */
   cpuBusyPercent?: number | null;
+  /** The node's CPU gate after hysteresis (closes at 60%, reopens under 50%); absent = no reading. */
+  cpuClosed?: boolean | null;
+  /** When the older of the node's RAM and CPU readings arrived (epoch ms); absent = one of them missing. */
+  resourcesAtMs?: number | null;
   /** What the node last reported it can do (MACHINE-20): OS, tools on its PATH, secret NAMES. Absent = not reported. */
   capabilities?: { os: 'macos' | 'linux' | 'windows' | null; tools: string[]; secrets: string[] };
   createdAt: string;

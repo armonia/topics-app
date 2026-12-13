@@ -6,6 +6,7 @@
  * just refreshes `last_heartbeat_at` / `last_seen_at` / `status` on
  * subsequent calls.
  */
+import { cpuGateClosed } from "./dispatch-overflow";
 import type { Database } from "bun:sqlite";
 import { hostname, arch, platform } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -185,6 +186,14 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
   const reportedFreeMemory = new Map<string, { mb: number; at: number }>();
   /** CPU busy % each node last reported, with the same freshness rule as the RAM (MACHINE-35). */
   const reportedCpu = new Map<string, { pct: number; at: number }>();
+  /** The CPU gate of each node after hysteresis: closes at 60%, reopens under 50% (`cpuGateClosed`). */
+  const cpuClosedById = new Map<string, boolean>();
+  /** When the older of a node's fresh RAM and CPU readings arrived; absent when either is missing. */
+  const resourcesAt = (id: string): number | undefined => {
+    const mem = freshFreeMemory(id) !== undefined ? reportedFreeMemory.get(id)?.at : undefined;
+    const cpu = freshCpu(id) !== undefined ? reportedCpu.get(id)?.at : undefined;
+    return mem !== undefined && cpu !== undefined ? Math.min(mem, cpu) : undefined;
+  };
   /** A RAM reading older than this is dropped: declared slots apply again. */
   const FREE_MEMORY_TTL_MS = 3 * 60_000;
   const freshFreeMemory = (id: string): number | undefined => {
@@ -240,7 +249,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       ...(reportedCapabilities.has(row.id) ? { capabilities: reportedCapabilities.get(row.id)! } : {}),
       ...(freshFreeMemory(row.id) !== undefined ? { freeMemoryMb: freshFreeMemory(row.id)! } : {}),
       ...(freshFreeDisk(row.id) !== undefined ? { freeDiskGb: freshFreeDisk(row.id)! } : {}),
-      ...(freshCpu(row.id) !== undefined ? { cpuBusyPercent: freshCpu(row.id)! } : {}),
+      ...(freshCpu(row.id) !== undefined ? { cpuBusyPercent: freshCpu(row.id)!, cpuClosed: cpuClosedById.get(row.id) ?? true } : {}),
+      ...(resourcesAt(row.id) !== undefined ? { resourcesAtMs: resourcesAt(row.id)! } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -345,8 +355,10 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       if (input.capabilities) reportedCapabilities.set(id, input.capabilities);
       if (input.freeMemoryMb != null) reportedFreeMemory.set(id, { mb: input.freeMemoryMb, at: Date.now() });
       else if (input.freeMemoryMb === null) reportedFreeMemory.delete(id);
-      if (input.cpuBusyPercent != null) reportedCpu.set(id, { pct: input.cpuBusyPercent, at: Date.now() });
-      else if (input.cpuBusyPercent === null) reportedCpu.delete(id);
+      if (input.cpuBusyPercent != null) {
+        reportedCpu.set(id, { pct: input.cpuBusyPercent, at: Date.now() });
+        cpuClosedById.set(id, cpuGateClosed(input.cpuBusyPercent, cpuClosedById.get(id) ?? true));
+      } else if (input.cpuBusyPercent === null) { reportedCpu.delete(id); cpuClosedById.delete(id); }
       if (input.freeDiskGb != null) reportedFreeDisk.set(id, { gb: input.freeDiskGb, at: Date.now() });
       else if (input.freeDiskGb === null) reportedFreeDisk.delete(id);
       const row = stmts.getById.get(id);

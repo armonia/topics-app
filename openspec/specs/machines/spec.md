@@ -303,7 +303,7 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 
 ### Requirement: MACHINE-34 - Every node is admitted on its measured RAM, the Windows PC included
 
-`readAvailableMemoryMb` SHALL report the free memory on Windows too (`os.freemem()`, the kernel's available physical memory), so the Windows PC's `/api/version` carries `freeMemoryMb` and `effectiveSlots` admits it on the RAM it reports (reserve plus the per-card working set), like the Linux node. A platform with no reading SHALL still report nothing (never zero), and the declared seats apply only then.
+`readAvailableMemoryMb` SHALL report the free memory on Windows too (`os.freemem()`, the kernel's available physical memory), so the Windows PC's `/api/version` carries `freeMemoryMb` and `effectiveSlots` admits it on the RAM it reports, like the Linux node (MACHINE-35). A platform with no reading SHALL still report nothing (never zero).
 
 MISURA: `bun test server/lib/available-memory.test.ts` green.
 
@@ -313,18 +313,32 @@ MISURA: `bun test server/lib/available-memory.test.ts` green.
 
 #### Scenario: no figure on Windows
 - **GIVEN** `os.freemem()` throws or answers 0
-- **THEN** the reading SHALL be null, and the node keeps its declared seats
+- **THEN** the reading SHALL be null, and the node takes no new card (MACHINE-35)
 
-### Requirement: MACHINE-35 - A node over its CPU threshold takes no new card
+### Requirement: MACHINE-35 - A node grows by a step on fresh RAM and CPU readings, and fails closed
 
-Every node SHALL report its CPU busy percent in `/api/version` (`cpuBusyPercent`, from the core counters, since `os.loadavg()` is 0 on Windows), and `effectiveSlots` SHALL give a node at or over `NODE_CPU_BUSY_MAX_PERCENT` (60, the threshold `offload` applies to the PC) no seat beyond the cards it already runs. Under the threshold the measured RAM decides (MACHINE-34). A node that reports no CPU figure SHALL be judged on the RAM alone. A reading older than the RAM's freshness window SHALL be dropped.
+Every node SHALL report its CPU busy percent in `/api/version` (`cpuBusyPercent`, from the core counters, since `os.loadavg()` is 0 on Windows). `effectiveSlots` SHALL give a node its running cards plus a step: `min(NODE_STEP_PER_READING (2) minus the cards already sent since the reading, the cards its free RAM over the 4 GB reserve can price at NODE_CARD_PRICE_MB (4 GB until the measured card weight reaches the nodes))`. The step SHALL be 0 when the RAM or the CPU reading is missing or older than two heartbeats (60 s), or when the CPU gate is closed. The gate SHALL close at 60% (the threshold `offload` applies to the PC) and reopen only under 50%. No declared figure SHALL lift a node above `NODE_SAFETY_CEILING` (50); declared 0 stays a drain.
+
+The rule SHALL follow the node's daemon version, not a reading seen once: a daemon at or past `NODE_RESOURCE_REPORT_VERSION` (the first that reports `cpuBusyPercent`) is always judged as above, so with no reading it gets no new card. An older or unknown daemon (0.0.0) SHALL keep the seats main gave it before this requirement, and the board gauge SHALL say «daemon to update». The legacy branch SHALL be removed once every node runs that version or newer.
 
 MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib/cpu-busy.test.ts` green.
 
-#### Scenario: busy PC
-- **GIVEN** a node with 12 GiB free and CPU at 74%
-- **THEN** it SHALL take no new card, and the cards it runs keep their seats
+#### Scenario: no reading
+- **GIVEN** a node on a current daemon with no CPU or no RAM reading, or one older than 60 s
+- **THEN** it SHALL take no new card
 
-#### Scenario: quiet PC
-- **GIVEN** a node with 12 GiB free and CPU at 20%
-- **THEN** its seats SHALL follow the RAM (up to the safety ceiling), not the declared 4
+#### Scenario: hysteresis
+- **GIVEN** a node read at 61% and then at 59%
+- **THEN** its gate SHALL stay closed until a reading under 50%
+
+#### Scenario: stepped growth
+- **GIVEN** a node under the threshold with plenty of RAM
+- **THEN** it SHALL take at most 2 new cards per reading
+
+#### Scenario: cap
+- **GIVEN** a node that declares 80 seats
+- **THEN** it SHALL never run more than 50
+
+#### Scenario: old daemon
+- **GIVEN** a node whose daemon is 0.0.0 or older than `NODE_RESOURCE_REPORT_VERSION`
+- **THEN** it SHALL keep the seats main computed, and the gauge SHALL say the daemon needs an update
