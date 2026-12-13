@@ -25,6 +25,10 @@ import { claudeLoginSource } from "../providers/native/login-source";
 import { createMachineReadoutRoute } from "./machine-readout";
 import { createScreenDataRoute, createScreenSessionsRoute } from "./screen";
 import { SCREEN_DATA_PATH, SCREEN_SESSIONS_PATH } from "../lib/screen-scope";
+import { createCpuBusyReader } from "../lib/cpu-busy";
+
+/** One reader per process: its delta spans the primary's heartbeat probes. */
+const readNodeCpuBusy = createCpuBusyReader();
 
 const SERVER_START_TIME = Date.now();
 
@@ -233,7 +237,9 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
       const freeMemoryMb = readAvailableMemoryMb();
       // Free GB of the volume holding the app data: the primary stops sending cards to a node whose disk is nearly full.
       const freeDiskGb = freeDiskGB(os.homedir());
-      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}), ...(freeDiskGb !== null ? { freeDiskGb: Math.round(freeDiskGb * 10) / 10 } : {}) }), {
+      // CPU busy %: the primary stops sending cards to a node over its CPU threshold (MACHINE-35).
+      const cpuBusyPercent = await readNodeCpuBusy();
+      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}), ...(freeDiskGb !== null ? { freeDiskGb: Math.round(freeDiskGb * 10) / 10 } : {}), ...(cpuBusyPercent !== null ? { cpuBusyPercent } : {}) }), {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }

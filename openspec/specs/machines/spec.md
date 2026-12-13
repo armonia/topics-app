@@ -314,3 +314,17 @@ MISURA: `bun test server/lib/available-memory.test.ts` green.
 #### Scenario: no figure on Windows
 - **GIVEN** `os.freemem()` throws or answers 0
 - **THEN** the reading SHALL be null, and the node keeps its declared seats
+
+### Requirement: MACHINE-35 - A node over its CPU threshold takes no new card
+
+Every node SHALL report its CPU busy percent in `/api/version` (`cpuBusyPercent`, from the core counters, since `os.loadavg()` is 0 on Windows), and `effectiveSlots` SHALL give a node at or over `NODE_CPU_BUSY_MAX_PERCENT` (60, the threshold `offload` applies to the PC) no seat beyond the cards it already runs. Under the threshold the measured RAM decides (MACHINE-34). A node that reports no CPU figure SHALL be judged on the RAM alone. A reading older than the RAM's freshness window SHALL be dropped.
+
+MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib/cpu-busy.test.ts` green.
+
+#### Scenario: busy PC
+- **GIVEN** a node with 12 GiB free and CPU at 74%
+- **THEN** it SHALL take no new card, and the cards it runs keep their seats
+
+#### Scenario: quiet PC
+- **GIVEN** a node with 12 GiB free and CPU at 20%
+- **THEN** its seats SHALL follow the RAM (up to the safety ceiling), not the declared 4

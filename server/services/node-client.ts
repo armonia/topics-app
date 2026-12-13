@@ -311,6 +311,8 @@ export interface NodeVersion {
   freeMemoryMb?: number | null;
   /** Free disk in GB the node reports; `null` on a node built before it said so. */
   freeDiskGb?: number | null;
+  /** CPU busy % the node reports (MACHINE-35); `null` on a node built before it said so. */
+  cpuBusyPercent?: number | null;
 }
 
 export interface NodeWorktreeReport {
@@ -720,7 +722,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown; freeDiskGb?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown; freeDiskGb?: unknown; cpuBusyPercent?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -731,6 +733,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         hostname: cleanReportedName(out.hostname),
         freeMemoryMb: typeof out.freeMemoryMb === "number" && Number.isFinite(out.freeMemoryMb) && out.freeMemoryMb >= 0 ? out.freeMemoryMb : null,
         freeDiskGb: typeof out.freeDiskGb === "number" && Number.isFinite(out.freeDiskGb) && out.freeDiskGb >= 0 ? out.freeDiskGb : null,
+        cpuBusyPercent: typeof out.cpuBusyPercent === "number" && Number.isFinite(out.cpuBusyPercent) && out.cpuBusyPercent >= 0 && out.cpuBusyPercent <= 100 ? out.cpuBusyPercent : null,
       };
     },
 

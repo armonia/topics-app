@@ -72,6 +72,8 @@ export interface OverflowMachine {
   freeMemoryMb?: number;
   /** Free disk the node last reported, in GB; absent = not reported, which never closes it. */
   freeDiskGb?: number;
+  /** CPU busy % the node last reported; absent = not reported, which never closes it. */
+  cpuBusyPercent?: number;
   /** A node only: the machine reported no RAM figure, so its declared slots apply; the client words it (never zero in silence). */
   ramUnreported?: true;
   /** A node only: its disk is under the dispatch floor, the reason its seats are 0; the client words it (never zero in silence). */
@@ -97,6 +99,12 @@ export function machineFitsRequires(m: Pick<OverflowMachine, "capabilities">, re
 const NODE_RESERVE_MB = 4096;
 /** A reasoning card is a few MB of messages (2.3 MB native); 150 leaves room for its CLI shell. The heavy checks are priced by the heavy-slot queue, not here. */
 const CARD_WORKING_MB = 150;
+/**
+ * CPU busy % at or over which a node takes no new card: the same 60% `offload`
+ * uses before it runs anything on the PC (`OFFLOAD_MAX_PC`). Over it the cards
+ * running keep their seats; the RAM alone would otherwise open up to the ceiling.
+ */
+export const NODE_CPU_BUSY_MAX_PERCENT = 60;
 /** Safety ceiling, not a capacity: what a node declares below it is no longer the limit once its RAM is measured. */
 export const NODE_SAFETY_CEILING = 50;
 
@@ -113,6 +121,7 @@ export function effectiveSlots(m: OverflowMachine, running = 0): number {
   const ceiling = Math.max(declared, NODE_SAFETY_CEILING);
   // The reported free RAM already excludes the cards running now, so it only says how many MORE fit:
   // the seats are those running plus those extra, never fewer than what runs and never above the declared.
+  if (m.cpuBusyPercent !== undefined && m.cpuBusyPercent >= NODE_CPU_BUSY_MAX_PERCENT) return Math.max(0, Math.min(ceiling, running));
   const extra = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / CARD_WORKING_MB));
   return Math.min(ceiling, Math.max(0, running) + extra);
 }
@@ -460,6 +469,8 @@ export interface OverflowMachineRow {
   freeMemoryMb?: number | null;
   /** Free disk the node reported on its last probe, in GB; absent = not reported. */
   freeDiskGb?: number | null;
+  /** CPU busy % the node reported on its last probe; absent = not reported. */
+  cpuBusyPercent?: number | null;
   /** MACHINE-20: what the node reported it has; absent = never reported. */
   capabilities?: MachineCapabilities | null;
   /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
@@ -515,7 +526,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }

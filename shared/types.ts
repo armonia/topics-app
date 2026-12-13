@@ -1520,6 +1520,8 @@ export interface Machine {
   freeMemoryMb?: number | null;
   /** Free disk the node last reported, in GB (heartbeat probe); absent = not reported. Under the dispatch floor the node gets no cards. */
   freeDiskGb?: number | null;
+  /** CPU busy % the node last reported (heartbeat probe); absent = not reported. Over the threshold the node takes no new card (MACHINE-35). */
+  cpuBusyPercent?: number | null;
   /** What the node last reported it can do (MACHINE-20): OS, tools on its PATH, secret NAMES. Absent = not reported. */
   capabilities?: { os: 'macos' | 'linux' | 'windows' | null; tools: string[]; secrets: string[] };
   createdAt: string;
