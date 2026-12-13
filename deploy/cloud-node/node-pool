@@ -385,7 +385,7 @@ def from_snapshot_user_data():
     """Il nodo da snapshot ha già tutto: si allinea al commit del Mac e riparte."""
     c = commit_of_mac()
     return f"""#!/bin/bash
-su - topics -c 'cd topics-app && git fetch -q origin && TOPICS_LIVE_CHECKOUT_OK=1 git checkout -q {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
+su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q -B main {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
 systemctl restart topics.service
 touch /var/lib/topics-node-ready
 """
@@ -868,40 +868,15 @@ def node_lossless(ip):
     return ok
 
 
-def ensure_commit_on_node(ip, c):
-    """(True, "") when the node's checkout has commit `c`. It asks origin first; a commit that exists only on
-    the Mac (a local land not pushed yet) comes in a bundle over ssh, the technique of sync_repo: without it
-    the `checkout` exits 128 and the node stays behind for hours."""
-    have = ssh(ip, f"su - topics -c 'cd topics-app && git fetch -q origin; git cat-file -e {c}^{{commit}}'", timeout=300)
-    if have.returncode == 0:
+def commit_on_origin(ip, c):
+    """(True, "") when `c` is on the node's origin/main after a fetch. The node serves production only from
+    there: start-prod refuses a checkout with commits that are not on origin/main (a land merge of the Mac
+    is judged against the node's own DB, which never holds that card), and runs an isolated fallback with
+    no daemon state that the pool would restart every minute (13/12). A Mac commit not pushed yet waits."""
+    r = ssh(ip, f"su - topics -c 'cd topics-app && git fetch -q origin && git merge-base --is-ancestor {c} origin/main'", timeout=300)
+    if r.returncode == 0:
         return True, ""
-    head = subprocess.run(["git", "-C", APP_DIR, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    if head != c:
-        return False, f"il commit {c[:10]} non è su origin e non è più la testa del Mac"
-    bundle = os.path.join(ST, f"node-{c[:10]}-{os.getpid()}{BUNDLE_SUFFIX}")
-    try:
-        # only what origin lacks: the node has just fetched origin, and the whole history is hundreds of MB
-        b = subprocess.run(["git", "-C", APP_DIR, "bundle", "create", bundle, "--not", "--remotes=origin", "--not", "HEAD"],
-                           capture_output=True, text=True, timeout=300)
-        if b.returncode != 0:
-            return False, f"git bundle: {(b.stderr or '')[-200:]}"
-        known = known_file(ip)
-        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-                        "-o", f"UserKnownHostsFile={known}", bundle, f"root@{ip}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
-    except (subprocess.SubprocessError, OSError) as e:
-        return False, f"bundle non portato: {e}"
-    finally:
-        try:
-            os.remove(bundle)
-        except FileNotFoundError:
-            pass
-    remote = f"/tmp/{os.path.basename(bundle)}"
-    r = ssh(ip, f"trap 'rm -f {remote}' EXIT; chmod 644 {remote}; "
-                f"su - topics -c 'cd topics-app && git fetch -q {remote} HEAD && git cat-file -e {c}^{{commit}}'", timeout=300)
-    if r.returncode != 0:
-        return False, f"bundle non letto dal nodo: {(getattr(r, 'stderr', '') or '').strip()[-200:]}"
-    log(f"commit {c[:10]} portato al nodo permanente con un bundle (non è su origin)")
-    return True, ""
+    return False, (getattr(r, "stderr", "") or "").strip()[-200:]
 
 
 def hold_seats(sl, key, running, persist=None):
@@ -980,6 +955,14 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
             sl.pop("align_failed", None)
             sl.pop("align_error", None)
         return
+    # a commit the node cannot serve yet changes nothing on it: no seat moves, no clock «behind»
+    on_origin, why = commit_on_origin(ip, c)
+    if not on_origin:
+        if sl.get("waiting_origin") != c:
+            log(f"posto {key}: il commit {c[:10]} del Mac non è ancora su origin/main, il nodo aspetta" + (f" ({why})" if why else ""))
+            sl["waiting_origin"] = c
+        return
+    sl.pop("waiting_origin", None)
     sl.setdefault("behind_since", now)
     if sl.get("draining"):
         # state left by an older version of this loop: give the slots back
@@ -1010,24 +993,20 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     closed = not lossless and bool(sl.get("machine_id"))
     if closed and not hold_seats(sl, key, 0, persist):
         return   # seats not closed (API down): next lap
-    # restart only if the checkout succeeded: a commit of the Mac not yet on origin would
-    # otherwise restart Topics every minute; a failed commit is not retried until the next one
-    have, err = ensure_commit_on_node(ip, c)
-    if have:
-        # The node's production checkout carries the live-checkout guard (post-checkout): it puts HEAD
-        # back on main and fails any checkout of a commit, so every realign since 10/12 failed and the
-        # node stayed on 2.5.90. This move is deliberate: the guard's own escape says so.
-        a = ssh(ip, "su - topics -c 'cd topics-app && TOPICS_LIVE_CHECKOUT_OK=1 git checkout -q " + c +
-                " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
-                timeout=600)
-        if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
-            log(f"posto {key}: una card è partita prima del riavvio, aspetto che finisca")
-            return   # the hold stays: the next lap restarts at zero turns
-        if a.returncode == 0:
-            a = ssh(ip, "systemctl restart topics.service", timeout=600)
-        rc, err = a.returncode, (getattr(a, "stderr", "") or "")
-    else:
-        rc = 1
+    # restart only if the checkout succeeded; a failed commit is not retried until the next one
+    # The node's production checkout stays on main: the post-checkout guard puts a detached HEAD back
+    # (every realign from 10/12 failed, the node stayed on 2.5.90), and start-prod refuses to serve
+    # one, running an isolated fallback with no daemon state, so the pool restarted it every minute
+    # (13/12). main is moved to the Mac commit instead, a commit already on origin/main.
+    a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q -B main " + c +
+            " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
+            timeout=600)
+    if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
+        log(f"posto {key}: una card è partita prima del riavvio, aspetto che finisca")
+        return   # the hold stays: the next lap restarts at zero turns
+    if a.returncode == 0:
+        a = ssh(ip, "systemctl restart topics.service", timeout=600)
+    rc, err = a.returncode, (getattr(a, "stderr", "") or "")
     if rc != 0:
         sl["align_failed"] = c
         sl["align_error"] = err.strip()[-300:]   # why, for whoever reads the state next; the clock behind keeps running
