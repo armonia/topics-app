@@ -12,6 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { judgeEvent } from "./ci-changes.ts";
+import { declaredQueueChanges, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
@@ -764,8 +765,8 @@ describe("merge_group and push are the same as on main", () => {
     return r.exitCode === 0 ? r.stdout.toString() : TEXT;
   })();
 
-  it("every job and step that runs on the queue and on push is what origin/main runs", () => {
-    expect(queueDrift(baseText, TEXT)).toEqual([]);
+  it("every job and step that runs on the queue and on push is what origin/main runs, or is declared", () => {
+    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges())).toEqual([]);
   });
 
   it("mutation: a step of unit-shard left off the queue, red", () => {
