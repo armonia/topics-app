@@ -1,5 +1,67 @@
 [
   {
+    "version": "2.5.112",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il piano e2e della PR esce dal percorso critico (GATE-37) (#3356)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.111",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "a message joined into the running turn hears back right away (#3132)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la risposta a una mail mandata da una chat torna in quella chat (#3334)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.110",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: al nodo solo i commit nuovi, non tutta la storia a ogni card (#3326)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "durate shard e baseline mutation sul ramo ci-state, i push del bot non azzerano più la coda di merge (#3323)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.109",
     "date": "2026-12-12",
     "sections": {

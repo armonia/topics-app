@@ -95,7 +95,7 @@ MAX_RUNS=${MAX_RUNS:-40}
 # A CONSTANT, not parsed at run time (12/12: three verifiers in a row found YAML shapes a hand-made parser undercounted).
 # scripts/light-placement.jobs.test.ts recounts ci.yml with a real YAML parser and goes red when this number is stale
 # or the workflow has a shape it cannot count. Empty or 0 means unknown: never the GitHub branch.
-JOBS_PER_RUN=${JOBS_PER_RUN:-11}
+JOBS_PER_RUN=${JOBS_PER_RUN:-12}
 
 gh_root() {  # <method> <absolute path>: the GitHub REST API, overridden by the test
   local m=$1 p=$2

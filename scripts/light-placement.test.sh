@@ -107,7 +107,7 @@ cp "$tmp/pr1.json" "$tmp/prq.json"; queue "$tmp/prq.json" 0 2 0 10
 ok "pull request, 1 light idle, 2 hosted queued -> pool (no org reads)" "$(EVENT=pull_request place "$tmp/prq.json")" "permanent-light"
 jq '.org.broken = true' "$tmp/prq.json" > "$tmp/prqb.json"
 ok "pull request, hosted queued, org unreadable -> pool (the org is never read)" "$(EVENT=pull_request place "$tmp/prqb.json")" "permanent-light"
-seed "$(for i in $(seq 1 11); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
+seed "$(for i in $(seq 1 12); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
 ok "pull request, an idle light runner per job -> pool" "$(EVENT=pull_request place "$tmp/pr11.json")" "permanent-light"
 jq '.run2fails = true' "$tmp/prq.json" > "$tmp/prdown.json"
 ok "pull request, a jobs read fails -> GitHub (fail open to ubuntu-24.04)" "$(EVENT=pull_request place "$tmp/prdown.json")" ""
@@ -140,7 +140,7 @@ ok "push, light busy, 39/40, JOBS_PER_RUN=0 -> not GitHub" "$(JOBS_PER_RUN=0 EVE
 cp "$tmp/c39.json" "$tmp/c25.json"; queue "$tmp/c25.json" 0 0 0 25
 ok "push, light busy, hosted 25/40 -> GitHub" "$(EVENT=push place "$tmp/c25.json")" ""
 cp "$tmp/c39.json" "$tmp/c30.json"; queue "$tmp/c30.json" 0 0 0 30
-ok "push, light busy, hosted 30/40 (+11 = 41) -> not GitHub" "$(EVENT=push place "$tmp/c30.json")" "permanent-light"
+ok "push, light busy, hosted 30/40 (+12 = 42) -> not GitHub" "$(EVENT=push place "$tmp/c30.json")" "permanent-light"
 # The boundary: running + this decision's jobs == HOSTED_CAP fits, one more does not.
 cp "$tmp/c39.json" "$tmp/cedge.json"; queue "$tmp/cedge.json" 0 0 0 $((40 - jpr))
 ok "push, hosted CAP-JOBS -> GitHub" "$(EVENT=push place "$tmp/cedge.json")" ""
