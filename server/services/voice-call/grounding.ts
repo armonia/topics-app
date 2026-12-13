@@ -5,6 +5,11 @@
  *  - a deterministic check on the amounts of the phrase against the sources;
  *  - a fast check by a cheap model that strikes or replaces any other fact
  *    (date, payment state, who does what) the sources do not carry.
+ *
+ * State of the art: Pipecat and LiveKit Agents ship no grounding check on the
+ * spoken text (guardrails are prompt-level or a post-LLM filter processor);
+ * OpenAI Realtime offers only prompt instructions and moderation. A
+ * source-comparison filter before TTS is therefore built here.
  */
 
 const UNITS = ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove"];
