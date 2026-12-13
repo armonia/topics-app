@@ -313,8 +313,7 @@ export interface NodeVersion {
   freeDiskGb?: number | null;
   /** CPU busy % the node reports (MACHINE-35); `null` on a node built before it said so. */
   cpuBusyPercent?: number | null;
-  /** The node declares it reports RAM and CPU (`resourceReport: 1`, MACHINE-35); false on an older daemon. */
-  resourceReport?: boolean;
+  /** Declares the RAM+CPU report (`resourceReport: 1`, MACHINE-35); false on an older daemon. */ resourceReport?: boolean;
 }
 
 export interface NodeWorktreeReport {
