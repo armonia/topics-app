@@ -2547,11 +2547,13 @@ jobs:
           # it runs Playwright with `--reporter=line`, no html report, so without this
           # path its red uploaded nothing. On 13/12 card eb9f1340 went through CI seven
           # times guessing at a bench-latency red whose screenshot and error context
-          # never left the runner. Only failures keep files there (retain-on-failure).
+          # never left the runner. Only the failure's own files: 108 specs force the video
+          # on, so the whole folder would carry every green test's .webm too.
           path: |
             test-results/html-report*
             test-results/sub
-            test-results/artifacts
+            test-results/artifacts/**/error-context.md
+            test-results/artifacts/**/test-failed-*.png
           # 3, non 7: la quota artifact e' dell'ORG (500 MB sul piano free), non del repo,
           # e questi report pesano fino a 20 MB l'uno. Con sette giorni di storico topics-app
           # da solo arrivava a 600 MB e saturava la quota di TUTTI: il 16/08 gli upload della
