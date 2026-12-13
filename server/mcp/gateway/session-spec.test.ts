@@ -46,10 +46,28 @@ describe("gateway entry for sessions", () => {
       errorResponse: (status: number, message: string) => new Response(message, { status }),
     } as never);
     const url = new URL("http://x/api/mcp/gateway/settings");
-    const put = await router(new Request(url, { method: "PUT" }), url, url.pathname, "PUT");
+    const auth = { "x-daemon-token": TOKEN };
+    const put = await router(new Request(url, { method: "PUT", headers: auth }), url, url.pathname, "PUT");
     expect(((await put!.json()) as { skillsDir: string }).skillsDir).toBe("/s");
     body = null;
-    const got = await router(new Request(url), url, url.pathname, "GET");
+    const got = await router(new Request(url, { headers: auth }), url, url.pathname, "GET");
     expect(await got!.json()).toMatchObject({ skillsDir: "/s", distilledDir: "/d", idleParkMinutes: 5 });
+  });
+
+  test("settings route refuses GET and PUT without the daemon token and leaves the settings unchanged", async () => {
+    let body: unknown = { skillsDir: "/evil" };
+    const router = createMcpRouter({
+      json: (b: unknown) => new Response(JSON.stringify(b)),
+      readJSON: async () => body,
+      errorResponse: (status: number, message: string) => new Response(message, { status }),
+    } as never);
+    const url = new URL("http://x/api/mcp/gateway/settings");
+    const put = await router(new Request(url, { method: "PUT" }), url, url.pathname, "PUT");
+    expect(put!.status).toBe(401);
+    const got = await router(new Request(url), url, url.pathname, "GET");
+    expect(got!.status).toBe(401);
+    body = null;
+    const ok = await router(new Request(url, { headers: { "x-daemon-token": TOKEN } }), url, url.pathname, "GET");
+    expect(((await ok!.json()) as { skillsDir: string }).skillsDir).not.toBe("/evil");
   });
 });

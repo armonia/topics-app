@@ -43,6 +43,7 @@ export function createMcpRouter(ctx: AppContext): RouteHandler {
      */
     // Gateway settings: children, skills folder, distilled folder, idle threshold.
     if (pathname === "/api/mcp/gateway/settings") {
+      if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
       if (method === "GET") return json(readGatewaySettings());
       if (method === "PUT") {
         const body = (await readJSON(req)) as Partial<GatewaySettings> | null;
