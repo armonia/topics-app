@@ -196,6 +196,10 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
     );
   }
 
+  const PROJECT_PAUSED_SPAWN_REFUSAL =
+    "Refused: the project this sub-agent would work in is paused because it went over its 24-hour usage limit. "
+    + "Nothing was started. Wait for the window to fall back under the limit, or ask the person to press Continue or raise the limit in the project's menu.";
+
   /**
    * The project of whoever LAUNCHES or WRITES (project quota brake): the parent
    * chat's project, else the folder of the parent's terminal, else `fallbackCwd`.
@@ -747,7 +751,19 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const launcherCwd = parent?.cwd ?? topicCwd ?? cwd;
         const spawnGate = turnGate(getDatabase(), automation("agent-spawn"), launcherProjectId(parentKey, launcherCwd), Date.now(), { folder: launcherFolder(parentKey, launcherCwd), sessionKey: parentKey, targetFolder: cwd });
         if (!spawnGate.allowed) {
-          return errorResponse(429, spawnGate.message ?? "In pausa: limite del progetto");
+          return errorResponse(429, spawnGate.message ?? PROJECT_PAUSED_SPAWN_REFUSAL);
+        }
+        // The project the child WORKS in is braked too: a coordinator outside every
+        // project that points its child at a project folder spends that project's day.
+        // Both checks hold, so aiming elsewhere never dodges the launcher's own brake.
+        if (typeof body.cwd === "string" && body.cwd) {
+          let targetProject: string | null = null;
+          try { targetProject = projectIdOfFolder(getDatabase(), body.cwd); } catch {
+            // fail open: an unreadable lookup never blocks a launch
+          }
+          if (targetProject && !turnGate(getDatabase(), automation("agent-spawn"), targetProject).allowed) {
+            return errorResponse(429, PROJECT_PAUSED_SPAWN_REFUSAL);
+          }
         }
         // Model, profile and effort (SUBAGENT-08/09/10), refused BEFORE any
         // process or worktree exists. The profiles are those of the directory

@@ -13,7 +13,7 @@ import { mount } from '../../test/reactHarness';
 import { attentionActions, useAttentionStore } from '../../state/attention';
 import { chromeAttentionSubjects } from '../../state/attentionTotal';
 import { inboxModel } from '../../lib/inboxModel';
-import { BoardRowSummary } from '../Sidebar/BoardStatusCounts';
+import { BoardTileCounts } from '../Sidebar/BoardTileCounts';
 import { setBoardTasks, __resetBoardTasks } from '../../lib/boardTasksStore';
 import { TabSlot } from './TabSlot';
 import { PendingActionProvider } from '../../contexts/PendingActionContext';
@@ -50,7 +50,7 @@ test('one card in review and one parked: the general board tab says 2, as the in
 
 /** The number the Board row draws on its first count (`board-count-review`), or null. */
 function boardRowNumber(byStatus: unknown): string | null {
-  const h = mount(<BoardRowSummary byStatus={byStatus as never} />);
+  const h = mount(<BoardTileCounts byStatus={byStatus as never} />);
   const host = h.last().hosts.find((n) => n.props['data-testid'] === 'board-count-review');
   h.unmount();
   if (!host) return null;

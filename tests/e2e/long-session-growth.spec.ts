@@ -67,8 +67,8 @@ hermetic(test);
  * second one is a MutationObserver that keeps a WeakRef to every removed subtree
  * of at least `DETACHED_MIN_NODES` elements (installed before the app loads);
  * a sample counts those still alive after `settleGc`. JavaScriptCore cannot be
- * asked to collect from the page, so `settleGc` allocates and drops large
- * buffers until the count stops falling: it can only fall while no new subtree
+ * asked to collect from the page, so `settleGc` asks Playwright
+ * (`page.requestGC`) for full collections until the count stops falling: it can only fall while no new subtree
  * is removed, so two equal readings in a row mean the collector has done what
  * it was going to do. The judged ratio is attached + detached-alive ("live
  * nodes"), the analogue of Chromium's `Nodes`. The run is longer and its
@@ -174,32 +174,33 @@ function installDetachedCensus(minNodes: number): void {
 }
 
 /**
- * Allocation pressure until the detached count stops falling, then that count.
+ * Full collections until the detached count stops falling, then that count.
  *
- * Each round allocates and drops ~128 MB of ArrayBuffers plus a pile of small
- * objects, which is what makes JavaScriptCore run a full collection, then
- * yields a macrotask so the WeakRefs can be cleared. Stops after two readings
+ * Each round asks the engine for a full collection, then yields a macrotask so
+ * the WeakRefs can be cleared. Stops after two readings
  * in a row that agree (the count cannot rise: nothing is removed meanwhile) or
  * after `MAX_ROUNDS`, whichever is first.
  */
 async function settleGc(page: Page): Promise<{ roots: number; nodes: number }> {
-  return page.evaluate(async () => {
-    const read = (): { roots: number; nodes: number } =>
-      (window as LeakWindow).__topicsDetached?.() ?? { roots: -1, nodes: -1 };
-    const MAX_ROUNDS = 8;
-    let prev = read();
-    for (let round = 0; round < MAX_ROUNDS; round++) {
-      let junk: unknown[] = [];
-      for (let k = 0; k < 16; k++) junk.push(new ArrayBuffer(8 * 1024 * 1024));
-      for (let k = 0; k < 200_000; k++) junk.push({ k });
-      junk = [];
-      await new Promise((r) => setTimeout(r, 100));
-      const now = read();
-      if (now.nodes === prev.nodes && round > 0) return now;
-      prev = now;
-    }
-    return prev;
-  });
+  // Allocation pressure alone did not force a FULL collection: JSC often ran an
+  // eden one, two readings agreed by chance and the loop stopped with garbage
+  // still counted (live nodes x1.03 .. x3.2 on identical code, 11 Dec).
+  // `page.requestGC()` asks the engine itself for a full collection.
+  const read = (): Promise<{ roots: number; nodes: number }> =>
+    page.evaluate(async () => {
+      // A macrotask first: WeakRefs are only cleared at the end of a job.
+      await new Promise((r) => setTimeout(r, 50));
+      return (window as LeakWindow).__topicsDetached?.() ?? { roots: -1, nodes: -1 };
+    });
+  const MAX_ROUNDS = 6;
+  let prev = await read();
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    await page.requestGC();
+    const now = await read();
+    if (now.nodes === prev.nodes && round > 0) return now;
+    prev = now;
+  }
+  return prev;
 }
 
 function round(n: number, digits = 3): number {

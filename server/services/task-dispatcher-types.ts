@@ -221,7 +221,7 @@ export interface DispatcherDeps {
    * provider/catalog errors stay actionable and never cross to another provider.
    */
   /** The classifier selects model/provider, reasoning effort and independent machine weight. */
-  pickAutoModel?: (task: Task, selection?: string, options?: { effort?: string; topicsRouting?: boolean }) => Promise<{ model: string | null; provider?: string; effort?: string | null; weight?: string | null }>;
+  pickAutoModel?: (task: Task, selection?: string, options?: { effort?: string; topicsRouting?: boolean; avoidProvider?: string }) => Promise<{ model: string | null; provider?: string; effort?: string | null; weight?: string | null }>;
   /** An unconstrained Auto task may choose a ready coding runtime that is not itself held right now. */
   automaticModelAvailable?: () => boolean;
   /** Live machine capacity (CPU/load) for the ONE machine-wide cap, used when
@@ -359,7 +359,15 @@ export interface DispatcherDeps {
    */
   topicExists?: (topicId: string) => boolean;
   /** The actual binding inherited when a dependent reuses its blocker's session. */
-  topicModelSelection?: (topicId: string) => { model?: string | null; provider?: string | null; topicsRouting?: boolean | null } | null;
+  /** Is this card for a client? Marks the cards allowed to take the last quota of a fallback engine. Unset = no card is. */
+  isClientCard?: (task: Task) => boolean;
+  /** The engines this card may fall back to, first has priority (the board's setting). Unset or null = the built-in order. */
+  fallbackOrder?: (task: Task) => readonly string[] | null;
+  /** Where the moved cards and their original model are kept, so the way back survives a restart. Unset = memory only. */
+  /** Whether the model an engine runs is a free one; unwired means unknown, and jcode is then no fallback. */
+  engineModelIsFree?: (engine: "jcode") => boolean;
+  fallbackMoves?: import("./task-dispatcher-fallback-wiring").FallbackMoveStore;
+    topicModelSelection?: (topicId: string) => { model?: string | null; provider?: string | null; topicsRouting?: boolean | null } | null;
   /** MSEL-06: writes the effective switch on a reused session that never had
    *  one (a card topic from before the column existed), before its turn, so
    *  the chat resolver does not read its `null` with the chat scope. */

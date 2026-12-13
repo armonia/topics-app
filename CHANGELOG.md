@@ -2,6 +2,175 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.118 — 2026-12-13
+
+### Sotto il cofano
+- il bump di versione aspetta che la coda di merge sia vuota (#3404)
+- Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3419)
+- browser di Playwright scritti su main e letti ovunque, librerie senza apt-get update (GATE-39) (#3438)
+- topics/tranquil-thimble (#3412)
+- topics/massive-chalice (#3388)
+- topics/mindful-pyre (card de4d4fe0) (#3275)
+- il rosso di e2e (0) di una PR carica screenshot ed error-context (#3427)
+- Il sì semplice in review con land già deciso non rimanda la card (55a0c2ef) (#3398)
+- topics/still-whisker (#3250)
+- notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3435)
+- Test dei due server: porte pescate al primo avvio e sonda con scadenza, errore che dice se il processo è vivo (#3443)
+- notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3451)
+- anche la fine di un gruppo della coda fa partire il bump (#3453)
+
+## 2.5.117 — 2026-12-13
+
+### Sotto il cofano
+- topics/epic-moat (card d892b8eb) (#3365)
+- Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3350)
+- pty-bridge: la sonda di avvio rilascia il suo pty; prune ignora spawn-helper orfani (#3354)
+- topics/taut-pewter (#3392)
+- topics/piercing-estate (#3346)
+
+## 2.5.116 — 2026-12-13
+
+### Correzioni
+- **gate-slot** · make the stale-lock reap atomic against other reapers, with regression tests (#3371)
+
+## 2.5.115 — 2026-12-13
+
+### Sotto il cofano
+- topics/crested-cocoon (#3378)
+- topics/magic-jubilee (card 15e1e4d9) (#3128)
+- Pausa di progetto per quota: la causa si legge nel log, sulla card e nell'API, e l'avviso senza destinatari arriva comunque (USAGE-36) (#3333)
+- topics/mottled-heron (#3033)
+- un cambio voluto alla coda di merge si dichiara (GATE-37) (#3382)
+
+## 2.5.114 — 2026-12-13
+
+### Sotto il cofano
+- Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)
+
+## 2.5.113 — 2026-12-13
+
+### Correzioni
+- **chat** · il pannello della domanda resta visibile se la chat è aperta in una finestra (#3368)
+
+### Sotto il cofano
+- claude/card-9bffca9a-916d-r9334a (card 9bffca9a) (#3137)
+- con GitHub pieno i job leggeri usano i runner 1 e 2 del nodo (GATE-38) (#3359)
+
+## 2.5.112 — 2026-12-13
+
+### Sotto il cofano
+- il piano e2e della PR esce dal percorso critico (GATE-37) (#3356)
+
+## 2.5.111 — 2026-12-12
+
+### Sotto il cofano
+- a message joined into the running turn hears back right away (#3132)
+- la risposta a una mail mandata da una chat torna in quella chat (#3334)
+
+## 2.5.110 — 2026-12-12
+
+### Sotto il cofano
+- node-pool: al nodo solo i commit nuovi, non tutta la storia a ogni card (#3326)
+- durate shard e baseline mutation sul ramo ci-state, i push del bot non azzerano più la coda di merge (#3323)
+
+## 2.5.109 — 2026-12-12
+
+### Sotto il cofano
+- Fase CI: una nota dell'automazione non ferma il land (#3294)
+- topics/electric-puzzle (card 918bc437) (#3274)
+
+## 2.5.108 — 2026-12-12
+
+### Sotto il cofano
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-12 [skip ci]
+- topics/western-valley (#3241)
+- message send accetta --file e rifiuta le opzioni sconosciute con exit 2 (#3273)
+- harness-sync: al PC solo i file cambiati, non intere cartelle a ogni giro (#3268)
+- Dividi il test dei due server in sette file indipendenti che girano in parallelo (#3272)
+- topics/hidden-sycamore (card 9154db18) (#3238)
+
+## 2.5.107 — 2026-12-12
+
+### Sotto il cofano
+- topics/flowing-anvil (card b3dbfef7) (#3260)
+
+## 2.5.106 — 2026-12-12
+
+### Sotto il cofano
+- il primo messaggio in un gruppo con un membro nuovo parte (risolto per LID dopo il 400 del server) (#3266)
+
+## 2.5.105 — 2026-12-12
+
+### Sotto il cofano
+- Test daemon-idle-get: attende il file di stato invece di correre contro l'avvio (#3234)
+
+## 2.5.104 — 2026-12-12
+
+### Sotto il cofano
+- Card vuote in review dopo errori del provider: tornano in coda ed evitano il provider fallito (#3253)
+
+## 2.5.103 — 2026-12-12
+
+### Sotto il cofano
+- progetto in una card con sotto-tab Board, freccia a destra, Automazioni/Agenti/Board su una riga (#3026)
+
+## 2.5.102 — 2026-12-12
+
+### Sotto il cofano
+- smistamento leggero, conteggi letti davvero e GitHub quando non si leggono (#3233)
+
+## 2.5.101 — 2026-12-12
+
+### Sotto il cofano
+- ci-governor: isteresi sul tetto di carico (#3227)
+
+## 2.5.100 — 2026-12-12
+
+### Sotto il cofano
+- Spec della CI di stanotte: requisiti GATE-27..34 e change ci-elastic-capacity archiviata (#3228)
+
+## 2.5.99 — 2026-12-12
+
+### Sotto il cofano
+- le PR mettono i job leggeri su GitHub quando ha posto, tauri fuori dal verdict della PR (#3216)
+
+## 2.5.98 — 2026-12-12
+
+### Sotto il cofano
+- prepare-e2e saltato sulla PR non rende più «senza esito» la gamba e2e-ci (#3223)
+- niente job leggeri sul nodo al tetto del governor se GitHub ha posto (#3190)
+
+## 2.5.97 — 2026-12-12
+
+### Sotto il cofano
+- sulla PR gli e2e partono subito dal piano di changes, bundle dalla cache per hash degli input (#3202)
+
+## 2.5.96 — 2026-12-12
+
+### Sotto il cofano
+- governor e prenotazione: la merge queue non aspetta il carico del nodo (#3195)
+
+## 2.5.95 — 2026-12-12
+
+### Sotto il cofano
+- gates leggero sulla PR, budget e lint intero solo in coda (#3192)
+
+## 2.5.94 — 2026-12-12
+
+### Sotto il cofano
+- cache del setup, macOS e tauri solo se toccati, un job di qualità sulla PR (#3161)
+
+## 2.5.93 — 2026-12-11
+
+### Sotto il cofano
+- run the push-only checks on merge_group too and give gates the parent commit
+- write the unit JUnit on merge_group and dispatch too
+- Pin the app version in screenshot tests so release bumps stop breaking baselines
+- **e2e** · aggiorna durate shard dal nightly del 2026-12-11 [skip ci]
+- Regenerate the phone settings baseline with the pinned version
+- gates fetches main at depth 2 so a push keeps HEAD^1 for check-names
+- le PR non prendono più i runner del nodo che main prenota
+
 ## 2.5.92 — 2026-12-11
 
 ### Correzioni
@@ -44,6 +213,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - push rifiutato (GH013, chiave, auth) diventa rosso, solo il non-fast-forward resta «main moved»; il test verifica che il file della chiave sparisca
 - **visual** · la riga anteprima torna confrontata
 - una card che esce dal Mac prende prima il nodo, poi Cloud Claude
+- Main red: check-names diffs a push against its parent, WebKit growth bench forces a real full GC
 - Baseline del telefono per Cerca e In attesa: i fogli uniformi cambiano solo queste due schermate
 - Test tab archiviate: tipo del gruppo completo
 - Baseline degli schermi rigenerate
@@ -60,6 +230,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Baseline del telefono per Cerca e In attesa sopra #3127, rigenerate in CI
 - il Mac conta ssh come dichiarato, le card tool:ssh non restano ferme
 - lo stesso messaggio non arriva più due volte nella chat diretta col proprietario (#3138)
+- ink re-measures once on a red, same budget, so a shared-node stall is not a regression
 
 ## 2.5.91 — 2026-12-11
 

@@ -130,8 +130,8 @@ describe('statusVisual wiring', () => {
       expect(el, file).not.toMatch(ROSE);
     }
 
-    // The lit count of the Board row: the review slot counts "awaiting you".
-    const counts = read('Sidebar/BoardStatusCounts.tsx');
+    // The lit count of the Board tile: the review slot counts "awaiting you".
+    const counts = read('Sidebar/BoardTileCounts.tsx');
     const lit = counts.slice(counts.indexOf("status === 'review'\n"), counts.indexOf('<StatusIcon status={status} />'));
     expect(lit).toContain('<STATUS_ICON.wait');
     expect(lit).toContain('STATUS_INK.wait');
