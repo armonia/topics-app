@@ -248,7 +248,10 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
           selector: `[data-testid="chat-panel"][aria-label="${topic.name} panel"] [data-message-id]`,
           text: seeded[i]!,
         },
-        act: () => p.locator(`[data-pane-id="${topic.id}"]`).first().click(),
+        // The topic's row in the sidebar column, where a fresh client lists its
+        // tabs: `clearPersistedState` wipes the suite's `tabsPosition: both`, so
+        // the top strip (`[data-pane-id]`) is not rendered and is no target.
+        act: () => p.locator(`[data-order-id="${topic.id}"] [role="treeitem"]`).first().click(),
       });
       coldOpen.push(sample.ms);
       await p.close();
