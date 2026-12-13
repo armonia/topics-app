@@ -385,7 +385,7 @@ def from_snapshot_user_data():
     """Il nodo da snapshot ha già tutto: si allinea al commit del Mac e riparte."""
     c = commit_of_mac()
     return f"""#!/bin/bash
-su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
+su - topics -c 'cd topics-app && git fetch -q origin && TOPICS_LIVE_CHECKOUT_OK=1 git checkout -q {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
 systemctl restart topics.service
 touch /var/lib/topics-node-ready
 """
@@ -1014,7 +1014,10 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     # otherwise restart Topics every minute; a failed commit is not retried until the next one
     have, err = ensure_commit_on_node(ip, c)
     if have:
-        a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q " + c +
+        # The node's production checkout carries the live-checkout guard (post-checkout): it puts HEAD
+        # back on main and fails any checkout of a commit, so every realign since 10/12 failed and the
+        # node stayed on 2.5.90. This move is deliberate: the guard's own escape says so.
+        a = ssh(ip, "su - topics -c 'cd topics-app && TOPICS_LIVE_CHECKOUT_OK=1 git checkout -q " + c +
                 " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
                 timeout=600)
         if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
