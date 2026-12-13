@@ -1393,13 +1393,20 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 - **WHEN** `ci-state` non esiste
 - **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
 
+#### Scenario: il bump spinge solo a coda vuota
+- **WHEN** `auto-bump.yml` sta per spingere il bump
+- **THEN** con gruppi nella merge queue di `main` `scripts/bot-push-main.sh` SHALL non spingere e uscire 4 (il tick dopo riprova, il job resta verde); a coda vuota SHALL spingere; con la coda illeggibile SHALL uscire 1 con un `::error::`, senza spingere. Non SHALL aspettare: la coda si svuota quando l'ultimo gruppo entra in `main`, e un push dopo l'attesa sarebbe comunque rifiutato
+
 ### Requirement: GATE-37 — Il piano e2e della PR sta fuori dal percorso critico e i test dei file toccati girano una volta
 
 Su `pull_request` il piano delle shard e2e SHALL essere fatto dal job `pr-e2e-plan`, che aspetta solo `changes` e
 che solo `e2e` aspetta: `changes`, `gates`, `unit-scope`, `unit-shard` e `unit` NON SHALL dipendere da esso, nemmeno
 in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
-SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse dipendenze, stesso testo, stessa matrice).
+SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse dipendenze, stesso testo, stessa matrice),
+salvo le differenze che la PR dichiara riga per riga in `.github/ci-queue-changes.txt`: la dichiarazione sta nel diff,
+cosi' la review vede che il cancello cambia di proposito. Contano solo le righe che la PR aggiunge rispetto a
+`origin/main`: una riga lasciata da una PR vecchia non dichiara niente.
 
 #### Scenario: PR stretta
 - **THEN** il piano e2e non ritarda gates e unit, e i test toccati girano solo in `gates`
@@ -1408,7 +1415,13 @@ SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse di
 - **THEN** i test toccati girano solo negli `unit-shard`
 
 #### Scenario: merge_group e push
-- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto a `origin/main`
+- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto a `origin/main`, salvo quelle dichiarate
+
+#### Scenario: una PR che cambia la coda di proposito
+- **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in `.github/ci-queue-changes.txt`
+- **THEN** il test SHALL passare, e la stessa PR senza la riga SHALL restare rossa
+
+> Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con `origin/main`).
 
 #### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
 - **THEN** il test SHALL diventare rosso

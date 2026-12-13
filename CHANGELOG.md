@@ -2,6 +2,34 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.117 — 2026-12-13
+
+### Sotto il cofano
+- topics/epic-moat (card d892b8eb) (#3365)
+- Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3350)
+- pty-bridge: la sonda di avvio rilascia il suo pty; prune ignora spawn-helper orfani (#3354)
+- topics/taut-pewter (#3392)
+- topics/piercing-estate (#3346)
+
+## 2.5.116 — 2026-12-13
+
+### Correzioni
+- **gate-slot** · make the stale-lock reap atomic against other reapers, with regression tests (#3371)
+
+## 2.5.115 — 2026-12-13
+
+### Sotto il cofano
+- topics/crested-cocoon (#3378)
+- topics/magic-jubilee (card 15e1e4d9) (#3128)
+- Pausa di progetto per quota: la causa si legge nel log, sulla card e nell'API, e l'avviso senza destinatari arriva comunque (USAGE-36) (#3333)
+- topics/mottled-heron (#3033)
+- un cambio voluto alla coda di merge si dichiara (GATE-37) (#3382)
+
+## 2.5.114 — 2026-12-13
+
+### Sotto il cofano
+- Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)
+
 ## 2.5.113 — 2026-12-13
 
 ### Correzioni
