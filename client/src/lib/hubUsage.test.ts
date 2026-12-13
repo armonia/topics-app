@@ -12,7 +12,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   accountShares, bucketTotals, chartLayers, formatCurrency, headAndRest, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, planPriceUsd,
-  projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, savingOf, tokenParts, exchangeRateOf, type HubUsage,
+  classifyUsage, projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, savingOf, tokenParts, exchangeRateOf, type HubUsage,
 } from './hubUsage';
 
 const NOW = 1_800_000_000_000;
@@ -169,7 +169,7 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
       proxy: { available: true, requests: 14569, withoutCwd: 0, blindSessions: 27, coverage: { from: NOW - 1000, to: NOW }, projects: [{ name: 'tmp', tokens: 3e8, requests: 11251, needsLogs: false }, { name: 'x', requests: 3, needsLogs: true }] },
     };
     const d = projectDetails(report).get('acme-web')!;
-    expect(d).toMatchObject({ requests: 9231, sub: { pct: 15.3, requests: 7522 }, jarvis: null, jcode: { pct: 0.1, requests: 75 } });
+    expect(d).toMatchObject({ requests: 9231, personal: { pct: 0.1, requests: 75 }, topics: { pct: 15.3, requests: 7522 } });
     expect(museFolders(report)!.map((f) => f.name)).toEqual(['a', 'b']);
     expect(museFolders({})).toBeNull();
     expect(proxyAttribution(report)).toMatchObject({ requests: 14569, blindSessions: 27, folders: [{ name: 'tmp', fromLogs: false }, { name: 'x', fromLogs: true, tokens: 0 }] });
@@ -183,5 +183,17 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
     expect(points.map((p) => p.plan)).toEqual([10, 20, 30]);
     expect(savingCurve(usage({ unit: 'hour', days: 1 }), 24).map((p) => p.plan)).toEqual([1, 2, 3]);
     expect(bucketTotals(usage(), 1)).toEqual({ tokens: 350, listUsd: 37 });
+  });
+});
+
+describe('classifyUsage', () => {
+  test.each([
+    ['personal CLI session', { openedByHuman: true }, 'personal'],
+    ['chat opened by hand', { openedByHuman: true, runInitiator: null }, 'personal'],
+    ['board card', { openedByHuman: true, runInitiator: 'card' }, 'topics'],
+    ['cron run', { openedByHuman: false, runInitiator: 'cron' }, 'topics'],
+    ['channel assistant on Discord', { openedByHuman: false }, 'topics'],
+  ] as const)('%s', (_n, input, family) => {
+    expect(classifyUsage(input)).toBe(family);
   });
 });
