@@ -19,11 +19,15 @@ export interface PauseAnnounceDeps {
   /** The chats or cards weighing most on the project, heaviest first. */
   topChats: (projectId: string) => TopChatEntry[];
   recordNotice: (n: { key: string; cycle: string; title: string; body: string }) => void;
-  sendAlert: (text: string) => void;
-  sendPush: (p: { title: string; body: string; tag: string; url: string; actions: Array<{ id: string; title: string }>; requests: Record<string, unknown> }) => void;
+  /** Resolves true when the owner's channel took the text; void/undefined counts as "unknown, assume yes". */
+  sendAlert: (text: string) => void | boolean | Promise<void | boolean>;
+  /** Resolves with how many devices got the push; void counts as "unknown, assume reached". */
+  sendPush: (p: { title: string; body: string; tag: string; url: string; actions: Array<{ id: string; title: string }>; requests: Record<string, unknown> }) => void | { delivered: number } | Promise<void | { delivered: number }>;
+  /** Called when neither the push nor the owner's channel reached anyone, so the pause is never announced to nobody. */
+  onUnreached?: (text: string) => void;
 }
 
-export function announcePauseOpened(d: PauseAnnounceDeps, projectId: string, points24h: number | null): void {
+export function announcePauseOpened(d: PauseAnnounceDeps, projectId: string, points24h: number | null): Promise<void> {
   const name = d.nameOf(projectId);
   const limit = d.limitOf(projectId, points24h);
   const link = `${d.baseUrl}/?project=${encodeURIComponent(projectId)}`;
@@ -40,9 +44,17 @@ export function announcePauseOpened(d: PauseAnnounceDeps, projectId: string, poi
     body: `${measureText(points24h, unit)} in 24 hours, limit ${measureText(limit, unit)}${dayQuota === null || unit !== "points" ? "" : ` (today's quota ${measureText(dayQuota)})`}.${heavy ? ` Heaviest: ${heavy}.` : ""} Continue, extend or pause until tomorrow from the project.`,
   }));
   const text = pauseAlertText({ projectName: name, points24h, limit, unit, link, dayQuotaPoints: dayQuota, topChats: ranked });
-  attempt(() => d.sendAlert(text));
-  attempt(() => {
+  // Each channel answers "did anyone get it": an unknown answer (void) counts as reached,
+  // only an explicit refusal or an empty audience triggers the fallback.
+  const reached = async (f: () => unknown, ok: (r: unknown) => boolean): Promise<boolean> => {
+    try { return ok(await f()); } catch (err) { console.warn("[project-pause] announce part failed:", (err as Error).message); return false; }
+  };
+  const alertReached = reached(() => d.sendAlert(text), (r) => r !== false);
+  const pushReached = reached(() => {
     const { actions, requests } = projectPauseActionBundle(projectId);
-    d.sendPush({ title: `${name}: in pausa`, body: text, tag: `project-pause:${projectId}`, url: link, actions, requests }); // allow-italian: push title, product default language
+    return d.sendPush({ title: `${name}: in pausa`, body: text, tag: `project-pause:${projectId}`, url: link, actions, requests }); // allow-italian: push title, product default language
+  }, (r) => !(r && typeof r === "object" && (r as { delivered: number }).delivered === 0));
+  return Promise.all([alertReached, pushReached]).then(([a, p]) => {
+    if (!a && !p) attempt(() => d.onUnreached?.(text));
   });
 }

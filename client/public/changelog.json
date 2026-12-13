@@ -1,5 +1,101 @@
 [
   {
+    "version": "2.5.117",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/epic-moat (card d892b8eb) (#3365)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3350)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "pty-bridge: la sonda di avvio rilascia il suo pty; prune ignora spawn-helper orfani (#3354)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/taut-pewter (#3392)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/piercing-estate (#3346)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.116",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "make the stale-lock reap atomic against other reapers, with regression tests (#3371)",
+          "en": "",
+          "scope": "gate-slot",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.115",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/crested-cocoon (#3378)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/magic-jubilee (card 15e1e4d9) (#3128)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Pausa di progetto per quota: la causa si legge nel log, sulla card e nell'API, e l'avviso senza destinatari arriva comunque (USAGE-36) (#3333)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/mottled-heron (#3033)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un cambio voluto alla coda di merge si dichiara (GATE-37) (#3382)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.114",
     "date": "2026-12-13",
     "sections": {
