@@ -34,5 +34,5 @@ export function worktreeRegistrationLost(path: string): boolean {
  * (a stray `git init` in the home directory) and reports THAT repo's state.
  */
 export function worktreeHasNoGit(path: string): boolean {
-  return !existsSync(join(path, ".git"));
+  return existsSync(path) && !existsSync(join(path, ".git"));
 }

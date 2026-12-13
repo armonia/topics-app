@@ -10,9 +10,10 @@ import { photographWork } from "../../server/services/land-carry";
 import { withWorktreeIndex } from "../../server/services/turn-checkpoints";
 import { commitWorktreeResidue } from "../../server/services/worktree-residue";
 import { worktreeDirtProbe } from "../../server/services/task-automerge";
+import { gitEnv } from "../setup/bun-test-preload";
 import { runGit } from "../../server/lib/run-git";
 
-const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" });
+const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", env: gitEnv() });
 
 function fixture() {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "git-iso-")));
