@@ -1272,6 +1272,65 @@ su push e merge group senza poter fallire in silenzio.
 - **GIVEN** i runner del pool in pausa o occupati
 - **THEN** `ci-permanent-reserve.sh` SHALL non prenotare niente
 
+### Requirement: GATE-38 — Il nodo da' posti ai job leggeri quando GitHub e' pieno
+
+Il 12/12/2026 alle 18:43 UTC 41 job ospitati erano in corso (tetto 40) e 44 in coda su `ubuntu-24.04`, 7 in coda su
+`permanent-light`, mentre il nodo aveva load 3,7 e i runner governati 1..4 erano in pausa: portavano solo
+`permanent-overflow` e le prenotazioni `pn-*`, e il governor sveglia un runner in pausa solo per un job in coda con le SUE
+etichette. I primi due runner governati (1 e 2, `N_GOVERNED_LIGHT`) SHALL portare anche `permanent-light`
+(`deploy/permanent-node/ci-runners.sh` alla registrazione, `node-pool permanent-overflow-label` sui vivi), cosi' un job
+leggero in coda ne sveglia uno, sotto il tetto di carico del governor. Gli altri (3 e 4) SHALL restare solo per le
+prenotazioni `pn-*`: un job leggero sveglia e occupa un runner, e la merge queue SHALL avere sempre posti liberi da
+prenotare (`ci-permanent-reserve.sh` prenota solo runner non occupati). Una prenotazione `pn-*` SHALL togliere `permanent-light` come toglie `permanent-overflow`
+(`HELD_LABELS` in `scripts/ci-permanent-reserve.sh`), cosi' merge queue e push tengono i loro runner.
+`scripts/light-placement.sh` SHALL contare nei posti del pool i runner in pausa e non occupati, mai da soli: serve almeno
+un runner del pool online, altrimenti GitHub. Installazione, verifica e ritorno indietro sul nodo:
+`deploy/permanent-node/light-label.md`.
+
+#### Scenario: GitHub pieno, runner 1..4 in pausa
+- **GIVEN** 41 job ospitati in corso, 44 in coda, 2 runner light occupati e i runner governati 1 e 2 in pausa con `permanent-light`
+- **WHEN** gira un job leggero di push, merge group o pull request
+- **THEN** il job SHALL andare su `permanent-light`, e il governor SHALL svegliare un runner in pausa per ogni job in coda
+
+#### Scenario: nessun runner del pool online
+- **GIVEN** solo runner `permanent-light` in pausa o offline
+- **THEN** il job SHALL andare su GitHub
+
+#### Scenario: job leggeri sui runner 1 e 2, arriva un gruppo della merge queue
+- **GIVEN** i runner 1 e 2 occupati da job leggeri e i runner 3 e 4 liberi senza `permanent-light`
+- **WHEN** arriva un gruppo della merge queue
+- **THEN** `ci-permanent-reserve.sh` SHALL prenotare i runner 3 e 4, e gli shard SHALL restare sul nodo
+
+#### Scenario: runner prenotato
+- **GIVEN** un runner con una prenotazione `pn-*`
+- **THEN** SHALL non portare `permanent-light` finche' la prenotazione dura
+
+### Requirement: GATE-39 — I browser di Playwright si scrivono su main e si leggono ovunque
+
+Una voce di cache salvata da una pull request o da un gruppo della merge queue la legge solo quel ref. Il 13/12/2026
+ogni PR salvava la sua copia del set di Playwright (`ms-playwright` 344 MB, set con `.deb` 554 MB): 12,6 GB su un tetto
+di 10 GB, e GitHub sfrattava le voci condivise; il push su main non installa i browser (la coda ha gia' provato il
+commit), quindi su main la voce non si riscriveva e ogni shard scaricava di nuovo browser e pacchetti.
+Lo shard `e2e` e l'azione `.github/actions/playwright-browsers` SHALL solo leggere la cache
+(`actions/cache/restore`), con la stessa chiave `playwright-v2-<arch>-<immagine>-<browser>-<lockfile>`; il salvataggio
+SHALL avvenire solo con `save: 'true'`, che passa solo `.github/workflows/ci-cache-warm.yml` a ogni push su main.
+`scripts/playwright-install.sh` SHALL installare le librerie di sistema dai `.deb` e dalle liste apt in cache senza
+`apt-get update` (`apt-get install --no-download`), e SHALL ripiegare sul giro apt completo quando la cache non torna
+con l'immagine, senza lasciare pacchetti a meta' (`dpkg --audit` vuoto).
+
+#### Scenario: una PR con la cache di main
+- **GIVEN** la voce del set su main per l'immagine e il lockfile della PR
+- **WHEN** gira uno shard `e2e` su un runner GitHub
+- **THEN** le librerie SHALL installarsi senza `apt-get update` e il job SHALL non salvare niente
+
+#### Scenario: cache che non torna con l'immagine
+- **GIVEN** un set di `.deb` con un pacchetto mancante
+- **THEN** lo script SHALL fare il giro apt completo e i browser SHALL partire
+
+#### Scenario: un passo che salva dalla PR
+- **GIVEN** lo shard `e2e` o l'azione con `actions/cache@` o un salvataggio senza `save: 'true'`
+- **THEN** il test SHALL diventare rosso
+
 ### Requirement: GATE-32 — Sulla PR `gates` e' leggero, i controlli pesanti girano in coda
 
 Su `pull_request` `gates` SHALL fare il lint dei soli file toccati (`scripts/lint.ts touched`), gli unit dei
@@ -1359,3 +1418,41 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 #### Scenario: ramo mancante
 - **WHEN** `ci-state` non esiste
 - **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
+
+#### Scenario: il bump spinge solo a coda vuota
+- **WHEN** `auto-bump.yml` sta per spingere il bump
+- **THEN** con gruppi nella merge queue di `main` `scripts/bot-push-main.sh` SHALL non spingere e uscire 4 (il tick dopo riprova, il job resta verde); a coda vuota SHALL spingere; con la coda illeggibile SHALL uscire 1 con un `::error::`, senza spingere. Non SHALL aspettare: la coda si svuota quando l'ultimo gruppo entra in `main`, e un push dopo l'attesa sarebbe comunque rifiutato
+
+#### Scenario: l'ultimo gruppo della coda fallisce
+- **GIVEN** il bump in attesa di una coda vuota e un solo gruppo nella merge queue
+- **WHEN** quel gruppo fallisce ed esce dalla coda, senza nessun push su `main`
+- **THEN** la fine della sua CI SHALL far partire `auto-bump.yml` (`workflow_run` anche su `gh-readonly-queue/main/**`), che SHALL trovare la coda vuota e spingere il bump senza aspettare il prossimo merge ne' il `schedule`, che GitHub non rispetta (7 run in quattro giorni a dicembre 2026)
+
+### Requirement: GATE-37 — Il piano e2e della PR sta fuori dal percorso critico e i test dei file toccati girano una volta
+
+Su `pull_request` il piano delle shard e2e SHALL essere fatto dal job `pr-e2e-plan`, che aspetta solo `changes` e
+che solo `e2e` aspetta: `changes`, `gates`, `unit-scope`, `unit-shard` e `unit` NON SHALL dipendere da esso, nemmeno
+in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
+(`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
+SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse dipendenze, stesso testo, stessa matrice),
+salvo le differenze che la PR dichiara riga per riga in `.github/ci-queue-changes.txt`: la dichiarazione sta nel diff,
+cosi' la review vede che il cancello cambia di proposito. Contano solo le righe che la PR aggiunge rispetto a
+`origin/main`: una riga lasciata da una PR vecchia non dichiara niente.
+
+#### Scenario: PR stretta
+- **THEN** il piano e2e non ritarda gates e unit, e i test toccati girano solo in `gates`
+
+#### Scenario: PR larga
+- **THEN** i test toccati girano solo negli `unit-shard`
+
+#### Scenario: merge_group e push
+- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto a `origin/main`, salvo quelle dichiarate
+
+#### Scenario: una PR che cambia la coda di proposito
+- **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in `.github/ci-queue-changes.txt`
+- **THEN** il test SHALL passare, e la stessa PR senza la riga SHALL restare rossa
+
+> Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con `origin/main`).
+
+#### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
+- **THEN** il test SHALL diventare rosso

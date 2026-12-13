@@ -32,7 +32,7 @@ describe('il corpo della colonna', () => {
     // Offscreen ids stay as lightweight sortable nodes, so keyboard and collision still have targets.
     const idsKey = src.slice(src.indexOf('const idsKey'), src.indexOf('\n', src.indexOf('const idsKey')));
     expect(idsKey).toContain('sortableRows');
-    expect(src).toContain('const sortableRows = virtualized ? tasks : slice.rows;');
+    expect(src).toContain('const sortableRows = virtualized ? [...readyTasks, ...waitingTasks] : slice.rows;');
     expect(virtualized).toContain('function SortablePlaceholder');
     expect(virtualized).toContain('visibleVirtualIds(rows, viewport.top');
   });

@@ -347,12 +347,17 @@ class LosslessRealign(unittest.TestCase):
         ]
         # 17: booked before the deploy (pn-*, no -held marker): the release gives it back.
         self.assertEqual(np.overflow_targets(runners, 4), [11, 14])
+        # The light label (12/12) is missing on every governed runner here, the booked and held ones aside.
+        # Only runners 1..LIGHT_GOVERNED get it (14 is runner 4): the rest stay unbookable by light jobs.
+        self.assertEqual(np.overflow_targets(runners, 4, np.LIGHT_LABEL), [11, 12])
         with open(os.path.join(HERE, "node-pool")) as f:
             self.assertIn('"permanent-overflow-label": add_overflow_label', f.read(), "label-only command, no ci-runners.sh restart")
         with open(os.path.join(HERE, "..", "permanent-node", "ci-runners.sh")) as f:
             body = f.read()
         self.assertIn("0) l=permanent-prep,permanent-release ;;", body, "node-0 registers without the overflow label")
-        self.assertIn("*) l=permanent,permanent-release,permanent-overflow ;;", body)
+        self.assertIn("*) l=permanent,permanent-release,permanent-overflow\n", body)
+        self.assertIn('[ "$i" -le "$N_GOVERNED_LIGHT" ] && l=$l,permanent-light ;;', body)
+        self.assertEqual(np.LIGHT_GOVERNED, 2)
 
     def test_one_text_for_new_nodes_the_runners_script_and_the_lap(self):
         text = np.lossless_dropin()

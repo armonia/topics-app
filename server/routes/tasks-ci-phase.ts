@@ -7,7 +7,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { isCiEvidenceCheck } from "../../shared/board";
-import type { CiPhaseMode } from "../../shared/workflow";
+import { STAGE_CI, type CiPhaseMode } from "../../shared/workflow";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
@@ -43,6 +43,8 @@ export interface CiPhaseDeps {
   integrationRepo?: (taskId: string) => Promise<string | null>;
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
   integrationCollectMs?: number;
+  /** Is GitHub's merge queue on for the repo behind this card? Absent = never skip the measure. */
+  mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
   /**
    * main's own CI, for the red no card owns (`services/main-ci-watch.ts`): git and GitHub of the
    * repository behind a project. `null` = this project has none. Absent = the watch is inert.
@@ -350,6 +352,15 @@ export function createCiPhase(deps: CiPhaseDeps) {
   const integration = createIntegrationQueue({
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
+    // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.
+    // Only "on" counts; "off" and "unknown" keep the measure. The land checks the commit it was cleared on.
+    viaMergeQueue: deps.mergeQueueMode ? async (projectId, taskId) => {
+      if ((await deps.mergeQueueMode!(taskId)) !== "on") return false;
+      const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
+      if (!commit) return false;
+      ciMeasured.set(taskId, commit);
+      return true;
+    } : undefined,
     // Landed like a person's «Landa»: the integration commit measured main plus this branch, so the land may
     // bring origin/main into the branch first (the automatic land's `noRealign` would refuse every branch
     // that fell behind). The one fact re-read here is the commit: a card that moved on is measured again.
@@ -415,6 +426,18 @@ export function createCiPhase(deps: CiPhaseDeps) {
     solo: (projectId, taskId) => {
       const t = deps.svc.get(taskId, { projectId })?.task;
       return !t || t.checksState !== "pass" || !t.deliveryCommit || t.checksCommit !== t.deliveryCommit;
+    },
+    // Out of the lane: the card leaves the CI column and says why, so it reads as "waiting for an answer".
+    dropped: (projectId, taskId) => {
+      const t = deps.svc.get(taskId, { projectId })?.task;
+      if (!t || t.stage !== STAGE_CI) return;
+      deps.db.prepare("UPDATE tasks SET stage = NULL WHERE id = ? AND stage = ?").run(taskId, STAGE_CI);
+      const ask = (t.humanAsk ?? "").trim();
+      // Always leave a note: a card that leaves the CI column without one is invisible.
+      const reason = ask ? ask.slice(0, 300) : "nessuna domanda registrata: la card non è più attesa dalla coda";
+      deps.svc.addComment({ taskId, author: "system", kind: "service", content: `Tolta dalla fase CI: ${reason}` });
+      const after = deps.svc.get(taskId, { projectId })?.task;
+      if (after) deps.broadcast({ type: "task:updated", projectId, task: after });
     },
     stillWanted: (projectId, taskId) => {
       const t = deps.svc.get(taskId, { projectId })?.task;

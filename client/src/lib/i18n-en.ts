@@ -1965,6 +1965,8 @@ const EN = {
   'board.column.newTaskPlaceholder': 'Task…',
   'board.column.cancel': 'Cancel',
   'board.column.add': 'Add',
+  'board.column.ready': 'Ready ({n})',
+  'board.column.waiting': 'Waiting ({n})',
   'board.column.showMore': 'Show {n} more · {left} left',
   'board.card.actionFailed': '{action} failed',
   'board.card.archiveRunning': 'Archive a task that is running?',

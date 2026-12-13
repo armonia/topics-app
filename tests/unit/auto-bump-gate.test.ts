@@ -221,6 +221,13 @@ describe("auto-bump.yml: the workflow asks the script, and asks it again", () =>
     expect(WF).toMatch(/workflows:\s*\[CI\]/);
   });
 
+  it("THE QUEUE END: a merge group finishing ticks too, so a failed last group does not park the bump", () => {
+    // The bump waits for an empty queue; a last group that fails empties it with no
+    // push to main, so no CI on main and no tick. The schedule is not a backstop:
+    // 7 scheduled runs in four days (09-13/12/2026).
+    expect(WF).toMatch(/branches:\s*\[main, "gh-readonly-queue\/main\/\*\*"\]/);
+  });
+
   it("nothing is ever force-pushed", () => {
     expect(WF).not.toMatch(/push[^\n]*(--force|-f\b)/);
   });

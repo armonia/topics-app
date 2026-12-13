@@ -371,6 +371,8 @@ export interface ActiveStream {
    * "in flight" for everyone else. `ask_user_question` is refused on it.
    */
   unattended?: true;
+  /** Panels of this unattended turn shown because a window had the chat open (`lib/watched-chat.ts`). */
+  keptPanels?: Set<string>;
   /** The entry of another row's turn this one took the slot from (see `startStream`): it comes back at this one's end. */
   shadowed?: ActiveStream;
   /**
