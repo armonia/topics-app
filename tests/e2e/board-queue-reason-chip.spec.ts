@@ -96,6 +96,13 @@ async function bindTopic(request: any, taskId: string, topicId: string, dispatch
   expect(res.ok(), await res.text()).toBe(true);
 }
 
+// A card queued behind another waits, so Todo folds it under the waiting group: open it.
+async function openWaitingGroup(page: Page) {
+  const toggle = page.getByTestId("kanban-todo-waiting-toggle");
+  await expect(toggle).toBeVisible({ timeout: 10000 });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function openProjectBoard(page: Page) {
   const projectsSection = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await projectsSection.count()) > 0) {
@@ -174,6 +181,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
 
     await page.goto("/");
     await openProjectBoard(page);
+    await openWaitingGroup(page);
     await expect(page.locator(`[data-task-card="${inCoda.id}"]`)).toBeVisible({ timeout: 10000 });
 
     // A interruttore SPENTO ogni card conserva la sua ragione: lo spegnimento è

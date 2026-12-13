@@ -28,8 +28,8 @@
  */
 import { cpus } from "node:os";
 import { createHash } from "node:crypto";
-import { mkdirSync, openSync, closeSync, writeSync, writeFileSync, readFileSync, unlinkSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, openSync, closeSync, writeSync, writeFileSync, readFileSync, unlinkSync, readdirSync, statSync, rmdirSync } from "node:fs";
+import { join, dirname } from "node:path";
 
 /**
  * Machine-wide by default. Overridable so a test can hold its own counter
@@ -219,8 +219,23 @@ function reapStale(dir: string): void {
  * narrows that window from a `ps` to two system calls.
  */
 function unlinkIfStill(path: string, raw: string): void {
+  // The read and the unlink are two calls: without a lock, waiter A can unlink
+  // and take the name between B's read and B's unlink, and B then removes A's
+  // fresh file (four `typecheck` at once, flaky). One reaper at a time makes
+  // the pair atomic against other reapers; takers only create when absent.
+  const guard = join(dirname(path), REAP_GUARD);
+  try { mkdirSync(guard); } catch {
+    try { if (Date.now() - statSync(guard).mtimeMs > REAP_GUARD_STALE_MS) rmdirSync(guard); } catch { /* gone or taken */ }
+    return; // another run is reaping: the next poll tries again
+  }
   try { if (readFileSync(path, "utf8").trim() === raw) unlinkSync(path); } catch { /* someone else reaped it first */ }
+  finally { try { rmdirSync(guard); } catch { /* already gone */ } }
 }
+
+/** Directory held while a lock file is checked and removed; not `.pid`, so never scanned as a lock. */
+const REAP_GUARD = "reap.guard";
+/** A guard older than this belongs to a reaper that died inside it. */
+const REAP_GUARD_STALE_MS = 10_000;
 
 /**
  * Takes a lock file by exclusive create, or returns null if it is taken by a

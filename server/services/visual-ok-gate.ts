@@ -23,6 +23,11 @@ export interface VisualOkComment {
 }
 
 const SIGHT_OK_RE = /\bok a vista\b/i;
+
+/** A question that asks a person for the sight-ok. Once a person decided the land, it has no one left to ask. */
+export function asksSightOk(ask: string | null | undefined): boolean {
+  return SIGHT_OK_RE.test(ask ?? "");
+}
 const UI_PATH_RE = /^client\/src\//;
 
 /**
