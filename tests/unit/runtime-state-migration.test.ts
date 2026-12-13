@@ -1,3 +1,7 @@
+/**
+ * Loose runtime files move under .state/ at boot.
+ * @covers MACHINE-07
+ */
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
