@@ -6,6 +6,7 @@ import { type Task } from "../task-shapes";
 import { type TaskStatus, isAgentWorking, DEPLOY_ACTION_LABEL } from "../../../shared/board";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { type MergeOutcome } from "../tasks-service-types";
+import { recordPathEvent } from "../landing-path";
 import { STAGE_CI } from "../../../shared/workflow";
 import { listLandingAuditCandidates as listLandingAuditCandidatesQuery } from "../landing-candidates";
 
@@ -278,6 +279,7 @@ setLandIntent({ taskId, who, inCi }): Task {
       } else {
         // A person's decision is never downgraded to the machine's.
         const keep = row.land_intent === "human" ? "human" : who;
+        if (!row.land_intent_at) recordPathEvent(taskId, "entered");
         db.prepare("UPDATE tasks SET land_intent = ?, land_intent_at = COALESCE(land_intent_at, ?), land_intent_commit = delivery_commit, updated_at = ? WHERE id = ?")
           .run(keep, ts, ts, taskId);
         if (inCi && row.status === "review") db.prepare("UPDATE tasks SET stage = ?, human_ask = NULL WHERE id = ?").run(STAGE_CI, taskId);
@@ -290,6 +292,7 @@ listLandingAuditCandidates() {
     },
 
 recordLandingState({ taskId, state, checkedAt, witnessed }): void {
+      if (state === "landed" && getTaskRow(taskId)?.landing_state !== "landed") recordPathEvent(taskId, "landed");
       // `witnessed` si ALZA e non si abbassa da qui: solo una riconsegna lo
       // riporta a zero. Una passata periodica che scrivesse `0` sopra un
       // verdetto osservato lo declasserebbe a deduzione, cioè annullerebbe il

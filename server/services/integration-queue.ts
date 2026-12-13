@@ -26,6 +26,8 @@
  * CI and the land are the caller's.
  */
 
+import { recordPathEvent } from "./landing-path";
+
 export type IntegrationVerdict = "pass" | "fail" | "unmeasured" | "empty";
 
 export interface IntegrationMeasure {
@@ -192,6 +194,7 @@ export function createIntegrationQueue(deps: IntegrationQueueDeps): IntegrationQ
       for (const id of out.measured) {
         limit.delete(id);
         if (!deps.stillWanted(projectId, id)) continue;
+        recordPathEvent(id, "ci_green");
         note(id, deps.landed
           ? `CI verde su ${sha}: main con ${out.measured.length === 1 ? "il lavoro di questa card" : `il lavoro di queste ${out.measured.length} card`}, misurata dopo l'atterraggio.`
           : `CI verde su ${sha}: main più ${out.measured.length === 1 ? "questa card" : `queste ${out.measured.length} card`}, misurati insieme. Atterra adesso.`);
