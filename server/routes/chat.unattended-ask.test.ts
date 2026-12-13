@@ -25,6 +25,7 @@ import { createPermissionRouter } from "./permission";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { openSteerTarget, resetTurnSteer, type SteerTarget } from "../lib/turn-steer";
 import { subagentResultCard } from "../services/subagent-wake";
+import { decodeCol } from "../../shared/message-blob";
 import { userRowMarks } from "../lib/user-row-marks";
 import { registerProvider, removeProvider } from "../providers";
 import type { AIProvider, StreamHandler } from "../providers/types";
@@ -71,7 +72,10 @@ async function harness(sessionKey: string, script: Script | Script[]) {
     archived: false, provider: "openai",
   } as Topic);
 
-  const topicsRouter = createTopicsRouter(ctx);
+  const topicsRouter = createTopicsRouter(ctx, undefined, undefined, {
+    // The relay posts the panel's answer to the chat route of this file, with its fake provider.
+    answerRelayRoute: (...a: Parameters<typeof chatRouter>) => chatRouter(...a),
+  } as never);
   const permissionRouter = createPermissionRouter(ctx, {});
   const post = (router: typeof topicsRouter, path: string, body: unknown) => {
     const url = new URL(`http://topics.test${path}`);
@@ -206,7 +210,15 @@ async function harness(sessionKey: string, script: Script | Script[]) {
     await settled();
   };
 
-  return { ctx, sent, legs, handlers, wake, person, chat, agentMessage, personSteer, agentSteer, nextRoundAsks, ownedByCard, takeAndCut, steeredRow, firstUserRow, reattach, abort, settled, finish, panels, sends: () => sends };
+  const answerPanel = (toolCallId: string, answers: Record<string, string>) =>
+    post(topicsRouter, "/api/chat/tool-response", { sessionKey, toolCallId, response: { kind: "questions", answers } });
+  /** A window with this chat open (or closed again), as the socket set sees it. */
+  const topicId = sessionKey.slice("topic:".length);
+  const window = { readyState: 1, data: { openTopicIds: new Set([topicId]), focusedTopicId: null } } as never;
+  const openWindow = () => { (ctx.wsClients as Set<unknown>).add(window); };
+  const closeWindow = () => { (ctx.wsClients as Set<unknown>).delete(window); };
+
+  return { ctx, sent, legs, answerPanel, openWindow, closeWindow, handlers, wake, person, chat, agentMessage, personSteer, agentSteer, nextRoundAsks, ownedByCard, takeAndCut, steeredRow, firstUserRow, reattach, abort, settled, finish, panels, sends: () => sends };
 }
 
 describe("a turn an automatic wake opened refuses to put a question on screen", () => {
@@ -542,6 +554,73 @@ describe("a turn an automatic wake opened refuses to put a question on screen", 
     } finally {
       await h.finish();
       h.ctx.db.run("ALTER TABLE tasks_gone RENAME TO tasks");
+    }
+  });
+});
+
+/** @covers SUBAGENT-35 */
+describe("a woken turn keeps its panel when a window has the chat open", () => {
+  test("window open: the panel stays, the turn ends, a person gets in, the click opens a new turn", async () => {
+    resetTurnSteer();
+    const sk = "topic:unattended-ask-watched";
+    const h = await harness(sk, ["ask-then-end", "end", "end"]);
+    try {
+      h.openWindow();
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.legs[0]).toMatchObject({ cancelled: true });
+      expect(h.panels().length).toBe(1);
+      await h.settled();
+      expect(h.ctx.isStreaming(sk)).toBeUndefined();
+
+      const row = h.ctx.db.query("SELECT blocks FROM messages WHERE session_key = ? AND role = 'assistant' ORDER BY rowid DESC LIMIT 1").get(sk) as { blocks: Uint8Array | string };
+      const blocks = String(decodeCol(row.blocks));
+      expect(blocks).toContain('"status":"waiting_for_input"');
+      expect(blocks).toContain('"askerGone":true');
+
+      // Another message gets in at once: no turn holds the chat. (A person's own
+      // message would end the panel as superseded, which is the existing rule.)
+      expect((await h.agentMessage()).status).toBe(200);
+      await h.settled();
+      const before = h.sends();
+      expect((await h.answerPanel("toolu_ask_0", { branch: "app" })).status).toBe(200);
+      await until(() => h.sends() > before);
+      expect(h.sends()).toBeGreaterThan(before);
+      await h.settled();
+    } finally {
+      h.closeWindow();
+      cancelAsk(sk);
+    }
+  });
+
+  test("the window closes after the question: the chat is not held", async () => {
+    resetTurnSteer();
+    const sk = "topic:unattended-ask-window-closes";
+    const h = await harness(sk, ["ask-then-end", "end"]);
+    try {
+      h.openWindow();
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      h.closeWindow();
+      await h.settled();
+      expect(h.ctx.isStreaming(sk)).toBeUndefined();
+      expect((await h.agentMessage()).status).toBe(200);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
+    }
+  });
+
+  test("no window has the chat open: no panel, as before", async () => {
+    const sk = "topic:unattended-ask-unwatched";
+    const h = await harness(sk, "ask-then-end");
+    try {
+      expect((await h.wake()).status).toBe(200);
+      await until(() => h.legs.length > 0);
+      expect(h.panels()).toEqual([]);
+      await h.settled();
+    } finally {
+      cancelAsk(sk);
     }
   });
 });

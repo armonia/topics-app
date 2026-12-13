@@ -76,7 +76,7 @@ RELEASE_HELD=permanent-release-held
 # `permanent-release` (ci.yml) with no fallback, so a lane with every runner held strands every
 # release PR (10/12: 2 h 37). A release job that slips onto a booked runner costs the shard the
 # few minutes of a light job; an empty lane costs everything.
-HELD_LABELS=${HELD_LABELS:-"permanent-overflow"}  # each one gets the marker <label>-held
+HELD_LABELS=${HELD_LABELS:-"permanent-overflow permanent-light"}  # each one gets the marker <label>-held
 
 hold_release() {  # <runners json> <runner id>: marker first, so a crash never loses the label
   # Only a runner that carries both the label and a booking: callers pass a
@@ -272,6 +272,14 @@ reserve() {
   # node at load 4). The governor reads GitHub's queue and wakes the runner a queued
   # job's label points at, within its cap. With the whole node down nothing is online
   # and nothing is booked, so shards still go to GitHub.
+  # Node over its load cap (11/12 23:17Z, merge group of #3161: load1 48-85, 4 shards booked on paused runners timed
+  # out at 25 min): the governor then pauses EVERY idle runner it governs, so no idle runner of the pool is online.
+  # Under the cap it keeps its free places awake. No idle online runner in the pool = book nothing, shards go to
+  # GitHub (fail open towards GitHub: a wrong guess costs hosted minutes, a wrong booking costs a timed-out run).
+  jq -e --arg pool "$pool" 'any(.runners[]; .status == "online" and (.busy | not)
+    and (.name | startswith("topics-permanent-node-")) and any(.labels[]; .name == $pool))' <<<"$all" >/dev/null 2>&1 || {
+    echo "::warning::permanent node: no idle runner of $pool online (node over its load cap or full), shards go to GitHub" >&2
+    echo 0; return 0; }
   ids=$(jq -r --arg pool "$pool" --arg p "$PREFIX" --argjson n "$want" '
     (any(.runners[]; .status == "online" and (.name | startswith("topics-permanent-node-")))) as $up
     | [.runners[] | select((.status == "online" or $up) and (.busy | not) and (.name | startswith("topics-permanent-node-"))

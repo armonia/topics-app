@@ -99,6 +99,14 @@ export interface TasksRouterOpts {
    */
   taskHasBranchAttempt?: (taskId: string) => boolean;
   /**
+   * Is the card's delivery already on main (its commit, or its branch tip, is an
+   * ancestor of main) AND is every worktree still on that branch confirmed clean
+   * (or gone)? Only then, with the card's own worktree unreachable, does the review
+   * gate accept instead of answering `cannot verify the worktree state`. Unknown
+   * (git cannot answer, a probe cannot read) must come back false.
+   */
+  taskReleasedDeliverySafe?: (taskId: string, projectId: string) => Promise<boolean>;
+  /**
    * Il progetto di questa board può davvero avere un worktree isolato?
    *
    * È una condizione del BOARD, non del task, ma si scopriva una volta PER
@@ -138,6 +146,8 @@ export interface TasksRouterOpts {
    * straight to the land queue as before.
    */
   integrationRepo?: (taskId: string) => Promise<string | null>;
+  /** Test seam: the merge queue state behind a card (default: asked to GitHub through the repo's origin). */
+  mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
   readPrChecksNow?: (cwd: string, branch: string) => Promise<import("../services/pr-checks-reread").PrChecksNow>;
   /** Replaces the scheduled review's own doors (checkout and tests, the reviewer model, git proofs); absent = the real ones. */

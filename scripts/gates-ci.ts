@@ -40,7 +40,7 @@ export function gateCommands(ciYaml: string): string[] | null {
   const step = ciYaml.match(/- name: Static guard rails.*\n([\s\S]*?)(?=\n\s+- name:|(?![\s\S]))/);
   if (!step) return null;
   const cmds = [...step[1].matchAll(/^\s+(bun run (?:check|gates|lint):[\w:-]+)\s*$/gm)].map((m) => m[1]);
-  if (/^\s+run: bun run lint\s*$/m.test(ciYaml)) cmds.push("bun run lint");
+  if (/^\s+(?:run: )?bun run lint\s*$/m.test(ciYaml)) cmds.push("bun run lint");
   const job = gatesJob(ciYaml);
   if (job && /^\s+run: bun run typecheck\s*$/m.test(job)) cmds.push("bun run typecheck");
   return cmds;

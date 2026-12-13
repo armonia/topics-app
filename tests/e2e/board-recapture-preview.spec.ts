@@ -24,6 +24,7 @@
  * produce un'anteprima finta, produce una review-note col MOTIVO. E in nessuno
  * dei due casi il task si muove di colonna o l'agente si sveglia.
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page, type APIRequestContext } from "@playwright/test";
@@ -187,18 +188,7 @@ async function openProjectBoard(page: Page, nomeCartella: RegExp) {
   const alreadyOpen = page.getByTestId("kanban-board");
   if (await alreadyOpen.waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false)) return;
 
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const count = await triggers.count();
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) { opened = true; break; }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("nessun menu + con la voce Board");
+  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }

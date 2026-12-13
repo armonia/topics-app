@@ -13,6 +13,7 @@
  * The bar: the branch the session pushed is in THIS checkout, with the file it
  * wrote, and the card says where the session lives.
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -62,20 +63,9 @@ async function openProjectBoard(page: Page) {
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
   const board = page.getByTestId("kanban-board");
   if (await board.first().isVisible({ timeout: 3000 }).catch(() => false)) return;
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const item = page.getByTestId("pane-add-menu-kanban");
-  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) {
-      await item.click();
-      await expect(board).toBeVisible({ timeout: 10000 });
-      return;
-    }
-    await page.keyboard.press("Escape");
-  }
-  throw new Error("nessun menu + con la voce Board");
+  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  await item.click();
+  await expect(board).toBeVisible({ timeout: 10000 });
 }
 
 test("una card su «Cloud Claude» gira nel cloud e torna in review col suo ramo", async ({ page, request }) => {

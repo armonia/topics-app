@@ -12,6 +12,7 @@ import { createAgentWorktree, worktreeReadyMs } from "../services/worktree-for-a
 import { mainRedStop, realMainCiPort } from "../services/main-ci-watch";
 import { AGENT_COST_FLOOR_MEM_GB } from "../../shared/board";
 import { createTaskDispatcher } from "../services/task-dispatcher";
+import { fallbackHooks } from "../services/task-dispatcher-fallback-wiring";
 import { probeResumeGit } from "../services/task-dispatcher-carryover";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
@@ -24,7 +25,7 @@ import { branchStatusFromRepo, worktreeDiffStat } from "../services/branch-statu
 import { createDetachedTopic } from "../lib/session-control-core";
 import { buildProjectCandidates, canonicalProjectFor, resolveProjectPath } from "../services/project-path-resolver";
 import { worktreeRootDir } from "../services/worktree-manager";
-import { getDefaultProviderName, tryGetProvider, resolveTurnAlive } from "../providers";
+import { getDefaultProviderName, tryGetProvider, resolveTurnAlive, freeModelsConfigured } from "../providers";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { automaticDispatchHooks } from "../services/task-auto-model";
 import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/dispatch-topic-identity";
@@ -86,6 +87,9 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     }
   };
   const taskDispatcher = createTaskDispatcher({
+    ...fallbackHooks(ctx.db, dispatcherSvc),
+    // With a free endpoint configured jcode may run a free model, so it is no automatic fallback.
+    engineModelIsFree: () => freeModelsConfigured(),
     isActive: isThisServerPrimary,
     stopCardProcesses: stopCardCommandProcesses,
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),

@@ -8,8 +8,8 @@ import { MODAL_OVERLAY, MODAL_PANEL } from '../../lib/modalStyles';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
-import { STATUS_DOT, STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge, KanbanSquare } from 'lucide-react';
+import { STATUS_ICON } from '../../lib/statusVisual';
+import { ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -35,10 +35,10 @@ import { CodexIcon } from '@/components/Shared/CodexIcon';
 import { ProjectGlyphSlot } from './ProjectGlyphSlot';
 import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
-import { openTaskInApp } from '@/lib/openTaskLink';
-import { openCardsOf, taskCardPhase } from '@/lib/taskCardState';
-import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner, TaskActionLoader } from '@/components/Layout/StreamingIndicator';
+import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
+import { BoardTileCounts } from './BoardTileCounts';
+import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
@@ -57,7 +57,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -66,8 +66,6 @@ import { DropdownPortal } from '@/components/Shared/DropdownPortal';
 import { useMobile } from '@/hooks/useMobile';
 import type { PinnedDropTarget, PinnedSnapshot, SidebarViewMode } from '@/hooks/useSidebarState';
 import { useToast } from '@/components/Shared/Toast';
-import type { BoardTask, TaskStatus } from '@/lib/board';
-import { BoardRowSummary } from './BoardStatusCounts';
 import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 
 /** The accordion handler of a row with nothing to open: one stable function. */
@@ -410,8 +408,7 @@ export interface TopicTreeProps {
   /** Active (non-done) task count across all projects. When > 0, a
    *  "Board generale" row is shown above the Fissati block. */
   boardTaskCount?: number;
-  /** I task attivi raggruppati per stato — il contenuto della fascia quando la
-   *  Board generale è fissata a tessera. */
+  /** The live tasks by status: the counts on the Board tile of the nav row. */
   boardByStatus?: Record<TaskStatus, BoardTask[]>;
   /** True while the Board generale tab is open — makes the row tab-aware (it is
    *  the ONLY sidebar row for the board, so it must show selection like a tab). */
@@ -607,21 +604,15 @@ export function TopicTree({
     });
   }, []);
 
-  // The cards a topic opened and that are still going, by topic: its row names
-  // them as it names its sub-agents, with the same working dot.
+  // Open cards per board project id: a project with any of them gets its Board sub-tab.
   const boardTasks = useBoardTasks();
-  const cardsByTopic = useMemo(() => {
-    const byTopic = new Map<string, BoardTask[]>();
+  const openCardsByBoardProject = useMemo(() => {
+    const counts = new Map<string, number>();
     for (const t of boardTasks) {
-      if (!t.openerTopicId) continue;
-      const list = byTopic.get(t.openerTopicId);
-      if (list) list.push(t); else byTopic.set(t.openerTopicId, [t]);
+      if (t.status === 'done') continue;
+      counts.set(t.projectId, (counts.get(t.projectId) ?? 0) + 1);
     }
-    for (const [id, list] of byTopic) {
-      const open = openCardsOf(list, id);
-      if (open.length) byTopic.set(id, open); else byTopic.delete(id);
-    }
-    return byTopic;
+    return counts;
   }, [boardTasks]);
 
   const toggleProject = useCallback((projectId: string) => {
@@ -1242,15 +1233,13 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    const cardsNest = renderCardsNest(item.id, depth + 1);
-    if (!toggle && !cardsNest) return row;
+    if (!toggle) return row;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
       // collapses the two `my-[3px]` into 3).
       <div key={item.id} className="flex flex-col">
         {row}
         {toggle?.open && subAgents.map(child => renderSubAgentItem(child, depth + 1))}
-        {cardsNest}
       </div>
     );
   };
@@ -1280,53 +1269,6 @@ export function TopicTree({
       needsYou: summary.needsYou,
       onToggle: () => toggleSubagents(parentId),
     };
-  };
-
-  // The accordion of a topic's open cards: a header with the count and the dot
-  // of the sub-agents' one, the rows (title and phase) once opened.
-  const renderCardsNest = (topicId: string, depth: number) => {
-    const cards = cardsByTopic.get(topicId);
-    if (!cards?.length) return null;
-    const key = `cards:${topicId}`;
-    const open = openedSubagents.has(key);
-    const waiting = cards.some((c) => taskCardPhase(c) === 'todo');
-    const working = cards.some((c) => taskCardPhase(c) === 'working');
-    const label = cards.length === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards.length });
-    return (
-      <div key={key} data-testid="topic-cards-nest">
-        <button
-          type="button"
-          onClick={() => toggleSubagents(key)}
-          aria-expanded={open}
-          className="flex items-center h-6 text-mini text-app-text-secondary hover:text-app-text transition-colors"
-          style={{ marginLeft: ROW_INSET + depth * SIDEBAR_INDENT_STEP, gap: COLUMN_GAP }}
-        >
-          <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${open ? 'rotate-90' : ''}`} />
-          <KanbanSquare size={ROW_CHEVRON} />
-          <span>{label}</span>
-          {working
-            ? <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT.working}`} aria-label={tr('sidebar.cards.working')} />
-            : waiting && <span role="img" aria-label={tr('sidebar.cards.waiting')} className="inline-flex"><STATUS_ICON.wait size={11} aria-hidden="true" className={STATUS_INK.wait} /></span>}
-        </button>
-        {open && cards.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            data-testid="topic-card-row"
-            data-phase={taskCardPhase(c)}
-            onClick={() => openTaskInApp({ taskId: c.id })}
-            title={c.text}
-            className="flex w-full min-w-0 items-center h-6 text-mini text-app-text-secondary hover:text-app-text transition-colors"
-            style={{ paddingLeft: ROW_INSET + (depth + 1) * SIDEBAR_INDENT_STEP, gap: COLUMN_GAP }}
-          >
-            {taskCardPhase(c) === 'working'
-              ? <TaskActionLoader taskId={c.id} size={12} className="flex-shrink-0" />
-              : <STATUS_ICON.wait size={ROW_CHEVRON} aria-hidden="true" className={`flex-shrink-0 ${STATUS_INK.wait}`} />}
-            <span className="truncate">{c.text}</span>
-          </button>
-        ))}
-      </div>
-    );
   };
 
   // A nested sub-agent row: a native child is a chat, a CLI child a terminal.
@@ -1479,9 +1421,24 @@ export function TopicTree({
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     const projectFill = attentionFillFor(projTier, folderFilled);
     const projOnFill = projectFill !== null;
+    // The project's own Board sub-tab: only when the board holds open cards
+    // for it (a project with no tasks shows none).
+    const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
+    const hasKanban = kanbanOpenCards > 0;
+    // Open, the project and its tabs are ONE card, like the panels of the
+    // project sidebar (`sectionIsland`). The rows inside keep their own 6px
+    // inset (ROW_INSET), and 3px of padding plus a row's 3px margin make the
+    // same 6px at the top and bottom edge: one gap all round the children.
+    const islandOpen = isExpanded && (children.length > 0 || hasKanban);
 
     return (
-      <div key={item.id} {...{ [ROW_EXIT_ATTR]: projectPaneId }}>
+      <div
+        key={item.id}
+        {...{ [ROW_EXIT_ATTR]: projectPaneId }}
+        className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
+        style={islandOpen ? { paddingBlock: COLUMN_GAP / 2 } : undefined}
+        data-project-island={islandOpen ? '' : undefined}
+      >
         {/* Project header: not a treeitem, so it says it is a row that
             moves (`data-sidebar-flip`), or it would jump under an archived
             row's leaving copy while the treeitems around it wait. */}
@@ -1554,19 +1511,6 @@ export function TopicTree({
               collapse), never moves focus. Separating it from the name button
               means clicking the row to focus a project can't accidentally
               collapse it. */}
-          <button
-            onClick={(e) => { e.stopPropagation(); toggleProject(item.id); }}
-            // The SHARED accordion slot (ROW_CHEVRON_SLOT): box = glyph, so the
-            // chevron ink starts at the row inset and lands in the same column
-            // as every other accordion in the sidebar. It used to be a 20px box
-            // around a 14px glyph, which pushed this chevron 3px right of the
-            // others and put dead space before it.
-            className={`${ROW_CHEVRON_SLOT} tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
-            aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
-            aria-expanded={isExpanded}
-          >
-            <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
-          </button>
           {/* Name button:
               - not selected → FOCUS the project + EXPAND it (show children).
               - already selected → a repeat click TOGGLES the accordion, so
@@ -1605,7 +1549,14 @@ export function TopicTree({
                 if (!isExpanded) toggleProject(item.id);
               }
             }}
-            className={`flex items-center ${ROW_GAP} h-full flex-1 min-w-0 text-left ${TAB_LABEL} transition-colors ${
+            // Hugs its title (no `flex-1`), so the accordion arrow follows the
+            // name instead of landing under the row actions that pass over the
+            // trailing rail on hover. The filler after the arrow keeps the rest
+            // of the row clickable as the name.
+            // With a pointer the hover rail («+» and the circle, two action
+            // boxes of up to 36) floats over the row's right end: a long name
+            // stops short of it, so the arrow after the title stays clickable.
+            className={`flex items-center ${ROW_GAP} h-full min-w-0 [@media(hover:hover)]:max-w-[calc(100%-5.25rem)] text-left ${TAB_LABEL} transition-colors ${
               // Il colore di base lo porta `TAB_LABEL` (pieno). Resta una sola
               // deroga: il testo su un fill di attenzione.
               //
@@ -1649,8 +1600,28 @@ export function TopicTree({
                 same name column as one with an icon was that space. See
                 `ProjectGlyphSlot` and `rowLeadGlyph.ts`. */}
             <ProjectGlyphSlot path={pp} />
-            <span className="truncate flex-1" data-row-name="project">{item.name}</span>
+            <span className="truncate" data-row-name="project">{item.name}</span>
           </button>
+          <button
+            onClick={(e) => { e.stopPropagation(); toggleProject(item.id); }}
+            // To the right of the title, as in the project sidebar's panels.
+            // Under a finger the box is 44 wide (the glyph stays 14): it trails
+            // the title, so the extra width takes nothing from a neighbour.
+            // With a mouse the box is 24 (WCAG target size) yet the flow keeps
+            // only 2: -ml-2 eats the gap before it, so it starts where the title
+            // ends and steals none of it, and -mr-3.5 gives the rest back.
+            className={`${ROW_CHEVRON_SLOT_BARE} w-6 -ml-2 -mr-3.5 pointer-coarse:w-11 pointer-coarse:mx-0 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
+            data-testid={`project-chevron-${item.name}`}
+            aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
+            aria-expanded={isExpanded}
+          >
+            <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
+          </button>
+          <span
+            aria-hidden
+            className="flex-1 self-stretch min-w-0"
+            onClick={(e) => e.currentTarget.parentElement?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click()}
+          />
           {/* Window-position mini-map: where THIS project's window sits in the
               tiled top-level split (PanelGrid publishes it keyed by project
               path). Only present when more than one window is open — a single
@@ -1757,6 +1728,27 @@ export function TopicTree({
                 nobody had asked for on the left of the names. */}
             {renderProjectChildren(children, pp, 1)}
           </div>
+        )}
+
+        {/* The project's Kanban, one row under its tabs: opens the board
+            already filtered on this project (its project-scoped Kanban tab). */}
+        {isExpanded && hasKanban && onAddProjectPane && (
+          <button
+            type="button"
+            data-testid={`project-board-${item.name}`}
+            data-sidebar-flip=""
+            onClick={() => onAddProjectPane(pp, 'kanban')}
+            // A child row of the project, so the child rows' arithmetic and card
+            // (ROW_INSET + one SIDEBAR_INDENT_STEP, as TopicItem): no own numbers.
+            className={`flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
+            style={{ marginLeft: ROW_INSET + SIDEBAR_INDENT_STEP }}
+          >
+            <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
+              <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
+            </span>
+            <span className="truncate flex-1">{BOARD_LABEL}</span>
+            {kanbanOpenCards > 0 && <span className="text-mini tabular-nums text-app-text-tertiary">{kanbanOpenCards}</span>}
+          </button>
         )}
 
         {/* Pinned active topic when collapsed */}
@@ -2128,6 +2120,9 @@ export function TopicTree({
           // pinned (dropped on the Pinned) and moved into a group.
           <DoorRow
             key="board-row"
+            tile
+            ariaLabel={BOARD_LABEL}
+            title={BOARD_LABEL}
             paneId={BOARD_ID}
             name={BOARD_LABEL}
             testId="sidebar-board-generale"
@@ -2148,39 +2143,18 @@ export function TopicTree({
               },
             }}
           >
-            {/* No accordion box: the board row stands alone above the pinned
-                block, not in the list of the project rows, so a reserved
-                column here aligned it with nothing (card 058ea722). */}
-            {/* Glifo neutro come ogni altra riga: il verde faceva sembrare la
-                board un tipo a parte, e nella sidebar il colore è riservato a
-                uno STATO (attenzione, selezione), non a un'identità. Qui sotto
-                il colore torna, ma per dire proprio uno stato: la colonna.
-                `Kanban` e non `LayoutGrid`: è il glifo che `PANE_CONFIG` assegna
-                alla board (e che la tab già mostra), e dice «board» invece di
-                «griglia». Nello slot condiviso, così il nome parte dalla stessa
-                x delle righe utility, dei terminali e dei browser. */}
-            <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
+            {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
+                summary and the project chips left with the row: each project's
+                own Board sub-tab now says whose tasks they are. */}
+            <span className="flex items-center gap-1">
               <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
+              <BoardTileCounts byStatus={boardByStatus} />
             </span>
-            {/* TUTTO IN LINEA: nome, progetti, conteggi — una riga sola, alta
-                come le sue vicine («meglio mettere tutto inline», Attilio
-                07/08; il primo taglio le metteva su una subline sotto il nome).
-                Il nome NON è l'elemento elastico: si prende quello che gli serve
-                e cede il resto al riassunto, che è la parte che cresce e che va
-                misurata. */}
-            <span className={`flex-shrink-0 ${TAB_LABEL_TYPE}`} data-row-name="board">{BOARD_LABEL}</span>
-            {/* HUBBR-20: a queue a provider's wall holds, seen without opening the board. */}
+            <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />
-            {/* Di CHI sono quei task e a che punto stanno, con una sola misura e
-                una sola scala di priorità: vedi `BoardRowSummary`. */}
-            {/* Quiet, so the circle that closes the tab takes its place on hover. */}
-            <span className={`${ROW_TRAIL} flex min-w-0 flex-1 items-center`}>
-              <BoardRowSummary byStatus={boardByStatus} />
-            </span>
-            {/* Split schematic, like every other row of the column: the board
-                is a pane, it takes a cell, and this row is the only sidebar
-                presence it has. */}
-            <RowSplitMap paneId={BOARD_ID} />
+            {/* Its cell in the split, like every row that stands for a pane:
+                top left, the closing circle owns the top right. */}
+            <span className="absolute left-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
           </DoorRow>
   ) : null;
 
@@ -2295,10 +2269,12 @@ export function TopicTree({
             la sua tab sta altrove, cliccarla porta prima la finestra là (vedi
             `onOpenBoard` in App). */}
         {/* Automations sit above the Board, with how many need fixing (HUBBR-14). */}
-        <AutomationsRow open={automationsOpen} focused={focusedTopicId === '__automations__'} onClose={onCloseTab ? () => onCloseTab('__automations__') : undefined} />
-        {/* The always-on agents' sessions, by agent, out of the project list. */}
-        <AgentsRow open={agentsOpen} focused={focusedTopicId === '__agents__'} onClose={onCloseTab ? () => onCloseTab('__agents__') : undefined} />
-        {boardRow}
+        {/* Automazioni, Agenti and Board on ONE row of equal tiles (NAV_ROW); an empty one is not drawn. */}
+        <div className={NAV_ROW} data-testid="sidebar-nav-row">
+          <AutomationsRow open={automationsOpen} focused={focusedTopicId === '__automations__'} onClose={onCloseTab ? () => onCloseTab('__automations__') : undefined} />
+          <AgentsRow open={agentsOpen} focused={focusedTopicId === '__agents__'} onClose={onCloseTab ? () => onCloseTab('__agents__') : undefined} />
+          {boardRow}
+        </div>
 
         {spaceScoped ? (
           /* I GRUPPI, tutti insieme: ognuno è una card che tiene in mano le sue

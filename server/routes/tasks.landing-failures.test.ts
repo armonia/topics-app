@@ -123,6 +123,16 @@ describe("un land fallito dice perche', e non lascia la card in done", () => {
     expect(r).toEqual([]);
   });
 
+  test("un land in attesa della merge queue non è un fallimento: niente nota, stage fermo, nessun rimando", async () => {
+    const { id, db: d, resumed: r } = await landSkipping("pull-request-waiting-ci");
+    const t = createTaskService(d).get(id)!;
+    expect(t.task.status).toBe("review");
+    expect(t.task.humanAsk ?? "").toBe("");
+    expect(t.task.landingState ?? null).toBeNull();
+    expect(t.comments.some((c) => c.content.includes("Land NON riuscito"))).toBe(false);
+    expect(r).toEqual([]);
+  });
+
   /**
    * The third face of the same defect, measured 12/08 on `ee5ebbb4`: the card
    * DECLARED a branch (`delivery_branch`, and it existed) but the land could

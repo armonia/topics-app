@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Bar of scripts/ci-permanent-reserve.sh. Exit 0 = every case holds.
+# @covers GATE-31, GATE-38
 # A fake GitHub API (a JSON file under a lock) plays the runners; no network.
 # The failure it guards: one runner booked by two runs (a shard waits in the
 # queue behind another run) or a booking that outlives its run.
@@ -77,6 +78,34 @@ ok "freed runners serve the next run" "$(run reserve permanent 3 pn-102-1)" 3
 seed "1:online:true:permanent 2:offline:false:permanent 3:online:false:permanent-prep 4:online:false:permanent"
 ok "busy and other pools are skipped, a paused (offline) one on a live node is booked" "$(run reserve permanent 4 pn-103-1)" 2
 ok "the prep pool books its own runner" "$(run reserve permanent-prep 1 pn-103-1-prep)" 1
+
+# 11/12 23:17Z, merge group of #3161: the node over its load cap, the governor paused all four idle shard runners
+# (offline, not busy) while busy runners kept the node "up". Booking them meant four shards timed out at 25 min.
+seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent 4:offline:false:permanent 5:online:true:permanent-light 6:online:false:permanent-prep"
+ok "node over its load cap (every idle shard runner paused): nothing booked, shards go to GitHub" "$(run reserve permanent 4 pn-105-1)" 0
+ok "the overloaded node keeps no booking label" "$(booked pn-105-1)" 0
+# Verifier C 12/12 (c2): a BUSY online runner of the pool is not an idle one; the node is over its cap, book nothing
+seed "1:online:true:permanent 2:offline:false:permanent 3:offline:false:permanent"
+ok "only a busy runner of the pool online: nothing booked, shards go to GitHub" "$(run reserve permanent 2 pn-107-1)" 0
+seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent 4:online:false:permanent"
+ok "under the cap (one idle shard runner awake) the paused ones are booked too" "$(run reserve permanent 4 pn-106-1)" 4
+
+# Verifier 12/12 (GATE-38): runners 1 and 2 carry permanent-light and woke for light jobs, so they are busy when a merge
+# group arrives. Runners 3 and 4 never carry it: the group still books both, and its shards stay on the node.
+seed "1:online:true:permanent 2:online:true:permanent 3:online:false:permanent 4:offline:false:permanent"
+ok "light jobs on runners 1 and 2, merge group arrives: runners 3 and 4 are still booked" "$(run reserve permanent 8 pn-108-1)" 2
+
+# GATE-38: a free runner 1 or 2 booked by a merge group must drop permanent-light until the booking ends,
+# otherwise a light job can start between the booking and the shard's arrival and the shard waits behind it.
+seed "$FOUR"
+jq '(.runners[] | select(.id <= 2) | .labels) += [{name: "permanent-light"}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+labels_of() { jq -r --argjson id "$1" '[.runners[] | select(.id == $id) | .labels[].name] | sort | join(",")' "$STATE"; }
+ok "free runners 1 and 2 carry permanent-light: all four booked" "$(run reserve permanent 4 pn-109-1)" 4
+ok "...a booked light runner no longer takes light jobs" "$(labels_of 1)" "permanent,permanent-light-held,pn-109-1"
+ok "...runner 3 never had the light label and gets no marker" "$(labels_of 3)" "permanent,pn-109-1"
+run release pn-109-1
+ok "...release gives permanent-light back to runner 1" "$(labels_of 1)" "permanent,permanent-light"
+ok "...and only to the runners that had it" "$(labels_of 3)" "permanent"
 
 seed "1:offline:false:permanent 2:offline:false:permanent 3:offline:false:permanent-prep"
 ok "whole node offline: nothing booked, shards go to GitHub" "$(run reserve permanent 4 pn-104-1)" 0

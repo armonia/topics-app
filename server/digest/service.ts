@@ -94,7 +94,8 @@ export function cardQuestionOf(comments: ReadonlyArray<PendingQuestionComment & 
 export function boardCommentPoster(tasksRouter: RouteHandler): DigestServiceDeps["postCardComment"] {
   return async (projectId, taskId, body) => {
     const url = new URL(`http://localhost/api/boards/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/comments`);
-    const req = internalRequest(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    // Attilio's own reply from the digest: a person's word, like the quick-reply button (LAND-16 reads `api` as automation).
+    const req = internalRequest(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Topics-Action-Origin": "interface" }, body: JSON.stringify(body) });
     const res = await tasksRouter(req, url, url.pathname, "POST");
     if (!res) return { ok: false, status: 404, error: "no route" };
     const payload = (await res.json().catch(() => ({}))) as { delivery?: string; error?: string };

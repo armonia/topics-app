@@ -3,6 +3,7 @@
  * agent out of `done`, board settings, the pre-review checks and intake.
  * @covers KANBAN-05
  */
+import { releasedDeliverySafe } from "../boot/released-delivery";
 import { test, expect, describe, beforeAll, beforeEach, afterAll } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -2878,6 +2879,60 @@ describe("cancello review_needs_commit: null = non so, non = pulito", () => {
     const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
     expect(resp.status).toBe(409);
     expect((await resp.json()).code).toBe("review_needs_commit");
+  });
+
+  test("(a2) worktree unreachable, delivery on main but cleanliness not confirmed → 409", async () => {
+    const taskId = await makeTaskProntoPerReview();
+    db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
+            VALUES ('att-2', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
+    const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskWorktreeDirtProbe: async () => null,
+      taskHasBranchAttempt: (_id) => true,
+      taskReleasedDeliverySafe: async () => false,
+    });
+    const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
+    expect(resp.status).toBe(409);
+    expect((await resp.json()).code).toBe("review_needs_commit");
+  });
+
+  test("(a4) worktree unreachable, real helper reads a dirty probe → 409", async () => {
+    const taskId = await makeTaskProntoPerReview();
+    db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
+            VALUES ('att-4', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
+    const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskWorktreeDirtProbe: async () => null,
+      taskHasBranchAttempt: (_id) => true,
+      taskReleasedDeliverySafe: () => releasedDeliverySafe({
+        repoPath: "/repo",
+        delivery: { commit: "abc", branch: "topics/x" },
+        commitIsAncestor: async () => true,
+        branchIsMerged: async () => true,
+        listWorktrees: async () => [{ path: "/wt", branch: "topics/x", head: "abc" }],
+        dirtProbe: async () => ({ ok: true, paths: ["a.ts"] }),
+      }),
+    });
+    const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
+    expect(resp.status).toBe(409);
+  });
+
+  test("(a3) worktree unreachable, delivery on main and the real helper reads a clean probe → 200", async () => {
+    const taskId = await makeTaskProntoPerReview();
+    db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
+            VALUES ('att-3', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
+    const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskWorktreeDirtProbe: async () => null,
+      taskHasBranchAttempt: (_id) => true,
+      taskReleasedDeliverySafe: () => releasedDeliverySafe({
+        repoPath: "/repo",
+        delivery: { commit: "abc", branch: "topics/x" },
+        commitIsAncestor: async () => true,
+        branchIsMerged: async () => true,
+        listWorktrees: async () => [{ path: "/wt", branch: "topics/x", head: "abc" }],
+        dirtProbe: async () => ({ ok: true, paths: [] }),
+      }),
+    });
+    const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
+    expect(resp.status).toBe(200);
   });
 
   test("(b) sonda null + task in-place (nessun branch attempt) → passa", async () => {
