@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.116",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "make the stale-lock reap atomic against other reapers, with regression tests (#3371)",
+          "scope": "gate-slot"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.113",
     "date": "2026-12-13",
     "sections": {
