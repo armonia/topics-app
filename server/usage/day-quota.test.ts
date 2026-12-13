@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { QuotaHistorySample } from "./person-usage";
 import { accountsFromHistory, dayQuotaPoints, readDayQuotaPoints, resetDayQuotaWarning } from "./day-quota";
-import { readProjectLimitSetting, resetLimitContextForTests, resolveProjectLimit, setProjectLimit } from "./project-limit";
+import { noteAgentHomeProject, readProjectLimitSetting, resetLimitContextForTests, resolveProjectLimit, setProjectLimit } from "./project-limit";
 import { continueProject, openPauseIfNeeded, pauseState, readProjectQuotaRow } from "../services/project-pause";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
 
@@ -54,8 +54,10 @@ describe("a limit as a share of the day's quota", () => {
     expect(resolveProjectLimit("p", 2500, { unit: "currency", ctx })).toBe(2500);
   });
 
-  test("nobody chose: no limit (the default of Settings is only proposed); None stays none; no quota reading fails open", () => {
-    expect(resolveProjectLimit("p", undefined, { ctx })).toBeNull();
+  test("nobody chose: the default of Settings applies; None stays none; an agent home or no quota reading means no limit", () => {
+    expect(resolveProjectLimit("p", undefined, { ctx })).toBe(2.3);
+    expect(resolveProjectLimit("home", undefined, { ctx: { ...ctx, noDefault: new Set(["home"]) } })).toBeNull();
+    expect(resolveProjectLimit("p", undefined, {})).toBeNull();
     expect(resolveProjectLimit("p", null, { unit: "pct", ctx })).toBeNull();
     expect(resolveProjectLimit("p", 40, { unit: "pct", ctx: { ...ctx, dayQuotaPoints: null } })).toBeNull();
   });
@@ -111,15 +113,31 @@ describe("the gate on a percentage", () => {
     expect(readProjectLimitSetting(db, "p")).toMatchObject({ unit: "points", value: 5, chosen: true, limit: 5 });
   });
 
-  test("Settings' default unit and number are proposed for a project without a row, but do not limit it", () => {
+  test("Settings' default unit and number apply to a project without a row", () => {
     db.run("UPDATE app_settings SET quota_default_limit = 7, quota_default_unit = 'points' WHERE id = 1");
-    expect(readProjectLimitSetting(db, "new")).toMatchObject({ unit: "points", value: 7, chosen: false, limit: null });
+    expect(readProjectLimitSetting(db, "new")).toMatchObject({ unit: "points", value: 7, chosen: false, limit: 7 });
   });
 
-  test("a project without a row is never paused, however much it measured", () => {
+  test("unconfigured project with an unknown day quota: value is the default, limit null; an agent home has no value", () => {
+    db.run("UPDATE app_settings SET quota_default_limit = 10, quota_default_unit = 'pct' WHERE id = 1");
+    expect(readProjectLimitSetting(db, "fresh")).toMatchObject({ value: 10, chosen: false, limit: null });
+    noteAgentHomeProject("home", "/x/.topics/agents/a");
+    expect(readProjectLimitSetting(db, "home")).toMatchObject({ value: null, chosen: false, limit: null });
+  });
+
+  test("a project without a row pauses above the default; an explicit None never does", () => {
     const quota50 = { dayQuotaPoints: 50, defaults: { value: 10, unit: "pct" as const } };
-    expect(pauseState(null, 45, NOW, quota50).paused).toBe(false);
-    expect(openPauseIfNeeded(db, "norow", 45, NOW)).toBe(false);
+    expect(pauseState(null, 45, NOW, quota50).paused).toBe(true);
+    expect(pauseState(null, 4, NOW, quota50).paused).toBe(false);
+    db.run("UPDATE app_settings SET quota_default_limit = 10, quota_default_unit = 'points' WHERE id = 1");
+    expect(openPauseIfNeeded(db, "norow", 45, NOW)).toBe(true);
+    setProjectLimit(db, "none", null);
+    expect(openPauseIfNeeded(db, "none", 45, NOW)).toBe(false);
+  });
+
+  test("an agent home gets no default limit", () => {
+    noteAgentHomeProject("agent-home", "/x/.topics/agents/someone");
+    expect(openPauseIfNeeded(db, "agent-home", 45, NOW)).toBe(false);
   });
 });
 

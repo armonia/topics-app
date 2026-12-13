@@ -1,5 +1,200 @@
 [
   {
+    "version": "2.5.112",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il piano e2e della PR esce dal percorso critico (GATE-37) (#3356)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.111",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "a message joined into the running turn hears back right away (#3132)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la risposta a una mail mandata da una chat torna in quella chat (#3334)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.110",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "node-pool: al nodo solo i commit nuovi, non tutta la storia a ogni card (#3326)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "durate shard e baseline mutation sul ramo ci-state, i push del bot non azzerano più la coda di merge (#3323)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.109",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Fase CI: una nota dell'automazione non ferma il land (#3294)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/electric-puzzle (card 918bc437) (#3274)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.108",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "aggiorna durate shard dal nightly del 2026-12-12 [skip ci]",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "topics/western-valley (#3241)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "message send accetta --file e rifiuta le opzioni sconosciute con exit 2 (#3273)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "harness-sync: al PC solo i file cambiati, non intere cartelle a ogni giro (#3268)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Dividi il test dei due server in sette file indipendenti che girano in parallelo (#3272)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/hidden-sycamore (card 9154db18) (#3238)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.107",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/flowing-anvil (card b3dbfef7) (#3260)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.106",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il primo messaggio in un gruppo con un membro nuovo parte (risolto per LID dopo il 400 del server) (#3266)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.105",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Test daemon-idle-get: attende il file di stato invece di correre contro l'avvio (#3234)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.104",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Card vuote in review dopo errori del provider: tornano in coda ed evitano il provider fallito (#3253)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.103",
     "date": "2026-12-12",
     "sections": {
