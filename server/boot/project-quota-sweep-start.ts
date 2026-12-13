@@ -12,6 +12,11 @@ import { projectQuota } from "../usage/project-quota";
 import { projectPauseInfo } from "../services/project-pause";
 import { runProjectQuotaPauseSweep } from "../services/project-quota-sweep";
 import { fireProjectResumed } from "../services/turn-gate";
+import { deliverPauseToOwner } from "../services/project-pause-fallback";
+import { getAppSettings } from "../services/app-settings";
+import { createDeliveryRegistry } from "../schedule/deliver/registry";
+import { createSender } from "../schedule/deliver/send";
+import { parseDeliverySettings } from "../schedule/deliver/settings";
 import type { AppContext } from "../types";
 
 const SWEEP_EVERY_MS = 60_000;
@@ -33,12 +38,15 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
     return (row?.topChats ?? []).slice(0, 2).map((c) => ({ title: c.title, surface: c.surface, points24h: c.points24h, model: c.model ?? null }));
   };
 
+  const deliverySettings = () => parseDeliverySettings(getAppSettings().scheduledDelivery);
+  const ownerSender = createSender({ registry: createDeliveryRegistry(ctx.db, () => new Date()), settings: deliverySettings });
+
   function run(): void {
     try {
       runProjectQuotaPauseSweep(ctx.db, {
         onPauseOpened: (projectId, points24h) => {
           broadcast(projectId, points24h);
-          announcePauseOpened({
+          void announcePauseOpened({
             baseUrl,
             nameOf,
             limitOf: (id, points) => projectPauseInfo(ctx.db, id, points).limit,
@@ -46,8 +54,17 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
             unitOf: (id) => projectPauseInfo(ctx.db, id, null).measureUnit,
             topChats: topChatsOf,
             recordNotice: recordSystemNotice,
-            sendAlert: (text) => { void sendOwnerAlert(parseOwnerAlertCommand(), text); },
-            sendPush: (p) => { sendPushToAll(p as never).catch((err) => console.warn("[project-pause] push failed:", err?.message || err)); },
+            sendAlert: (text) => sendOwnerAlert(parseOwnerAlertCommand(), text),
+            sendPush: (p) => sendPushToAll(p as never),
+            onUnreached: (text) => {
+              const title = `${nameOf(projectId)}: project paused at its quota limit`;
+              // The bell is where the pause was already recorded and nobody read it: the delivery adapter comes first, the bell is the last resort.
+              void deliverPauseToOwner({ sender: ownerSender, settings: deliverySettings }, projectId, title, text).then((sent) => {
+                if (sent) return;
+                console.warn("[project-pause] no push, owner command or delivery adapter reached anyone: the pause stays on the bell");
+                recordSystemNotice({ key: `project-pause-unreached:${projectId}`, cycle: String(Date.now()), title: "A project is paused and nobody was notified", body: text });
+              });
+            },
           }, projectId, points24h);
         },
         onPauseClosed: (projectId, points24h) => {
