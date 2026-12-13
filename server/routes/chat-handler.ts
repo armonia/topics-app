@@ -1,4 +1,5 @@
 import type { StreamHandler } from "../providers";
+import { chatIsOpenInAWindow } from "../lib/watched-chat";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onFirstModelEvent } from "../lib/answer-relay";
 import { guardFinalizedTurn } from "../lib/finalized-turn-guard";
@@ -404,7 +405,14 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       // A turn a machine wake opened has nobody in front of it: no panel, the
       // ask-user route refuses the call and the model gets that back as the
       // tool's result. One place for the three runtimes that fire this.
-      if (ownStream()?.unattended) return;
+      // Unless a window has this chat open right now: then the panel is shown, the
+      // ask-user route still refuses (the turn ends) and the click comes back as a
+      // message of its own (`lib/watched-chat.ts`). The director chat never asks.
+      const own = ownStream();
+      if (own?.unattended) {
+        if (globalOrchestrator || !chatIsOpenInAWindow(ctx.wsClients, matchedTopic?.id)) return;
+        (own.keptPanels ??= new Set()).add(toolCallId);
+      }
       // A tool paused the stream to ask the user a question. The
       // detector in `server/providers/ask-user-detector.ts` already
       // validated the shape; here we just (1) mutate the on-disk
@@ -511,6 +519,11 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       if (isError) result = failedToolText(result, toolName);
 
       const endedAt = priorToolTimes(toolCallId).endedAt ?? Date.now();
+      // The refusal of a panel kept on screen is not its answer: the row stays open.
+      if (ownStream()?.keptPanels?.delete(toolCallId)) {
+        settleTrackedTool(toolCallId);
+        return;
+      }
       if (isError) {
         // Pass result as the error so updateToolCallResult sets status='error'
         // and the row renders red ✗ + error body. The Claude SDK puts the
