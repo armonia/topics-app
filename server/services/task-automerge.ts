@@ -1188,6 +1188,9 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     });
     const got = await ask(repo, branch.replace(/^origin\//, "")).catch((e: unknown): Got<null> => ({ ok: false, error: String(e) }));
     if (!got.ok || got.value?.state !== "MERGED") return false;
+    // Merged into the default branch only: a PR of the same branch merged into another
+    // branch never put the work on main. An answer without the field proves nothing.
+    if (got.value.intoDefault !== true) return false;
     const head = got.value.headRefOid;
     if (!head) return false;
     if (head === sha) return true;
@@ -2194,7 +2197,29 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return choice.target?.repoPath ?? null;
   }
 
-  return { tryMerge, buildClient, whenIdle, realign, resolveRepoPath };
+  /**
+   * The head of the card's MERGED pull request when it is, or descends from,
+   * `sha`; `null` otherwise. A squash leaves main with none of the branch's
+   * commits, and the branch may be deleted after it: the pull request is then
+   * the only witness left (cards 9bffca9a, 2e686774, bff04b52, 13/12). Every
+   * own ref of the card is asked; GitHub silent, an open PR or a foreign head
+   * keep `null`, so the land refuses as before.
+   */
+  async function landedPullRequestProof(taskId: string, sha: string): Promise<string | null> {
+    const declared = deps.declaredDelivery?.(taskId) ?? null;
+    const repo = resolveRepoPath(taskId) ?? declared?.repoPath?.trim() ?? null;
+    if (!repo || !sha) return null;
+    const branches = [...new Set([declared?.branch ?? "", ...(declared?.ownRefs ?? [])].map((b) => b.trim()).filter(Boolean))];
+    for (const branch of branches) if (await mergedPullRequestCarries(repo, branch, sha)) return branch;
+    return null;
+  }
+
+  /** The checkout a land would use, falling back to the project's own when the branch is gone. */
+  function landRepoPath(taskId: string): string | null {
+    return resolveRepoPath(taskId) ?? deps.declaredDelivery?.(taskId)?.repoPath?.trim() ?? null;
+  }
+
+  return { tryMerge, buildClient, whenIdle, realign, resolveRepoPath, landRepoPath, landedPullRequestProof };
 }
 
 export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;

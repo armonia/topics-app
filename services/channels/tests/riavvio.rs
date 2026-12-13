@@ -226,7 +226,8 @@ impl Bench {
         let calls = base.join("calls.log");
         std::fs::write(&calls, "").unwrap();
         let claude = base.join("claude");
-        std::fs::write(&claude, script).unwrap();
+        // guest turns ask `claude --version` first (2.1.299 or later, see engine::guest_claude_check)
+        std::fs::write(&claude, script.replacen('\n', "\n[ \"$1\" = --version ] && { echo '2.1.339 (Claude Code)'; exit 0; }\n", 1)).unwrap();
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
         let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools");
         let cfg = json!({"channels": {"finto": {"base": format!("http://127.0.0.1:{port}/botfinto")}},

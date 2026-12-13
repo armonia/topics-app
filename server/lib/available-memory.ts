@@ -8,6 +8,8 @@ export interface AvailableMemoryDeps {
   platform: NodeJS.Platform;
   readLinuxMemory: () => string | null;
   readVmStat: () => string | null;
+  /** Windows only: `os.freemem()`, which there is the kernel's available physical memory (standby included). */
+  readFreeBytes?: () => number;
 }
 
 /** `MemAvailable` of /proc/meminfo, in MB: what can be handed to new work without swapping. */
@@ -45,6 +47,12 @@ export function readAvailableMemoryMb(deps: AvailableMemoryDeps = realDeps()): n
       const text = deps.readVmStat();
       return text ? parseVmStat(text) : null;
     }
+    if (deps.platform === "win32") {
+      // Without this the Windows node reported nothing and the primary kept its declared seats,
+      // the one machine admitted on a fixed number instead of its measured RAM.
+      const bytes = deps.readFreeBytes?.();
+      return bytes != null && Number.isFinite(bytes) && bytes > 0 ? Math.floor(bytes / MB) : null;
+    }
   } catch { /* an unreadable source is "not reported" */ }
   return null;
 }
@@ -57,5 +65,6 @@ function realDeps(): AvailableMemoryDeps {
       const out = Bun.spawnSync(["vm_stat"], { stdout: "pipe", stderr: "ignore", timeout: 2000 });
       return out.exitCode === 0 ? out.stdout.toString() : null;
     },
+    readFreeBytes: () => os.freemem(),
   };
 }

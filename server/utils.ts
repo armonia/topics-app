@@ -21,6 +21,7 @@ import {
 } from "./lib/project-visibility";
 import { readMutedProjects } from "./lib/muted-projects";
 import { appDataRoots, resolveAppDataDir, resolveStateDir } from "./lib/data-dir";
+import { migrateRootStateFiles } from "./lib/runtime-state";
 import { CONTEXT_FILES, instanceEntryPath } from "./lib/instance-files";
 import { observeCardFrame, type CardFrame } from "./services/card-outcome-wake";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
@@ -114,6 +115,8 @@ export function createAppContext(baseDir: string): AppContext {
   // written — and a write there crashes the server before it can listen, which
   // is what hangs the app forever on "Launching the local engine".
   const STATE_DIR = resolveStateDir(baseDir);
+  // Loose runtime files of older releases move under .state/ before anything reads them.
+  migrateRootStateFiles(STATE_DIR);
   const TOPICS_FILE = join(STATE_DIR, "topics.json");
   const UNREAD_FILE = join(STATE_DIR, "unread.json");
   // Bundle del client. È un asset READ-ONLY e resta dentro il bundle.

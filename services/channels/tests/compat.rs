@@ -451,7 +451,7 @@ fn a_walled_group_note_keeps_the_wall_and_the_group_key() {
     std::fs::write(tools.join("bridge.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.REG + '.bridge', Object.entries(process.env).filter(([k]) => k.startsWith('JARVIS_TURN_')).map(([k, v]) => k + '=' + v).join('\\n'));\nconsole.log('http://127.0.0.1:9/');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n").unwrap();
     std::fs::write(h.join("engine.json"), json!({"agents": {"main": {"workspace": ws.display().to_string()}}, "policy": policy.display().to_string(), "model": "claude-opus-4-1"}).to_string()).unwrap();
     let fake = h.join("claude");
-    std::fs::write(&fake, "#!/bin/sh\ncat > /dev/null\nprintf '{\"session_id\":\"s1\",\"result\":\"nota murata\",\"is_error\":false}\\n'\n").unwrap();
+    std::fs::write(&fake, "#!/bin/sh\n[ \"$1\" = --version ] && { echo '2.1.339 (Claude Code)'; exit 0; }\ncat > /dev/null\nprintf '{\"session_id\":\"s1\",\"result\":\"nota murata\",\"is_error\":false}\\n'\n").unwrap();
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();

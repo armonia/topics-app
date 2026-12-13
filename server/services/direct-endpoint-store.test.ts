@@ -4,7 +4,7 @@
  * @covers MP-DIRECT-01
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -22,6 +22,7 @@ const roots: string[] = [];
 function root(): string {
   const dir = mkdtempSync(join(tmpdir(), "direct-endpoints-"));
   roots.push(dir);
+  mkdirSync(join(dir, ".state"), { recursive: true });
   return dir;
 }
 
@@ -41,7 +42,7 @@ describe("the endpoint file", () => {
     saveDirectEndpoint(endpoint("Local llama"), dir);
     expect(listDirectEndpoints(dir).map((entry) => entry.id)).toEqual(["local-llama"]);
     expect(getDirectEndpoint("local-llama", dir)?.baseUrl).toBe("http://127.0.0.1:18080/v1");
-    expect(statSync(join(dir, "direct-endpoints.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, ".state", "direct-endpoints.json")).mode & 0o777).toBe(0o600);
   });
 
   test("saving the same id replaces it in place instead of duplicating it", () => {
@@ -56,14 +57,14 @@ describe("the endpoint file", () => {
 
   test("a damaged file reads as no endpoints, it does not throw", () => {
     const dir = root();
-    writeFileSync(join(dir, "direct-endpoints.json"), "{ not json", "utf8");
+    writeFileSync(join(dir, ".state", "direct-endpoints.json"), "{ not json", "utf8");
     expect(listDirectEndpoints(dir)).toEqual([]);
   });
 
   test("one invalid entry does not cost the valid ones", () => {
     const dir = root();
     writeFileSync(
-      join(dir, "direct-endpoints.json"),
+      join(dir, ".state", "direct-endpoints.json"),
       JSON.stringify([{ label: "broken" }, { label: "Good", baseUrl: "http://10.0.0.5:8000" }]),
       "utf8",
     );
@@ -81,7 +82,7 @@ describe("the bearer token", () => {
     saveDirectEndpoint(endpoint("Gateway", "https://gateway.example.com/v1"), dir);
     writeEndpointSecret("gateway", "tok-abc", dir);
     expect(readEndpointSecret("gateway", dir)).toBe("tok-abc");
-    expect(readFileSync(join(dir, "direct-endpoints.json"), "utf8")).not.toContain("tok-abc");
+    expect(readFileSync(join(dir, ".state", "direct-endpoints.json"), "utf8")).not.toContain("tok-abc");
     expect(statSync(join(dir, ".topics-secrets", "direct-endpoint-secrets.json")).mode & 0o777).toBe(0o600);
   });
 

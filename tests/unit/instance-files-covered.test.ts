@@ -163,7 +163,7 @@ describe("the server keeps its state in the folder the switch collects", () => {
       process.env.TOPICS_DATA_DIR = join(root, "legacy");
       mkdirSync(join(root, "legacy"), { recursive: true });
       writeFileSync(join(root, "legacy", "vapid-keys.json"), "the key of the old place");
-      const keysPath = join(root, "state", "vapid-keys.json");
+      const keysPath = join(root, "state", ".state", "vapid-keys.json");
       adoptLegacyVapidKeys(keysPath);
       expect(readFileSync(keysPath, "utf-8")).toBe("the key of the old place");
     } finally {
