@@ -615,6 +615,11 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 - **GIVEN** una card approvata da una persona e rimandata per un rosso
 - **THEN** la sua riconsegna verde SHALL atterrare senza un nuovo gesto della persona
 
+#### Scenario: coda di merge accesa, la misura di integrazione si salta
+- **GIVEN** un repo con la merge queue di GitHub certamente accesa su main (stato `on`, mai `unknown`) e una card accettata in fase CI
+- **THEN** la fase SHALL saltare la misura di integrazione e far partire il land via PR e coda, dove il gruppo di merge è la prova; un gruppo rosso SHALL tornare alla card come un land fallito (LAND-23)
+- **AND** con coda spenta o stato sconosciuto la misura SHALL restare quella di sempre
+
 #### Scenario: una nota dell'automazione non è la parola di una persona
 - **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
 - **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
