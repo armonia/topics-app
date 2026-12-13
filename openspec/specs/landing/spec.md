@@ -347,6 +347,17 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **THEN** la decisione SHALL richiedere un numero minimo di righe distintive
   cercate, sotto il quale la risposta è «non decidibile» e non «fuori»
 
+#### Scenario: PR della board unita con squash, ramo pari a main o cancellato
+- **GIVEN** una card in review la cui PR della board è unita con squash, con il
+  ramo poi pari a `main` oppure cancellato
+- **WHEN** una persona la approva o chiede «Landa su main»
+- **THEN** la card SHALL chiudersi `done` con verdetto `landed` solo se GitHub dice
+  MERGED e la testa della PR è il commit consegnato o discende da lui, senza misura
+  di integrazione e senza la nota «Niente da atterrare»
+- **AND** una seconda approvazione NON SHALL rilanciare il land
+- **AND** con GitHub muto, una PR aperta o una testa estranea la card SHALL restare
+  in review, mai `landed`
+
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
 Il land SHALL essere serializzato per repository: tutte le fusioni toccano lo

@@ -18,7 +18,7 @@ async function setup(proof: string | null, times = 1) {
   const autoMerge = {
     tryMerge: async (id: string) => { merges.push(id); return { status: "skipped", code: "auto-land-stopped", reason: "stopped" }; },
     buildClient: async () => ({ code: 0, stderr: "" }),
-    resolveRepoPath: () => "/repo",
+    landRepoPath: () => "/repo",
   } as any;
   const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
     autoMerge,
