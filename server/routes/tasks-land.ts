@@ -776,7 +776,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // branch's commits, the branch may be gone, and without this the land answered "nothing to
     // land, approve it yourself" and the approval asked the same land again (9bffca9a, 13/12).
     if (toMerge && (opts?.alreadyLandedProof || "landedPullRequestProof" in autoMerge)) {
-      const repoPath = "landRepoPath" in autoMerge ? autoMerge.landRepoPath(taskId) : "resolveRepoPath" in autoMerge ? autoMerge.resolveRepoPath(taskId) : null;
+      const repoPath = autoMerge.landRepoPath(taskId);
       const onMain = repoPath && opts?.alreadyLandedProof ? await opts.alreadyLandedProof(repoPath, taskId, toMerge).catch(() => null) : null;
       const viaPr = onMain || !("landedPullRequestProof" in autoMerge) ? null
         : await autoMerge.landedPullRequestProof(taskId, toMerge).catch(() => null);
