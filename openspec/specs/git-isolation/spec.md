@@ -13,3 +13,9 @@ The system SHALL refuse every git write (`add -A`, snapshot, commit) the server 
 - **WHEN** the land carry, the turn checkpoint, the residue commit or the dirt probe runs on it
 - **THEN** each one answers a refusal
 - **AND** the parent repo gains no objects and no `index.lock`
+- **WHEN** the subagent snapshot, the files stage-all route or the spec-id renumber amend runs on it
+- **THEN** each one refuses as well, even when the parent repo is not the home directory
+
+#### Scenario: The worktree sweep meets a worktree without `.git`
+- **WHEN** the sweep probes it
+- **THEN** it is logged as broken, kept, counted in the kept reasons and never reaped

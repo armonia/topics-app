@@ -977,10 +977,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (changed) writeFileSync(abs, text);
       }
 
-      if (!(await isOwnGitRoot(cwd))) return { note: null };
-      const add = await runGit(cwd, ["add", "-A"]);
-      if (add.code !== 0) return { note: null };
-      await runGit(cwd, ["commit", "--amend", "--no-edit"]);
+      if (!(await amendWithStagedRewrite(cwd, runGit))) return { note: null };
       const note = renamed.length === 1
         ? `l'id \`${renamed[0]!.oldId}\` era definito due volte nella spec fusa: quello del ramo l'ho rinumerato in \`${renamed[0]!.newId}\` (e i suoi @covers/riferimenti nei file che il ramo ha toccato)`
         : `${renamed.length} id erano definiti due volte nella spec fusa: quelli del ramo li ho rinumerati (${renamed.map((r) => `${r.oldId} -> ${r.newId}`).join(", ")}) insieme ai loro @covers/riferimenti`;
@@ -2182,6 +2179,19 @@ export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;
  * on main, with a false diagnosis written on the card ("uncommitted changes",
  * "detached HEAD").
  */
+/**
+ * Stages the rewritten files and folds them into the merge commit. Refuses
+ * (false) when `cwd` is not the root of its own repo, so a worktree that lost
+ * its `.git` never stages the repo above it.
+ */
+export async function amendWithStagedRewrite(cwd: string, runGit: (cwd: string, args: string[]) => Promise<GitRunResult> = defaultRunGit): Promise<boolean> {
+  if (!(await isOwnGitRoot(cwd))) return false;
+  const add = await runGit(cwd, ["add", "-A"]);
+  if (add.code !== 0) return false;
+  await runGit(cwd, ["commit", "--amend", "--no-edit"]);
+  return true;
+}
+
 export interface WorktreeDirtProbe {
   ok: boolean;
   paths: string[];

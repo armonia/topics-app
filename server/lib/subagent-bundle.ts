@@ -27,7 +27,7 @@
  * `bundleBranch` already falls back to a whole-history bundle when there is
  * no `origin/HEAD` to diff against.
  */
-import { isOwnGitRoot } from ".//git-own-root";
+import { isOwnGitRoot } from "./git-own-root";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -17,14 +17,16 @@ const real = (p: string): string => {
 /**
  * True when `dir` is the top level of the repo git resolves for it.
  * `strict: false` (a project folder may legitimately be a subfolder of a bigger
- * repo) only refuses a repo rooted at the home directory or above it.
+ * repo, but never a folder under a `worktrees` directory) only refuses a repo rooted at the home directory or above it.
  */
 export async function isOwnGitRoot(dir: string, opts: { strict?: boolean } = {}): Promise<boolean> {
   const r = await runGit(dir, ["rev-parse", "--show-toplevel"], { timeoutMs: SPAWN_TIMEOUT.query });
   if (r.code !== 0) return false;
   const top = real(r.stdout.trim());
   if (!top) return false;
-  if (opts.strict !== false) return top === real(dir);
+  if (top === real(dir)) return true;
+  // A worktree folder must be its own repo root, whatever the caller's mode.
+  if (opts.strict !== false || real(dir).split(sep).includes("worktrees")) return false;
   const home = real(process.env.HOME || homedir());
   return !(home === top || home.startsWith(top + sep) || top === sep);
 }
