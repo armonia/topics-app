@@ -271,9 +271,9 @@ describe("landingFiles and referencedByTheJudge with a scripted git", () => {
     const files = Array.from({ length: 41 }, (_, i) => `server/f${i}.jsx`);
     const { run, calls } = scripted((a) => (a[0] === "rev-parse" ? { code: 0, stdout: "s\n" } : a.includes("server/f40") ? { code: 0, stdout: " server/f40 \n" } : { code: 1, stdout: "" }));
     expect(await referencedByTheJudge("/r", "s", files, { runGit: run })).toEqual(["server/f40.jsx"]);
-    const greps = calls.filter((a) => a[0] === "grep");
-    expect(greps.map((a) => a.filter((x) => x === "-e").length)).toEqual([40, 1]);
-    expect(greps[0]).toEqual(expect.arrayContaining(["bunfig.toml", "scripts", "package.json", ".github"]));
+    const grepCalls = calls.filter((a) => a[0] === "grep");
+    expect(grepCalls.map((a) => a.filter((x) => x === "-e").length)).toEqual([40, 1]);
+    expect(grepCalls[0]).toEqual(expect.arrayContaining(["bunfig.toml", "scripts", "package.json", ".github"]));
     const broken = scripted((a) => (a[0] === "rev-parse" ? { code: 0, stdout: "s\n" } : { code: 2, stdout: "" }));
     expect(await referencedByTheJudge("/r", "s", ["a.ts"], { runGit: broken.run })).toBeNull();
   });
