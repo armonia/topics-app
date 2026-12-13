@@ -149,7 +149,8 @@ test("prova viva: il profilo stretto raggiunge il proxy e nessun altro servizio 
     assert.notEqual(noUnix.code, 0);
     assert.ok(!noUnix.out.includes("unix"));
     // comandi normali dell'ospite senza socket unix
-    const ok = await sh(tight, `cd ${path.join(dir, "gh")} && ls >/dev/null && mkdir -p /Users/user/Projects/.wall-test-$$ && rmdir /Users/user/Projects/.wall-test-$$ && node -e 'console.log(1+1)' && python3 -c 'print(3)' && git --version >/dev/null && echo fine`);
+    // a folder the guest may write (~/Projects): /Users/user does not exist on this Mac, and mkdir failed outside any sandbox
+    const ok = await sh(tight, `cd ${path.join(dir, "gh")} && ls >/dev/null && mkdir -p ${process.env.HOME}/Projects/.wall-test-$$ && rmdir ${process.env.HOME}/Projects/.wall-test-$$ && node -e 'console.log(1+1)' && python3 -c 'print(3)' && git --version >/dev/null && echo fine`);
     assert.match(ok.out, /2\n3\nfine$/);
   } finally {
     for (const s of [forbidden, proxy, send, broker, unixSrv]) s.close();
