@@ -44,7 +44,7 @@ export interface ImapWatchOptions {
   onError?: (error: unknown) => void;
 }
 
-const abortableSleep = (ms: number, signal: AbortSignal) =>
+const sleepUnlessAborted = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal.aborted) return resolve();
     const timer = setTimeout(done, ms);
@@ -58,7 +58,7 @@ export async function runImapWatch(options: ImapWatchOptions): Promise<void> {
   const cap = options.maxBackoffMs ?? 5 * 60_000;
   const stable = options.stableMs ?? 60_000;
   const pollMs = options.pollMs ?? 60_000;
-  const sleep = options.sleep ?? abortableSleep;
+  const sleep = options.sleep ?? sleepUnlessAborted;
   const now = options.now ?? Date.now;
   let wait = base;
   while (!signal.aborted) {
