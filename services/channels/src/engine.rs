@@ -2086,6 +2086,50 @@ fn guest_refusal(walled: bool, on_macos: bool, allowed: bool) -> Option<&'static
     (walled && !on_macos && !allowed).then_some("turno ospite rifiutato: su questo sistema non c'e un muro che isoli i segreti del servizio")
 }
 
+/// The environment `claude -p` gets only in guest turns.
+/// `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1`: Claude Code reads a `@path` (also `@"path"`, `@~/x`, `@./a`) found in the
+/// prompt with its own process and attaches the content before any tool call, so the PreToolUse hook of the wall never
+/// sees it. A guest who wrote `@"<file>"` got back a file that Read denies (13/12, canary RUBINO-4409,
+/// `permission_denials: []`). With the variable the path reaches the model as plain text and any read goes through Read,
+/// hence through the wall. It covers every source of guest text at once (message, quoted reply, name, attachments,
+/// recent chat lines, follow-up rounds), because it acts on the prompt as claude receives it. Older versions than
+/// `MIN_CLAUDE_FOR_GUESTS` ignore it silently: `guest_claude_check` refuses them.
+pub fn wall_env(walled: bool) -> Vec<(String, String)> {
+    if walled { vec![("CLAUDE_CODE_DISABLE_FILE_MENTIONS".to_string(), "1".to_string())] } else { Vec::new() }
+}
+
+/// The first Claude Code that honours `CLAUDE_CODE_DISABLE_FILE_MENTIONS` (env-vars doc: "Requires Claude Code v2.1.299").
+pub const MIN_CLAUDE_FOR_GUESTS: (u32, u32, u32) = (2, 1, 299);
+
+/// `claude --version` prints `2.1.339 (Claude Code)`: true only if the first word is a version at least `min`.
+/// Anything unreadable is false, so the guard fails closed.
+pub fn version_at_least(out: &str, min: (u32, u32, u32)) -> bool {
+    let Some(word) = out.split_whitespace().next() else { return false };
+    let parts: Vec<Option<u32>> = word.split('.').map(|p| p.parse().ok()).collect();
+    match parts.as_slice() {
+        [Some(a), Some(b), Some(c)] => (*a, *b, *c) >= min,
+        _ => false,
+    }
+}
+
+/// A guest turn does not start on a claude that would still attach `@` files: the hole would reopen with an old or
+/// downgraded binary, with nothing in sight.
+async fn guest_claude_check(claude: &str) -> Result<(), String> {
+    let run = Command::new(claude).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).output();
+    let out = match tokio::time::timeout(Duration::from_secs(20), run).await {
+        Ok(Ok(o)) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        Ok(Err(e)) => format!("non eseguibile: {e}"),
+        Err(_) => "nessuna risposta in 20 s".to_string(),
+    };
+    if version_at_least(&out, MIN_CLAUDE_FOR_GUESTS) {
+        return Ok(());
+    }
+    let (a, b, c) = MIN_CLAUDE_FOR_GUESTS;
+    let why = format!("turno ospite rifiutato: {claude} --version = «{out}», serve Claude Code {a}.{b}.{c} o dopo (sotto, i file citati con @ escono senza passare dal muro)");
+    eprintln!("{why}");
+    Err(why)
+}
+
 async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, fresh: bool) -> Result<String, String> {
     if let Some(why) = guest_refusal(t.meta.walled, cfg!(target_os = "macos"), std::env::var_os("JC_ALLOW_UNCONFINED_GUESTS").is_some_and(|v| !v.is_empty())) {
         return Err(why.into());
@@ -2173,6 +2217,9 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
 
     // launchd non ha ~/.local/bin nel PATH: il 03/11 ogni turno falliva per «claude» non trovato
     let claude = std::env::var("CLAUDE_BIN").ok().or_else(|| which("claude")).unwrap_or_else(|| exp("~/.local/bin/claude").display().to_string());
+    if t.meta.walled {
+        guest_claude_check(&claude).await?;
+    }
     // le skill di ~/.claude/skills stanno nelle impostazioni utente, che qui sono fuori: entrano come plugin locale
     let plugin = home.join("plugin-jarvis");
     if !plugin.join("skills").exists() {
@@ -2238,9 +2285,10 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     // nessun MCP: da un gruppo si leggerebbero le chat degli altri
     args.extend(["--mcp-config".into(), "{\"mcpServers\": {}}".into(), "--settings".into(), settings.to_string()]);
     // il Bash dell'agente eredita il turno: `send` sa a quale chat rispondere (03/11: senza, gli ospiti restavano senza risposta)
-    let env = [("JARVIS_TURN_ID", t.id.to_string()), ("JARVIS_TURN_CHANNEL", t.channel.into()), ("JARVIS_TURN_CHAT", t.chat.into()), ("JARVIS_TURN_THREAD", t.thread.unwrap_or("").into()),
+    let mut env: Vec<(String, String)> = [("JARVIS_TURN_ID", t.id.to_string()), ("JARVIS_TURN_CHANNEL", t.channel.into()), ("JARVIS_TURN_CHAT", t.chat.into()), ("JARVIS_TURN_THREAD", t.thread.unwrap_or("").into()),
         ("JARVIS_ORIGIN_TOPIC_ID", origin_topic_id(&home, t.key, t.meta.owner, t.chat_type))]
         .into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    env.extend(wall_env(t.meta.walled));
     let spec = crate::detach_run::Spec { main: crate::detach_run::Proc { program: claude, args, env, cwd: Some(ws.display().to_string()), secret_env: Vec::new() }, bridge };
     // il giro gira staccato dal servizio, con ingresso e uscita su file: un riavvio a metà non lo ferma, e il servizio
     // nuovo si riaggancia (sopra). La voce in inflight.json c'è prima che il giro parta
@@ -2507,6 +2555,26 @@ fn shell_quote(s: &str) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+
+    #[test]
+    fn wall_env_only_for_walled_turns() {
+        assert_eq!(wall_env(true), vec![("CLAUDE_CODE_DISABLE_FILE_MENTIONS".to_string(), "1".to_string())]);
+        assert!(wall_env(false).is_empty());
+    }
+
+    #[test]
+    fn guest_claude_needs_2_1_299() {
+        let min = MIN_CLAUDE_FOR_GUESTS;
+        assert!(version_at_least("2.1.339 (Claude Code)", min));
+        assert!(version_at_least("2.1.299 (Claude Code)", min));
+        assert!(version_at_least("3.0.0", min));
+        assert!(!version_at_least("2.1.298 (Claude Code)", min));
+        assert!(!version_at_least("1.9.999", min));
+        // unreadable output fails closed
+        for bad in ["", "Claude Code", "2.1", "2.1.x", "{\"result\":\"fatto\"}"] {
+            assert!(!version_at_least(bad, min), "{bad}");
+        }
+    }
     /// The refusal is wired into the real entry point, before anything is spawned (Linux and other systems without a wall).
     #[cfg(not(target_os = "macos"))]
     #[tokio::test]
@@ -2931,6 +2999,8 @@ pub(crate) mod tests {
             std::env::remove_var("JC_SECRET_SCRUB_PROBE_X");
         }
         assert!(!turn_env.is_empty() && !turn_env.contains("JC_SECRET_") && !turn_env.contains("must-not-reach"), "{turn_env}");
+        // @ mentions stay as they are outside the wall: the variable is for guest turns only
+        assert!(!turn_env.contains("CLAUDE_CODE_DISABLE_FILE_MENTIONS"), "{turn_env}");
         // la voce resta nella forma di sempre (chiave → sessione): un binario di prima la legge ancora
         let during: HashMap<String, String> = serde_json::from_str(&read("during")).unwrap();
         let fresh = argv.lines().skip_while(|a| *a != "--session-id").nth(1).unwrap().to_string();
