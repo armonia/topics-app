@@ -1,7 +1,7 @@
 /**
  * Where configured OpenAI-compatible endpoints live.
  *
- * A plain state file, `<STATE_DIR>/direct-endpoints.json`, written tmp + rename.
+ * A plain state file, `<STATE_DIR>/.state/direct-endpoints.json`, written tmp + rename.
  * Not a table: there is no migration to run, and a damaged file degrades to
  * "no endpoints configured" instead of standing between the server and its boot.
  *
@@ -14,6 +14,7 @@ import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
 import { resolveStateDir } from "../lib/data-dir";
+import { RUNTIME_STATE_FOLDER, runtimeStatePath } from "../lib/runtime-state";
 import { validateDirectEndpoint, type DirectEndpointConfig } from "../../shared/direct-endpoints";
 
 const STORE_FILE = "direct-endpoints.json";
@@ -32,7 +33,7 @@ function secretsDirectory(root: string): string { return join(root, ".topics-sec
 export function listDirectEndpoints(root = stateRoot()): DirectEndpointConfig[] {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(join(root, STORE_FILE), "utf8"));
+    parsed = JSON.parse(readFileSync(runtimeStatePath(root, STORE_FILE), "utf8"));
   } catch {
     return [];
   }
@@ -50,8 +51,8 @@ export function getDirectEndpoint(id: string, root = stateRoot()): DirectEndpoin
 }
 
 function writeAll(endpoints: DirectEndpointConfig[], root: string): void {
-  mkdirSync(root, { recursive: true });
-  writeFileAtomic(join(root, STORE_FILE), JSON.stringify(endpoints, null, 2), { mode: 0o600 });
+  mkdirSync(join(root, RUNTIME_STATE_FOLDER), { recursive: true });
+  writeFileAtomic(runtimeStatePath(root, STORE_FILE), JSON.stringify(endpoints, null, 2), { mode: 0o600 });
 }
 
 /** Insert or replace by id, keeping the position of an endpoint already there. */
