@@ -99,6 +99,10 @@ if (!process.env[PRIVATE_SCRATCH_ENV]) {
  */
 process.env.TOPICS_HOME ||= join(tmpdir(), `topics-test-no-home-${process.pid}`);
 
+// The dispatcher reads the five-hour quota from a separate history directory.
+// Tests that exercise quota limits seed their own history within the test.
+process.env.TOPICS_USAGE_HISTORY_DIR = join(tmpdir(), "quota-history");
+
 /**
  * THE LIVE AI BRIDGE STAYS OUT OF THE SUITE. A run started from inside a
  * running app (the board's pre-review checks) inherits `TOPICS_AI_BRIDGE=1`,
