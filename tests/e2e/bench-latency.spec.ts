@@ -251,7 +251,7 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
         // The topic's row in the sidebar column, where a fresh client lists its
         // tabs: `clearPersistedState` wipes the suite's `tabsPosition: both`, so
         // the top strip (`[data-pane-id]`) is not rendered and is no target.
-        act: () => p.getByRole("treeitem", { name: topic.name, exact: true }).first().click(),
+        act: () => p.getByRole("treeitem", { name: new RegExp(topic.name) }).first().click(),
       });
       coldOpen.push(sample.ms);
       await p.close();
