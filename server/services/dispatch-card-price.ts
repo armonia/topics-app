@@ -117,9 +117,9 @@ export function createCardPrices(deps: {
       // No board in hand (the machine-wide verdict): the cards measured here beat
       // the list's 4 GB floor. Never under the agent and its light commands,
       // the figure measured on the live server (p95 1,04 GB native).
-      let any: number | null = null;
-      try { any = deps.machineMeasured?.() ?? null; } catch { /* unmeasured: the list */ }
-      if (any != null && Number.isFinite(any) && any > 0) return Math.max(reservationForRuntime(deps.isCliRuntime()), any);
+      let machineGB: number | null = null;
+      try { machineGB = deps.machineMeasured?.() ?? null; } catch { /* unmeasured: the list */ }
+      if (machineGB != null && Number.isFinite(machineGB) && machineGB > 0) return Math.max(reservationForRuntime(deps.isCliRuntime()), machineGB);
     }
     if (weightFor(projectId, dispatchWeight) === "light") return reservationForRuntime(deps.isCliRuntime());
     return estimatedAgentMemCost(safePeaks());

@@ -265,6 +265,18 @@ describe("priceFor senza board: il peso misurato sulla macchina al posto dei 4 G
   });
   it("finché non c'è misura, o è illeggibile, resta il listino", () => {
     expect(prices({ machine: null }).priceFor(undefined)).toBe(4);
+    expect(prices({ machine: 0 }).priceFor(undefined)).toBe(4);
+    expect(prices({ machine: Number.NaN }).priceFor(undefined)).toBe(4);
+    expect(prices({ machine: Number.POSITIVE_INFINITY }).priceFor(undefined)).toBe(4);
+    const broken = createCardPrices({
+      peaks: () => [], isCliRuntime: () => false, board: () => undefined, taskOf: () => undefined,
+      machineMeasured: () => { throw new Error("misura illeggibile"); },
+    });
+    expect(broken.priceFor(undefined)).toBe(4);
+  });
+  it("una card pesante senza board paga il listino anche con la macchina misurata", () => {
+    expect(prices({ machine: 1.8 }).priceFor(undefined, "heavy")).toBe(4);
+    expect(prices({ machine: 1.8 }).priceFor(null)).toBeCloseTo(1.8, 6);
   });
   it("una board standard senza misure non prende il peso della macchina: i suoi check girano qui", () => {
     expect(prices({ machine: 0.5 }).priceFor("repo")).toBe(4);
