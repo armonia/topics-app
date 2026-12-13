@@ -1,7 +1,7 @@
 /**
- * Finds the end of a regex literal that starts at `start` (the opening slash).
- * Returns the index just past the closing slash, or -1 when the line ends first,
- * which means the slash was a division after all.
+ * Given the index of an opening `/` that starts a regex literal, returns the
+ * index just past its closing `/`, or -1 when it is not closed on that line
+ * (then it was a division after all). Minds character classes and escapes.
  */
 export function regexLiteralEnd(src: string, start: number): number {
   let j = start + 1;
