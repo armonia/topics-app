@@ -41,6 +41,7 @@ import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { SERVER_RESTART_NOTE } from "./rework-notes";
 
 /**
@@ -397,6 +398,14 @@ export interface RemoteNodeLane {
 
 /** Longest a pre-review measure may hold a card out of the sweeps. */
 const MEASURE_BEFORE_REVIEW_CEILING_MS = 90 * 60_000;
+/**
+ * Longest a node delivery waits for its branch to be published before it is parked. The push behind it runs the
+ * pre-push hooks (push-guard, the repo checks) and has its own deadline, SPAWN_TIMEOUT.commit: a shorter ceiling
+ * parks a card whose push is still running and lands a moment later. On 13/12/2026 a 30 s ceiling parked 14 node
+ * deliveries in one night while the hooks took 25-50 s on a loaded Mac. A margin past the push deadline lets the
+ * push report its own error first.
+ */
+export const NODE_PUBLISH_CEILING_MS = SPAWN_TIMEOUT.commit + 30_000;
 
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const { svc, log, emit, inFlight, releaseAndEmit } = host;
@@ -449,8 +458,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const proving = new Set<string>();
   /** Cards whose delivery is being measured before review: no run is open, but nobody else may take them. */
   const measuringBeforeReview = new Set<string>();
-  /** Longest a node delivery waits for its branch to be published before it is parked. */
-  const PUBLISH_CEILING_MS = 30_000;
+  const PUBLISH_CEILING_MS = NODE_PUBLISH_CEILING_MS;
 
   /**
    * Consecutive STARTS of a task answered with a cloud account error
