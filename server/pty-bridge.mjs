@@ -397,10 +397,16 @@ async function selfTest() {
   try {
     const probe = trivialSpawn();
     const p = pty.spawn(probe.shell, probe.args, { name: 'xterm-256color', cols: 80, rows: 24, cwd: probe.cwd, env: process.env });
-    await new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('self-test timeout')), 2000);
-      p.onExit(() => { clearTimeout(t); resolve(); });
-    });
+    try {
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('self-test timeout')), 2000);
+        p.onExit(() => { clearTimeout(t); resolve(); });
+      });
+    } finally {
+      // Release the pty either way: an exited probe still leaves its spawn-helper
+      // alive (ppid 1) until the pty is killed, and that orphan pins the release.
+      try { p.kill(); } catch { /* already gone */ }
+    }
   } catch (e) {
     console.error(`[PTY Bridge] Self-test failed: ${e.message}. Exiting.`);
     process.exit(2);
