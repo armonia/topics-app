@@ -1,5 +1,6 @@
 /**
  * The jcode close-claim hook, run as jcode runs it: one process per event, env only, exit code ignored.
+ * @covers HOOKS-07
  * The warning reaches the model through `post_tool_feedback` stdout on the step after the bad report.
  */
 import { describe, expect, test } from "bun:test";
