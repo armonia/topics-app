@@ -26,8 +26,9 @@ class Realign(unittest.TestCase):
             self.cmds.append(cmd)
             if "healthz" in cmd:
                 return R(0, '{"losslessRestart":%s}' % ("true" if self.lossless else "false"))
-            if "git checkout -q" in cmd and "TOPICS_LIVE_CHECKOUT_OK=1 git checkout" not in cmd:
-                # the node's production checkout carries the live-checkout guard (10/12: every realign refused)
+            if "git checkout -q" in cmd and "git checkout -q -B main " not in cmd:
+                # the node's production checkout stays on main: the post-checkout guard refuses a detached
+                # HEAD (10/12), and an escape past it leaves start-prod on its isolated fallback (13/12)
                 return R(1, "", "REFUSED: /home/topics/topics-app is the production checkout of Topics and stays on main.")
             return R(self.ssh_rc)
         np.ssh = fake_ssh
@@ -200,7 +201,7 @@ class FakeNode:
         if m:
             # origin brings nothing the node does not already have
             return R(0 if m.group(1) in self.commits else 1)
-        m = re.search(r"git checkout -q (\w+)", cmd)
+        m = re.search(r"git checkout -q -B main (\w+)", cmd)
         if m:
             c = m.group(1)
             rc = 0 if c in self.commits else 128
@@ -1035,6 +1036,19 @@ class FakePrimary:
     def close(self):
         self.srv.shutdown()
         self.srv.server_close()
+
+
+class SnapshotAlign(unittest.TestCase):
+    """A node born from a snapshot aligns with main on the Mac commit, never a detached HEAD: start-prod
+    would serve an isolated fallback with no daemon state and the pool would restart it every minute."""
+
+    def test_snapshot_node_moves_main_to_the_mac_commit(self):
+        saved = np.commit_of_mac
+        self.addCleanup(setattr, np, "commit_of_mac", saved)
+        np.commit_of_mac = lambda: "abc123"
+        script = np.from_snapshot_user_data()
+        self.assertIn("git checkout -q -B main abc123 ", script)
+        self.assertNotIn("TOPICS_LIVE_CHECKOUT_OK", script)
 
 
 class Uplink(unittest.TestCase):
