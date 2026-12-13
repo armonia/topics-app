@@ -2624,7 +2624,8 @@ html.native-frost.dark .edge-lit::before {
  * una volta invece di ripetere `0.5rem` dentro una `calc` dove nessuno lo
  * troverebbe. Uguale su desktop e telefono (8px), come la classe `m-2` che gli sta
  * accanto. */
-:root { --composer-gap: 0.5rem; }
+:root { --composer-gap: 0.5rem; --chrome-row-h: 44px; }
+@media (min-width: 768px) { :root { --chrome-row-h: 40px; } }
 @media (max-width: 767px) { :root { --composer-gap: 0.5rem; } }
 
 /* IL POSTO DEI TASTI, DENTRO LO SCROLLER. Una pane che si spende da sola la
