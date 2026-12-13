@@ -7,6 +7,8 @@
  *   warning as its last argument).
  * - `post_tool_feedback` (stdout is appended to the next tool result the model sees): prints the pending
  *   warning once, so the model corrects the claim on its next step.
+ * The same pair also enforces "decide yourself": a report that ends with a question that touches no money,
+ * public audience, irreversible step, real people or login is fed back as "decide and say so".
  * Wire both in `~/.jcode/config.toml`: `[hooks]` `turn_end` and `post_tool_feedback` running
  * `bun scripts/close-claim-guard-hook.ts`. Anything that goes wrong exits 0 silently.
  */
@@ -14,6 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeClaimConflicts } from "../server/lib/close-claim";
+import { decideYourselfQuestion } from "../server/lib/decide-yourself";
 
 type Env = Record<string, string | undefined>;
 
@@ -47,6 +50,13 @@ function warningFor(items: string[]): string {
   );
 }
 
+function decideWarning(question: string): string {
+  return (
+    `[decide-yourself] Your last report ends by asking the person: "${question}". It touches no spend, public ` +
+    `audience, irreversible step, real people or login, so it is your call: decide, do it, and say what you chose.`
+  );
+}
+
 /** Pure entry used by the tests and by `main`: returns what to print on stdout. */
 export function runHook(env: Env): string {
   const file = pendingFile(env);
@@ -58,12 +68,17 @@ export function runHook(env: Env): string {
     return warning;
   }
   if (env.JCODE_HOOK_EVENT !== "turn_end") return "";
-  const items = closeClaimConflicts(finalTextFromEnv(env));
-  if (!items.length) {
+  const text = finalTextFromEnv(env);
+  const items = closeClaimConflicts(text);
+  const question = decideYourselfQuestion(text);
+  if (!items.length && !question) {
     rmSync(file, { force: true });
     return "";
   }
-  const warning = warningFor(items);
+  const warning = [items.length ? warningFor(items) : "", question ? decideWarning(question) : ""]
+    .filter(Boolean)
+    .join("\n");
+  if (!items.length) items.push("question to the person");
   writeFileSync(file, warning);
   if (env.CLOSE_CLAIM_LOG) appendFileSync(env.CLOSE_CLAIM_LOG, `${new Date().toISOString()} ${items.join(", ")}\n`);
   if (env.CLOSE_CLAIM_NOTIFY_COMMAND) {

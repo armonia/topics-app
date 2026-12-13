@@ -54,4 +54,12 @@ describe("close-claim-guard-hook", () => {
     expect(hook(base("post_tool_feedback", "s6")).out).toBe("");
     expect(hook(base("post_tool_feedback", "s5")).out).toContain("[close-claim]");
   });
+  test("a technical question at the end is sent back, a spend question passes", () => {
+    hook({ ...base("turn_end", "s7"), JCODE_HOOK_LAST_ASSISTANT_TEXT: "Ho trovato due strade.\nVuoi che lo faccia io?" });
+    hook({ ...base("turn_end", "s8"), JCODE_HOOK_LAST_ASSISTANT_TEXT: "Il piano costa 20 euro al mese.\nLo attivo?" });
+    hook({ ...base("turn_end", "s9"), JCODE_HOOK_LAST_ASSISTANT_TEXT: "Fatto, test exit 0." });
+    expect(hook(base("post_tool_feedback", "s7")).out).toContain("[decide-yourself]");
+    expect(hook(base("post_tool_feedback", "s8")).out).toBe("");
+    expect(hook(base("post_tool_feedback", "s9")).out).toBe("");
+  });
 });
