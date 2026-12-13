@@ -150,10 +150,13 @@ describe("the sight-ok given on the card's thread, through the real comments rou
     expect(svc.get(t.id)!.task.status).not.toBe("review");
     expect(resumed).toEqual([t.id]);
   });
-  test("a yes on a card with no UI keeps the old reject and resume", async () => {
-    const { router, t, resumed } = await liveCard(["server/a.ts"]);
-    await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" });
-    expect(resumed).toEqual([t.id]);
+  test("a yes on a card with no UI lands it too: never a reject and resume (2e686774, f7778c9f)", async () => {
+    const { svc, router, t, resumed } = await liveCard(["server/a.ts"]);
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" }, { "X-Topics-Action-Origin": "interface" });
+    expect(r?.status).toBe(201);
+    expect((await r!.json()).landing).toBeTruthy();
+    expect(svc.get(t.id)!.task.status).toBe("review");
+    expect(resumed).toEqual([]);
   });
   test("a plain yes on a card whose land a person already decided never rejects or resumes it", async () => {
     const { db, svc, router, t, resumed } = await liveCard(["server/a.ts"]);
