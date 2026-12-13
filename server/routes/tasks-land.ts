@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -37,7 +38,7 @@ import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { classifyAsk, isServerAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
-import { reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
+import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
 export interface LandRunOpts {
@@ -293,10 +294,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
     bounceWithReason: ciPhase.bounceWithReason, reviewPrMergeable: opts?.reviewPrMergeable,
     reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
-    // Same cap the checks gate itself holds: a second serialization on top of
-    // it meant a long-running measure held every other review card still.
+    // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
     remeasureStore: sqliteRemeasureStore(db),
+    githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) || "", t.deliveryCommit),
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
   /**
@@ -374,6 +375,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // A row of the bar on this commit is a verdict already written: a held land does not redo the tests.
       judgedCommit: !!t.deliveryCommit && !!(t.checks ?? svc.get(t.id, { projectId: t.projectId })?.task.checks)?.some((r) => r.ok && r.cmd === scheduledReviewCmd(t.deliveryCommit!)),
       humanAskClass: t.humanAskClass ?? null, title: t.text, description: t.description ?? "", boardHasBar: boardHasBar(t),
+      landIntent: t.landIntent ?? null, stage: t.stage ?? null,
     };
     if (!scheduledReviewDue(card, Date.now(), minutes, { immediate, noDelivery: reviewerCovers(t.projectId).length > 0 })) return;
     // A commit that could not be measured MAX_UNMEASURED_PASSES times in a row is left alone until it changes.
@@ -458,6 +460,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         catch (err) { console.warn(`[scheduled-review] ${entry.taskId.slice(0, 8)} esito non scritto in tabella:`, err); }
       },
       turnIsLive: () => cardTurnIsLive(t),
+      decidedSince: (c) => { const f = svc.get(c.id, { projectId: c.projectId })?.task; return !f || f.status !== "review" || inCiPhase(f); },
       bounce: (c, why) => ciPhase.bounceWithReason(c.projectId, c.id, why, { as: "scheduled" }),
       // The question stays on the card until the send-back happened: the review decision clears it, a refusal leaves it with the person.
       answer: (c, text) => ciPhase.bounceWithReason(c.projectId, c.id, `${REVIEWER_ANSWER_NOTE}: ${text}`, { as: "answer" }),

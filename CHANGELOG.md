@@ -2,6 +2,20 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.117 — 2026-12-13
+
+### Sotto il cofano
+- topics/epic-moat (card d892b8eb) (#3365)
+- Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3350)
+- pty-bridge: la sonda di avvio rilascia il suo pty; prune ignora spawn-helper orfani (#3354)
+- topics/taut-pewter (#3392)
+- topics/piercing-estate (#3346)
+
+## 2.5.116 — 2026-12-13
+
+### Correzioni
+- **gate-slot** · make the stale-lock reap atomic against other reapers, with regression tests (#3371)
+
 ## 2.5.115 — 2026-12-13
 
 ### Sotto il cofano
