@@ -20,6 +20,7 @@ import { restoreSweptTranscript } from "../lib/transcript-keeper";
 import { hasPriorMessagesInDB } from "./claude/history-replay";
 import { readDispatchBinding } from "../services/agent-job-quota";
 import type { PersistentProcess } from "./claude-code";
+import { gatewayServerSpec } from "../mcp/gateway/session-spec";
 
 // ============ MCP Config Generation ============
 //
@@ -169,6 +170,7 @@ export function writeMcpConfigForSession(
   }
   const topicsBridge = topicsMcpBridgeSpec(sessionKey);
   const inherited = resolveInheritedMcpServers();
+  const gateway = gatewayServerSpec(topicsAppBaseUrl(), topicsHome());
   // strict ONLY when we scoped: the config then holds the full set the session
   // should see, so the CLI can safely ignore everything else. When scoping is
   // disabled/unavailable (inherited === null) we stay additive so the user
@@ -178,6 +180,9 @@ export function writeMcpConfigForSession(
     mcpServers: {
       topics: topicsBridge,
       ...(inherited ?? {}),
+      // The gateway replaces the external daemon: children, on-demand skills
+      // and distilled workflows all arrive through this one entry.
+      ...(gateway ? { gateway } : {}),
     },
   };
   const path = mcpConfigPathForSession(sessionKey);
