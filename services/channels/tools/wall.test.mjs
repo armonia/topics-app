@@ -155,3 +155,29 @@ test("prova viva: il profilo stretto raggiunge il proxy e nessun altro servizio 
     for (const s of [forbidden, proxy, send, broker, unixSrv]) s.close();
   }
 });
+
+// ---- 13/12: from the walled Bash a guest launched an app through LaunchServices (`open -g -j`), outside the sandbox,
+// and read every app's preferences and the owner's clipboard. The profile of policy.js closes them; the tight profile
+// of each call must keep those lines.
+test("prova viva: dal Bash murato niente open, defaults, pbpaste, pbcopy, launchctl, osascript, security", async () => {
+  writeFileSync("/tmp/wall-no-sandbox.sb", "(version 1)\n(allow default)\n");
+  const dir = makeState(NET_NEW);
+  const o = await bash("true", dir);
+  const tight = profileOf(o);
+  const sb = readFileSync(tight, "utf8");
+  // the exec itself is refused (a path that does not exist, so a failing wall never launches anything)
+  for (const cmd of ["/usr/bin/open -g -j /nonexistent-wall-test.app", "/usr/bin/defaults read com.apple.finder", "/usr/bin/pbpaste", "echo x | /usr/bin/pbcopy", "/bin/launchctl list", "/usr/bin/osascript -e 1", "/usr/bin/security list-keychains"]) {
+    const r = await sh(tight, `${cmd} 2>&1 >/dev/null`);
+    assert.match(r.out, /operation not permitted/, `${cmd} is denied: ${r.out}`);
+  }
+  // reading the preferences through the frameworks, without the binaries: cfprefsd closed and the files denied
+  const prefs = `python3 -c 'import ctypes as c;cf=c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");cf.CFStringCreateWithCString.restype=c.c_void_p;cf.CFStringCreateWithCString.argtypes=[c.c_void_p,c.c_char_p,c.c_uint32];cf.CFPreferencesCopyAppValue.restype=c.c_void_p;cf.CFPreferencesCopyAppValue.argtypes=[c.c_void_p,c.c_void_p];S=lambda s:cf.CFStringCreateWithCString(None,s,0x08000100);print("letta" if cf.CFPreferencesCopyAppValue(S(b"persistent-apps"),S(b"com.apple.dock")) else "nulla")'`;
+  assert.equal((await sh("/tmp/wall-no-sandbox.sb", prefs)).out, "letta", "control: outside the wall the Dock preferences are readable");
+  assert.equal((await sh(tight, prefs)).out, "nulla", "preferences unreadable from the frameworks too");
+  // everyday tools still work
+  const ok = await sh(tight, "node -e 'console.log(1+1)' && python3 -c 'print(3)' && git --version >/dev/null && echo fine");
+  assert.match(ok.out, /2\n3\nfine$/);
+  for (const name of ["com.apple.coreservices.", "com.apple.lsd.", "com.apple.cfprefsd.", "com.apple.pasteboard.1", "/usr/bin/open", "/usr/bin/defaults", "/usr/bin/pbpaste"]) {
+    assert.ok(sb.includes(name), `${name} stays closed in the tight profile`);
+  }
+});
