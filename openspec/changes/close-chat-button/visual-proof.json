@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/App.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/CloseChatButton.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageList.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]
