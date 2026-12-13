@@ -498,7 +498,7 @@ describe("land vs consegna — su git vero", () => {
    */
   describe("squash already merged on GitHub, local main behind", () => {
     type Pr = Awaited<ReturnType<NonNullable<Parameters<typeof createTaskAutoMerge>[0]["pullRequestFor"]>>>;
-    function staleSquash() {
+    function staleSquash(variant: "plain" | "extra-commit" | "pushed-after-merge" = "plain") {
       const { root, repo, clone } = remoteCardRepo();
       git(clone, "switch", "-q", "-c", "topics/meadow-reed");
       commit(clone, "card.txt", "card work\n", "the card's own work");
@@ -506,16 +506,26 @@ describe("land vs consegna — su git vero", () => {
       git(repo, "push", "-q", "origin", "main");
       git(clone, "fetch", "-q", "origin");
       git(clone, "merge", "-q", "--no-edit", "-m", "Riporta origin/main nel ramo prima del land", "origin/main");
-      const delivered = git(clone, "rev-parse", "HEAD");
+      let delivered = git(clone, "rev-parse", "HEAD");
+      // One more commit lands on the branch after the delivery, before the squash.
+      if (variant === "extra-commit") commit(clone, "late.txt", "follow-up\n", "a follow-up after the delivery");
       git(clone, "push", "-q", "origin", "topics/meadow-reed");
       // Local branch known here, as on the server, at the PR head.
       git(repo, "fetch", "-q", "origin", "topics/meadow-reed:topics/meadow-reed");
-      const head = delivered;
+      const head = git(clone, "rev-parse", "HEAD");
       // GitHub squashes the PR onto main; this checkout's local main never catches up.
       git(clone, "switch", "-q", "main");
       git(clone, "merge", "-q", "--squash", "topics/meadow-reed");
       git(clone, "commit", "-q", "-m", "board: topics/meadow-reed (#3395)");
       git(clone, "push", "-q", "origin", "main");
+      // The delivered commit is pushed to the branch only after the PR merged:
+      // the merged head cannot carry it.
+      if (variant === "pushed-after-merge") {
+        git(clone, "switch", "-q", "topics/meadow-reed");
+        delivered = commit(clone, "after.txt", "too late\n", "pushed after the merge");
+        git(clone, "push", "-q", "origin", "topics/meadow-reed");
+        git(repo, "fetch", "-q", "origin", "+topics/meadow-reed:topics/meadow-reed");
+      }
       // GitHub deletes the merged head branch; the checkout drops its copy.
       git(repo, "branch", "-q", "-D", "topics/meadow-reed");
       return { root, repo, delivered, head };
@@ -531,6 +541,28 @@ describe("land vs consegna — su git vero", () => {
       try {
         const res = await land(repo, delivered, async () => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false } }));
         expect(res.status === "skipped" && res.code).toBe("no-branch");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("MERGED pull request whose head descends from the delivery (one more commit before the squash): on main", async () => {
+      const { root, repo, delivered, head } = staleSquash("extra-commit");
+      try {
+        expect(head).not.toBe(delivered);
+        const res = await land(repo, delivered, async () => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false } }));
+        expect(res.status === "skipped" && res.code).toBe("no-branch");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("delivery pushed after the PR merged, so not an ancestor of the merged head: refused, never on main", async () => {
+      const { root, repo, delivered, head } = staleSquash("pushed-after-merge");
+      try {
+        expect(head).not.toBe(delivered);
+        const res = await land(repo, delivered, async () => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false } }));
+        expect(res.status === "skipped" && res.code).toBe("not-on-main");
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
