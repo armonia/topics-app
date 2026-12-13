@@ -31,7 +31,7 @@ import type { ComponentType } from 'react';
 import {
   TRAFFIC_LIGHTS_WIDTH_PX, TRAFFIC_LIGHT_DOT_PX, TRAFFIC_LIGHT_GAP_PX, WINDOW_CONTROLS_INSET_PX, CONTENT_CHROME_INSET_PX, CONTENT_CHROME_INSET_PROPERTY,
 } from '../../lib/shell/windowControlsGeometry';
-import { CHROME_BAR_H, CHROME_ROW_SIDE_PX, ROW_INSET } from '../../lib/selectionStyles';
+import { CHROME_BAR_H, CHROME_BAR_PHONE_H, CHROME_ROW_SIDE_PX, ROW_INSET } from '../../lib/selectionStyles';
 
 // ONE EXPORT IS OVERRIDDEN, and the rest of the facade is left ALONE. Faking the
 // host is not enough: `isTauriWindows` is a module CONSTANT, computed the first
@@ -173,7 +173,7 @@ describe('the reserved room', () => {
     expect(rs).toContain(`const TRAFFIC_LIGHT_DOT: f64 = ${TRAFFIC_LIGHT_DOT_PX}.0;`);
     const range = rs.match(/row\.filter\(\|px\| \((\d+)\.\.=(\d+)\)\.contains\(px\)\)/);
     expect(range).not.toBeNull();
-    for (const row of [CHROME_BAR_H, CHROME_ROW_SIDE_PX]) {
+    for (const row of [CHROME_BAR_H, CHROME_BAR_PHONE_H, CHROME_ROW_SIDE_PX]) {
       expect(row).toBeGreaterThanOrEqual(Number(range![1]));
       expect(row).toBeLessThanOrEqual(Number(range![2]));
     }
