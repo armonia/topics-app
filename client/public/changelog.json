@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.114",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.113",
     "date": "2026-12-13",
     "sections": {
