@@ -1393,9 +1393,9 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 - **WHEN** `ci-state` non esiste
 - **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
 
-#### Scenario: il bump aspetta la coda vuota
-- **WHEN** `auto-bump.yml` sta per spingere il bump e la merge queue di `main` ha dei gruppi
-- **THEN** `scripts/bot-push-main.sh` SHALL aspettare (controllo ogni 45 s) che la coda sia vuota prima del push; a coda vuota SHALL spingere subito; oltre 60 minuti SHALL uscire non-zero con un `::error::` col numero di gruppi, senza spingere
+#### Scenario: il bump spinge solo a coda vuota
+- **WHEN** `auto-bump.yml` sta per spingere il bump
+- **THEN** con gruppi nella merge queue di `main` `scripts/bot-push-main.sh` SHALL non spingere e uscire 4 (il tick dopo riprova, il job resta verde); a coda vuota SHALL spingere; con la coda illeggibile SHALL uscire 1 con un `::error::`, senza spingere. Non SHALL aspettare: la coda si svuota quando l'ultimo gruppo entra in `main`, e un push dopo l'attesa sarebbe comunque rifiutato
 
 ### Requirement: GATE-37 — Il piano e2e della PR sta fuori dal percorso critico e i test dei file toccati girano una volta
 
