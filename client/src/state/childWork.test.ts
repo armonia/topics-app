@@ -3,8 +3,9 @@
  * @covers SUBAGENT-16
  */
 import { describe, expect, test } from 'bun:test';
-import { indexChildren, shownChildState } from './childWork';
-import { agentsAtWorkUnder } from '../../../shared/live-work';
+import { agentsAtWorkText, indexChildren, shownChildState } from './childWork';
+import { agentsAtWorkBreakdown, agentsAtWorkUnder } from '../../../shared/live-work';
+import { t } from '../lib/i18n';
 import type { ChildAgentRow } from '../../../shared/live-work';
 
 const row = (id: string, state: ChildAgentRow['state']): ChildAgentRow => ({
@@ -58,5 +59,37 @@ describe('shownChildState', () => {
   test('the other states pass through', () => {
     expect(shownChildState('waiting', 2, [{ kind: 'command' }])).toBe('waiting');
     expect(shownChildState('ended', 2, [])).toBe('ended');
+  });
+});
+
+describe('agentsAtWorkBreakdown', () => {
+  // The live case of 13/12: a chat whose one child (a coordinator, turn closed)
+  // runs four agents, plus one of its own that is still listed but finished.
+  const tree = [
+    kid('crm', 'root', 'awaiting'),
+    kid('e214', 'crm', 'working'),
+    kid('8086', 'crm', 'working'),
+    kid('6809', 'crm', 'working'),
+    kid('8bb5', 'crm', 'working'),
+    kid('old', 'root', 'ended'),
+  ];
+  const tr = (key: string, vars?: Record<string, string | number>) => t(key, 'it', vars);
+  test('the parent says its four agents go through its one visible child', () => {
+    const b = agentsAtWorkBreakdown(tree, 'root');
+    expect(b).toEqual({ atWork: 4, viaChildren: 1 });
+    expect(agentsAtWorkText(tr, b)).toBe('4 al lavoro tramite 1 sottoagente');
+  });
+  test('the coordinator, whose agents are all direct children, keeps the plain count', () => {
+    const b = agentsAtWorkBreakdown(tree, 'crm');
+    expect(b).toEqual({ atWork: 4, viaChildren: 0 });
+    expect(agentsAtWorkText(tr, b)).toBe('4 sottoagenti al lavoro');
+  });
+  test('work both direct and deeper names every live direct child', () => {
+    const b = agentsAtWorkBreakdown([...tree, kid('solo', 'root', 'working')], 'root');
+    expect(b).toEqual({ atWork: 5, viaChildren: 2 });
+    expect(agentsAtWorkText(tr, b)).toBe('5 al lavoro tramite 2 sottoagenti');
+  });
+  test('the count is the same as agentsAtWorkUnder', () => {
+    expect(agentsAtWorkBreakdown(tree, 'root').atWork).toBe(agentsAtWorkUnder(tree, 'root'));
   });
 });

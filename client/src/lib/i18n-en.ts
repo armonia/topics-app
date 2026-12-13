@@ -284,6 +284,8 @@ const EN = {
   'topic.waitLine.job': 'Background job running',
   'topic.waitLine.agentsOne': '1 sub-agent at work',
   'topic.waitLine.agentsMany': '{n} sub-agents at work',
+  'topic.waitLine.agentsViaOne': '{n} at work through 1 sub-agent',
+  'topic.waitLine.agentsViaMany': '{n} at work through {k} sub-agents',
   'topic.waitLine.resuming': 'About to resume',
   'topic.finishedAgo': '{time} ago',
   'topic.waitingOnSubagent': 'The turn is over: waiting for a sub-agent. It starts writing again when it answers. The chat is free, you can write',
