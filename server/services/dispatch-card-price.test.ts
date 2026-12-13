@@ -8,6 +8,7 @@
  * price of ITS board.
  *
  * @covers KANBAN-75
+ * @covers MACHINE-36
  */
 import { describe, it, expect } from "bun:test";
 import { GATES_CI_CHECK, E2E_CI_CHECK, UNIT_CI_CHECK, type ReviewCheck } from "../../shared/board";
@@ -61,6 +62,7 @@ function prices(o: {
   peaks?: number[];
   cli?: boolean;
   measured?: Record<string, number>;
+  machine?: number | null;
 } = {}) {
   const boards: Record<string, CardPriceBoard> = o.boards ?? { quiet: IN_PLACE_NO_CHECK, repo: { dispatchUseWorktree: true, reviewChecks: [] } };
   return createCardPrices({
@@ -69,6 +71,7 @@ function prices(o: {
     board: (projectId) => boards[projectId],
     taskOf: (taskId) => o.tasks?.[taskId],
     measured: (projectId) => o.measured?.[projectId] ?? null,
+    machineMeasured: () => o.machine ?? null,
   });
 }
 
@@ -249,5 +252,36 @@ describe("reservedMemGB: la riserva scende per card, con la memoria del suo albe
 
   it("the reading of one card is never credited to a card that has none", () => {
     expect(withTrees({ a: 3 }).reservedMemGB([["a", AT], ["b", AT]], NOW)).toBeCloseTo(1 + 4, 6);
+  });
+});
+
+describe("priceFor senza board: il peso misurato sulla macchina al posto dei 4 GB del listino (MACHINE-36)", () => {
+  it("senza misura di macchina (meno di cinque card) resta il listino da 4 GB", () => {
+    expect(prices({ machine: null, peaks: [] }).priceFor(undefined)).toBe(4);
+  });
+  it("una card misurata a 1,8 GB prezza 1,8, non 4", () => {
+    expect(prices({ machine: 1.8 }).priceFor(undefined)).toBeCloseTo(1.8, 6);
+  });
+  it("mai sotto l'agente e i suoi comandi: 1 GB nativo, il picco CLI con la CLI", () => {
+    expect(prices({ machine: 0.5 }).priceFor(undefined)).toBe(1);
+    expect(prices({ machine: 0.5, cli: true }).priceFor(undefined)).toBe(0.5);
+  });
+  it("finché non c'è misura, o è illeggibile, resta il listino", () => {
+    expect(prices({ machine: null }).priceFor(undefined)).toBe(4);
+    expect(prices({ machine: 0 }).priceFor(undefined)).toBe(4);
+    expect(prices({ machine: Number.NaN }).priceFor(undefined)).toBe(4);
+    expect(prices({ machine: Number.POSITIVE_INFINITY }).priceFor(undefined)).toBe(4);
+    const broken = createCardPrices({
+      peaks: () => [], isCliRuntime: () => false, board: () => undefined, taskOf: () => undefined,
+      machineMeasured: () => { throw new Error("misura illeggibile"); },
+    });
+    expect(broken.priceFor(undefined)).toBe(4);
+  });
+  it("una card pesante senza board paga il listino anche con la macchina misurata", () => {
+    expect(prices({ machine: 1.8 }).priceFor(undefined, "heavy")).toBe(4);
+    expect(prices({ machine: 1.8 }).priceFor(null)).toBeCloseTo(1.8, 6);
+  });
+  it("una board standard senza misure non prende il peso della macchina: i suoi check girano qui", () => {
+    expect(prices({ machine: 0.5 }).priceFor("repo")).toBe(4);
   });
 });
