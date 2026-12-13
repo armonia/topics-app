@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.113",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il pannello della domanda resta visibile se la chat è aperta in una finestra (#3368)",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.92",
     "date": "2026-12-11",
     "sections": {
