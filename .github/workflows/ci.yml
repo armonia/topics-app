@@ -1581,7 +1581,7 @@ jobs:
 
       # The wait for an empty merge queue before the release bump push. The failure it
       # guards: a bump pushed under a full queue restarts every group. No network.
-      - name: Attesa della coda di merge prima del bump (bot-push-main)
+      - name: Wait for an empty merge queue before the release bump (bot-push-main)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/bot-push-main.queue.test.sh
 

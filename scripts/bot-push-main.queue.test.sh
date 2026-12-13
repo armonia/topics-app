@@ -40,7 +40,7 @@ case_ full-then-empty-waits      0 1 "3 2 0"
 case_ always-full-hits-the-cap   3 0 "4"
 case_ other-callers-do-not-wait  0 1 "9" ""
 # The wait really slept between checks, and the cap error names the group count.
-[ "$(wc -l < "$tmp/full-then-empty-waits/sleeps")" = 2 ] || { echo "FAIL no sleep between checks"; fail=1; }
+[ "$(wc -l < "$tmp/full-then-empty-waits/sleeps" | tr -d ' ')" = 2 ] || { echo "FAIL no sleep between checks"; fail=1; }
 out=$(STATE="$tmp/cap-msg" QUEUE_SIZES=4 PATH="$tmp/bin:$PATH" RUNNER_TEMP="$tmp" GITHUB_REPOSITORY=o/r \
   BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_QUEUE_POLL=30 BOT_PUSH_QUEUE_CAP=120 bash "$here/bot-push-main.sh" 2>&1 || true)
 case "$out" in *"::error::"*"last count: 4"*) ;; *) echo "FAIL cap error without the count: $out"; fail=1 ;; esac
