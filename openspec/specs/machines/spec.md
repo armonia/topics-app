@@ -300,3 +300,17 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 - **GIVEN** a card requiring `tool:ssh`, a free Mac with `ssh` on its PATH and no node declaring `ssh`
 - **THEN** the Mac SHALL count `ssh` as declared by default (it holds the owner's keys) and MAY start the card
 - **AND** a machine without `ssh` SHALL leave the card waiting with a readable reason naming the tool
+
+### Requirement: MACHINE-34 - Every node is admitted on its measured RAM, the Windows PC included
+
+`readAvailableMemoryMb` SHALL report the free memory on Windows too (`os.freemem()`, the kernel's available physical memory), so the Windows PC's `/api/version` carries `freeMemoryMb` and `effectiveSlots` admits it on the RAM it reports (reserve plus the per-card working set), like the Linux node. A platform with no reading SHALL still report nothing (never zero), and the declared seats apply only then.
+
+MISURA: `bun test server/lib/available-memory.test.ts` green.
+
+#### Scenario: Windows reports its available memory
+- **GIVEN** a Windows node whose `os.freemem()` is 12 GiB
+- **THEN** the reading SHALL be 12288 MB
+
+#### Scenario: no figure on Windows
+- **GIVEN** `os.freemem()` throws or answers 0
+- **THEN** the reading SHALL be null, and the node keeps its declared seats

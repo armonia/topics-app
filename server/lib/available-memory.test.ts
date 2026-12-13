@@ -22,6 +22,11 @@ describe("available memory per platform", () => {
     expect(parseLinuxMemory("MemTotal: 32000000 kB\nMemAvailable:    8388608 kB\n")).toBe(8192);
     expect(readAvailableMemoryMb({ platform: "linux", readLinuxMemory: () => "MemAvailable: 2097152 kB\n", readVmStat: () => null })).toBe(2048);
   });
+  it("windows: os.freemem(), the available physical memory (MACHINE-34)", () => {
+    expect(readAvailableMemoryMb({ platform: "win32", readLinuxMemory: () => null, readVmStat: () => null, readFreeBytes: () => 12 * 1024 * 1024 * 1024 })).toBe(12288);
+    expect(readAvailableMemoryMb({ platform: "win32", readLinuxMemory: () => null, readVmStat: () => null, readFreeBytes: () => 0 })).toBeNull();
+    expect(readAvailableMemoryMb({ platform: "win32", readLinuxMemory: () => null, readVmStat: () => null, readFreeBytes: () => { throw new Error("no freemem"); } })).toBeNull();
+  });
   it("no reliable figure: null, never zero", () => {
     expect(readAvailableMemoryMb({ platform: "darwin", readLinuxMemory: () => null, readVmStat: () => "garbage" })).toBeNull();
     expect(readAvailableMemoryMb({ platform: "darwin", readLinuxMemory: () => null, readVmStat: () => { throw new Error("no vm_stat"); } })).toBeNull();
