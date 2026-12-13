@@ -49,6 +49,13 @@ async function createTask(request: any, body: Record<string, unknown>): Promise<
   return task;
 }
 
+// A card queued behind another waits, so Todo folds it under «Waiting»: open the group.
+async function openWaitingGroup(page: Page) {
+  const toggle = page.getByTestId("kanban-todo-waiting-toggle");
+  await expect(toggle).toBeVisible({ timeout: 10000 });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function openProjectBoard(page: Page) {
   const projectsSection = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await projectsSection.count()) > 0) {
@@ -108,6 +115,7 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openWaitingGroup(page);
     const card = page.locator(`[data-task-card="${dipendente.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     // The board carries TWO cards (the epic and the dependent one): the blocker
@@ -180,6 +188,7 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openWaitingGroup(page);
     const card = page.locator(`[data-task-card="${blocked.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     await expect(card.getByTestId("card-blocked-by")).toContainText(`aspetta: ${SHORT_BLOCKER}`);
