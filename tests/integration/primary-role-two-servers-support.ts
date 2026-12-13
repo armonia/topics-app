@@ -68,17 +68,27 @@ export const logOf = (s: ServerUnderTest) => {
 // draw of every dynamic port and one retry turns that race into a flake nobody
 // chases instead of a red `unit` job.
 export async function boot(s: ServerUnderTest): Promise<void> {
+  // The ports are drawn HERE on the first boot, not in `makeServer`: that runs
+  // at test discovery, and a free port held idle for the minutes the fleet
+  // takes to boot and pair (the third server boots last) is a port the kernel
+  // hands to anybody else's outgoing socket in the meantime. Later boots keep
+  // the numbers, because the pairing already recorded them in the other servers.
+  if (s.boots === 0) redrawPorts(s);
   try {
     await bootOnce(s);
   } catch (err) {
     const log = logOf(s);
     if (!/EADDRINUSE/.test(log)) throw err;
-    s.port = freePort();
-    s.tunnelPort = freePort();
-    s.tunnelHttpPort = freePort();
-    s.modelProxyPort = freePort();
+    redrawPorts(s);
     await bootOnce(s);
   }
+}
+
+function redrawPorts(s: ServerUnderTest): void {
+  s.port = freePort();
+  s.tunnelPort = freePort();
+  s.tunnelHttpPort = freePort();
+  s.modelProxyPort = freePort();
 }
 
 export async function bootOnce(s: ServerUnderTest): Promise<void> {
@@ -129,14 +139,18 @@ export async function bootOnce(s: ServerUnderTest): Promise<void> {
   // still booting is exactly how the orphans of card 617a7a68 were born.
   guardAgainstOrphans({ groupLeaderPid: s.child.pid, root: s.root });
   if (!running.includes(s)) running.push(s);
-  const until = Date.now() + slackMs(90_000);
+  const startedAt = Date.now();
+  const until = startedAt + slackMs(90_000);
   while (Date.now() < until) {
     if (s.child.exitCode !== null) break;
-    const res = await fetch(`${base(s)}/api/system/status`).catch(() => null);
+    // A probe that never answers (a socket accepted by something that is not
+    // our server, or a server stuck mid-boot) must not outlive the deadline.
+    const res = await fetch(`${base(s)}/api/system/status`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
     if (res?.ok) return;
     await Bun.sleep(200);
   }
-  throw new Error(`server ${s.name} boot ${s.boots} did not answer\n${logOf(s)}`);
+  const alive = s.child.exitCode === null;
+  throw new Error(`server ${s.name} boot ${s.boots} did not answer (${alive ? "process alive, never answered" : `process exited with ${s.child.exitCode}`}, port ${s.port}, after ${Math.round((Date.now() - startedAt) / 1000)}s)\n${logOf(s)}`);
 }
 
 export async function stop(s: ServerUnderTest): Promise<void> {
