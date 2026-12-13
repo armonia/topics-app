@@ -10,7 +10,7 @@ import { nodeBlocked, wakeBreaker, wakeProbe } from "./wake-breaker";
 import { setNodeWaking } from "./dispatch-block-signal";
 import { defaultLifecycleHooks } from "./lifecycle-hooks";
 import { homedir } from "node:os";
-import { needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
+import { createSentLedger, needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
 import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
@@ -36,17 +36,7 @@ export function createOverflow(ctx: DispatcherCtx) {
    * Cards sent to each node since its last RAM/CPU reading: they are not in its
    * free RAM yet, so they spend the step that reading opened (MACHINE-35).
    */
-  const sentSince = new Map<string, { at: number; sent: number }>();
-  function withSent(m: OverflowMachine): OverflowMachine {
-    if (m.kind !== "node" || m.resourcesAtMs === undefined) return m;
-    const s = sentSince.get(m.id);
-    return { ...m, sentSinceReading: s && s.at === m.resourcesAtMs ? s.sent : 0 };
-  }
-  function noteSent(m: OverflowMachine): void {
-    if (m.kind !== "node" || m.resourcesAtMs === undefined) return;
-    const s = sentSince.get(m.id);
-    sentSince.set(m.id, { at: m.resourcesAtMs, sent: s && s.at === m.resourcesAtMs ? s.sent + 1 : 1 });
-  }
+  const { withSent, noteSent } = createSentLedger();
   /** The card's pinned machine declares 0 slots: it takes no new card, pinned ones included. */
   function pinnedMachineDrained(task: Task): boolean {
     if (!task.machineId || !deps.overflowMachines) return false;

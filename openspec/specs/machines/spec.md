@@ -331,6 +331,14 @@ MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib
 - **GIVEN** a node read at 61% and then at 59%
 - **THEN** its gate SHALL stay closed until a reading under 50%
 
+#### Scenario: restart
+- **GIVEN** a primary just restarted (no gate state) and a first reading at 55%
+- **THEN** the gate SHALL start closed
+
+#### Scenario: same reading, two rounds
+- **GIVEN** two dispatch rounds on the same reading
+- **THEN** the second SHALL add no card past the 2 the reading opened
+
 #### Scenario: stepped growth
 - **GIVEN** a node under the threshold with plenty of RAM
 - **THEN** it SHALL take at most 2 new cards per reading

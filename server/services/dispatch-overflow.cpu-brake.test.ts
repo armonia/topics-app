@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import {
-  cpuGateClosed, effectiveSlots, overflowMachinesFrom, NODE_CARD_PRICE_MB, NODE_READING_MAX_AGE_MS, NODE_SAFETY_CEILING, NODE_STEP_PER_READING,
+  cpuGateClosed, createSentLedger, effectiveSlots, overflowMachinesFrom, NODE_CARD_PRICE_MB, NODE_READING_MAX_AGE_MS, NODE_SAFETY_CEILING, NODE_STEP_PER_READING,
   type OverflowMachine,
 } from "./dispatch-overflow";
 
@@ -81,5 +81,23 @@ describe("the rule follows the declared capability: a daemon that declares the r
     expect(declares!.daemonOutdated).toBeUndefined();
     expect(older!.resourceReport).toBeUndefined();
     expect(older!.daemonOutdated).toBe(true);
+  });
+});
+
+describe("two dispatch rounds on the same reading share one step", () => {
+  it("the second round adds nothing once the first sent 2; a new reading opens 2 again", () => {
+    const ledger = createSentLedger();
+    let running = 0;
+    for (let round = 0; round < 2; round++) {
+      for (;;) {
+        const m = ledger.withSent(pc());
+        if (running >= effectiveSlots(m, running, NOW)) break;
+        ledger.noteSent(m);
+        running++;
+      }
+    }
+    expect(running).toBe(NODE_STEP_PER_READING);
+    const next = ledger.withSent(pc({ resourcesAtMs: NOW + 30_000 }));
+    expect(effectiveSlots(next, running, NOW + 30_000)).toBe(running + NODE_STEP_PER_READING);
   });
 });

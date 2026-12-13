@@ -137,6 +137,28 @@ function legacyNodeSlots(m: OverflowMachine, running: number, declared: number):
   return Math.min(ceiling, Math.max(0, running) + extra);
 }
 
+/**
+ * Cards sent to each node since its last RAM/CPU reading: they are not in its
+ * free RAM yet, so they spend the step that reading opened (MACHINE-35). A new
+ * reading (a new `resourcesAtMs`) starts the count again.
+ */
+export function createSentLedger() {
+  const sent = new Map<string, { at: number; n: number }>();
+  const countFor = (m: OverflowMachine) => {
+    const s = sent.get(m.id);
+    return s && s.at === m.resourcesAtMs ? s.n : 0;
+  };
+  return {
+    withSent(m: OverflowMachine): OverflowMachine {
+      return m.kind !== "node" || m.resourcesAtMs === undefined ? m : { ...m, sentSinceReading: countFor(m) };
+    },
+    noteSent(m: OverflowMachine): void {
+      if (m.kind !== "node" || m.resourcesAtMs === undefined) return;
+      sent.set(m.id, { at: m.resourcesAtMs, n: countFor(m) + 1 });
+    },
+  };
+}
+
 /** Whether a node's CPU gate is closed, given whether it was closed before (hysteresis, MACHINE-35). */
 export function cpuGateClosed(busyPercent: number, wasClosed: boolean): boolean {
   if (busyPercent >= NODE_CPU_CLOSE_PERCENT) return true;
