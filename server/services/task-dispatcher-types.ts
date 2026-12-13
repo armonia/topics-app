@@ -1,4 +1,5 @@
 /** Dispatcher contract: the injected dependencies and the public surface, split out of task-dispatcher.ts (types only). */
+import type { DispatchCapacity } from "../../shared/board-contract";
 import { type Task, type TaskService } from "./tasks";
 import { type SessionUsage } from "./transcript-usage";
 import { type ActivityLogEntry } from "../db/activity-log";
@@ -690,7 +691,7 @@ export interface TaskDispatcher {
    * client needs to tell "the Mac is full" apart from "the Mac is full AND
    * there is nowhere else to send a card" (`/api/system/dispatch-capacity`).
    */
-  nodeStatus(): { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; daemonOutdated?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
+  nodeStatus(): NonNullable<DispatchCapacity["nodes"]>;
   /**
    * The sessions those runs are bound to (setup slots, still without one, are
    * left out). A card turn streams through /api/chat, so the restart gate
