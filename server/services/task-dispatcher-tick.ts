@@ -179,6 +179,7 @@ export function createTick(ctx: DispatcherCtx) {
         toldExhausted = true;
       } catch { /* il task può essersi mosso */ }
     }
+    ctx.hold.fallback.giveBack(todos);
     todos = todos
       .filter((t) => !t.assignedTopicId && t.dispatchAttempts < settings.dispatchRetryCap)
       // Deferral gate: a task the agent parked with an external-condition wait
@@ -189,7 +190,10 @@ export function createTick(ctx: DispatcherCtx) {
       // attempt, no chip). Same predicate as the claim CAS, so no divergence.
       .filter((t) => { try { return !deps.svc.isDispatchBlocked(t.id); } catch { return true; } })
       .filter((t) => {
-        const wait = ctx.hold.taskPlanWait(t, t.model ?? (settings.dispatchModel !== "auto" ? settings.dispatchModel : undefined), true);
+        const modelOf = () => t.model ?? (settings.dispatchModel !== "auto" ? settings.dispatchModel : undefined);
+        let wait = ctx.hold.taskPlanWait(t, modelOf(), true);
+        // A wall of days moves the card to an engine with quota (or says it waits for the reserve).
+        if (wait && ctx.hold.fallback.onWall(t, wait) === "moved") wait = ctx.hold.taskPlanWait(t, modelOf(), true);
         if (!wait) { planHeldNoted.delete(t.id); return true; }
         // THE CHIP IS NOT A QUESTION. A wall of days needs a person, and the
         // chip is read by whoever already has the board open on that card: the

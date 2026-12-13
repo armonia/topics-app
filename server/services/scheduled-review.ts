@@ -70,7 +70,14 @@ export interface ScheduledReviewCard {
   description?: string;
   /** The board declares a bar (a check of its own, or a row on the card). `false` = nothing could ever be green. */
   boardHasBar?: boolean;
+  /** Who decided the land (`human` or `auto`), once somebody did. */
+  landIntent?: string | null;
+  /** The card's phase (`ci` once the land is decided and the CI phase owns it). */
+  stage?: string | null;
 }
+
+/** A card with a land decided, or in the CI phase, has finished its review round: the CI phase decides from there. */
+export const inCiPhase = (card: { landIntent?: string | null; stage?: string | null }): boolean => !!card.landIntent || card.stage === "ci";
 
 /** What one call of the reviewer model is asked beyond the plain judgement. */
 export interface SenseOptions {
@@ -138,6 +145,8 @@ export interface ScheduledReviewDeps {
   /** Write one outcome of a pass in the table of outcomes. */
   record?(entry: OutcomeRecord): void;
   turnIsLive(card: ScheduledReviewCard): boolean;
+  /** Read the card again: has it entered the CI phase or had its land decided since the pass was queued? */
+  decidedSince?(card: ScheduledReviewCard): boolean;
   /** Send the card back to its agent with `why`; `true` = it left review. */
   bounce(card: ScheduledReviewCard, why: string): boolean;
   /** Answer the agent's technical question and send the card back; `true` = it left review. */
@@ -166,7 +175,7 @@ const short = (commit: string) => commit.slice(0, 8);
 
 /** Is this card due for a pass at `nowMs`? Pure: age and stamp only. */
 export function scheduledReviewDue(card: ScheduledReviewCard, nowMs: number, everyMinutes: number, opts: { immediate?: boolean; noDelivery?: boolean } = {}): boolean {
-  if (everyMinutes <= 0 || card.status !== "review") return false;
+  if (everyMinutes <= 0 || card.status !== "review" || inCiPhase(card)) return false;
   // A card with no branch and no commit is due only where the board covers it (`noDelivery`); one with half a delivery never is.
   if (!(opts.noDelivery && !card.deliveryBranch && !card.deliveryCommit) && (!card.deliveryBranch || !card.deliveryCommit)) return false;
   const every = everyMinutes * 60_000;
@@ -211,7 +220,18 @@ const pass = (outcome: ScheduledReviewOutcome, reason = ""): Pass => ({ outcome,
 
 /** One card's pass. The caller has already checked `scheduledReviewDue`. */
 export async function reviewScheduled(card: ScheduledReviewCard, deps: ScheduledReviewDeps, now: Date = new Date()): Promise<ScheduledReviewOutcome> {
-  const { outcome, reason } = await passOnCard(card, deps, now);
+  // A pass queued before the card entered the CI phase must not write into it: every write door re-reads the card first.
+  const decided = () => deps.decidedSince?.(card) === true;
+  const guarded: ScheduledReviewDeps = {
+    ...deps,
+    bounce: (c, why) => (decided() ? false : deps.bounce(c, why)),
+    answer: (c, text) => (decided() ? false : deps.answer(c, text)),
+    clear: (c, note) => { if (!decided()) deps.clear(c, note); },
+    land: async (c) => (decided() ? false : deps.land(c)),
+    close: (c, proof) => (decided() ? false : deps.close(c, proof)),
+    closeWithProof: deps.closeWithProof ? (c, proof) => (decided() ? false : deps.closeWithProof!(c, proof)) : undefined,
+  };
+  const { outcome, reason } = decided() ? pass("skipped") : await passOnCard(card, guarded, now);
   if (outcome === "skipped") return outcome;
   if (card.deliveryCommit) deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} ${short(card.deliveryCommit)} ${outcome}`);
   try { deps.record?.({ taskId: card.id, commit: card.deliveryCommit, outcome, reason: reason.slice(0, 400), at: now.toISOString() }); }

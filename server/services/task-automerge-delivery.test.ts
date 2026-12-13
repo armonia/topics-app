@@ -491,6 +491,43 @@ describe("land vs consegna — su git vero", () => {
     }
   }, 30_000);
 
+  /**
+   * Card ee39c6ef: the card edits the top of a file, main edits its bottom, the
+   * realign merge brings that in, and the head is squashed onto main. The
+   * recorded delivery A holds the file without main's edit, so it no longer
+   * matches main by content, while the branch head does.
+   */
+  test("delivered commit predates a realign that was squashed: the branch head proves it landed", async () => {
+    const { root, repo, clone } = remoteCardRepo();
+    try {
+      const lines = (top: string, bottom: string) => `${top}\n${Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n")}\n${bottom}\n`;
+      commit(repo, "shared.txt", lines("top", "bottom"), "shared file");
+      git(repo, "push", "-q", "origin", "main");
+      git(clone, "fetch", "-q", "origin");
+      git(clone, "switch", "-q", "-c", "topics/realigned-squashed", "origin/main");
+      const delivered = commit(clone, "shared.txt", lines("top by card", "bottom"), "the card's own work");
+      git(clone, "push", "-q", "origin", "topics/realigned-squashed");
+
+      commit(repo, "shared.txt", lines("top", "bottom by main"), "main moves while the card is in review");
+      git(repo, "push", "-q", "origin", "main");
+      git(clone, "fetch", "-q", "origin");
+      git(clone, "merge", "-q", "--no-edit", "-m", "Riporta origin/main nel ramo prima del land", "origin/main");
+      git(clone, "push", "-q", "origin", "topics/realigned-squashed");
+
+      // The merge queue squashes the head onto main.
+      git(repo, "fetch", "-q", "origin");
+      git(repo, "merge", "-q", "--squash", "origin/topics/realigned-squashed");
+      git(repo, "commit", "-q", "-m", "squash of the card");
+      git(repo, "push", "-q", "origin", "main");
+
+      const res = await landRemoteCard(repo, { deliveryBranch: "topics/realigned-squashed", priorBranch: null }, delivered);
+
+      expect(res.status).toBe("nothing");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   test("no branch and the delivered commit already on main: still no-branch", async () => {
     const { root, repo } = remoteCardRepo();
     try {
