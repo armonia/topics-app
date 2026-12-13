@@ -86,6 +86,12 @@ export interface IntegrationQueueDeps {
    */
   viaMergeQueue?(projectId: string, taskId: string): Promise<boolean>;
   /**
+   * True when the card's work is ALREADY on main through its merged pull request: there is nothing left to
+   * integrate, and a branch deleted after the squash cannot be measured at all (its repo is not found,
+   * card bff04b52). The land closes it on that proof. False on any doubt.
+   */
+  alreadyMerged?(projectId: string, taskId: string): Promise<boolean>;
+  /**
    * The cards are ALREADY on main (the `after` rule of the CI phase): the measure reads main as it is,
    * so cutting the batch in halves would measure the same commit again and again. A green means "main
    * is fine with these".
@@ -172,10 +178,21 @@ export function createIntegrationQueue(deps: IntegrationQueueDeps): IntegrationQ
   async function round(projectId: string, all: string[]): Promise<void> {
     // Cards behind a certain merge queue land at once: the queue's merge group is their measure.
     let batch = all;
+    if (deps.alreadyMerged && !deps.landed) {
+      const merged: string[] = [];
+      for (const id of batch) if (await deps.alreadyMerged(projectId, id).catch(() => false)) merged.push(id);
+      batch = batch.filter((id) => !merged.includes(id));
+      for (const id of merged) {
+        limit.delete(id);
+        if (!deps.stillWanted(projectId, id)) continue;
+        await deps.land(projectId, id).catch((err) => log(`[integration] land fallito per ${id}: ${String(err)}`));
+      }
+      if (!batch.length) return;
+    }
     if (deps.viaMergeQueue && !deps.landed) {
       const direct: string[] = [];
-      for (const id of all) if (await deps.viaMergeQueue(projectId, id).catch(() => false)) direct.push(id);
-      batch = all.filter((id) => !direct.includes(id));
+      for (const id of batch) if (await deps.viaMergeQueue(projectId, id).catch(() => false)) direct.push(id);
+      batch = batch.filter((id) => !direct.includes(id));
       for (const id of direct) {
         limit.delete(id);
         if (!deps.stillWanted(projectId, id)) continue;
