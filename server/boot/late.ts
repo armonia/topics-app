@@ -21,7 +21,7 @@ import type { CtxRipresa } from "../lib/ripresa-boot";
 import type { createTaskDispatcher } from "../services/task-dispatcher";
 import type { MailWaits } from "../mail/waits/service";
 import type { MailRules } from "../mail/rules/engine";
-import type { MailWait } from "../mail/waits/store";
+import type { ChatWakeTarget } from "../mail/waits/chat-wake";
 
 export const late = {
   scheduledCardTestNow: null as Date | null,
@@ -103,7 +103,7 @@ export const late = {
   // Built later than the closures that read them; the stage that owns each assigns it right after it is declared.
   taskDispatcher: undefined as unknown as ReturnType<typeof createTaskDispatcher>,
   /** The wake of a chat that waits for a mail: filled once the boot has the chat route (`reattach.ts`); until then the wake stays owed. */
-  mailWakeChat: null as ((wait: MailWait) => Promise<"done" | "retry" | "gone">) | null,
+  mailWakeChat: null as ((wait: ChatWakeTarget) => Promise<"done" | "retry" | "gone">) | null,
   /** The waits for a mail, for the routes and tools that create and cancel them. */
   mailWaits: null as MailWaits | null,
   mailRules: null as MailRules | null,
