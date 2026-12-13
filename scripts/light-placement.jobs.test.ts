@@ -5,7 +5,7 @@
  * statically (include/exclude, fromJSON, a reusable workflow): then update the constant by hand or simplify the job.
  * Why a test and not a runtime parser: three verifiers in a row (12/12) found shapes a hand-made awk undercounted.
  *
- * @covers GATE-25, GATE-30
+ * @covers GATE-25, GATE-30, GATE-38
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -80,5 +80,15 @@ describe("countLightJobs", () => {
   }
   test("a reusable workflow fed the label fails", () => {
     expect(() => countLightJobs(job(`  r:\n    needs: light-placement\n    uses: ./.github/workflows/x.yml\n    with:\n      label: \${{ needs.light-placement.outputs.label }}\n`))).toThrow(/by hand/);
+  });
+});
+
+describe("the governed node runners serve the light pool (GATE-38)", () => {
+  test("runners 1..N register with permanent-light and a booking lifts it", () => {
+    const runners = readFileSync(join(root, "deploy/permanent-node/ci-runners.sh"), "utf8");
+    expect(runners).toContain('[ "$i" -le "$N_GOVERNED_LIGHT" ] && l=$l,permanent-light ;;');
+    expect(runners).toContain("N_GOVERNED_LIGHT=\${N_GOVERNED_LIGHT:-2}");
+    const reserve = readFileSync(join(root, "scripts/ci-permanent-reserve.sh"), "utf8");
+    expect(reserve).toContain('HELD_LABELS=${HELD_LABELS:-"permanent-overflow permanent-light"}');
   });
 });

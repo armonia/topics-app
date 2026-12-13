@@ -85,8 +85,19 @@ A mail SHALL be sent through the delivery register of the schedule engine (rule 
 - **THEN** two questions are asked and, both confirmed, two mails leave
 
 ### Requirement: MAIL-09 — Declared automatic rules, never a send
-Each mailbox SHALL have ordered rules whose actions are: alert the owner, create a card with a fixed text (mailbox, sender, message id; neither subject nor body, never started by itself), prepare a draft when the adapter can. No send action exists, and the actions of a rule on a mail happen once even with a stop halfway.
+Each mailbox SHALL have ordered rules whose actions are: alert the owner, create a card with a fixed text (mailbox, sender, message id; neither subject nor body, never started by itself), prepare a draft when the adapter can, deliver the mail into a named chat as data. No send action exists, and the actions of a rule on a mail happen once even with a stop halfway.
 
 #### Scenario: A stop halfway through the actions
 - **WHEN** the server stops after the first action of a rule
 - **THEN** at restart the missing actions run once and the done ones do not
+
+### Requirement: MAIL-10 — The answer to a sent mail comes back to the chat that sent it
+When a mail arrives whose `In-Reply-To` is a mail that `send_mail` delivered from a chat, the server SHALL deliver one turn into that chat within the next rounds of the inbox, once, whatever the rules of the mailbox say (also with its rules switched off). The turn carries the headers as data and, only when the sender is verified as in MAIL-04, the provider's excerpt; never the body. A reply to a mail no chat sent starts nothing. A chat that is busy is tried again at the next round; a chat that is closed ends the action as failed with its reason.
+
+#### Scenario: The reply appears in the origin chat
+- **WHEN** an agent sent a mail from a chat and the answer arrives in the mailbox
+- **THEN** the chat receives one turn with sender, subject and excerpt, and a second look at the same message adds none
+
+#### Scenario: A reply from a sender that is not verified
+- **WHEN** the answer fails the sender verification
+- **THEN** the turn carries the headers and says the sender is not verified, with no excerpt
