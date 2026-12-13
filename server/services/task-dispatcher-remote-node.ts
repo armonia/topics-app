@@ -41,6 +41,7 @@ import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { SERVER_RESTART_NOTE } from "./rework-notes";
 
 /**
@@ -307,8 +308,6 @@ export interface RemoteNodeHost {
   measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
   /** The publish check of a planted node delivery; a string = the refusal, and the card does not enter review. */
   publishDelivery?: (taskId: string) => Promise<string | null>;
-  /** How long the publish check may take before the card is parked; 10 minutes when unset. */
-  publishCeilingMs?: number;
   /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
   /**
@@ -399,6 +398,15 @@ export interface RemoteNodeLane {
 
 /** Longest a pre-review measure may hold a card out of the sweeps. */
 const MEASURE_BEFORE_REVIEW_CEILING_MS = 90 * 60_000;
+/**
+ * Longest a node delivery waits for its branch to be published before it is parked. The push behind it runs the
+ * pre-push hooks (push-guard, the repo checks) and has its own deadline, SPAWN_TIMEOUT.commit: a shorter ceiling
+ * parks a card whose push is still running and lands a moment later. On 13/12/2026 a 30 s ceiling parked 14 node
+ * deliveries in one night while the hooks took 25-50 s on a loaded Mac. The margin past the push deadline lets a push
+ * that times out usually report its own error first; the later git steps have their own deadlines and may still run
+ * past this ceiling, and then the card is parked, never lost.
+ */
+export const NODE_PUBLISH_CEILING_MS = SPAWN_TIMEOUT.commit + 30_000;
 
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const { svc, log, emit, inFlight, releaseAndEmit } = host;
@@ -451,13 +459,6 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const proving = new Set<string>();
   /** Cards whose delivery is being measured before review: no run is open, but nobody else may take them. */
   const measuringBeforeReview = new Set<string>();
-  /**
-   * How long a node delivery waits for its branch to be published before the push counts as slow. Passing it is NOT
-   * a refusal (the pre-push hook plus a loaded machine finish and succeed a minute later): the wait goes on, up to
-   * PUBLISH_HARD_CAP_MS, and only a push that fails or hangs past the cap parks the card.
-   */
-  const PUBLISH_CEILING_MS = host.publishCeilingMs ?? 600_000;
-  const PUBLISH_HARD_CAP_MS = PUBLISH_CEILING_MS * 6;
 
   /**
    * Consecutive STARTS of a task answered with a cloud account error
@@ -1491,12 +1492,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       if (planted.planted && !l.dispatchError) {
         const publish = host.publishDelivery;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const slowTimer = setTimeout(() => log(`nodo: il push del ramo \`${branch}\` supera ${PUBLISH_CEILING_MS / 1000} s, continuo ad aspettarlo`), PUBLISH_CEILING_MS);
         const refusal = await Promise.race([
           publish ? publish(taskId) : Promise.resolve(`the publish check is not wired, the branch \`${branch}\` cannot be verified on origin`),
-          new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${PUBLISH_HARD_CAP_MS / 1000} s`), PUBLISH_HARD_CAP_MS); }),
+          new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${NODE_PUBLISH_CEILING_MS / 1000} s`), NODE_PUBLISH_CEILING_MS); }),
         ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
-          .finally(() => { clearTimeout(timer); clearTimeout(slowTimer); });
+          .finally(() => clearTimeout(timer));
         const card = svc.get(taskId)?.task;
         if (refusal && card) { parkNodeCard(card, `La consegna del nodo «${name}» non è in review: ${refusal}`); return; }
       }

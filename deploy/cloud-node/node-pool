@@ -12,7 +12,8 @@ guardiano fa sì che quel nodo esista quando serve e non costi quando non serve.
   node-pool stato       posti, server, spesa del mese del pool
   node-pool spegni      cancella subito ogni server del pool
   node-pool permanent-ci    installa o riallinea i runner della CI sul nodo permanente (deploy/permanent-node/ci-runners.sh)
-  node-pool permanent-overflow-label  SOLO l'etichetta permanent-overflow via API ai runner 1..N vivi: nessun riavvio
+  node-pool permanent-overflow-label  SOLO le etichette via API, nessun riavvio: permanent-overflow ai runner 1..N vivi,
+                        permanent-light ai runner 1..2 (GATE-38, deploy/permanent-node/light-label.md)
   node-pool uplink      only the uplink half of giro: on a secondary, tunnel to the primary up and paired as a node
   node-pool handover-check  exit 0 only once a real handover named this host primary (ExecStartPre, see below)
   node-pool --selftest  le decisioni pure, senza rete
@@ -1053,19 +1054,27 @@ def push_permanent_files(ip, known):
 
 
 OVERFLOW_LABEL = "permanent-overflow"
+# Also carried by the governed runners 1..N (12/12): a queued light job is the only thing that wakes a paused
+# runner, so without this label the four of them sat paused while GitHub was full (scripts/light-placement.sh).
+LIGHT_LABEL = "permanent-light"
+# Only the first runners carry it: a light job that wakes and occupies a runner leaves it unbookable, so the rest stay
+# free for the pn-* bookings of merge groups and pushes (same number as N_GOVERNED_LIGHT in ci-runners.sh).
+LIGHT_GOVERNED = 2
 
 
-def overflow_targets(runners, n):
-    """Ids dei runner governati 1..n del nodo permanente senza OVERFLOW_LABEL (scripts/light-placement.sh).
+def overflow_targets(runners, n, label=OVERFLOW_LABEL):
+    """Ids dei runner governati 1..n del nodo permanente senza `label` (OVERFLOW_LABEL o LIGHT_LABEL) (scripts/light-placement.sh).
     Mai node-0 (esente dal governatore, prepara main) né i light; salta chi ha il marker -held o
     un'etichetta pn-*: è prenotato da un run (anche prima del deploy, senza marker) e
     ci-permanent-reserve.sh gli ridà l'etichetta al rilascio."""
+    if label == LIGHT_LABEL:
+        n = min(n, LIGHT_GOVERNED)
     want = {f"topics-permanent-node-{i}" for i in range(1, n + 1)}
     out = []
     for r in runners:
         names = {l.get("name") for l in r.get("labels", [])}
         booked = any(str(x).startswith("pn-") for x in names)
-        if r.get("name") in want and not booked and not names & {OVERFLOW_LABEL, OVERFLOW_LABEL + "-held"}:
+        if r.get("name") in want and not booked and not names & {label, label + "-held"}:
             out.append(r["id"])
     return sorted(out)
 
@@ -1084,11 +1093,12 @@ def add_overflow_label():
         print("node-pool: lista runner illeggibile, etichetta overflow non aggiunta", file=sys.stderr)
         return 1
     bad = 0
-    for rid in overflow_targets(runners, CI_RUNNERS):
-        a = subprocess.run(["gh", "api", "-X", "POST", f"repos/{CI_REPO}/actions/runners/{rid}/labels",
-                            "-f", f"labels[]={OVERFLOW_LABEL}"], capture_output=True, text=True, timeout=60)
-        print(f"runner {rid}: +{OVERFLOW_LABEL}" if a.returncode == 0 else f"runner {rid}: {a.stderr.strip()}")
-        bad |= a.returncode != 0
+    for label in (OVERFLOW_LABEL, LIGHT_LABEL):
+        for rid in overflow_targets(runners, CI_RUNNERS, label):
+            a = subprocess.run(["gh", "api", "-X", "POST", f"repos/{CI_REPO}/actions/runners/{rid}/labels",
+                                "-f", f"labels[]={label}"], capture_output=True, text=True, timeout=60)
+            print(f"runner {rid}: +{label}" if a.returncode == 0 else f"runner {rid}: {a.stderr.strip()}")
+            bad |= a.returncode != 0
     return int(bad)
 
 
@@ -1611,15 +1621,27 @@ def sync_repo(sl, origin, repo, git_name, git_email):
     branch = head.split("/", 1)[1]
     ref = f"refs/remotes/origin/{branch}"
     bundle = os.path.join(ST, f"{name}-{os.getpid()}{BUNDLE_SUFFIX}")
+    # Only the commits the node lacks travel. A bundle of the whole history (topics-app: ~250 MB) went at
+    # every card dispatch, up to 80 times a day: tens of GB of home upload at 4 MB/s, the line saturated.
+    have = ssh(sl["ip"], f"su - topics -c 'git -C {d} rev-parse -q --verify {ref}' 2>/dev/null", timeout=60)
+    base = (have.stdout or "").strip() if have.returncode == 0 else ""
+    tip = subprocess.run(["git", "-C", repo, "rev-parse", ref], capture_output=True, text=True).stdout.strip()
+    if base and base == tip:
+        revs = None   # already there: no bundle at all
+    elif base and subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", base, ref], capture_output=True).returncode == 0:
+        revs = [ref, f"^{base}"]
+    else:
+        revs = [ref]
     # The local bundle goes in every outcome: a failed or timed-out scp used to leave it here,
     # and nothing else ever removed it (26 bundles, 2.7 GB in ten days).
     try:
-        b = subprocess.run(["git", "-C", repo, "bundle", "create", bundle, ref], capture_output=True, text=True, timeout=300)
-        if b.returncode != 0:
-            raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
-        _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
-        known = known_file(sl['ip'])
-        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
+        if revs:
+            b = subprocess.run(["git", "-C", repo, "bundle", "create", bundle, *revs], capture_output=True, text=True, timeout=300)
+            if b.returncode != 0:
+                raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
+            _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
+            known = known_file(sl['ip'])
+            subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
     finally:
         try:
             os.remove(bundle)
@@ -1629,16 +1651,17 @@ def sync_repo(sl, origin, repo, git_name, git_email):
     # sits inside a single-quoted `su -c '...'` that a stray one would break out of.
     name64 = base64.b64encode(git_name.encode()).decode()
     email64 = base64.b64encode(git_email.encode()).decode()
+    fetch = f"""git -C $d fetch -q '$B' "+{ref}:{ref}"
+""" if revs else ""
     script = f"""set -e
 B=/tmp/{os.path.basename(bundle)}
 trap 'rm -f $B' EXIT
-chmod 644 $B
+[ -f $B ] && chmod 644 $B
 su - topics -c '
 set -e
 d={d}
 if [ ! -d $d/.git ]; then mkdir -p $d && git init -q $d && git -C $d remote add origin {origin}; fi
-git -C $d fetch -q '$B' "+{ref}:{ref}"
-git -C $d symbolic-ref refs/remotes/origin/HEAD {ref}
+{fetch}git -C $d symbolic-ref refs/remotes/origin/HEAD {ref}
 if ! git -C $d rev-parse -q --verify HEAD >/dev/null; then git -C $d checkout -q -B {branch} {ref}
 elif [ -z "$(git -C $d status --porcelain)" ]; then git -C $d checkout -q {branch} && git -C $d merge -q --ff-only {ref} || true; fi
 git -C $d config user.name "$(echo {name64} | base64 -d)"

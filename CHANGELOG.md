@@ -2,6 +2,43 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.114 — 2026-12-13
+
+### Sotto il cofano
+- Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)
+
+## 2.5.113 — 2026-12-13
+
+### Correzioni
+- **chat** · il pannello della domanda resta visibile se la chat è aperta in una finestra (#3368)
+
+### Sotto il cofano
+- claude/card-9bffca9a-916d-r9334a (card 9bffca9a) (#3137)
+- con GitHub pieno i job leggeri usano i runner 1 e 2 del nodo (GATE-38) (#3359)
+
+## 2.5.112 — 2026-12-13
+
+### Sotto il cofano
+- il piano e2e della PR esce dal percorso critico (GATE-37) (#3356)
+
+## 2.5.111 — 2026-12-12
+
+### Sotto il cofano
+- a message joined into the running turn hears back right away (#3132)
+- la risposta a una mail mandata da una chat torna in quella chat (#3334)
+
+## 2.5.110 — 2026-12-12
+
+### Sotto il cofano
+- node-pool: al nodo solo i commit nuovi, non tutta la storia a ogni card (#3326)
+- durate shard e baseline mutation sul ramo ci-state, i push del bot non azzerano più la coda di merge (#3323)
+
+## 2.5.109 — 2026-12-12
+
+### Sotto il cofano
+- Fase CI: una nota dell'automazione non ferma il land (#3294)
+- topics/electric-puzzle (card 918bc437) (#3274)
+
 ## 2.5.108 — 2026-12-12
 
 ### Sotto il cofano
