@@ -2310,26 +2310,9 @@ jobs:
             bun run build:client > "$build_log" 2>&1 &
           fi
           build_pid=$!
-          if [ "$RUNNER_ENVIRONMENT" != "github-hosted" ]; then
-            npx playwright install chromium webkit
-          else
-          if compgen -G "$HOME/apt-playwright/*.deb" > /dev/null; then
-            sudo cp "$HOME"/apt-playwright/*.deb /var/cache/apt/archives/
-          fi
-          # Same as .github/actions/playwright-browsers: the packages.microsoft.com
-          # source answered 403 on 27/11 and failed apt-get update; Playwright's deps
-          # come from Ubuntu's archive only.
-          sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
-          for attempt in 1 2 3; do npx playwright install --with-deps chromium webkit && break; [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 30)); done
-          # Quello che apt ha appena installato torna nella cache, che si salva a
-          # fine job. autoclean toglie le versioni superate, così la cache presa
-          # da un'immagine vecchia non cresce a ogni aggiornamento.
-          sudo apt-get autoclean -qq
-          rm -rf "$HOME/apt-playwright" && mkdir -p "$HOME/apt-playwright"
-          if compgen -G "/var/cache/apt/archives/*.deb" > /dev/null; then
-            cp /var/cache/apt/archives/*.deb "$HOME/apt-playwright/"
-          fi
-          fi
+          # Browsers, and on a hosted runner their system libraries from the cached .deb
+          # without apt-get update (scripts/playwright-install.sh says why and when it falls back).
+          bash scripts/playwright-install.sh chromium webkit
           if ! wait "$build_pid"; then
             cat "$build_log"
             echo "::error title=Build client failed::bun run build:client exited non-zero (output above)"

@@ -40,29 +40,7 @@ runs:
         key: ${{ steps.key.outputs.id }}-${{ hashFiles(inputs.lockfile) }}
         restore-keys: ${{ steps.key.outputs.id }}-
 
-    - name: Install browsers, retried because the apt mirror answers 503 now and then
+    - name: Install browsers and their system libraries (scripts/playwright-install.sh)
       shell: bash
       run: |
-        if [ "$RUNNER_ENVIRONMENT" != "github-hosted" ]; then
-          npx playwright install ${{ inputs.browsers }}
-          exit 0
-        fi
-        if compgen -G "$HOME/apt-playwright/*.deb" > /dev/null; then
-          sudo cp "$HOME"/apt-playwright/*.deb /var/cache/apt/archives/
-        fi
-        # The image ships a packages.microsoft.com source that Playwright's deps never
-        # come from; on 27/11 it answered 403 and its `apt-get update` failed the whole
-        # install (exit 100) three attempts in a row. Ubuntu's archive is all we need.
-        sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
-        for attempt in 1 2 3; do
-          npx playwright install --with-deps ${{ inputs.browsers }} && break
-          [ "$attempt" = 3 ] && exit 1
-          echo "playwright install failed (attempt $attempt)"; sleep $((attempt * 30))
-        done
-        # What apt installed goes back to the cache; autoclean drops superseded versions,
-        # so a cache taken from an older image does not grow at every update.
-        sudo apt-get autoclean -qq
-        rm -rf "$HOME/apt-playwright" && mkdir -p "$HOME/apt-playwright"
-        if compgen -G "/var/cache/apt/archives/*.deb" > /dev/null; then
-          cp /var/cache/apt/archives/*.deb "$HOME/apt-playwright/"
-        fi
+        bash scripts/playwright-install.sh ${{ inputs.browsers }}
