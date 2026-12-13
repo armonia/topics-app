@@ -16,7 +16,17 @@
 # one does not): every caller writes a skip-ci marker in its commit message, so
 # a bot commit starts no CI. The release gate refuses a bump tip anyway.
 #
-# Exit codes: 0 pushed. 2 a real non-fast-forward (main moved under us): the
+# THE MERGE QUEUE MUST BE EMPTY. Every push to main restarts all the merge groups
+# in flight from scratch. With BOT_PUSH_WAIT_QUEUE=1 (the release bump only) the
+# script checks the queue of main once: with groups in it, it pushes nothing and
+# exits 4, and the caller's next tick tries again. It does not wait: the queue
+# empties when its last group merges, which moves main, so a push after a wait
+# would be refused as non-fast-forward anyway (a tick lost for nothing). A queue
+# that cannot be read is an ::error:: and exit 1, never a push and never a quiet
+# skip, so a token without access shows up on the first tick. Needs GH_TOKEN and
+# GITHUB_REPOSITORY for the GraphQL query.
+#
+# Exit codes: 4 groups in the merge queue, nothing pushed (next tick). 0 pushed. 2 a real non-fast-forward (main moved under us): the
 # caller gives up quietly and the next tick retries. 1 anything else (GH013 from
 # the ruleset, revoked key, missing secret, auth): that never heals by retrying,
 # so it is an `::error::` and a red job, not a silent "main moved".
@@ -42,6 +52,29 @@ push() {
   echo "::error::push to main failed for an unknown reason (output above): nothing shipped."
   return 1
 }
+
+# Prints the number of entries in the merge queue of main, "0" when the repo has
+# no queue, and fails when the answer cannot be read.
+queue_size() {
+  local n
+  n="$(gh api graphql \
+    -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
+    -f query='query($owner:String!,$name:String!){repository(owner:$owner,name:$name){mergeQueue(branch:"main"){entries{totalCount}}}}' \
+    --jq '.data.repository.mergeQueue.entries.totalCount // 0' 2>/dev/null)" || return 1
+  case "$n" in ''|*[!0-9]*) return 1 ;; esac
+  echo "$n"
+}
+
+if [ "${BOT_PUSH_WAIT_QUEUE:-}" = "1" ]; then
+  if ! groups="$(queue_size)"; then
+    echo "::error::the merge queue of main cannot be read (GH_TOKEN, permissions or GitHub): the bump was NOT pushed, a push now could restart every group in the queue."
+    exit 1
+  fi
+  if [ "$groups" -gt 0 ]; then
+    echo "merge queue of main has $groups group(s): bump not pushed, the next tick retries."
+    exit 4
+  fi
+fi
 
 if [ -z "${MAIN_PUSH_DEPLOY_KEY:-}" ]; then
   push git push origin "HEAD:main"
