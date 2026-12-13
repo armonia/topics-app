@@ -279,6 +279,25 @@ describe("scheduled review: when a card is due", () => {
     expect(scheduledReviewDue(fresh, NOW, 120, { immediate: true })).toBe(true);
     expect(scheduledReviewDue(card({ lastPassAt: hoursAgo(0) }), NOW, 120, { immediate: true })).toBe(false);
   });
+  test("a card whose land is decided or that is in the CI phase is never due", () => {
+    expect(scheduledReviewDue(card({ landIntent: "human" }), NOW, 120)).toBe(false);
+    expect(scheduledReviewDue(card({ landIntent: "auto" }), NOW, 120)).toBe(false);
+    expect(scheduledReviewDue(card({ stage: "ci" }), NOW, 120)).toBe(false);
+    expect(scheduledReviewDue(card({ landIntent: null, stage: null }), NOW, 120)).toBe(true);
+  });
+  test("a pass queued before the card entered the CI phase writes nothing", async () => {
+    const h = harness({ kind: "red", failures: [{ file: "a.test.ts" }] }, undefined, { decidedSince: () => true });
+    expect(await reviewScheduled(card(), h.deps)).toBe("skipped");
+    expect(h.calls.bounced).toEqual([]);
+    expect(h.calls.landAsked).toBe(0);
+    expect(h.calls.cleared).toEqual([]);
+  });
+  test("a card that enters the CI phase while the pass runs is not sent back", async () => {
+    let decided = false;
+    const h = harness({ kind: "red", failures: [{ file: "a.test.ts" }] }, undefined, { inspect: async () => { decided = true; return { kind: "red", failures: [{ file: "a.test.ts" }] }; }, decidedSince: () => decided });
+    await reviewScheduled(card(), h.deps);
+    expect(h.calls.bounced).toEqual([]);
+  });
   test("a card with no delivery of its own is never due", () => {
     expect(scheduledReviewDue(card({ deliveryCommit: null }), NOW, 120)).toBe(false);
   });
