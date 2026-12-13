@@ -1,3 +1,4 @@
+import { asksSightOk } from "../visual-ok-gate";
 import { readThreadMedia, runZoneCheck } from "../visual-zone-check";
 import { collectFeedback, formatFeedbackList, unansweredFeedback } from "../delivery-feedback";
 import type { Database } from "bun:sqlite";
@@ -880,6 +881,11 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       // without it keeps working on the default workflow).
       if (nextStage !== undefined && (nextStage !== null || row.stage != null)) put("stage", nextStage);
       // The question for the person belongs to one delivery: back to work drops it.
+      // A land a person already decided has no sight-ok left to ask: a stale ask for it is dropped, not shown again.
+      if (humanAsk && patch.status === "review" && row.land_intent === "human" && asksSightOk(humanAsk)) {
+        humanAsk = null;
+        askFromThread = true;
+      }
       if (patch.humanAsk !== undefined || askFromThread) {
         put("human_ask", humanAsk);
         // The class goes with the question: declared by the asker, `system` when the server wrote it
