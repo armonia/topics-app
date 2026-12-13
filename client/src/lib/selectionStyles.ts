@@ -1026,10 +1026,7 @@ export const CHROME_BAR = 'pane-chrome-bar chrome-glass flex items-center h-11 m
  *  tre, e {@link CHROME_ROW_CONTENT_H} è lo stesso numero visto dall'aritmetica
  *  dell'incasso — l'uguaglianza la controlla `selectionStyles.test.ts`. */
 export const CHROME_BAR_H = 40;
-/** Below 768 the row is 44 (h-11): the TAB_BUTTON boxes are 44 and a 40 row
- *  made them overflow it by 2px on each side. */
-export const CHROME_BAR_PHONE_H = 44;
-/** Resolved in index.css (`--chrome-row-h`): 44 below 768, 40 from there up. */
+export const CHROME_BAR_PHONE_H = 44; // h-11: 44px TAB_BUTTONs overflowed a 40 row
 export const CHROME_BAR_H_VAR = { '--chrome-bar-h': 'var(--chrome-row-h)' } as CSSProperties;
 /**
  * The same row with the tabs at the side ({@link CHROME_ROW_SIDE_PX}): 46. Only
