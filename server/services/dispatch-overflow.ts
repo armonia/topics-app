@@ -72,6 +72,18 @@ export interface OverflowMachine {
   freeMemoryMb?: number;
   /** Free disk the node last reported, in GB; absent = not reported, which never closes it. */
   freeDiskGb?: number;
+  /** CPU busy % the node last reported; absent = not reported, which opens no seat. */
+  cpuBusyPercent?: number;
+  /** A node only: its daemon declared `resourceReport: 1` on its last probe, so the fail-closed rule applies (MACHINE-35). */
+  resourceReport?: true;
+  /** A node only: its daemon does not declare the RAM+CPU report, so main's seats apply; the client words it. */
+  daemonOutdated?: true;
+  /** The CPU gate after hysteresis (`cpuGateClosed`); absent = unknown, which opens no seat. */
+  cpuClosed?: boolean;
+  /** When the older of the RAM and CPU readings arrived (epoch ms); absent or stale = no new seat. */
+  resourcesAtMs?: number;
+  /** Cards sent to this node since that reading: they are not in its free RAM yet. */
+  sentSinceReading?: number;
   /** A node only: the machine reported no RAM figure, so its declared slots apply; the client words it (never zero in silence). */
   ramUnreported?: true;
   /** A node only: its disk is under the dispatch floor, the reason its seats are 0; the client words it (never zero in silence). */
@@ -93,28 +105,89 @@ export function machineFitsRequires(m: Pick<OverflowMachine, "capabilities">, re
   return missingCapabilities(m.capabilities ?? null, requires).length === 0;
 }
 
-/** Free RAM kept for the node's own use, and what one working card takes (measured). */
+/** Free RAM kept for the node's own use. */
 const NODE_RESERVE_MB = 4096;
-/** A reasoning card is a few MB of messages (2.3 MB native); 150 leaves room for its CLI shell. The heavy checks are priced by the heavy-slot queue, not here. */
-const CARD_WORKING_MB = 150;
-/** Safety ceiling, not a capacity: what a node declares below it is no longer the limit once its RAM is measured. */
+/**
+ * What one more card is priced at on a node, in MB: the list price of a card
+ * (`AGENT_COST_FLOOR_MEM_GB`, 4 GB) until the measured card weight reaches the
+ * nodes. Never the 150 MB of a bare reasoning session: a card on a node runs a
+ * CLI, its tools and its gates.
+ */
+export const NODE_CARD_PRICE_MB = 4096;
+/**
+ * CPU hysteresis, in busy %: a node closes at 60 (the threshold `offload`
+ * applies to the PC, `OFFLOAD_MAX_PC`) and reopens only under 50, so a node
+ * hovering at the line does not flap open and shut on every heartbeat.
+ */
+export const NODE_CPU_CLOSE_PERCENT = 60;
+export const NODE_CPU_REOPEN_PERCENT = 50;
+/** New cards a node may take per fresh reading, whatever its room: growth is stepped, like an HPA scale-up policy. */
+export const NODE_STEP_PER_READING = 2;
+/** The primary probes every node every 30 s; a reading older than two probes no longer opens a seat. */
+export const NODE_READING_MAX_AGE_MS = 2 * 30_000;
+/** The cap on a node's cards: no declared figure lifts it. */
 export const NODE_SAFETY_CEILING = 50;
 
+/** Legacy daemons: the seats main computed before MACHINE-35 (declared, or running + RAM at 150 MB a card up to max(declared, 50)). */
+const LEGACY_CARD_MB = 150;
+function legacyNodeSlots(m: OverflowMachine, running: number, declared: number): number {
+  if (m.freeMemoryMb === undefined) return declared;
+  const ceiling = Math.max(declared, NODE_SAFETY_CEILING);
+  const extra = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / LEGACY_CARD_MB));
+  return Math.min(ceiling, Math.max(0, running) + extra);
+}
+
 /**
- * Cards a machine may run now: the declared slots (default by kind), cut down
- * when a node reports its free RAM, to the cards running plus what that RAM can still hold.
+ * Cards sent to each node since its last RAM/CPU reading: they are not in its
+ * free RAM yet, so they spend the step that reading opened (MACHINE-35). A new
+ * reading (a new `resourcesAtMs`) starts the count again.
  */
-export function effectiveSlots(m: OverflowMachine, running = 0): number {
+export function createSentLedger() {
+  const sent = new Map<string, { at: number; n: number }>();
+  const countFor = (m: OverflowMachine) => {
+    const s = sent.get(m.id);
+    return s && s.at === m.resourcesAtMs ? s.n : 0;
+  };
+  return {
+    withSent(m: OverflowMachine): OverflowMachine {
+      return m.kind !== "node" || m.resourcesAtMs === undefined ? m : { ...m, sentSinceReading: countFor(m) };
+    },
+    noteSent(m: OverflowMachine): void {
+      if (m.kind !== "node" || m.resourcesAtMs === undefined) return;
+      sent.set(m.id, { at: m.resourcesAtMs, n: countFor(m) + 1 });
+    },
+  };
+}
+
+/** Whether a node's CPU gate is closed, given whether it was closed before (hysteresis, MACHINE-35). */
+export function cpuGateClosed(busyPercent: number, wasClosed: boolean): boolean {
+  if (busyPercent >= NODE_CPU_CLOSE_PERCENT) return true;
+  if (busyPercent < NODE_CPU_REOPEN_PERCENT) return false;
+  return wasClosed;
+}
+
+/**
+ * Cards a machine may run now. Cloud: its declared seats. Node: the cards it
+ * runs plus a STEP, and the step opens only on a fresh reading of BOTH its RAM
+ * and its CPU: step = min(2 per reading minus the cards already sent on it,
+ * cards its free RAM can price, 0 when the CPU gate is closed). No reading, a
+ * stale one, or a CPU gate closed: no new card (fail closed). Never above the
+ * ceiling, never under what runs (except a drain or a full disk).
+ */
+export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Date.now()): number {
   const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
   // A node whose disk is under the floor takes no new card: a full disk does not reabsorb itself.
   if (m.kind === "node" && m.freeDiskGb !== undefined && m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB) return 0;
-  if (m.kind !== "node" || m.freeMemoryMb === undefined) return declared;
+  if (m.kind !== "node") return declared;
   if (declared === 0) return 0; // an explicit drain stays a drain
-  const ceiling = Math.max(declared, NODE_SAFETY_CEILING);
-  // The reported free RAM already excludes the cards running now, so it only says how many MORE fit:
-  // the seats are those running plus those extra, never fewer than what runs and never above the declared.
-  const extra = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / CARD_WORKING_MB));
-  return Math.min(ceiling, Math.max(0, running) + extra);
+  // REMOVE with `legacyNodeSlots` once every node declares the report.
+  if (m.resourceReport !== true) return legacyNodeSlots(m, running, declared);
+  const runs = Math.min(NODE_SAFETY_CEILING, Math.max(0, running));
+  const fresh = m.resourcesAtMs !== undefined && now - m.resourcesAtMs <= NODE_READING_MAX_AGE_MS;
+  if (!fresh || m.freeMemoryMb === undefined || m.cpuBusyPercent === undefined || m.cpuClosed !== false) return runs;
+  const byRam = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / NODE_CARD_PRICE_MB));
+  const step = Math.max(0, Math.min(NODE_STEP_PER_READING - Math.max(0, m.sentSinceReading ?? 0), byRam));
+  return Math.min(NODE_SAFETY_CEILING, runs + step);
 }
 
 /**
@@ -454,12 +527,20 @@ export interface OverflowMachineRow {
   status: string;
   /** Declared cards-at-once, when the person set one. */
   slots?: number | null;
+  /** The node's daemon declared the RAM+CPU report on its last probe. */
+  resourceReport?: boolean | null;
   /** Models the node reported on its last probe. */
   models?: readonly string[] | null;
   /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
   freeMemoryMb?: number | null;
   /** Free disk the node reported on its last probe, in GB; absent = not reported. */
   freeDiskGb?: number | null;
+  /** CPU busy % the node reported on its last probe; absent = not reported. */
+  cpuBusyPercent?: number | null;
+  /** The CPU gate after hysteresis. */
+  cpuClosed?: boolean | null;
+  /** When the older of the RAM and CPU readings arrived, epoch ms. */
+  resourcesAtMs?: number | null;
   /** MACHINE-20: what the node reported it has; absent = never reported. */
   capabilities?: MachineCapabilities | null;
   /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
@@ -515,7 +596,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.resourceReport === true ? { resourceReport: true as const } : { daemonOutdated: true as const }), ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...(m.cpuClosed != null ? { cpuClosed: m.cpuClosed } : {}), ...(m.resourcesAtMs != null ? { resourcesAtMs: m.resourcesAtMs } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }
