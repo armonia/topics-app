@@ -899,6 +899,7 @@ jobs:
           python3 deploy/permanent-node/ci-governor.py --selftest
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
+          bash scripts/bot-push-main.queue.test.sh
           bash scripts/light-placement.test.sh
           bun test scripts/light-placement.jobs.test.ts
           sh scripts/claude-hooks/worktree-hook.test.sh
@@ -1577,6 +1578,12 @@ jobs:
       - name: Rilancio delle run rimaste senza runner (ci-rerun-starved)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci-rerun-starved.test.sh
+
+      # The wait for an empty merge queue before the release bump push. The failure it
+      # guards: a bump pushed under a full queue restarts every group. No network.
+      - name: Wait for an empty merge queue before the release bump (bot-push-main)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/bot-push-main.queue.test.sh
 
       # Where the light Linux jobs run. The failure it guards: a job sent to our
       # label while the permanent-light pool is off, which would queue on GitHub
