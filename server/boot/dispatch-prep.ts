@@ -11,6 +11,7 @@ import { cloudOffReason, setCloudCapacityReader } from "../providers/claude-clou
 import { claudeReadingOf } from "../usage/quota-readings";
 import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
 import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
+import { currentCloudPace, setCloudPaceAccountOrder } from "../usage/cloud-pace";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
@@ -496,6 +497,10 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   };
 
   ctx.remoteNode = remoteNodeRoad;
+  setCloudPaceAccountOrder(
+    () => cloudRotation?.order() ?? [],
+    (name) => cloudRotation?.rows(() => 0).find((r) => r.account === name)?.label ?? name,
+  );
 
   const cloudEnabled = cloudCredentialsPresent();
 
@@ -506,6 +511,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     quotaLeft: cloudQuotaLeft(),
     measuredSlots: cloudNode.slots.slots(),
     slotsReason: cloudNode.slots.snapshot().reason,
+    pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
     offReason: cloudOffReason({
       enabled: cloudEnabled,
       switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
