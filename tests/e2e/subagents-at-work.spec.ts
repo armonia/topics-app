@@ -119,7 +119,8 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     await expect(tab.getByTestId("pane-tab-agents")).toHaveText("1");
     // The sidebar row of the parent: the loader, not the wait movement, and the number in words.
     await expect(row.getByTestId("topic-waiting-on")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
-    await expect(row.getByTestId("topic-waiting-on")).toHaveText(/1 (sottoagente al lavoro|sub-agent at work)/);
+    // Work runs through the child, so the parent names both counts (13/12).
+    await expect(row.getByTestId("topic-waiting-on")).toHaveText(/1 (al lavoro tramite 1 sottoagente|at work through 1 sub-agent)/);
     // The parent's row IS the accordion (25/11): its chevron, no header row under it.
     const toggle = row.getByTestId("subagents-accordion");
     await expect(toggle).toHaveAttribute("data-agents", "1");
