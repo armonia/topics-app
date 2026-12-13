@@ -528,3 +528,7 @@ design-conformity.json
 # __pycache__ made the release refuse a "dirty checkout" (10/12).
 __pycache__/
 *.pyc
+
+# Local run output that is not product (cards 2026-12 repo tidy)
+/proof/
+/tools/out/
