@@ -320,7 +320,7 @@ export function limitDerivation(s: GlobalDispatchCapState): { cores: number; lim
  * dispatcher sent them, or an older server).
  */
 export function nodeStatusLine(
-  nodes: { name: string; online: boolean; slots: number; used: number; ramUnreported?: boolean; diskUnderFloor?: { freeGb: number; floorGb: number } }[] | undefined,
+  nodes: { name: string; online: boolean; slots: number; used: number; ramUnreported?: boolean; daemonOutdated?: boolean; diskUnderFloor?: { freeGb: number; floorGb: number } }[] | undefined,
   tr: (k: string, v?: Record<string, string | number>) => string,
 ): string | null {
   if (!nodes || nodes.length === 0) return null;
@@ -333,6 +333,7 @@ export function nodeStatusLine(
       // The server sends figures, not words: the notes are worded here, in the user's language.
       const notes = [
         n.ramUnreported ? tr('board.gauge.ramUnreported') : null,
+        n.daemonOutdated ? tr('board.gauge.daemonOutdated') : null,
         n.diskUnderFloor ? tr('board.gauge.diskUnderFloor', { free: n.diskUnderFloor.freeGb, floor: n.diskUnderFloor.floorGb }) : null,
       ].filter(Boolean).join(', ');
       return notes ? `${line} (${notes})` : line;
