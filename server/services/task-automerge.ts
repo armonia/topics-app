@@ -1174,9 +1174,27 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    * 06bf57c1) one of them was said about a commit main did not have. Every such
    * answer now passes here first.
    */
-  async function notOnMain(repo: string, sha: string, mainRef: string): Promise<string | null> {
+  async function notOnMain(repo: string, sha: string, mainRef: string, branch?: string): Promise<string | null> {
     if ((await commitIsIn(repo, sha, mainRef, { runGit })) === true) return null;
     if ((await commitStatusFromRepo(repo, sha, mainRef, runGit)) === "merged") return null;
+    // The delivered commit can predate the realign merge that was squashed: the
+    // branch head is what actually landed, so it counts as evidence too.
+    if (branch) {
+      let headSha = "";
+      for (const ref of [branch, `origin/${branch}`]) {
+        const head = await runGit(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+        if (head.code === 0) { headSha = head.stdout.trim(); break; }
+      }
+      // Only a head that descends from the delivery counts: a branch that never
+      // carried it (rebuilt, or level with main) proves nothing about it.
+      const descends = headSha && headSha !== sha && (await runGit(repo, ["merge-base", "--is-ancestor", sha, headSha])).code === 0;
+      if (descends) {
+        // A merge-commit head cannot speak through `commitStatusFromRepo`: ask by content.
+        if ((await commitIsIn(repo, headSha, mainRef, { runGit })) === true) return null;
+        if (await branchContentIsOnMain(repo, headSha, mainRef, runGit)) return null;
+        if (await branchContentWasOnMain(repo, headSha, mainRef, runGit)) return null;
+      }
+    }
     return `il land non ha trovato niente da portare, ma il commit consegnato \`${sha.slice(0, 8)}\` non è su ${mainRef}: niente è atterrato, e la card non si accetta così`;
   }
 
@@ -1219,7 +1237,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     /** Every "nothing to land" answer, which accepts the card: refused while the delivered commit is not on main. */
     async function nothingToLand(): Promise<AutoMergeResult> {
       const sha = delivery?.commit?.trim();
-      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch) : null;
+      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch, branch) : null;
       if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
       return { status: "nothing", branch, deliveryDrift: drift };
     }
