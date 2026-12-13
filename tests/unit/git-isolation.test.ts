@@ -2,7 +2,7 @@
  * @covers GITISO-01
  */
 import { describe, test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, realpathSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -14,6 +14,7 @@ import { snapshotParentAsBundle } from "../../server/lib/subagent-bundle";
 import { createFilesRouter } from "../../server/routes/files";
 import { gitEnv } from "../setup/bun-test-preload";
 import { runGit } from "../../server/lib/run-git";
+import { runBounded } from "../../server/lib/bounded-spawn";
 
 const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", env: gitEnv() });
 
@@ -92,5 +93,39 @@ describe("git-isolation: worktree sweep", () => {
     } finally {
       rmSync(f.parent, { recursive: true, force: true });
     }
+  });
+});
+
+describe("git-isolation: ceiling at the spawn point", () => {
+  test("add, commit, reset --hard and merge through the real runners leave the parent repo untouched", async () => {
+    const { wt, parent, objects, before, lock } = fixture();
+    const headBefore = g(parent, "rev-parse", "HEAD").trim();
+    const calls: string[][] = [
+      ["add", "-A"],
+      ["commit", "-m", "x", "--allow-empty"],
+      ["reset", "--hard"],
+      ["merge", "HEAD"],
+      ["cherry-pick", "HEAD"],
+    ];
+    for (const args of calls) {
+      const r = await runGit(wt, args, { timeoutMs: 20_000, identity: true });
+      expect(r.code).not.toBe(0);
+      const b = await runBounded(["git", ...args], { cwd: wt, stderr: "pipe", timeoutMs: 20_000 });
+      expect(b.exitCode).not.toBe(0);
+    }
+    expect(objects()).toBe(before);
+    expect(lock()).toBe(false);
+    expect(g(parent, "rev-parse", "HEAD").trim()).toBe(headBefore);
+    expect(g(parent, "status", "--porcelain")).toContain("?? untracked.txt");
+    expect(readFileSync(join(parent, "a.txt"), "utf8")).toBe("a");
+  });
+
+  test("a project folder that is a subfolder of a bigger repo (no worktrees dir) still writes", async () => {
+    const { parent } = fixture();
+    const sub = join(parent, "packages", "app");
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(sub, "f.txt"), "f");
+    const r = await runGit(sub, ["add", "-A", "--", "."], { timeoutMs: 20_000 });
+    expect(r.code).toBe(0);
   });
 });

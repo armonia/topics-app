@@ -19,3 +19,10 @@ The system SHALL refuse every git write (`add -A`, snapshot, commit) the server 
 #### Scenario: The worktree sweep meets a worktree without `.git`
 - **WHEN** the sweep probes it
 - **THEN** it is logged as broken, kept, counted in the kept reasons and never reaped
+
+#### Scenario: The spawn point stops git from climbing out of the worktree
+- **GIVEN** a folder under a `worktrees` directory has no `.git` and a parent repo sits above it
+- **WHEN** any server git runner launches `add`, `commit`, `reset --hard`, `merge` or `cherry-pick` there
+- **THEN** git is given a search ceiling at the folder's parent and fails
+- **AND** the parent repo keeps its objects, its HEAD and its working tree, with no `index.lock`
+- **AND** a project folder that is a plain subfolder of a bigger repo still writes
