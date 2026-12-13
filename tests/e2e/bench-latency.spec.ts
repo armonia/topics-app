@@ -70,6 +70,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { measureInk, median } from "./helpers/ink";
 import { seedMessage } from "./helpers/seed-messages";
+import { suiteStorageState } from "./helpers/tabs-position";
 import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
@@ -248,9 +249,9 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
           selector: `[data-testid="chat-panel"][aria-label="${topic.name} panel"] [data-message-id]`,
           text: seeded[i]!,
         },
-        // The topic's row in the sidebar column, where a fresh client lists its
-        // tabs: `clearPersistedState` wipes the suite's `tabsPosition: both`, so
-        // the top strip (`[data-pane-id]`) is not rendered and is no target.
+        // The topic's row in the sidebar column: it is there whatever
+        // `tabsPosition` says, while the top strip (`[data-pane-id]`) exists only
+        // when the tabs are listed up there too.
         act: () => p.getByRole("treeitem", { name: new RegExp(topic.name) }).first().click(),
       });
       coldOpen.push(sample.ms);
@@ -315,10 +316,9 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
         });
         // A clean client has no focused pane (`focusedPaneId` is device-local and
         // `clearPersistedState` wipes it), so `/` boots on an empty shell until the
-        // board is opened. `clearPersistedState` also wipes the suite's
-        // `tabsPosition: both`, so the top strip (`[data-pane-id]`) does not exist
-        // here: the board is opened from its row in the sidebar column. The probe
-        // is armed before the navigation, so the click is inside the number.
+        // board is opened, from its row in the sidebar column like the topics
+        // above. The probe is armed before the navigation, so the click is inside
+        // the number.
         await p.goto("/");
         await p.getByTestId("sidebar-board-generale").click({ timeout: 20_000 });
         const result = await readBootProbe(p);
@@ -526,7 +526,8 @@ async function readFirstContentfulPaint(page: Page): Promise<number | null> {
 }
 
 /**
- * Start every measured document from the SAME state: nothing in localStorage.
+ * Start every measured document from the SAME state: the suite's own baseline
+ * (`suiteStorageState`) and nothing else in localStorage.
  *
  * Pages in one context share localStorage, and the pane store persists there.
  * Without this, sample n boots on the snapshot sample n-1 left behind — which is
@@ -535,15 +536,22 @@ async function readFirstContentfulPaint(page: Page): Promise<number | null> {
  * step and the board never became visible at all. Cleared at document start, so
  * every sample hydrates from the server. The context is kept, so the HTTP cache
  * stays warm and the bundle is not re-downloaded per sample.
+ *
+ * WHY THE BASELINE IS WRITTEN BACK and not left empty: an empty storage is a
+ * client the suite never runs as. Its board opens on the «For you» preset, which
+ * hides every card nobody owns, and the cards seeded here through the API are
+ * exactly that: the board drew 0 of 50 and the nightly stayed red (card 4c452d07).
  */
 async function clearPersistedState(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+  const baseline = suiteStorageState().origins[0]!.localStorage;
+  await page.addInitScript((entries) => {
     try {
       localStorage.clear();
+      for (const { name, value } of entries) localStorage.setItem(name, value);
     } catch {
       // A document with no storage access has nothing to inherit either.
     }
-  });
+  }, baseline);
 }
 
 /**
