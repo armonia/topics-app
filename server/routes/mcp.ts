@@ -25,6 +25,7 @@ import { readAgents, registryHome } from "../agents/registry";
 import { resolveAgentToolFilter, filterByName, parseAgentToolFilter } from "../agents/tool-filter";
 import { homedir } from "node:os";
 import { gatewayHttpHandler } from "../mcp/gateway";
+import { readGatewaySettings, writeGatewaySettings, type GatewaySettings } from "../mcp/gateway/config";
 
 /** Same roster `/api/agent-config` reads: the engine's own agents, by id and name. */
 function registryAgents(): Array<{ id: string; name: string }> {
@@ -40,6 +41,23 @@ export function createMcpRouter(ctx: AppContext): RouteHandler {
      * configured child servers on demand. Same credential as every route that
      * can run a tool for an agent: the daemon token.
      */
+    // Gateway settings: children, skills folder, distilled folder, idle threshold.
+    if (pathname === "/api/mcp/gateway/settings") {
+      if (method === "GET") return json(readGatewaySettings());
+      if (method === "PUT") {
+        const body = (await readJSON(req)) as Partial<GatewaySettings> | null;
+        const cur = readGatewaySettings();
+        const idle = Number(body?.idleParkMinutes);
+        const next: GatewaySettings = {
+          children: Array.isArray(body?.children) ? body.children.filter((c) => c && typeof c.name === "string" && c.name !== "") : cur.children,
+          skillsDir: typeof body?.skillsDir === "string" ? body.skillsDir : cur.skillsDir,
+          distilledDir: typeof body?.distilledDir === "string" ? body.distilledDir : cur.distilledDir,
+          idleParkMinutes: body?.idleParkMinutes !== undefined && Number.isFinite(idle) && idle >= 0 ? idle : cur.idleParkMinutes,
+        };
+        writeGatewaySettings(next);
+        return json(next);
+      }
+    }
     if (pathname === "/api/mcp/gateway") {
       if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
       return gatewayHttpHandler(req);

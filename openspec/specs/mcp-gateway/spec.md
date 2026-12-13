@@ -53,3 +53,11 @@ its `run` executable with the arguments as JSON on stdin.
 
 - **WHEN** both folders are configured and each has one entry
 - **THEN** the skill is listed and read, a path traversal is refused, and the workflow echoes its input
+
+### Requirement: GATEWAY-05 Sessions reach the gateway
+
+A CLI session's MCP config carries a `gateway` entry pointing at `/api/mcp/gateway` with the daemon token once the gateway has children, a skills folder or a distilled folder; with nothing configured it carries none. Settings (children, `skillsDir`, `distilledDir`, idle threshold) are read and written at `/api/mcp/gateway/settings`. Old `topics-board` and external `gateway` entries are not inherited.
+
+#### Scenario: configured gateway
+- **WHEN** the settings list a child
+- **THEN** the session config gets an HTTP entry with the token header

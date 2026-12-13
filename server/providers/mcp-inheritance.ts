@@ -138,6 +138,8 @@ export function resolveInheritedMcp(): ResolvedMcpFleet {
   const servers: Record<string, McpServerDef> = {};
   for (const [name, def] of Object.entries(global)) {
     if (name === "topics") continue; // our own bridge is wired by the host, not inherited
+    // Old copies of the board and of the external gateway: the Topics bridge and the built-in gateway replace them.
+    if (name === "topics-board" || name === "gateway") continue;
     if (allow.length > 0) {
       if (allow.includes(name)) servers[name] = def as McpServerDef;
       else excluded.push({ name, reason: "allowlist", detail: "not in TOPICS_SESSION_MCP_ALLOW" });
