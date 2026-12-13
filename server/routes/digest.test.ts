@@ -70,12 +70,12 @@ async function setup() {
     const res = await router(req, new URL(req.url), path, method);
     return { status: res!.status, body: (await res!.json()) as any };
   };
-  return { card, asked, session, sent, hit, digest };
+  return { card, asked, session, sent, hit, digest, db };
 }
 
 describe("digest routes", () => {
   test("preview renders without sending; send keeps the numbers; reply 'ok' answers the open question like the button", async () => {
-    const { card, asked, session, sent, hit } = await setup();
+    const { card, asked, session, sent, hit, db } = await setup();
     const preview = await hit("GET", "/api/digest/preview");
     expect(preview.body.text).toStartWith("Digest 09/12 09:10 · 1 decision · 1 queued");
     expect(preview.body.text).toMatch(/^1\.1 Release the build: .*Release now\?$/m);
@@ -92,6 +92,9 @@ describe("digest routes", () => {
     expect(reply.body).toMatchObject({ ok: true, errors: [], applied: [{ n: "1.1", action: "answered", content: "Release (recommended)", delivery: "answered" }] });
     // The rendez-vous the button closes is closed.
     expect(pendingRoutedAsk(card.id)).toBeNull();
+    // A person's answer, not automation: the CI phase and the bounce count read `interface` as a person (LAND-16).
+    const answer = db.prepare("SELECT origin FROM task_comments WHERE task_id = ? AND author = 'user' AND content LIKE 'Release%' ORDER BY created_at DESC LIMIT 1").get(card.id) as { origin: string | null } | null;
+    expect(answer?.origin).toBe("interface");
 
     // The same reply again names an item that changed: nothing is posted twice.
     const again = await hit("POST", "/api/digest/reply", { text: "ok" });
