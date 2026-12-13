@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-16
+ */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { findStalledCards, landingPathReport, rank } from "./landing-path";
