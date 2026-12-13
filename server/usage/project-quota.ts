@@ -22,7 +22,7 @@ import { QUOTA_SURFACES, type ProjectQuotaResult, type ProjectQuotaRow, type Quo
 import { HOUR_MS, pointsPerHour, readHistory, splitPoints, usageHistoryFile } from "./person-usage";
 import { collectProjectCalls, type TranscriptFile } from "./project-calls";
 import { buildFolderResolver } from "./project-folders";
-import { limitContext, readProjectLimitSetting } from "./project-limit";
+import { limitContext, noteAgentHomeProject, readProjectLimitSetting } from "./project-limit";
 
 export interface ProjectQuotaOptions {
   now?: number;
@@ -117,6 +117,7 @@ export function withLimits(db: Database, result: ProjectQuotaResult): ProjectQuo
     ...result,
     projects: result.projects.map((p) => {
       if (p.projectId === null) return p;
+      noteAgentHomeProject(p.projectId, p.projectPath);
       const s = readProjectLimitSetting(db, p.projectId);
       return { ...p, limit: s.limit, limitUnit: s.unit, limitValue: s.value, measured24h: s.unit === "currency" ? p.brakeCents24h : p.brakePoints24h };
     }),

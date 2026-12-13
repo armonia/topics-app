@@ -278,7 +278,8 @@ cmd_rollback() {
 # is on the command line (start-prod.sh runs `bun run <release>/server.ts` and re-executes
 # itself from <release>/scripts/start-prod.sh).
 # (Captured first: with pipefail, grep -q closing the pipe early would fail the whole test.)
-in_use() { local p; p=$(ps -axww -o command= 2>/dev/null); /usr/bin/grep -qF "$RELEASES/$1/" <<<"$p"; }
+# An orphaned node-pty spawn-helper (ppid 1) is a leftover, not a live user of the release.
+in_use() { local p; p=$(ps -axww -o ppid=,command= 2>/dev/null | awk '$1 == 1 && /spawn-helper/ { next } { print }'); /usr/bin/grep -qF "$RELEASES/$1/" <<<"$p"; }
 
 cmd_prune() {
   local keep=${1:-${RELEASE_KEEP:-2}} cur prev n=0 s

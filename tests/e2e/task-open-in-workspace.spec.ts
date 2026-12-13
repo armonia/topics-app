@@ -23,6 +23,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -70,7 +71,16 @@ async function openTestProject(page: Page) {
 async function openGlobalBoardBesideProject(page: Page) {
   await openTestProject(page);
   await page.getByTestId("sidebar-board-generale").click();
-  await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
+  // The GLOBAL board, outside the project window. CI run 48952822050 found two
+  // `kanban-board` on screen, this one and a project board inside the project
+  // window (left by an earlier test of this file): a strict-mode red, and the
+  // project board is not the surface this helper opens.
+  await expect(globalBoard(page)).toBeVisible({ timeout: 10000 });
+}
+
+/** The global board: the `kanban-board` that is not inside the project window. */
+function globalBoard(page: Page) {
+  return page.locator('xpath=//*[@data-testid="kanban-board"][not(ancestor::*[@data-testid="project-window"])]');
 }
 
 /**
@@ -93,18 +103,7 @@ async function openGlobalBoardBesideProject(page: Page) {
  */
 async function openProjectBoard(page: Page) {
   await openTestProject(page);
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const count = await triggers.count();
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) { opened = true; break; }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -290,7 +289,7 @@ test.describe("Apri nel workspace", () => {
       window.addEventListener("browser:request-close", (e) => w.__wsClosed.push((e as CustomEvent).detail?.contextId));
     });
 
-    await page.getByTestId("kanban-column-in_progress").getByText(text).click();
+    await globalBoard(page).getByTestId("kanban-column-in_progress").getByText(text).click();
     const drawer = page.getByTestId("task-detail-drawer");
     await expect(drawer).toBeVisible({ timeout: 10000 });
 
@@ -323,7 +322,7 @@ test.describe("Apri nel workspace", () => {
     await drawer.getByRole("button", { name: /Chiudi il dettaglio del task|Close the task detail/ }).click();
     await expect(drawer).toBeHidden({ timeout: 10000 });
 
-    await page.getByTestId("kanban-column-in_progress").getByText(text).click();
+    await globalBoard(page).getByTestId("kanban-column-in_progress").getByText(text).click();
     await expect(drawer.getByTestId("task-workspace-toggle")).toContainText("2");
     await expect(drawer.getByTestId("task-drawer-body")).toHaveCount(0);
     await drawer.getByRole("button", { name: /Chiudi il dettaglio del task|Close the task detail/ }).click();

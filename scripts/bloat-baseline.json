@@ -293,7 +293,7 @@
   "tolerance_pct": 5,
   "max_lines": 800,
   "min_clone_lines": 20,
-  "duplicated_lines": 269,
+  "duplicated_lines": 219,
   "clone_groups": 9,
   "max_over_files": 158,
   "files": {
@@ -765,13 +765,6 @@
       "lines": 809,
       "why": [
         "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 789 on main -> 809, +20 the GET of an archived run, plain and delegated, answers `archived` with the status still in_progress, which is what tells a restart on the origin side apart a run still going from a card archived over here. Its bench is one node checkout and one origin board booted in beforeAll, which a second file would boot again."
-      ]
-    },
-
-    "tests/integration/primary-role-two-servers.test.ts": {
-      "lines": 878,
-      "why": [
-        "2026-11-19, node pairing scope (card d665f0ba): 616 on main -> 832, the two and three server proofs with real pairing, (a) node cookie refused, (a2) runs confined to the channel, (b) the primary still runs a card, (c) the owner phone unchanged. They share one fleet booted in beforeAll, so splitting the file would boot it twice."
       ]
     },
 

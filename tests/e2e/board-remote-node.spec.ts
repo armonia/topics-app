@@ -31,6 +31,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
@@ -98,6 +99,13 @@ async function silenceNode(request: any, taskId: string): Promise<void> {
  * change language finds the kanban pane already seeded, and adding a second one
  * would put two copies of every card in the DOM.
  */
+// A card queued behind another waits, so Todo folds it under the waiting group: open it.
+async function openWaitingGroup(page: Page) {
+  const toggle = page.getByTestId("kanban-todo-waiting-toggle");
+  await expect(toggle).toBeVisible({ timeout: 10000 });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function openProjectBoard(page: Page) {
   const section = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await section.count()) > 0 && (await section.getAttribute("aria-expanded")) === "false") {
@@ -111,21 +119,9 @@ async function openProjectBoard(page: Page) {
   const board = page.getByTestId("kanban-board");
   if (await board.first().isVisible({ timeout: 3000 }).catch(() => false)) return;
 
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const item = page.getByTestId("pane-add-menu-kanban");
-  const count = await triggers.count();
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) {
-      await item.click();
-      await expect(board).toBeVisible({ timeout: 10000 });
-      return;
-    }
-    await page.keyboard.press("Escape");
-  }
-  throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
+  await item.click();
+  await expect(board).toBeVisible({ timeout: 10000 });
 }
 
 /** Writes the language in BOTH stores the app reads: `localStorage` paints the
@@ -255,6 +251,7 @@ test.describe.serial("Una card che gira su un nodo", () => {
 
     await page.goto("/");
     await openProjectBoard(page);
+    await openWaitingGroup(page);
     const cardEl = page.locator(`[data-task-card="${card.id}"]`);
     await expect(cardEl).toBeVisible({ timeout: 10000 });
 

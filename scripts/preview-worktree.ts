@@ -77,14 +77,32 @@ server.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 
 const base = `http://127.0.0.1:${port}`;
 
+/**
+ * One seed call. A server that just opened its port is still warming up under
+ * load: a 5xx or a stalled answer is retried with a growing pause instead of
+ * ending the seed (a seed that stops announces nothing and costs the photo).
+ * A 4xx is a real refusal and is thrown at once.
+ */
 async function api(method: string, path: string, body?: unknown): Promise<any> {
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`${method} ${path} answered ${res.status}`);
-  return res.json().catch(() => ({}));
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * 2 ** (attempt - 1)));
+    try {
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (res.ok) return await res.json().catch(() => ({}));
+      lastError = new Error(`${method} ${path} answered ${res.status}`);
+      if (res.status < 500) throw lastError;
+    } catch (err) {
+      if (err === lastError) throw err;
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(`${method} ${path} failed`);
 }
 
 /** Waits for the server to answer, polling fast: the seed should land before anyone opens the page. */

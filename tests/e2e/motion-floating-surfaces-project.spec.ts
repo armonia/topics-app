@@ -34,6 +34,7 @@ import {
   installRecorder,
   watch,
 } from "./helpers/motion-surface";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
@@ -266,18 +267,8 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     await row.click();
     const win = page.locator('[data-testid="project-window"][data-project-path*="e2e-motion-board"]');
     await expect(win).toBeVisible({ timeout: 20_000 });
-    const triggers = win.getByTestId("pane-add-menu-trigger");
-    const kanban = page.getByTestId("pane-add-menu-kanban");
-    for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-      const t = triggers.nth(i);
-      if (!(await t.isVisible().catch(() => false))) continue;
-      if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-      if (await kanban.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) {
-        await kanban.click();
-        break;
-      }
-      await page.keyboard.press("Escape");
-    }
+    // The project's «+» lives on its sidebar row since LAYOUT-43, so the whole page is searched.
+    await (await openAddMenuItem(page, "pane-add-menu-kanban")).click();
     await expect(page.locator(`[data-task-card="${taskId}"]`)).toBeVisible({ timeout: 20_000 });
   }
 

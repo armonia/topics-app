@@ -21,6 +21,14 @@ export type AskOwner = "agent" | "person";
 export const TECHNICAL_ASK_NOTE = "Decidi tu, con la consigliata"; // allow-italian: the agent-facing wording is the data
 
 /** How many times a card is sent back for the same kind of question before a person gets it. */
+/** Openings of the questions the server itself writes into `human_ask` (CI phase): they are notes, not an agent's technical choice. */
+export const SERVER_ASK_PREFIXES = ["Fase CI ferma:", "Tre giri nella fase CI"] as const; // allow-italian: the wording is the data
+
+export function isServerAsk(question: string): boolean {
+  const q = question.trim();
+  return SERVER_ASK_PREFIXES.some((p) => q.startsWith(p));
+}
+
 export const MAX_TECHNICAL_BOUNCES = 2;
 
 export interface AskClassifierDeps {

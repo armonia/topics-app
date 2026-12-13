@@ -53,6 +53,7 @@ import { projectIdForPath } from "../../shared/board";
 import { projectPanesKey } from "../../shared/project-keys";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
@@ -203,17 +204,7 @@ async function openProject(page: Page): Promise<void> {
 async function openBoard(page: Page): Promise<void> {
   await openProject(page);
   if (await page.getByTestId("kanban-board").isVisible().catch(() => false)) return;
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3_000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)) { opened = true; break; }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 20_000 });
 }

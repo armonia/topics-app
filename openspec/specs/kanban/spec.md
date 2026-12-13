@@ -6350,6 +6350,14 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **WHEN** the board would move it to review
 - **THEN** the card SHALL be parked with the reason and SHALL NOT enter review
 
+#### Scenario: a node delivery whose push is slow but alive
+- **GIVEN** a node delivery whose push runs the pre-push hooks for longer than 30 s, within the push's own deadline (`SPAWN_TIMEOUT.commit`)
+- **WHEN** the board waits for the publish before review
+- **THEN** the board SHALL wait at least as long as the push's own deadline (`NODE_PUBLISH_CEILING_MS`), and SHALL NOT park a card whose push is still running
+
+> Born on 13/12/2026: a 30 s ceiling parked 14 node deliveries in one night while the hooks took 25-50 s on a loaded Mac.
+> Tests: `server/services/task-dispatcher-remote-node-publish-ceiling.test.ts` (the race uses `NODE_PUBLISH_CEILING_MS` itself, no local copy).
+
 #### Scenario: the pull request
 - **GIVEN** a published branch on a GitHub origin
 - **WHEN** the card goes to review
@@ -6368,3 +6376,12 @@ When a card enters review with a question, the review Discord thread SHALL open 
 - **GIVEN** a technical question, a people question, a card that already has a thread and a card whose project has a live thread
 - **WHEN** each card enters review
 - **THEN** the technical one posts nothing, the people one posts a message with the owner mention and no log or commit lines, the other two post into the existing thread and open none, and the card's channel topic is the thread's topic
+
+### Requirement: KANBAN-TODO-SPLIT-01 - Todo shows the ready cards first and folds the waiting ones into a group
+
+The Todo column SHALL show on top the cards the dispatcher can take, headed "Ready (N)", in the order it will serve them. Cards whose server-computed `queueReason.tone` is `waiting` or `stalled` SHALL sit below in a group "Waiting (N)", folded by default, whose state is remembered per board. The client SHALL NOT derive a second rule for waiting, and no card changes column.
+
+#### Scenario: a queued card folds away
+- **GIVEN** a Todo with one ready card and one card queued behind another
+- **WHEN** the board opens, the group is unfolded and the page reloads
+- **THEN** the ready card is on top, the queued card is hidden until the group is opened, and the open state survives the reload

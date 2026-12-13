@@ -139,6 +139,11 @@ export interface MailLedger {
    * server stopped mid-send); null otherwise.
    */
   reconcilable(key: string): { payload: MailPayload; createdAtMs: number; attempts: number; cutBy: "stop" | "deadline" } | null;
+  /**
+   * The chat a mail left from, given the ids the sent mail may be known by (the adapter's id and the `Message-ID`):
+   * the session of the first `delivered` row that recorded one of them, or null when none did.
+   */
+  originOfSent(ids: string[]): { key: string; sessionKey: string } | null;
   /** The OTHER mail rows recorded `delivered` at or after `sinceMs`: what their sends left in a sent folder is theirs. */
   otherSentMail(exceptKey: string, sinceMs: number): OtherSentMail[];
   /** Marks the row settled with a reason; true for the one caller that set it. */
@@ -177,6 +182,16 @@ export function createMailLedger(db: Database, now: () => Date = () => new Date(
       // The boot rewrites the detail of every row it judges, so the detail says the last cut.
       const cutBy = row.detail?.startsWith(DEADLINE_DETAIL) ? "deadline" : "stop";
       return { payload: JSON.parse(row.payload_json) as MailPayload, createdAtMs, attempts: row.attempts, cutBy };
+    },
+    originOfSent(ids) {
+      const wanted = [...new Set(ids.filter((id) => id.length > 0))];
+      if (!wanted.length) return null;
+      const marks = wanted.map(() => "?").join(", ");
+      const row = db.query(`SELECT key, json_extract(payload_json, '$.sessionKey') AS session_key FROM deliveries
+        WHERE kind = ? AND state = 'delivered' AND json_valid(detail) AND json_extract(detail, '$.messageId') IN (${marks})
+          AND json_valid(payload_json) AND json_extract(payload_json, '$.sessionKey') IS NOT NULL ORDER BY created_at LIMIT 1`)
+        .get(MAIL_DELIVERY_KIND, ...wanted) as { key: string; session_key: string } | null;
+      return row ? { key: row.key, sessionKey: row.session_key } : null;
     },
     otherSentMail(exceptKey, sinceMs) {
       const rows = db.query(`SELECT CASE WHEN json_valid(detail) THEN json_extract(detail, '$.messageId') END AS id,

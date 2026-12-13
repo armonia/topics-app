@@ -7,6 +7,7 @@
  *
  * @covers KANBAN-10
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -57,17 +58,7 @@ async function openProjectBoard(page: Page): Promise<void> {
   await projectRow(page, /e2e-card-sigterm/).click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
   if (!(await page.getByTestId("kanban-board").isVisible().catch(() => false))) {
-    const triggers = page.getByTestId("pane-add-menu-trigger");
-    const item = page.getByTestId("pane-add-menu-kanban");
-    let opened = false;
-    for (let index = (await triggers.count()) - 1; index >= 0; index--) {
-      const trigger = triggers.nth(index);
-      if (!(await trigger.isVisible().catch(() => false))) continue;
-      await trigger.click();
-      if (await item.isVisible().catch(() => false)) { opened = true; break; }
-      await page.keyboard.press("Escape");
-    }
-    if (!opened) throw new Error("nessun menu + con la voce Board");
+    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
     await item.click();
   }
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });

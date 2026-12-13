@@ -41,7 +41,7 @@ describe("the unit job of ci.yml covers the whole suite", () => {
   });
 
   test("the required unit check aggregates four named shards", () => {
-    expect(unit).toContain("needs: [changes, unit-shard]");
+    expect(unit).toContain("needs: [changes, unit-scope, unit-shard]");
     expect(CI).toContain("name: unit (${{ matrix.shard }})");
     expect(CI).toContain("shard: [0, 1, 2, 3]");
   });

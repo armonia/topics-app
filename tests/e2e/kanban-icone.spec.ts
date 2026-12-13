@@ -43,6 +43,7 @@ import { projectIdForPath } from '../../shared/board';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { createTopic, deleteTopic } from './helpers/api-fixtures';
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from './helpers/add-menu';
 
 hermetic(test);
 
@@ -91,24 +92,13 @@ async function apriBoard(page: Page): Promise<void> {
 
   // Solo il menu «+» della finestra di progetto elenca la voce Board: si
   // provano i trigger visibili dal piu' recente, chiudendo quelli sbagliati.
-  const triggers = page.getByTestId('pane-add-menu-trigger');
-  const voce = page.getByTestId('pane-add-menu-kanban');
-  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await voce.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)) {
-      await voce.click();
-      return;
-    }
-    await page.keyboard.press('Escape');
-  }
-  // NESSUN MENU CON LA VOCE BOARD: quasi sempre perche' la board E' GIA'
+  // Nessun menu con la voce Board quando la board E' GIA'
   // APERTA — il menu «+» non offre di aprire due volte la stessa pane
   // singleton. Il secondo test di questo file falliva proprio cosi': la board
   // lasciata aperta dal primo. Se e' li', il lavoro e' fatto.
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  throw new Error('non si e\' trovato il menu «+» con la voce Board, e nessuna board risulta aperta');
+  const voce = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  await voce.click();
 }
 
 /** Le icone rese nelle card, con quanta linea stipano per pixel di lato. */

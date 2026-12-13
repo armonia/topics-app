@@ -96,7 +96,7 @@ export interface GlobalBoard {
  * sidebar, every resident pane and the board under them - to repaint a title
  * only the board shows. What leaves this hook is the count of active cards and
  * `byStatus`, which the sidebar reduces to cards per column and per project
- * (`BoardRowSummary`): id, status and project are all it can see. So the
+ * (`BoardTileCounts`): id, status and project are all it can see. So the
  * subscription compares those, and hands back the SAME object while they hold.
  *
  * Module state and not a ref: the store is one per document, and so is its

@@ -15,7 +15,7 @@
  * the snapshot is also copied off this disk by `scripts/backup-offsite.ts`
  * (when `~/.topics/backup-offsite.json` names a destination).
  *
- * Retention: the last 14 days, plus 8 Mondays older than that window. Pruning
+ * Retention: the last 7 days, plus 4 Mondays older than that window. Pruning
  * uses `trash`, never `rm`, and touches only files named like a snapshot
  * (`topics-YYYY-MM-DD.db.zst`).
  *
@@ -28,8 +28,8 @@ import { basename, dirname, join, resolve } from "path";
 import { resolveDataDir, stateDirTarget } from "../server/lib/data-dir";
 import { copyOffsite, loadOffsiteConfig } from "./backup-offsite";
 
-const KEEP_DAILY = 14;
-const KEEP_WEEKLY = 8;
+const KEEP_DAILY = 7;
+const KEEP_WEEKLY = 4;
 const SNAPSHOT_NAME = /^topics-(\d{4}-\d{2}-\d{2})\.db\.zst$/;
 
 /** The same path `initDatabase` uses (server/utils.ts). */

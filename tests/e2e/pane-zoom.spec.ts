@@ -41,6 +41,7 @@
  *
  * @covers LAYOUT-34, LAYOUT-35, LAYOUT-36, LAYOUT-37, LAYOUT-38, LAYOUT-39, LAYOUT-40
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test, expect, type Browser, type Page, type APIRequestContext, type Locator } from "@playwright/test";
 import { goToApp, ensureTopicVisible } from "./helpers";
 import {
@@ -1706,18 +1707,8 @@ test.describe("Il cassetto di un task", () => {
     await row.click();
     await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
 
-    const triggers = page.getByTestId("pane-add-menu-trigger");
-    const kanbanEntry = page.getByTestId("pane-add-menu-kanban");
-    let opened = false;
-    for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-      const t = triggers.nth(i);
-      if (!(await t.isVisible().catch(() => false))) continue;
-      if (!(await t.click({ timeout: 3_000 }).then(() => true, () => false))) continue;
-      if (await kanbanEntry.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)) { opened = true; break; }
-      await page.keyboard.press("Escape");
-    }
-    expect(opened, "il menu «+» deve offrire la board").toBe(true);
-    await kanbanEntry.click();
+    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+    await item.click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
 
     await page.getByTestId("kanban-board").getByText(`ZoomDrawerTask-${STAMP}`, { exact: true }).first().click({ timeout: 15_000 });
