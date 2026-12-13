@@ -212,7 +212,7 @@ test.describe("consumi in the dashboard", () => {
     await page.route("**/api/usage/projects/quota", (route) => route.fulfill({ json: {
       quotaHistory: true, cachedAt: new Date().toISOString(),
       projects: [{ projectId: "p-acme", projectPath: "/work/acme-web", ...points(15.8), weighted24h: 1, weighted7d: 1, limit: null, limitUnit: "pct", limitValue: null, measured24h: null,
-        brakeCents24h: 0, brakePoints24h: 0, surfaces: {}, families: { personal: points(0.4), topics: points(15.4) }, topChats: [] }],
+        brakeCents24h: 0, brakePoints24h: 0, surfaces: Object.fromEntries(["card", "chat", "cardSubagent", "chatSubagent", "single", "outside"].map((s) => [s, points(0)])), families: { personal: points(0.4), topics: points(15.4) }, topChats: [] }],
     } }));
     await goToApp(page);
     await openDashboard(page);
