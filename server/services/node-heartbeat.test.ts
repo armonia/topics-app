@@ -142,8 +142,8 @@ describe("what a node reports about itself", () => {
     probe();
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
     expect(recorded).toEqual([
-      ["a", { version: "1.2.3", models: ["claude-sonnet-5-5"], freeMemoryMb: null, freeDiskGb: null, capabilities: { os: "macos", tools: ["git"], secrets: ["GH_TOKEN"] } }],
-      ["b", { version: null, models: null, freeMemoryMb: null, freeDiskGb: null, capabilities: null }],
+      ["a", { version: "1.2.3", models: ["claude-sonnet-5-5"], freeMemoryMb: null, freeDiskGb: null, cpuBusyPercent: null, resourceReport: false, capabilities: { os: "macos", tools: ["git"], secrets: ["GH_TOKEN"] } }],
+      ["b", { version: null, models: null, freeMemoryMb: null, freeDiskGb: null, cpuBusyPercent: null, capabilities: null }],
     ]);
   });
 });
