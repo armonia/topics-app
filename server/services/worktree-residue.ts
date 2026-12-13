@@ -31,6 +31,7 @@
  * Il commit NON è una consegna: non passa dai cancelli, non lo ha rivisto
  * nessuno, e il messaggio lo dice a chiare lettere a chi lo troverà.
  */
+import { isOwnGitRoot } from "../lib/git-own-root";
 import type { GitRunResult } from "./task-automerge";
 import { worktreeRegistrationLost } from "./worktree-registration";
 import { runGit } from "../lib/run-git";
@@ -143,6 +144,7 @@ export async function commitWorktreeResidue(
 
   // 3. `-A` rispetta `.gitignore`: ciò che è ignorato resta fuori, ed è il
   //    motivo per cui questo non risucchia `node_modules` o un `.env`.
+  if (!(await isOwnGitRoot(path))) return { ok: false, reason: "la cartella non è la radice di un repo suo: non si salva niente" };
   const add = await runGit(path, ["add", "-A"]);
   if (add.code !== 0) return { ok: false, reason: `git add fallito: ${add.stderr.trim().slice(0, 200)}` };
 
