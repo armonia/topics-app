@@ -1,5 +1,6 @@
 /**
  * @covers KANBAN-132
+ * @covers MACHINE-34
  */
 import { describe, expect, it } from "bun:test";
 import { parseLinuxMemory, parseVmStat, readAvailableMemoryMb } from "./available-memory";
