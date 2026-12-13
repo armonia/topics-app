@@ -77,6 +77,13 @@
 # than HOSTED_CAP (40), the run goes to GitHub. With hosted
 # at the cap, or the running count unreadable (fail open), the paused-counts-as-free rule above holds.
 #
+# The node serves light jobs when GitHub is full (12/12, 18:43): 41 hosted jobs running, 44 queued on ubuntu-24.04 and 7 on
+# permanent-light, while the node had load 3.7 and runners 1..4 paused: they carried only permanent-overflow and the
+# pn-* bookings, and the governor wakes a paused runner only for a queued job with ITS labels, so no light job ever woke
+# one. Runners 1..N now carry POOL too (ci-runners.sh, node-pool permanent-overflow-label); a booking lifts it like the
+# overflow label (ci-permanent-reserve.sh HELD_LABELS), so merge queue and push keep their runners. The governor's load
+# cap stays the brake. A paused runner counts in the places above, never alone: the pool check (n) needs an online one.
+#
 # Needs GH_TOKEN and GITHUB_REPOSITORY. LIGHT_POOL overrides the pool label (tests only).
 set -uo pipefail
 
@@ -95,7 +102,7 @@ MAX_RUNS=${MAX_RUNS:-40}
 # A CONSTANT, not parsed at run time (12/12: three verifiers in a row found YAML shapes a hand-made parser undercounted).
 # scripts/light-placement.jobs.test.ts recounts ci.yml with a real YAML parser and goes red when this number is stale
 # or the workflow has a shape it cannot count. Empty or 0 means unknown: never the GitHub branch.
-JOBS_PER_RUN=${JOBS_PER_RUN:-11}
+JOBS_PER_RUN=${JOBS_PER_RUN:-12}
 
 gh_root() {  # <method> <absolute path>: the GitHub REST API, overridden by the test
   local m=$1 p=$2
@@ -109,6 +116,11 @@ runners_json() { printf '%s' "$RUNNERS"; }
 
 not_busy_with() {  # <label>: registered runners carrying it with no job, online or paused (offline)
   runners_json | jq --arg l "$1" '[.runners[] | select(any(.labels[]; .name == $l) and (.busy | not))] | length' 2>/dev/null
+}
+
+light_places() {  # <label>: runners carrying it that are a place now: online (busy or not), or paused and not busy
+  runners_json | jq --arg l "$1" '
+    [.runners[] | select(any(.labels[]; .name == $l) and (.status == "online" or (.busy | not)))] | length' 2>/dev/null
 }
 
 online_with() {  # <label> [idle]: online runners carrying it (only the free ones with "idle")
@@ -232,8 +244,12 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
     ho=$(org_hosted_others 2>/dev/null)
     if [[ $ho =~ ^[0-9]+$ ]] && [ $((hr + qh + ho + JOBS_PER_RUN)) -le "$HOSTED_CAP" ]; then echo ""; return; fi
   fi
-  # ql/n <= qh/HOSTED_SLOTS, in integers
-  if [ $((ql * HOSTED_SLOTS)) -le $((qh * n)) ]; then echo "$POOL"; return; fi
+  # ql/places <= qh/HOSTED_SLOTS, in integers. Places, not online runners (12/12 18:43): the governed runners 1..N carry
+  # POOL too and sit paused (offline) until a queued job of that label wakes them, so with 2 busy online light runners
+  # and 4 paused ones there were 6 places, not 2, and the pool looked 3 times longer than it was.
+  local places; places=$(light_places "$POOL")
+  [[ $places =~ ^[0-9]+$ ]] && [ "$places" -ge "$n" ] || places=$n
+  if [ $((ql * HOSTED_SLOTS)) -le $((qh * places)) ]; then echo "$POOL"; return; fi
   # A paused (offline) overflow runner is a place only while at least one runner of that label is ONLINE: that proves
   # the governed Listeners are alive and the governor can wake one. All of them offline may be all dead, and a job on
   # a label nobody serves waits forever (verifier, 11/12), so then GitHub.
