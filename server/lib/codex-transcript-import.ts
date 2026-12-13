@@ -15,7 +15,7 @@ function blockText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((b) => (b && typeof b === "object" && typeof (b as any).text === "string" ? (b as any).text : ""))
+    .map((b) => (b && typeof b === "object" && typeof (b as any).text === "string" ? (b as any).text : "")) // allow-any: untyped rollout JSON
     .join("");
 }
 
@@ -27,7 +27,7 @@ export function parseCodexRollout(text: string, opts?: { parentId?: string | nul
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed || trimmed[0] !== "{") continue;
-    let o: any;
+    let o: any; // allow-any: untyped rollout JSON
     try {
       o = JSON.parse(trimmed);
     } catch {
