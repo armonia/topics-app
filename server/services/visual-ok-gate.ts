@@ -56,19 +56,14 @@ export function carriesAgentCredential(headers: Headers): boolean {
 }
 
 /**
- * The brief ASKS for the sight-ok, as opposed to merely naming it. On 13/12 two server-only cards
- * (2e686774, f7778c9f) were held because their brief only told the story of an earlier sight-ok
- * (a quoted mention, or "waiting for" one). A request is a verb or preposition right in front
- * of the words (need, without, ask for; see the list in the regex) or the words opening a line as a
- * heading; quoted text is a citation, never a request.
+ * The brief asks for the sight-ok unless every mention of it is quoted. Quoted text is a citation of an
+ * earlier gate (2e686774, f7778c9f on 13/12); any bare mention still holds the card, because a word list
+ * of "request" verbs missed a real ask (3d2ede1d, a logo card) and a missed
+ * ask lands UI unseen, while a needless hold costs one plain "ok" from a person, which lands the card.
  */
 const QUOTED_RE = /«[^»]*»|“[^”]*”|"[^"\n]*"/g;
-const BRIEF_ASK_RE = new RegExp(
-  "(?:\\b(?:serv[eo]n?o?|chied[eio]|richied[eio]|vuole|voglio|aspett[aio]|attend[ie]|con|senza|prima)\\s+(?:(?:il|l['’]|un|un['’]|il\\s+tuo|il\\s+suo)\\s*)?|^\\s*(?:[-*>]\\s*)?)ok a vista\\b", // allow-italian: the words a brief uses to ask
-  "im",
-);
 export function briefAsksSightOk(brief: string): boolean {
-  return BRIEF_ASK_RE.test(brief.replace(QUOTED_RE, " "));
+  return SIGHT_OK_RE.test(brief.replace(QUOTED_RE, " "));
 }
 
 /** True when the card is one a person must look at before it lands. */

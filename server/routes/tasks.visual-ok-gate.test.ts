@@ -36,15 +36,19 @@ describe("pure gate", () => {
       expect(briefAsksSightOk(ask)).toBe(true);
     }
   });
-  test("a brief that only names an earlier sight-ok does not hold a server-only card (2e686774, f7778c9f)", () => {
+  test("a sight-ok mentioned only inside quotes does not hold a server-only card (2e686774, f7778c9f)", () => {
     const told = [
       "In fila, sette guasti: (2) falso «ok a vista» per checkout del board indietro di 203 commit (de4d4fe0);",
-      "Il 12/12 la sessione tiger ha scritto «puoi chiuderla» con 66b985fb in attesa dell'ok a vista; Attilio ha chiesto.",
       'il gate "serve ok a vista" scattava a vuoto',
     ];
     for (const brief of told) {
       expect(briefAsksSightOk(brief)).toBe(false);
       expect(needsSightOk(brief, ["server/a.ts"])).toBe(false);
+    }
+  });
+  test("any bare mention still holds the card: fail closed (3d2ede1d)", () => {
+    for (const brief of ["Segue il thread Discord (Jarvis): l'ok a vista di Attilio arriva da lì, non dal Punto.", "in attesa dell'ok a vista", "falso «ok» e poi l'ok a vista sul logo"]) {
+      expect(briefAsksSightOk(brief)).toBe(true);
     }
   });
   test("only a person after review counts", () => {
