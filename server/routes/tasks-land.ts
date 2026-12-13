@@ -5,7 +5,7 @@ import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
-import { landFallout } from "../services/task-automerge";
+import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
 import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
 import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
@@ -280,6 +280,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     integrationRepo: opts?.integrationRepo, mainCiPort: opts?.mainCiPort,
     integrationMeasure: opts?.integrationMeasure,
     integrationCollectMs: opts?.integrationCollectMs,
+    landedByPullRequest: opts?.autoMerge && "landedPullRequestProof" in opts.autoMerge
+      ? async (taskId, commit) => !!(await (opts.autoMerge as TaskAutoMerge).landedPullRequestProof(taskId, commit).catch(() => null))
+      : undefined,
     mergeQueueMode: opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined),
     filesBetween: opts?.integrationFilesBetween ?? (opts?.integrationRepo
       ? async (taskId, from, to) => {
@@ -734,6 +737,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // di board). Non è un esito da nascondere: `throw` lo porta sul ticket, che è
     // l'unico posto dove chi ha chiesto il land può ancora leggerlo.
     if (!task) throw new Error(`task ${taskId} non trovato su questa board: land annullato`);
+    // A card a land already WITNESSED on main has nothing left to land: a second approval or
+    // the land button answers that, and asks neither git nor GitHub again (9bffca9a loop, 13/12).
+    if (task.status === "done" && landedOnMain(db, task)) return { outcome: "landed", reason: "already landed: witnessed on main" };
     // The automatic land's verdict is asked again INSIDE `tryMerge` (`beforeMerge`), not here.
     // Backstop for every caller (auto-lander, board action, queue replay): a UI card with no person's
     // sight-ok never merges, whatever door asked.
@@ -766,9 +772,15 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // there is nothing left to measure either: card 1178675b, 26/11, stuck in
     // review re-offering a land every 10 minutes for a commit the PR had
     // already merged hours earlier.
-    if (toMerge && opts?.alreadyLandedProof) {
-      const repoPath = "resolveRepoPath" in autoMerge ? autoMerge.resolveRepoPath(taskId) : null;
-      const proof = repoPath ? await opts.alreadyLandedProof(repoPath, taskId, toMerge).catch(() => null) : null;
+    // A squashed pull request is the same proof by another witness: main holds none of the
+    // branch's commits, the branch may be gone, and without this the land answered "nothing to
+    // land, approve it yourself" and the approval asked the same land again (9bffca9a, 13/12).
+    if (toMerge && (opts?.alreadyLandedProof || "landedPullRequestProof" in autoMerge)) {
+      const repoPath = "landRepoPath" in autoMerge ? autoMerge.landRepoPath(taskId) : "resolveRepoPath" in autoMerge ? autoMerge.resolveRepoPath(taskId) : null;
+      const onMain = repoPath && opts?.alreadyLandedProof ? await opts.alreadyLandedProof(repoPath, taskId, toMerge).catch(() => null) : null;
+      const viaPr = onMain || !("landedPullRequestProof" in autoMerge) ? null
+        : await autoMerge.landedPullRequestProof(taskId, toMerge).catch(() => null);
+      const proof = onMain ?? (viaPr ? toMerge : null);
       if (proof) {
         try { await opts?.stampLanding?.(taskId, "landed"); } catch { /* la spia e' best-effort */ }
         svc.addComment({
