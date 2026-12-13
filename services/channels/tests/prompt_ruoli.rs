@@ -1,4 +1,4 @@
-//! Cosa riceve ciascuno nel prompt (audit 11/11): l'ospite nel muro solo IDENTITY e USER, mai SOUL, AGENTS e la guida
+//! Cosa riceve ciascuno nel prompt (audit 11/11): l'ospite nel muro solo IDENTITY (USER no: dati personali, 13/12), mai SOUL, AGENTS e la guida
 //! degli strumenti; il lavoro senza muro per un gruppo (`jarvis:`) anche la guida; un solo elenco di cosa chiede il proprietario,
 //! con la strada giusta per chiederlo secondo chi lavora; le fonti fuori dal muro solo a chi sta fuori.
 
@@ -40,8 +40,9 @@ fn each_role_gets_its_own_prompt() {
     let work = Meta { ..Default::default() };
 
     let g = identity(&ag, &turn("whatsapp:g", "group", &guest)).join("\n");
-    assert!(g.contains("identita-di-jarvis") && g.contains("chi-e-owner"), "l'ospite sa chi è Jarvis e per chi lavora: {g}");
-    for secret in ["anima-portachiavi", "manuale-macchina", "guida-strumenti"] {
+    assert!(g.contains("identita-di-jarvis"), "l'ospite sa chi è Jarvis: {g}");
+    // USER.md holds the owner's personal data: never to a guest (13/12)
+    for secret in ["anima-portachiavi", "chi-e-owner", "manuale-macchina", "guida-strumenti"] {
         assert!(!g.contains(secret), "{secret} non arriva all'ospite nel muro: {g}");
     }
 
