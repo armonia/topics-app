@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.112",
+    "date": "2026-12-12",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il piano e2e della PR esce dal percorso critico (GATE-37) (#3356)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.111",
     "date": "2026-12-12",
     "sections": {
