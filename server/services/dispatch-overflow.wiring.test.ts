@@ -97,7 +97,7 @@ describe("server.ts hands those functions to the dispatcher, with the live input
   });
 
   it("the node breakers adopt their file in the state dir before the dispatcher exists (21/11)", () => {
-    const at = server.indexOf("persistNodeBreakers(join(ctx.STATE_DIR, NODE_BREAKERS_FILE));");
+    const at = server.indexOf("persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));");
     expect(at, "the breakers forget an open window at every restart").toBeGreaterThan(-1);
     expect(at).toBeLessThan(server.indexOf("const taskDispatcher = createTaskDispatcher({"));
   });
