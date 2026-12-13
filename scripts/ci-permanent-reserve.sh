@@ -76,7 +76,7 @@ RELEASE_HELD=permanent-release-held
 # `permanent-release` (ci.yml) with no fallback, so a lane with every runner held strands every
 # release PR (10/12: 2 h 37). A release job that slips onto a booked runner costs the shard the
 # few minutes of a light job; an empty lane costs everything.
-HELD_LABELS=${HELD_LABELS:-"permanent-overflow"}  # each one gets the marker <label>-held
+HELD_LABELS=${HELD_LABELS:-"permanent-overflow permanent-light"}  # each one gets the marker <label>-held
 
 hold_release() {  # <runners json> <runner id>: marker first, so a crash never loses the label
   # Only a runner that carries both the label and a booking: callers pass a
