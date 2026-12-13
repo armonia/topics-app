@@ -12,7 +12,7 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
-import { findStalledCards, STALL_MINUTES } from "../services/landing-path";
+import { findStalledCards, recordPathEvent, STALL_MINUTES } from "../services/landing-path";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
 import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
@@ -351,6 +351,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     log: (line: string) => console.warn(line),
   };
   const integration = createIntegrationQueue({
+    onGreen: (taskId) => recordPathEvent(deps.db, taskId, "ci_green"),
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.

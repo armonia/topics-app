@@ -1,5 +1,5 @@
 /**
- * @covers KANBAN-16
+ * @covers LAND-16
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

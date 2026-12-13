@@ -9,7 +9,6 @@
  */
 
 import type { Database } from "bun:sqlite";
-import { logActivity } from "../db/activity-log";
 
 export const PATH_CATEGORY = "landing-path";
 export type PathEvent = "entered" | "ci_green" | "landed";
@@ -18,9 +17,14 @@ export type PathEvent = "entered" | "ci_green" | "landed";
 export const STALL_MINUTES = 60;
 const MIN = 60_000;
 
-/** Best-effort: the measure never breaks the land it watches. `landed` is written once per card. */
-export function recordPathEvent(taskId: string, event: PathEvent): void {
-  logActivity({ category: PATH_CATEGORY, title: event, entityType: "task", entityId: taskId });
+/** Best-effort: the measure never breaks the land it watches. Written on the caller's own db handle. */
+export function recordPathEvent(db: Database, taskId: string, event: PathEvent): void {
+  try {
+    db.run(
+      "INSERT INTO activity_log (id, timestamp, category, level, title, entity_type, entity_id) VALUES (?, ?, ?, 'info', ?, 'task', ?)",
+      [crypto.randomUUID(), new Date().toISOString(), PATH_CATEGORY, event, taskId],
+    );
+  } catch (err) { console.warn("[landing-path] mark not written:", (err as Error)?.message || err); }
 }
 
 export interface PathCard {
