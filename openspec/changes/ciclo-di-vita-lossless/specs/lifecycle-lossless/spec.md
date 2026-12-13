@@ -20,10 +20,10 @@ Al boot e nel giro da 10 s, una card `in_progress` con chip `starting`, senza co
 
 ### Requirement: LOSSLESS-03 — Il nodo permanente si riallinea senza togliere posti
 
-Il giro di `node-pool` SHALL rendere il riavvio del server del nodo senza perdite (broker attivo e processi staccati che sopravvivono a `systemctl restart`) prima di fidarsene, SHALL portare al nodo il commit del Mac anche quando non è su origin, e con un nodo senza perdite SHALL riallinearsi subito a posti pieni, anche con turni in volo.
+Il giro di `node-pool` SHALL rendere il riavvio del server del nodo senza perdite (broker attivo e processi staccati che sopravvivono a `systemctl restart`) prima di fidarsene, SHALL spostare `main` del nodo sul commit del Mac appena quel commit è su origin/main (prima il nodo aspetta senza checkout, riavvio né posti toccati: start-prod non serve un `main` con commit che origin non ha, né una testa staccata), e con un nodo senza perdite SHALL riallinearsi subito a posti pieni, anche con turni in volo.
 
 #### Scenario: nodo indietro con un turno in volo
-- **GIVEN** il nodo di oggi, senza l'ambiente del broker, con turni in volo e il commit del Mac solo sul Mac
+- **GIVEN** il nodo di oggi, senza l'ambiente del broker, con turni in volo e il commit del Mac su origin/main
 - **WHEN** il giro gira
 - **THEN** il nodo SHALL arrivare al commit del Mac appena i turni di quel momento finiscono, e ogni riallineamento dopo SHALL avvenire subito senza abbassare i posti
 
