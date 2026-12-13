@@ -23,9 +23,9 @@ describe("prova di atterraggio dalle PR unite", () => {
   });
 
   test("PR unita in un ramo diverso da quello di default → non unita", async () => {
-    const prs = parseMergedPullRequests(answer([node(1, "release")]));
-    expect(prs[0]!.intoDefault).toBe(false);
-    expect(await mergedPullRequestCarries({ ok: true, value: prs }, SHA, noDescent)).toBe(false);
+    const pulls = parseMergedPullRequests(answer([node(1, "release")]));
+    expect(pulls[0]!.intoDefault).toBe(false);
+    expect(await mergedPullRequestCarries({ ok: true, value: pulls }, SHA, noDescent)).toBe(false);
   });
 
   test("testa che non discende dal commit consegnato (lavoro nuovo dopo il merge) → non unita", async () => {

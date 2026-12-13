@@ -17,11 +17,11 @@ type Answer = { data?: { repository?: { defaultBranchRef?: { name?: string } | n
 /** Parses the GraphQL answer. Throws when it is incomplete or truncated: a partial list could miss the merge. */
 export function parseMergedPullRequests(out: string): QueuedPullRequest[] {
   const parsed = JSON.parse(out) as Answer;
-  const prs = parsed.data?.repository?.pullRequests;
-  if (!prs?.nodes) throw new Error("no pull requests in the answer");
-  if (prs.pageInfo?.hasNextPage || prs.nodes.length > MERGED_PR_LIMIT) throw new Error(`more than ${MERGED_PR_LIMIT} merged pull requests`);
+  const pulls = parsed.data?.repository?.pullRequests;
+  if (!pulls?.nodes) throw new Error("no pull requests in the answer");
+  if (pulls.pageInfo?.hasNextPage || pulls.nodes.length > MERGED_PR_LIMIT) throw new Error(`more than ${MERGED_PR_LIMIT} merged pull requests`);
   const main = parsed.data?.repository?.defaultBranchRef?.name;
-  return prs.nodes.map((p) => ({
+  return pulls.nodes.map((p) => ({
     number: p.number, state: "MERGED" as const, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null,
     armed: false, dequeued: false, intoDefault: Boolean(p.baseRefName) && p.baseRefName === main,
   }));

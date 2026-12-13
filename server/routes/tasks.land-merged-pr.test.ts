@@ -53,9 +53,9 @@ function squashed(after: "level" | "deleted") {
   return { root, repo, delivered };
 }
 
-type Prs = Awaited<ReturnType<NonNullable<Parameters<typeof createTaskAutoMerge>[0]["mergedPullRequestsFor"]>>>;
+type PullRequests = Awaited<ReturnType<NonNullable<Parameters<typeof createTaskAutoMerge>[0]["mergedPullRequestsFor"]>>>;
 
-async function setup(after: "level" | "deleted", pr: () => Promise<Pr>, prs?: () => Promise<Prs>) {
+async function setup(after: "level" | "deleted", pr: () => Promise<Pr>, pulls?: () => Promise<PullRequests>) {
   const { root, repo, delivered } = squashed(after);
   const db = freshDb(); const broadcasts: unknown[] = [];
   let asked = 0;
@@ -63,7 +63,7 @@ async function setup(after: "level" | "deleted", pr: () => Promise<Pr>, prs?: ()
     resolveTaskMerge: () => (after === "level" ? { repoPath: repo, branch: BRANCH, defaultBranch: "main" } : null),
     declaredDelivery: () => ({ repoPath: repo, branch: after === "level" ? BRANCH : null, ownRefs: [BRANCH] }),
     pullRequestFor: async () => { asked++; return pr(); },
-    ...(prs ? { mergedPullRequestsFor: async () => { asked++; return prs(); } } : {}),
+    ...(pulls ? { mergedPullRequestsFor: async () => { asked++; return pulls(); } } : {}),
   });
   const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
     autoMerge,
@@ -178,7 +178,7 @@ describe("PR della board unita con squash: il land chiude la card come atterrata
    * GitHub failing or rate limited.
    */
   test("notOnMain: PR unita altrove, testa che non discende, GitHub in errore o rate limit → resta in review", async () => {
-    type Case = (s: { delivered: string; repo: string }) => Prs;
+    type Case = (s: { delivered: string; repo: string }) => PullRequests;
     const pr = (head: string, intoDefault: boolean) => ({ number: 3394, state: "MERGED" as const, mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault });
     const cases: Array<[string, Case]> = [
       ["unita in un altro ramo", (s) => ({ ok: true, value: [pr(s.delivered, false)] })],
@@ -209,7 +209,7 @@ describe("PR della board unita con squash: il land chiude la card come atterrata
     const { root, repo, delivered } = squashed("deleted");
     const pr = (head: string, intoDefault = true) => ({ number: 3394, state: "MERGED" as const, mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault });
     const codeOf = (r: AutoMergeResult): string | undefined => ("code" in r ? r.code : undefined);
-    const run = (answer: Prs) => createTaskAutoMerge({
+    const run = (answer: PullRequests) => createTaskAutoMerge({
       resolveTaskMerge: () => null,
       declaredDelivery: () => ({ repoPath: repo, branch: BRANCH, ownRefs: [BRANCH] }),
       mergedPullRequestsFor: async () => answer,
