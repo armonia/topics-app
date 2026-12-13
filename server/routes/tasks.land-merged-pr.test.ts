@@ -53,7 +53,9 @@ function squashed(after: "level" | "deleted") {
   return { root, repo, delivered };
 }
 
-async function setup(after: "level" | "deleted", pr: () => Promise<Pr>) {
+type Prs = Awaited<ReturnType<NonNullable<Parameters<typeof createTaskAutoMerge>[0]["mergedPullRequestsFor"]>>>;
+
+async function setup(after: "level" | "deleted", pr: () => Promise<Pr>, prs?: () => Promise<Prs>) {
   const { root, repo, delivered } = squashed(after);
   const db = freshDb(); const broadcasts: unknown[] = [];
   let asked = 0;
@@ -61,6 +63,7 @@ async function setup(after: "level" | "deleted", pr: () => Promise<Pr>) {
     resolveTaskMerge: () => (after === "level" ? { repoPath: repo, branch: BRANCH, defaultBranch: "main" } : null),
     declaredDelivery: () => ({ repoPath: repo, branch: after === "level" ? BRANCH : null, ownRefs: [BRANCH] }),
     pullRequestFor: async () => { asked++; return pr(); },
+    ...(prs ? { mergedPullRequestsFor: async () => { asked++; return prs(); } } : {}),
   });
   const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
     autoMerge,
@@ -145,4 +148,26 @@ describe("PR della board unita con squash: il land chiude la card come atterrata
       }
     }
   }, 120_000);
+
+  /**
+   * Card f7778c9f (13/12): PR #3395 merged at 13:41, then a land opened and closed #3508 on the same
+   * branch with nothing to bring, and the worktree was reaped. The newest PR of the branch is CLOSED:
+   * asking only that one, the proof said "not merged" and the card sat in the CI phase, "repository
+   * not found", until a person was asked. Every merged PR of the branch must count.
+   */
+  test("PR unita più vecchia dietro una PR chiusa più recente, ramo cancellato → done e landed", async () => {
+    let head = "";
+    const closed: Pr = { ok: true, value: { number: 3508, state: "CLOSED", mergeCommit: null, headRefOid: "c319ce58e959edfb774cf8e541a6ce8230de4aa4", armed: false, dequeued: false, intoDefault: true } };
+    const s = await setup("deleted", async () => closed, async () => {
+      const older = (await merged(head)()) as Extract<Pr, { ok: true }>;
+      return { ok: true, value: [closed.ok ? closed.value! : older.value!, older.value!] };
+    });
+    head = s.delivered;
+    try {
+      const { task, said } = await s.land();
+      expect(task.status).toBe("done");
+      expect(task.landingState).toBe("landed");
+      expect(said).not.toContain("non si trova");
+    } finally { s.done(); }
+  }, 30_000);
 });

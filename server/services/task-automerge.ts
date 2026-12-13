@@ -522,6 +522,11 @@ export interface AutoMergeDeps {
    * (`githubPort().queueState`). Asked by `notOnMain` only, as its last witness.
    */
   pullRequestFor?: (cwd: string, branch: string) => Promise<Got<QueuedPullRequest | null>>;
+  /**
+   * Injected for tests. Default: every MERGED pull request of `branch` (`githubPort().mergedPullRequests`);
+   * with only `pullRequestFor` injected, its single answer. The proof that the work is on main.
+   */
+  mergedPullRequestsFor?: (cwd: string, branch: string) => Promise<Got<QueuedPullRequest[]>>;
   /** Injected for tests. Default: `runStaticGates`. First red as text, or `null`. */
   staticGates?: (cwd: string) => Promise<StaticGateVerdict | null>;
 }
@@ -1180,21 +1185,33 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    * answer now passes here first.
    */
   async function mergedPullRequestCarries(repo: string, branch: string, sha: string): Promise<boolean> {
-    const ask = deps.pullRequestFor ?? (async (cwd: string, b: string): Promise<Got<QueuedPullRequest | null>> => {
-      const port = githubPort();
-      const slug = await port.repo(cwd);
-      if (!slug.ok) return slug;
-      return port.queueState ? port.queueState(cwd, slug.value, b) : { ok: false, error: "no pull request lookup" };
-    });
-    const got = await ask(repo, branch.replace(/^origin\//, "")).catch((e: unknown): Got<null> => ({ ok: false, error: String(e) }));
-    if (!got.ok || got.value?.state !== "MERGED") return false;
-    // Merged into the default branch only: a PR of the same branch merged into another
-    // branch never put the work on main. An answer without the field proves nothing.
-    if (got.value.intoDefault !== true) return false;
-    const head = got.value.headRefOid;
-    if (!head) return false;
-    if (head === sha) return true;
-    return (await runGit(repo, ["merge-base", "--is-ancestor", sha, head])).code === 0;
+    const ask = deps.mergedPullRequestsFor
+      ?? (deps.pullRequestFor
+        ? async (cwd: string, b: string): Promise<Got<QueuedPullRequest[]>> => {
+          const one = await deps.pullRequestFor!(cwd, b);
+          return one.ok ? { ok: true, value: one.value ? [one.value] : [] } : one;
+        }
+        : async (cwd: string, b: string): Promise<Got<QueuedPullRequest[]>> => {
+          const port = githubPort();
+          const slug = await port.repo(cwd);
+          if (!slug.ok) return slug;
+          return port.mergedPullRequests ? port.mergedPullRequests(cwd, slug.value, b) : { ok: false, error: "no pull request lookup" };
+        });
+    const got = await ask(repo, branch.replace(/^origin\//, "")).catch((e: unknown): Got<QueuedPullRequest[]> => ({ ok: false, error: String(e) }));
+    if (!got.ok) return false;
+    // Any merged pull request of the branch counts, not just the newest: a later one closed without a
+    // merge (the land that found nothing to bring opens and closes one) must not hide the merged one.
+    for (const pr of got.value) {
+      if (pr.state !== "MERGED") continue;
+      // Merged into the default branch only: a PR of the same branch merged into another
+      // branch never put the work on main. An answer without the field proves nothing.
+      if (pr.intoDefault !== true) continue;
+      const head = pr.headRefOid;
+      if (!head) continue;
+      if (head === sha) return true;
+      if ((await runGit(repo, ["merge-base", "--is-ancestor", sha, head])).code === 0) return true;
+    }
+    return false;
   }
 
   async function notOnMain(repo: string, sha: string, mainRef: string, branch?: string): Promise<string | null> {

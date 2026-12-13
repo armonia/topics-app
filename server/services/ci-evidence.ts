@@ -540,6 +540,12 @@ export interface GithubPort {
   mergeQueue?(cwd: string, repo: string): Promise<QueueMode>;
   /** The branch's latest pull request on GitHub, any state, or null: read every land, so a restart sees what the queue did. */
   queueState?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest | null>>;
+  /**
+   * Every MERGED pull request of the branch, newest first. The land proof asks this, not `queueState`:
+   * a later pull request of the same branch (closed by a land that found nothing to bring) hid the merged
+   * one, and card f7778c9f stayed in the CI phase with its work on main since PR #3395.
+   */
+  mergedPullRequests?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest[]>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -796,6 +802,19 @@ export function githubPort(): GithubPort {
         const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
         const last = p.timelineItems?.nodes?.at(-1)?.__typename;
         return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name };
+      });
+    },
+    mergedPullRequests: (cwd, repo, branch) => {
+      const [owner, name] = repo.split("/");
+      return call(["gh", "api", "graphql",
+        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,states:[MERGED],first:20,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number baseRefName headRefOid mergeCommit{oid}}}}}",
+        "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
+        type Node = { number: number; baseRefName?: string; headRefOid?: string; mergeCommit?: { oid: string } | null };
+        const parsed = JSON.parse(o) as { data?: { repository?: { defaultBranchRef?: { name?: string } | null; pullRequests?: { nodes?: Node[] } } | null } };
+        const nodes = parsed.data?.repository?.pullRequests?.nodes;
+        if (!nodes) throw new Error("no pull requests in the answer");
+        const main = parsed.data?.repository?.defaultBranchRef?.name;
+        return nodes.map((p) => ({ number: p.number, state: "MERGED" as const, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: false, dequeued: false, intoDefault: Boolean(p.baseRefName) && p.baseRefName === main }));
       });
     },
     disableAutoMerge: (cwd, repo, pr) => call(
