@@ -10,7 +10,7 @@ import { nodeBlocked, wakeBreaker, wakeProbe } from "./wake-breaker";
 import { setNodeWaking } from "./dispatch-block-signal";
 import { defaultLifecycleHooks } from "./lifecycle-hooks";
 import { homedir } from "node:os";
-import { needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
+import { createSentLedger, needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
 import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
@@ -32,6 +32,11 @@ export function createOverflow(ctx: DispatcherCtx) {
    * stale row of this Mac (one per hostname) has none. An unknown local id or
    * address reads as local: the gates stay on rather than open.
    */
+  /**
+   * Cards sent to each node since its last RAM/CPU reading: they are not in its
+   * free RAM yet, so they spend the step that reading opened (MACHINE-35).
+   */
+  const { withSent, noteSent } = createSentLedger();
   /** The card's pinned machine declares 0 slots: it takes no new card, pinned ones included. */
   function pinnedMachineDrained(task: Task): boolean {
     if (!task.machineId || !deps.overflowMachines) return false;
@@ -48,9 +53,8 @@ export function createOverflow(ctx: DispatcherCtx) {
       const m = deps.overflowMachines().find((x) => x.id === task.machineId);
       if (!m || m.slots === undefined) return false;
       const running = deps.svc.countRunningOnMachine(task.machineId, task.id);
-      const seats = effectiveSlots(m, running);
-      if (seats <= 0) return false;
-      return running >= seats;
+      // Zero seats is full too: a node with no fresh reading takes no card, pinned ones included.
+      return running >= effectiveSlots(withSent(m), running);
     } catch { return false; }
   }
   /**
@@ -170,7 +174,7 @@ export function createOverflow(ctx: DispatcherCtx) {
   function anyOverflowSeatElsewhere(localId: string | null, skipMachineIds?: readonly string[] | null): boolean {
     if (!deps.overflowMachines) return false;
     let machines: OverflowMachine[] = [];
-    try { machines = deps.overflowMachines(); } catch { return false; }
+    try { machines = deps.overflowMachines().map(withSent); } catch { return false; }
     return machines.some((m) => m.id !== localId && !skipMachineIds?.includes(m.id) && m.online && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id)));
   }
   function overflowBranchReady(t: Task): boolean | null {
@@ -327,7 +331,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     // MACHINE-20: a declared card goes only where nothing it needs is missing.
     // A card that leaves only through the Mac bridge goes only to the cloud: the bridge serves cloud sessions.
     const cloudOnly = needsMacBridge(card, repo);
-    try { machines = deps.overflowMachines().filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires)); } catch (err) { log("overflow: machine list failed", err); return false; }
+    try { machines = deps.overflowMachines().map(withSent).filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires)); } catch (err) { log("overflow: machine list failed", err); return false; }
     let cloudCredit = true;
     try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
     const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
@@ -357,6 +361,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     memoryHeldCards.delete(t.id);
     overflowBranch.delete(t.id);
     floorBlockSent.delete(t.id);
+    noteSent(target);
     log(`overflow: ${t.id} moved to ${target.name} (${target.kind}), a free seat there`);
     ctx.queue.emit(moved);
     try {

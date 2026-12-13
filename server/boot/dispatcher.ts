@@ -41,6 +41,7 @@ import { bundleBranchForNode, ensureBranchOnOrigin } from "../services/branch-on
 import { repoIdentity } from "../lib/git-identity";
 import { githubOriginFrom, overflowMachinesFrom } from "../services/dispatch-overflow";
 import { thisMachineCapabilities } from "../services/machine-capabilities";
+import { runtimeStatePath } from "../lib/runtime-state";
 import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker, wakeProbe } from "../services/wake-breaker";
 import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
@@ -64,9 +65,9 @@ const projectSlugs = new Map<string, string>();
 export function bootDispatcher(scope: AfterHeadlessTurns) {
   const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
-  persistNodeBreakers(join(ctx.STATE_DIR, NODE_BREAKERS_FILE));
+  persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));
   // An empty run's block survives the restart, so the second identical one still becomes a question.
-  emptyRunBlocks.persistTo(join(ctx.STATE_DIR, "empty-run-blocks.json"));
+  emptyRunBlocks.persistTo(runtimeStatePath(ctx.STATE_DIR, "empty-run-blocks.json"));
   // The wake breaker yields to a proof of life: the node's own beat (the 30 s probe in heartbeat.ts),
   // never the cloud row, whose beat this server writes itself and proves no run starts there.
   const nodeBeat = (machineId: string) => {
