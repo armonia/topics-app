@@ -148,8 +148,20 @@ export function createCures(deps: CureDeps) {
     switch (p.cause) {
       case "offline":
       case "seats":
-        // The dispatcher's reassignment is made for queued cards: a card with a run open keeps its machine, the run is on it.
-        return task.status === "todo" && !runOpen && !bound && !!task.machineId && deps.reassign(task);
+        // The dispatcher's reassignment is made for queued cards.
+        if (task.status === "todo" && !runOpen && !bound && !!task.machineId) return deps.reassign(task);
+        // A working card whose run is open on a machine that is off: that run will never report back. Close it and
+        // requeue the card, then let the dispatcher move it to a machine that answers. A machine a person chose,
+        // a delegated card, or one a person holds is not ours.
+        if (p.cause !== "offline" || task.status !== "in_progress" || !runOpen || bound || personPin || !task.machineId || task.waitOnPerson || task.stage === "human_review") return false;
+        db.query("UPDATE tasks SET node_run_open = 0 WHERE id = ?").run(task.id);
+        const requeued = svc.release({
+          taskId: task.id, requeue: true, by: UNKNOWN_CURE_AUTHOR,
+          reason: "La macchina è spenta e la corsa non risponde più: chiudo la corsa e rimetto la card in coda.", // allow-italian: board comment
+        });
+        deps.emit(requeued);
+        deps.reassign(svc.get(task.id)?.task ?? requeued);
+        return true;
       case "hung-node": {
         if (!task.machineId) return false;
         for (let i = 0; i < WAKE_FAIL_THRESHOLD; i++) breaker.failure(task.machineId);
