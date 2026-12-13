@@ -87,7 +87,7 @@ async function setup(after: "level" | "deleted", pr: () => Promise<Pr>, prs?: ()
     const got = createTaskService(db).get(t.id)!;
     return { task: got.task, said: got.comments.map((c) => c.content).join("\n") };
   };
-  return { land, delivered, asked: () => asked, done: () => rmSync(root, { recursive: true, force: true }) };
+  return { land, delivered, repo, asked: () => asked, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 const merged = (head: string) => async (): Promise<Pr> =>
@@ -169,5 +169,57 @@ describe("PR della board unita con squash: il land chiude la card come atterrata
       expect(task.landingState).toBe("landed");
       expect(said).not.toContain("non si trova");
     } finally { s.done(); }
+  }, 30_000);
+
+  /**
+   * notOnMain asks every merged PR of the branch as its last witness. Each of these answers proves
+   * nothing about the delivered commit, so the card stays in review: merged into another branch,
+   * a head that does not carry the delivery (main's own squash, i.e. not descending from it), or
+   * GitHub failing or rate limited.
+   */
+  test("notOnMain: PR unita altrove, testa che non discende, GitHub in errore o rate limit → resta in review", async () => {
+    type Case = (s: { delivered: string; repo: string }) => Prs;
+    const pr = (head: string, intoDefault: boolean) => ({ number: 3394, state: "MERGED" as const, mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault });
+    const cases: Array<[string, Case]> = [
+      ["unita in un altro ramo", (s) => ({ ok: true, value: [pr(s.delivered, false)] })],
+      ["testa che non discende", (s) => ({ ok: true, value: [pr(git(s.repo, "rev-parse", "main"), true)] })],
+      ["GitHub in errore", () => ({ ok: false, error: "gh api graphql exited 1: HTTP 502" })],
+      ["rate limit", () => ({ ok: false, error: "gh api graphql exited 1: API rate limit exceeded" })],
+    ];
+    for (const after of ["level", "deleted"] as const) {
+      for (const [name, answer] of cases) {
+        let ctx = { delivered: "", repo: "" };
+        const s = await setup(after, async () => ({ ok: true, value: null }), async () => answer(ctx));
+        ctx = { delivered: s.delivered, repo: s.repo };
+        try {
+          const { task } = await s.land();
+          expect(`${after} ${name}: ${task.status}`).toBe(`${after} ${name}: review`);
+          expect(task.landingState).not.toBe("landed");
+        } finally { s.done(); }
+      }
+    }
+  }, 120_000);
+
+  /**
+   * The same witness straight through `tryMerge`, where `notOnMain` decides: the router answers from
+   * `landedPullRequestProof` first, so only this call proves `notOnMain` reads the merged PRs.
+   * Branch deleted, delivery commit recorded: the proven commit passes, a foreign answer is refused.
+   */
+  test("notOnMain in tryMerge: PR unita che porta il commit → passa, risposta che non lo prova → not-on-main", async () => {
+    const { root, repo, delivered } = squashed("deleted");
+    const pr = (head: string, intoDefault = true) => ({ number: 3394, state: "MERGED" as const, mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault });
+    const run = (answer: Prs) => createTaskAutoMerge({
+      resolveTaskMerge: () => null,
+      declaredDelivery: () => ({ repoPath: repo, branch: BRANCH, ownRefs: [BRANCH] }),
+      mergedPullRequestsFor: async () => answer,
+    }).tryMerge("t-notonmain", "card", { branch: BRANCH, commit: delivered });
+    try {
+      expect((await run({ ok: true, value: [pr(delivered)] })).code).not.toBe("not-on-main");
+      for (const answer of [
+        { ok: true as const, value: [pr(delivered, false)] },
+        { ok: true as const, value: [pr(git(repo, "rev-parse", "main"))] },
+        { ok: false as const, error: "API rate limit exceeded" },
+      ]) expect((await run(answer)).code).toBe("not-on-main");
+    } finally { rmSync(root, { recursive: true, force: true }); }
   }, 30_000);
 });
