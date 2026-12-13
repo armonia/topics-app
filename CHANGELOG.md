@@ -2,6 +2,15 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.115 — 2026-12-13
+
+### Sotto il cofano
+- topics/crested-cocoon (#3378)
+- topics/magic-jubilee (card 15e1e4d9) (#3128)
+- Pausa di progetto per quota: la causa si legge nel log, sulla card e nell'API, e l'avviso senza destinatari arriva comunque (USAGE-36) (#3333)
+- topics/mottled-heron (#3033)
+- un cambio voluto alla coda di merge si dichiara (GATE-37) (#3382)
+
 ## 2.5.114 — 2026-12-13
 
 ### Sotto il cofano
