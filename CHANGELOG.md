@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.112 — 2026-12-12
+
+### Sotto il cofano
+- il piano e2e della PR esce dal percorso critico (GATE-37) (#3356)
+
 ## 2.5.111 — 2026-12-12
 
 ### Sotto il cofano
