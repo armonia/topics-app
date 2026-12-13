@@ -14,8 +14,8 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { regexLiteralEnd } from "./regex-literal";
 import { ACCENTS, STOPWORDS, UI_COPY_WORDS } from "./ui-language-words";
+import { regexLiteralEnd } from "./lib/regex-literal";
 
 const ROOT = resolve(import.meta.dir, "..");
 
