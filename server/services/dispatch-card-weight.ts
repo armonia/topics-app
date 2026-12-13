@@ -40,6 +40,9 @@ export const MEASURED_WEIGHT_WINDOW_MS = 72 * 60 * 60_000;
 export const MEASURED_WEIGHT_MIN_CARDS = 3;
 /** Cards kept per board: one pathological card is outvoted, a change of work shows within a day. */
 export const MEASURED_WEIGHT_KEPT = 9;
+/** The machine-wide weight needs this many cards of the last 24 hours, else the list price holds (fail closed). */
+export const MACHINE_WEIGHT_MIN_CARDS = 5;
+export const MACHINE_WEIGHT_WINDOW_MS = 24 * 60 * 60_000;
 /** Never under one CLI agent's measured peak, whatever the subtraction says. */
 export const MEASURED_WEIGHT_FLOOR_GB = CLI_AGENT_PEAK_GB;
 /** Idle readings the baseline is the median of. */
@@ -61,6 +64,14 @@ function median(values: readonly number[]): number {
   return v.length % 2 ? v[mid]! : (v[mid - 1]! + v[mid]!) / 2;
 }
 
+/** The 90th percentile, linearly interpolated: with ten cards one heavy outlier still lifts it. */
+function percentile90(values: readonly number[]): number {
+  const v = [...values].sort((a, b) => a - b);
+  const pos = 0.9 * (v.length - 1);
+  const lo = Math.floor(pos);
+  return lo + 1 < v.length ? v[lo]! + (v[lo + 1]! - v[lo]!) * (pos - lo) : v[lo]!;
+}
+
 export function createCardWeightMeter(deps: {
   now?: () => number;
   /** The peak of the card's pre-review checks in GB, or null when none ran (`cardMemPeakGB`). */
@@ -74,6 +85,23 @@ export function createCardWeightMeter(deps: {
   function baselineGB(at: number): number | null {
     while (idle.length > 0 && at - idle[0]!.at > BASELINE_MAX_AGE_MS) idle.shift();
     return idle.length > 0 ? median(idle.map((r) => r.gb)) : null;
+  }
+
+  /** A clamped statistic of the recent votes (tree or check peak, the higher), or null under the minimum count. */
+  function priced(
+    cards: readonly CardWeight[],
+    rule: { windowMs: number; minCards: number; stat: (weights: readonly number[]) => number } =
+      { windowMs: MEASURED_WEIGHT_WINDOW_MS, minCards: MEASURED_WEIGHT_MIN_CARDS, stat: median },
+  ): number | null {
+    const since = now() - rule.windowMs;
+    const recent = cards.filter((c) => c.at >= since);
+    if (recent.length < rule.minCards) return null;
+    const weights = recent.map((c) => {
+      let checks: number | null = null;
+      try { checks = deps.checkPeakGB?.(c.taskId) ?? null; } catch { /* no check peak: the tree alone */ }
+      return Math.max(c.gb, checks != null && Number.isFinite(checks) ? checks : 0);
+    });
+    return Math.min(AGENT_COST_CEILING_MEM_GB, Math.max(MEASURED_WEIGHT_FLOOR_GB, rule.stat(weights)));
   }
 
   return {
@@ -109,15 +137,18 @@ export function createCardWeightMeter(deps: {
     /** The board's measured weight in GB, or null while it has too few recent cards. */
     measuredGB(projectId: string | null | undefined): number | null {
       if (!projectId) return null;
-      const since = now() - MEASURED_WEIGHT_WINDOW_MS;
-      const recent = (boards.get(projectId) ?? []).filter((c) => c.at >= since);
-      if (recent.length < MEASURED_WEIGHT_MIN_CARDS) return null;
-      const weights = recent.map((c) => {
-        let checks: number | null = null;
-        try { checks = deps.checkPeakGB?.(c.taskId) ?? null; } catch { /* no check peak: the tree alone */ }
-        return Math.max(c.gb, checks != null && Number.isFinite(checks) ? checks : 0);
-      });
-      return Math.min(AGENT_COST_CEILING_MEM_GB, Math.max(MEASURED_WEIGHT_FLOOR_GB, median(weights)));
+      return priced(boards.get(projectId) ?? []);
+    },
+
+    /**
+     * The weight of a card on THIS machine, whatever its board: the 90th
+     * percentile of every board's votes of the last 24 hours, or null under
+     * five. It prices the machine-wide verdict, which has no board in hand: a
+     * median would under-price half the cards by definition, and a heavy card
+     * or an unmeasured standard board must still fit the line it starts on.
+     */
+    machineMeasuredGB(): number | null {
+      return priced([...boards.values()].flat(), { windowMs: MACHINE_WEIGHT_WINDOW_MS, minCards: MACHINE_WEIGHT_MIN_CARDS, stat: percentile90 });
     },
   };
 }

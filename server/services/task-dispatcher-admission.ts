@@ -73,6 +73,7 @@ export function createAdmission(ctx: DispatcherCtx) {
   /** What one more card is priced at in memory, per board (`dispatch-card-price.ts`); no board in hand reads the dearer price. */
   const cardPrices: ReturnType<typeof createCardPrices> = createCardPrices({
     measured: (projectId) => cardWeights.measuredGB(projectId),
+    machineMeasured: () => cardWeights.machineMeasuredGB(),
     peaks: () => deps.agentMemSamples?.() ?? [],
     isCliRuntime: () => deps.isCliRuntime?.() ?? false,
     board: (projectId) => deps.svc.getBoardSettings(projectId),
