@@ -300,3 +300,12 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 - **GIVEN** a card requiring `tool:ssh`, a free Mac with `ssh` on its PATH and no node declaring `ssh`
 - **THEN** the Mac SHALL count `ssh` as declared by default (it holds the owner's keys) and MAY start the card
 - **AND** a machine without `ssh` SHALL leave the card waiting with a readable reason naming the tool
+
+### Requirement: MACHINE-34 — Il server tiene i suoi file di stato fuori dalla radice del checkout
+Il server SHALL scrivere i suoi piccoli file di stato (freni dei nodi, registro dei congelamenti, campioni di memoria, trattenute, corse cloud, endpoint diretti) in `<stato>/.state/`, e le chiavi push nella cartella dei segreti, mai direttamente nella radice. Un file lasciato nella radice da una versione precedente SHALL essere spostato al primo avvio, senza sovrascrivere un file nuovo già presente.
+
+#### Scenario: un file vecchio nella radice si sposta una volta
+- **GIVEN** `swap-freeze.json` nella radice dello stato e nessun file sotto `.state/`
+- **WHEN** il server risolve il percorso del file
+- **THEN** il file SHALL trovarsi sotto `.state/` con lo stesso contenuto e SHALL NOT restare nella radice
+- **AND** un file già presente sotto `.state/` SHALL NOT essere sovrascritto
