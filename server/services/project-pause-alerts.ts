@@ -48,15 +48,17 @@ export interface SendOwnerAlertOptions {
  * never blocks: the sweep that opens a pause runs on the server's event loop,
  * so the child is async and killed after 15 s. A failed spawn is a warning,
  * because a pause that cannot be announced must still take effect (fail open
- * belongs to the BRAKE, not the alert). Resolves when the child is gone.
+ * belongs to the BRAKE, not the alert). Resolves when the child is gone: true when it exited 0, false when nothing was configured or it failed.
  */
-export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOwnerAlertOptions = {}): Promise<void> {
-  if (!argv) return Promise.resolve();
+export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOwnerAlertOptions = {}): Promise<boolean> {
+  if (!argv) return Promise.resolve(false);
   const spawn = opts.spawn ?? nodeSpawn;
   const resolve = opts.resolve ?? resolveExecutable;
   const [name, ...rest] = argv;
   const executable = resolve(name!);
-  return new Promise<void>((done) => {
+  return new Promise<boolean>((resolveDone) => {
+    let ok = false;
+    const done = (): void => resolveDone(ok);
     let stderr = "";
     const warn = (detail: string) => console.warn(`[project-pause-alerts] owner alert failed (${executable}): ${detail}`);
     try {
@@ -65,6 +67,7 @@ export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOw
       child.on("error", (err: Error) => { warn(err.message); done(); });
       child.on("close", (code: number | null) => {
         if (code !== null && code !== 0) warn(stderr.trim() || `exit ${code}`);
+        else ok = true;
         done();
       });
       child.stdin?.on("error", () => { /* the child exited before reading: reported by close */ });

@@ -27,6 +27,7 @@
  * `bundleBranch` already falls back to a whole-history bundle when there is
  * no `origin/HEAD` to diff against.
  */
+import { isOwnGitRoot } from "./git-own-root";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,6 +64,8 @@ async function workingTreeCommit(repoPath: string, head: string, run: GitRunner)
   const dir = await mkdtemp(join(tmpdir(), "topics-child-index-"));
   const env = { env: { GIT_INDEX_FILE: join(dir, "index") } };
   try {
+    // Fail closed: a folder that lost its `.git` would stage the repo above it.
+    if (!(await isOwnGitRoot(repoPath))) return null;
     if ((await run(repoPath, ["read-tree", head], env)).code !== 0) return null;
     if ((await run(repoPath, ["add", "-A"], env)).code !== 0) return null;
     const tree = await run(repoPath, ["write-tree"], env);
