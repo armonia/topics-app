@@ -33,8 +33,13 @@ import { parseSettings } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 
 export const MEMORY_WATCH_EVERY_MS = 60 * 60_000;
-/** README states 440-745 MB for a loaded install; twice the top of that range, held for three hourly readings in a row, is a leak worth a card. */
-export const DEFAULT_MEMORY_WATCH_MB = 1536;
+/**
+ * Hourly log of 2026-12-12/13 (104 readings, card 1c829cfb): a healthy long-lived
+ * session sits at 1.5-3.5 GB total (UI WebKit process grows ~150 MB/h until the
+ * app restarts, server allocator keeps ~1 GB of reclaimable pages), so 1536 fired
+ * on every normal day. 4096 held for three hourly readings is a real runaway.
+ */
+export const DEFAULT_MEMORY_WATCH_MB = 4096;
 export const MEMORY_WATCH_FINGERPRINT = "memory-footprint:topics";
 const MEMORY_WATCH_CREATOR = "cron:memory-footprint";
 /** Shared prefix of the single service note, so each reading replaces the previous one. */
