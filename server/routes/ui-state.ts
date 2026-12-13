@@ -29,6 +29,7 @@ import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/clie
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { canonicalPaneSnapshot, projectPanesKeyRenames, type UiStateKeyRename } from "../lib/canonical-pane-state";
 import { PROJECT_PANES_PREFIX } from "../../shared/project-keys";
+import { dropArchivedBrowserPanesInDb } from "../services/ui-state-orphan-cleanup";
 
 type UiStateMeta = { payload_version: number; server_seq: number };
 type UiStateEnvelope = { data: Record<string, unknown>; meta: Record<string, UiStateMeta> };
@@ -496,7 +497,9 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
       }
 
       // Defense-in-depth: strip device-local scrollOffset before persistence.
-      const sanitized = dropVanishedProjectPanes(stripDeviceLocalFields(body, key), key);
+      // An archived chat's browser tab never re-enters, whatever an old window
+      // still keeps in its local storage (TOPIC-PURGE-01).
+      const sanitized = dropArchivedBrowserPanesInDb(db, dropVanishedProjectPanes(stripDeviceLocalFields(body, key), key));
       const value = JSON.stringify(sanitized);
 
       const refused = refusedProjectToken(req, value);
@@ -607,7 +610,7 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
       const cleaned: Record<string, { sanitized: unknown; serialized: string }> = {};
       let totalSize = 0;
       for (const [k, v] of Object.entries(body)) {
-        const sanitized = stripDeviceLocalFields(v, k);
+        const sanitized = dropArchivedBrowserPanesInDb(db, stripDeviceLocalFields(v, k));
         const serialized = JSON.stringify(sanitized);
         if (serialized.length > MAX_UI_STATE_BYTES) {
           return json({ error: `Payload for key "${k}" exceeds ${MAX_UI_STATE_BYTES} bytes`, limit: MAX_UI_STATE_BYTES, size: serialized.length, key: k }, 413);

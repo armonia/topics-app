@@ -30,6 +30,7 @@
  *
  * @covers KANBAN-107
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/api-fixtures";
@@ -74,8 +75,8 @@ async function createTask(request: Req, board: string, text: string, status: str
 }
 
 async function openGlobalBoard(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 

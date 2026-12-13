@@ -65,6 +65,7 @@ jobs:
         id: plan
         # Niente E2E_TIER: il piano copre la suite intera, come fa lo shard.
         run: |
+          bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
           if bun run scripts/e2e-plan-shards.ts 4 --out plan; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
@@ -274,7 +275,9 @@ jobs:
       # Serve a `e2e-duration-regressions.ts` qui sotto, PRIMA che il passo
       # successivo sovrascriva il file: e' il "di ieri notte" del confronto.
       - name: Copia le durate di ieri notte (per il confronto)
-        run: cp scripts/e2e-durations.json /tmp/e2e-durations-before.json
+        run: |
+          bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
+          cp scripts/e2e-durations.json /tmp/e2e-durations-before.json
 
       - name: Aggiorna e2e-durations.json
         id: update
@@ -291,7 +294,7 @@ jobs:
           fi
           echo "Trovati ${#RESULTS_FILES[@]} results.json: ${RESULTS_FILES[*]}"
           bun run scripts/e2e-record-durations.ts "${RESULTS_FILES[@]}"
-          if git diff --quiet scripts/e2e-durations.json; then
+          if cmp -s /tmp/e2e-durations-before.json scripts/e2e-durations.json; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -313,32 +316,13 @@ jobs:
             fi
           done
 
-      # SI COMMITTA SU MAIN, NON SI APRE UNA PR — e non e' una scorciatoia.
-      #
-      # Questo job apriva una PR e falliva ogni notte con «GitHub Actions is not
-      # permitted to create or approve pull requests»: e' un divieto
-      # dell'organizzazione, quindi nessun permesso nel workflow puo' aggirarlo.
-      # Il risultato era una nightly rossa per un job che aveva gia' fatto il
-      # suo lavoro — misurato la notte del 27/08, quando tutti e quattro gli
-      # shard erano verdi e l'unico rosso era questo.
-      #
-      # E una PR qui non serviva a nessuno: il contenuto e' un file di TEMPI
-      # misurati, rigenerato ogni notte, che nessuno rivede a mano. Una PR che
-      # nessuno legge e' cerimonia; il commit diretto e' cio' che si voleva.
-      #
-      # `[skip ci]` perche' cambiare durate non cambia il codice: senza, ogni
-      # notte partirebbe una CI completa per un file di misure.
-      - name: Committa le durate aggiornate su main
+      # The durations go to the `ci-state` branch, not to main: a bot push to main changes the
+      # base of the merge queue and GitHub rebuilds every group waiting in it (scripts/ci-state-file.sh).
+      - name: Scrivi le durate aggiornate sul ramo ci-state
         if: steps.update.outputs.changed == 'true'
         run: |
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git add scripts/e2e-durations.json
-          git commit -m "chore(e2e): aggiorna durate shard dal nightly del $(date -u +%F) [skip ci]"
-          # La nightly gira su main e nel frattempo qualcuno puo' aver landato:
-          # si riallinea prima di spingere invece di fallire per non-fast-forward.
-          git pull --rebase origin main
-          git push origin HEAD:main
+          # NOT main: a bot push there resets every group in the merge queue.
+          bash scripts/ci-state-file.sh put e2e-durations.json scripts/e2e-durations.json "e2e durations from the nightly of $(date -u +%F)"
 
   # Un gate che fallisce in silenzio non e' un gate. Questa nightly e' stata ROSSA per OTTO
   # notti di fila (09/08 -> 16/08, tutte `failure`) senza che nessuno lo sapesse: nessuno

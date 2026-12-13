@@ -101,9 +101,9 @@ export function decide(input: GateInput): GateDecision {
     return { publish: false, reason: `branch ${input.branch} is not ${RELEASE_BRANCH}` };
   }
 
-  // Anti-loop, second net. The first one is that the bump is pushed with the
-  // default GITHUB_TOKEN, which by design triggers no workflow, so the tip
-  // commit of a bump has no CI run at all and would be refused below anyway.
+  // Anti-loop, second net. The first one is that the bump commit carries
+  // [skip ci] (the deploy key push of bot-push-main.sh would start the CI,
+  // the GITHUB_TOKEN one did not), so it has no CI run and no workflow_run.
   // One net on a cycle that publishes to every user is not enough.
   if (input.tipMessage.startsWith(BUMP_PREFIX)) {
     return { publish: false, reason: "the tip is already a version commit" };

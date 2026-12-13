@@ -28,6 +28,7 @@ import { join } from "path";
 import { E2E_BASE } from "./test-server";
 import { projectIdForPath as boardIdForPath } from "../../../shared/board";
 import { canonicalTmpRoot } from "./file-project";
+import { openAddMenuItem } from "./add-menu";
 
 
 const AUDIT_JS = readFileSync(join(__dirname, "ui-audit.js"), "utf8");
@@ -144,18 +145,7 @@ export async function openProjectBoard(page: Page) {
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
   }
   if (!(await page.getByTestId("kanban-board").isVisible().catch(() => false))) {
-    const triggers = page.getByTestId("pane-add-menu-trigger");
-    const item = page.getByTestId("pane-add-menu-kanban");
-    const count = await triggers.count();
-    let opened = false;
-    for (let i = count - 1; i >= 0; i--) {
-      const t = triggers.nth(i);
-      if (!(await t.isVisible().catch(() => false))) continue;
-      if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-      if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) { opened = true; break; }
-      await page.keyboard.press("Escape");
-    }
-    if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+    const item = await openAddMenuItem(page);
     await item.click();
   }
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
