@@ -56,3 +56,11 @@ test("pinning a card to this Mac ends the wait for the old node", () => {
   const r = db.query("SELECT wait_reason, wait_since, wait_streak FROM tasks WHERE id = ?").get(t.id) as any;
   expect(r).toEqual({ wait_reason: null, wait_since: null, wait_streak: 0 });
 });
+
+test("a card whose land a person already decided drops a sight-ok question on delivery", () => {
+  const { db, s } = setup();
+  const t = s.create({ projectId: PID, text: "x", status: "todo", createdBy: "human" });
+  db.run("UPDATE tasks SET status = 'in_progress', land_intent = 'human' WHERE id = ?", [t.id]);
+  const r = s.update({ taskId: t.id, actor: "human", by: "api", patch: { status: "review", humanAsk: "serve il tuo ok a vista" } });
+  expect(r.humanAsk).toBeUndefined();
+});
