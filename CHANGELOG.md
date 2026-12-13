@@ -2,6 +2,83 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.118 — 2026-12-13
+
+### Sotto il cofano
+- il bump di versione aspetta che la coda di merge sia vuota (#3404)
+- Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3419)
+- browser di Playwright scritti su main e letti ovunque, librerie senza apt-get update (GATE-39) (#3438)
+- topics/tranquil-thimble (#3412)
+- topics/massive-chalice (#3388)
+- topics/mindful-pyre (card de4d4fe0) (#3275)
+- il rosso di e2e (0) di una PR carica screenshot ed error-context (#3427)
+- Il sì semplice in review con land già deciso non rimanda la card (55a0c2ef) (#3398)
+- topics/still-whisker (#3250)
+- notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3435)
+- Test dei due server: porte pescate al primo avvio e sonda con scadenza, errore che dice se il processo è vivo (#3443)
+- notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3451)
+- anche la fine di un gruppo della coda fa partire il bump (#3453)
+
+## 2.5.117 — 2026-12-13
+
+### Sotto il cofano
+- topics/epic-moat (card d892b8eb) (#3365)
+- Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3350)
+- pty-bridge: la sonda di avvio rilascia il suo pty; prune ignora spawn-helper orfani (#3354)
+- topics/taut-pewter (#3392)
+- topics/piercing-estate (#3346)
+
+## 2.5.116 — 2026-12-13
+
+### Correzioni
+- **gate-slot** · make the stale-lock reap atomic against other reapers, with regression tests (#3371)
+
+## 2.5.115 — 2026-12-13
+
+### Sotto il cofano
+- topics/crested-cocoon (#3378)
+- topics/magic-jubilee (card 15e1e4d9) (#3128)
+- Pausa di progetto per quota: la causa si legge nel log, sulla card e nell'API, e l'avviso senza destinatari arriva comunque (USAGE-36) (#3333)
+- topics/mottled-heron (#3033)
+- un cambio voluto alla coda di merge si dichiara (GATE-37) (#3382)
+
+## 2.5.114 — 2026-12-13
+
+### Sotto il cofano
+- Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)
+
+## 2.5.113 — 2026-12-13
+
+### Correzioni
+- **chat** · il pannello della domanda resta visibile se la chat è aperta in una finestra (#3368)
+
+### Sotto il cofano
+- claude/card-9bffca9a-916d-r9334a (card 9bffca9a) (#3137)
+- con GitHub pieno i job leggeri usano i runner 1 e 2 del nodo (GATE-38) (#3359)
+
+## 2.5.112 — 2026-12-13
+
+### Sotto il cofano
+- il piano e2e della PR esce dal percorso critico (GATE-37) (#3356)
+
+## 2.5.111 — 2026-12-12
+
+### Sotto il cofano
+- a message joined into the running turn hears back right away (#3132)
+- la risposta a una mail mandata da una chat torna in quella chat (#3334)
+
+## 2.5.110 — 2026-12-12
+
+### Sotto il cofano
+- node-pool: al nodo solo i commit nuovi, non tutta la storia a ogni card (#3326)
+- durate shard e baseline mutation sul ramo ci-state, i push del bot non azzerano più la coda di merge (#3323)
+
+## 2.5.109 — 2026-12-12
+
+### Sotto il cofano
+- Fase CI: una nota dell'automazione non ferma il land (#3294)
+- topics/electric-puzzle (card 918bc437) (#3274)
+
 ## 2.5.108 — 2026-12-12
 
 ### Sotto il cofano

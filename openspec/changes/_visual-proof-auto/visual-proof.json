@@ -32,12 +32,12 @@
   {
     "component": "client/src/components/Board/Card.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "openspec/changes/card-snooze/proof/375.jpg",
+      "768": "openspec/changes/card-snooze/proof/768.jpg",
+      "1440": "openspec/changes/card-snooze/proof/1440.jpg",
+      "3440": "openspec/changes/card-snooze/proof/3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "openspec/changes/card-snooze/proof/1440.jpg"
   },
   {
     "component": "client/src/components/Board/DeferredRow.tsx",
@@ -248,15 +248,5 @@
       "3440": "review-3440.jpg"
     },
     "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Sidebar/TopicTree.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "review-1440.jpg"
   }
 ]

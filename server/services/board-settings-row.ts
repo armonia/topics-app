@@ -19,6 +19,8 @@ export interface BoardSettingsRow {
   dispatch_overflow: number | null;
   dispatch_stay_local: number | null;
   dispatch_placement: string | null;
+  dispatch_fallback_order: string | null;
+  dispatch_client_board: number | null;
   language: string | null;
   dispatch_fanout: number | null;
   dispatch_retry_cap: number | null;

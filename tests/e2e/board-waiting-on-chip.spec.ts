@@ -54,6 +54,13 @@ async function closeTask(request: any, taskId: string): Promise<void> {
   expect(res.ok()).toBe(true);
 }
 
+// A card queued behind another waits, so Todo folds it under the waiting group: open it.
+async function openWaitingGroup(page: Page) {
+  const toggle = page.getByTestId("kanban-todo-waiting-toggle");
+  await expect(toggle).toBeVisible({ timeout: 10000 });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function openProjectBoard(page: Page) {
   const projectsSection = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await projectsSection.count()) > 0) {
@@ -115,6 +122,7 @@ test.describe("Chip «N la aspettano» · dipendenti fuori dalla lista", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openWaitingGroup(page);
     const card = page.locator(`[data-task-card="${bloccante.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     // Tre card sulla board (bloccante, epica, dipendente): il sottotask non è

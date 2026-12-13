@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -19,6 +20,7 @@ import type { CheckRun } from "../../shared/board";
 import { createNodeDeliveryMeter } from "../services/node-delivery-meter";
 import type { StopCause } from "../lib/abort-cause";
 import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
+import { githubMergeQueueMode } from "../services/land-merge-queue";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
@@ -35,8 +37,8 @@ import { commentAuthorLabel, isAgentAuthor } from "../../shared/comment-author";
 import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
-import { classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
-import { reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
+import { classifyAsk, isServerAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
+import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
 export interface LandRunOpts {
@@ -278,6 +280,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     integrationRepo: opts?.integrationRepo, mainCiPort: opts?.mainCiPort,
     integrationMeasure: opts?.integrationMeasure,
     integrationCollectMs: opts?.integrationCollectMs,
+    mergeQueueMode: opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined),
     filesBetween: opts?.integrationFilesBetween ?? (opts?.integrationRepo
       ? async (taskId, from, to) => {
         const repo = await opts.integrationRepo!(taskId).catch(() => null);
@@ -291,10 +294,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
     bounceWithReason: ciPhase.bounceWithReason, reviewPrMergeable: opts?.reviewPrMergeable,
     reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
-    // Same cap the checks gate itself holds: a second serialization on top of
-    // it meant a long-running measure held every other review card still.
+    // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
     remeasureStore: sqliteRemeasureStore(db),
+    githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) || "", t.deliveryCommit),
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
   /**
@@ -372,6 +375,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // A row of the bar on this commit is a verdict already written: a held land does not redo the tests.
       judgedCommit: !!t.deliveryCommit && !!(t.checks ?? svc.get(t.id, { projectId: t.projectId })?.task.checks)?.some((r) => r.ok && r.cmd === scheduledReviewCmd(t.deliveryCommit!)),
       humanAskClass: t.humanAskClass ?? null, title: t.text, description: t.description ?? "", boardHasBar: boardHasBar(t),
+      landIntent: t.landIntent ?? null, stage: t.stage ?? null,
     };
     if (!scheduledReviewDue(card, Date.now(), minutes, { immediate, noDelivery: reviewerCovers(t.projectId).length > 0 })) return;
     // A commit that could not be measured MAX_UNMEASURED_PASSES times in a row is left alone until it changes.
@@ -456,6 +460,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         catch (err) { console.warn(`[scheduled-review] ${entry.taskId.slice(0, 8)} esito non scritto in tabella:`, err); }
       },
       turnIsLive: () => cardTurnIsLive(t),
+      decidedSince: (c) => { const f = svc.get(c.id, { projectId: c.projectId })?.task; return !f || f.status !== "review" || inCiPhase(f); },
       bounce: (c, why) => ciPhase.bounceWithReason(c.projectId, c.id, why, { as: "scheduled" }),
       // The question stays on the card until the send-back happened: the review decision clears it, a refusal leaves it with the person.
       answer: (c, text) => ciPhase.bounceWithReason(c.projectId, c.id, `${REVIEWER_ANSWER_NOTE}: ${text}`, { as: "answer" }),
@@ -515,6 +520,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const lastAgent = [...got.comments].reverse().find((c) => isAgentAuthor(c.author) && c.kind === "comment");
     const question = openQuestionOf(t.humanAsk, lastAgent?.content);
     if (!question || sortedAsks.get(t.id) === question) return false;
+    // The server's own notes are never the agent's question: sending them back would restart the agent on a PR still queued.
+    if (isServerAsk(question)) return false;
     // A person who wrote after the question is answering it, whatever its kind.
     if (personSpokeSinceReview(got.task.reviewAt ?? null, got.comments)) return false;
     sortedAsks.set(t.id, question);
@@ -1160,6 +1167,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
               : 'Il merge automatico del tuo branch su main è andato in conflitto. Rifai la BASE del tuo ramo sul main aggiornato (`git rebase main`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta dentro `origin/main` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: risolvi i conflitti durante la rebase, ricommitta, poi rimetti in review con update_task(status="review"). Resta vietato toccare main: niente push, niente merge verso main.',
           );
         }
+      } else if (res.status === "skipped" && res.code === "pull-request-waiting-ci") {
+        // A land in progress, not a failure: no note, no stage change, no human_ask. The next sweep resumes it.
       } else if (res.status === "skipped") {
         svc.addComment({ taskId, author: "system", content: `⚠️ Land NON riuscito: ${res.reason}. Il branch del task NON è su main. Risolvi e rilancia "Landa su main".` });
         // Il thread lo diceva onestamente e lo STATO diceva il contrario: la card
@@ -1232,9 +1241,11 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       const verdict: LandingState | "ask" =
         res.status === "merged" ? (proof === true ? (pushFailure ? "unpushed" : "landed") : "unverifiable")
         : res.status === "conflict" ? "unlanded"
-        : res.status === "skipped" && res.code !== "no-branch" ? "unlanded"
+        : res.status === "skipped" && res.code !== "no-branch" && res.code !== "pull-request-waiting-ci" ? "unlanded"
         : "ask";
-      try { await opts?.stampLanding?.(taskId, verdict); } catch { /* la spia non fa fallire un land */ }
+      const waiting = res.status === "skipped" && res.code === "pull-request-waiting-ci";
+      // A waiting land has no verdict yet: stamping "unlanded" would show a debt on a card whose PR is queued.
+      if (!waiting) { try { await opts?.stampLanding?.(taskId, verdict); } catch { /* la spia non fa fallire un land */ } }
       const updated = svc.get(taskId, { projectId })?.task;
       if (updated) broadcastToAll({ type: "task:updated", projectId, task: updated });
       // Hands the outcome back to the queue ticket: GET /land reports it right
@@ -1245,7 +1256,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // `unpushed` did land (on the local main): for the queue it is `landed`,
       // the card carries the defect.
       const ticketOutcome: LandOutcomeResult['outcome'] =
-        verdict === "ask" ? "skipped" : verdict === "unpushed" ? "landed" : verdict;
+        waiting ? "waiting" : verdict === "ask" ? "skipped" : verdict === "unpushed" ? "landed" : verdict;
       // The reason is only useful when the merge was refused: it is what the
       // MCP reports directly instead of leaving the caller to open the card's
       // thread.

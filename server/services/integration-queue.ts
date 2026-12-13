@@ -69,9 +69,20 @@ export interface IntegrationQueueDeps {
    * every sweep, forever and silently.
    */
   abandon?(projectId: string, taskId: string, why: string): void;
+  /**
+   * A card the queue stops waiting for (a question was opened, the check went red, it moved on): called once as
+   * it leaves the lane, so the board does not keep it in the CI column with nobody measuring it.
+   */
+  dropped?(projectId: string, taskId: string): void;
   note?(taskId: string, text: string): void;
   log?(line: string): void;
   maxBatch?: number;
+  /**
+   * LAND-16: true when the repo's merge queue is certainly on, so the card skips this phase's measure and goes
+   * straight to the land (pull request plus queue): the queue's merge group rebuilds the whole suite on main
+   * plus the card, so measuring first pays the same CI twice. Never true for an unknown queue state.
+   */
+  viaMergeQueue?(projectId: string, taskId: string): Promise<boolean>;
   /**
    * The cards are ALREADY on main (the `after` rule of the CI phase): the measure reads main as it is,
    * so cutting the batch in halves would measure the same commit again and again. A green means "main
@@ -135,7 +146,13 @@ export function createIntegrationQueue(deps: IntegrationQueueDeps): IntegrationQ
   /** The next batch: the first card's limit decides the size, so a bisected half is measured on its own. */
   function takeBatch(projectId: string): string[] {
     const l = lane(projectId);
-    for (let i = l.length - 1; i >= 0; i--) if (!deps.stillWanted(projectId, l[i]!)) l.splice(i, 1);
+    for (let i = l.length - 1; i >= 0; i--) {
+      const id = l[i]!;
+      if (deps.stillWanted(projectId, id)) continue;
+      l.splice(i, 1);
+      log(`[integration] ${id.slice(0, 8)} tolta dalla fila: non è più attesa`);
+      try { deps.dropped?.(projectId, id); } catch { /* releasing a card never stops the queue */ }
+    }
     if (!l.length) return [];
     const isSolo = (id: string) => deps.solo?.(projectId, id) === true;
     if (isSolo(l[0]!)) return l.splice(0, 1);
@@ -150,7 +167,21 @@ export function createIntegrationQueue(deps: IntegrationQueueDeps): IntegrationQ
     return batch;
   }
 
-  async function round(projectId: string, batch: string[]): Promise<void> {
+  async function round(projectId: string, all: string[]): Promise<void> {
+    // Cards behind a certain merge queue land at once: the queue's merge group is their measure.
+    let batch = all;
+    if (deps.viaMergeQueue && !deps.landed) {
+      const direct: string[] = [];
+      for (const id of all) if (await deps.viaMergeQueue(projectId, id).catch(() => false)) direct.push(id);
+      batch = all.filter((id) => !direct.includes(id));
+      for (const id of direct) {
+        limit.delete(id);
+        if (!deps.stillWanted(projectId, id)) continue;
+        note(id, "La merge queue di GitHub è accesa su main: salto la misura di integrazione e la card va in PR e coda, dove il gruppo di merge rifà la suite su main più questa card.");
+        await deps.land(projectId, id).catch((err) => log(`[integration] land fallito per ${id}: ${String(err)}`));
+      }
+      if (!batch.length) return;
+    }
     measuring.set(projectId, batch);
     let out: IntegrationMeasure;
     try {

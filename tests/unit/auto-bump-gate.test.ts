@@ -158,9 +158,10 @@ describe("release-gate: the nightly's commit on top of a measured one", () => {
     }))).toEqual({ publish: true, sha: TIP });
   });
 
-  it("the mutation job's commit carries [skip ci], or the gate would wait for a run that never comes", () => {
+  it("the mutation job no longer commits on main: its baseline goes to ci-state", () => {
     const mutation = readFileSync(new URL("../../.github/workflows/mutation.yml", import.meta.url), "utf8");
-    expect(mutation).toMatch(/git commit -m "mutation: baseline follows[^"]*\[skip ci\]"/);
+    expect(mutation).not.toMatch(/git commit/);
+    expect(mutation).toContain("ci-state-file.sh put mutation-baseline.json");
   });
 
   it("any other file in between does not go out on another commit's verdict", () => {
@@ -218,6 +219,13 @@ describe("auto-bump.yml: the workflow asks the script, and asks it again", () =>
     expect(WF).toMatch(/schedule:\s*\n\s+- cron: "\*\/10 \* \* \* \*"/);
     expect(WF).toMatch(/workflow_run:/);
     expect(WF).toMatch(/workflows:\s*\[CI\]/);
+  });
+
+  it("THE QUEUE END: a merge group finishing ticks too, so a failed last group does not park the bump", () => {
+    // The bump waits for an empty queue; a last group that fails empties it with no
+    // push to main, so no CI on main and no tick. The schedule is not a backstop:
+    // 7 scheduled runs in four days (09-13/12/2026).
+    expect(WF).toMatch(/branches:\s*\[main, "gh-readonly-queue\/main\/\*\*"\]/);
   });
 
   it("nothing is ever force-pushed", () => {

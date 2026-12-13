@@ -15,7 +15,7 @@
  */
 import { describe, it, expect, afterEach } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync, utimesSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -162,6 +162,46 @@ done
     expect(heard.some((m) => m.includes("running alongside"))).toBe(true);
     expect(readFileSync(nameFile(d, "typecheck"), "utf8")).toBe(String(holder));
     release?.();
+  });
+
+  it("a reap in progress by another run (fresh reap.guard) is not overtaken: the stopped file stays", () => {
+    // The read and the unlink of a reap are one step: while another run holds
+    // the guard, this one must leave the file alone and try again later.
+    const d = fresh([holder]);
+    holdAs(nameFile(d, "typecheck"), holder);
+    mkdirSync(join(d, "reap.guard"));
+    const heard: string[] = [];
+    const release = acquireSlot(1, "typecheck", { maxWaitMs: WAIT_MS, onWait: (m) => heard.push(m) });
+    expect(heard.some((m) => m.includes("running alongside"))).toBe(true);
+    expect(readFileSync(nameFile(d, "typecheck"), "utf8")).toBe(String(holder));
+    expect(existsSync(join(d, "reap.guard"))).toBe(true);
+    release?.();
+  });
+
+  it("a reap.guard left by a reaper that died is removed once old, and the reap goes on", () => {
+    const d = fresh([holder]);
+    holdAs(nameFile(d, "typecheck"), holder);
+    const guard = join(d, "reap.guard");
+    mkdirSync(guard);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(guard, old, old);
+    const heard: string[] = [];
+    // The first poll clears the abandoned guard, a later one reaps: it ends up with the name.
+    const release = acquireSlot(1, "typecheck", { maxWaitMs: 5_000, onWait: (m) => heard.push(m) });
+    expect(release).not.toBeNull();
+    expect(readFileSync(nameFile(d, "typecheck"), "utf8")).toBe(String(process.pid));
+    expect(existsSync(guard)).toBe(false);
+    release!();
+  });
+
+  it("the reap leaves no guard behind and the guard is never read as a lock", () => {
+    const d = fresh([holder]);
+    holdAs(nameFile(d, "typecheck"), holder);
+    holdAs(join(d, "0.pid"), holder);
+    const release = acquireSlot(1, "typecheck", { maxWaitMs: WAIT_MS });
+    expect(release).not.toBeNull();
+    expect(existsSync(join(d, "reap.guard"))).toBe(false);
+    release!();
   });
 
   it("several waiters behind the same stopped holder take its name one at a time", async () => {
