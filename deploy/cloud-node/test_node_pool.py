@@ -26,6 +26,9 @@ class Realign(unittest.TestCase):
             self.cmds.append(cmd)
             if "healthz" in cmd:
                 return R(0, '{"losslessRestart":%s}' % ("true" if self.lossless else "false"))
+            if "git checkout -q" in cmd and "TOPICS_LIVE_CHECKOUT_OK=1 git checkout" not in cmd:
+                # the node's production checkout carries the live-checkout guard (10/12: every realign refused)
+                return R(1, "", "REFUSED: /home/topics/topics-app is the production checkout of Topics and stays on main.")
             return R(self.ssh_rc)
         np.ssh = fake_ssh
         np.mac = lambda method, path, body=None, timeout=30: self.patches.append(body["slots"])

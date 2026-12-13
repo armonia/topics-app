@@ -629,7 +629,7 @@ describe("il peso misurato delle card sposta la riga della board", () => {
 
     expect(h.task("first").status).toBe("in_progress");
     expect(h.task("second").status).toBe("in_progress");
-    // The machine verdict still reads the list; the card asked again at its board's weight.
+    // Three cards are not a machine-wide price yet (MACHINE-36 wants five): the machine verdict reads the list, the card asks again at its board's weight.
     expect(h.holds.some((hold) => Math.abs(hold.cardGB - 0.5) < 1e-9)).toBe(true);
   });
 
