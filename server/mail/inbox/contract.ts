@@ -5,6 +5,7 @@
  *     -> {"messages":[Message...],"cursor":<text|null>,"more":<bool>,"expired":<bool>}
  *   {"op":"read","id":"..."}  -> {"body":"..."}
  *   {"op":"draft","key":"...","replyTo":"<message id>"} -> {"id":"..."}   (optional; the key never repeats a draft)
+ *   {"op":"watch"}  -> a long running process: one {"changed":true} line per change (optional; a doorbell, the cursor stays the truth)
  *
  * `expired: true` means the cursor is no longer known to the provider: the core
  * asks again with no cursor and a window start (`sinceMs`), never "from now".
