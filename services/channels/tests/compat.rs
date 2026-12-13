@@ -55,6 +55,33 @@ fn message_send_media_queues_the_file_with_its_caption() {
 }
 
 #[test]
+fn message_send_file_is_an_alias_of_media() {
+    let h = home("file");
+    let f = h.join("foto.png");
+    std::fs::write(&f, b"png").unwrap();
+    let o = run(&h, &["message", "send", "--channel", "discord", "--target", "channel:42", "--file", f.to_str().unwrap(), "-m", "Proposta A"]);
+    assert!(o.status.success(), "message send: {}", String::from_utf8_lossy(&o.stderr));
+    let c = rusqlite::Connection::open(h.join("channels.sqlite")).unwrap();
+    let media: String = c.query_row("SELECT media FROM outbox ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(media, std::fs::canonicalize(&f).unwrap().to_str().unwrap());
+}
+
+#[test]
+fn message_send_refuses_unknown_options_and_bad_files() {
+    let h = home("unknown");
+    let base = ["message", "send", "--channel", "discord", "--target", "channel:42", "-m", "x"];
+    let with = |extra: &[&str]| run(&h, &[&base[..], extra].concat());
+    assert_eq!(with(&["--allegato", "/tmp/a.png"]).status.code(), Some(2));
+    assert_eq!(with(&["--file", "/non/esiste.png"]).status.code(), Some(2));
+    assert_eq!(with(&["--file", "relativo.png"]).status.code(), Some(2));
+    // niente è stato accodato
+    if let Ok(c) = rusqlite::Connection::open(h.join("channels.sqlite")) {
+        let n: i64 = c.query_row("SELECT count(*) FROM outbox", [], |r| r.get(0)).unwrap_or(0);
+        assert_eq!(n, 0);
+    }
+}
+
+#[test]
 fn cron_add_edit_rm_on_jobs_json() {
     let h = home("cron");
     let r = out(&run(&h, &["cron", "add", "Promemoria dentista", "--at", "2026-12-01T09:00", "--message", "ricorda il dentista", "--announce", "--channel", "whatsapp", "--to", "+39333"]));
