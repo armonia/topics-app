@@ -147,7 +147,7 @@ export function createCures(deps: CureDeps) {
   function cure(p: Problem, { task, runOpen, bound, personPin, stayLocal, waitingOnSomeoneElse }: CardState): boolean {
     switch (p.cause) {
       case "offline":
-      case "seats":
+      case "seats": {
         // The dispatcher's reassignment is made for queued cards.
         if (task.status === "todo" && !runOpen && !bound && !!task.machineId) return deps.reassign(task);
         // A working card whose run is open on a machine that is off: that run will never report back. Close it and
@@ -162,6 +162,7 @@ export function createCures(deps: CureDeps) {
         deps.emit(requeued);
         deps.reassign(svc.get(task.id)?.task ?? requeued);
         return true;
+      }
       case "hung-node": {
         if (!task.machineId) return false;
         for (let i = 0; i < WAKE_FAIL_THRESHOLD; i++) breaker.failure(task.machineId);
