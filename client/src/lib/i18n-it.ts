@@ -2169,6 +2169,8 @@ const IT: Dict = {
   'board.column.newTaskPlaceholder': 'Task…',
   'board.column.cancel': 'Annulla',
   'board.column.add': 'Aggiungi',
+  'board.column.ready': 'Pronte ({n})',
+  'board.column.waiting': 'In attesa ({n})',
   'board.column.showMore': 'Mostra altri {n} · ne restano {left}',
   'board.card.actionFailed': '{action}: non è riuscito',
   'board.card.archiveRunning': 'Archiviare un task in corso?',
