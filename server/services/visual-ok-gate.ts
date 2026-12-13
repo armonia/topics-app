@@ -61,7 +61,7 @@ export function carriesAgentCredential(headers: Headers): boolean {
  * of "request" verbs missed a real ask (3d2ede1d, a logo card) and a missed
  * ask lands UI unseen, while a needless hold costs one plain "ok" from a person, which lands the card.
  */
-const QUOTED_RE = /«[^»]*»|“[^”]*”|"[^"\n]*"/g;
+const QUOTED_RE = /«[^»\n]*»|“[^”\n]*”|"[^"\n]*"/g;
 export function briefAsksSightOk(brief: string): boolean {
   return SIGHT_OK_RE.test(brief.replace(QUOTED_RE, " "));
 }

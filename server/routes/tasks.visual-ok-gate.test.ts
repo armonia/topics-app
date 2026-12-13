@@ -47,7 +47,7 @@ describe("pure gate", () => {
     }
   });
   test("any bare mention still holds the card: fail closed (3d2ede1d)", () => {
-    for (const brief of ["Segue il thread Discord (Jarvis): l'ok a vista di Attilio arriva da lì, non dal Punto.", "in attesa dell'ok a vista", "falso «ok» e poi l'ok a vista sul logo"]) {
+    for (const brief of ["Segue il thread Discord (Jarvis): l'ok a vista di Attilio arriva da lì, non dal Punto.", "in attesa dell'ok a vista", "falso «ok» e poi l'ok a vista sul logo", "un « aperto per errore\n- ok a vista sul video\npoi «citazione»"]) {
       expect(briefAsksSightOk(brief)).toBe(true);
     }
   });
