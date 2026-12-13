@@ -49,6 +49,7 @@
         // it picks between being the server and being the ai-bridge daemon.
         "server/sidecar-entry.ts!",
         "server/ai-bridge.mjs!", // spawned as a detached daemon
+        "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
         "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
         "scripts/offload-guard-hook.ts!", // run by the pre-tool hook entry: bun scripts/offload-guard-hook.ts (JSON on stdin)
