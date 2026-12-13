@@ -1170,7 +1170,17 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return chain(target.repoPath, async () => {
       let note: string | null = null;
       let commit: string | undefined;
-      const base = await comparisonBase(target.repoPath, target.defaultBranch);
+      const fresh = await resolveLandingBaseFresh(runGit, target.repoPath, target.defaultBranch);
+      const base = fresh.ref;
+      // Same rule as the land: a merge of a stale trunk is not the tree that will
+      // land, and its gates would blame the agent for main's unseen commits.
+      // Not the agent's fault: the checks run on the branch as it is.
+      if (fresh.stale) {
+        return {
+          ok: false, unmeasured: true,
+          reason: `base non aggiornata: il fetch di '${base}' non è riuscito (${fresh.fetchError}), non riallineo il ramo su una copia vecchia di '${target.defaultBranch}'`,
+        };
+      }
       const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n, c) => { note = n; commit = c ?? undefined; }, staticGates, true).realignOnMain();
       if (!blocked) return { ok: true, note, commit };
       if (blocked.status === "skipped" && blocked.code === "realign-gates-red-kept") return { ok: false, reason: blocked.reason, kept: true };

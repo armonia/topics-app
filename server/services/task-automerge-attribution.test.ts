@@ -115,6 +115,33 @@ describe("land attribution gate", () => {
     }
   }, TIMEOUT);
 
+  // The pre-review realign follows the same rule: merging a cached trunk would
+  // measure a tree that will never land, so it stops before touching the branch.
+  test("the pre-review realign does not merge an unrefreshable base into the branch", async () => {
+    const repo = repoWithBranch("add work");
+    const remote = mkdtempSync(join(tmpdir(), "land-attribution-remote-"));
+    try {
+      git(remote, "init", "-q", "--bare");
+      git(repo, "remote", "add", "origin", remote);
+      git(repo, "push", "-q", "origin", "main");
+      // The cached origin/main is ahead of the branch, so a realign would merge it.
+      commit(repo, "trunk.txt", "trunk work");
+      git(repo, "push", "-q", "origin", "main");
+      git(repo, "fetch", "-q", "origin");
+      git(repo, "remote", "set-url", "origin", join(remote, "gone"));
+      const before = git(repo, "rev-parse", "topics/feature");
+      const out = await land(repo).realign("t-5");
+      expect(out.ok).toBe(false);
+      if (out.ok) return;
+      expect(out.unmeasured).toBe(true);
+      expect(out.reason).toContain("base non aggiornata");
+      expect(git(repo, "rev-parse", "topics/feature")).toBe(before);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+      rmSync(remote, { recursive: true, force: true });
+    }
+  }, TIMEOUT);
+
   test("the refusal sends the card back to the agent, never closes it", () => {
     expect(landFallout("attribution").status).toBe("in_progress");
   });
