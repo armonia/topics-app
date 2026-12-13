@@ -1,0 +1,4 @@
+# Intentional changes to what the merge queue or a push to main runs (GATE-37).
+# One line per difference, copied from the red test in scripts/ci-pr-jobs.test.ts
+# ("merge_group and push are the same as on main"). The line sits in the PR diff, so the review sees that the
+# gate changes on purpose. Lines may stay after the merge: anyone may prune them.
