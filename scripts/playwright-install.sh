@@ -8,14 +8,17 @@
 # WHY. `npx playwright install --with-deps` always runs `apt-get update` and then lets apt resolve
 # ~190 packages, even when every .deb is already in the cache: on 13/12/2026 that was 43 s of the
 # 56 s an e2e shard spent before its first test (run 49075561548, e2e (1): update 19 s, dpkg 24 s),
-# on every shard of every pull request and merge group. With the .deb cached nothing needs apt:
-# dpkg installs the cached packages the image lacks, and the result is checked package by package
-# against the list Playwright itself asks for.
+# on every shard of every pull request and merge group. The cache keeps, next to the .deb, the apt
+# package lists they were resolved against: apt then installs offline (`--no-download`), with the
+# same answer it gave when the cache was made, and no `apt-get update`.
 #
-# FAIL CLOSED. The fast path counts only when afterwards every package of that list is installed
-# and dpkg reports nothing half-configured. Anything else (cache from an older image, a dependency
-# the image has at another version, a dpkg error) falls back to the full apt path, retried because
-# the Ubuntu mirror answers 503 now and then, and the cache is refreshed from what apt fetched.
+# ALL OR NOTHING. apt resolves before it touches anything: a cache that no longer fits the image
+# (a version it lacks, a hole in the .deb set) stops apt before dpkg runs, and the full path
+# (update + install, retried because the Ubuntu mirror answers 503 now and then) starts from a
+# clean system. A first version installed the cached .deb with dpkg directly: a hole in the set
+# left packages half-configured and apt then refused everything (run 49078625439, broken-set).
+# The fast path counts only when every package of Playwright's own list is installed afterwards
+# and dpkg reports nothing half-configured. The full path refreshes the cache (.deb and lists).
 #
 # ENV  APT_PLAYWRIGHT_CACHE  folder of the cached .deb (default ~/apt-playwright, restored by the job)
 set -euo pipefail
@@ -53,23 +56,17 @@ missing="$(missing_packages)"
 if [ -z "$missing" ]; then
   fast=true
   echo "playwright-install: the image already has all ${#wanted[@]} system packages"
-elif compgen -G "$cache/*.deb" > /dev/null; then
-  # Only the .deb of packages the image does not have: installing the others would
-  # downgrade (or reinstall) what the image ships.
-  debs=()
-  for deb in "$cache"/*.deb; do
-    name="$(dpkg-deb -f "$deb" Package)"
-    dpkg-query -W -f='${Status}' "$name" 2>/dev/null | grep -q 'install ok installed' || debs+=("$deb")
-  done
-  if [ "${#debs[@]}" -gt 0 ] && sudo -E dpkg -i --force-unsafe-io "${debs[@]}" > "${RUNNER_TEMP:-/tmp}/dpkg-fast.log" 2>&1; then
-    if [ -z "$(missing_packages)" ] && [ -z "$(dpkg --audit 2>/dev/null)" ]; then
-      fast=true
-      echo "playwright-install: ${#debs[@]} cached .deb installed with dpkg, no apt-get update"
-    fi
-  fi
-  if [ "$fast" != true ]; then
-    echo "::notice::playwright-install: the cached .deb did not complete the system libraries, full apt path"
-    tail -20 "${RUNNER_TEMP:-/tmp}/dpkg-fast.log" 2>/dev/null || true
+elif compgen -G "$cache/*.deb" > /dev/null && [ -d "$cache/lists" ]; then
+  sudo cp "$cache"/*.deb /var/cache/apt/archives/
+  sudo cp -a "$cache/lists/." /var/lib/apt/lists/
+  if sudo -E apt-get install -y -qq --no-install-recommends --no-download \
+       -o Dpkg::Options::=--force-unsafe-io "${wanted[@]}" > "${RUNNER_TEMP:-/tmp}/apt-fast.log" 2>&1 \
+     && [ -z "$(missing_packages)" ] && [ -z "$(dpkg --audit 2>/dev/null)" ]; then
+    fast=true
+    echo "playwright-install: installed offline from the cached .deb and lists, no apt-get update"
+  else
+    echo "::notice::playwright-install: the cache does not fit this image, full apt path"
+    tail -20 "${RUNNER_TEMP:-/tmp}/apt-fast.log" 2>/dev/null || true
   fi
 fi
 
@@ -99,6 +96,10 @@ if [ "$fast" != true ]; then
   if compgen -G "/var/cache/apt/archives/*.deb" > /dev/null; then
     cp /var/cache/apt/archives/*.deb "$cache/"
   fi
+  # The lists the .deb were resolved against, so the next run can install offline.
+  mkdir -p "$cache/lists"
+  sudo find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -exec cp -t "$cache/lists/" {} +
+  sudo chown -R "$(id -u):$(id -g)" "$cache"
 fi
 echo "playwright-install: system libraries in $((SECONDS - started)) s (fast path: $fast)"
 

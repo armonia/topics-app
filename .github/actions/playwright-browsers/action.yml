@@ -9,7 +9,8 @@
 #
 # The key holds the runner image and the lockfile: if the image changed under the
 # same key the cache would never be saved again, and every run would download
-# again without anyone noticing. Off GitHub's runners (ours, not root) it installs
+# again without anyone noticing. v2: the entry also holds the apt lists the .deb were
+# resolved against (scripts/playwright-install.sh installs offline from them). Off GitHub's runners (ours, not root) it installs
 # the browsers only: the system libraries are set up there once, with the machine.
 name: Playwright browsers (cached)
 description: Install the Playwright browsers and their system libraries through a cache
@@ -28,7 +29,7 @@ runs:
       shell: bash
       run: |
         slug="$(echo "${{ inputs.browsers }}" | tr ' ' '-')"
-        echo "id=playwright-${{ runner.arch }}-${ImageOS:-unknown}-${ImageVersion:-unknown}-${slug}" >> "$GITHUB_OUTPUT"
+        echo "id=playwright-v2-${{ runner.arch }}-${ImageOS:-unknown}-${ImageVersion:-unknown}-${slug}" >> "$GITHUB_OUTPUT"
 
     - name: Restore browsers and system packages
       if: runner.environment == 'github-hosted'
