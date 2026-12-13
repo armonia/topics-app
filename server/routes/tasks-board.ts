@@ -1385,9 +1385,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (commentAuthor === HUMAN && body?.quiet !== true && isSightOkYes(body?.content)) {
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
-          // A land a person already decided is not asked twice, but their plain yes is still not feedback:
-          // it restarts the land instead of rejecting the card and resuming the agent.
-          if (!sightOkWanted && got?.task.status === "review" && got.task.landIntent === "human") sightOkWanted = "land already decided";
+          // A plain yes on a card in review is never feedback, whether or not the card waited for a sight-ok or a
+          // person already decided its land: it lands the card instead of rejecting it and resuming the agent.
+          // On 13/12 an "ok" on server-only cards (2e686774, f7778c9f) sent them back to in_progress.
+          if (!sightOkWanted && got?.task.status === "review") sightOkWanted = "plain yes";
         }
         const comment = svc.addComment({
           taskId: bComments.taskId, author: commentAuthor, content: body?.content,
