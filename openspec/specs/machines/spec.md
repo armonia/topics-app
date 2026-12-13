@@ -300,3 +300,17 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 - **GIVEN** a card requiring `tool:ssh`, a free Mac with `ssh` on its PATH and no node declaring `ssh`
 - **THEN** the Mac SHALL count `ssh` as declared by default (it holds the owner's keys) and MAY start the card
 - **AND** a machine without `ssh` SHALL leave the card waiting with a readable reason naming the tool
+
+### Requirement: MACHINE-36 - The Mac's machine-wide memory line reads the measured card, not the 4 GB list floor
+
+With no board in hand (the machine-wide verdict of the memory floor), `priceFor` SHALL price one more card at what cards measured on this machine across every board (`machineMeasuredGB`: median of the recent card trees, children included, with their check peaks, from the third card in 72 hours), never under `reservationForRuntime` (1 GB native, the CLI peak with the CLI). Only while nothing is measured SHALL it fall back to the list (`estimatedAgentMemCost`, floor 4 GB). A board's own measure, a standard board without one, and a card flagged heavy SHALL keep their current prices. The native floor stays at 6 GB: on 11-13/12/2026, of 2 135 `[memsig]` minutes, sustained swap happened in 90% of the minutes with 3-4 GB held, 51% at 4-5, 8% at 5-6 and 0-1% from 6 GB up.
+
+MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/dispatch-card-weight.test.ts` green.
+
+#### Scenario: measured machine
+- **GIVEN** cards measured on this machine at a median of 1.8 GB and no board in hand
+- **THEN** the line SHALL be the floor plus 1.8 GB, not the floor plus 4
+
+#### Scenario: nothing measured yet
+- **GIVEN** fewer than three measured cards in 72 hours
+- **THEN** the price SHALL stay the list's

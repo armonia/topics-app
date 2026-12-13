@@ -9,6 +9,7 @@
  *  4. a turn never read, an unknown baseline or a broken reading is no vote.
  *
  * @covers KANBAN-75
+ * @covers MACHINE-36
  */
 import { describe, it, expect } from "bun:test";
 import {
@@ -130,5 +131,17 @@ describe("cosa non è un voto", () => {
     for (let i = 0; i < Math.ceil(MEASURED_WEIGHT_KEPT / 2); i++) card(`new${i}`, 1.5);
     expect(m.measuredGB(B)).toBeCloseTo(0.5, 6);
     expect(MEASURED_WEIGHT_MIN_CARDS).toBe(3);
+  });
+});
+
+describe("il peso della card su questa macchina, qualunque board (MACHINE-36)", () => {
+  it("i voti di tutte le board insieme, dal terzo in poi", () => {
+    const { m, card } = meter();
+    m.sample(0.8, []);
+    card("a", 1.2, "x"); card("b", 1.4, "y");
+    expect(m.machineMeasuredGB()).toBeNull();
+    card("c", 1.4, "z");
+    expect(m.measuredGB("x")).toBeNull(); // no board has three cards yet
+    expect(m.machineMeasuredGB()).toBeCloseTo(0.6, 6);
   });
 });
