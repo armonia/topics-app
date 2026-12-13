@@ -529,14 +529,14 @@ describe("land vs consegna — su git vero", () => {
     test("MERGED pull request whose head carries the delivery: on main, not refused", async () => {
       const { root, repo, delivered, head } = staleSquash();
       try {
-        const res = await land(repo, delivered, async () => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false } }));
+        const res = await land(repo, delivered, async () => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault: true } }));
         expect(res.status === "skipped" && res.code).toBe("no-branch");
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
     }, 30_000);
 
-    test("GitHub silent, PR still open, or PR head unrelated: refused, never on main", async () => {
+    test("GitHub silent, PR still open, PR head unrelated, or merged into another branch: refused, never on main", async () => {
       const { root, repo, delivered } = staleSquash();
       try {
         const other = git(repo, "rev-parse", "main~1");
@@ -545,7 +545,9 @@ describe("land vs consegna — su git vero", () => {
           async (): Promise<Pr> => { throw new Error("gh crashed"); },
           async (): Promise<Pr> => ({ ok: true, value: null }),
           async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "OPEN", mergeCommit: null, headRefOid: delivered, armed: true, dequeued: false } }),
-          async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "x", headRefOid: other, armed: false, dequeued: false } }),
+          async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "x", headRefOid: other, armed: false, dequeued: false, intoDefault: true } }),
+          async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "x", headRefOid: delivered, armed: false, dequeued: false, intoDefault: false } }),
+          async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "x", headRefOid: delivered, armed: false, dequeued: false } }),
         ]) {
           const res = await land(repo, delivered, pr);
           expect(res.status === "skipped" && res.code).toBe("not-on-main");

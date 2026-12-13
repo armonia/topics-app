@@ -88,7 +88,7 @@ async function setup(after: "level" | "deleted", pr: () => Promise<Pr>) {
 }
 
 const merged = (head: string) => async (): Promise<Pr> =>
-  ({ ok: true, value: { number: 3394, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false } });
+  ({ ok: true, value: { number: 3394, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault: true } });
 
 describe("PR della board unita con squash: il land chiude la card come atterrata", () => {
   test("squash e poi ramo uguale a main → done e landed, niente «Niente da atterrare»", async () => {

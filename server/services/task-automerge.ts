@@ -1188,6 +1188,9 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     });
     const got = await ask(repo, branch.replace(/^origin\//, "")).catch((e: unknown): Got<null> => ({ ok: false, error: String(e) }));
     if (!got.ok || got.value?.state !== "MERGED") return false;
+    // Merged into the default branch only: a PR of the same branch merged into another
+    // branch never put the work on main. An answer without the field proves nothing.
+    if (got.value.intoDefault !== true) return false;
     const head = got.value.headRefOid;
     if (!head) return false;
     if (head === sha) return true;
