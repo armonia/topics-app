@@ -1,6 +1,6 @@
 /**
  * The land proof from merged pull requests answers "not merged" (false) or fails closed on every
- * answer that does not prove the delivered commit reached the default branch.
+ * answer that does not prove the delivered commit reached the default branch.  @covers LAND-05
  */
 import { describe, expect, test } from "bun:test";
 import type { QueuedPullRequest } from "./ci-evidence";

@@ -15,7 +15,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
-import { createTaskAutoMerge } from "../services/task-automerge";
+import { createTaskAutoMerge, type AutoMergeResult } from "../services/task-automerge";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
@@ -208,18 +208,19 @@ describe("PR della board unita con squash: il land chiude la card come atterrata
   test("notOnMain in tryMerge: PR unita che porta il commit → passa, risposta che non lo prova → not-on-main", async () => {
     const { root, repo, delivered } = squashed("deleted");
     const pr = (head: string, intoDefault = true) => ({ number: 3394, state: "MERGED" as const, mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault });
+    const codeOf = (r: AutoMergeResult): string | undefined => ("code" in r ? r.code : undefined);
     const run = (answer: Prs) => createTaskAutoMerge({
       resolveTaskMerge: () => null,
       declaredDelivery: () => ({ repoPath: repo, branch: BRANCH, ownRefs: [BRANCH] }),
       mergedPullRequestsFor: async () => answer,
     }).tryMerge("t-notonmain", "card", { branch: BRANCH, commit: delivered });
     try {
-      expect((await run({ ok: true, value: [pr(delivered)] })).code).not.toBe("not-on-main");
+      expect(codeOf(await run({ ok: true, value: [pr(delivered)] }))).not.toBe("not-on-main");
       for (const answer of [
         { ok: true as const, value: [pr(delivered, false)] },
         { ok: true as const, value: [pr(git(repo, "rev-parse", "main"))] },
         { ok: false as const, error: "API rate limit exceeded" },
-      ]) expect((await run(answer)).code).toBe("not-on-main");
+      ]) expect(codeOf(await run(answer))).toBe("not-on-main");
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 30_000);
 });
