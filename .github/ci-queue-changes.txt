@@ -2,3 +2,5 @@
 # One line per difference, copied from the red test in scripts/ci-pr-jobs.test.ts
 # ("merge_group and push are the same as on main"). The line sits in the PR diff, so the review sees that the
 # gate changes on purpose. Only lines added against origin/main count: old lines declare nothing, prune at will.
+merge_group: gates-2 step Attesa della coda di merge prima del bump (bot-push-main) runs differently
+push: gates-2 step Attesa della coda di merge prima del bump (bot-push-main) runs differently
