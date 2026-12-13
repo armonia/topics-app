@@ -211,18 +211,21 @@ test.describe("Sidebar — tessere fissate", () => {
     const tessera = await misura(projectDir.split("/").pop()!);
     expect(tessera.glyph, "la tessera di un progetto con tab si apre, e mostra il chevron").not.toBeNull();
 
+    // Since LAYOUT-43 (card 0b363072) a project row's arrow trails its title,
+    // so the two surfaces no longer share an accordion column: what they share
+    // is the LEADING edge. The tile's chevron, its first ink, starts where a
+    // project row's first content does (its glyph slot or its name).
     const riga = await settled(() => page.evaluate(() => {
-      const button = document.querySelector<HTMLElement>('[aria-expanded][aria-label^="Expand"], [aria-expanded][aria-label^="Collapse"]');
-      if (!button) return null;
-      const card = button.parentElement!;
-      const glyph = button.querySelector("svg");
-      if (!glyph) return null;
-      return +(glyph.getBoundingClientRect().left - card.getBoundingClientRect().left).toFixed(1);
+      const toggle = document.querySelector<HTMLElement>('[data-testid^="project-toggle-"]');
+      const card = toggle?.parentElement;
+      const first = toggle?.firstElementChild as HTMLElement | null;
+      if (!card || !first) return null;
+      return +(first.getBoundingClientRect().left - card.getBoundingClientRect().left).toFixed(1);
     }));
-    expect(riga, "serve almeno una riga con accordion nell'albero").not.toBeNull();
+    expect(riga, "serve almeno una riga di progetto nell'albero").not.toBeNull();
     expect(
       Math.abs(riga! - tessera.glyph!),
-      `il chevron della riga parte a ${riga}px dal bordo, quello della tessera a ${tessera.glyph}: stesso comando, due colonne`,
+      `la riga di progetto parte a ${riga}px dal bordo, il chevron della tessera a ${tessera.glyph}: due bordi d'attacco`,
     ).toBeLessThanOrEqual(0.5);
   });
 
@@ -927,7 +930,8 @@ test.describe("Sidebar — fissare da fuori, e la Board", () => {
     const sinistra = async (l: Locator) => Math.round((await l.boundingBox())!.x - bordo);
 
     const tessera = await sinistra(tiles(page).first());
-    const board = await sinistra(boardRow);
+    // Since LAYOUT-43 the Board is a tile of the nav row: the row carries the card inset.
+    const board = await sinistra(page.getByTestId("sidebar-nav-row"));
     const filo = await sinistra(page.getByTestId("pinned-divider").first());
 
     // Un'unica colonna: ROW_INSET = 6px, la stessa per la card di ogni riga.

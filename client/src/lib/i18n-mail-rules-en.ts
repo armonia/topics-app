@@ -17,6 +17,7 @@ const MAIL_RULES_EN: Dict = {
   'mailRules.action.alert': 'Alert me',
   'mailRules.action.card': 'Open a card',
   'mailRules.action.draft': 'Prepare a draft',
+  'mailRules.action.chat': 'Tell a chat',
   'mailRules.stop': 'stops the rules after it',
   'mailRules.disabled': 'off',
   'mailRules.up': 'Move up',

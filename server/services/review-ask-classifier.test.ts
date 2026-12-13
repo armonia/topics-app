@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 /**
  * @covers KANBAN-REVIEW-ASK-01
  */
-import { classifyAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
+import { classifyAsk, isServerAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
 
 /** Questions agents really left in review (paraphrased from the board). */
 const TECHNICAL = [
@@ -63,5 +63,12 @@ describe("review ask classifier", () => {
     expect(parseOwner("  AGENT\nwhy")).toBe("agent");
     expect(parseOwner("PERSON")).toBe("person");
     expect(technicalAskNote("Which?").startsWith(TECHNICAL_ASK_NOTE)).toBe(true);
+  });
+});
+
+describe("isServerAsk", () => {
+  it("the CI phase's own questions are not an agent's technical choice", () => {
+    expect(isServerAsk("Fase CI ferma: il land dopo la CI verde non è andato")).toBe(true); // allow-italian: server wording
+    expect(isServerAsk("Which library should I use?")).toBe(false);
   });
 });

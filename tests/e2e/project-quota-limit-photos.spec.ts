@@ -1,13 +1,14 @@
 /**
  * PHOTOS OF THE CONSUMPTION LIMIT (project quota, card 64b1f052).
  *
- * The project menu «Limite di consumo» before a limit is chosen (none selected,
- * the 10% only proposed) and after one click on 10%, and the default field in
+ * The project menu «Limite di consumo» before a limit is chosen (the 10% default
+ * shown as APPLIED, with the "applied by default" caption) and after choosing None
+ * (a person's explicit choice, which writes the row), and the default field in
  * Settings, each at 375, 1440 and 3440 px. The project is a seeded scene and
  * the limit route is real, so a click really writes the row.
  *
- * Mutation: with the menu marking the proposed value as chosen, the «before»
- * assertion (nothing selected) is red.
+ * Mutation: with the menu showing the default as merely proposed (nothing
+ * selected), the «before» assertion (10% checked) is red.
  *
  * @covers USAGE-31
  */
@@ -45,19 +46,19 @@ test.describe("consumption limit photos", () => {
   test.afterEach(async ({ request }) => { await scene?.cleanup(request); scene = null; });
 
   for (const { w, h } of WIDTHS) {
-    test(`project menu before and after choosing 10% at ${w}px`, async ({ page }, testInfo) => {
+    test(`project menu before (default applied) and after choosing None at ${w}px`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: w, height: h });
       await goToApp(page);
       const limit = await openProjectMenu(page, "acme-web");
       await expect(page.getByTestId("project-quota-proposal")).toBeVisible();
-      await expect(limit.getByRole("radio", { name: "10%" })).toHaveAttribute("aria-checked", "false");
+      await expect(limit.getByRole("radio", { name: "10%" })).toHaveAttribute("aria-checked", "true");
       await page.screenshot({ path: testInfo.outputPath(`menu-before-${w}.png`) });
       await testInfo.attach(`menu-before-${w}`, { path: testInfo.outputPath(`menu-before-${w}.png`), contentType: "image/png" });
 
       const write = page.waitForResponse((r) => r.url().includes("/api/projects/quota-limit") && r.request().method() === "POST");
-      await limit.getByRole("radio", { name: "10%" }).click();
+      await limit.getByRole("radio", { name: /^(Nessuno|None)$/ }).click();
       expect((await write).ok()).toBe(true);
-      await expect(limit.getByRole("radio", { name: "10%" })).toHaveAttribute("aria-checked", "true");
+      await expect(limit.getByRole("radio", { name: /^(Nessuno|None)$/ })).toHaveAttribute("aria-checked", "true");
       await page.screenshot({ path: testInfo.outputPath(`menu-after-${w}.png`) });
       await testInfo.attach(`menu-after-${w}`, { path: testInfo.outputPath(`menu-after-${w}.png`), contentType: "image/png" });
     });

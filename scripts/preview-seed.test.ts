@@ -126,3 +126,43 @@ describe("view chosen from the diff", () => {
     expect(t.calls.some((c) => c.includes("/api/topics"))).toBe(false);
   });
 });
+
+describe("board view", () => {
+  function boardIo(fail?: (path: string) => boolean) {
+    const calls: Array<{ path: string; body: unknown }> = [];
+    const announced: string[] = [];
+    return {
+      calls,
+      announced,
+      deps: {
+        projectDir: "/tmp/example",
+        api: async (method: string, path: string, body?: unknown) => {
+          calls.push({ path, body });
+          if (fail?.(path)) throw new Error(`${method} ${path} answered 400`);
+          if (path === "/api/topics") return { topic: { id: "topic-1" } };
+          if (path === "/api/projects") return { id: "proj-1" };
+          if (path.endsWith("/tasks")) return { id: `task-${calls.length}` };
+          return {};
+        },
+        announce: (deepLink: string) => { announced.push(deepLink); },
+        log: () => {},
+      },
+    };
+  }
+
+  it("creates Todo cards, ready and waiting, and announces the first", async () => {
+    const h = boardIo();
+    await seedPreviewData(h.deps, "board");
+    const cards = h.calls.filter((c) => c.path === "/api/boards/proj-1/tasks").map((c) => c.body as Record<string, unknown>);
+    expect(cards.map((c) => c.status)).toEqual(["todo", "todo", "todo"]);
+    expect(cards.filter((c) => c.blockedByTaskId).length).toBe(1);
+    expect(h.announced.length).toBe(1);
+    expect(h.announced[0]).toMatch(/^\/task\//);
+  });
+
+  it("still announces a page when the project or the cards cannot be created", async () => {
+    const h = boardIo((path) => path === "/api/projects");
+    await seedPreviewData(h.deps, "board");
+    expect(h.announced).toEqual(["/topic/topic-1"]);
+  });
+});
