@@ -29,10 +29,11 @@
 //   • On any non-zero merge we `merge --abort`, so main is never left mid-conflict.
 //   • Serialized per repo path, so two approvals on the same project can't race.
 
+import { isOwnGitRoot } from "../lib/git-own-root";
 import { join } from "path";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } from "./task-automerge-gates";
-import { worktreeRegistrationLost } from "./worktree-registration";
+import { worktreeHasNoGit, worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findAttributionViolations } from "./land-attribution-gate";
 import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
@@ -976,9 +977,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (changed) writeFileSync(abs, text);
       }
 
-      const add = await runGit(cwd, ["add", "-A"]);
-      if (add.code !== 0) return { note: null };
-      await runGit(cwd, ["commit", "--amend", "--no-edit"]);
+      if (!(await amendWithStagedRewrite(cwd, runGit))) return { note: null };
       const note = renamed.length === 1
         ? `l'id \`${renamed[0]!.oldId}\` era definito due volte nella spec fusa: quello del ramo l'ho rinumerato in \`${renamed[0]!.newId}\` (e i suoi @covers/riferimenti nei file che il ramo ha toccato)`
         : `${renamed.length} id erano definiti due volte nella spec fusa: quelli del ramo li ho rinumerati (${renamed.map((r) => `${r.oldId} -> ${r.newId}`).join(", ")}) insieme ai loro @covers/riferimenti`;
@@ -1175,9 +1174,27 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    * 06bf57c1) one of them was said about a commit main did not have. Every such
    * answer now passes here first.
    */
-  async function notOnMain(repo: string, sha: string, mainRef: string): Promise<string | null> {
+  async function notOnMain(repo: string, sha: string, mainRef: string, branch?: string): Promise<string | null> {
     if ((await commitIsIn(repo, sha, mainRef, { runGit })) === true) return null;
     if ((await commitStatusFromRepo(repo, sha, mainRef, runGit)) === "merged") return null;
+    // The delivered commit can predate the realign merge that was squashed: the
+    // branch head is what actually landed, so it counts as evidence too.
+    if (branch) {
+      let headSha = "";
+      for (const ref of [branch, `origin/${branch}`]) {
+        const head = await runGit(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+        if (head.code === 0) { headSha = head.stdout.trim(); break; }
+      }
+      // Only a head that descends from the delivery counts: a branch that never
+      // carried it (rebuilt, or level with main) proves nothing about it.
+      const descends = headSha && headSha !== sha && (await runGit(repo, ["merge-base", "--is-ancestor", sha, headSha])).code === 0;
+      if (descends) {
+        // A merge-commit head cannot speak through `commitStatusFromRepo`: ask by content.
+        if ((await commitIsIn(repo, headSha, mainRef, { runGit })) === true) return null;
+        if (await branchContentIsOnMain(repo, headSha, mainRef, runGit)) return null;
+        if (await branchContentWasOnMain(repo, headSha, mainRef, runGit)) return null;
+      }
+    }
     return `il land non ha trovato niente da portare, ma il commit consegnato \`${sha.slice(0, 8)}\` non è su ${mainRef}: niente è atterrato, e la card non si accetta così`;
   }
 
@@ -1220,7 +1237,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     /** Every "nothing to land" answer, which accepts the card: refused while the delivered commit is not on main. */
     async function nothingToLand(): Promise<AutoMergeResult> {
       const sha = delivery?.commit?.trim();
-      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch) : null;
+      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch, branch) : null;
       if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
       return { status: "nothing", branch, deliveryDrift: drift };
     }
@@ -2180,11 +2197,26 @@ export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;
  * on main, with a false diagnosis written on the card ("uncommitted changes",
  * "detached HEAD").
  */
+/**
+ * Stages the rewritten files and folds them into the merge commit. Refuses
+ * (false) when `cwd` is not the root of its own repo, so a worktree that lost
+ * its `.git` never stages the repo above it.
+ */
+export async function amendWithStagedRewrite(cwd: string, runGit: (cwd: string, args: string[]) => Promise<GitRunResult> = defaultRunGit): Promise<boolean> {
+  if (!(await isOwnGitRoot(cwd))) return false;
+  const add = await runGit(cwd, ["add", "-A"]);
+  if (add.code !== 0) return false;
+  await runGit(cwd, ["commit", "--amend", "--no-edit"]);
+  return true;
+}
+
 export interface WorktreeDirtProbe {
   ok: boolean;
   paths: string[];
   /** The folder's git registration is lost: it is no longer a checkout. */
   unregistered?: boolean;
+  /** The folder has no `.git` at all: reported as broken, never read through a parent repo. */
+  noGit?: boolean;
 }
 
 export async function worktreeDirtProbe(
@@ -2197,6 +2229,10 @@ export async function worktreeDirtProbe(
   // dirty. The dangling `gitdir:` pointer is the one shape that cannot be a
   // checkout any more and that every failed `worktree remove` leaves behind.
   if (worktreeRegistrationLost(path)) return { ok: false, unregistered: true, paths: [] };
+  if (worktreeHasNoGit(path)) {
+    console.warn(`[worktree] ${path} has no .git: broken worktree, left untouched`);
+    return { ok: false, noGit: true, paths: [] };
+  }
   let st: GitRunResult;
   try {
     st = await runGit(path, ["status", "--porcelain"]);
