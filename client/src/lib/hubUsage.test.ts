@@ -12,7 +12,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   accountShares, bucketTotals, chartLayers, formatCurrency, headAndRest, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, planPriceUsd,
-  classifyUsage, projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, savingOf, tokenParts, exchangeRateOf, type HubUsage,
+  familiesByProject, projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, savingOf, tokenParts, exchangeRateOf, type HubUsage,
 } from './hubUsage';
 
 const NOW = 1_800_000_000_000;
@@ -164,12 +164,14 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
 
   test('per project the requests and who made them; Muse per folder; the proxy\'s attribution', () => {
     const report = {
-      projects: [{ name: 'acme-web', requests: 9231, tokens: 2.5e8, lastAt: NOW, subRequests: 7522, subWeekPct: 15.3, jarvisRequests: 0, jarvisWeekPct: 0, jcodeRequests: 75, jcodeWeekPct: 0.1 }],
+      projects: [{ name: 'acme-web', requests: 9231, tokens: 2.5e8, lastAt: NOW, }],
       muse: { projects: [{ name: 'b', weekPct: 4.5, requests: 302, tokens: 4.5e7, lastAt: NOW }, { name: 'a', weekPct: 51.7, requests: 3499, tokens: 5.2e8 }] },
       proxy: { available: true, requests: 14569, withoutCwd: 0, blindSessions: 27, coverage: { from: NOW - 1000, to: NOW }, projects: [{ name: 'tmp', tokens: 3e8, requests: 11251, needsLogs: false }, { name: 'x', requests: 3, needsLogs: true }] },
     };
-    const d = projectDetails(report).get('acme-web')!;
-    expect(d).toMatchObject({ requests: 9231, personal: { pct: 0.1, requests: 75 }, topics: { pct: 15.3, requests: 7522 } });
+    const quota = [{ projectPath: '/work/Acme-Web/', families: { personal: { points24h: 0, points7d: 0.4 }, topics: { points24h: 0, points7d: 15.4 } } }] as never;
+    const d = projectDetails(report, familiesByProject(quota)).get('acme-web')!;
+    expect(d).toMatchObject({ requests: 9231, personal: { pct: 0.4 }, topics: { pct: 15.4 } });
+    expect(projectDetails(report).get('acme-web')).toMatchObject({ personal: null, topics: null });
     expect(museFolders(report)!.map((f) => f.name)).toEqual(['a', 'b']);
     expect(museFolders({})).toBeNull();
     expect(proxyAttribution(report)).toMatchObject({ requests: 14569, blindSessions: 27, folders: [{ name: 'tmp', fromLogs: false }, { name: 'x', fromLogs: true, tokens: 0 }] });
@@ -183,17 +185,5 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
     expect(points.map((p) => p.plan)).toEqual([10, 20, 30]);
     expect(savingCurve(usage({ unit: 'hour', days: 1 }), 24).map((p) => p.plan)).toEqual([1, 2, 3]);
     expect(bucketTotals(usage(), 1)).toEqual({ tokens: 350, listUsd: 37 });
-  });
-});
-
-describe('classifyUsage', () => {
-  test.each([
-    ['personal CLI session', { openedByHuman: true }, 'personal'],
-    ['chat opened by hand', { openedByHuman: true, runInitiator: null }, 'personal'],
-    ['board card', { openedByHuman: true, runInitiator: 'card' }, 'topics'],
-    ['cron run', { openedByHuman: false, runInitiator: 'cron' }, 'topics'],
-    ['channel assistant on Discord', { openedByHuman: false }, 'topics'],
-  ] as const)('%s', (_n, input, family) => {
-    expect(classifyUsage(input)).toBe(family);
   });
 });

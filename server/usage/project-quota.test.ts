@@ -3,6 +3,7 @@
  * model weight, a card that outlives its worktree, one folder under two
  * spellings, one-shot calls), the surfaces, the limit, and the sum.
  * @covers USAGE-31
+ * @covers HUBBR-12
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -35,7 +36,7 @@ function makeDb(): Database {
     topic_id TEXT, model TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, purpose TEXT, provider TEXT,
     cache_read_tokens INTEGER, cache_creation_tokens INTEGER, cache_creation_1h_tokens INTEGER, measured INTEGER NOT NULL DEFAULT 1, project_path TEXT)`);
   db.run(`CREATE TABLE system_chats (topic_id TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at TEXT NOT NULL)`);
-  db.run(`CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, assigned_topic_id TEXT, chat_id TEXT,
+  db.run(`CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, assigned_topic_id TEXT, chat_id TEXT, channel_topic_id TEXT,
     node_run_id TEXT, updated_at TEXT NOT NULL DEFAULT '', agent_tokens INTEGER NOT NULL DEFAULT 0, agent_cache_read_tokens INTEGER NOT NULL DEFAULT 0, agent_cost_cents INTEGER NOT NULL DEFAULT 0)`);
   db.run(`CREATE TABLE agent_spend (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, at TEXT NOT NULL, cents INTEGER NOT NULL, unpriced_cost_tokens INTEGER NOT NULL DEFAULT 0)`);
   db.run(`CREATE TABLE task_attempts (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, topic_id TEXT)`);
@@ -157,6 +158,41 @@ describe("1a: nested Claude Code transcripts", () => {
     expect(a.surfaces.chat.points7d).toBe(5);
     expect(a.surfaces.chatSubagent.points7d).toBe(5);
     expect(a.surfaces.outside.points7d).toBe(0);
+  });
+});
+
+describe("personal harness vs Topics: one family per call", () => {
+  test("jcode, a hand-opened chat, a card, a cron card and Jarvis on a channel land in the right family", () => {
+    const db = makeDb();
+    project(db, "/proj/A");
+    // A session Topics never opened (jcode, Claude Code, Codex by hand): only its transcript exists.
+    const outside = transcriptFile("fam/outside.jsonl", [transcriptLine("claude-opus-5-5", 100_000, "/proj/A", "o1")]);
+    const human = topic(db, "human", { path: "/proj/A" });
+    nativeCall(db, human, "claude-opus-5-5", 100_000);
+    const humanSub = nativeSubagent(db, human, "humanSub");
+    nativeCall(db, humanSub, "claude-opus-5-5", 100_000);
+    const manual = topic(db, "manual", { path: "/proj/A" });
+    nativeCall(db, manual, "claude-opus-5-5", 100_000);
+    topic(db, "cardChat", { path: "/proj/A" });
+    card(db, "cardChat", projectIdForPath("/proj/A"));
+    nativeCall(db, "sk-cardChat", "claude-opus-5-5", 100_000);
+    topic(db, "cronChat", { path: "/proj/A" });
+    card(db, "cronChat", projectIdForPath("/proj/A"));
+    db.run("UPDATE tasks SET id = 'cron-task' WHERE assigned_topic_id = 'cronChat'");
+    nativeCall(db, "sk-cronChat", "claude-opus-5-5", 100_000);
+    topic(db, "jarvis", { path: "/proj/A" });
+    db.run("INSERT INTO tasks (id, project_id, channel_topic_id) VALUES ('t-ch', ?, 'jarvis')", [projectIdForPath("/proj/A")]);
+    nativeCall(db, "sk-jarvis", "claude-opus-5-5", 100_000);
+    const result = projectQuota(db, {
+      now: NOW, historyFile: writeHistory(60),
+      listTranscripts: () => [{ path: outside, mtimeMs: T0, sessionId: "o1", nested: false }],
+    });
+    const a = row(result.projects, "/proj/A")!;
+    // 7 equal calls: outside, human chat, its subagent, a second human chat (personal = 4), card, cron card, Jarvis (Topics = 3).
+    const unit = a.surfaces.outside.points7d!;
+    expect(a.families!.personal.points7d).toBeCloseTo(unit * 4, 0);
+    expect(a.families!.topics.points7d).toBeCloseTo(unit * 3, 0);
+    expect(a.surfaces.chat.points7d).toBeCloseTo(unit * 3, 0);
   });
 });
 

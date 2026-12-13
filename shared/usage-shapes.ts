@@ -186,6 +186,22 @@ export type QuotaSurface =
   /** A one-shot call (a title, a judge) made on behalf of a chat. */
   | 'single';
 
+/** The two families every usage view splits into: the person's own hand-driven harness, and all the work Topics runs on its own. */
+export type UsageFamily = 'personal' | 'topics';
+export const USAGE_FAMILIES: readonly UsageFamily[] = ['personal', 'topics'];
+
+/**
+ * THE ONE RULE: a call is personal when a human opened the session and nothing
+ * automatic started it (no card, cron, agent run or channel). A card or its
+ * subagent is automatic by surface; a chat is automatic when the system made it
+ * or a channel (Jarvis on a messaging app) drives it; a session Topics never
+ * opened (a terminal, jcode, Codex) is the person's.
+ */
+export function usageFamily(surface: QuotaSurface, automatedChat: boolean): UsageFamily {
+  if (surface === 'card' || surface === 'cardSubagent') return 'topics';
+  return automatedChat ? 'topics' : 'personal';
+}
+
 export const QUOTA_SURFACES: readonly QuotaSurface[] = ['card', 'chat', 'cardSubagent', 'chatSubagent', 'single', 'outside'];
 
 export interface QuotaPoints { points24h: number | null; points7d: number | null }
@@ -225,6 +241,8 @@ export interface ProjectQuotaRow extends QuotaPoints {
   brakeCents24h: number;
   /** Points per surface, every surface present. */
   surfaces: Record<QuotaSurface, QuotaPoints>;
+  /** The same points split in the two families: personal (hand-driven) and Topics (automatic, Jarvis included). */
+  families?: Record<UsageFamily, QuotaPoints>;
   /** The heaviest chats by 24h points, then 7d points. */
   topChats: QuotaChatRow[];
 }

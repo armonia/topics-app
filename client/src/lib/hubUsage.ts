@@ -9,14 +9,14 @@
  *   /api/hub/live               per project the share of the week, and your cap
  *   /api/hub/queue              the jobs given to Muse
  *   /api/hub/projects           the tokens Muse took off Claude this week, per
- *                               project the requests and who made them
- *                               (subagents, Jarvis, jcode), Muse per folder,
+ *                               project the requests, Muse per folder,
  *                               and how the proxy attributed its requests
  *
  * The saving against the list price is Claude's only: the proxy sees only
  * Claude, and a Codex or Muse figure would be a guess written as a number.
  * Pure on purpose: the wire shapes are the part that can be wrong in silence.
  */
+import type { ProjectQuotaRow } from '../../../shared/usage-shapes';
 import { HUB_USAGE_DAYS, type HubUsage, type HubUsageDays, type HubUsageFilter, type HubUsageSlice } from '../../../shared/hub-usage';
 import { readProxyAccounts, type QuotaWindow } from './accountQuotas';
 
@@ -260,58 +260,46 @@ export function accountShares(profiles: unknown, usage: HubUsage | null, reading
   return [...known, ...gone];
 }
 
-const familyParts = (rows: Array<{ family: UsageFamily; part: { pct: number; requests: number } | null }>) => ({
-  personal: sum(...rows.filter((r) => r.family === 'personal').map((r) => r.part)),
-  topics: sum(...rows.filter((r) => r.family === 'topics').map((r) => r.part)),
-});
+/** A project's Claude week by family, read from the server's own quota split. */
+export interface FamilyShare { pct: number }
 
 export interface ProjectDetail {
   requests: number;
   tokens: number;
   lastAt: number | null;
   /** Of the project's Claude week: the part driven by hand (personal harness) and the part Topics runs on its own. */
-  personal: { pct: number; requests: number } | null;
-  topics: { pct: number; requests: number } | null;
+  personal: FamilyShare | null;
+  topics: FamilyShare | null;
 }
 
-type UsageFamily = 'personal' | 'topics';
+const folderName = (path: string | null) => (path ? path.replace(/\/+$/, '').split('/').pop()!.toLowerCase() : '');
 
-/**
- * One rule for every usage view: a call is personal when a human opened the
- * session and nothing automatic started it (no card, cron, agent or channel
- * run); everything else is Topics work.
- */
-export function classifyUsage(s: { openedByHuman: boolean; runInitiator?: string | null }): UsageFamily {
-  return s.openedByHuman && !s.runInitiator ? 'personal' : 'topics';
+/** The two families of every project, keyed by the project's folder name (the name the hub's weekly report uses). */
+export function familiesByProject(rows: ReadonlyArray<ProjectQuotaRow> | undefined): Map<string, { personal: FamilyShare | null; topics: FamilyShare | null }> {
+  const out = new Map<string, { personal: FamilyShare | null; topics: FamilyShare | null }>();
+  for (const r of rows ?? []) {
+    const name = folderName(r.projectPath);
+    if (!name || !r.families) continue;
+    const of = (f: 'personal' | 'topics') => (r.families![f].points7d === null ? null : { pct: r.families![f].points7d! });
+    out.set(name, { personal: of('personal'), topics: of('topics') });
+  }
+  return out;
 }
 
-/** Hub buckets mapped to the two families: jcode is hand-driven; subagents and Jarvis are automatic Topics work. */
-const sum = (...parts: Array<{ pct: number; requests: number } | null>) => {
-  const live = parts.filter((x): x is { pct: number; requests: number } => x !== null);
-  return live.length ? { pct: live.reduce((a, x) => a + x.pct, 0), requests: live.reduce((a, x) => a + x.requests, 0) } : null;
-};
-
-const part = (pct: unknown, requests: unknown) => {
-  const r = num(requests);
-  return r !== null && r > 0 ? { pct: num(pct) ?? 0, requests: r } : null;
-};
-
-/** Per project of the hub's weekly report, by name: requests, tokens, last activity and who made them. */
-export function projectDetails(projects: unknown): Map<string, ProjectDetail> {
+/** Per project of the hub's weekly report, by name: requests, tokens, last activity; the family split comes from the server. */
+export function projectDetails(projects: unknown, families: ReturnType<typeof familiesByProject> = new Map()): Map<string, ProjectDetail> {
   const rows = isObject(projects) && Array.isArray(projects.projects) ? projects.projects.filter(isObject) : [];
   const out = new Map<string, ProjectDetail>();
   for (const p of rows) {
     const name = str(p.name);
     if (!name) continue;
+    const f = families.get(name.toLowerCase());
     out.set(name, {
       requests: num(p.requests) ?? 0,
       tokens: num(p.tokens) ?? 0,
       lastAt: num(p.lastAt),
-      ...familyParts([
-        { family: classifyUsage({ openedByHuman: true }), part: part(p.jcodeWeekPct, p.jcodeRequests) },
-        { family: classifyUsage({ openedByHuman: false, runInitiator: 'agent' }), part: part(p.subWeekPct, p.subRequests) },
-        { family: classifyUsage({ openedByHuman: false }), part: part(p.jarvisWeekPct, p.jarvisRequests) },
-      ]),
+      personal: f?.personal ?? null,
+      topics: f?.topics ?? null,
     });
   }
   return out;

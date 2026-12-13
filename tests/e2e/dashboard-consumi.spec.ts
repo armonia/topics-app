@@ -207,6 +207,13 @@ test.describe("consumi in the dashboard", () => {
   test("the drill-down: a folder, a model, an account; the CSV; who made a project's week; Muse per folder; the proxy's attribution", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
+    // The server's own family split of acme-web's week: 0.4 points by hand, 15.4 automatic.
+    const points = (p: number) => ({ points24h: p, points7d: p });
+    await page.route("**/api/usage/projects/quota", (route) => route.fulfill({ json: {
+      quotaHistory: true, cachedAt: new Date().toISOString(),
+      projects: [{ projectId: "p-acme", projectPath: "/work/acme-web", ...points(15.8), weighted24h: 1, weighted7d: 1, limit: null, limitUnit: "pct", limitValue: null, measured24h: null,
+        brakeCents24h: 0, brakePoints24h: 0, surfaces: {}, families: { personal: points(0.4), topics: points(15.4) }, topChats: [] }],
+    } }));
     await goToApp(page);
     await openDashboard(page);
     const pane = page.getByTestId(PANE);
@@ -241,9 +248,9 @@ test.describe("consumi in the dashboard", () => {
     await acme.click();
     const detail = pane.getByTestId("hub-usage-project-detail");
     await expect(detail).toContainText(/9\.?231 rich\. · 257M token · ultima/);
-    // The real split: hand-driven (jcode) on one line, everything automatic (subagents + Jarvis) on the other, no Jarvis entry.
-    await expect(detail.getByTestId("hub-usage-detail-personal")).toContainText(/Tuo \(sessioni a mano\) 0,1% · 75 rich\./);
-    await expect(detail.getByTestId("hub-usage-detail-topics")).toContainText(/Topics \(automatico, Jarvis incluso\) 15,7% · 7\.?534 rich\./);
+    // The server's split: hand-driven sessions on one line, everything automatic on the other, no Jarvis entry.
+    await expect(detail.getByTestId("hub-usage-detail-personal")).toContainText(/Tuo \(sessioni a mano\) 0,4%/);
+    await expect(detail.getByTestId("hub-usage-detail-topics")).toContainText(/Topics \(lavoro automatico\) 15,4%/);
     await expect(detail).not.toContainText(/jarvis 0/i);
     await expect(detail).not.toContainText("jcode");
     await pane.getByTestId("hub-usage-project-rest").click();
