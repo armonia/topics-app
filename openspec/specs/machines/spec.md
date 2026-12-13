@@ -251,6 +251,8 @@ MISURA: `bun test tests/unit/test-placement-report.test.ts` green.
 
 ### Requirement: MACHINE-31 - One supervision loop opens one fault card per key, and the offload guard reads only executed text
 
+The offload broker (`scripts/offload-broker.ts`) SHALL start and remove runners over ssh with the commands of the machine's `offload_config`, and its dead man's switch SHALL record a Topics notification when the heartbeat written by `scripts/maintainer.ts` is stale or missing.
+
 `scripts/maintainer-core.ts` SHALL turn findings into actions: apply a safe cure, or open one fault card per key once the fault lasted the configured rounds and minutes, refresh it every 6 hours, and close it when the signal is green; a heartbeat older than the limit SHALL raise a card. `scripts/offload-strip.ts` SHALL keep only the text a shell executes (no quoted strings, comments or plain heredoc bodies; `bash -c`, `eval`, `$( )` and shell-fed heredocs stay). Neither SHALL know a machine, host or account in advance: signals and effects are supplied by the caller.
 
 MISURA: `bun test tests/unit/maintainer-offload.test.ts` green.

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,14 +20,26 @@ describe("test placement report", () => {
   });
 });
 
-describe("test-placement-report CLI", () => {
-  test("runs without --hours and reads the file argument", () => {
+describe("test placement report CLI", () => {
+  test("reads the logs named by TEST_PLACEMENT_LOGS without --lines flags", () => {
     const dir = mkdtempSync(join(tmpdir(), "placement-"));
-    const file = join(dir, "runs.jsonl");
-    writeFileSync(file, "");
-    const out = Bun.spawnSync(["bun", "scripts/test-placement-report.ts", file]);
-    rmSync(dir, { recursive: true, force: true });
-    expect(out.exitCode).toBe(0);
-    expect(out.stdout.toString()).toContain("last 48 h");
+    try {
+      const runs = join(dir, "runs.jsonl");
+      const hook = join(dir, "hook.log");
+      const remote = join(dir, "remote.log");
+      writeFileSync(runs, "");
+      const stamp = new Date().toISOString().slice(0, 19).replace("T", " ");
+      writeFileSync(hook, `${stamp} decided local\n`);
+      writeFileSync(remote, `${stamp} run on box\n`);
+      const out = spawnSync("bun", [join(import.meta.dir, "..", "..", "scripts", "test-placement-report.ts"), runs], {
+        encoding: "utf8",
+        env: { ...process.env, TEST_PLACEMENT_LOGS: `hook=${hook}\nremote=${remote}` },
+      });
+      expect(out.status).toBe(0);
+      expect(out.stdout).toContain("hook: 1 lines");
+      expect(out.stdout).toContain("remote: 1 lines");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
