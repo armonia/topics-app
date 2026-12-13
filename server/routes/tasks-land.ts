@@ -29,6 +29,7 @@ import type { TasksCore, TasksLate } from "./tasks-scope";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
+import { settleIfAlreadyLanded } from "./tasks-land-proof";
 import { sightOkHoldOf } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -775,48 +776,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // A squashed pull request is the same proof by another witness: main holds none of the
     // branch's commits, the branch may be gone, and without this the land answered "nothing to
     // land, approve it yourself" and the approval asked the same land again (9bffca9a, 13/12).
-    if (toMerge && (opts?.alreadyLandedProof || "landedPullRequestProof" in autoMerge)) {
-      const repoPath = autoMerge.landRepoPath(taskId);
-      const onMain = repoPath && opts?.alreadyLandedProof ? await opts.alreadyLandedProof(repoPath, taskId, toMerge).catch(() => null) : null;
-      const viaPr = onMain || !("landedPullRequestProof" in autoMerge) ? null
-        : await autoMerge.landedPullRequestProof(taskId, toMerge).catch(() => null);
-      const proof = onMain ?? (viaPr ? toMerge : null);
-      if (proof) {
-        try { await opts?.stampLanding?.(taskId, "landed"); } catch { /* la spia e' best-effort */ }
-        svc.addComment({
-          taskId, author: "system", kind: "service",
-          content: `Già su main: \`${proof.slice(0, 8)}\` lo prova. Chiusa senza rimisurare la barra.`,
-        });
-        const closed = svc.settleLanded({ taskId, by: "system", reason: `landed: already on main (${proof})` });
-        const fresh = svc.get(taskId, { projectId })?.task;
-        if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
-        if (closed && closed.status !== "done") {
-          const aperti = (svc.get(taskId, { projectId })?.children ?? [])
-            .filter((c) => c.status !== "done")
-            .map((c) => `«${c.text}»`);
-          if (aperti.length) {
-            svc.addComment({
-              taskId, author: "system",
-              content:
-                `Il lavoro è su main, ma la card NON si chiude: restano ${aperti.length} sottotask aperti (${aperti.join(", ")}). ` +
-                "Chiudili o archiviali, poi approva questa card.",
-            });
-          }
-        }
-        if (closed && closed.status === "done") {
-          requestCardProcessStop(opts, taskId);
-          dispatcher?.onBlockerDone(taskId);
-          if (cutLiveTurn(closed, "il lavoro di questa card è atterrato su main: il turno non serve più", "superseded")) {
-            svc.addComment({
-              taskId, author: "system",
-              content: "Fermato l'agente che stava ancora lavorando su questa card: il suo lavoro è appena atterrato su main.",
-            });
-          }
-        }
-        await reapAfterLand(taskId, "landed");
-        return { outcome: "landed", reason: `already on main: ${proof}` };
-      }
-    }
+    const alreadyLanded = toMerge ? await settleIfAlreadyLanded(
+      { svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand }, projectId, taskId, toMerge) : null;
+    if (alreadyLanded) return alreadyLanded;
     // Every path stops here, the manual land included: the hook below only runs for the automatic one.
     const unmeasured = unmeasuredStop(projectId, taskId, landOpts?.force === true);
     if (unmeasured) {
