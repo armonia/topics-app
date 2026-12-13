@@ -314,10 +314,11 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
           total: { selector: TODO_TARGET, minCount: volume },
         });
         // A clean client has no focused pane (`focusedPaneId` is device-local and
-        // `clearPersistedState` wipes it), so `/` boots on an empty shell and the
-        // board never mounts: the probe saw 0 columns for 40 s. The cold permalink
-        // (TABLINK-07) is the boot path that hands the board the focus.
-        await p.goto("/tab/panel/board");
+        // `clearPersistedState` wipes it), so `/` boots on an empty shell until the
+        // board's tab is clicked, the same gesture the other board specs use. The
+        // probe is armed before the navigation, so the click is inside the number.
+        await p.goto("/");
+        await p.locator('[data-pane-id="__board__"]').first().click({ timeout: 20_000 });
         const result = await readBootProbe(p);
         if (result.error || result.ms === null) {
           throw new Error(`board paint ${volume} sample ${i}: ${result.error ?? "no measurement"}`);
