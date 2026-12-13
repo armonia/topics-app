@@ -44,7 +44,7 @@ import { resolveLandingBase } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
 import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
-import { githubPort } from "./ci-evidence";
+import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
 import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
@@ -517,6 +517,11 @@ export interface AutoMergeDeps {
    * `"head-differs"` and `"main-ahead"` fall back to the local merge unchanged.
    */
   landViaPullRequest?: typeof landViaPullRequest;
+  /**
+   * Injected for tests. Default: the newest pull request GitHub has for `branch`
+   * (`githubPort().queueState`). Asked by `notOnMain` only, as its last witness.
+   */
+  pullRequestFor?: (cwd: string, branch: string) => Promise<Got<QueuedPullRequest | null>>;
   /** Injected for tests. Default: `runStaticGates`. First red as text, or `null`. */
   staticGates?: (cwd: string) => Promise<StaticGateVerdict | null>;
 }
@@ -1174,6 +1179,24 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    * 06bf57c1) one of them was said about a commit main did not have. Every such
    * answer now passes here first.
    */
+  async function mergedPullRequestCarries(repo: string, branch: string, sha: string): Promise<boolean> {
+    const ask = deps.pullRequestFor ?? (async (cwd: string, b: string): Promise<Got<QueuedPullRequest | null>> => {
+      const port = githubPort();
+      const slug = await port.repo(cwd);
+      if (!slug.ok) return slug;
+      return port.queueState ? port.queueState(cwd, slug.value, b) : { ok: false, error: "no pull request lookup" };
+    });
+    const got = await ask(repo, branch.replace(/^origin\//, "")).catch((e: unknown): Got<null> => ({ ok: false, error: String(e) }));
+    if (!got.ok || got.value?.state !== "MERGED") return false;
+    // Merged into the default branch only: a PR of the same branch merged into another
+    // branch never put the work on main. An answer without the field proves nothing.
+    if (got.value.intoDefault !== true) return false;
+    const head = got.value.headRefOid;
+    if (!head) return false;
+    if (head === sha) return true;
+    return (await runGit(repo, ["merge-base", "--is-ancestor", sha, head])).code === 0;
+  }
+
   async function notOnMain(repo: string, sha: string, mainRef: string, branch?: string): Promise<string | null> {
     if ((await commitIsIn(repo, sha, mainRef, { runGit })) === true) return null;
     if ((await commitStatusFromRepo(repo, sha, mainRef, runGit)) === "merged") return null;
@@ -1195,6 +1218,11 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (await branchContentWasOnMain(repo, headSha, mainRef, runGit)) return null;
       }
     }
+    // Last witness: GitHub. The local main can lag the squash by minutes (cards
+    // f7778c9f and bff04b52, 13/12), and main may since have rewritten the same
+    // lines. A MERGED pull request of THIS branch whose head is, or descends from,
+    // the delivery proves it landed. No answer, or any doubt, keeps the refusal.
+    if (branch && (await mergedPullRequestCarries(repo, branch, sha))) return null;
     return `il land non ha trovato niente da portare, ma il commit consegnato \`${sha.slice(0, 8)}\` non è su ${mainRef}: niente è atterrato, e la card non si accetta così`;
   }
 
@@ -1215,7 +1243,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       const sha = delivery?.commit?.trim();
       const repo = declared?.repoPath?.trim();
       if (choice.code === "no-branch" && sha) {
-        const missing = repo ? await notOnMain(repo, sha, "main") : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
+        const missing = repo ? await notOnMain(repo, sha, "main", declared?.branch?.trim() || delivery?.branch?.trim() || undefined) : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
         if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
       }
       return { status: "skipped", code: choice.code, reason: choice.reason };
@@ -2169,7 +2197,29 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return choice.target?.repoPath ?? null;
   }
 
-  return { tryMerge, buildClient, whenIdle, realign, resolveRepoPath };
+  /**
+   * The head of the card's MERGED pull request when it is, or descends from,
+   * `sha`; `null` otherwise. A squash leaves main with none of the branch's
+   * commits, and the branch may be deleted after it: the pull request is then
+   * the only witness left (cards 9bffca9a, 2e686774, bff04b52, 13/12). Every
+   * own ref of the card is asked; GitHub silent, an open PR or a foreign head
+   * keep `null`, so the land refuses as before.
+   */
+  async function landedPullRequestProof(taskId: string, sha: string): Promise<string | null> {
+    const declared = deps.declaredDelivery?.(taskId) ?? null;
+    const repo = resolveRepoPath(taskId) ?? declared?.repoPath?.trim() ?? null;
+    if (!repo || !sha) return null;
+    const branches = [...new Set([declared?.branch ?? "", ...(declared?.ownRefs ?? [])].map((b) => b.trim()).filter(Boolean))];
+    for (const branch of branches) if (await mergedPullRequestCarries(repo, branch, sha)) return branch;
+    return null;
+  }
+
+  /** The checkout a land would use, falling back to the project's own when the branch is gone. */
+  function landRepoPath(taskId: string): string | null {
+    return resolveRepoPath(taskId) ?? deps.declaredDelivery?.(taskId)?.repoPath?.trim() ?? null;
+  }
+
+  return { tryMerge, buildClient, whenIdle, realign, resolveRepoPath, landRepoPath, landedPullRequestProof };
 }
 
 export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;

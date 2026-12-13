@@ -75,6 +75,8 @@ export interface IntegrationQueueDeps {
    */
   dropped?(projectId: string, taskId: string): void;
   note?(taskId: string, text: string): void;
+  /** A card was measured green and is still wanted: the landing path's `ci_green` mark. */
+  onGreen?(taskId: string): void;
   log?(line: string): void;
   maxBatch?: number;
   /**
@@ -83,6 +85,12 @@ export interface IntegrationQueueDeps {
    * plus the card, so measuring first pays the same CI twice. Never true for an unknown queue state.
    */
   viaMergeQueue?(projectId: string, taskId: string): Promise<boolean>;
+  /**
+   * True when the card's work is ALREADY on main through its merged pull request: there is nothing left to
+   * integrate, and a branch deleted after the squash cannot be measured at all (its repo is not found,
+   * card bff04b52). The land closes it on that proof. False on any doubt.
+   */
+  alreadyMerged?(projectId: string, taskId: string): Promise<boolean>;
   /**
    * The cards are ALREADY on main (the `after` rule of the CI phase): the measure reads main as it is,
    * so cutting the batch in halves would measure the same commit again and again. A green means "main
@@ -170,10 +178,21 @@ export function createIntegrationQueue(deps: IntegrationQueueDeps): IntegrationQ
   async function round(projectId: string, all: string[]): Promise<void> {
     // Cards behind a certain merge queue land at once: the queue's merge group is their measure.
     let batch = all;
+    if (deps.alreadyMerged && !deps.landed) {
+      const merged: string[] = [];
+      for (const id of batch) if (await deps.alreadyMerged(projectId, id).catch(() => false)) merged.push(id);
+      batch = batch.filter((id) => !merged.includes(id));
+      for (const id of merged) {
+        limit.delete(id);
+        if (!deps.stillWanted(projectId, id)) continue;
+        await deps.land(projectId, id).catch((err) => log(`[integration] land fallito per ${id}: ${String(err)}`));
+      }
+      if (!batch.length) return;
+    }
     if (deps.viaMergeQueue && !deps.landed) {
       const direct: string[] = [];
-      for (const id of all) if (await deps.viaMergeQueue(projectId, id).catch(() => false)) direct.push(id);
-      batch = all.filter((id) => !direct.includes(id));
+      for (const id of batch) if (await deps.viaMergeQueue(projectId, id).catch(() => false)) direct.push(id);
+      batch = batch.filter((id) => !direct.includes(id));
       for (const id of direct) {
         limit.delete(id);
         if (!deps.stillWanted(projectId, id)) continue;
@@ -203,6 +222,7 @@ export function createIntegrationQueue(deps: IntegrationQueueDeps): IntegrationQ
       for (const id of out.measured) {
         limit.delete(id);
         if (!deps.stillWanted(projectId, id)) continue;
+        try { deps.onGreen?.(id); } catch { /* a mark never stops the queue */ }
         note(id, deps.landed
           ? `CI verde su ${sha}: main con ${out.measured.length === 1 ? "il lavoro di questa card" : `il lavoro di queste ${out.measured.length} card`}, misurata dopo l'atterraggio.`
           : `CI verde su ${sha}: main più ${out.measured.length === 1 ? "questa card" : `queste ${out.measured.length} card`}, misurati insieme. Atterra adesso.`);
