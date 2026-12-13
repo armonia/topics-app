@@ -9,7 +9,7 @@ import type { Mailbox } from "./mailboxes";
 import type { ImapSession } from "./imap-adapter";
 
 const MIGRATIONS = join(import.meta.dir, "../../db/migrations");
-const FILES = ["20261126100000-scheduled-delivery.sql", "20261128061145-mail-sent-once.sql", "20261128100000-mail-inbox.sql", "20261128140000-mail-waits.sql", "20261129190000-mail-rules.sql", "20261212080000-mail-rule-chat-action.sql"];
+const FILES = ["20261126100000-scheduled-delivery.sql", "20261128061145-mail-sent-once.sql", "20261128100000-mail-inbox.sql", "20261128140000-mail-waits.sql", "20261129190000-mail-rules.sql", "20261212080000-mail-rule-chat-action.sql", "20261212180000-mail-inbox-last-bell.sql"];
 // The settings column belongs to the real migration chain; the tables are what is under test.
 export const MAIL_SQL = FILES.map((file) => readFileSync(join(MIGRATIONS, file), "utf8").replace(/ALTER TABLE app_settings[^;]*;/g, "")).join("\n");
 
