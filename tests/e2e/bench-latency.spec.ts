@@ -315,10 +315,12 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
         });
         // A clean client has no focused pane (`focusedPaneId` is device-local and
         // `clearPersistedState` wipes it), so `/` boots on an empty shell until the
-        // board's tab is clicked, the same gesture the other board specs use. The
-        // probe is armed before the navigation, so the click is inside the number.
+        // board is opened. `clearPersistedState` also wipes the suite's
+        // `tabsPosition: both`, so the top strip (`[data-pane-id]`) does not exist
+        // here: the board is opened from its row in the sidebar column. The probe
+        // is armed before the navigation, so the click is inside the number.
         await p.goto("/");
-        await p.locator('[data-pane-id="__board__"]').first().click({ timeout: 20_000 });
+        await p.getByTestId("sidebar-board-generale").click({ timeout: 20_000 });
         const result = await readBootProbe(p);
         if (result.error || result.ms === null) {
           throw new Error(`board paint ${volume} sample ${i}: ${result.error ?? "no measurement"}`);
