@@ -44,14 +44,14 @@ export async function settleIfAlreadyLanded(
     const fresh = svc.get(taskId, { projectId })?.task;
     if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
     if (closed && closed.status !== "done") {
-      const aperti = (svc.get(taskId, { projectId })?.children ?? [])
+      const openChildren = (svc.get(taskId, { projectId })?.children ?? [])
         .filter((c) => c.status !== "done")
         .map((c) => `«${c.text}»`);
-      if (aperti.length) {
+      if (openChildren.length) {
         svc.addComment({
           taskId, author: "system",
           content:
-            `Il lavoro è su main, ma la card NON si chiude: restano ${aperti.length} sottotask aperti (${aperti.join(", ")}). ` +
+            `Il lavoro è su main, ma la card NON si chiude: restano ${openChildren.length} sottotask aperti (${openChildren.join(", ")}). ` +
             "Chiudili o archiviali, poi approva questa card.",
         });
       }
