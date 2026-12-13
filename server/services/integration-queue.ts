@@ -75,6 +75,8 @@ export interface IntegrationQueueDeps {
    */
   dropped?(projectId: string, taskId: string): void;
   note?(taskId: string, text: string): void;
+  /** A card was measured green and is still wanted: the landing path's `ci_green` mark. */
+  onGreen?(taskId: string): void;
   log?(line: string): void;
   maxBatch?: number;
   /**
@@ -203,6 +205,7 @@ export function createIntegrationQueue(deps: IntegrationQueueDeps): IntegrationQ
       for (const id of out.measured) {
         limit.delete(id);
         if (!deps.stillWanted(projectId, id)) continue;
+        try { deps.onGreen?.(id); } catch { /* a mark never stops the queue */ }
         note(id, deps.landed
           ? `CI verde su ${sha}: main con ${out.measured.length === 1 ? "il lavoro di questa card" : `il lavoro di queste ${out.measured.length} card`}, misurata dopo l'atterraggio.`
           : `CI verde su ${sha}: main più ${out.measured.length === 1 ? "questa card" : `queste ${out.measured.length} card`}, misurati insieme. Atterra adesso.`);

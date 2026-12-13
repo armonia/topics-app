@@ -126,6 +126,7 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
         slots: effectiveSlots(m, ctx.overflow.machineLoad(m.id)),
         used: ctx.overflow.machineLoad(m.id),
         ...(m.ramUnreported ? { ramUnreported: true as const } : {}),
+        ...(m.daemonOutdated ? { daemonOutdated: true as const } : {}),
         ...(m.diskUnderFloor ? { diskUnderFloor: m.diskUnderFloor } : {}),
       }));
     },
