@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.121",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Il node-pool riallinea il nodo spostando main, non con la testa staccata (#3525)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.120",
     "date": "2026-12-13",
     "sections": {
