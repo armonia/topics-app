@@ -350,3 +350,17 @@ MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib
 #### Scenario: old daemon
 - **GIVEN** a node whose daemon does not declare `resourceReport`
 - **THEN** it SHALL keep the seats main computed, and the gauge SHALL say the daemon needs an update
+
+### Requirement: MACHINE-36 - The Mac's machine-wide memory line reads the measured card, not the 4 GB list floor
+
+With no board in hand (the machine-wide verdict of the memory floor), `priceFor` SHALL price one more card at what cards measured on this machine across every board (`machineMeasuredGB`: the 90th percentile of the card trees of the last 24 hours, children included, with their check peaks, from the fifth card; a median would under-price half the cards), never under `reservationForRuntime` (1 GB native, the CLI peak with the CLI). Known lag: the growth of the server tree is split among the cards running together and becomes a vote only when a card ends, so the price follows a heavy card late; the fresh two-minute RAM reading of the floor is what corrects it meanwhile. Only while nothing is measured SHALL it fall back to the list (`estimatedAgentMemCost`, floor 4 GB). A board's own measure, a standard board without one, and a card flagged heavy SHALL keep their current prices. The native floor stays at 6 GB: on 11-13/12/2026, of 2 135 `[memsig]` minutes, sustained swap happened in 90% of the minutes with 3-4 GB held, 51% at 4-5, 8% at 5-6 and 0-1% from 6 GB up.
+
+MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/dispatch-card-weight.test.ts` green.
+
+#### Scenario: measured machine
+- **GIVEN** nine cards measured at 0.5 GB and one at 6 GB, and no board in hand
+- **THEN** the price SHALL be their 90th percentile (1.05 GB), not the median
+
+#### Scenario: nothing measured yet
+- **GIVEN** fewer than five measured cards in the last 24 hours
+- **THEN** the price SHALL stay the list's

@@ -9,6 +9,7 @@
  *  4. a turn never read, an unknown baseline or a broken reading is no vote.
  *
  * @covers KANBAN-75
+ * @covers MACHINE-36
  */
 import { describe, it, expect } from "bun:test";
 import {
@@ -130,5 +131,27 @@ describe("cosa non è un voto", () => {
     for (let i = 0; i < Math.ceil(MEASURED_WEIGHT_KEPT / 2); i++) card(`new${i}`, 1.5);
     expect(m.measuredGB(B)).toBeCloseTo(0.5, 6);
     expect(MEASURED_WEIGHT_MIN_CARDS).toBe(3);
+  });
+});
+
+describe("il peso della card su questa macchina, qualunque board (MACHINE-36)", () => {
+  it("sotto cinque card, o con misure più vecchie di 24 ore, nessun prezzo: vale il listino", () => {
+    const { m, card, clock } = meter();
+    m.sample(0.8, []);
+    card("a", 1.2, "x"); card("b", 1.4, "y"); card("c", 1.4, "z"); card("d", 1.3, "x");
+    expect(m.machineMeasuredGB()).toBeNull(); // 4 samples
+    card("e", 1.3, "y");
+    expect(m.machineMeasuredGB()).not.toBeNull();
+    clock.t += 25 * 60 * 60_000;
+    expect(m.machineMeasuredGB()).toBeNull();
+  });
+  it("nove card da 0,5 e una da 6: il p90 sale sopra la mediana", () => {
+    const { m, card } = meter();
+    m.sample(1, []);
+    for (let i = 0; i < 9; i++) card(`s${i}`, 1.5, `b${i % 3}`);
+    card("big", 7, "b0");
+    const gb = m.machineMeasuredGB()!;
+    expect(gb).toBeGreaterThan(0.5 + 1e-9);
+    expect(gb).toBeCloseTo(0.5 + 0.1 * 5.5, 6); // 0.9 * 9 = 8.1 between 0.5 and 6
   });
 });
