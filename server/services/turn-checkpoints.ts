@@ -58,6 +58,7 @@
  * pure read of the worktree plus a write of loose objects.
  */
 
+import { isOwnGitRoot } from "../lib/git-own-root";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -298,6 +299,7 @@ export async function withWorktreeIndex<T>(
     // `add -A` on a fresh index records the worktree as it stands, honouring
     // .gitignore: tracked edits, untracked new files, and (by their absence)
     // deletions.
+    if (!(await isOwnGitRoot(projectPath, { strict: false }))) throw new Error("refusing to snapshot: no repo of its own here");
     await gitOrThrow(["add", "-A", "--", "."], projectPath, env);
     return await fn(env);
   } finally {

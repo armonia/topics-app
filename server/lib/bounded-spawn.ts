@@ -29,6 +29,8 @@
  * not make them wait 60 seconds); it is not a knob for normal use.
  */
 
+import { gitCeilingEnv } from "./git-ceiling";
+
 /** Reference deadlines, so callers do not spell them out by hand. */
 export const SPAWN_TIMEOUT = {
   /** A question to git or `ps` about a local tree: rev-parse, status, diff, log. */
@@ -190,9 +192,10 @@ function untilDeadline(
 
 /** Throws if the process cannot start (missing binary, missing cwd), exactly like `Bun.spawn`. */
 export function spawnBounded(argv: string[], opts: SpawnBoundedOptions): BoundedProcess {
+  const env = gitCeilingEnv(argv, opts.cwd, opts.env) ?? opts.env;
   const proc = Bun.spawn(argv, {
     cwd: opts.cwd,
-    env: opts.env as Record<string, string> | undefined,
+    env: env as Record<string, string> | undefined,
     stdin: opts.stdin ?? "ignore",
     stdout: opts.stdout ?? "pipe",
     stderr: opts.stderr ?? "ignore",
