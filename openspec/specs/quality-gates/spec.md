@@ -1305,6 +1305,32 @@ un runner del pool online, altrimenti GitHub. Installazione, verifica e ritorno 
 - **GIVEN** un runner con una prenotazione `pn-*`
 - **THEN** SHALL non portare `permanent-light` finche' la prenotazione dura
 
+### Requirement: GATE-39 — I browser di Playwright si scrivono su main e si leggono ovunque
+
+Una voce di cache salvata da una pull request o da un gruppo della merge queue la legge solo quel ref. Il 13/12/2026
+ogni PR salvava la sua copia del set di Playwright (`ms-playwright` 344 MB, set con `.deb` 554 MB): 12,6 GB su un tetto
+di 10 GB, e GitHub sfrattava le voci condivise; il push su main non installa i browser (la coda ha gia' provato il
+commit), quindi su main la voce non si riscriveva e ogni shard scaricava di nuovo browser e pacchetti.
+Lo shard `e2e` e l'azione `.github/actions/playwright-browsers` SHALL solo leggere la cache
+(`actions/cache/restore`), con la stessa chiave `playwright-v2-<arch>-<immagine>-<browser>-<lockfile>`; il salvataggio
+SHALL avvenire solo con `save: 'true'`, che passa solo `.github/workflows/ci-cache-warm.yml` a ogni push su main.
+`scripts/playwright-install.sh` SHALL installare le librerie di sistema dai `.deb` e dalle liste apt in cache senza
+`apt-get update` (`apt-get install --no-download`), e SHALL ripiegare sul giro apt completo quando la cache non torna
+con l'immagine, senza lasciare pacchetti a meta' (`dpkg --audit` vuoto).
+
+#### Scenario: una PR con la cache di main
+- **GIVEN** la voce del set su main per l'immagine e il lockfile della PR
+- **WHEN** gira uno shard `e2e` su un runner GitHub
+- **THEN** le librerie SHALL installarsi senza `apt-get update` e il job SHALL non salvare niente
+
+#### Scenario: cache che non torna con l'immagine
+- **GIVEN** un set di `.deb` con un pacchetto mancante
+- **THEN** lo script SHALL fare il giro apt completo e i browser SHALL partire
+
+#### Scenario: un passo che salva dalla PR
+- **GIVEN** lo shard `e2e` o l'azione con `actions/cache@` o un salvataggio senza `save: 'true'`
+- **THEN** il test SHALL diventare rosso
+
 ### Requirement: GATE-32 — Sulla PR `gates` e' leggero, i controlli pesanti girano in coda
 
 Su `pull_request` `gates` SHALL fare il lint dei soli file toccati (`scripts/lint.ts touched`), gli unit dei

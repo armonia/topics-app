@@ -10,8 +10,9 @@
 # The key holds the runner image and the lockfile: if the image changed under the
 # same key the cache would never be saved again, and every run would download
 # again without anyone noticing. v2: the entry also holds the apt lists the .deb were
-# resolved against (scripts/playwright-install.sh installs offline from them). Off GitHub's runners (ours, not root) it installs
-# the browsers only: the system libraries are set up there once, with the machine.
+# resolved against (scripts/playwright-install.sh installs offline from them). Off
+# GitHub's runners (ours, not root) it installs the browsers only: the system
+# libraries are set up there once, with the machine.
 name: Playwright browsers (cached)
 description: Install the Playwright browsers and their system libraries through a cache
 inputs:
@@ -21,6 +22,9 @@ inputs:
   lockfile:
     description: The lockfile that pins the Playwright version
     default: bun.lock
+  save:
+    description: Save the set when it missed. Only ci-cache-warm.yml, on main, passes true
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -31,9 +35,14 @@ runs:
         slug="$(echo "${{ inputs.browsers }}" | tr ' ' '-')"
         echo "id=playwright-v2-${{ runner.arch }}-${ImageOS:-unknown}-${ImageVersion:-unknown}-${slug}" >> "$GITHUB_OUTPUT"
 
+    # RESTORE ONLY by default: an entry saved by a pull request or a merge group is
+    # readable by that ref alone, and on 13/12/2026 those private copies (554 MB each)
+    # pushed the repo to 12.6 GB of a 10 GB limit, evicting the shared ones. The entry
+    # every ref reads is written on main by ci-cache-warm.yml (save: 'true').
     - name: Restore browsers and system packages
+      id: restore
       if: runner.environment == 'github-hosted'
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: |
           ~/apt-playwright
@@ -42,6 +51,17 @@ runs:
         restore-keys: ${{ steps.key.outputs.id }}-
 
     - name: Install browsers and their system libraries (scripts/playwright-install.sh)
+      # The warm job on a hit has nothing to fill.
+      if: inputs.save != 'true' || steps.restore.outputs.cache-hit != 'true'
       shell: bash
       run: |
         bash scripts/playwright-install.sh ${{ inputs.browsers }}
+
+    - name: Save browsers and system packages (main only)
+      if: runner.environment == 'github-hosted' && inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/apt-playwright
+          ~/.cache/ms-playwright
+        key: ${{ steps.key.outputs.id }}-${{ hashFiles(inputs.lockfile) }}

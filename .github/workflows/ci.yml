@@ -2236,15 +2236,23 @@ jobs:
       # On the permanent node the system libraries were installed once
       # (deploy/permanent-node/ci-runners.sh), and its runners are not root: no apt cache
       # and no --with-deps there.
-      - name: Restore the apt packages of the Playwright browsers
+      #
+      # RESTORE ONLY. A cache saved by a pull request or a merge group lives under that ref,
+      # and no other ref can read it: on 13/12/2026 every PR saved its own 554 MB browser set
+      # (ms-playwright, apt) that nobody else could use, 12.6 GB against GitHub's 10 GB,
+      # so the shared entries kept being evicted. The set is written once, on main, by
+      # ci-cache-warm.yml, under the key of .github/actions/playwright-browsers.
+      # GATE-39.
+      - name: Restore the Playwright browsers
         if: ${{ needs.changes.outputs.e2e != 'false' && runner.environment == 'github-hosted' }}
-        uses: actions/cache@v4
+        continue-on-error: true
+        uses: actions/cache/restore@v4
         with:
-          path: ~/apt-playwright
-          # v2: the cache also holds the apt lists (scripts/playwright-install.sh); a v1 entry
-          # has none, and under its exact key it would never be saved again.
-          key: apt-playwright-v2-${{ runner.arch }}-${{ steps.runner-image.outputs.id }}-${{ hashFiles('bun.lock') }}
-          restore-keys: apt-playwright-v2-${{ runner.arch }}-
+          path: |
+            ~/apt-playwright
+            ~/.cache/ms-playwright
+          key: playwright-v2-${{ runner.arch }}-${{ steps.runner-image.outputs.id }}-chromium-webkit-${{ hashFiles('bun.lock') }}
+          restore-keys: playwright-v2-${{ runner.arch }}-${{ steps.runner-image.outputs.id }}-chromium-webkit-
 
       # This step and the two Playwright steps stop when unit or gates is red
       # (see the top of this job). The token is removed from the environment
@@ -2276,21 +2284,6 @@ jobs:
         with:
           path: public/
           key: ${{ steps.bundle-key.outputs.key }}
-
-      # The browsers by Playwright version (a hosted runner starts empty; ours keep them).
-      - name: Read the Playwright version
-        id: pw-version
-        if: ${{ needs.changes.outputs.e2e != 'false' && runner.environment == 'github-hosted' }}
-        continue-on-error: true
-        run: echo "v=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the Playwright browsers
-        if: ${{ needs.changes.outputs.e2e != 'false' && runner.environment == 'github-hosted' && steps.pw-version.outputs.v != '' }}
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ms-playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.pw-version.outputs.v }}
 
       - name: Build client, and install Playwright browsers (Chromium + WebKit) meanwhile
         if: ${{ needs.changes.outputs.e2e != 'false' }}
