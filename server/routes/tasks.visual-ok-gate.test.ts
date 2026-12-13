@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
-import { needsSightOk, hasSightOk, isSightOkYes } from "../services/visual-ok-gate";
+import { needsSightOk, hasSightOk, isSightOkYes, briefAsksSightOk } from "../services/visual-ok-gate";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 import type { IntegrationMeasure } from "../services/integration-queue";
 
@@ -30,6 +30,26 @@ describe("pure gate", () => {
     expect(needsSightOk("x", ["client/src/a.tsx"])).toBe(true);
     expect(needsSightOk("serve l'ok a vista", [])).toBe(true);
     expect(needsSightOk("x", ["server/a.ts"])).toBe(false);
+  });
+  test("a brief that asks for the ok holds the card", () => {
+    for (const ask of ["serve l'ok a vista", "serve ok a vista", "non unire senza l'ok a vista", "Servono il tuo ok a vista e la foto", "chiedi un ok a vista ad Attilio", "Ok a vista: la pagina a 375", "- ok a vista sul video"]) {
+      expect(briefAsksSightOk(ask)).toBe(true);
+    }
+  });
+  test("a sight-ok mentioned only inside quotes does not hold a server-only card (2e686774, f7778c9f)", () => {
+    const told = [
+      "In fila, sette guasti: (2) falso «ok a vista» per checkout del board indietro di 203 commit (de4d4fe0);",
+      'il gate "serve ok a vista" scattava a vuoto',
+    ];
+    for (const brief of told) {
+      expect(briefAsksSightOk(brief)).toBe(false);
+      expect(needsSightOk(brief, ["server/a.ts"])).toBe(false);
+    }
+  });
+  test("any bare mention still holds the card: fail closed (3d2ede1d)", () => {
+    for (const brief of ["Segue il thread Discord (Jarvis): l'ok a vista di Attilio arriva da lì, non dal Punto.", "in attesa dell'ok a vista", "falso «ok» e poi l'ok a vista sul logo", "un « aperto per errore\n- ok a vista sul video\npoi «citazione»"]) {
+      expect(briefAsksSightOk(brief)).toBe(true);
+    }
   });
   test("only a person after review counts", () => {
     const thread = [{ author: "master", content: "ok", createdAt: "2026-12-06T04:00:00.000Z" }];
@@ -134,10 +154,13 @@ describe("the sight-ok given on the card's thread, through the real comments rou
     expect(svc.get(t.id)!.task.status).not.toBe("review");
     expect(resumed).toEqual([t.id]);
   });
-  test("a yes on a card with no UI keeps the old reject and resume", async () => {
-    const { router, t, resumed } = await liveCard(["server/a.ts"]);
-    await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" });
-    expect(resumed).toEqual([t.id]);
+  test("a yes on a card with no UI lands it too: never a reject and resume (2e686774, f7778c9f)", async () => {
+    const { svc, router, t, resumed } = await liveCard(["server/a.ts"]);
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" }, { "X-Topics-Action-Origin": "interface" });
+    expect(r?.status).toBe(201);
+    expect((await r!.json()).landing).toBeTruthy();
+    expect(svc.get(t.id)!.task.status).toBe("review");
+    expect(resumed).toEqual([]);
   });
   test("a plain yes on a card whose land a person already decided never rejects or resumes it", async () => {
     const { db, svc, router, t, resumed } = await liveCard(["server/a.ts"]);
