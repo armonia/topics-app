@@ -6,6 +6,9 @@
  *   {"op":"read","id":"..."}  -> {"body":"..."}
  *   {"op":"draft","key":"...","replyTo":"<message id>"} -> {"id":"..."}   (optional; the key never repeats a draft)
  *
+ *   {"op":"watch"} -> a process that stays up and writes one line `{"changed":true}` each time the mailbox changes (optional).
+ *     A bell only brings the next read forward: the cursor stays the truth, and the 60 s round stays as the net.
+ *
  * `expired: true` means the cursor is no longer known to the provider: the core
  * asks again with no cursor and a window start (`sinceMs`), never "from now".
  * `list` feeds the receiving round; `read` is the one call of `read_mail` (mail/read); `draft` is called by the rules (P9) and never sends anything.
@@ -133,5 +136,45 @@ export function commandDraft(box: Mailbox, runner: AdapterRunner = defaultRunner
       if (typeof id === "string" && id) return id;
     } catch { /* falls to the error below */ }
     throw new AdapterError("the adapter answered no draft id");
+  };
+}
+
+/**
+ * One running `watch`: calls `onBell` for every `{"changed":true}` line and resolves when the process ends, for any
+ * reason. It never throws: the supervisor in the core decides to start it again.
+ */
+export type WatchSource = (onBell: () => void, signal: AbortSignal) => Promise<void>;
+
+/** Reads the bells out of a stream of text chunks: one JSON line each, anything else is ignored. */
+export async function readBells(chunks: AsyncIterable<Uint8Array | string>, onBell: () => void): Promise<void> {
+  const decoder = new TextDecoder();
+  let pending = "";
+  const take = (line: string) => {
+    try { if ((JSON.parse(line) as { changed?: unknown } | null)?.changed === true) onBell(); } catch { /* not a bell */ }
+  };
+  for await (const chunk of chunks) {
+    pending += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) if (line.trim()) take(line);
+  }
+  if (pending.trim()) take(pending);
+}
+
+/** The `watch` of a mailbox as a long process, killed with the signal. */
+export function commandWatchSource(box: Mailbox): WatchSource {
+  return async (onBell, signal) => {
+    const adapter = box.adapter;
+    if (!adapter || signal.aborted) return;
+    const executable = adapter.argv[0] ?? "";
+    const resolved = executable.includes("/") || executable.includes("\\") ? executable : Bun.which(executable);
+    if (!resolved) throw new AdapterError(`the adapter "${executable}" was not found`);
+    const env: Record<string, string> = {};
+    for (const [name, value] of Object.entries(withoutGatewayToken(process.env))) if (typeof value === "string") env[name] = value;
+    Object.assign(env, adapter.env, { TOPICS_MAILBOX: box.name });
+    const child = Bun.spawn([resolved, ...adapter.argv.slice(1)], { env, stdin: new TextEncoder().encode(JSON.stringify({ op: "watch" })), stdout: "pipe", stderr: "ignore" });
+    const stop = () => { try { child.kill(); } catch { /* already gone */ } };
+    signal.addEventListener("abort", stop, { once: true });
+    try { await readBells(child.stdout, onBell); await child.exited; } finally { signal.removeEventListener("abort", stop); stop(); }
   };
 }
