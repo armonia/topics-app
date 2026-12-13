@@ -12,6 +12,7 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
+import { findStalledCards, recordPathEvent, STALL_MINUTES } from "../services/landing-path";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
 import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
@@ -350,6 +351,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     log: (line: string) => console.warn(line),
   };
   const integration = createIntegrationQueue({
+    onGreen: (taskId) => recordPathEvent(deps.db, taskId, "ci_green"),
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.
@@ -801,6 +803,28 @@ export function createCiPhase(deps: CiPhaseDeps) {
   async function sweepAfterLand(): Promise<void> {
     try { resumeAfterMeasures(); } catch (err) { console.warn("[ci-after] ripresa delle misure fallita:", err); }
     try { await watchMainAll(); } catch (err) { console.warn("[main-ci] controllo di main fallito:", err); }
+    try { raiseStalledPath(); } catch (err) { console.warn("[landing-path] allarme fallito:", err); }
+  }
+
+  /**
+   * A card in the CI phase whose thread has been silent past the threshold is a fault in the path: it is
+   * raised to a person with its cause, without leaving the queue (a card that moves again clears the ask).
+   * Returns how many cards were raised.
+   */
+  function raiseStalledPath(now = Date.now()): number {
+    const stalled = findStalledCards(deps.db, now, (projectId, taskId) => integration.pending(projectId).includes(taskId));
+    let raised = 0;
+    for (const c of stalled) {
+      try {
+        const asked = deps.svc.update({
+          taskId: c.taskId, actor: "human", by: "system", projectId: c.projectId,
+          patch: { humanAsk: `Fase CI ferma da ${c.silentMinutes} min (oltre ${STALL_MINUTES}): ${c.cause}`.slice(0, 400) },
+        });
+        deps.broadcast({ type: "task:updated", projectId: c.projectId, task: asked });
+        raised += 1;
+      } catch (err) { console.warn(`[landing-path] ${c.taskId.slice(0, 8)} non segnalata:`, err); }
+    }
+    return raised;
   }
 
   /** Every project that has a board gets its main looked at; one project failing never stops the others. */
@@ -925,7 +949,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   }
 
   return {
-    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand,
+    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand, raiseStalledPath,
     pending: (projectId: string) => integration.pending(projectId),
     pendingAfter: (projectId: string) => afterQueue.pending(projectId),
     idleAfter: (projectId: string) => afterQueue.idle(projectId),
