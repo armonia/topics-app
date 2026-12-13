@@ -74,7 +74,7 @@ async function harness(sessionKey: string, script: Script | Script[]) {
 
   const topicsRouter = createTopicsRouter(ctx, undefined, undefined, {
     // The relay posts the panel's answer to the chat route of this file, with its fake provider.
-    answerRelayRoute: (...a) => chatRouter(...a),
+    answerRelayRoute: (...a: Parameters<typeof chatRouter>) => chatRouter(...a),
   } as never);
   const permissionRouter = createPermissionRouter(ctx, {});
   const post = (router: typeof topicsRouter, path: string, body: unknown) => {
