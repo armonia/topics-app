@@ -6350,6 +6350,14 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **WHEN** the board would move it to review
 - **THEN** the card SHALL be parked with the reason and SHALL NOT enter review
 
+#### Scenario: a node delivery whose push is slow but alive
+- **GIVEN** a node delivery whose push runs the pre-push hooks for longer than 30 s, within the push's own deadline (`SPAWN_TIMEOUT.commit`)
+- **WHEN** the board waits for the publish before review
+- **THEN** the board SHALL wait at least as long as the push's own deadline (`NODE_PUBLISH_CEILING_MS`), and SHALL NOT park a card whose push is still running
+
+> Born on 13/12/2026: a 30 s ceiling parked 14 node deliveries in one night while the hooks took 25-50 s on a loaded Mac.
+> Tests: `server/services/task-dispatcher-remote-node-publish-ceiling.test.ts` (the race uses `NODE_PUBLISH_CEILING_MS` itself, no local copy).
+
 #### Scenario: the pull request
 - **GIVEN** a published branch on a GitHub origin
 - **WHEN** the card goes to review
