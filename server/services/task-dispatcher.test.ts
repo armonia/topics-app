@@ -3418,11 +3418,13 @@ describe("task-dispatcher — rete di sicurezza sulla liveness", () => {
     // Il turno morto resta appeso finché il wall-clock non lo taglia, minuti dopo:
     // quando finalmente settla, il task ha già un altro run vivo addosso.
     const resolvers: Array<() => void> = [];
+    let signalRecoveryStarted!: () => void;
+    const recoveryStarted = new Promise<void>((resolve) => { signalRecoveryStarted = resolve; });
     const h = liveness(true, {
-      runTurn: (sessionKey, content, opts) =>
+      runTurn: () =>
         new Promise<void>((res) => {
-          (h as any).turns.push({ sessionKey, content, contextMode: opts?.contextMode });
           resolvers.push(res);
+          if (resolvers.length === 2) signalRecoveryStarted();
         }),
     });
     seedTask(h.db, { id: "t1", status: "todo" });
@@ -3432,7 +3434,8 @@ describe("task-dispatcher — rete di sicurezza sulla liveness", () => {
 
     h.probe.alive = false;
     await h.dispatcher.reconcile(); await flush();
-    await h.dispatcher.reconcile(); await flush();
+    await h.dispatcher.reconcile();
+    await recoveryStarted;
     expect(resolvers.length).toBe(2);                 // il run di recupero è partito
     expect(h.task("t1")!.dispatchAttempts).toBe(2);
 
