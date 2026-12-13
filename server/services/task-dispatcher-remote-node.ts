@@ -402,8 +402,9 @@ const MEASURE_BEFORE_REVIEW_CEILING_MS = 90 * 60_000;
  * Longest a node delivery waits for its branch to be published before it is parked. The push behind it runs the
  * pre-push hooks (push-guard, the repo checks) and has its own deadline, SPAWN_TIMEOUT.commit: a shorter ceiling
  * parks a card whose push is still running and lands a moment later. On 13/12/2026 a 30 s ceiling parked 14 node
- * deliveries in one night while the hooks took 25-50 s on a loaded Mac. A margin past the push deadline lets the
- * push report its own error first.
+ * deliveries in one night while the hooks took 25-50 s on a loaded Mac. The margin past the push deadline lets a push
+ * that times out usually report its own error first; the later git steps have their own deadlines and may still run
+ * past this ceiling, and then the card is parked, never lost.
  */
 export const NODE_PUBLISH_CEILING_MS = SPAWN_TIMEOUT.commit + 30_000;
 
