@@ -23,18 +23,20 @@ export interface InboxState {
   lastTryAt: string | null;
   failures: number;
   lastError: string | null;
+  /** When the last `watch` bell rang, or null when none ever did. */
+  lastBellAt: string | null;
 }
 
 interface StateRow {
   mailbox: string; cursor: string | null; last_ok_at: string | null; last_try_at: string | null;
-  failures: number; last_error: string | null;
+  failures: number; last_error: string | null; last_bell_at: string | null;
 }
 
 export function readState(db: Database, mailbox: string): InboxState {
-  const row = db.query("SELECT mailbox, cursor, last_ok_at, last_try_at, failures, last_error FROM mail_inbox_state WHERE mailbox = ?").get(mailbox) as StateRow | null;
+  const row = db.query("SELECT mailbox, cursor, last_ok_at, last_try_at, failures, last_error, last_bell_at FROM mail_inbox_state WHERE mailbox = ?").get(mailbox) as StateRow | null;
   return row
-    ? { mailbox, cursor: row.cursor, lastOkAt: row.last_ok_at, lastTryAt: row.last_try_at, failures: row.failures, lastError: row.last_error }
-    : { mailbox, cursor: null, lastOkAt: null, lastTryAt: null, failures: 0, lastError: null };
+    ? { mailbox, cursor: row.cursor, lastOkAt: row.last_ok_at, lastTryAt: row.last_try_at, failures: row.failures, lastError: row.last_error, lastBellAt: row.last_bell_at }
+    : { mailbox, cursor: null, lastOkAt: null, lastTryAt: null, failures: 0, lastError: null, lastBellAt: null };
 }
 
 /** Takes the mailbox for one round. False when another round (maybe another server) holds it. */
@@ -48,6 +50,12 @@ export function takeLease(db: Database, mailbox: string, owner: string, now: Dat
 
 export function releaseLease(db: Database, mailbox: string, owner: string): void {
   db.prepare("UPDATE mail_inbox_state SET lease_owner = NULL, lease_until = NULL WHERE mailbox = ? AND lease_owner = ?").run(mailbox, owner);
+}
+
+/** A `watch` bell rang: written on its own, so it never touches the cursor or the health of the reads. */
+export function recordBell(db: Database, mailbox: string, now: Date): void {
+  db.prepare("INSERT INTO mail_inbox_state (mailbox, last_bell_at) VALUES (?, ?) ON CONFLICT(mailbox) DO UPDATE SET last_bell_at = excluded.last_bell_at")
+    .run(mailbox, now.toISOString());
 }
 
 /** A failed round: the cursor stays where it was, the counter goes up. */
