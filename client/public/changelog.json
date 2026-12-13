@@ -1,5 +1,91 @@
 [
   {
+    "version": "2.5.118",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il bump di versione aspetta che la coda di merge sia vuota (#3404)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3419)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "browser di Playwright scritti su main e letti ovunque, librerie senza apt-get update (GATE-39) (#3438)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/tranquil-thimble (#3412)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/massive-chalice (#3388)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mindful-pyre (card de4d4fe0) (#3275)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il rosso di e2e (0) di una PR carica screenshot ed error-context (#3427)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il sì semplice in review con land già deciso non rimanda la card (55a0c2ef) (#3398)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/still-whisker (#3250)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3435)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test dei due server: porte pescate al primo avvio e sonda con scadenza, errore che dice se il processo è vivo (#3443)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3451)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "anche la fine di un gruppo della coda fa partire il bump (#3453)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.117",
     "date": "2026-12-13",
     "sections": {

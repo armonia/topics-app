@@ -1381,9 +1381,14 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // An agent's credential on the person's route writes an agent's row: it never reads as a person's ok.
         const commentAuthor = carriesAgentCredential(req.headers) ? AGENT_AUTHOR : HUMAN;
         // Read BEFORE the comment is saved: the yes below has to know whether this card was still waiting for one.
-        const sightOkWanted = commentAuthor === HUMAN && body?.quiet !== true && isSightOkYes(body?.content)
-          ? await sightOkHoldOf(svc.get(bComments.taskId, { projectId: bComments.projectId }), bComments.taskId, opts?.deliveryFiles)
-          : null;
+        let sightOkWanted: string | null = null;
+        if (commentAuthor === HUMAN && body?.quiet !== true && isSightOkYes(body?.content)) {
+          const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
+          sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
+          // A land a person already decided is not asked twice, but their plain yes is still not feedback:
+          // it restarts the land instead of rejecting the card and resuming the agent.
+          if (!sightOkWanted && got?.task.status === "review" && got.task.landIntent === "human") sightOkWanted = "land already decided";
+        }
         const comment = svc.addComment({
           taskId: bComments.taskId, author: commentAuthor, content: body?.content,
           mentions: Array.isArray(body?.mentions) ? body.mentions : undefined,
