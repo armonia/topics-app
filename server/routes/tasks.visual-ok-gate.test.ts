@@ -139,6 +139,15 @@ describe("the sight-ok given on the card's thread, through the real comments rou
     await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" });
     expect(resumed).toEqual([t.id]);
   });
+  test("a plain yes on a card whose land a person already decided never rejects or resumes it", async () => {
+    const { db, svc, router, t, resumed } = await liveCard(["server/a.ts"]);
+    db.prepare("UPDATE tasks SET land_intent = 'human', description = 'serve ok a vista' WHERE id = ?").run(t.id);
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" }, { "X-Topics-Action-Origin": "interface" });
+    expect(r?.status).toBe(201);
+    expect(svc.get(t.id)!.task.status).toBe("review");
+    expect(svc.get(t.id)!.task.landIntent).toBe("human");
+    expect(resumed).toEqual([]);
+  });
   test("what counts as a plain yes", () => {
     for (const yes of ["ok", "K", "va bene", "Approva", "ok, va bene!", "ok a vista"]) expect(isSightOkYes(yes)).toBe(true);
     for (const no of ["", "no", "ok ma sposta il bottone", "grazie"]) expect(isSightOkYes(no)).toBe(false);
