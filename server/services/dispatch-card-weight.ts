@@ -76,6 +76,19 @@ export function createCardWeightMeter(deps: {
     return idle.length > 0 ? median(idle.map((r) => r.gb)) : null;
   }
 
+  /** The median of the recent votes, clamped, or null under the minimum count. */
+  function priced(cards: readonly CardWeight[]): number | null {
+    const since = now() - MEASURED_WEIGHT_WINDOW_MS;
+    const recent = cards.filter((c) => c.at >= since);
+    if (recent.length < MEASURED_WEIGHT_MIN_CARDS) return null;
+    const weights = recent.map((c) => {
+      let checks: number | null = null;
+      try { checks = deps.checkPeakGB?.(c.taskId) ?? null; } catch { /* no check peak: the tree alone */ }
+      return Math.max(c.gb, checks != null && Number.isFinite(checks) ? checks : 0);
+    });
+    return Math.min(AGENT_COST_CEILING_MEM_GB, Math.max(MEASURED_WEIGHT_FLOOR_GB, median(weights)));
+  }
+
   return {
     /** One reading of the server tree, with the local turns in flight at that instant. */
     sample(treeGB: number | null, turns: readonly WeighedTurn[]): void {
@@ -109,15 +122,18 @@ export function createCardWeightMeter(deps: {
     /** The board's measured weight in GB, or null while it has too few recent cards. */
     measuredGB(projectId: string | null | undefined): number | null {
       if (!projectId) return null;
-      const since = now() - MEASURED_WEIGHT_WINDOW_MS;
-      const recent = (boards.get(projectId) ?? []).filter((c) => c.at >= since);
-      if (recent.length < MEASURED_WEIGHT_MIN_CARDS) return null;
-      const weights = recent.map((c) => {
-        let checks: number | null = null;
-        try { checks = deps.checkPeakGB?.(c.taskId) ?? null; } catch { /* no check peak: the tree alone */ }
-        return Math.max(c.gb, checks != null && Number.isFinite(checks) ? checks : 0);
-      });
-      return Math.min(AGENT_COST_CEILING_MEM_GB, Math.max(MEASURED_WEIGHT_FLOOR_GB, median(weights)));
+      return priced(boards.get(projectId) ?? []);
+    },
+
+    /**
+     * The weight of a card on THIS machine, whatever its board: every board's
+     * recent votes together, or null while there are too few. It prices the
+     * machine-wide verdict, which has no board in hand and used to read the
+     * 4 GB list floor (`AGENT_COST_FLOOR_MEM_GB`), a constant ten times what a
+     * card measured on 13/12 (whole server tree 0,99 GB with the local turns).
+     */
+    machineMeasuredGB(): number | null {
+      return priced([...boards.values()].flat());
     },
   };
 }
