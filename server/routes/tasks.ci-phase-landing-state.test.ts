@@ -32,10 +32,13 @@ const MERGED = {
   landedNotLive: false, checkoutBranch: "main", deliveryDrift: null, realigned: null,
 };
 const NOTHING = { status: "nothing", branch: "topics/ci", deliveryDrift: null };
+const WAITING = { status: "skipped", reason: "PR in merge queue: la card atterra quando GitHub la unisce", code: "pull-request-waiting-ci" };
+// What the queue produces: a squash commit the card's own commits are not ancestors of.
+const SQUASHED = { ...MERGED, commit: "e981a8fa" };
 
 describe("landing_state across the CI phase", () => {
   let db: Database; let svc: TaskService;
-  let merge: typeof MERGED | typeof NOTHING;
+  let merge: typeof MERGED | typeof NOTHING | typeof WAITING;
   /** What the deduction answers when the land asks it ("ask"): null = it stays silent. */
   let deduction: "landed" | null = null;
   let release: () => void = () => {};
@@ -133,5 +136,26 @@ describe("landing_state across the CI phase", () => {
     expect(t.humanAsk ?? "").toContain("Fase CI ferma");
     expect(t.landIntent).toBeUndefined();
     expect(t.stage ?? null).not.toBe("ci");
+  }, 30_000);
+
+  test("a land waiting in the merge queue keeps the card in the phase: no give-up, no question, intent kept; the squash merge then closes it as landed", async () => {
+    const s = await setup();
+    merge = WAITING;
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/land`, {});
+    await s.settle();
+    release();
+    await s.settle();
+    const waiting = s.read();
+    expect(waiting.status).toBe("review");
+    expect(waiting.humanAsk ?? "").toBe("");
+    expect(waiting.landIntent).toBeDefined();
+    expect(svc.get(s.id)!.comments.some((c) => c.content.includes("Land NON riuscito"))).toBe(false);
+    expect(landingRow(s.id).state).not.toBe("landed");
+    // GitHub merged the queued pull request with a squash: the next land reports that commit.
+    merge = SQUASHED;
+    await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/land`, {});
+    await s.settle();
+    expect(s.read().status).toBe("done");
+    expect(landingRow(s.id)).toEqual({ state: "landed", witnessed: 1 });
   }, 30_000);
 });

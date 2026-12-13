@@ -78,6 +78,9 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     for col in ["remote_id TEXT", "sent_at INTEGER", "delivered_at INTEGER", "read_at INTEGER"] {
         let _ = c.execute(&format!("ALTER TABLE outbox ADD COLUMN {col}"), []);
     }
+    // fingerprint of the delivered text (outbox::text_digest): the text is emptied on success, the duplicate check
+    // of the final answer (turn.rs final_is_report) compares against this instead
+    let _ = c.execute("ALTER TABLE outbox ADD COLUMN digest TEXT", []);
     let _ = c.execute("CREATE INDEX IF NOT EXISTS outbox_remote ON outbox(channel, remote_id) WHERE remote_id IS NOT NULL", []);
     // cosa ha detto il giro: serve a giudicare se un job è utile, anche quando non consegna a nessuno (05/11)
     let _ = c.execute("ALTER TABLE cron_runs ADD COLUMN output TEXT", []);

@@ -106,6 +106,12 @@ test.describe("sidebar: the name column", () => {
     const sidebar = page.locator('[aria-label="Topics sidebar"]');
     await expect(sidebar.locator(`[aria-label="ROWALIGN-colour-${stamp}"] [data-topic-color]`)).toBeVisible({ timeout: 10000 });
     await expect(sidebar.locator(`[aria-label="ROWALIGN-plain-${stamp}"] [data-row-name="chat"]`)).toBeVisible();
+    // A project row keeps its favicon slot while the icon probe is in flight
+    // (`projectGlyphSlotShown`: only a settled «none» drops it). Measured
+    // before the probe answered, the seeded project read glyph=true. Wait for
+    // the answer: the project's favicon slot is gone once it says «none».
+    await expect(sidebar.locator('[data-row-name="project"]').first()).toBeVisible();
+    await expect(sidebar.locator('[data-row-glyph-slot="favicon"]')).toHaveCount(0, { timeout: 10000 });
 
     const names = await readNames(page);
     expect(names.length, "no sidebar name was measurable").toBeGreaterThan(1);
@@ -120,8 +126,12 @@ test.describe("sidebar: the name column", () => {
 
     // Top level only: the indent step per depth is a WANTED difference, and it
     // is guarded elsewhere. The shallowest row left is the top level.
-    const top = Math.min(...names.map((n) => n.rowLeft));
-    const topNames = names.filter((n) => Math.abs(n.rowLeft - top) < 1);
+    // The nav row's tiles (LAYOUT-43) centre a label under a glyph: they are
+    // not rows of the name column, so they are not measured here.
+    const NAV_TILES = new Set(["automations", "agents", "board"]);
+    const rows = names.filter((n) => !NAV_TILES.has(n.kind));
+    const top = Math.min(...rows.map((n) => n.rowLeft));
+    const topNames = rows.filter((n) => Math.abs(n.rowLeft - top) < 1 || n.kind === "project");
 
     // REVERSED ON 29/08. allow-italian: «vedo ancora spazio prima delle label nelle tab della sidebar»
     // The one shared column was bought with an empty box
@@ -150,7 +160,16 @@ test.describe("sidebar: the name column", () => {
       bare.some((n) => n.kind === "project"),
       "the seeded project (no favicon) must draw no glyph box: " + topNames.map((n) => `${n.kind}:${n.text} glyph=${n.hasGlyph}`).join(" | "),
     ).toBe(true);
-    const bareStarts = [...new Set(bare.map((n) => n.left))];
+    // Since LAYOUT-43 a project's accordion trails its title, so a bare
+    // project name opens its card: never right of a bare chat name. Each kind
+    // still starts at ONE x, as every bare name did on main.
+    const bareProjects = bare.filter((n) => n.kind === "project");
+    const bareChats = bare.filter((n) => n.kind !== "project");
+    expect(bareChats.length, "the seeded plain chat must draw no glyph box: " + topNames.map((n) => `${n.kind}:${n.text} glyph=${n.hasGlyph}`).join(" | ")).toBeGreaterThan(0);
+    const projectStarts = [...new Set(bareProjects.map((n) => n.left))];
+    expect(projectStarts.length, `bare project names start at ${projectStarts.join(", ")}`).toBe(1);
+    expect(projectStarts[0]!, "a bare project name starts right of the bare chats").toBeLessThanOrEqual(Math.min(...bareChats.map((n) => n.left)));
+    const bareStarts = [...new Set(bareChats.map((n) => n.left))];
     expect(
       bareStarts.length,
       `rows without a glyph start at ${bareStarts.length} different x: ${bareStarts.join(", ")}. Names: ` +

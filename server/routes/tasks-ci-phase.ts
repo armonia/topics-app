@@ -18,7 +18,7 @@ import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, quarantineCa
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
-import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, redExhaustedMessage, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
+import { isPersonWord, INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, redExhaustedMessage, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
 import { formatChecksComment } from "../services/review-checks";
@@ -360,7 +360,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       if (!measured || !now || measured !== now) { integration.request(projectId, taskId); return; }
       // A person who wrote on the card while it was in the phase ("wait", "not this") is waiting for an answer, not for a merge.
       const since = (deps.db.query("SELECT land_intent_at FROM tasks WHERE id = ?").get(taskId) as { land_intent_at?: string | null } | null)?.land_intent_at;
-      const spoke = since && (deps.svc.get(taskId, { projectId })?.comments ?? []).some((c) => c.author === "user" && (c.kind ?? "comment") === "comment" && !!c.createdAt && c.createdAt > since);
+      const spoke = since && (deps.svc.get(taskId, { projectId })?.comments ?? []).some((c) => isPersonWord(c) && !!c.createdAt && c.createdAt > since);
       if (spoke) { giveUp(projectId, taskId, "hai scritto sulla card mentre era in fase CI: non la atterro finché non rispondi"); return; }
       // The automatic land's gate holds here too: with the scheduled review on, an automatic decision lands only
       // the commit the review cleared. A card that moved to another commit in the phase has no row for it yet.
@@ -373,9 +373,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
         return;
       }
       deps.landDirect(projectId, taskId);
-      await deps.whenLanded(taskId)?.catch(() => undefined);
+      const settled = await deps.whenLanded(taskId)?.catch(() => undefined);
       const after = deps.svc.get(taskId, { projectId })?.task;
       if (!after) return;
+      // The pull request waits for GitHub (CI or merge queue): the land intent stays and the next sweep resumes it.
+      if ((settled as { outcome?: string } | undefined)?.outcome === "waiting") return;
       if (after.status === "done") { try { deps.svc.setLandIntent({ taskId, who: null }); } catch { /* landed is what matters */ } return; }
       // Back with the agent (a conflict the land met): the decision stays, the fix comes back here.
       if (after.status !== "review") return;
