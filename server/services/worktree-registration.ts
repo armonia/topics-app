@@ -28,3 +28,11 @@ export function worktreeRegistrationLost(path: string): boolean {
   if (!m) return false;
   return !existsSync(resolve(path, m[1]));
 }
+
+/**
+ * A folder with no `.git` at all. Any git run in it climbs to a parent repo
+ * (a stray `git init` in the home directory) and reports THAT repo's state.
+ */
+export function worktreeHasNoGit(path: string): boolean {
+  return !existsSync(join(path, ".git"));
+}
