@@ -1272,6 +1272,39 @@ su push e merge group senza poter fallire in silenzio.
 - **GIVEN** i runner del pool in pausa o occupati
 - **THEN** `ci-permanent-reserve.sh` SHALL non prenotare niente
 
+### Requirement: GATE-38 — Il nodo da' posti ai job leggeri quando GitHub e' pieno
+
+Il 12/12/2026 alle 18:43 UTC 41 job ospitati erano in corso (tetto 40) e 44 in coda su `ubuntu-24.04`, 7 in coda su
+`permanent-light`, mentre il nodo aveva load 3,7 e i runner governati 1..4 erano in pausa: portavano solo
+`permanent-overflow` e le prenotazioni `pn-*`, e il governor sveglia un runner in pausa solo per un job in coda con le SUE
+etichette. I primi due runner governati (1 e 2, `N_GOVERNED_LIGHT`) SHALL portare anche `permanent-light`
+(`deploy/permanent-node/ci-runners.sh` alla registrazione, `node-pool permanent-overflow-label` sui vivi), cosi' un job
+leggero in coda ne sveglia uno, sotto il tetto di carico del governor. Gli altri (3 e 4) SHALL restare solo per le
+prenotazioni `pn-*`: un job leggero sveglia e occupa un runner, e la merge queue SHALL avere sempre posti liberi da
+prenotare (`ci-permanent-reserve.sh` prenota solo runner non occupati). Una prenotazione `pn-*` SHALL togliere `permanent-light` come toglie `permanent-overflow`
+(`HELD_LABELS` in `scripts/ci-permanent-reserve.sh`), cosi' merge queue e push tengono i loro runner.
+`scripts/light-placement.sh` SHALL contare nei posti del pool i runner in pausa e non occupati, mai da soli: serve almeno
+un runner del pool online, altrimenti GitHub. Installazione, verifica e ritorno indietro sul nodo:
+`deploy/permanent-node/light-label.md`.
+
+#### Scenario: GitHub pieno, runner 1..4 in pausa
+- **GIVEN** 41 job ospitati in corso, 44 in coda, 2 runner light occupati e i runner governati 1 e 2 in pausa con `permanent-light`
+- **WHEN** gira un job leggero di push, merge group o pull request
+- **THEN** il job SHALL andare su `permanent-light`, e il governor SHALL svegliare un runner in pausa per ogni job in coda
+
+#### Scenario: nessun runner del pool online
+- **GIVEN** solo runner `permanent-light` in pausa o offline
+- **THEN** il job SHALL andare su GitHub
+
+#### Scenario: job leggeri sui runner 1 e 2, arriva un gruppo della merge queue
+- **GIVEN** i runner 1 e 2 occupati da job leggeri e i runner 3 e 4 liberi senza `permanent-light`
+- **WHEN** arriva un gruppo della merge queue
+- **THEN** `ci-permanent-reserve.sh` SHALL prenotare i runner 3 e 4, e gli shard SHALL restare sul nodo
+
+#### Scenario: runner prenotato
+- **GIVEN** un runner con una prenotazione `pn-*`
+- **THEN** SHALL non portare `permanent-light` finche' la prenotazione dura
+
 ### Requirement: GATE-32 — Sulla PR `gates` e' leggero, i controlli pesanti girano in coda
 
 Su `pull_request` `gates` SHALL fare il lint dei soli file toccati (`scripts/lint.ts touched`), gli unit dei
@@ -1339,3 +1372,43 @@ scartato NON SHALL essere rilanciati.
 
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
+
+### Requirement: GATE-36 — Un push del bot non cambia la base della merge queue
+
+I dati che la CI misura e che non sono codice (le durate degli shard e2e, la baseline della mutation) SHALL vivere sul
+ramo `ci-state` e SHALL essere scritti e letti con `scripts/ci-state-file.sh`. `e2e-nightly.yml` e `mutation.yml` NON
+SHALL spingere su `main`: ogni push diretto su `main` cambia la base della coda e GitHub rifà da capo tutti i gruppi in
+attesa. Solo il bump di versione di `auto-bump.yml` SHALL passare ancora da `scripts/bot-push-main.sh`. Chi legge quei
+dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando il ramo o il file mancano.
+
+#### Scenario: scrittura dei dati
+- **WHEN** la nightly o la mutation scrivono i dati
+- **THEN** `main` SHALL restare allo stesso commit e `ci-state` SHALL avere il file nuovo
+
+#### Scenario: nessuna novita'
+- **WHEN** il contenuto non cambia
+- **THEN** SHALL NON nascere un commit su `ci-state`
+
+#### Scenario: ramo mancante
+- **WHEN** `ci-state` non esiste
+- **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
+
+### Requirement: GATE-37 — Il piano e2e della PR sta fuori dal percorso critico e i test dei file toccati girano una volta
+
+Su `pull_request` il piano delle shard e2e SHALL essere fatto dal job `pr-e2e-plan`, che aspetta solo `changes` e
+che solo `e2e` aspetta: `changes`, `gates`, `unit-scope`, `unit-shard` e `unit` NON SHALL dipendere da esso, nemmeno
+in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
+(`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
+SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse dipendenze, stesso testo, stessa matrice).
+
+#### Scenario: PR stretta
+- **THEN** il piano e2e non ritarda gates e unit, e i test toccati girano solo in `gates`
+
+#### Scenario: PR larga
+- **THEN** i test toccati girano solo negli `unit-shard`
+
+#### Scenario: merge_group e push
+- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto a `origin/main`
+
+#### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
+- **THEN** il test SHALL diventare rosso
