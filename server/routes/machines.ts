@@ -531,6 +531,9 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
           }
           if (body.offloadConfig !== undefined && body.name === undefined) {
             // The broker settings (ssh target, slots, tunnel, remote commands); null switches the broker off.
+            // These are shell commands the broker later runs, so only the owner may write them.
+            const writer = ctx.requestIdentity?.(req) ?? null;
+            if (!writer || writer.role !== "owner") return json({ error: "owner required", code: "owner_required" }, 403);
             const cfg = body.offloadConfig;
             if (cfg !== null && !parseOffloadConfig(JSON.stringify(cfg))) return errorResponse(400, "offloadConfig is not a valid broker config");
             const declared = machineStore.setOffloadConfig(params.id, cfg === null ? null : JSON.stringify(cfg));
@@ -539,6 +542,8 @@ export function createMachinesRouter(ctx: AppContext, opts: { revocations?: Dele
             return json(declared);
           }
           if (body.offloadRoot !== undefined && body.name === undefined) {
+            const cleaner = ctx.requestIdentity?.(req) ?? null;
+            if (!cleaner || cleaner.role !== "owner") return json({ error: "owner required", code: "owner_required" }, 403);
             const root = body.offloadRoot;
             const afterMin = body.offloadOrphanAfterMin ?? null;
             if (root !== null && (typeof root !== "string" || !root.trim())) return errorResponse(400, "offloadRoot must be a folder path or null");

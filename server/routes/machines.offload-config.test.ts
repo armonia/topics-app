@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { createMachinesRouter } from "./machines";
 import type { AppContext } from "../types";
 
-function patch(body: unknown, saved: { value: string | null | undefined }): Promise<Response | null> {
+function patch(body: unknown, saved: { value: string | null | undefined }, identity: unknown = { role: "owner", deviceId: null }): Promise<Response | null> {
   const ctx = {
     json: (data: unknown, status = 200) => new Response(JSON.stringify(data), { status }),
     errorResponse: (status: number, error: string) => new Response(JSON.stringify({ error }), { status }),
@@ -23,7 +23,7 @@ function patch(body: unknown, saved: { value: string | null | undefined }): Prom
       },
     },
     broadcastToAll: () => {},
-    requestIdentity: () => ({ role: "owner", deviceId: null }),
+    requestIdentity: () => identity,
   } as unknown as AppContext;
   const req = new Request("http://localhost/api/machines/m1", { method: "PATCH" });
   const url = new URL(req.url);
@@ -41,5 +41,15 @@ describe("machine offloadConfig", () => {
     expect(saved.value).toBeUndefined();
     expect((await patch({ offloadConfig: null }, saved))?.status).toBe(200);
     expect(saved.value).toBeNull();
+  });
+
+  test("refuses a guest or an unidentified request and saves nothing", async () => {
+    const saved: { value: string | null | undefined } = { value: undefined };
+    const cfg = { ssh: { host: "box" }, runnerSlots: 2 };
+    for (const who of [{ role: "guest", deviceId: "d1" }, null]) {
+      const res = await patch({ offloadConfig: cfg }, saved, who);
+      expect(res?.status).toBe(403);
+      expect(saved.value).toBeUndefined();
+    }
   });
 });
