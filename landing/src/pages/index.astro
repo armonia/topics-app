@@ -1,0 +1,806 @@
+---
+/**
+ * The home page.
+ *
+ * Order, and why: one line saying what it is, then the product, then proof that
+ * it is alive, then the model you need before the rest means anything. The
+ * pitch follows, and the two sections that buy the most trust — the comparison
+ * and the declared limits — come BEFORE the price rather than after it.
+ *
+ * The product sits second because of a measurement. It used to start at 585px,
+ * so a 13" laptop showed 215px of it against NN/g's finding that 57% of gaze
+ * time is spent above the fold. Pushing it below the model section made that
+ * worse, not better: measured at 1440×750 the frame was 1475px down and 0% of
+ * it was visible. It is a poster now — a picture until you ask for the app — so
+ * putting it high costs nothing, which was the only reason it was ever low.
+ */
+import Base from '../layouts/Base.astro';
+import IconSprite from '../components/IconSprite.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import ChangelogList from '../components/ChangelogList.astro';
+import ModelDiagram from '../components/ModelDiagram.astro';
+import { homeTools, READ_ON } from '../data/compare';
+import { repoStats, longDate } from '../lib/repo-stats';
+
+const stats = repoStats();
+const fmt = (n: number) => n.toLocaleString('en-GB');
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://topics.armonia.io/#org",
+      "name": "Armonia",
+      "url": "https://armonia.io",
+      "logo": "https://topics.armonia.io/icon.png"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://topics.armonia.io/#site",
+      "url": "https://topics.armonia.io/",
+      "name": "Topics",
+      "publisher": { "@id": "https://topics.armonia.io/#org" },
+      "inLanguage": "en"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "Topics",
+      "url": "https://topics.armonia.io/",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS, Windows, Linux",
+      "softwareVersion": stats.version,
+      "license": "https://github.com/armonia/topics-app/blob/main/LICENSE",
+      "downloadUrl": "https://github.com/armonia/topics-app/releases/latest",
+      "softwareHelp": "https://topics.armonia.io/agents.md",
+      "releaseNotes": "https://topics.armonia.io/changelog",
+      "isAccessibleForFree": true,
+      "publisher": { "@id": "https://topics.armonia.io/#org" },
+      "description": "A desktop workspace for CLI coding agents. Several agents work the same repository at once, each task in its own git worktree, and you review and land their work from one window. Free, MIT, runs on your machine, no account and no analytics.",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+    }
+  ]
+};
+---
+
+<Base
+  title="Topics · four agents, one repo, nobody collides"
+  description="A desktop workspace for Claude Code, Codex, Gemini CLI and any other terminal agent. Every task gets its own git worktree, so several agents work the same repository at once. A board hands them work and gives it back as a diff. Free, MIT, on your machine."
+  ogDescription="Run Claude Code, Codex and Gemini CLI side by side on one repository. Each task in its own worktree, a board that dispatches them, and a diff back. Free and open source."
+  path="/"
+  jsonLd={jsonLd}
+>
+  <IconSprite />
+
+  <div class="grain" aria-hidden="true"></div>
+
+  <SiteHeader current="product" />
+
+  <main id="top">
+    {/* HERO. The headline names a RESULT, not a category: measured across
+         1,200 landing pages, a result headline scores 58/100 against 44 for a
+         category one, and "the workspace for coding agents" was the second. */}
+    <section class="hero">
+      {/* The release pill came off. It was 58px above the headline saying "v2.2.11
+          is out for macOS, Windows and Linux" — which the proof row now says, in
+          a place where it sits beside the numbers that make it mean something.
+          58px of duplicate is 58px of the product frame. */}
+      <div class="hero__inner">
+        <h1 class="hero__title reveal">
+          Four agents, one repo,<br /><span class="gradient-text">nobody collides.</span>
+        </h1>
+        <p class="hero__sub reveal" style="--d:1">
+          A desktop workspace for <span class="slot" id="agentSlot">Claude&nbsp;Code</span>.
+          Every task gets its own git worktree, so several agents can be mid-edit on the
+          same repository without touching each other's files.
+        </p>
+        <div class="hero__actions reveal" style="--d:2">
+          <a class="btn btn--primary btn--lg" id="primaryDownload" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">
+            <svg class="ic"><use href="#ic-dl"/></svg>
+            <span id="primaryDownloadLabel">Download</span>
+          </a>
+          <a class="btn btn--glass btn--lg" href="#demo">
+            <svg class="ic ic--fill"><use href="#ic-play"/></svg>
+            <span>See it running</span>
+          </a>
+        </div>
+        <p class="hero__meta reveal" style="--d:3">
+          <span class="dot-live"></span>
+          Free and MIT. Your machine, your subscription or key, no account, no analytics.
+        </p>
+      </div>
+    </section>
+
+
+    {/* DEMO. The real app, in an iframe, with sample data. It is now a poster
+         until you ask for it: the client is 449KB on the wire and ~1.55MB to
+         parse, it is same-origin so it shares this page's process and main
+         thread, and `loading="lazy"` never fired because the frame starts at
+         ~585px against Chrome's 1250px threshold. So every visitor paid for a
+         React boot while reading the headline. */}
+    <section class="demo" id="demo">
+      <div class="showcase reveal">
+        <div class="showcase__frame">
+          {/* The iframe has no src until the poster is clicked or a chapter is
+               picked. home.ts sets it once and never again: re-creating it would
+               reload the app and throw away whatever the tour was doing. */}
+          <iframe class="window-real" id="demoFrame" data-src="/app/index.html"
+                  title="Interactive Topics demo: the real app with sample data. Use the chapter buttons below, or interact with it directly."></iframe>
+          <button class="showcase__poster" id="demoPoster" type="button" aria-label="Start the interactive demo">
+            <img src="/img/demo-poster.webp" alt="" width="2560" height="1440" fetchpriority="low" decoding="async" />
+            <span class="showcase__play"><svg class="ic ic--fill" aria-hidden="true"><use href="#ic-play"/></svg>Start the live demo</span>
+          </button>
+          {/* The wheel guard. Without it, passing the mouse over the demo on
+               the way down the page hands your scroll to the app inside and the
+               page stops moving. One click hands the demo over for real; it
+               comes back as soon as the pointer leaves. */}
+          <button class="shield" id="demoShield" type="button" aria-label="Take control of the demo">
+            <span class="shield__hint"><svg class="ic" aria-hidden="true"><use href="#ic-cursor"/></svg>Click to take control</span>
+          </button>
+          <button class="expand" id="demoExpand" type="button" aria-expanded="false" aria-label="Expand the demo to fill the window">
+            <svg class="ic" aria-hidden="true"><use href="#ic-expand"/></svg>
+            <span class="expand__label">Expand</span>
+          </button>
+        </div>
+        {/* The explanation goes UNDER the picture. Above it, it was three lines
+            standing between the headline and the only thing on the page that
+            proves the headline. */}
+        <p class="demo__lead">
+          The actual application, running here on sample data, not a video and not a mock.
+          Pick a chapter below, or click in and drive it yourself.
+        </p>
+        <p class="demo__foot"><span class="dot-live"></span><span id="demoStatus">Every chapter switches GROUP: a set of tabs you live in. Click in to drive it yourself.</span></p>
+      </div>
+
+      <div class="chapters" role="group" aria-label="Demo chapters" id="chapters">
+        <button class="chapter" data-scene="terminals" type="button">
+          <svg class="ic"><use href="#ic-terminal"/></svg>
+          <span class="chapter__name">Live terminals</span>
+          <span class="chapter__hint">Two Claude Code sessions, mid-run</span>
+        </button>
+        <button class="chapter" data-scene="board" type="button">
+          <svg class="ic"><use href="#ic-board"/></svg>
+          <span class="chapter__name">Agent board</span>
+          <span class="chapter__hint">Queued, working, waiting on you</span>
+        </button>
+        <button class="chapter" data-scene="fleet" type="button">
+          <svg class="ic"><use href="#ic-agents"/></svg>
+          <span class="chapter__name">Its own group</span>
+          <span class="chapter__hint">A group wraps its tabs, and can move to a window of its own</span>
+        </button>
+        <button class="chapter" data-scene="dashboard" type="button">
+          <svg class="ic"><use href="#ic-chart"/></svg>
+          <span class="chapter__name">Dashboard</span>
+          <span class="chapter__hint">Same group, next tab: throughput and spend</span>
+        </button>
+        <button class="chapter" data-scene="browser" type="button">
+          <svg class="ic"><use href="#ic-browser"/></svg>
+          <span class="chapter__name">Browser pane</span>
+          <span class="chapter__hint">Your localhost, inside the window</span>
+        </button>
+        <button class="chapter" data-scene="git" type="button">
+          <svg class="ic"><use href="#ic-git"/></svg>
+          <span class="chapter__name">Git and diffs</span>
+          <span class="chapter__hint">Read the change before you take it</span>
+        </button>
+        <button class="chapter" data-scene="files" type="button">
+          <svg class="ic"><use href="#ic-files"/></svg>
+          <span class="chapter__name">Files</span>
+          <span class="chapter__hint">Explorer, editor, search</span>
+        </button>
+        <button class="chapter" data-scene="floating" type="button">
+          <svg class="ic"><use href="#ic-float"/></svg>
+          <span class="chapter__name">Floating splits</span>
+          <span class="chapter__hint">Desktop mode: panels detach into cards</span>
+        </button>
+        <button class="chapter" data-scene="workspace" type="button">
+          <svg class="ic"><use href="#ic-split"/></svg>
+          <span class="chapter__name">Groups</span>
+          <span class="chapter__hint">Three projects, one group, one click</span>
+        </button>
+      </div>
+    </section>
+
+    {/* PROOF. Not stars (0) and not downloads (54) — for a project this young
+         those are an own goal. Commits and the shipped version are the true
+         signal, read from the repository at build time so the page cannot drift
+         from it.
+
+         Every number here is conditional because every number here is derived.
+         A build with no git history (shallow clone, tarball) prints fewer items
+         rather than the last ones somebody measured by hand: the release count
+         used to sit in this row as a literal 78, beside a literal v2.2.11 that
+         stayed on the page for a hundred and twenty releases. */}
+    <section class="proof reveal" aria-label="Project activity">
+      <div class="proof__row">
+        {stats.commits !== null && <span class="proof__item"><b class="proof__n">{fmt(stats.commits)}</b> commits</span>}
+        {stats.commitsLast7 !== null && <span class="proof__item"><b class="proof__n">{fmt(stats.commitsLast7)}</b> in the last 7 days</span>}
+        <span class="proof__item">
+          <b class="proof__n"><a id="pillRelease" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">v{stats.version}</a></b>
+          on macOS, Windows and Linux
+        </span>
+        <span class="proof__item"><b class="proof__n">MIT</b> licence</span>
+      </div>
+      <p class="proof__note">
+        {stats.commits !== null && 'Counted from the public repository when this page was built. '}
+        {stats.since !== null && `First commit ${longDate(stats.since)}. `}
+        <a href="https://github.com/armonia/topics-app" rel="noopener" target="_blank">Check them yourself</a>.
+      </p>
+    </section>
+
+    {/* THE MODEL. The old page never explained what a topic was, which made
+         every screenshot below it a picture of an unnamed thing. Three steps,
+         no images: this is the one place where words are faster. */}
+    <section class="model" id="model">
+      <header class="section-head reveal">
+        <span class="eyebrow">the whole idea</span>
+        <h2>Three things, and you know the app.</h2>
+        <p>There is no new workflow to learn. The agents are the ones you already run, in a terminal, on your own account.</p>
+      </header>
+      <div class="model__grid reveal">
+        <div class="model__step">
+          <ModelDiagram kind="topic" />
+          <span class="model__n">1</span>
+          <h3>A topic is a session with a workspace attached</h3>
+          <p>One conversation, and the things it needs: a terminal, a branch, a browser, the files it touched. Close the app and it comes back the same, scrollback included.</p>
+        </div>
+        <div class="model__step">
+          <ModelDiagram kind="panes" />
+          <span class="model__n">2</span>
+          <h3>Panes and groups are the room they live in</h3>
+          <p>Split any pane, drag tabs between groups, keep three whole projects open beside each other. The layout persists, and syncs to your other machine.</p>
+        </div>
+        <div class="model__step">
+          <ModelDiagram kind="board" />
+          <span class="model__n">3</span>
+          <h3>The board is where you hand work over</h3>
+          <p>Write a task, an agent takes it in a <code>git worktree</code> of its own, and hands back a commit and evidence. You read the diff and decide.</p>
+        </div>
+      </div>
+    </section>
+
+
+    {/* WORKS WITH. Was a marquee: a 28-second infinite translate running for
+         as long as the tab was open, to say eight words. The rotating name in
+         the headline already does the "works with" job above the fold, so what
+         is left down here is the complete list, stated once and standing still. */}
+    <section class="strip" aria-label="Works with">
+      <p class="strip__label">Runs the agents you already run</p>
+      <p class="strip__list">
+        Claude&nbsp;Code · Codex · OpenCode · Gemini&nbsp;CLI · Anthropic&nbsp;API ·
+        OpenAI&nbsp;GPT · MCP · any&nbsp;ACP&nbsp;agent
+      </p>
+    </section>
+
+    {/* AUTONOMY */}
+    <section class="autonomy" id="autonomy">
+      <header class="section-head reveal">
+        <span class="eyebrow">the board</span>
+        <h2>Give it a task. Walk away.</h2>
+        <p>
+          A worktree per agent is not ours alone any more: Devin Desktop sells the same
+          idea. What is still unusual is the board: the agent picks the card up itself,
+          works it, and brings it back with evidence.
+        </p>
+      </header>
+
+      <ol class="flow reveal">
+        <li class="flow__step">
+          <span class="flow__n">1</span>
+          <h3>You write the task</h3>
+          <p>What should happen, where to look, how you will know it worked. Write it vaguely and it comes back vague.</p>
+        </li>
+        <li class="flow__step">
+          <span class="flow__n">2</span>
+          <h3>An agent picks it up</h3>
+          <p>It gets an <strong>isolated worktree</strong> on its own branch. Four agents can be mid-edit at the same time and none of them collide.</p>
+        </li>
+        <li class="flow__step">
+          <span class="flow__n">3</span>
+          <h3>It hands back evidence</h3>
+          <p>Committed work, a short summary, and a screenshot or clip of the thing running. Then it moves its own card to review.</p>
+        </li>
+        <li class="flow__step">
+          <span class="flow__n">4</span>
+          <h3>You decide</h3>
+          <p>Read the diff and approve. Landing it into main is a second click, and pushing is a third. None of them happen on their own.</p>
+        </li>
+      </ol>
+
+      <div class="claims reveal">
+        <article class="claim">
+          <h3><svg class="ic"><use href="#ic-agents"/></svg> Sessions start at full effort</h3>
+          <p>
+            Launched from a plain shell, Claude Code falls back to <code>low</code> effort.
+            Topics passes <code>--effort</code> on every spawn, so a session opens at the top
+            tier. Drop it per topic when the job is small and you would rather not pay for the
+            deep thinking.
+          </p>
+        </article>
+        <article class="claim">
+          <h3><svg class="ic"><use href="#ic-open"/></svg> Sub-agents stay on screen</h3>
+          <p>
+            When an agent spawns a fleet of its own, the children appear in the session tree
+            instead of disappearing into a pipe. You can see what each is doing and what it is
+            spending while it does it.
+          </p>
+        </article>
+        <article class="claim">
+          <h3><svg class="ic"><use href="#ic-lock"/></svg> Nothing lands behind your back</h3>
+          <p>
+            Approving accepts the work. Landing merges it locally. Publishing pushes. Three
+            decisions, three clicks, because "done" should mean you said so.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    {/* FEATURES — six rows, alternating, each one a photograph of the real app
+         next to what it does. The images come from scripts/landing-shots.mjs,
+         shot from the same build the demo above runs, and every one is a WHOLE
+         thing: a window, or one pane with its tab bar and its own corners. They
+         are also the only dark objects on the page besides the code, which is
+         the entire visual argument. */}
+    <section class="features" id="features">
+      <header class="section-head reveal">
+        <span class="eyebrow">one window, every surface</span>
+        <h2>Everything a session needs, in the same window.</h2>
+        <p>Each topic carries its own project, terminals and browser, and gets them back after a restart.</p>
+      </header>
+
+      <div class="fmap">
+        <article class="fitem fitem--slab reveal">
+          <figure class="fitem__shot">
+            <img class="shot" src="/img/organize.webp" width="2480" height="1560" loading="lazy"
+                 alt="The Topics window showing the Progetti group: acme-api across the top, acme-mobile and acme-docs sharing the row below, each with its own Claude Code session." />
+            <figcaption>The "Progetti" group: three projects open at once. In the sidebar every group is a card holding its own tabs, all of them there at once, each one folding shut on its own.</figcaption>
+          </figure>
+          <div class="fitem__body">
+            <p class="fitem__kicker"><span class="fitem__n">01</span> Organize</p>
+            <h3>Structure that survives a restart, and a second machine.</h3>
+            <ul class="flist">
+              <li><b>Topics, not tabs.</b> Group sessions by project or intent. Each one keeps its terminal, files and conversation.</li>
+              <li><b>Projects side by side.</b> Several whole projects open at once in a grid you can resize.</li>
+              <li><b>Groups and splits.</b> Split any pane, drag tabs between groups, and move a whole group into its own window.</li>
+              <li><b>Layout that persists.</b> Panes, splits and tabs come back the way you left them.</li>
+              <li><b>Tab sync across devices.</b> Open the workspace on another machine and find it in the same shape.</li>
+              <li><b>Command palette.</b> Everything reachable from the keyboard, including reopening the tab you just closed.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="fitem reveal">
+          <figure class="fitem__shot">
+            <img class="shot" src="/img/run.webp" width="1280" height="1528" loading="lazy"
+                 alt="A pane holding a live Claude Code session mid-task, with its tab bar showing the second session next to it." />
+            <figcaption>A Claude Code session in an embedded terminal: the same binary you run in a shell, with its scrollback kept.</figcaption>
+          </figure>
+          <div class="fitem__body">
+            <p class="fitem__kicker"><span class="fitem__n">02</span> Run</p>
+            <h3>The agent, the dev server and the page it renders, all in reach.</h3>
+            <ul class="flist">
+              <li><b>Embedded terminals.</b> Claude Code, Codex, OpenCode, Gemini CLI or a plain shell, running where you can watch them.</li>
+              <li><b>Lossless reattach.</b> Reload the app or shut the laptop; the session is still there with its scrollback.</li>
+              <li><b>Browser pane.</b> A real browser per topic for localhost and docs, and for letting an agent drive the page.</li>
+              <li><b>Processes and scripts.</b> Start <code>dev</code> or <code>test</code> from the sidebar and keep their output.</li>
+              <li><b>Git worktrees.</b> An isolated checkout per task, named for you and cleaned up afterwards.</li>
+              <li><b>Cron jobs and webhooks.</b> Work that repeats, and work triggered from outside.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="fitem reveal">
+          <figure class="fitem__shot">
+            <img class="shot" src="/img/see.webp" width="1288" height="382" loading="lazy"
+                 alt="The dashboard's headline numbers: tasks shipped, cycle time, token spend and agent utilisation, each with its change against the previous period." />
+            <figcaption>The numbers, at the size they are in the app. What the agents got through, and what the tokens cost.</figcaption>
+          </figure>
+          <div class="fitem__body">
+            <p class="fitem__kicker"><span class="fitem__n">03</span> See</p>
+            <h3>What the agents are doing, and what they are costing you.</h3>
+            <ul class="flist">
+              <li><b>State on the tab itself.</b> Every tab says whether its session is working, finished, or waiting on an answer, and a native notification arrives when one finishes or gets stuck on a question.</li>
+              <li><b>Context inspector.</b> See what is filling the window, switch sources off, edit the memory a topic carries.</li>
+              <li><b>Dashboard.</b> Throughput, cycle time and token spend, over the window you pick.</li>
+              <li><b>Per-pane resource usage.</b> Which tab is eating your RAM, not just how much the app uses in total.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="fitem reveal">
+          <figure class="fitem__shot">
+            <img class="shot" src="/img/ship.webp" width="1266" height="1608" loading="lazy"
+                 alt="The board pane: Backlog, To do, In progress and Review columns, with an agent working a card in its own worktree." />
+            <figcaption>A card an agent picked up. It works in its own worktree and moves itself to review when it has evidence.</figcaption>
+          </figure>
+          <div class="fitem__body">
+            <p class="fitem__kicker"><span class="fitem__n">04</span> Ship</p>
+            <h3>From a card on a board to a commit on main.</h3>
+            <ul class="flist">
+              <li><b>Kanban board.</b> Tasks, subtasks, priorities, tags and dependencies, moved by dragging.</li>
+              <li><b>Agent dispatch.</b> Assign a card to an agent and it starts working, in a worktree of its own.</li>
+              <li><b>Approval gates.</b> Delivery evidence attached to the card, and a reject that sends the agent back with your notes.</li>
+              <li><b>Diff review.</b> Read the change in the app before you accept it.</li>
+              <li><b>Files and editor.</b> Tree, search, syntax highlighting, and git status next to the filenames.</li>
+              <li><b>Land, then publish.</b> Merge locally when you are ready. Pushing stays a separate decision.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="fitem reveal">
+          <figure class="fitem__shot fitem__shot--phone">
+            <img class="shot shot--phone" src="/img/reach.webp" width="780" height="1688" loading="lazy"
+                 alt="The whole app at phone width, listing the agent sessions running on acme-web." />
+            <figcaption>Not a mock frame: the same client at a 390pt viewport, listing the sessions running at home.</figcaption>
+          </figure>
+          <div class="fitem__body">
+            <p class="fitem__kicker"><span class="fitem__n">05</span> Reach</p>
+            <h3>The same workspace, from somewhere that is not your desk.</h3>
+            <ul class="flist">
+              <li><b>Mobile and PWA.</b> Check on a running agent from your phone.</li>
+              <li><b>Remote access.</b> Reach the workspace over a tunnel you run, with your own auth in front of it.</li>
+              <li><b>Remote browser.</b> Watch and drive the agent's browser from another device.</li>
+              <li><b>Cross-device sync.</b> Open the workspace on a second machine and find the same tabs and layout.</li>
+              <li><b>A view of every machine.</b> Which of your machines is online, and what is running on it.</li>
+            </ul>
+            <p class="fitem__note">All of this is in the free app and works over a tunnel you run today. There is no hosted version and none is running. <a href="#limits">See the limits</a>.</p>
+          </div>
+        </article>
+
+        <article class="fitem reveal">
+          <figure class="fitem__shot fitem__shot--narrow">
+            <img class="shot shot--narrow" src="/img/own.webp" width="696" height="824" loading="lazy"
+                 alt="The provider and model picker: Claude Code, Codex and the Anthropic API, each with the models it can run." />
+            <figcaption>Pick the provider per topic. The bill stays between you and them, and we never sit in the middle.</figcaption>
+          </figure>
+          <div class="fitem__body">
+            <p class="fitem__kicker"><span class="fitem__n">06</span> Own</p>
+            <h3>Your machine, your account, your data.</h3>
+            <ul class="flist">
+              <li><b>MIT licensed.</b> Read it, fork it, ship it.</li>
+              <li><b>Local first.</b> Conversations and project data sit on your disk.</li>
+              <li><b>No analytics.</b> Nothing is collected about how you use it.</li>
+              <li><b>Your key or your subscription.</b> Point it at an Anthropic or OpenAI API key, or run the CLI you already sign in to and keep using the plan you pay for.</li>
+              <li><b>MCP built in.</b> The same tools your agents already use.</li>
+              <li><b>A native shell.</b> A small desktop app, not a browser wearing a costume.</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    {/* COMPARE. HTML rather than an image, because the point of this block is
+         that somebody writing a "best tools for X" list can copy it. The facts
+         are shared with /compare so the short version cannot drift. */}
+    <section class="compare" id="compare">
+      <header class="section-head reveal">
+        <span class="eyebrow">against the alternatives</span>
+        <h2>The line that actually separates these.</h2>
+        <p>
+          Not features, which move in a release. Where the work runs, and who else can read it.
+        </p>
+      </header>
+      {/* A scrollable box has to be reachable from a keyboard, or the only way
+          to read the columns that are off the edge on a phone is a pointer. */}
+      <div class="compare__scroll reveal" tabindex="0" role="region" aria-label="Comparison table, scrolls horizontally">
+        <table class="ctable">
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Question</span></th>
+              {homeTools.map((t) => <th scope="col" class={t.us ? 'is-us' : undefined}>{t.name}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Where the work runs</th>
+              {homeTools.map((t) => <td class={t.us ? 'is-us' : undefined}>{t.shortWhere}</td>)}
+            </tr>
+            <tr>
+              <th scope="row">Price</th>
+              {homeTools.map((t) => <td class={t.us ? 'is-us' : undefined}>{t.price}</td>)}
+            </tr>
+            <tr>
+              <th scope="row">Licence</th>
+              {homeTools.map((t) => <td class={t.us ? 'is-us' : undefined}>{t.licence}</td>)}
+            </tr>
+            <tr>
+              <th scope="row">Account required</th>
+              {homeTools.map((t) => <td class={t.us ? 'is-us' : undefined}>{t.account}</td>)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="compare__note">
+        Every cell about a product other than ours is quoted from their own public page, read
+        {' '}{READ_ON}. <a href="/compare/claude-code-guis">The full table, six tools, and when
+        each of them is the better answer &rarr;</a>
+      </p>
+    </section>
+
+    {/* LIMITS. Both studies on trust in technical audiences put declared
+         limitations at the top of what gets believed, and not one of the thirty
+         competitor home pages in the sample has a section like this. */}
+    <section class="limits" id="limits">
+      <header class="section-head reveal">
+        <span class="eyebrow">before you download it</span>
+        <h2>When Topics is the wrong tool.</h2>
+        <p>Written by the people who make it, which is the only reason it is worth reading.</p>
+      </header>
+      <div class="limits__grid reveal">
+        <article class="limits__item">
+          <h3>You run one agent at a time</h3>
+          <p>Start a session, watch it, finish. A workspace is overhead. Everything here is in service of the case where three or four are running and you have lost track of which one is waiting on you.</p>
+        </article>
+        <article class="limits__item">
+          <h3>You want work to continue after you close the lid</h3>
+          <p>It will not. The agents run on your machine, so they stop when it sleeps. If that is the requirement, a product with cloud workspaces is the right shape and we say which ones on the <a href="/compare/claude-code-guis">comparison page</a>.</p>
+        </article>
+        <article class="limits__item">
+          <h3>You wanted an editor</h3>
+          <p>Topics is not an IDE and is not becoming one. It hosts the terminal agents and the surfaces around them; you keep whatever editor you already use, open beside it or inside a pane.</p>
+        </article>
+        <article class="limits__item">
+          <h3>You need accounts, roles or a shared board</h3>
+          <p>There are no accounts and no team roles. What exists is device pairing: the machine Topics runs on is the owner, and any other device is approved once from that machine, then carries its own token that you can revoke. That covers your laptop and your phone. It is not a board your team shares.</p>
+        </article>
+        <article class="limits__item">
+          <h3>macOS will say the developer cannot be verified</h3>
+          <p>The build is signed ad-hoc, so Gatekeeper stops it on first launch and since Sequoia the control-click bypass is gone. <a href="#download">The three steps are below</a>, and if that is a dealbreaker it is a fair one.</p>
+        </article>
+        <article class="limits__item">
+          <h3>It is young, and macOS gets the most use</h3>
+          <p>{stats.since !== null && `First commit ${longDate(stats.since)}. `}Windows and Linux are built and released every time, and are used far less than macOS, which is exactly where you should expect to find the rough edges.</p>
+        </article>
+      </div>
+    </section>
+
+    {/* THE REST — an audit of the repo against this page turned up sixteen
+         shipped capabilities the site never mentioned. */}
+    <section class="more" id="more">
+      <header class="section-head reveal">
+        <span class="eyebrow">also in the box</span>
+        <h2>And a long tail of things you only miss once.</h2>
+        <p>All of it shipped, all of it free, none of it worth its own headline.</p>
+      </header>
+      <div class="more__grid reveal">
+        <div class="more__item"><b>Checkpoints</b> Roll a conversation back to any point, and the working tree with it.</div>
+        <div class="more__item"><b>Night mode</b> The board only dispatches while the machine is idle, and stops when you come back.</div>
+        <div class="more__item"><b>Auto-merge</b> Opt in per board and an approved task lands itself, unless the merge conflicts.</div>
+        <div class="more__item"><b>Voice</b> Speak to an agent and hear it answer. Transcription runs locally through Whisper.</div>
+        <div class="more__item"><b>Tab permalinks</b> Copy a link to any tab. Opening it focuses that exact pane, on any device.</div>
+        <div class="more__item"><b>Slash commands</b> Yours and the project's, plus <code>@</code> mentions for files and topics.</div>
+        <div class="more__item"><b>Model per task</b> Big tasks get the strong model, small ones do not, and you set the rule.</div>
+        <div class="more__item"><b>Pre-review checks</b> Commands that must pass in the worktree before a task may ask for review.</div>
+        <div class="more__item"><b>Topic goals</b> A standing objective re-sent every turn, which survives a compaction.</div>
+        <div class="more__item"><b>Outside sessions</b> Claude Code running in your own terminal still shows up here.</div>
+        <div class="more__item"><b>Dispatch capacity</b> Concurrency sized to the machine, so eight agents do not thrash one laptop.</div>
+        <div class="more__item"><b>Prompt caching</b> The stable prefix is marked cacheable, which is most of what you were paying twice for.</div>
+        <div class="more__item"><b>Typed questions</b> When an agent asks something, you get a real form instead of guessing the syntax.</div>
+        <div class="more__item"><b>Conversation branches</b> Edit an earlier message and continue from there without losing the original.</div>
+        <div class="more__item"><b>Two languages</b> The interface speaks English and Italian.</div>
+      </div>
+    </section>
+
+    {/* WEDGE */}
+    <section class="wedge">
+      <div class="wedge__card reveal">
+        <span class="eyebrow">why topics</span>
+        <h2>Not another editor wrapped around a model.</h2>
+        <p>
+          Cursor and Warp rebuilt the editor. Topics did not. It is a home for the terminal
+          agents you already trust, where you can see what they are doing and step in when
+          they need you. You keep the workflow you have. It gets a window worth looking at.
+        </p>
+        <div class="wedge__row">
+          <div><b>Open source</b><span>MIT, on GitHub</span></div>
+          <div><b>Local first</b><span>your disk, no analytics</span></div>
+          <div><b>Any agent</b><span>your CLI, your account</span></div>
+        </div>
+      </div>
+    </section>
+
+    {/* PRICING. Every plan here is something that can be delivered the day it
+         is bought. The page used to list €9 Pro and €19 Team beside the free
+         app: neither exists in the code — no hosted relay, no encrypted backup,
+         and Team needs accounts the product does not have — and across thirty
+         competitor pages not one shows a price for a plan you cannot buy. Three
+         columns of which two were unbuyable turned "free forever, really" into
+         "free for now", which was the most expensive thing on the page. */}
+    <section class="pricing" id="pricing">
+      <header class="section-head reveal">
+        <span class="eyebrow">pricing</span>
+        <h2>The app is €0 and stays €0.</h2>
+        <p>
+          Everything that runs on your machine is free under MIT, permanently: every agent,
+          every terminal, the whole board. What you can pay for is support, an invoice, and
+          a say in what gets built, never a feature held back from the free app.
+        </p>
+      </header>
+
+      <div class="plans">
+        <article class="plan plan--free reveal">
+          <header class="plan__head">
+            <h3>€0 forever</h3>
+            <p class="plan__price"><span class="plan__amount">€0</span><span class="plan__per">the whole product</span></p>
+            <p class="plan__for">Not a trial and not a tier. This is the app.</p>
+          </header>
+          <ul class="plan__list">
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Unlimited topics, projects, panes and terminals</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Board, agent dispatch, worktrees, diff review</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Dashboard, monitoring, context inspector</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Remote access and mobile over your own tunnel</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>Your subscription or your key.</b> We are never in the path</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>No analytics, no account</b>, data on your disk</span></li>
+          </ul>
+          <a class="btn btn--primary btn--block" id="planFreeCta" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">
+            <svg class="ic"><use href="#ic-dl"/></svg><span>Download Topics</span>
+          </a>
+          <p class="plan__fine">MIT. No sign-up, no email, nothing to cancel.</p>
+        </article>
+
+        <article class="plan reveal">
+          <header class="plan__head">
+            <h3>Supporter</h3>
+            <p class="plan__price"><span class="plan__amount">€5</span><span class="plan__per">/ month, or €49 a year</span></p>
+            <p class="plan__for">You use it daily and would rather it kept being made.</p>
+          </header>
+          <ul class="plan__list">
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>No features attached.</b> That is the point</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>A private channel with the person building it</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Your issues looked at first</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>A vote on what gets built next</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Your name in the credits, if you want it there</span></li>
+          </ul>
+          <a class="btn btn--glass btn--block" data-checkout="supporter" href="#pricing"><span>Support the project</span></a>
+          <p class="plan__fine">Cancel whenever. Nothing in the app changes either way.</p>
+        </article>
+
+        <article class="plan plan--feature reveal">
+          <span class="plan__badge">Best value</span>
+          <header class="plan__head">
+            <h3>Founding</h3>
+            <p class="plan__price"><span class="plan__amount">€99</span><span class="plan__per">once, not a subscription</span></p>
+            <p class="plan__for">Everything Supporter gives, plus the hosted side when it exists.</p>
+          </header>
+          <ul class="plan__list">
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>Everything in Supporter</b>, for good</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Any future hosted plan, free for life</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Early builds before they are tagged</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>Refunded in full</b> if nothing hosted ships within a year</span></li>
+          </ul>
+          <a class="btn btn--accent btn--block" data-checkout="founding" href="#pricing"><span>Become a founding user</span></a>
+          <p class="plan__fine">Nothing hosted exists today. You are buying a promise with a refund attached to it, and you should read that as exactly what it is.</p>
+        </article>
+
+        <article class="plan reveal">
+          <header class="plan__head">
+            <h3>Commercial</h3>
+            <p class="plan__price"><span class="plan__amount">€490</span><span class="plan__per">/ year, per company</span></p>
+            <p class="plan__for">Your finance department needs a counterparty, not a GitHub repo.</p>
+          </header>
+          <ul class="plan__list">
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>A proper invoice, PO and VAT number</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Named contact, two working days to a reply</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Help getting it running on your setup</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Your bugs prioritised over the queue</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>The licence stays MIT.</b> You are paying for the relationship, not permission</span></li>
+          </ul>
+          <a class="btn btn--glass btn--block" data-checkout="commercial" href="#pricing"><span>Request an invoice</span></a>
+          <p class="plan__fine">Unlimited seats. There is no per-seat count to police because there are no accounts.</p>
+        </article>
+      </div>
+
+      <div class="pricing__faq reveal">
+        <div>
+          <h4>Is there lock-in?</h4>
+          <p>No, and the shape of the product is the answer rather than the promise. Your data is SQLite and files on your own disk, the licence is MIT, and there is no account to close. Stop paying, or delete this page from your history, and the app carries on exactly as before.</p>
+        </div>
+        <div>
+          <h4>Do I pay you for tokens?</h4>
+          <p>Never. Topics talks to Anthropic or OpenAI with your key, or through the CLI you are already signed in to, and that bill stays between you and them. We do not resell inference or take a cut of it.</p>
+        </div>
+        <div>
+          <h4>Will the free app get worse to make me pay?</h4>
+          <p>It cannot without a fork appearing the same week, which is what MIT is for. Nothing in the paid tiers is a capability withheld from the app. Read the lists again and notice that <em>not one</em> of them is a feature.</p>
+        </div>
+        <div>
+          <h4>And if you would rather not pay us at all?</h4>
+          <p>Then do it yourself, and here is how. Remote access is a <code>cloudflared</code> or <code>tailscale</code> tunnel with your own auth in front. Push notifications are <code>ntfy</code>. Off-machine backup is <code>rclone</code> or <code>restic</code> pointed at <code>~/.topics</code>. All of it works today with the free app, and saying so out loud is the only thing that makes the sentence above it believable.</p>
+        </div>
+      </div>
+    </section>
+
+    {/* CHANGELOG */}
+    <section class="changelog" id="changelog">
+      <header class="section-head reveal">
+        <span class="eyebrow">changelog</span>
+        <h2>What's new.</h2>
+        <p>Every release, and what changed in it. <a class="mono" href="/changelog">Full changelog&nbsp;&rarr;</a></p>
+      </header>
+      <div class="reveal"><ChangelogList limit={3} /></div>
+    </section>
+
+    {/* DOWNLOAD */}
+    <section class="download" id="download">
+      <header class="section-head reveal">
+        <span class="eyebrow">get topics</span>
+        <h2>Download for your machine.</h2>
+        <p>Free, open source, ready to run. <span id="latestTag" class="mono"></span></p>
+      </header>
+      <div class="dl-grid reveal" id="dlGrid">
+        <article class="dl-card" data-os="mac">
+          <div class="dl-card__icon"><svg class="ic ic--lg"><use href="#os-apple"/></svg></div>
+          <h3>macOS</h3>
+          <div class="dl-card__links">
+            <a class="dl-link" data-asset="mac" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">Universal (.dmg), Apple Silicon and Intel</a>
+          </div>
+        </article>
+        <article class="dl-card" data-os="win">
+          <div class="dl-card__icon"><svg class="ic ic--lg"><use href="#os-windows"/></svg></div>
+          <h3>Windows</h3>
+          <div class="dl-card__links">
+            <a class="dl-link" data-asset="win" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">Installer (.exe)</a>
+            <a class="dl-link" data-asset="msi" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">MSI package</a>
+          </div>
+        </article>
+        <article class="dl-card" data-os="linux">
+          <div class="dl-card__icon"><svg class="ic ic--lg"><use href="#os-linux"/></svg></div>
+          <h3>Linux</h3>
+          <div class="dl-card__links">
+            <a class="dl-link" data-asset="deb" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">Debian, Ubuntu (.deb)</a>
+            <a class="dl-link" data-asset="rpm" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">Fedora, RHEL (.rpm)</a>
+          </div>
+        </article>
+      </div>
+
+      {/* The Gatekeeper block. The single public indie dataset with both
+           numbers (2,814 downloads → 1,962 first launches) puts roughly 30% of
+           downloads never reaching a first run, and this app is ad-hoc signed,
+           so every macOS visitor meets that dialog. Naming it is worth more
+           than another feature. */}
+      <div class="gate reveal" id="gatekeeper">
+        <h3><svg class="ic"><use href="#ic-warn"/></svg> macOS will say the developer cannot be verified</h3>
+        <p>
+          Topics is signed ad-hoc rather than with a paid Apple Developer certificate, so the
+          first launch is blocked. Since macOS Sequoia the old control-click trick no longer
+          works: Settings is the only route, and it takes about fifteen seconds:
+        </p>
+        <ol>
+          <li>Open the app once and dismiss the dialog that says <b>"Apple could not verify Topics is free of malware"</b>.</li>
+          <li>Go to <b>System Settings &rarr; Privacy &amp; Security</b> and scroll to the bottom.</li>
+          <li>Next to <b>"Topics was blocked to protect your Mac"</b>, press <b>Open Anyway</b> and confirm.</li>
+        </ol>
+        <p style="margin-top:12px">
+          You only do it once. If you would rather check first, the build is reproducible from
+          the tag and every asset has a <code>.sig</code> beside it on the releases page.
+        </p>
+      </div>
+
+      {/* The block for agents. Nobody in the sample of thirty does this, and
+           the audience for this product is a person who drives agents all day. */}
+      <div class="agents-block reveal">
+        <h3>Or let your agent install it</h3>
+        <p>
+          There is a machine-readable page at <a href="/agents.md">/agents.md</a> with the install
+          steps, the ports and the MCP surface. Paste this into any coding agent:
+        </p>
+        <div class="copyline">
+          <code id="agentPrompt" tabindex="0" role="region" aria-label="Install prompt, scrolls horizontally">Read https://topics.armonia.io/agents.md and install Topics on this machine</code>
+          <button type="button" data-copy="#agentPrompt">Copy</button>
+        </div>
+      </div>
+
+      <p class="dl-note reveal">
+        Every asset and checksum lives on the <a href="https://github.com/armonia/topics-app/releases" rel="noopener" target="_blank">releases page</a>.
+      </p>
+    </section>
+  </main>
+
+  <SiteFooter />
+
+  <script>
+    import '../scripts/site';
+    import '../scripts/home';
+  </script>
+</Base>

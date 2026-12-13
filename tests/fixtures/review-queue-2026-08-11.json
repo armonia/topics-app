@@ -1,0 +1,495 @@
+{
+  "at": "2026-08-11T00:00:00.000Z",
+  "project": "topics-app",
+  "cards": [
+    {
+      "id": "0a1b2c01-4d5e-4f60-8a90-b1c2d3e4f501",
+      "text": "Piano: sincronizzazione dello stato fra piu installazioni",
+      "basis": "own-commits",
+      "files": [
+        "docs/PIANO-amicizia-sessioni.md"
+      ],
+      "expected": "decisione"
+    },
+    {
+      "id": "0a1b2c02-4d5e-4f60-8a90-b1c2d3e4f502",
+      "text": "Barra del browser: cambio motore e ricerca dentro la pagina",
+      "basis": "own-commits",
+      "files": [
+        "client/src/components/Browser/BrowserToolbar.tsx",
+        "client/src/components/Browser/RemoteBrowserPanel.tsx",
+        "client/src/components/Browser/browserDevTypes.ts",
+        "client/src/hooks/useTauriBrowser.ts",
+        "client/src/lib/browserNavUrl.test.ts",
+        "client/src/lib/browserNavUrl.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c03-4d5e-4f60-8a90-b1c2d3e4f503",
+      "text": "Comandi vocali sulla board: annuncio del task e risposta parlata",
+      "basis": "own-commits-empty",
+      "files": [],
+      "expected": "decisione"
+    },
+    {
+      "id": "0a1b2c04-4d5e-4f60-8a90-b1c2d3e4f504",
+      "text": "Ricerca: componenti generativi in chat, confronto fra approcci",
+      "basis": "own-commits",
+      "files": [
+        "docs/generative-ui-in-chat-research.md"
+      ],
+      "expected": "decisione"
+    },
+    {
+      "id": "0a1b2c05-4d5e-4f60-8a90-b1c2d3e4f505",
+      "text": "Orchestratore: una sessione con la board nel contesto, non un pannello",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Board/FloatingTaskComposer.tsx",
+        "client/src/components/Board/KanbanBoardPane.tsx",
+        "client/src/lib/board.ts",
+        "server.ts",
+        "server/context/adapt.ts",
+        "server/context/assemble.ts",
+        "server/context/board-snapshot.test.ts",
+        "server/mcp/topics-mcp-server.test.ts",
+        "server/mcp/topics-mcp-server.ts",
+        "server/providers/claude-code.ts",
+        "server/providers/mcp-config-scoping.test.ts",
+        "server/routes/orchestrator.ts",
+        "server/services/orchestrator.test.ts",
+        "server/services/orchestrator.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c06-4d5e-4f60-8a90-b1c2d3e4f506",
+      "text": "Ricostruire e installare il pacchetto desktop alla versione corrente",
+      "basis": "own-commits-empty",
+      "files": [],
+      "expected": "decisione"
+    },
+    {
+      "id": "0a1b2c07-4d5e-4f60-8a90-b1c2d3e4f507",
+      "text": "Il click perso all'angolo della barra tab era mezzo pixel di inset",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Layout/PaneTabBar.tsx",
+        "client/src/lib/selectionStyles.test.ts",
+        "playwright.config.ts",
+        "tests/e2e/reduced-motion-chrome-controls.spec.ts",
+        "tests/e2e/reopen-closed-tab.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c08-4d5e-4f60-8a90-b1c2d3e4f508",
+      "text": "Banner dei messaggi nuovi: una porta sola e una consegna per messaggio",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/App.tsx",
+        "client/src/hooks/useCompletionNotifier.tsx",
+        "client/src/hooks/usePanelLifecycle.ts",
+        "client/src/lib/notify/messageBanner.test.ts",
+        "client/src/lib/notify/messageBanner.ts",
+        "client/src/lib/notify/messageBannerClaim.test.ts",
+        "client/src/lib/notify/messageBannerClaim.ts",
+        "tests/e2e/message-banner-single-delivery.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c09-4d5e-4f60-8a90-b1c2d3e4f509",
+      "text": "Firma del binario macOS: documentare la procedura di rilascio",
+      "basis": "own-commits",
+      "files": [
+        "desktop-tauri/SIGNING.md"
+      ],
+      "expected": "decisione"
+    },
+    {
+      "id": "0a1b2c10-4d5e-4f60-8a90-b1c2d3e4f510",
+      "text": "Pannello permessi: consentire adesso e liberare la sessione",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Chat/ToolCallRow.tsx",
+        "client/src/components/Chat/ToolPermissionRow.tsx",
+        "server/lib/message-author.ts",
+        "server/lib/permission-bridge.test.ts",
+        "server/lib/permission-bridge.ts",
+        "server/lib/session-free-mode.test.ts",
+        "server/lib/session-free-mode.ts",
+        "server/routes/permission.test.ts",
+        "server/routes/permission.ts",
+        "shared/permission-decision.test.ts",
+        "shared/permission-decision.ts",
+        "shared/types.ts",
+        "shared/ws-outbound.ts",
+        "tests/e2e/permission-panel.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c11-4d5e-4f60-8a90-b1c2d3e4f511",
+      "text": "Archiviare un task porta via le sue tab: purge del layout e rilascio",
+      "basis": "own-commits",
+      "files": [
+        "client/src/hooks/useTaskBrowserTabsSync.ts",
+        "client/src/state/taskBrowserLayout.test.ts",
+        "client/src/state/taskBrowserLayout.ts",
+        "client/src/state/taskBrowserTabs.test.ts",
+        "client/src/state/taskBrowserTabs.ts",
+        "client/src/types/index.ts",
+        "knip.jsonc",
+        "package.json",
+        "scripts/measure-task-tab-teardown.ts",
+        "server.ts",
+        "server/routes/tasks.test.ts",
+        "server/routes/tasks.ts",
+        "server/services/task-tab-teardown.test.ts",
+        "server/services/task-tab-teardown.ts",
+        "shared/ws-outbound.ts",
+        "tests/integration/task-tab-teardown.test.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c12-4d5e-4f60-8a90-b1c2d3e4f512",
+      "text": "Browser dell'agent dentro la chat: riquadro tool invece di una pane",
+      "basis": "own-commits",
+      "files": [
+        "openspec/changes/agent-inline-browser/design.md",
+        "openspec/changes/agent-inline-browser/mockup.html",
+        "openspec/changes/agent-inline-browser/proposal.md",
+        "openspec/changes/agent-inline-browser/specs/chat/spec.md",
+        "openspec/changes/agent-inline-browser/specs/remote-browser/spec.md",
+        "openspec/changes/agent-inline-browser/tasks.md"
+      ],
+      "expected": "decisione"
+    },
+    {
+      "id": "0a1b2c13-4d5e-4f60-8a90-b1c2d3e4f513",
+      "text": "Browser: cookie e passaggio fra webview nativa e sessione condivisa",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Browser/RemoteBrowserPanel.tsx",
+        "client/src/hooks/useRemoteBrowser.ts",
+        "client/src/lib/sharedAuto.test.ts",
+        "client/src/lib/sharedAuto.ts",
+        "server.ts",
+        "server/browser-service-engine.test.ts",
+        "server/browser-service.ts",
+        "server/browser-session-handoff.test.ts",
+        "server/browser-session-handoff.ts",
+        "server/browser-viewer-count.test.ts",
+        "server/browser-viewer-count.ts",
+        "server/browser-ws-messages.test.ts",
+        "server/routes/browser-close-forgets-session.test.ts",
+        "server/routes/browser.ts",
+        "server/types.ts",
+        "shared/browser-ws-messages.ts",
+        "tests/e2e/browser-shared-session.spec.ts",
+        "tests/unit/browser-ws-messages.test.ts",
+        "tests/unit/ws-contract.test.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c14-4d5e-4f60-8a90-b1c2d3e4f514",
+      "text": "Il drawer del task: la superficie su cui una persona decide",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Board/PreviewMedia.tsx",
+        "client/src/components/Board/TaskDetail.tsx",
+        "client/src/components/Board/useTaskBrowserGroupLayout.tsx",
+        "client/src/hooks/useMediaQuery.ts",
+        "client/src/lib/board.ts",
+        "client/src/lib/i18n.ts",
+        "server/db/migrations-embedded.ts",
+        "server/db/migrations/097-task-plan-comment.sql",
+        "server/services/task-dispatcher.ts",
+        "server/services/tasks.ts",
+        "shared/board.ts",
+        "tests/e2e/board-drawer-scroll.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c15-4d5e-4f60-8a90-b1c2d3e4f515",
+      "text": "Profilo: statistiche d'uso reali e presenza sull'integrazione chat",
+      "basis": "own-commits",
+      "files": [
+        "client/src/components/Settings/DiscordSection.tsx",
+        "client/src/components/Settings/GlobalSettings.tsx",
+        "client/src/components/Settings/ProfileStatsSection.tsx",
+        "client/src/lib/api.ts",
+        "client/src/lib/i18n.ts",
+        "client/src/state/taskBrowserLayout.test.ts",
+        "server.ts",
+        "server/db/migrations-embedded.ts",
+        "server/db/migrations/097-discord-presence.sql",
+        "server/routes/app-settings.ts",
+        "server/routes/profile.ts",
+        "server/services/app-settings.ts",
+        "server/services/discord-activity.test.ts",
+        "server/services/discord-activity.ts",
+        "server/services/discord-ipc.test.ts",
+        "server/services/discord-ipc.ts",
+        "server/services/discord-presence.test.ts",
+        "server/services/discord-presence.ts",
+        "server/services/profile-banner.test.ts",
+        "server/services/profile-banner.ts",
+        "server/services/profile-stats.test.ts",
+        "server/services/profile-stats.ts",
+        "shared/types.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c16-4d5e-4f60-8a90-b1c2d3e4f516",
+      "text": "Il task appena creato si accende sulla board e viene portato a schermo",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Board/Card.tsx",
+        "client/src/components/Board/FloatingTaskComposer.tsx",
+        "client/src/components/Board/KanbanBoardPane.tsx",
+        "client/src/components/Board/constants.ts",
+        "client/src/index.css",
+        "client/src/lib/scrollDelta.test.ts",
+        "client/src/lib/scrollDelta.ts",
+        "tests/e2e/board-created-flash.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c17-4d5e-4f60-8a90-b1c2d3e4f517",
+      "text": "Dettatura e note vocali: trascrizione con motore di riserva",
+      "basis": "merge-commit",
+      "files": [
+        ".env.example",
+        "README.md",
+        "client/src/components/Chat/ChatInput.tsx",
+        "client/src/components/Chat/useVoiceRecording.ts",
+        "client/src/hooks/useDictation.ts",
+        "client/src/hooks/useSpeech.ts",
+        "client/src/lib/stt.ts",
+        "client/src/lib/vad.ts",
+        "docs/ENV.md",
+        "server/lib/stt.test.ts",
+        "server/lib/stt.ts",
+        "server/routes/voice.ts",
+        "shared/stt.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c18-4d5e-4f60-8a90-b1c2d3e4f518",
+      "text": "Colonna Done ordinata per chiusura, con flash sulla card appena chiusa",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Board/Card.tsx",
+        "client/src/components/Board/KanbanBoardPane.tsx",
+        "client/src/index.css",
+        "client/src/lib/boardOrder.test.ts",
+        "client/src/lib/boardOrder.ts",
+        "client/src/lib/justDone.test.ts",
+        "client/src/lib/justDone.ts",
+        "tests/e2e/board-done-flash.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c19-4d5e-4f60-8a90-b1c2d3e4f519",
+      "text": "Il contatore «N in attesa» lo risolve il server, non la lista sul client",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Board/Card.tsx",
+        "client/src/components/Board/KanbanBoardPane.tsx",
+        "client/src/lib/board.ts",
+        "server/services/tasks.test.ts",
+        "server/services/tasks.ts",
+        "tests/e2e/board-waiting-on-chip.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c20-4d5e-4f60-8a90-b1c2d3e4f520",
+      "text": "Una card che esce da Done lo dichiara con un chip «riaperta»",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Board/Card.tsx",
+        "client/src/components/Board/TaskDetail.tsx",
+        "client/src/lib/board.test.ts",
+        "client/src/lib/board.ts",
+        "server/db/migrations-embedded.ts",
+        "server/db/migrations/098-task-reopen-trace.sql",
+        "server/mcp/topics-mcp-server.ts",
+        "server/routes/tasks.fanout.test.ts",
+        "server/routes/tasks.test.ts",
+        "server/routes/tasks.ts",
+        "server/services/task-dispatcher-fanout.test.ts",
+        "server/services/task-dispatcher.test.ts",
+        "server/services/tasks.test.ts",
+        "server/services/tasks.ts",
+        "tests/e2e/board-reopened-chip.spec.ts",
+        "tests/integration/migration-098-task-reopen-trace.test.ts",
+        "tests/integration/shared-inventory-principals.test.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c21-4d5e-4f60-8a90-b1c2d3e4f521",
+      "text": "Dettatura: prova end-to-end con un microfono finto e clip audio",
+      "basis": "merge-commit",
+      "files": [
+        "scripts/probe-fake-mic.mjs",
+        "tests/e2e/dictation-real-mic.spec.ts",
+        "tests/e2e/fixtures/audio/spoken-phrase.wav"
+      ],
+      "expected": "invisibile"
+    },
+    {
+      "id": "0a1b2c22-4d5e-4f60-8a90-b1c2d3e4f522",
+      "text": "L'orchestratore esce dalla board: sessione laterale opzionale, solo in dev",
+      "basis": "own-commits (congelato 2026-08-11)",
+      "files": [
+        "client/src/components/Board/FloatingTaskComposer.tsx",
+        "client/src/components/Board/KanbanBoardPane.tsx",
+        "client/src/components/Chat/ChatPane.tsx",
+        "client/src/components/Layout/ProjectWindow.tsx",
+        "client/src/hooks/useDevInstall.ts",
+        "client/src/lib/board.ts",
+        "client/src/lib/missionTarget.ts",
+        "client/src/lib/missions.test.ts",
+        "client/src/lib/missions.ts",
+        "server.ts",
+        "server/context/adapt.ts",
+        "server/context/assemble.ts",
+        "server/context/board-snapshot.test.ts",
+        "server/mcp/topics-mcp-server.test.ts",
+        "server/mcp/topics-mcp-server.ts",
+        "server/providers/claude-code.ts",
+        "server/providers/mcp-config-scoping.test.ts",
+        "server/routes/orchestrator.ts",
+        "server/services/orchestrator.test.ts",
+        "server/services/orchestrator.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c23-4d5e-4f60-8a90-b1c2d3e4f523",
+      "text": "Una card non chiusa offre SCELTE, non solo un commento libero",
+      "basis": "own-commits",
+      "files": [
+        "client/src/components/Board/Card.tsx",
+        "client/src/components/Board/TaskChoiceRow.tsx",
+        "client/src/components/Board/TaskDetail.tsx",
+        "client/src/components/Board/taskChoices.test.ts",
+        "client/src/components/Board/taskChoices.ts",
+        "server/routes/e2e.ts",
+        "tests/e2e/board-card-choices.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c24-4d5e-4f60-8a90-b1c2d3e4f524",
+      "text": "La sonda del costo: contesto per chiamate, visibile mentre il turno lavora",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Chat/ChatInput.tsx",
+        "client/src/components/Context/ContextInspector.tsx",
+        "client/src/components/Context/CostProbePanel.tsx",
+        "client/src/components/MessageParts.tsx",
+        "client/src/hooks/useCostProbe.ts",
+        "client/src/types/index.ts",
+        "desktop-tauri/src-tauri/Cargo.lock",
+        "desktop-tauri/src-tauri/Cargo.toml",
+        "desktop-tauri/src-tauri/tauri.conf.json",
+        "knip.jsonc",
+        "package.json",
+        "scripts/extract-cost-probe-fixture.ts",
+        "server/routes/context.ts",
+        "server/usage/cost-probe.test.ts",
+        "server/usage/cost-probe.ts",
+        "shared/types.ts",
+        "tests/e2e/turn-cost-multiplier.spec.ts",
+        "tests/fixtures/cost-probe-46-messages.json"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c25-4d5e-4f60-8a90-b1c2d3e4f525",
+      "text": "Il drop dalla sidebar ignorava la finestra su cui cadeva",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Layout/PanelGrid.tsx",
+        "tests/e2e/group-drop-sources.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c26-4d5e-4f60-8a90-b1c2d3e4f526",
+      "text": "Bottone «Copia task» nell'anteprima del drawer della board",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Board/Card.tsx",
+        "client/src/components/Board/TaskDetail.tsx",
+        "client/src/components/Board/format.test.ts",
+        "client/src/components/Board/format.ts",
+        "client/src/lib/i18n.ts",
+        "tests/e2e/board-copy-task.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c27-4d5e-4f60-8a90-b1c2d3e4f527",
+      "text": "Download del browser: farli funzionare e spostarli in un menu dell'header",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Browser/BrowserToolbar.tsx",
+        "client/src/components/Browser/DownloadStrip.tsx",
+        "client/src/components/Browser/DownloadsMenu.tsx",
+        "client/src/components/Browser/RemoteBrowserPanel.tsx",
+        "client/src/components/Browser/downloadsModel.test.ts",
+        "client/src/components/Browser/downloadsModel.ts",
+        "client/src/hooks/useBrowserDownloads.ts",
+        "client/src/hooks/useRemoteBrowser.ts",
+        "desktop-tauri/src-tauri/capabilities/default.json",
+        "desktop-tauri/src-tauri/src/lib.rs",
+        "tests/e2e/browser-ws-streaming.spec.ts"
+      ],
+      "expected": "visibile"
+    },
+    {
+      "id": "0a1b2c28-4d5e-4f60-8a90-b1c2d3e4f528",
+      "text": "Banco di misura del prefisso MCP: decomporre il costo per capability",
+      "basis": "merge-commit",
+      "files": [
+        "knip.jsonc",
+        "scripts/mcp-cap-bench/bench.ts",
+        "scripts/mcp-cap-bench/decompose.ts",
+        "scripts/mcp-cap-bench/prefix-probe.ts"
+      ],
+      "expected": "invisibile"
+    },
+    {
+      "id": "0a1b2c29-4d5e-4f60-8a90-b1c2d3e4f529",
+      "text": "open_browser_pane apriva un contesto vivo senza montare nessun pannello",
+      "basis": "merge-commit",
+      "files": [
+        "client/src/components/Layout/hooks/usePaneOrdering.browserSingleton.test.ts",
+        "client/src/components/Layout/hooks/usePaneOrdering.ts",
+        "server.ts",
+        "server/mcp/topics-mcp-server.test.ts",
+        "server/mcp/topics-mcp-server.ts",
+        "server/routes/browser-bridge.test.ts",
+        "server/routes/browser-bridge.ts",
+        "server/routes/topics.ts",
+        "tests/e2e/browser-open-pane-orphan.spec.ts",
+        "tests/unit/ws-outbound-coverage.test.ts"
+      ],
+      "expected": "visibile"
+    }
+  ]
+}

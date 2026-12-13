@@ -1,0 +1,70 @@
+#!/bin/sh
+# The guard in front of the real gws on the main node. `cutover.sh unpack` links it as ~/.local/bin/gws: that folder is
+# ahead of the npm install on the service PATH, on the PATH a job sets for itself and on a login shell's, so every gws
+# call of the jobs (gws-mail, mailwatch, support-desk, an agent turn) goes through here first.
+# Why: gws 0.22.5 deletes a credentials.enc it cannot decrypt (key file missing, dangling link, wrong key), token cache
+# included, and only a login of the mailbox owner brings it back. So before gws runs, the key of the folder it will use
+# must open that credentials.enc; otherwise exit 78 and gws is never started.
+#   gws ARGS...                  (as the link) check the folder gws will use, then exec the real gws with ARGS
+#   gws-guard verify KEY DIR     only the check, with the key file given (unpack, before placing anything)
+# The folder: GOOGLE_WORKSPACE_CLI_CONFIG_DIR, else $HOME/.config/gws (the default of gws). On macOS gws keeps the key in
+# the Keychain: the check runs there only when GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file says the key is a file.
+# The key is read by node (a required tool of the node) and decrypted in memory: nothing is printed or written.
+set -u
+EX_CONFIG=78
+
+# 0 when KEY (base64 of 32 bytes, as gws writes it) opens ENC (12-byte nonce, AES-256-GCM ciphertext, 16-byte tag)
+opens() {
+  node -e '
+const fs = require("fs"), crypto = require("crypto");
+const [keyFile, encFile] = process.argv.slice(1);
+try {
+  const key = Buffer.from(fs.readFileSync(keyFile, "utf8").trim(), "base64");
+  const b = fs.readFileSync(encFile);
+  if (key.length !== 32 || b.length < 29) process.exit(1);
+  const d = crypto.createDecipheriv("aes-256-gcm", key, b.subarray(0, 12));
+  d.setAuthTag(b.subarray(b.length - 16));
+  d.update(b.subarray(12, b.length - 16));
+  d.final();
+} catch (e) { process.exit(1); }
+' "$1" "$2" 2>/dev/null
+}
+
+backup_hint() {
+  echo "copia di riserva: ${JARVIS_CHANNELS_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-channels}/credential-backup/"
+}
+
+# check KEY DIR: 0 when gws could not lose anything in DIR with KEY, else the reason on stderr and 1
+check() {
+  enc="$2/credentials.enc"
+  # no credentials.enc: nothing gws could delete (a first `gws auth login` makes one)
+  [ -e "$enc" ] || return 0
+  # -f follows a link: a dangling .encryption_key is as missing as no file, and gws would make a new key
+  [ -f "$1" ] || { echo "gws-guard: manca la chiave $1 (o il collegamento punta a un file assente): gws cancellerebbe $enc. gws non avviato; $(backup_hint)" >&2; return 1; }
+  command -v node >/dev/null 2>&1 || { echo "gws-guard: node assente, la chiave di $2 non si può provare: gws non avviato" >&2; return 1; }
+  opens "$1" "$enc" || { echo "gws-guard: la chiave $1 non apre $enc: gws lo cancellerebbe. gws non avviato; $(backup_hint)" >&2; return 1; }
+  return 0
+}
+
+if [ "$(basename "$0")" != gws ]; then
+  [ "${1:-}" = verify ] && [ $# = 3 ] || { echo "uso: gws-guard verify KEY DIR (come gws: il collegamento ~/.local/bin/gws)" >&2; exit 2; }
+  check "$2" "$3" || exit "$EX_CONFIG"
+  exit 0
+fi
+
+cfg=${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-$HOME/.config/gws}
+if [ "$(uname -s)" != Darwin ] || [ "${GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND:-}" = file ]; then
+  check "$cfg/.encryption_key" "$cfg" || exit "$EX_CONFIG"
+fi
+
+# the real gws: the first one on PATH that is not this guard (-ef: same file once links are followed)
+real=
+old_ifs=$IFS; IFS=:
+for d in $PATH; do
+  [ -n "$d" ] && [ -x "$d/gws" ] && [ ! -d "$d/gws" ] || continue
+  [ "$d/gws" -ef "$0" ] && continue
+  real="$d/gws"; break
+done
+IFS=$old_ifs
+[ -n "$real" ] || { echo "gws-guard: nessun gws vero nel PATH dopo la guardia (npm install -g @googleworkspace/cli)" >&2; exit 127; }
+exec "$real" "$@"

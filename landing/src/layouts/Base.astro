@@ -1,0 +1,98 @@
+---
+/**
+ * The shell every page shares: head, fonts, the texture layers and the canonical
+ * URL. Kept deliberately thin — the site's whole visual system is one
+ * hand-written stylesheet in public/, and putting components between it and the
+ * markup would buy nothing and cost the ability to read the page as HTML.
+ */
+export interface Props {
+  title: string;
+  description: string;
+  /** Path from the site root, e.g. "/" or "/changelog". Canonical + og:url. */
+  path: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  /** Extra <html> attributes, for the rare page that needs one. */
+  htmlAttrs?: Record<string, string>;
+  bodyClass?: string;
+  /** Extra <body> attributes. `data-ground` lives here rather than on <html>
+      because the ground's token block references the BRAND's tokens, and those
+      are declared on `body.v3` — a custom property that resolves `var()` against
+      an ancestor which does not define it is invalid at computed-value time and
+      silently becomes nothing. Measured: --accent came out empty and every act
+      glyph inherited --ink instead of the accent. Same element, or no cascade. */
+  bodyAttrs?: Record<string, string>;
+  /** Structured data, serialised rather than inlined so braces stay JSON. */
+  jsonLd?: unknown;
+  /** Google Fonts href, only for the changelog, which uses a different pairing. */
+  googleFonts?: string;
+  themeColor?: string;
+  /** Fontshare href. Overridden by a page that does not use every family —
+      /v3 has no serif, so asking for Gambarino would cost 16.4KB for nothing. */
+  fontshare?: string;
+}
+
+const {
+  title,
+  description,
+  path,
+  ogTitle = title,
+  ogDescription = description,
+  htmlAttrs = {},
+  bodyClass,
+  bodyAttrs = {},
+  jsonLd,
+  googleFonts,
+  themeColor = '#f9fafc',
+  fontshare = 'https://api.fontshare.com/v2/css?f%5B%5D=gambarino@400&f%5B%5D=switzer@400,500,600,700&display=swap',
+} = Astro.props;
+
+const canonical = new URL(path, Astro.site).href;
+---
+<!DOCTYPE html>
+<html lang="en" {...htmlAttrs}>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{title}</title>
+  <meta name="description" content={description} />
+  <meta name="theme-color" content={themeColor} />
+  <link rel="canonical" href={canonical} />
+  <link rel="icon" type="image/png" href="/icon-64.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content={ogTitle} />
+  <meta property="og:description" content={ogDescription} />
+  <meta property="og:url" content={canonical} />
+  {/* 1200×630. It used to be icon.png — a 1024×1024 square declared as
+      `summary_large_image`, which asks for 1.91:1, so every share either
+      squashed it or cropped it and the one picture a link gets was spent on a
+      logo. Regenerate with `node scripts/og-image.mjs`. */}
+  <meta property="og:image" content="https://topics.armonia.io/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Topics: four agents, one repo, nobody collides. A desktop workspace for Claude Code, Codex, OpenCode and Gemini CLI." />
+  <meta property="og:site_name" content="Topics" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://topics.armonia.io/og.png" />
+  <link rel="alternate" type="application/rss+xml" title="Topics" href="/blog/rss.xml" />
+  <link rel="preconnect" href="https://api.github.com" />
+  <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  {googleFonts && <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />}
+  {googleFonts && <link rel="stylesheet" href={googleFonts} />}
+  {/* Three families, and only the weights the site actually sets. */}
+  <link rel="stylesheet" href={fontshare} />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/commit-mono/index.css" />
+  <link rel="stylesheet" href="/styles.css" />
+  {jsonLd && <script type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd)} />}
+  {/* Anything a page needs INSIDE the head. Without this slot a `slot="head"`
+      on a child matches nothing and Astro silently drops it — which is how /v3
+      shipped a `noindex` that was never in the document at all. */}
+  <slot name="head" />
+  <!-- Cloudflare Web Analytics, senza cookie: annunciato in /privacy («Analytics, since 2026-11-11»). Solo sul sito, mai nell'app. -->
+  <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "62819b321b8e45ceb10f6ade52604a42"}'></script>
+</head>
+<body class={bodyClass} {...bodyAttrs}>
+  <slot />
+</body>
+</html>

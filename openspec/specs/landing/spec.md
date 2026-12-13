@@ -1,0 +1,793 @@
+## Purpose
+
+Come il lavoro di un agente arriva davvero su `main`, e come si dice se ci è
+arrivato. È il pezzo che sta fra «la card è in Done» e «il codice è nel
+prodotto», e finora era l'unico pezzo del percorso di un task a non essere
+descritto da nessuna parte: nelle spec non compariva né «land» né «automerge»,
+e `KANBAN-11` copre soltanto la verifica delle *rivendicazioni* di un rapporto
+di consegna — cioè quello che l'agente DICE, non quello che è successo.
+
+## Background
+
+Un agente non lavora su `main`: lavora in una worktree, su un ramo `topics/*`.
+Fra quel ramo e il prodotto ci sono tre domande distinte, e i moduli di questa
+capability rispondono a una ciascuna:
+
+- **Che cosa c'è su questo ramo?** (`own-commits`, `task-diff-range`,
+  `branch-inventory`, `delivery-branch-ref`) — quali commit sono suoi e non
+  ereditati da `main`, e quale intervallo di diff mostrare a chi rivede.
+- **Ci è arrivato?** (`branch-status`, `landing-audit`, `landing-verdict`) — e
+  la risposta non è un booleano: uno squash-land cancella l'ancestralità, quindi
+  «il ramo è dentro main» e «il contenuto del ramo è dentro main» sono due
+  domande diverse e solo la seconda è quella giusta.
+- **Portacelo.** (`task-automerge`, `landing-queue`) — il gesto che unisce, e la
+  fila che lo serializza.
+
+MISURATO IL 25/08/2026, ed è il motivo per cui questa capability nasce con dei
+numeri dentro: su 286 carte `done` con un commit di consegna registrato dal
+sistema, 213 (il 74%) puntano a un oggetto che nel repo non esiste più. Il land
+fa `git branch -D`, il land è uno squash, e da lì il commit dell'agente non è
+raggiungibile da nessun ref: `git fsck --unreachable` ne trova zero. Il percorso
+funziona; è la sua TRACCIA che evapora, e senza traccia «consegnato» non è più
+una cosa che si possa verificare a posteriori.
+
+## Requirements
+
+### Requirement: LAND-01 — «Atterrato» si legge dal CONTENUTO, non dall'ancestralità
+
+Il sistema SHALL rispondere a «questo ramo ha ancora qualcosa da perdere?» con
+uno di tre stati — `gone`, `merged`, `unmerged` — e SHALL considerare `merged`
+un ramo in DUE casi distinti, non uno solo:
+
+1. la punta del ramo è un antenato git di `main` (merge classico, fast-forward);
+2. il ramo è stato portato con uno SQUASH: la sua punta non è un antenato, ma
+   ogni file SORGENTE che ha toccato è già byte-per-byte identico su `main`.
+
+Il secondo caso non è una raffinatezza: lo squash è la strada NORMALE di questo
+prodotto, quindi senza di esso nessun ramo atterrato risulterebbe mai atterrato,
+e worktree e rami si accumulerebbero per sempre.
+
+Il confronto SHALL ignorare i percorsi generati, i lockfile e le versioni in
+lockstep (`bun.lock`, `package-lock.json`, `Cargo.lock`, `package.json`,
+`tauri.conf.json`, `Cargo.toml`, e tutto sotto `public/`, `dist/`,
+`node_modules/`). Ogni ramo differisce in quei file — versione auto-incrementata,
+bundle ricostruito, dipendenze rilockate — e contarli renderebbe il secondo caso
+impossibile da raggiungere. Un cambio di dipendenze vero si vede anche nel
+sorgente, quindi ignorare il manifest non nasconde lavoro.
+
+#### Scenario: ramo unito nel modo classico
+- **GIVEN** un ramo la cui punta è antenato di `main`
+- **WHEN** se ne chiede lo stato
+- **THEN** lo stato SHALL essere `merged`
+
+#### Scenario: ramo portato con squash
+- **GIVEN** un ramo la cui punta NON è antenato di `main`
+- **AND** ogni file sorgente che quel ramo ha cambiato è identico su `main`
+- **WHEN** se ne chiede lo stato
+- **THEN** lo stato SHALL essere `merged`
+- **AND** questo SHALL valere anche quando il commit dell'agente non esiste più
+  come oggetto, purché il suo contenuto sia riconoscibile su `main`
+
+#### Scenario: solo rumore generato
+- **GIVEN** un ramo che, tolti i percorsi generati e i lockfile, non cambia
+  nessun file sorgente
+- **THEN** lo stato SHALL essere `merged`: non c'è niente da perdere
+
+#### Scenario: il ramo non c'è
+- **GIVEN** un nome di ramo vuoto, o un ref che non risolve
+- **THEN** lo stato SHALL essere `gone`
+- **AND** «non c'è» e «non ho potuto guardare» NON SHALL essere lo stesso
+  valore: chi compone un messaggio di abbandono deve poterli distinguere,
+  perché il primo è un allarme e il secondo è ignoranza
+
+#### Scenario: il gemello riconosciuto dall'oggetto del commit
+- **GIVEN** un commit ricopiato su `main` dal land, con lo stesso oggetto e lo
+  stesso istante di autore
+- **WHEN** se ne cerca il gemello
+- **THEN** la ricerca SHALL essere a stringa fissa e non a espressione regolare:
+  l'oggetto di un commit è prosa e contiene parentesi, backtick e accenti, che
+  come regex sarebbero un'altra domanda — e a volte un errore
+
+### Requirement: LAND-02 — I commit PROPRI, e non quelli della sessione accanto
+
+Il sistema SHALL isolare i commit che appartengono a un task da quelli che il
+suo ramo ha semplicemente ereditato, e SHALL farlo sottraendo esplicitamente gli
+altri rami locali (`main..<ramo> --not <altri>`), non con `merge-base`. Un
+worktree nasce dall'`HEAD` del checkout condiviso e non da `main`: quello che
+`merge-base` chiama «il lavoro di questo ramo» include il lavoro di chiunque
+altro fosse parcheggiato lì.
+
+Ogni funzione di questa famiglia SHALL distinguere TRE risposte e mai due:
+il valore, `0`/`[]`/`false` come esito VERIFICATO, e `null` come «non
+contabile» — ramo assente, `main` che non risolve, cartella che non è un repo,
+git che ha sbagliato. Collassare «non lo so» su «zero» trasforma l'ignoranza in
+una misura, e la misura in un'accusa.
+
+Il commit di RESIDUO che la potatura del worktree lascia — soggetto letterale
+`Residuo non committato, messo al sicuro dalla potatura` — NON SHALL contare
+come lavoro proprio, e il filtro SHALL essere a stringa fissa.
+
+La gamma di diff da mostrare a chi rivede SHALL avere tre sorgenti in ordine di
+autorità — `worktree`, `landed-merge`, `delivery-commit` — e SHALL dichiarare
+quale ha usato, perché solo la prima include l'albero di lavoro.
+
+#### Scenario: un ramo che eredita lavoro di un'altra sessione
+- **GIVEN** un ramo nato dall'`HEAD` condiviso, con commit propri e commit altrui
+- **WHEN** se ne elencano i commit o se ne misura il diff
+- **THEN** SHALL comparire solo i commit propri, e la base SHALL essere il padre
+  del più vecchio commit proprio — non il merge-base con `main`
+
+#### Scenario: zero commit propri, verificato
+- **GIVEN** un ramo che non ha commit propri
+- **THEN** la risposta SHALL essere `[]` / `0` / `{commit: null, filesChanged: 0}`
+- **AND** NON SHALL essere `null`, e NON SHALL essere il diff di qualcun altro
+
+#### Scenario: non contabile
+- **GIVEN** un ramo cancellato, un `main` che non esiste, o una cartella che non
+  è un repository
+- **THEN** la risposta SHALL essere `null`
+- **AND** un `HEAD` staccato SHALL dare `null`, non zero
+
+#### Scenario: un commit radice
+- **GIVEN** un commit senza genitore
+- **THEN** il confronto SHALL partire dall'albero vuoto ottenuto da git stesso,
+  e NON da una costante sha1 — un repository sha256 non ce l'ha
+
+#### Scenario: il ramo si chiama come un file esistente
+- **GIVEN** un ramo il cui nome coincide con un percorso presente nell'albero
+- **THEN** la domanda SHALL essere normalizzata a `refs/heads/<nome>`, così che
+  git non debba indovinare se si intende il file o il ramo
+
+### Requirement: LAND-03 — Si pubblica il ramo CONSEGNATO, e la deriva si dichiara
+
+Il sistema SHALL scegliere il ramo da portare su `main` preferendo, quando
+esiste, quello registrato sulla card al momento della consegna, e non la punta
+del worktree vivo. La catena `task → topic → worktree` si rompe da sola —
+ri-dispatch, GC, liberazione del checkout — e il ramo registrato è ciò che le
+sopravvive.
+
+Ogni scostamento fra ciò che è stato consegnato e ciò che si sta portando SHALL
+essere DICHIARATO invece di essere risolto in silenzio: ramo consegnato che non
+esiste più, commit di consegna non più raggiungibile dopo una riscrittura,
+N commit aggiunti dopo la consegna.
+
+La risoluzione NON SHALL mai ripiegare sulla punta di `HEAD` del worktree: è
+esattamente il difetto che l'isolamento dei commit propri esiste per non
+ripetere.
+
+Un ramo registrato che non esiste più SHALL dare «niente da guardare», non
+«verificato: nessun commit proprio»: sono due risposte diverse e solo la seconda
+autorizza un giudizio.
+
+L'inventario dei rami SHALL abbinare un ramo a un task per ramo di consegna
+prima che per worktree, e NON SHALL mai abbinare per somiglianza di nome: un
+abbinamento sbagliato è peggio di nessun abbinamento.
+
+#### Scenario: il worktree non c'è più
+- **GIVEN** una card con un ramo di consegna registrato e nessun worktree vivo
+- **THEN** il ramo SHALL essere risolto dalla card, e la cartella SHALL restare
+  assente — mai ereditata dal ripiego
+
+#### Scenario: il ramo vivo e quello consegnato divergono
+- **GIVEN** un worktree vivo su un ramo diverso da quello consegnato, entrambi esistenti
+- **THEN** SHALL essere pubblicato quello CONSEGNATO
+- **AND** la differenza SHALL comparire come nota di deriva
+
+#### Scenario: commit aggiunti dopo la consegna
+- **GIVEN** un commit di consegna che è antenato della punta pubblicata, con N
+  commit più recenti
+- **THEN** la deriva SHALL dire quanti commit sono stati aggiunti DOPO la consegna
+
+#### Scenario: nessun ramo da nessuna parte
+- **GIVEN** una card senza worktree e senza ramo registrato, o con un ramo fatto
+  di soli spazi
+- **THEN** la risoluzione SHALL rispondere «nessuno», e NON SHALL interrogare git
+
+### Requirement: LAND-04 — Portarlo su `main` senza toccare il lavoro di nessun altro
+
+Il land SHALL essere una fusione, non uno schiacciamento del ramo dentro un
+commit anonimo: `git merge --no-ff` anche quando sarebbe possibile un
+fast-forward, perché il commit di merge è la traccia che rende l'atterraggio
+verificabile a posteriori. Quando il ramo porta commit misti — propri ed
+ereditati — SHALL essere pubblicato per `cherry-pick` dei soli commit propri,
+conservando autore e messaggio originali.
+
+Il land NON SHALL mai fondere sul checkout condiviso quando quel checkout non è
+già su `main`: SHALL creare una worktree usa-e-getta pinnata a `main`, e SHALL
+rimuoverla sempre, anche quando la fusione fallisce. Se il checkout È su `main`,
+SHALL pretendere un albero pulito.
+
+Un ramo INDIETRO rispetto a `main` SHALL essere riallineato fondendo `main`
+DENTRO il ramo — mai il contrario — e il riallineamento SHALL avvenire prima
+del controllo sulle collisioni di migration, così che i due lati vengano
+confrontati dopo essere stati messi in pari. Un worktree con lavoro non
+committato NON SHALL essere riallineato: non si fonde il WIP di qualcun altro.
+
+Ogni motivo per cui il land non è avvenuto SHALL avere un CODICE, e il codice
+SHALL decidere dove torna la card: i codici che descrivono una colpa del ramo
+(commit non isolabili, commit estranei) riaprono la card all'agente con
+un'istruzione di `git rebase main` — mai `git merge main` —; ogni altro codice,
+compreso uno sconosciuto, la lascia all'umano in `review`. «Non c'era niente da
+portare» e «il codice è fuori da `main`» NON SHALL essere la stessa risposta.
+Un ramo che non esiste più SHALL contare come «niente da portare» quando la card
+non ha MAI consegnato un commit: il 05/09/2026 la card 89a87bbf (un'analisi, il
+referto nel thread, ramo identico a `main` e potato dopo il primo land a vuoto)
+girava done → land → «ramo non confrontabile» → review a ogni approvazione, e
+nessuno poteva chiuderla. Con un commit di consegna registrato il ramo mancante
+SHALL restare un fallimento: è codice che può essere andato perso.
+
+Il land NON SHALL fare `push`: è un'operazione locale.
+
+«Misto» SHALL volere dire misto per CONTENUTO, non solo per discendenza. Un
+commit raggiungibile da un altro ramo locale può essere già su `main` sotto un
+altro sha: il 05/09/2026 un `pull --rebase` sul checkout condiviso ha riscritto
+i merge di land non ancora pushati, ogni ramo di card che aveva riallineato
+sul vecchio `main` ha tenuto gli originali, e il land ha cherry-pickato i soli
+commit propri su un `main` dal contesto spostato — conflitto su tre card di
+fila, mentre la fusione semplice era pulita. Prima di scegliere la via del
+cherry-pick, il land SHALL provare che i commit estranei portino qualcosa che
+`main` non ha: per patch (stesso diff a meno di blob e numeri di riga, con le
+baseline generate fuori dal conto) oppure per stage (applicato senza
+committare, niente in stage). Se nessuno porta niente, il ramo SHALL essere
+fuso con `--no-ff` come un ramo pulito.
+
+#### Scenario: misto per discendenza, non per contenuto
+- **GIVEN** un ramo i cui commit estranei hanno tutti una copia su `main` (stesso diff) o non mettono niente in stage
+- **THEN** il land SHALL fondere il ramo con `--no-ff`, senza cherry-pick dei commit propri
+
+#### Scenario: un commit estraneo porta contenuto
+- **GIVEN** un ramo con un commit estraneo che, applicato su `main`, mette qualcosa in stage
+- **THEN** il land SHALL pubblicare per cherry-pick i soli commit propri, come prima
+
+#### Scenario: fusione pulita
+- **GIVEN** un ramo avanti rispetto a `main`, senza conflitti
+- **THEN** il land SHALL usare `--no-ff`, e il risultato SHALL essere `merged`
+
+#### Scenario: conflitto
+- **GIVEN** una fusione che entra in conflitto
+- **THEN** SHALL essere eseguito `merge --abort` in ogni caso
+- **AND** `main` NON SHALL essersi mosso
+- **AND** un conflitto in fase di riallineamento SHALL nominare i file, non dire
+  genericamente «conflitto»
+
+#### Scenario: conflitto solo su una baseline generata
+- **GIVEN** un riallineamento il cui UNICO conflitto sta in una baseline scritta da uno script (bloat, identificatori, commenti)
+- **THEN** il land SHALL risolverla da sé: la copia di `main`, poi lo script che la scrive rieseguito nel ramo
+- **AND** il risultato SHALL essere `merged`, e la nota del riallineamento SHALL nominare la baseline rigenerata
+- **AND** se accanto alla baseline c'è un file di codice in conflitto, o lo script fallisce, SHALL valere il conflitto di prima, con l'albero pulito
+
+#### Scenario: commit non isolabili
+- **GIVEN** un ramo avanti rispetto a `main` di cui git non sa dire quali commit
+  siano propri
+- **THEN** il land SHALL fermarsi PRIMA di toccare `main`
+- **AND** il motivo SHALL dire sia che non si sa quali siano i suoi, sia che non
+  c'è niente da portare — sono due fatti e nessuno dei due basta da solo
+
+#### Scenario: collisione di migration
+- **GIVEN** un ramo e `main` che introducono una migration con lo stesso NOME
+- **THEN** il land SHALL fermarsi prima di qualunque merge o cherry-pick
+- **AND** due migration con lo stesso numero ma nomi diversi, o ereditate dallo
+  stesso lato, NON SHALL contare come collisione
+
+#### Scenario: il ramo non esiste più
+- **GIVEN** una card il cui ramo è stato potato
+- **WHEN** si tenta il land
+- **THEN** SHALL essere cercata una prova che il lavoro sia già dentro, nell'ordine:
+  discendenza del commit di consegna, identità del suo CONTENUTO su `main`, un
+  commit di merge che nomina la card, un commit su `main` con il titolo esatto
+  della card (confronto a stringa fissa, e un titolo vuoto non combacia con nulla)
+- **AND** solo se nessuna prova passa SHALL essere dichiarato «ramo mancante»
+
+#### Scenario: un cherry-pick che non ha su cosa appoggiarsi
+- **GIVEN** un cherry-pick che fallisce perché manca un commit di base
+- **THEN** l'esito SHALL distinguere questo caso da un conflitto vero, e dirlo
+
+### Requirement: LAND-05 — Il verdetto di atterraggio accusa solo quando ha una prova
+
+Il sistema SHALL tenere su ogni card chiusa uno di quattro stati —
+`landed`, `unlanded`, `unverifiable`, `superseded` — e SHALL trattarli come
+asimmetrici: `unlanded` è l'unico che ACCUSA, e ogni dubbio SHALL cadere su
+`unverifiable`. Un commit potato, un progetto che non risolve, un verdetto non
+decidibile o una supersessione sospetta SHALL dare `unverifiable`, mai
+`unlanded`.
+
+`superseded` NON SHALL mai essere prodotto dall'audit: lo scrive soltanto un
+gesto umano esplicito, e l'audit SHALL lasciare in pace le card che lo portano.
+Un rifiuto NON SHALL scriverlo nemmeno se richiesto.
+
+L'audit SHALL poter RITIRARE un'accusa: una card marcata `unlanded` SHALL
+restare fra i candidati anche quando non ha un commit registrato, altrimenti
+l'accusa resta in piedi per sempre proprio nel caso in cui è stata scritta per
+primo.
+
+Prima di accusare, il sistema SHALL fare una seconda domanda — più costosa e
+pagata SOLO su chi la prima dà per fuori — che cerca il contenuto del ramo
+dentro `main` per identità delle righe, non per discendenza. Uno squash-land,
+un cherry-pick, o una riga finita in un altro file devono poter assolvere.
+
+Il verdetto NON SHALL mai essere `landed` quando la fusione dice sì e `main`
+dice di no: se `main` non risponde, la risposta è `unverifiable`.
+
+L'audit SHALL trasmettere un aggiornamento solo per le card il cui stato è
+CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
+
+#### Scenario: uno squash-land non è un'accusa
+- **GIVEN** un ramo il cui contenuto è su `main` ma la cui discendenza dice di no
+- **THEN** il verdetto SHALL essere `landed`
+
+#### Scenario: il commit non c'è più
+- **GIVEN** una card il cui commit di consegna è stato potato
+- **THEN** il verdetto SHALL essere `unverifiable`
+- **AND** un commit di merge che nomina la card SHALL poterla assolvere lo stesso
+- **AND** quel merge NON SHALL ribaltare un `unlanded` già provato da un commit,
+  né ripagare un `landed` già dato
+
+#### Scenario: `main` ha rifatto lo stesso lavoro
+- **GIVEN** un ramo i cui file sono stati tutti riscritti su `main` dopo la sua
+  data, e il cui merge entrerebbe in conflitto
+- **THEN** il verdetto SHALL essere «superato», e SHALL nominare il commit che
+  ha superato — quello che tocca PIÙ file, e a parità il più recente
+- **AND** un ramo che aggiunge in fondo a un file toccato altrove NON SHALL
+  essere dichiarato superato
+
+#### Scenario: solo nel `main` locale non è atterrato
+- **GIVEN** un repository con `origin/main` e il lavoro di una card presente
+  solo nel `main` locale
+- **THEN** il verdetto NON SHALL essere `landed`: «atterrato» vuol dire su
+  `origin/main`
+
+#### Scenario: un land disfatto non è un land
+- **GIVEN** un commit di consegna che è un «Merge main» senza lavoro proprio, o
+  un merge della card poi revertito su `main`
+- **THEN** né la discendenza, né il merge che nomina la card, né il confronto
+  sul contenuto SHALL bastare per dare `landed`
+
+#### Scenario: la soglia è una misura, non un'opinione
+- **GIVEN** il confronto per contenuto fra ramo e `main`
+- **THEN** la decisione SHALL richiedere un numero minimo di righe distintive
+  cercate, sotto il quale la risposta è «non decidibile» e non «fuori»
+
+### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
+
+Il land SHALL essere serializzato per repository: tutte le fusioni toccano lo
+stesso checkout, quindi due land insieme si guastano a vicenda. La fila SHALL
+essere FIFO dentro la propria chiave, e chiavi diverse SHALL poter scorrere in
+parallelo.
+
+Due richieste di land per lo STESSO task SHALL restituire lo STESSO biglietto
+invece di accodarne un secondo: il doppio clic è un gesto solo.
+
+Un lavoro che esplode SHALL chiudere il PROPRIO biglietto con l'errore e
+lasciare che la fila prosegua.
+
+La finestra dei biglietti SHALL essere limitata, ma un biglietto ANCORA APERTO
+NON SHALL mai essere scartato da quel limite.
+
+#### Scenario: raffica
+- **GIVEN** N richieste di land accodate sulla stessa chiave
+- **THEN** SHALL uscire N esiti, e nessuno SHALL sovrapporsi a un altro
+
+#### Scenario: doppio clic
+- **GIVEN** due richieste per lo stesso task, la prima ancora in corso
+- **THEN** la seconda SHALL ricevere il biglietto della prima
+
+### Requirement: LAND-07 — Il verdetto si legge sulla SINGOLA card, e chi lo legge può agirci
+
+Un totale in cima alla board NON SHALL essere l'unico posto in cui compare un
+verdetto di mancato atterraggio: un totale non dice QUALE card. La card in `done`
+SHALL dirlo da sé, e SHALL nominare il ramo su cui il lavoro è rimasto.
+
+Il pannello di dettaglio SHALL ripetere l'avviso in cima E SHALL offrire
+l'AZIONE che lo risolve. Un avviso senza il gesto corrispondente è una diagnosi
+consegnata a chi non può curarla: il bottone che porta il lavoro su `main` era
+recintato dentro lo stato di review, quindi la banda diceva «landa il ramo» e non
+c'era niente da premere.
+
+Una card in `done` il cui lavoro È su `main` NON SHALL portare nessun allarme.
+Questa è la terza asserzione, e senza di lei le prime due passerebbero anche con
+un avviso incollato su OGNI card — una board che grida sempre è l'altro modo di
+mentire.
+
+#### Scenario: lavoro non atterrato
+- **GIVEN** una card in `done` il cui lavoro non è su `main`
+- **THEN** la card SHALL dirlo e nominare il ramo, e il dettaglio SHALL offrire il gesto che risolve
+
+#### Scenario: controllo negativo
+- **GIVEN** una card in `done` il cui lavoro è su `main`
+- **THEN** NON SHALL comparire nessun allarme
+
+### Requirement: LAND-08 — La regola che autorizza a CANCELLARE si prova su repository veri
+
+La regola che dichiara un ramo eliminabile SHALL essere provata su repository
+VERI e minuscoli, non su finzioni: è l'unico posto dove si può sbagliare in modo
+CARO.
+
+Il caso che conta SHALL essere il ramo ATTERRATO PER SCHIACCIAMENTO, che il
+criterio di antenato comune chiama vivo per sempre e che solo il criterio per
+CONTENUTO riconosce: se quel caso si rompe, il mucchio dei rami non cala mai.
+
+Il caso SIMMETRICO SHALL essere provato con la stessa cura: del LAVORO VERO letto
+come atterrato significa cancellare qualcosa che serviva.
+
+#### Scenario: un ramo atterrato per schiacciamento
+- **GIVEN** un ramo il cui contenuto è già su quello principale
+- **THEN** SHALL essere dichiarato eliminabile
+
+#### Scenario: lavoro non ancora atterrato
+- **GIVEN** un ramo con lavoro assente da quello principale
+- **THEN** NON SHALL essere dichiarato eliminabile
+
+### Requirement: LAND-09 — Il commit di consegna SHALL restare raggiungibile dopo il land
+
+Il land schiaccia e poi cancella il ramo (`worktree-manager.ts`, `git branch -D`):
+da quel momento il commit dell'agente non è raggiungibile da nessun ref, e la
+prima potatura di git se lo porta via. Misurato il 22/08 su questa board: 213
+`delivery_commit` su 286 puntano a un oggetto che nel repo non esiste più, e
+`git fsck --unreachable` non restituisce niente.
+
+Al momento in cui la consegna viene REGISTRATA, il sistema SHALL piantare un ref
+che tiene vivo l'oggetto — `refs/consegne/<taskId>` sullo sha consegnato — PRIMA
+di scrivere la colonna: la colonna è un puntatore, il ref è ciò che tiene in vita
+la cosa puntata, e nell'ordine inverso un incidente in mezzo lascia quaranta
+caratteri di niente.
+
+Il ref SHALL essere piantato da OGNI porta che registra una consegna (la cattura
+verso review e la passata di backfill), altrimenti resterebbero vive solo le
+consegne fotografate col worktree ancora in piedi, cioè non quelle a rischio.
+
+Un ref piantato non SHALL impedire una consegna: un errore di git si ingoia e la
+card resta registrata comunque.
+
+Il ref SHALL cadere quando la card è `done` da più della finestra di ritenzione
+(default 90 giorni, la stessa di `gc.pruneExpire`; `0` = mai). Tutto ciò che non
+si può datare — card sconosciuta al database, `done` senza data — SHALL essere
+TENUTO: lasciar cadere è irreversibile, tenere costa 41 byte.
+
+#### Scenario: consegna registrata, ramo cancellato, gc passato
+- **GIVEN** una card consegnata e il suo ref di consegna piantato
+- **WHEN** il ramo viene cancellato e git pota gli oggetti irraggiungibili
+- **THEN** `git cat-file -t <delivery_commit>` SHALL rispondere `commit`
+
+#### Scenario: senza il ref, sulla stessa sequenza
+- **GIVEN** una card consegnata senza ref piantato
+- **WHEN** il ramo viene cancellato e git pota gli oggetti irraggiungibili
+- **THEN** il commit di consegna NON SHALL essere più leggibile
+
+#### Scenario: card chiusa da più della finestra
+- **GIVEN** una card `done` da più giorni della finestra di ritenzione
+- **THEN** il suo ref di consegna SHALL essere lasciato cadere
+
+#### Scenario: card che il database non conosce
+- **GIVEN** un ref di consegna il cui task non è in questo database
+- **THEN** il ref NON SHALL essere lasciato cadere
+
+### Requirement: LAND-10 — Il land verifica l'ARTEFATTO, non il codice d'uscita
+
+Quando un land ricostruisce il client, il sistema SHALL controllare che il
+bundle SERVITO sia utilizzabile, e NON SHALL fidarsi del solo codice d'uscita
+del build.
+
+Un bundle e' rotto quando `index.html` manca, o quando manca uno degli asset
+che `index.html` referenzia: e' la definizione che si puo' misurare, perche' e'
+esattamente cio' che il browser va a chiedere.
+
+Misurato il 29/08/2026: dopo tre land di fila `public/assets/` era vuota e
+`public/index.html` sparito. `vite build` gira con `emptyOutDir` — svuota
+prima, scrive dopo — ed era stato ucciso in mezzo. Ogni cancello era verde e la
+card diceva «client ricostruito»: l'unica cosa rotta era la pagina che la gente
+carica.
+
+#### Scenario: il build esce zero e il bundle non c'e'
+- **GIVEN** un build che ritorna 0 e una `public/` senza `index.html`
+- **THEN** il land SHALL dichiarare il guasto invece di chiudere in silenzio
+
+#### Scenario: il build fallisce ma il bundle servito e' ancora buono
+- **GIVEN** un build non-zero e una `public/` completa di prima
+- **THEN** cio' che si serve NON SHALL essere peggiorato dal tentativo
+
+### Requirement: LAND-11 — Si pubblica un bundle COMPLETO, mai una cartella a meta'
+
+Il build SHALL scrivere altrove e SHALL pubblicare su `public/` solo quando
+l'artefatto e' completo, cosi' che la finestra in cui la cartella e' vuota non
+esista.
+
+L'ordine SHALL essere: prima tutto tranne `index.html`, poi `index.html`. Una
+pagina non puo' chiedere un asset che nessun `index.html` nomina ancora, quindi
+finche' l'ultimo file non e' al suo posto quello che si serve resta il bundle
+precedente, intero.
+
+Gli avanzi del bundle precedente SHALL essere rimossi solo dopo, e solo quando
+sono abbastanza vecchi da non poter essere richiesti da una pagina ancora
+aperta.
+
+Una finestra resta aperta per giorni, quindi lo sweep SHALL tenere gli asset
+delle GENERAZIONI che una finestra puo' ancora usare: quella servita, e quelle
+sostituite da meno di 3 giorni (`GENERATION_KEEP_MS`), al massimo 40 in tutto
+(`GENERATION_KEEP_COUNT`). Ogni pubblicazione scrive la sua generazione in
+`public/.bundle-generations.json` (riferimenti, elenco completo degli asset,
+`publishedAt`, `replacedAt`); l'orologio dei 3 giorni parte dalla sostituzione,
+non dalla pubblicazione. Un asset che nessuna generazione tenuta raggiunge e che
+ha passato la finestra di grazia SHALL essere rimosso. `check:bundle` SHALL
+leggere lo stesso registro, cosi' le generazioni tenute non spengono la misura
+di `total_assets`. Il registro NON SHALL essere servito dal server (un file che
+comincia con un punto alla radice non e' un asset).
+
+Il 29/09 lo sweep a 30 minuti aveva cancellato il pezzo del menu dei modelli
+che una finestra aperta da ore chiedeva ancora: il chip del modello non si
+apriva piu' («il selettore del modello non si apre proprio»).
+
+Raggiungibile SHALL voler dire raggiungibile lungo tutta la catena dei
+riferimenti (`import()` pigri, `modulepreload`, i font citati da un CSS), la
+stessa che il cancello del bundle usa per contare gli orfani: due definizioni
+diverse di orfano vogliono dire che il cancello conta un avanzo che lo sweep
+non toglie mai.
+
+#### Scenario: il build muore a meta'
+- **GIVEN** un build interrotto dopo aver scritto in staging
+- **THEN** `public/` SHALL contenere ancora il bundle precedente, completo
+
+#### Scenario: una finestra aperta da ore sopravvive a una pubblicazione
+- **GIVEN** una generazione pubblicata e sostituita 6 ore fa, i cui asset solo lei raggiunge
+- **WHEN** si pubblica una generazione nuova
+- **THEN** gli asset di quella generazione SHALL essere ancora in `public/assets`
+
+#### Scenario: una generazione oltre la ritenzione se ne va
+- **GIVEN** una generazione sostituita piu' di 3 giorni fa, oppure oltre le 40 piu' recenti
+- **WHEN** si pubblica una generazione nuova
+- **THEN** gli asset che solo lei raggiunge SHALL essere rimossi
+- **AND** `check:bundle` SHALL stampare un numero per `total_assets` senza
+  nessuna pulizia a mano
+
+### Requirement: LAND-12 — Un bundle rotto mentre il server e' SU e' un allarme
+
+Lo stato della cartella servita SHALL essere controllato periodicamente e SHALL
+essere leggibile: una riga di errore esplicita nel momento in cui si rompe e
+ripetuta finche' dura, una riga quando torna, e lo stato interrogabile da
+`/__daemon/healthz`.
+
+Il server nasconde bene questo guasto: risponde dall'ultima shell buona che ha
+in memoria, quindi il processo sembra sano mentre una finestra nuova prende un
+503. Senza qualcosa che misuri la cartella, nessuno lo sa.
+
+#### Scenario: la cartella si svuota mentre il server gira
+- **GIVEN** un server su e un `index.html` che sparisce
+- **THEN** SHALL comparire una riga d'errore che dice cosa manca, e
+  `healthz` SHALL dichiararlo
+
+### Requirement: LAND-13 — Un ramo che firma come un assistente non atterra
+
+Il land SHALL rifiutare un ramo se uno dei commit che porterebbe contiene una
+riga `Co-Authored-By` verso un assistente, o ha un autore diverso
+dall'identita' (`user.email`) del repo, e SHALL dirlo sulla card con lo sha e il
+motivo. Gli agenti del board SHALL partire con l'attribuzione di commit e PR
+spenta (`attribution` vuota nei settings passati con `--settings`). Il land NON
+SHALL riscrivere la storia: il ramo si corregge dall'agente.
+
+#### Scenario: un commit con la riga di attribuzione
+- **GIVEN** un ramo con un commit che termina con `Co-Authored-By: Claude`
+- **THEN** il land SHALL rifiutarlo con codice `attribution`, senza toccare main
+
+#### Scenario: un ramo pulito
+- **GIVEN** un ramo i cui commit hanno l'autore del repo e nessuna riga di attribuzione
+- **THEN** il land SHALL atterrarlo
+
+### Requirement: LAND-14 — Un land confermato arriva su origin, o lo dice
+
+Dopo un land confermato su main il server SHALL portare `main` su origin, solo
+fast-forward (mai forzato). Se il push fallisce la card SHALL avere
+`landing_state = 'unpushed'` e una riga nel thread col motivo, mai `landed` in
+silenzio; una spazzata periodica SHALL ritentare il push fast-forward e, a main
+su origin, riportare quelle card a `landed`.
+
+#### Scenario: push fallito
+- **GIVEN** un land confermato e un push che va in timeout
+- **THEN** la card SHALL dire `unpushed` e il thread SHALL nominare il motivo
+
+#### Scenario: origin divergente
+- **GIVEN** main locale e origin/main con storie divergenti
+- **THEN** il push NON SHALL partire e origin SHALL restare com'era
+
+### Requirement: LAND-15 — Una card rossa in review torna da sola all'agente
+
+Una card in review con la barra rossa sul commit che consegna (`checks_commit` =
+`delivery_commit`) SHALL tornare all'agente col log del comando rosso, senza un
+gesto di una persona. Dopo 3 rimandi senza una parola umana in mezzo la card
+SHALL restare in review con un `human_ask` che lo dice.
+
+#### Scenario: consegna dal nodo misurata rossa
+- **GIVEN** una card piantata da un nodo, entrata in review, la cui barra risulta rossa
+- **THEN** la spazzata SHALL portarla in lavorazione col log, e un rosso di un commit precedente NON SHALL muoverla
+
+### Requirement: LAND-16 — Il lavoro accettato passa dalla fase CI e il «sì» sopravvive al rosso
+
+Su una board con righe CI, ogni land chiesto SHALL mettere la card nella colonna
+`ci` con `land_intent`; la coda SHALL misurare i rami accettati insieme a
+`origin/main` in un commit di integrazione e atterrarli solo se è verde. Un rosso
+o un conflitto SHALL rimandare all'agente tenendo `land_intent`, e la consegna
+verde successiva SHALL rientrare in fase CI senza review umana, salvo `human_ask`.
+Un rifiuto con commento di una persona SHALL togliere `land_intent`.
+
+#### Scenario: lotto rosso
+- **GIVEN** quattro card accettate di cui una rompe la CI
+- **THEN** il lotto SHALL dimezzarsi finché quella resta sola; le altre SHALL atterrare
+
+#### Scenario: fix dopo l'ok
+- **GIVEN** una card approvata da una persona e rimandata per un rosso
+- **THEN** la sua riconsegna verde SHALL atterrare senza un nuovo gesto della persona
+
+#### Scenario: coda di merge accesa, la misura di integrazione si salta
+- **GIVEN** un repo con la merge queue di GitHub certamente accesa su main (stato `on`, mai `unknown`) e una card accettata in fase CI
+- **THEN** la fase SHALL saltare la misura di integrazione e far partire il land via PR e coda, dove il gruppo di merge è la prova; un gruppo rosso SHALL tornare alla card come un land fallito (LAND-23)
+- **AND** con coda spenta o stato sconosciuto la misura SHALL restare quella di sempre
+
+#### Scenario: una nota dell'automazione non è la parola di una persona
+- **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
+- **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
+
+### Requirement: LAND-17 — Le card tecniche atterrano da sole
+
+Una consegna SHALL aspettare una persona solo se tocca interfaccia, sito
+pubblico, ciò che raggiunge persone, sicurezza e soldi, dipendenze o il giudice
+(`personPlace`); il resto SHALL atterrare da solo con la barra verde.
+
+#### Scenario: codice tecnico contro posto di una persona
+- **GIVEN** una consegna verde che tocca solo `server/lib/git-numstat.ts`
+- **THEN** SHALL atterrare da sola; la stessa con `client/src/App.tsx` o `.github/workflows/ci.yml` SHALL aspettare una persona
+
+### Requirement: LAND-18 — Un ramo portato su un'altra macchina atterra o si rifiuta, mai si accetta
+
+Una card senza `deliveryBranch` ma con `priorBranch` SHALL atterrare quel ramo,
+preso anche da origin, oppure SHALL tornare in review col motivo; NON SHALL
+essere accettata come «niente da atterrare». Il land SHALL rifiutare con
+`branch-stale` solo quando origin porta patch che il ramo locale non ha (un ramo
+solo ribasato atterra), e SHALL rifiutare con `delivery-absent` quando il commit
+consegnato non c'è in questo checkout (un impianto dal nodo fallito).
+
+#### Scenario: ramo solo su origin
+- **GIVEN** una card con `deliveryBranch` nullo e `priorBranch` presente solo su origin
+- **THEN** il land SHALL portarne i commit su main
+
+#### Scenario: ramo ribasato dopo il push
+- **GIVEN** un ramo pushato, poi ribasato su un main più nuovo
+- **THEN** il land SHALL atterrarlo
+
+#### Scenario: impianto fallito
+- **GIVEN** una card rimandata indietro il cui giro sul nodo torna senza impianto
+- **THEN** il land NON SHALL atterrare il ramo del giro precedente
+
+### Requirement: LAND-19 — Un worktree usa-e-getta tagliato a metà non blocca il land
+
+Il rilascio di un worktree usa-e-getta (check dei nodi, riallineamento, land)
+SHALL togliere prima la registrazione da git e solo dopo cancellare la cartella:
+un rilascio interrotto (spegnimento del server, processo ucciso) NON SHALL
+lasciare un worktree ancora registrato sul ramo e mezzo vuoto, che il land
+leggerebbe come «file non committati».
+
+#### Scenario: rilascio interrotto a metà
+- **GIVEN** il worktree dei check di una consegna da nodo, rilasciato e interrotto in un punto qualunque
+- **WHEN** il land di quella card porta il ramo su main
+- **THEN** il land SHALL riuscire senza «file non committati»
+
+### Requirement: LAND-20 — Nessun checkout usa-e-getta dei nodi sopravvive al server che lo ha aperto
+
+Il checkout su cui si misura una consegna da nodo SHALL sparire dal disco e da
+`git worktree list` anche quando il processo che lo ha aperto muore a metà misura
+(riavvio, uccisione) o il suo `git worktree add` si ferma a metà: al riavvio il
+server SHALL scartare ogni checkout della propria cartella che non sta usando.
+La spazzata NON SHALL toccare i checkout di un altro server (un server di test
+con la sua `TOPICS_HOME`, nello stesso `$TMPDIR`).
+
+#### Scenario: checkout lasciati da un processo morto
+- **GIVEN** un checkout intero e registrato, la copia messa da parte da un rilascio interrotto e una cartella svuotata senza `.git`
+- **WHEN** il server riparte
+- **THEN** la cartella dei checkout SHALL essere vuota e `git worktree list` SHALL mostrare solo il checkout principale
+
+#### Scenario: checkout in uso
+- **GIVEN** una misura che apre il suo checkout mentre la spazzata d'avvio gira, o il checkout di un altro server
+- **THEN** la spazzata NON SHALL toccarlo
+
+### Requirement: LAND-21 — Un land con PR aperta passa da GitHub, così main non rifà la CI
+
+Un land con una PR aperta, la cui testa coincide con il commit da unire e con
+main locale non avanti rispetto a origin, SHALL passare dall'unione automatica di
+GitHub: il commit su main ha lo stesso albero della merge ref già provata. Quando
+non c'è una PR, la testa della PR è un altro commit o main locale è avanti, il
+land SHALL ricadere sul merge locale. Se GitHub non unisce entro il tempo
+concesso, l'unione automatica SHALL essere spenta e il land risulta saltato col
+motivo reale.
+
+#### Scenario: PR con testa uguale al commit da unire
+- **GIVEN** una PR aperta con testa uguale al commit da landare e main non avanti
+- **WHEN** il land parte
+- **THEN** SHALL unire GitHub, non il merge locale
+
+#### Scenario: nessuna PR, testa diversa o main avanti
+- **GIVEN** nessuna PR, oppure una testa diversa, oppure main locale avanti
+- **WHEN** il land parte
+- **THEN** SHALL ricadere sul merge locale
+
+### Requirement: LAND-22 — Una CI senza verdetto trattiene il land, non lo passa per verde
+
+Su una board in `ciPhase: after`, un land chiesto da una persona (bottone, quick
+reply, trascinamento in Done, `POST …/land`) SHALL aspettare quando il verdetto
+è `unknown` e almeno una riga `github-ci:*` è `notMeasured`: niente merge, il
+`land_intent` SHALL restare, e la card SHALL portare una nota che nomina il
+commit. Il controllo SHALL stare nel collo di bottiglia comune a tutti questi
+gesti, non in `checksRedGate`, che accusa solo `fail`. SHALL restare esenti: un
+`force` esplicito, `superseded`, la card che ripara una `main-ci-red`, il modo
+`before` e una board senza righe CI. Le run completate senza nessun job sul
+commit consegnato SHALL essere rilanciate da sole, al massimo un tentativo ogni
+dieci minuti e sei per commit, contati sulla card; una run con job, rossa
+inclusa, NON SHALL essere rilanciata.
+
+#### Scenario: check muti, approve umano
+- **GIVEN** una card in review con verdetto `unknown` e una riga `github-ci:*` `notMeasured`
+- **WHEN** una persona approva, manda `POST …/land` o la trascina in Done
+- **THEN** NON SHALL fondere nulla; la card SHALL restare con `land_intent` e la nota
+
+#### Scenario: il gesto esplicito passa comunque
+- **GIVEN** la stessa card
+- **WHEN** il gesto è `POST …/land` con `force: true` (bottone «Landa comunque» o «Landa e pubblica»)
+- **THEN** SHALL fondere
+
+#### Scenario: «Approva comunque» non promette un merge
+- **GIVEN** la stessa card, su una board in `ciPhase: after`
+- **WHEN** una persona manda `POST …/review` con `approve` e `force: true` («Approva comunque»)
+- **THEN** la nota della trattenuta NON SHALL indicare questo gesto come la via per fondere: la via è «Landa comunque»
+
+#### Scenario: le esenzioni restano esenti
+- **GIVEN** una card `superseded`, una card `main-ci-red:`, una board in modo `before`, o una board senza righe CI
+- **THEN** NON SHALL applicarsi questa trattenuta
+
+### Requirement: LAND-23 — Con la merge queue il land passa da PR e coda
+
+Quando `main` del repo di origin è dietro la merge queue di GitHub (GraphQL
+`mergeQueue(branch:"main")` non nullo, risposta tenuta in cache qualche minuto),
+il land NON SHALL spingere `main` né fondere in locale: SHALL pubblicare il
+commit da landare sul ramo della card, aprire o riusare la sua PR verso main e
+metterla in coda con `gh pr merge --auto` senza metodo né messaggio. La card
+SHALL restare in consegna finché la PR è MERGED, poi SHALL seguire il percorso
+di sempre (main locale in fast-forward sul commit della coda, Done, rilascio).
+Una PR uscita dalla coda senza unione o chiusa SHALL tornare sulla card come un
+land fallito. La spazzata dei main non pubblicati NON SHALL tentare il push e
+NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
+comportamento SHALL restare quello di LAND-14 e LAND-21.
+
+#### Scenario: coda attiva, il land mette in coda
+- **GIVEN** un repo con la merge queue su main e una card pronta al land
+- **WHEN** il land parte
+- **THEN** SHALL mettere in coda la PR senza `--merge` e la card SHALL restare in attesa, senza push di main
+
+#### Scenario: coda attiva, PR scartata o chiusa
+- **GIVEN** una PR messa in coda dal land
+- **WHEN** la coda la scarta per un gruppo rosso o qualcuno la chiude
+- **THEN** il land SHALL risultare fallito col motivo, senza ricadere sul merge locale
+
+#### Scenario: coda attiva, main locale indietro
+- **GIVEN** la merge queue su main e main locale indietro rispetto a origin
+- **WHEN** passa la spazzata dei main non pubblicati
+- **THEN** NON SHALL esserci push né segnalazione di guasto
+
+#### Scenario: stato della coda sconosciuto
+- **GIVEN** la domanda a GitHub sulla merge queue di main fallisce (rete, 502, quota GraphQL)
+- **WHEN** il land o la spazzata dei main partono
+- **THEN** SHALL valere l'ultima risposta letta, anche oltre la cache, finché una domanda riuscita non dice altro
+- **AND** senza nessuna risposta mai letta NON SHALL esserci merge locale né push di main: la card SHALL restare in attesa col motivo e il land SHALL riprovare al giro successivo
+
+#### Scenario: riavvio del server con la PR in coda o già unita
+- **GIVEN** il server riparte mentre la PR della card è in coda, già unita, o scartata
+- **WHEN** il land riparte
+- **THEN** lo stato SHALL leggersi da GitHub (ultima PR del ramo, qualunque stato), non dalla memoria del processo
+- **AND** una PR MERGED che contiene il commit della card SHALL dare la card unita senza aprire una PR nuova; una PR ancora in coda SHALL dare attesa; una PR aperta uscita dalla coda o chiusa senza unione SHALL dare un land fallito
+
+#### Scenario: riavvio del server con GitHub irraggiungibile
+- **GIVEN** l'ultima risposta letta sulla merge queue di un repo (on/off e quando) è scritta sotto la cartella di stato del server
+- **WHEN** il server riparte e la domanda a GitHub fallisce
+- **THEN** la risposta scritta SHALL valere come ultima nota: con «off» il land SHALL seguire il percorso senza coda, con «on» SHALL mettere in coda
+- **AND** senza nessuna risposta mai scritta SHALL valere lo scenario «stato della coda sconosciuto»
+
+#### Scenario: PR unita con testa diversa e commit non ancora in locale
+- **GIVEN** la PR del ramo è MERGED ma la sua testa non è il commit della card
+- **WHEN** il land decide se la card è unita
+- **THEN** SHALL prima scaricare da origin main e la testa della PR; se il fetch fallisce la card SHALL restare in attesa e il land SHALL riprovare, senza dirla unita né aprire una PR nuova
+- **AND** se il commit della card è nella testa o nel commit di unione la card SHALL risultare unita; se ha commit nuovi oltre la PR unita NON SHALL risultare unita e quei commit SHALL andare su una PR nuova

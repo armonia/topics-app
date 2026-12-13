@@ -1,0 +1,466 @@
+/**
+ * task-dispatcher-overflow.ts: moving a waiting card to a seat on another machine.
+ * 
+ * Origin and branch readiness caches, the per-round overflow clocks, machine load
+ * and the reassignment away from a forbidden machine.
+ */
+import { type Task } from "./tasks";
+import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
+import { nodeBlocked, wakeBreaker, wakeProbe } from "./wake-breaker";
+import { setNodeWaking } from "./dispatch-block-signal";
+import { defaultLifecycleHooks } from "./lifecycle-hooks";
+import { homedir } from "node:os";
+import { needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
+import { capabilityWaitReason, missingCapabilities } from "./machine-capabilities";
+import { providerHold } from "../lib/provider-hold";
+import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
+import type { DispatcherCtx } from "./task-dispatcher-context";
+
+export function createOverflow(ctx: DispatcherCtx) {
+  const { clock, delegatedPolicy, deps, floorBlockSent, inFlight, log, memoryHeldCards, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds } = ctx.core;
+
+  const phantomBranches = new Map<string, Set<string>>();
+
+  /**
+   * A card that runs on ANOTHER machine (a paired node, or the Cloud Claude
+   * runtime): `remoteLaunch` takes it over and this Mac spends no process, no
+   * worktree and no gigabyte on it. Every gate that measures THIS machine's RAM
+   * and CPU (the memory floor, the resources budget, the heavy hold, the ramp)
+   * describes nothing about it, so they hold local cards only; a full disk, the
+   * spend brakes and the plan window still hold it. The machine must answer at
+   * an address, the same population `RUNS_HERE_SQL` leaves out of the census: a
+   * stale row of this Mac (one per hostname) has none. An unknown local id or
+   * address reads as local: the gates stay on rather than open.
+   */
+  /** The card's pinned machine declares 0 slots: it takes no new card, pinned ones included. */
+  function pinnedMachineDrained(task: Task): boolean {
+    if (!task.machineId || !deps.overflowMachines) return false;
+    try { return deps.overflowMachines().some((m) => m.id === task.machineId && m.slots === 0); } catch { return false; }
+  }
+  /**
+   * The card's pinned machine already runs as many cards as it has seats: the card
+   * stays in Todo and no attempt is spent, instead of being claimed, refused at the
+   * node and counted as a failed start. Cards of an unknown machine are not held.
+   */
+  function pinnedMachineFull(task: Task): boolean {
+    if (!task.machineId || !deps.overflowMachines) return false;
+    try {
+      const m = deps.overflowMachines().find((x) => x.id === task.machineId);
+      if (!m || m.slots === undefined) return false;
+      const running = deps.svc.countRunningOnMachine(task.machineId, task.id);
+      const seats = effectiveSlots(m, running);
+      if (seats <= 0) return false;
+      return running >= seats;
+    } catch { return false; }
+  }
+  /**
+   * A Todo card pinned to a machine that cannot run it (zero slots, or offline
+   * with no way to wake it) moves to an allowed machine, or back here when none
+   * is free, instead of waiting for ever. Delegated and mirror cards are bound
+   * to their machine and stay. `true` = the card moved.
+   */
+  const boundNoted = new Set<string>();
+  function reassignFromForbidden(
+    t: Task,
+    settings: { dispatchModel?: string | null },
+  ): boolean {
+    if (!t.machineId || !deps.overflowMachines) return false;
+    if (delegatedPolicy(t) !== undefined || t.claudeTaskId?.startsWith("node-run:")) return false;
+    let machines: OverflowMachine[] = [];
+    try { machines = deps.overflowMachines(); } catch (err) { log("reassign: machine list failed", err); return false; }
+    const pinned = machines.find((m) => m.id === t.machineId);
+    const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
+    if (!pinned) return false;
+    const now = clock();
+    const mute = machineMute(pinned, now);
+    if (!(machineForbidden(pinned, nodeBlocked) || machineLacksModel(pinned, wantedModel) || mute)) return false;
+    // A mute machine keeps the cards that are bound to it, and the thread says why (once per card).
+    if (mute && !machineForbidden(pinned, nodeBlocked) && !machineLacksModel(pinned, wantedModel)) {
+      const bound = pinBoundReason({ ...t, description: t.description ?? t.descriptionPreview }, pinned, machines.filter((m) => m.id !== pinned.id));
+      if (bound) {
+        if (!boundNoted.has(t.id)) {
+          boundNoted.add(t.id);
+          try { deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: pinBoundNote(pinned.name, bound) }); } catch (err) { log(`reassign: note on ${t.id} failed`, err); }
+        }
+        return false;
+      }
+    }
+    let cloudCredit = true;
+    try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
+    const origin = overflowOriginOf(t.projectId);
+    // A sleeping node whose last wake failed is no target here either (same rule as the overflow).
+    const target = pickReassignTarget(machines.filter((m) => m.id === pinned.id || !wakeFailedAsleep(m)), pinned.id, {
+      cloudCredit,
+      githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
+      model: t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null),
+      load: machineLoad,
+      wakeBlocked: nodeBlocked,
+      requires: t.requires,
+    });
+    try {
+      const moved = deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { machineId: target?.id ?? null } });
+      ctx.queue.emit(moved);
+      deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: reassignNote(pinned.name, target?.name ?? null, mute && !machineForbidden(pinned, nodeBlocked) ? Math.round((now - (pinned.lastHeartbeatMs ?? now)) / 60_000) : undefined) });
+    } catch (err) { log(`reassign: move of ${t.id} failed`, err); return false; }
+    log(`reassign: ${t.id} left ${pinned.name}, now ${target?.name ?? "local"}`);
+    return true;
+  }
+  /** Is the cloud known to refuse this project's repository for the account that would launch? Read fresh, never cached with the origin. */
+  function cloudRefusesProject(projectId: string): boolean {
+    try { return deps.cloudRefusesProject?.(projectId) ?? false; } catch { return false; }
+  }
+  function isRemoteTask(task: Task): boolean {
+    if (!task.machineId) return false;
+    // «This Mac only» beats a leftover machine from an earlier node run: the card starts here
+    // from the next round (a card with a node run alive is not in todo, so it stays remote and is not touched).
+    if (task.stayLocal && task.status === "todo") return false;
+    let localMachine: string | null = null;
+    let address: string | null = null;
+    try { localMachine = deps.node?.localMachineId?.() ?? null; } catch { /* Treat an unknown local id conservatively. */ }
+    try { address = deps.node?.baseUrlOf(task.machineId) ?? null; } catch { /* Same: no address, no exemption. */ }
+    return localMachine !== null && task.machineId !== localMachine && !!address;
+  }
+  function beginOverflowRound(projectId: string): number {
+    const n = (overflowRounds.get(projectId) ?? 0) + 1;
+    overflowRounds.set(projectId, n);
+    return n;
+  }
+  function overflowOriginOf(projectId: string): { ok: boolean; github: boolean } {
+    const known = overflowOrigin.get(projectId);
+    if (known && clock() - known.at < 10 * 60_000) return known;
+    const node = deps.node;
+    if (node && !overflowOriginPending.has(projectId)) {
+      overflowOriginPending.add(projectId);
+      Promise.resolve()
+        .then(() => node.originUrlOf(projectId))
+        .then(async (origin) => {
+          const github = !!origin && !!(await Promise.resolve(deps.githubOriginOf?.(projectId)).catch(() => false));
+          overflowOrigin.set(projectId, { ok: !!origin, github, at: clock() });
+        })
+        .catch(() => { overflowOrigin.set(projectId, { ok: false, github: false, at: clock() }); })
+        .finally(() => { overflowOriginPending.delete(projectId); });
+    }
+    return known ?? { ok: false, github: false };
+  }
+  /**
+   * `true` only before this project's origin has EVER resolved (the lookup
+   * `overflowOriginOf` just kicked off is still in flight). SURFACED 2026-11-13:
+   * a fresh server's first dispatch tick for a project reads `origin.ok` as
+   * `false` while that lookup is pending, which is "unknown", not "no origin" -
+   * and a card that would otherwise move to a free node/cloud seat fell
+   * through to the Mac instead, on the one tick that mattered, because nothing
+   * told the caller the difference. Used to make THAT card wait one round for
+   * the answer instead of starting locally on a guess.
+   */
+  function overflowOriginUnresolved(projectId: string): boolean {
+    // `overflowOriginOf` is what actually KICKS OFF the lookup (its early
+    // return otherwise never runs when a card takes the deferral below
+    // instead of reaching `overflowCardToFreeSeat`, which is the only other caller):
+    // called here for that side effect too, not only to read the cache.
+    overflowOriginOf(projectId);
+    return !overflowOrigin.has(projectId);
+  }
+  /** Is there a seat on some OTHER online machine right now, origin aside -
+   *  cheap enough to ask before deciding whether a cold origin cache is worth
+   *  waiting out. */
+  function anyOverflowSeatElsewhere(localId: string | null, skipMachineIds?: readonly string[] | null): boolean {
+    if (!deps.overflowMachines) return false;
+    let machines: OverflowMachine[] = [];
+    try { machines = deps.overflowMachines(); } catch { return false; }
+    return machines.some((m) => m.id !== localId && !skipMachineIds?.includes(m.id) && m.online && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id)));
+  }
+  function overflowBranchReady(t: Task): boolean | null {
+    // A recorded branch that exists nowhere (the working tree is gone and it
+    // never reached origin) must not hold the card for ever: the next candidate
+    // (`priorBranch`) carries, and with none left the card goes as it is.
+    const branch = carriedBranch(t, phantomBranches.get(t.id));
+    if (!branch) return true;
+    const ensure = deps.node?.ensureBranchOnOrigin;
+    // No way to push: the card cannot carry its branch, so it does not leave.
+    if (!ensure) return false;
+    const known = overflowBranch.get(t.id);
+    if (known && known.branch === branch && clock() - known.at < 60_000) return known.ok;
+    if (!overflowBranchPending.has(t.id)) {
+      overflowBranchPending.add(t.id);
+      Promise.resolve()
+        .then(() => ensure({ projectId: t.projectId, branch }))
+        .then((r) => {
+          if (!r.ok && r.reason === BRANCH_NOWHERE_REASON) {
+            const set = phantomBranches.get(t.id) ?? new Set<string>();
+            set.add(branch);
+            phantomBranches.set(t.id, set);
+            overflowBranch.delete(t.id);
+            log(`overflow: ${t.id} names ${branch}, which exists nowhere: falling back to the next branch it carries`);
+            return;
+          }
+          overflowBranch.set(t.id, { branch, ok: r.ok, reason: r.ok ? "" : r.reason, at: clock() });
+          if (!r.ok) log(`overflow: ${t.id} stays, its branch ${branch} cannot reach origin: ${r.reason}`);
+        })
+        .catch((err) => { overflowBranch.set(t.id, { branch, ok: false, reason: String(err), at: clock() }); })
+        .finally(() => { overflowBranchPending.delete(t.id); });
+    }
+    return null;
+  }
+  /**
+   * The cards a machine is carrying right now: every live card that names it
+   * (in Todo or in progress), not only the runs alive in this process. A PC
+   * that does not answer, or sleeps, sends its cards back to the queue with a
+   * deferral (`deferForSilentNode`): counted by live runs it read as empty and
+   * took six cards on two slots, and each wake-up only added more.
+   * A run resting over there (a declared wait, a question to a person) gives
+   * its seat back in both reads, and takes it again when its chip says it works.
+   */
+  function machineLoad(machineId: string): number {
+    let n = 0;
+    let resting: ReadonlySet<string> = new Set();
+    try {
+      n = deps.svc.countOnMachine(machineId);
+      resting = new Set(deps.svc.restingOnMachine(machineId));
+    } catch { n = Number.POSITIVE_INFINITY; }
+    const prefix = `node:${machineId}:`;
+    let live = 0;
+    for (const [taskId, slot] of inFlight) {
+      if (resting.has(taskId)) continue;
+      if (slot.node?.machineId === machineId || slot.sessionKey.startsWith(prefix)) live += 1;
+    }
+    return Math.max(n, live);
+  }
+  /** The memory floor held this card in this round. */
+  function markMemoryHeld(t: Task, round: number): void {
+    memoryHeldCards.set(t.id, { projectId: t.projectId, round });
+  }
+  /** A card that leaves Todo (or comes back to it) is no longer a held one. */
+  function forgetOverflowClock(taskId: string): void {
+    memoryHeldCards.delete(taskId);
+    overflowBranch.delete(taskId);
+    phantomBranches.delete(taskId);
+  }
+  /** Boards that will not tick this pass hold nothing by memory: their records go. */
+  function pruneOverflowClocksOutside(ticking: ReadonlySet<string>): void {
+    for (const [id, e] of [...memoryHeldCards]) if (!ticking.has(e.projectId)) forgetOverflowClock(id);
+  }
+  /** End of a round on `projectId`: a card this round did not mark held loses its record. */
+  function pruneOverflowClocks(projectId: string, round: number): void {
+    for (const [id, e] of [...memoryHeldCards]) {
+      if (e.projectId === projectId && e.round !== round) memoryHeldCards.delete(id);
+    }
+    for (const id of [...overflowBranch.keys()]) if (!memoryHeldCards.has(id)) overflowBranch.delete(id);
+  }
+  /**
+   * THE OVERFLOW'S MOVE for one local card: as soon as a machine has a free
+   * seat for it (`pickOverflowMachine`) the card goes there, whatever this
+   * Mac's memory floor is doing. `true` = the card now runs elsewhere, and the
+   * caller sends it down the remote lane in this same round. `round.no` is the
+   * board's round, `round.moved` its moves so far.
+   */
+  /**
+   * Not a seat: a node whose last wake / node-prep failed with no beat of its own since
+   * (online or not). Moving a card there only costs a slot and a wake until it answers again.
+   */
+  function wakeFailedAsleep(m: OverflowMachine): boolean {
+    return m.kind === "node" && wakeBreaker.hasFailed(m.id);
+  }
+  /**
+   * WAKING IS NOT ASSIGNING. A sleeping node never gets a card; the `node-run` hook is run for it
+   * alone, at most once per `wakeProbe` interval (backoff while it stays mute), and the card waits
+   * in the queue or goes elsewhere. It is given the node only once the node beats.
+   */
+  function probeSleepingNode(t: Task, machines: readonly OverflowMachine[], model: string | null): void {
+    const m = pickNodeToWake(machines, { model, load: machineLoad, due: (id) => wakeProbe.due(id) });
+    if (!m || !deps.node) return;
+    const hooks = deps.node.hooks ?? defaultLifecycleHooks();
+    wakeProbe.begin(m.id);
+    let baseUrl = "";
+    try { baseUrl = deps.node.baseUrlOf(m.id) ?? ""; } catch { /* the hook still runs, without the address */ }
+    log(`overflow: wake probe for ${m.name}, no card moves there until it beats`);
+    Promise.resolve(hooks.run("node-run", {
+      hook_event_name: "node-run",
+      session_id: `wake-probe:${m.id}`,
+      cwd: deps.node.projectPathOf?.(t.projectId) ?? "",
+      task_id: "",
+      project_id: t.projectId,
+      machine_id: m.id,
+      machine_name: m.name,
+      node_base_url: baseUrl,
+      origin_url: "",
+      git_author_name: "",
+      git_author_email: "",
+    })).then((r) => { if (!r.ok) wakeBreaker.failure(m.id); })
+      .catch((err) => log(`overflow: wake probe for ${m.name} failed to start`, err));
+  }
+  /** The queue reason of a card kept waiting while a sleeping node is woken: which node, and when the next probe is. */
+  function noteNodeWaking(t: Task, machines: readonly OverflowMachine[]): void {
+    const m = machines.find((x) => x.kind === "node" && !x.online && x.wakeable && wakeProbe.nextAt(x.id) !== null);
+    const at = m ? wakeProbe.nextAt(m.id) : null;
+    setNodeWaking(t.id, m && at !== null ? { node: m.name, nextAt: new Date(at).toISOString() } : null);
+  }
+  function overflowCardToFreeSeat(
+    t: Task,
+    settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; dispatchModel?: string | null },
+    round: { no: number; moved: number },
+  ): boolean {
+    if (!deps.overflowMachines || !deps.node) return false;
+    let localId: string | null = null;
+    try { localId = deps.node.localMachineId?.() ?? null; } catch { /* unknown: no move */ }
+    // A delegated card's authority names THIS machine (`policy.machineId`):
+    // moved, it would be parked over there as no longer valid.
+    const delegated = delegatedPolicy(t) !== undefined;
+    const card = { ...t, delegated, description: t.description ?? t.descriptionPreview };
+    const repo = repoOf(t);
+    const bridge = macBridgeFor(t);
+    if (!localId || !overflowEligible(card, settings, localId, repo, bridge)) {
+      memoryHeldCards.delete(t.id);
+      if (localId) noteTextHold(t, card, settings, localId, repo);
+      return false;
+    }
+    // Asked from the first round that sees the card, so the answer is in by the time it matters.
+    const origin = overflowOriginOf(t.projectId);
+    if (!origin.ok) return false;
+    if (round.moved >= OVERFLOW_MAX_PER_ROUND) return false;
+    // Its own branch reaches origin first; `null` = the push is under way.
+    if (overflowBranchReady(t) !== true) return false;
+    let machines: OverflowMachine[] = [];
+    // MACHINE-20: a declared card goes only where nothing it needs is missing.
+    // A card that leaves only through the Mac bridge goes only to the cloud: the bridge serves cloud sessions.
+    const cloudOnly = needsMacBridge(card, repo);
+    try { machines = deps.overflowMachines().filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires)); } catch (err) { log("overflow: machine list failed", err); return false; }
+    let cloudCredit = true;
+    try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
+    const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
+    // The first beat after a wake: the probe series restarts, so the node is not held by an old backoff.
+    for (const m of machines) if (m.kind === "node") wakeProbe.settle(m.id);
+    const target = pickOverflowMachine(machines.filter((m) => !wakeFailedAsleep(m)), {
+      cloudCredit,
+      githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
+      // The model the run would use: the card's, else the board's (`auto` = no choice).
+      model: wantedModel,
+      // Read after this round's own moves: they are written before the next card is asked.
+      load: machineLoad,
+      wakeBlocked: nodeBlocked,
+    });
+    if (!target) {
+      probeSleepingNode(t, machines, wantedModel);
+      noteNodeWaking(t, machines);
+      return false;
+    }
+    setNodeWaking(t.id, null);
+    let moved: Task | null = null;
+    try { moved = deps.svc.overflowToMachine({ taskId: t.id, machineId: target.id, localMachineId: localId }); }
+    catch (err) { log(`overflow: move of ${t.id} failed`, err); return false; }
+    if (!moved) return false;
+    round.moved += 1;
+    memoryHeldCards.delete(t.id);
+    overflowBranch.delete(t.id);
+    floorBlockSent.delete(t.id);
+    log(`overflow: ${t.id} moved to ${target.name} (${target.kind}), a free seat there`);
+    ctx.queue.emit(moved);
+    try {
+      deps.svc.addComment({
+        taskId: t.id,
+        author: "system",
+        kind: "service",
+        content: overflowNoteImmediate(target.name),
+      });
+    } catch { /* the move stands without its line */ }
+    return true;
+  }
+  /** The Mac bridge's verdict for this card, with its repo as an extra allowed root; absent = bridge off. */
+  function macBridgeFor(t: Task): MacBridgeCheck | undefined {
+    if (!deps.macBridge) return undefined;
+    const root = repoOf(t).root;
+    return { covers: (task) => deps.macBridge!.covers(task, root ? [root] : []) };
+  }
+  /** The card's own project checkout here: a path inside it never holds the card. */
+  function repoOf(t: Task): { root: string | null; home: string } {
+    let root: string | null = null;
+    try { root = deps.repoPathOfTask?.(t.id) ?? null; } catch { /* unknown: every path counts */ }
+    return { root, home: homedir() };
+  }
+
+  /**
+   * THE LINE A PERSON READS when the text rule keeps an undeclared card here:
+   * once per card (`once`, a slot that survives a restart), and only when the
+   * text rule is the one reason, so a pinned or plan-first card gets no line.
+   */
+  const textHoldNoted = new Set<string>();
+  /** Cards whose verdict is being asked, so a round never asks twice. */
+  const verdictAsked = new Set<string>();
+  function noteTextHold(
+    t: Task,
+    card: Parameters<typeof overflowEligible>[0],
+    settings: Parameters<typeof overflowEligible>[1],
+    localId: string,
+    repo: { root: string | null; home: string },
+  ): void {
+    if (textHoldNoted.has(t.id) || Array.isArray(t.requires)) return;
+    if (!overflowEligible({ ...card, requires: [] }, settings, localId, repo)) return;
+    // The bridge carries this card to the cloud: no «stays here» line.
+    if (overflowEligible(card, settings, localId, repo, macBridgeFor(t))) return;
+    const matched = macOnlyMatch(card, repo);
+    if (!matched) return;
+    let others = false;
+    try { others = !!deps.overflowMachines?.().some((m) => m.id !== localId); } catch { /* no line without a list */ }
+    if (!others) return;
+    // The classifier decides first; the text rule is the fallback when it does not answer.
+    if (deps.classifyLocalFiles) {
+      if (verdictAsked.has(t.id)) return;
+      verdictAsked.add(t.id);
+      void settleLocalFilesVerdict(t, card, matched);
+      return;
+    }
+    writeTextHoldNote(t, matched);
+  }
+
+  function writeTextHoldNote(t: Task, matched: string): void {
+    textHoldNoted.add(t.id);
+    try {
+      deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: textHoldNote(matched), replaces: TEXT_HOLD_OPENING, once: true });
+    } catch { /* the hold stands without its line */ }
+  }
+
+  /**
+   * The verdict is written ONCE, as the card's own `requires`: no (empty list)
+   * frees it for a node; yes pins it to this machine's OS, with one line saying why.
+   */
+  async function settleLocalFilesVerdict(t: Task, card: Parameters<typeof overflowEligible>[0], matched: string): Promise<void> {
+    let verdict: boolean | null = null;
+    try { verdict = await deps.classifyLocalFiles!({ text: t.text, description: card.description ?? null }); } catch { verdict = null; }
+    try {
+      if (verdict === false) {
+        deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { requires: [] } });
+        return;
+      }
+      if (verdict === true) {
+        let os: string | null = null;
+        try { os = deps.localCapabilities?.().os ?? null; } catch { /* unknown */ }
+        if (os) deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { requires: [`os:${os}`] } });
+        textHoldNoted.add(t.id);
+        deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: verdictHoldNote(), replaces: TEXT_HOLD_OPENING, once: true });
+        return;
+      }
+    } catch { /* the hold stands without the write */ }
+    writeTextHoldNote(t, matched);
+  }
+
+  /**
+   * MACHINE-20 on THIS machine: the tokens a declared card needs and this
+   * machine lacks (empty = it may start here, or the card declares nothing).
+   */
+  function localMissing(t: Task): string[] {
+    if (!Array.isArray(t.requires) || t.requires.length === 0 || !deps.localCapabilities) return [];
+    try { return missingCapabilities(deps.localCapabilities(), t.requires); } catch { return []; }
+  }
+
+  /** The wait reason of a declared card no free machine can take, naming one that has what it needs. */
+  function capabilityWait(t: Task, missing: readonly string[]): string {
+    let holder: string | null = null;
+    try {
+      let localId: string | null = null;
+      try { localId = deps.node?.localMachineId?.() ?? null; } catch { /* unknown */ }
+      holder = deps.overflowMachines?.().find((m) => m.id !== localId && machineFitsRequires(m, t.requires))?.name ?? null;
+    } catch { /* no name: the generic reason */ }
+    return capabilityWaitReason(missing, holder);
+  }
+
+  return { macBridgeFor, anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden };
+}

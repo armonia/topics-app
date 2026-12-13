@@ -1,0 +1,10 @@
+{
+  "_perche": "Il debito di tracciabilita' NOTO al momento in cui il cancello e' nato. Non e' un permesso: e' una lista che deve scendere. Una voce che non e' piu' violata fa fallire il cancello, cosi' si toglie invece di restare.",
+  "_quando": "2026-08-25",
+  "motivi": {},
+  "motiviPenzolanti": {},
+  "scoperti": [],
+  "ambigui": [],
+  "penzolanti": [],
+  "_stato": "VUOTA dal 2026-08-25, e ci e' arrivata: 46 scoperti, 13 id in collisione e 54 dichiarazioni penzolanti chiusi uno per uno — test scritti dove mancavano, requisiti promossi dove esistevano solo in una change, scritti dove non esistevano affatto, e marcati `**Status: NOT BUILT**` gli otto che descrivono codice che nessuno ha scritto. Da qui in avanti qualunque voce che compaia e' un debito NUOVO, non un residuo: aggiungerne una richiede di scrivere anche perche'."
+}

@@ -1,0 +1,465 @@
+name: E2E nightly (full suite)
+
+# The full Playwright suite — including the heavy/perf/network/two-window and
+# reload-persistence specs that ci.yml's PR gate skips (E2E_TIER=pr). Runs on a
+# schedule so those keep real coverage without blocking every PR, plus on-demand
+# via the Actions "Run workflow" button. Sharded for a reasonable turnaround.
+on:
+  schedule:
+    - cron: "17 3 * * *" # 03:17 UTC daily (off-peak, off the :00 mark)
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  # `issues` per la segnalazione del job `esito`, che apre o commenta una issue
+  # quando la nightly e' rossa. NIENTE `pull-requests`: nessun job qui ne apre
+  # piu' una, e l'organizzazione lo vieta comunque a GitHub Actions.
+  issues: write
+
+jobs:
+  # Piano di sharding per durata: un'unica chiamata a `playwright test --list`
+  # (~10s) per tutta la run, il risultato viene caricato come artifact e scaricato
+  # da ogni shard. Il fallback a --shard=i/4 e' conservato: se il piano non c'e',
+  # la suite gira lo stesso.
+  prepare-e2e:
+    runs-on: ubuntu-24.04
+    outputs:
+      plan-ok: ${{ steps.plan.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Node (node-pty native bridge used by the server)
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Install server deps (root)
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Rebuild node-pty (Linux)
+        run: npm rebuild node-pty
+
+      - name: Rimetti il bit +x sugli spawn-helper (il postinstall e' stato saltato)
+        run: bun run scripts/fix-node-pty-exec-bit.ts
+
+      - name: Install client deps
+        run: bun install --frozen-lockfile
+        working-directory: client
+
+      - name: Install Playwright browsers (Chromium)
+        run: |
+          # packages.microsoft.com answered 403 on 27/11 and failed apt-get update; Playwright's deps come from Ubuntu's archive only.
+          sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
+          npx playwright install --with-deps chromium
+
+      - name: Calcola il piano di sharding per durata (suite completa)
+        id: plan
+        # Niente E2E_TIER: il piano copre la suite intera, come fa lo shard.
+        run: |
+          bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
+          if bun run scripts/e2e-plan-shards.ts 4 --out plan; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Carica il piano come artifact
+        if: steps.plan.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-plan-nightly
+          path: plan/
+          retention-days: 1
+
+  e2e-full:
+    runs-on: ubuntu-24.04
+    needs: prepare-e2e
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Node (node-pty native bridge used by the server)
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Install server deps (root)
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Rebuild node-pty (Linux)
+        run: npm rebuild node-pty
+
+      # `--ignore-scripts` qui sopra non salta solo i postinstall delle
+      # dipendenze: salta anche quello della RADICE, che e'
+      # `bun run scripts/fix-node-pty-exec-bit.ts`. E quel bit serve davvero: il
+      # tarball di node-pty spedisce gli `spawn-helper` a 644 (verificato con
+      # `npm pack`), nessuno script del pacchetto li chmoda, e `npm rebuild`
+      # ricostruisce `build/Release` senza toccare i `prebuilds/`. Su questa
+      # macchina sono 755 solo perche' il postinstall gira; sul runner no, e il
+      # test «ogni spawn-helper di node-pty e' eseguibile» diventava rosso.
+      - name: Rimetti il bit +x sugli spawn-helper (il postinstall e' stato saltato)
+        run: bun run scripts/fix-node-pty-exec-bit.ts
+
+      - name: Install client deps
+        run: bun install --frozen-lockfile
+        working-directory: client
+
+      - name: Build client
+        run: bun run build:client
+
+      # CHROMIUM **E WEBKIT**, e la seconda parola è il fix.
+      #
+      # `playwright.config.ts` ha un progetto `webkit` che esegue
+      # `drag-preview.spec.ts`, e lo fa apposta: il difetto che quella spec
+      # protegge (`setDragImage` che torna vuota su un nodo fuori dal viewport)
+      # su Chromium NON esiste, quindi la sola versione Chromium resterebbe
+      # verde mentendo. Ma la nightly installava solo Chromium, così quei 5 test
+      # morivano con «Executable doesn't exist at …/webkit-2272/pw_run.sh» —
+      # un rosso di configurazione che accusa il prodotto.
+      #
+      # Misurato sul run 32928801507: 5 dei 13 falliti erano ESATTAMENTE questi,
+      # tutti `[webkit] › drag-preview`, tutti con lo stesso messaggio. È già
+      # successo in `ci.yml` (run 32430381446, 4 shard su 4 rossi) ed è stato
+      # riparato lì soltanto: un workflow che esegue un progetto senza
+      # installarne il motore è rotto in partenza, e il conto lo paga la spec.
+      - name: Install Playwright browsers (Chromium + WebKit)
+        run: |
+          # packages.microsoft.com answered 403 on 27/11 and failed apt-get update; Playwright's deps come from Ubuntu's archive only.
+          sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
+          npx playwright install --with-deps chromium webkit
+
+      - name: Resolve Chromium path (Linux)
+        id: chromium
+        run: |
+          bin="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
+          test -x "$bin"
+          echo "path=$bin" >> "$GITHUB_OUTPUT"
+
+      - name: Scarica il piano di sharding
+        if: needs.prepare-e2e.outputs.plan-ok == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-plan-nightly
+          path: plan/
+
+      # No E2E_TIER → the FULL suite (nothing ignored, @nightly tests included).
+      - name: Run E2E tests (Playwright, full)
+        # Usa il piano per durata (shard-N.txt) se disponibile; fallback a --shard=i/4.
+        # Il results.json serve al job update-durations per aggiornare e2e-durations.json.
+        run: |
+          PLAN_FILE="plan/shard-${{ matrix.shard }}.txt"
+          if [ -f "$PLAN_FILE" ]; then
+            echo "[nightly] usando il piano per durata: $PLAN_FILE"
+            readarray -t SELECTORS < "$PLAN_FILE"
+            npx playwright test "${SELECTORS[@]}" --reporter=line,json
+          else
+            echo "[nightly] piano non disponibile, fallback a --shard=${{ matrix.shard }}/4"
+            npx playwright test --shard=${{ matrix.shard }}/4 --reporter=line,json
+          fi
+        env:
+          CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/results.json
+
+      # INTERACTION p95, judged against the recorded budget. The engine source runs
+      # its own WebKit spec (WebKit is installed above), like the click-to-ink
+      # gate does in ci.yml. Exit 1 is measured and over budget, and stops the
+      # run. Exit 2 is not measured, and leaves an annotated warning without
+      # stopping it: the abstention is not a green.
+      - name: Interaction responsiveness budget (engine)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          bun run check:inp-shell
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "::warning title=Interaction p95 not measured::The bench produced no usable number on this runner (or the baseline is not recorded). This green says nothing about interaction responsiveness."
+            exit 0
+          fi
+          exit "$rc"
+
+      # Il results.json e' necessario al job update-durations per riscrivere le durate.
+      # Si carica sempre (anche se la suite ha fallito): le durate dei test rossi sono
+      # comunque valide, e non caricarle significherebbe perdere la misura di quella notte.
+      - name: Carica results.json per aggiornamento durate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-nightly-shard-${{ matrix.shard }}
+          path: test-results/results.json
+          retention-days: 1
+
+      # Un worker che muore a meta' shard non fallisce i test che restavano: smette
+      # di avviarli, e il riepilogo li conta in una riga gialla senza nomi
+      # («909 passed, 17 skipped, 9 did not run», nightly del 15/08). Quella e'
+      # copertura sparita, e a distanza di un giorno nessuno sa piu' QUALI nove
+      # scenari non sono stati misurati. Questo step li nomina e chiude rosso.
+      - name: I test senza verdetto hanno un rosso loro
+        # `!cancelled()` e non `always()`: una run cancellata a mano non ha perso
+        # copertura per un guasto, e non merita un secondo rosso che confonde.
+        if: ${{ !cancelled() }}
+        run: bun run check:e2e-no-verdict test-results/results.json
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-nightly-shard-${{ matrix.shard }}
+          # `--reporter=line,json` sostituisce i reporter del config, html compreso:
+          # `html-report` non esisteva mai e l'upload diceva «No files were found» a
+          # ogni notte rossa (run 43857847933). Video, trace e screenshot dei rossi
+          # stanno in `artifacts/`, ed è lì che si guarda un test che cade.
+          path: |
+            test-results/html-report
+            test-results/artifacts
+          if-no-files-found: warn
+          # 3, non 7: questi report pesano fino a 35 MB l'uno e un rosso si guarda entro il
+          # giorno — tre giorni sono gia' larghi. NON e' una misura anti-quota, per quanto il
+          # commento qui dicesse il contrario fino al 16/08: topics-app e' un repo PUBBLICO,
+          # e gli artifact dei repo pubblici NON consumano la quota dell'org. A saturare la
+          # quota il 16/08 (upload della UAT di quadra morti con "storage quota has been hit")
+          # erano repo PRIVATI — tdh, zenda, moonstone-circle — piu' 4,6 GB di artifact
+          # SCADUTI, che GitHub marca `expired` senza cancellarli e che continuano a occupare
+          # spazio. Cancellare roba di qui non sposta un byte: il rimedio e'
+          # `scripts/purge-org-artifacts.sh` in quadra.
+          retention-days: 3
+
+  # Dopo ogni nightly verde (o anche rossa: le durate dei test falliti sono valide),
+  # riscrive scripts/e2e-durations.json con i tempi misurati stanotte e apre una PR.
+  # Cosi' il piano di sharding si tiene aggiornato senza intervento manuale.
+  #
+  # Il job gira anche se la suite ha fallito (if: always()) perche' le durate
+  # misurate su test rossi sono comunque valide e servono al bilanciamento.
+  update-durations:
+    name: aggiorna durate shard
+    runs-on: ubuntu-latest
+    needs: e2e-full
+    if: always()
+    permissions:
+      # Solo `contents`: da quando si committa invece di aprire una PR, il
+      # permesso sulle PR non serve — e chiederlo sarebbe chiedere qualcosa che
+      # l'organizzazione vieta comunque.
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Scarica tutti i results.json degli shard
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-results-nightly-shard-*
+          path: downloaded-results/
+          merge-multiple: false
+
+      # Serve a `e2e-duration-regressions.ts` qui sotto, PRIMA che il passo
+      # successivo sovrascriva il file: e' il "di ieri notte" del confronto.
+      - name: Copia le durate di ieri notte (per il confronto)
+        run: |
+          bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
+          cp scripts/e2e-durations.json /tmp/e2e-durations-before.json
+
+      - name: Aggiorna e2e-durations.json
+        id: update
+        run: |
+          # Ogni artifact e' in una cartella separata; raccogliamo tutti i results.json.
+          RESULTS_FILES=()
+          while IFS= read -r -d '' f; do
+            RESULTS_FILES+=("$f")
+          done < <(find downloaded-results/ -name "results.json" -print0)
+          if [ "${#RESULTS_FILES[@]}" -eq 0 ]; then
+            echo "Nessun results.json trovato — skip."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Trovati ${#RESULTS_FILES[@]} results.json: ${RESULTS_FILES[*]}"
+          bun run scripts/e2e-record-durations.ts "${RESULTS_FILES[@]}"
+          if cmp -s /tmp/e2e-durations-before.json scripts/e2e-durations.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # QUANTO TEMPO CI ABBIAMO MESSO, non solo SE e' andata bene: un file che
+      # rallenta notte dopo notte resta invisibile finche' non diventa un
+      # timeout, perche' le durate si registrano ma nessuno le confronta col
+      # giorno prima. Un `::warning::` per file, niente di piu' — questo
+      # informa, non giudica, come fa e2e-failed-titles.ts coi rossi.
+      - name: Chi e' diventato piu' lento stanotte
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          bun run scripts/e2e-duration-regressions.ts /tmp/e2e-durations-before.json scripts/e2e-durations.json | while IFS= read -r riga; do
+            if [[ "$riga" == "("* ]]; then
+              echo "$riga"
+            else
+              echo "::warning title=Test E2E piu' lento stanotte::$riga"
+            fi
+          done
+
+      # The durations go to the `ci-state` branch, not to main: a bot push to main changes the
+      # base of the merge queue and GitHub rebuilds every group waiting in it (scripts/ci-state-file.sh).
+      - name: Scrivi le durate aggiornate sul ramo ci-state
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          # NOT main: a bot push there resets every group in the merge queue.
+          bash scripts/ci-state-file.sh put e2e-durations.json scripts/e2e-durations.json "e2e durations from the nightly of $(date -u +%F)"
+
+  # Un gate che fallisce in silenzio non e' un gate. Questa nightly e' stata ROSSA per OTTO
+  # notti di fila (09/08 -> 16/08, tutte `failure`) senza che nessuno lo sapesse: nessuno
+  # apre la tab Actions di un workflow schedulato che non gli parla. Nel frattempo dentro
+  # c'erano rossi veri — CROSS-04 virtual scroll, CROSS-06 theme toggle, FILE-17 git commit,
+  # terminal-session-resume AC-1 — non capricci di CI.
+  #
+  # L'esito si valuta UNA volta sola, dopo tutti e quattro gli shard: valutarlo dentro la
+  # matrix aprirebbe quattro segnalazioni gemelle per lo stesso rosso.
+  esito:
+    name: esito nightly + segnalazione
+    runs-on: ubuntu-latest
+    needs: e2e-full
+    if: always()
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # Senza checkout e bun lo step «Estrai i nomi» non trovava né lo script né il
+      # runtime, il `2>/dev/null || echo` lo nascondeva, e dal primo giorno la issue
+      # #538 diceva «elenco non disponibile» a ogni notte (misurato il 16/11 su cinque run).
+      - name: Checkout (serve scripts/e2e-failed-titles.ts)
+        if: needs.e2e-full.result != 'success'
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/e2e-failed-titles.ts
+            .bun-version
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Bun
+        if: needs.e2e-full.result != 'success'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      # `always()` sopra + questa condizione: si segnala su qualunque esito non verde,
+      # `cancelled` incluso — una nightly cancellata a meta' non e' una nightly passata.
+      # I NOMI DEI ROSSI, non il link a un run da aprire.
+      #
+      # La segnalazione funzionava e nessuno la leggeva: la issue #31 e' rimasta
+      # aperta dal 01/09 e ha accumulato DICIOTTO commenti identici, uno per
+      # notte, ognuno dei quali diceva «apri il run e guarda i job per shard».
+      # Diciotto inviti a fare un lavoro, e nessuno che dicesse QUALE test cade
+      # - che poi era sempre lo stesso, `bench-streaming.spec.ts`, scoperto solo
+      # il 19/09 da un censimento fatto a mano.
+      #
+      # I `results.json` degli shard sono gia' caricati come artifact per le
+      # durate: qui si scaricano e si legge chi e' rosso. Costa uno step e
+      # trasforma un invito in una risposta.
+      - name: Scarica i results.json degli shard
+        if: needs.e2e-full.result != 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-results-nightly-shard-*
+          path: nightly-results
+        continue-on-error: true
+
+      - name: Estrai i nomi dei test rossi
+        if: needs.e2e-full.result != 'success'
+        id: rossi
+        continue-on-error: true
+        run: |
+          # `|| true` ovunque: questo step INFORMA, e un suo guasto non deve
+          # impedire alla issue di essere aperta. Meglio una segnalazione senza
+          # elenco che nessuna segnalazione.
+          {
+            echo "elenco<<FINE"
+            bun run scripts/e2e-failed-titles.ts nightly-results 2>/dev/null || echo "(elenco non disponibile: vedi il run)"
+            echo "FINE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Segnala la nightly rossa (apri/aggiorna issue)
+        if: needs.e2e-full.result != 'success'
+        uses: actions/github-script@v7
+        env:
+          # Via env e non interpolato nello script: `${{ }}` viene sostituito PRIMA che il
+          # JS esista, quindi un valore col carattere sbagliato romperebbe la sintassi.
+          NIGHTLY_RESULT: ${{ needs.e2e-full.result }}
+          NIGHTLY_FAILED: ${{ steps.rossi.outputs.elenco }}
+        with:
+          script: |
+            const title = "E2E nightly rossa";
+            const falliti = (process.env.NIGHTLY_FAILED || "").trim();
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              `La E2E nightly (suite completa, 4 shard) è fallita sul run [${context.runId}](${run}) — commit ${context.sha.slice(0, 7)}, esito \`${process.env.NIGHTLY_RESULT}\`.`,
+              "",
+              falliti ? `**Rossi di stanotte:**\n\n\`\`\`\n${falliti}\n\`\`\`` : "Quali scenari sono rossi si legge aprendo il run e guardando i job per shard.",
+              "",
+              "Il report HTML dei soli falliti è negli artifact `playwright-report-nightly-shard-N` (3 giorni di retention).",
+              "",
+              "Questa suite copre ciò che il gate della PR esclude di proposito (`E2E_TIER=pr` con `grepInvert: /@nightly/`): crescita di heap/DOM/listener sulla sessione lunga, frame time del drag in kanban, latenza AI, sincronizzazione fra due finestre. Un rosso qui è coperto da nessun altro gate.",
+              "",
+              "_Issue aperta e richiusa automaticamente dal workflow: si chiude da sola alla prima nightly verde._",
+            ].join("\n");
+            const { data: open } = await github.rest.issues.listForRepo({
+              ...context.repo, state: "open", labels: "e2e-nightly",
+            });
+            if (open.length) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: open[0].number, body });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title, body, labels: ["e2e-nightly"] });
+            }
+
+      # E POI FALLISCE, che è l'altra metà del mestiere.
+      #
+      # Fino a qui il job apriva l'issue e usciva `success`: la nightly risultava
+      # verde in ogni elenco, badge e API, mentre quattro shard su quattro erano
+      # rossi. Misurato il 2026-08-26: gli ultimi 8 run hanno `conclusion:
+      # failure` sugli shard e `success` su questo job, e il workflow nel suo
+      # insieme non ha MAI dato un verde in tutta la sua vita — cioè il segnale
+      # esisteva ma nessuno lo riceveva se non apriva la issue a mano.
+      #
+      # Un cancello che riassume un rosso in un verde non è indulgente, è muto:
+      # `gh run list` dice `failure` solo se qualcuno fallisce, e questo è
+      # l'unico job che sa l'esito complessivo.
+      - name: Il rosso resta rosso
+        if: needs.e2e-full.result != 'success'
+        env:
+          NIGHTLY_RESULT: ${{ needs.e2e-full.result }}
+        run: |
+          echo "::error title=E2E nightly non verde::Gli shard hanno chiuso '${NIGHTLY_RESULT}'. La segnalazione è nell'issue con label e2e-nightly."
+          exit 1
+
+      - name: Chiudi la segnalazione se la nightly è tornata verde
+        if: needs.e2e-full.result == 'success'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: open } = await github.rest.issues.listForRepo({
+              ...context.repo, state: "open", labels: "e2e-nightly",
+            });
+            for (const issue of open) {
+              await github.rest.issues.createComment({
+                ...context.repo, issue_number: issue.number,
+                body: `E2E nightly tornata verde sul commit ${context.sha.slice(0, 7)} — chiudo.`,
+              });
+              await github.rest.issues.update({ ...context.repo, issue_number: issue.number, state: "closed" });
+            }

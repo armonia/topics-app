@@ -1,0 +1,1840 @@
+/* ===========================================================================
+   Topics landing v3 — THE FIELD, and the five acts.
+
+   Loaded AFTER styles.css, which keeps its tokens, its buttons, its tables and
+   its contrast guarantees. This file adds three things and overrides nothing it
+   does not have to.
+
+   ── 1. THE FIELD ─────────────────────────────────────────────────────────
+   The two reference sites solve the animated background in opposite ways. One
+   (peachworlds/Vexel) puts a three.js canvas with a bloom pass at the top of the
+   page in `position: static`, so it scrolls away after 900px and never returns:
+   an overture with no opera. The other (nextsaas/ai-solutions) has no canvas at
+   all — its intro is an mp4 — but its GROUND runs unbroken for all 15,315px,
+   and a small kit of parts (a glow that follows the cursor, a gradient that
+   travels through the headline, a beam on a border) keeps saying the same thing
+   the whole way down.
+
+   The field is those two joined. ONE element, `position: fixed`, behind
+   everything, alive from the first pixel to the last. Because it is fixed it is
+   outside the flow, so it can never move the page: CLS stays 0.00 by
+   construction rather than by luck.
+
+   Sections declare what they want from it with `data-field`, and the field
+   crossfades between those states over 700ms. That is what makes it a system
+   rather than a decoration: the background is telling you which of the three
+   registers of the page you are standing in.
+
+     dense  the product is on screen — lattice up, wash present
+     quiet  you are reading — lattice down 45%, wash almost gone
+     deep   the page is being serious (the limits, the download) — lattice off
+
+   ── 2. WHY THE DECORATION IS BACK ────────────────────────────────────────
+   All of it was removed once, for a reason worth quoting: the dot lattice, the
+   radial wash and two grain layers "competed with the screenshots, and a
+   multiply-blended noise layer over a cool near-white ground reads as a dirty
+   display rather than as a material."
+
+   Every word of that was true of the old implementation, and the answers are
+   structural rather than cosmetic:
+
+   • COMPETING WITH THE SCREENSHOTS. The field is masked OUT behind every dark
+     slab (`.scene`, the demo stage) — those elements are opaque and sit above
+     it. It cannot compete with a picture it is never behind.
+   • GRAIN READING AS DIRT. The old layer was `multiply`, which can only ever
+     darken, and it sat over the reading column. This one is `soft-light`, which
+     modulates lightness in both directions around the mid point, at 4.5%, and it
+     is masked to fade to nothing across the middle 760px of the viewport — which
+     is exactly where the text is. Grain at the edges reads as a surface; grain
+     under a paragraph reads as a dirty screen.
+
+   ── 3. THE COST ──────────────────────────────────────────────────────────
+   The page contains a same-origin iframe that boots the real React client, so
+   anything that eats the main thread steals frames from the product. The field
+   is one canvas of ~1,300 dots redrawn at 24fps with a single batched path, and
+   it stops completely when: the tab is hidden, the demo is live, the pointer has
+   not moved and the page has not scrolled for 4s, or the visitor asked for
+   reduced motion. The wash and the grain are CSS only and never repaint.
+   =========================================================================== */
+
+/* ═══ THE BRAND ═══════════════════════════════════════════════════════════
+   There was no brand system. There was a raster app icon of two chat bubbles,
+   the word "Topics" set in the body face, and — the actual problem — TWO
+   identities that had never been introduced to each other: the product is
+   blue (`--primary: #0066ff`, in `client/src/index.css`) and the site was
+   teal (`--accent: #09848f`). Same company, two hues, no stated relationship.
+
+   The resolution is not a third colour. It is that the site adopts the
+   product's, which turns out to be the better token anyway — measured against
+   this page's own surfaces:
+
+                    paper    card    on the dark slab
+     #0066ff        4.63     4.83    3.81      ← the brand. Clears AA for WORDS.
+     #0052cc        6.53     6.82    2.70      ← emphasis, hover
+     #4d94ff        2.87     3.00    6.14      ← everything inside a dark island
+     #09848f (old)  4.27     4.46    4.13      ← under 4.5: could never carry text
+
+   That last row is why the old system needed a SECOND teal (`--accent-ink`)
+   just to be allowed to set a link. The brand blue does not: one hue, three
+   steps, each one legal where it is used. All three are the product's own
+   `--primary` / `--primary-hover` / `--primary-dark`, unchanged.
+
+   Scoped to body.v3, so the live home page is untouched until someone decides
+   this page replaces it. */
+body.v3 {
+  --brand: #0066ff;
+  --brand-strong: #0052cc;
+  --brand-on-dark: #4d94ff;
+  --brand-wash: #e8f0ff;
+  --brand-line: #b8d3ff;
+
+  /* The four --accent aliases used to be re-declared here, pointing at the
+     brand's PAPER steps. They are gone, and that is not a tidy-up: `body.v3` is
+     a deeper element than the <html> that carries `data-ground`, so those four
+     lines silently won over the dark ground's own values and every eyebrow,
+     kicker and inline link on the page was painting #0052cc — the brand's
+     paper-dark step — on #0a0d14, at 2.85:1. `check:contrast` failed 31 nodes
+     on exactly this, which is the whole reason a ground is a token block and
+     not a set of overrides: whoever declares last, on the deepest element,
+     wins, and "later in the file" is not a rule you can rely on across two
+     selectors of different depth.
+     The ground owns --accent, --accent-ink, --accent-wash and --accent-line.
+     This block owns the brand itself, which does not change with the ground. */
+
+  /* The mark's bracket, as a mask source. Same path as `#ic-bracket` in the
+     sprite — if one changes the other has to, and that is the price of using
+     it in CSS where a <use> cannot go. */
+  --bracket: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M15 4.5h-6A4.5 4.5 0 0 0 4.5 9v6A4.5 4.5 0 0 0 9 19.5h6'/%3E%3C/svg%3E");
+}
+
+:root {
+  /* Display is Switzer now, not Gambarino. The serif carried forty headings on
+     a page that was recalibrated to read as an instrument, and the stylesheet
+     itself said the face is drawn for 32px and up while --t-xl starts at 25.
+     One family for reading, the mono for machine facts. */
+  --display: "Switzer", var(--sans-fallback);
+  /* Measured off both reference families, and they agree with each other
+     against this page:
+
+                       h1                     h2                    weight
+       ai-solutions    Sora 64/76 -3.2px      48/58 -2.4px          400
+       ai-voice        Inter Tight 68/75      52/62                 500 / 400
+       tranquil        DM Sans 64 lh 1.0em    36-64 -0.06em         500 on 2 lines
+       this page       Switzer up to 66       up to 46              560
+
+     Their token `--font-weight-bold: 700` is defined and never applied to a
+     heading: size and tracking carry the whole hierarchy and weight carries
+     none of it. Ours was doing the opposite — the heaviest headings of the four
+     at the smallest h2. 470 and -.044em is that lesson applied without going to
+     a flat 400, which in Switzer is a lighter cut than Sora's. */
+  --display-tracking: -.044em;
+  --display-weight: 470;
+  --t-2xl: clamp(31px, 2.9vw + 19px, 50px);
+
+  /* The dimmed half of a two-tone headline. Taken from the reference, which
+     gets its second tone from the ALPHA of the same white rather than a second
+     hue — but resolved to an opaque value here, because the contrast gate
+     measures the composite and an alpha over a moving background is not a
+     number anybody can promise. Worst case 4.76:1 on the deepest surface. */
+  --ink-dim: #666c76;
+
+  --dur-enter: 620ms;
+  --field-fade: 700ms;
+
+  /* Fractal noise, rasterised once by the browser and then cached. An SVG
+     filter rather than a PNG because it costs no request and no bytes, and
+     because the frequency is a number in this file rather than a property of
+     an image nobody can edit. */
+  /* One knob multiplies every alpha in the field. `--field-gain: 1.6` in the
+     dev tools is how you check that the system is still invisible enough at
+     well past its shipped strength. */
+  --field-gain: 1;
+
+  --grain-src: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='168' height='168'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='168' height='168' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ── THE FIELD ───────────────────────────────────────────────────────────── */
+body.v3 .grain { display: none; }   /* the old, dead layer */
+
+.field {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  /* layout paint style, never `strict`: strict adds SIZE containment, and a
+     size-contained fixed box computes its own dimensions from nothing. */
+  contain: layout paint style;
+  isolation: isolate;
+  transition: none;
+}
+/* `.field__lattice` and `.field__wash` used to live here — a hatched layer and a
+   three-lobe accent wash, both from the paper/ink era. Neither has had markup
+   since the field became one WebGL surface, and the wash's first lobe sat at
+   12% 8%: a glow in the TOP LEFT CORNER, which is precisely where this page's
+   composition is now supposed to be black. Rules for elements that do not exist
+   are not free — they are a description of a page that is no longer there. */
+.field__grain { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* Grain. soft-light, not multiply, and masked away from the reading column. */
+.field__grain {
+  opacity: calc(.045 * var(--field-gain));
+  mix-blend-mode: soft-light;
+  background-image: var(--grain-src);
+  background-size: 168px 168px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 14%, transparent 34%, transparent 66%, #000 86%, #000 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 14%, transparent 34%, transparent 66%, #000 86%, #000 100%);
+}
+@media (max-width: 900px) { .field__grain { display: none; } }
+
+/* Grain on the DARK side too, and it is not symmetry for its own sake.
+   The page has seven dark openings — five scenes, the hero window, the block
+   for agents — and with a perfectly smooth fill they read as seven images
+   pasted onto the sheet. The same noise on all of them, static and at the same
+   strength, is what makes them read as seven holes cut in ONE material. It is
+   the only place the grain is allowed over text, and it can be: on a surface at
+   L 4 a soft-light noise moves the ink by a fraction of a step, where on the
+   near-white sheet the same layer was the thing that read as a dirty display.
+
+   Static, never animated: a moving grain over a terminal is a broken terminal.
+
+   THE FIELD MAY NEVER OUT-SHOUT A REAL LINE. Measured against the page:
+     lattice quarter rule  1.063:1
+     tick                  1.112:1
+     lattice outer rule    1.121:1
+     --rule, the weakest divider the page actually draws   1.230:1
+   Every mark the field makes sits below every line the layout makes. Anything
+   added here has to keep that order or the decoration starts competing with
+   the structure, which is exactly how the last one died. */
+.scene::after,
+.hero__stage::after,
+.agents-block::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: calc(.055 * var(--field-gain));
+  mix-blend-mode: soft-light;
+  background-image: var(--grain-src);
+  background-size: 128px 128px;
+}
+.hero__stage, .agents-block { position: relative; }
+/* The hero window is masked at the fold, so its grain has to be masked with it
+   or a rectangle of noise survives past the edge of the picture. */
+.hero__stage::after {
+  -webkit-mask-image: linear-gradient(#000 62%, transparent 100%);
+  mask-image: linear-gradient(#000 62%, transparent 100%);
+}
+
+/* Content rides above the field. z-index 1 on the wrappers only — every section
+   inherits it, so no section needs to know the field exists. */
+body.v3 > .capsule,
+body.v3 > main,
+body.v3 > .band,
+body.v3 > .footer { position: relative; z-index: 1; }
+
+/* ── The capsule nav ─────────────────────────────────────────────────────── */
+/* Detached from the top edge, the way all four references do it. It is the one
+   place the page borrows a pill, and it earns it: a floating bar has to read as
+   an object rather than as an edge of the page. */
+.capsule { position: sticky; top: 12px; z-index: 100; padding: 0 24px; }
+.capsule__in {
+  max-width: var(--maxw); margin: 0 auto;
+  display: flex; align-items: center; gap: 24px;
+  padding: 9px 10px 9px 14px;
+  /* SQUARED. A pill is the default shape for a floating nav and it is the one
+     shape on this page that agrees with nothing else on it: every surface here
+     — the app's own window, the screenshots, the code blocks, the plan cards —
+     is a rounded rectangle at the same radius. A capsule among them reads as a
+     component borrowed from somewhere else. */
+  border-radius: var(--r-card);
+  background: hsl(220 33% 98% / .82);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: var(--shadow-1);
+  transition: box-shadow var(--dur-2) var(--state), background var(--dur-2) var(--state);
+}
+.capsule.is-stuck .capsule__in { box-shadow: var(--shadow-2); background: hsl(220 33% 98% / .93); }
+/* THE LOCKUP. Mark at 24, wordmark at 16.5 — the mark's optical body is 18 of
+   its 24 units, so the two cap heights land within a hair of each other, which
+   is the whole job of a lockup. The gap is 9px: half the mark's optical body,
+   close enough to belong to it and far enough not to touch. */
+.capsule__brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 16.5px; letter-spacing: -.022em; color: var(--ink); }
+.capsule__brand .mark {
+  width: 26px; height: 26px; flex: none;
+  border-radius: 6px;          /* the file is a macOS tile with its own margin */
+}
+.brand__mark--vector { width: 26px; height: 26px; color: var(--brand); border-radius: 0; }
+
+/* THE BRAND DEVICE, second attempt. The first put the mark's bracket alone in
+   front of every eyebrow, and at 13px a bracket is not a bracket — it is the
+   letter C, sitting where a reader expects a word. It read as a typo.
+
+   A bracket only says "container" when there is something inside it, so the
+   device goes where there already is: the act number. The chip keeps its
+   surface and gains the bracket's own geometry — open on the right, arms
+   turning in — so `01` is literally wrapped by the same gesture that wraps the
+   tabs in the logo. Nothing to misread, and the repetition is what turns a
+   logo into an identity rather than a sticker. */
+/* The act's glyph. 40px, above the kicker: the reference sites all open a
+   feature block with one, and it is the thing that makes an act read as a
+   chapter rather than as another paragraph with a number on it. */
+.act__glyph { display: block; width: 48px; height: 48px; color: var(--brand); margin-bottom: 13px; }
+
+.act__n {
+  border: 2px solid var(--brand);
+  border-right: 0;
+  border-radius: var(--r-card) 0 0 var(--r-card);
+  padding-right: 2px;
+  color: var(--ink); background: var(--p-0);
+  box-shadow: none;
+}
+.capsule__links { display: flex; gap: 22px; }
+.capsule__links a { font-size: 14.5px; font-weight: 500; color: var(--ink-mute); transition: color var(--dur-1) var(--state); }
+.capsule__links a:hover { color: var(--ink); }
+.capsule__cta { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+/* WHEN THE LABEL GOES, THE BUTTON HAS TO STOP BEING A BUTTON SHAPE. Below 900px
+   the GitHub link loses its word and keeps its padding, so it collapsed to a
+   43x33 slab beside a 94x40 one: two rectangles of almost the same weight, one
+   of them mysteriously squat, and neither reading as the more important. It is
+   the icon that is left, so make it an ICON — square, smaller than the thing it
+   sits next to, centred against it. The size ranking then says what the header
+   means: Download is the action, GitHub is a place to go. */
+@media (max-width: 900px) {
+  .capsule__links { display: none; }
+  .capsule__ghlabel { display: none; }
+  .capsule__cta .btn--ghost {
+    position: relative;
+    width: 34px; height: 34px; padding: 0;
+    display: inline-grid; place-items: center;
+  }
+  .capsule__cta .btn--ghost .ic { width: 16px; height: 16px; }
+  /* Smaller to LOOK at, not smaller to hit. The mark is 34px; the target under
+     a thumb is 44, which is what the rest of this page's controls are held to
+     (styles.css :681). A control that shrinks its hit area to match its drawing
+     is how icon buttons become the thing you tap three times. */
+  .capsule__cta .btn--ghost::before { content: ""; position: absolute; inset: -5px; }
+}
+
+/* The halo. A second ring, offset, on the one control that matters most.
+   Reference B puts it on its primary CTA and it is the cheapest way to make a
+   button read as an instrument rather than as a rectangle. */
+.halo { position: relative; }
+.halo::after {
+  content: ""; position: absolute; inset: -6px;
+  border: 1px solid var(--rule-2); border-radius: calc(var(--r-ctl) + 6px);
+  pointer-events: none;
+  transition: inset var(--dur-2) var(--out), border-color var(--dur-2) var(--state), opacity var(--dur-2) var(--state);
+}
+.btn--lg.halo::after { border-radius: calc(var(--r-card) + 6px); }
+.halo:hover::after { inset: -9px; border-color: var(--accent-line); }
+
+/* ── HERO ────────────────────────────────────────────────────────────────── */
+.hero { max-width: var(--maxw); margin: 0 auto; padding: 46px 24px 0; text-align: center; }
+.hero__in { max-width: 900px; margin: 0 auto; }
+.hero__badge {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 6px 14px 6px 12px; border-radius: 999px;
+  font-family: var(--mono); font-size: var(--t-xs); letter-spacing: .02em;
+  color: var(--ink-mute); background: var(--p-2); box-shadow: var(--shadow-1);
+}
+.hero__title {
+  font-family: var(--display); font-weight: var(--display-weight);
+  font-size: var(--t-3xl); line-height: 1.0; letter-spacing: var(--display-tracking);
+  margin: 20px 0 18px; text-wrap: balance;
+}
+/* The second tone. One colour, one step down — not a second hue, and not an
+   alpha, so the gate can measure it. */
+.hero__title .dim { color: var(--ink-dim); }
+
+/* The gradient that travels through the headline. Both ends of it are legal
+   reading colours (4.76 and 5.95 at worst), so there is no frame of the
+   animation where the text fails the contrast gate — which is the only honest
+   way to animate the colour of type. */
+@property --grad-pos { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+@keyframes travel { to { --grad-pos: 100%; } }
+body.v3.is-ready .hero__title .dim {
+  background: linear-gradient(100deg,
+    var(--ink-dim) calc(var(--grad-pos) - 26%),
+    var(--accent-ink) var(--grad-pos),
+    var(--ink-dim) calc(var(--grad-pos) + 26%));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+}
+@supports not (background-clip: text) { body.v3.is-ready .hero__title .dim { color: var(--ink-dim); -webkit-text-fill-color: currentColor; } }
+
+.hero__sub { font-size: var(--t-lg); color: var(--ink-mute); max-width: 660px; margin: 0 auto 26px; line-height: 1.45; text-wrap: pretty; }
+.hero__actions { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+
+.hero__proof {
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 0;
+  /* Above the buttons now, so the space below it is the gap before the two
+     controls rather than the gap after the last thing in the hero. */
+  margin: 30px auto 32px; max-width: 660px;
+}
+/* NO DIVIDERS. Four numbers were being held apart by a full-height 1px rule
+   between each pair, and the rule ran the height of the tallest cell — so the
+   line beside "none" was taller than the word it was separating and the row
+   read as a table with a border it did not need. The gap does the separating,
+   the way it does everywhere else on this page; the only mark left is the one
+   under the accented word, and it is under the word rather than beside it. */
+.hero__proof { gap: 6px 30px; }
+.hero__proof > div { flex: 0 1 auto; min-width: 108px; padding: 0; }
+/* FULL INK, and it is the light behind it that decides. The palest ink on the
+   page is what SETS the field's ceiling — 4.5:1 against #a3abbb is why the
+   composite caps at L 0.036 — so the faintest ink on the ONE screen where the
+   glow is allowed to be bright was, measured, the single thing holding the hero
+   dark: with everything else passing, these two labels were the last two
+   failures at 390. A micro-label over a glowing ground should be the brightest
+   small text there, not the dimmest.
+   It costs nothing in hierarchy. The label is 12.5px mono, uppercase, tracked;
+   the number under it is 27px display weight. The size does the ranking. */
+.hero__proof dt { font-family: var(--mono); font-size: var(--t-xs); letter-spacing: .09em; text-transform: uppercase; color: var(--ink); }
+.hero__proof dd {
+  margin: 5px 0 0; font-family: var(--display); font-weight: var(--display-weight);
+  font-size: 27px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.05;
+}
+/* BLUE ON BLUE IS NOT EMPHASIS. This word was --accent-ink (#8ab9ff) to mark it
+   as the notable figure in the row — which worked while the ground behind it was
+   near-black. It is now the brightest part of a blue glow, and measured there
+   the word came back at 2.78:1 against a backdrop of rgb(69 103 169): the accent
+   and the light are the same hue, so the emphasis colour is the one colour that
+   disappears. On a lit ground the loud thing is the WHITE one, and the accent
+   goes under the word as a rule instead of into it. */
+.hero__proof dd.is-word { color: var(--ink); position: relative; }
+.hero__proof dd.is-word::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -6px;
+  height: 2px; border-radius: 2px; background: var(--accent);
+}
+
+/* ── THE STAGE ───────────────────────────────────────────────────────────────
+   The real client, whole, running. It used to be a photograph cropped by the
+   fold with the live one 1,100px further down behind a play button; now there
+   is one of them and it is here.
+
+   NOT CROPPED, and that is the change the swap forces. A crop is exactly right
+   for a picture — it says "there is more of this, keep going" — and exactly
+   wrong for something you can click, because the half you cut off is the half
+   that was interactive. So the frame gets a whole aspect ratio and the page is
+   30px longer for it.
+
+   16:10 rather than the shot's 1.59:1: it is the ratio a desktop window
+   actually has, and the client inside is laying out for real at whatever size
+   this resolves to. */
+.hero { position: relative; }
+.hero__stage {
+  max-width: 1240px; margin: 52px auto 0; padding: 0 24px;
+  position: relative;
+}
+.hero__stage.showcase { max-width: 1240px; }
+.hero__stage .showcase__frame {
+  position: relative;
+  /* --demo-scale: 1 — an app pixel is a visitor pixel. The site-wide default is
+     .70, which renders the client at 143% and scales it down, and at that ratio
+     the app's dominant 11px type reaches the page at 7.71 CSS px. */
+  --demo-scale: 1;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--r-slab);
+  overflow: hidden;
+  background: var(--p-1);
+  /* A ring and a deep shadow, never the paper slab shadow: on this ground a
+     drop shadow is invisible and the ring is what separates the app's own
+     near-black from the page's. */
+  box-shadow: var(--shadow-slab);
+}
+.hero__stage.showcase:hover .showcase__frame { box-shadow: var(--shadow-slab); }
+.hero__stage .window-real {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  border: 0; display: block;
+  opacity: 0; transition: opacity 420ms var(--state);
+}
+.hero__stage.is-live-shot .window-real { opacity: 1; }
+
+/* THE POSTER IS NOT A BUTTON any more — it is a picture of the app that holds
+   the space until the app is there, and it has no affordance because there is
+   nothing to press. It sits ABOVE the frame and fades out on the iframe's load
+   event rather than on a timer, so a slow machine never gets a blank frame
+   under a poster that has already gone. */
+.showcase__poster {
+  position: absolute; inset: 0; z-index: 5;
+  pointer-events: none; cursor: default;
+  background: var(--p-1);
+  opacity: 1; transition: opacity 520ms var(--state);
+}
+.showcase__poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* `is-booted` is set when `src` is assigned, which is BEFORE the client has
+   parsed a byte — the site-wide rule hides the poster there and leaves a blank
+   frame for a second and a half. The poster goes on `load`, and only then. */
+.showcase.is-booted .showcase__poster { display: block; }
+.hero__stage.is-live-shot .showcase__poster { opacity: 0; }
+/* One low sweep across the poster while the client parses. It is the only
+   "loading" signal on the page and it stops existing the moment it is
+   answered — no spinner, no percentage, no words. */
+.showcase__poster::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 34%,
+    hsl(217 100% 62% / .13) 50%, transparent 66%);
+  background-size: 260% 100%;
+  animation: poster-wait 2.1s linear infinite;
+}
+@keyframes poster-wait { from { background-position: 130% 0; } to { background-position: -130% 0; } }
+@media (prefers-reduced-motion: reduce) { .showcase__poster::after { display: none; } }
+
+/* EXPAND. The site sheet drives this off `.demo`, a section that no longer
+   exists on this page — the demo is the hero's stage. Same behaviour, same
+   class on <body>, retargeted; and the backdrop is ink rather than the light
+   glass the paper page used, because there is nothing light left to match. */
+body.demo-expanded .hero__stage {
+  position: fixed; inset: 0; z-index: 9995;
+  max-width: none; margin: 0; padding: 16px 16px 0;
+  display: flex; flex-direction: column;
+  background: hsl(222 40% 4% / .96);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+body.demo-expanded .hero__stage .showcase__frame {
+  flex: 1; min-height: 0; aspect-ratio: auto; border-radius: var(--r-card);
+}
+body.demo-expanded .hero__float,
+body.demo-expanded .demo__foot { display: none; }
+body.demo-expanded .chapters {
+  position: fixed; z-index: 9996; left: 16px; right: 16px; bottom: 16px;
+  grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 0;
+}
+body.demo-expanded .chapter__hint { display: none; }
+body.demo-expanded .expand { opacity: 1; }
+
+/* ── THE FLOAT ───────────────────────────────────────────────────────────────
+   A real Topics card, in the product's dark theme and the product's system
+   face, hovering over the screenshot — the "floating window" the reference
+   sites use in their intro, except that theirs is an ornament and this one is
+   the argument. Four agents, four branches, one repository: the h1 in the
+   form the app would show it in.
+
+   Left-aligned inside a centred hero on purpose: it is a window, and a window
+   whose text is centred is not a window.  */
+.hero__float {
+  position: absolute; z-index: 3;
+  /* It overhangs the window's top-right corner, and the overhang is a system
+     value rather than a nudge. `right` is measured from the hero's padding
+     box; the screenshot's own right edge is 24px further in, because the stage
+     it sits in carries 24px of padding (the stage's max-width never binds
+     inside a 1180px hero, so this holds at every width above the breakpoint).
+     Setting `right: 24px` therefore lands the card exactly on the STAGE's edge
+     while the window ends on the SHOT's — one grid line apart, by construction.
+     Flush at 48px it read as a panel inside the app; a floating window has to
+     break the frame to be floating. */
+  right: 24px;
+  /* Below the proof row, and ~30px above the top of the window. At 40vh it sat
+     ON the fourth stat — measured: 100px of horizontal overlap, 53px vertical.
+     The proof row ends 516px into the hero and does NOT move with the viewport,
+     so it is the floor of the clamp that keeps them apart, never the vh. */
+  top: clamp(545px, 60vh, 600px);
+  width: 336px; text-align: left;
+  font-family: var(--app-font); font-size: 12px; line-height: 1.4;
+  color: var(--app-text);
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-light);
+  border-radius: var(--app-r);
+  box-shadow: 0 32px 70px -24px hsl(222 45% 3% / .78), 0 4px 14px -6px hsl(222 45% 3% / .5);
+  overflow: hidden;
+  transform: translate3d(0, var(--float-y, 0px), 0);
+  will-change: transform;
+}
+.hf__bar {
+  display: flex; align-items: center; gap: 7px;
+  padding: 8px 11px; border-bottom: 1px solid var(--app-border);
+  background: var(--app-inset);
+}
+.hf__dot { width: 10px; height: 10px; border-radius: 3px; background: var(--app-primary); flex: none; }
+.hf__repo { font-weight: 600; font-size: 12px; }
+.hf__meta { margin-left: auto; font-size: 11px; color: var(--app-text-muted); }
+.hf__rows { list-style: none; margin: 0; padding: 6px; display: grid; gap: 1px; }
+.hf__rows li {
+  display: flex; align-items: center; gap: 7px;
+  padding: 6px 7px; border-radius: var(--app-r-xs);
+}
+.hf__rows li:nth-child(odd) { background: hsl(220 13% 14% / .55); }
+.hf__rows b { font-weight: 500; font-size: 12px; flex: none; width: 46px; }
+.hf__rows code {
+  font-family: var(--mono); font-size: 11px; color: var(--app-primary);
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hf__st { font-size: 10.5px; color: var(--app-text-muted); flex: none; }
+.hf__foot {
+  display: flex; align-items: center; gap: 6px;
+  margin: 0; padding: 8px 11px 9px; border-top: 1px solid var(--app-border);
+  font-size: 11px; color: var(--app-text-secondary);
+}
+.hf__foot .ic { width: 12px; height: 12px; color: var(--app-ok); flex: none; }
+
+/* It arrives last, after the headline has been read and the shot has landed. */
+body.v3.is-ready .hero__float { animation: float-in 720ms var(--out) 900ms both; }
+@keyframes float-in {
+  from { opacity: 0; transform: translate3d(26px, 18px, 0) scale(.975); }
+  to   { opacity: 1; transform: translate3d(0, var(--float-y, 0px), 0) scale(1); }
+}
+
+/* Under 1080px there is no gutter left to float into, so it stops floating and
+   becomes what it always was — a card — directly under the cropped window. */
+@media (max-width: 1080px) {
+  .hero__float {
+    position: static; width: min(420px, calc(100% - 48px));
+    margin: -18px auto 0; transform: none; animation: none;
+  }
+  body.v3.is-ready .hero__float { animation: none; }
+}
+
+/* ── Section heads ───────────────────────────────────────────────────────── */
+/* Left, not centred. A centred head over a left-aligned body makes the eye
+   start in a different place for every block. */
+.shead { max-width: 760px; margin: 0 0 40px; }
+.shead h2 {
+  font-family: var(--display); font-weight: var(--display-weight);
+  font-size: var(--t-2xl); line-height: 1.06; letter-spacing: var(--display-tracking);
+  margin: 12px 0 12px; text-wrap: balance;
+}
+.shead__lead { color: var(--ink-mute); font-size: var(--t-md); text-wrap: pretty; }
+.shead__lead a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ── The model ───────────────────────────────────────────────────────────── */
+.model { max-width: var(--maxw); margin: 118px auto 0; padding: 0 24px; }
+.model__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; list-style: none; border-top: 1px solid var(--rule); }
+.model__step { padding: 28px 30px 0 0; border-right: 1px solid var(--rule); }
+.model__step:last-child { border-right: 0; padding-right: 0; }
+.model__step:not(:first-child) { padding-left: 30px; }
+.model__n { display: inline-block; font-family: var(--mono); font-size: var(--t-xs); letter-spacing: .11em; color: var(--accent-ink); margin-bottom: 10px; }
+.model__step h3 { font-size: var(--t-md); letter-spacing: -.024em; margin-bottom: 8px; }
+.model__step p { color: var(--ink-mute); font-size: var(--t-base); line-height: 1.55; text-wrap: pretty; }
+.model__step code { font-family: var(--mono); font-size: .86em; background: var(--p-3); padding: 1px 5px; border-radius: var(--r-ctl); white-space: nowrap; }
+
+/* ── THE ACTS ────────────────────────────────────────────────────────────── */
+/* One idea, one scene, ~1,100px. On the live page all five of these live inside
+   a single 5,300px block with 33 bullets and no order of precedence. */
+.act {
+  max-width: var(--maxw); margin: 128px auto 0; padding: 0 24px;
+  display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+  gap: clamp(36px, 4.4vw, 72px); align-items: center;
+}
+/* Flipping the order must flip the WIDTHS too, or the scene lands in the
+   narrow column on every other act and the page loses its rhythm. */
+.act--flip { grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); }
+.act--flip .act__stage { order: -1; }
+.act__kicker { display: flex; align-items: center; gap: 11px; font-family: var(--mono); font-size: var(--t-xs); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-ink); margin-bottom: 16px; }
+.act__n { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-ctl); font-size: 11px; letter-spacing: 0; color: var(--ink); background: var(--p-2); box-shadow: var(--shadow-1); }
+.act h2 {
+  font-family: var(--display); font-weight: var(--display-weight);
+  font-size: var(--t-xl); line-height: 1.1; letter-spacing: var(--display-tracking);
+  margin-bottom: 16px; text-wrap: balance;
+}
+.act__lead { color: var(--ink-mute); font-size: var(--t-base); line-height: 1.6; margin-bottom: 20px; text-wrap: pretty; }
+.act__lead code { font-family: var(--mono); font-size: .86em; background: var(--p-3); padding: 1px 5px; border-radius: var(--r-ctl); white-space: nowrap; }
+.act__points { list-style: none; display: grid; gap: 10px; }
+.act__points li { position: relative; padding-left: 17px; color: var(--ink-mute); font-size: 15px; line-height: 1.55; text-wrap: pretty; }
+.act__points li::before { content: ""; position: absolute; left: 0; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.act__points b { color: var(--ink); font-weight: 600; }
+.act__cta { margin-top: 24px; }
+.act__stage { margin: 0; min-width: 0; }
+.act__stage figcaption { margin-top: 15px; color: var(--ink-faint); font-size: var(--t-sm); line-height: 1.55; text-wrap: pretty; }
+
+/* ── THE REAL APP'S PALETTE ──────────────────────────────────────────────────
+   These are not landing-page colours. They are transcribed from the product:
+   `client/src/index.css`, the `.dark` block, which is what the app paints when
+   it is running on this machine right now. The scenes were previously drawn in
+   an invented navy (#0d1220 surface, #1c2740 active tab, #38456b borders) that
+   appears nowhere in the product — a picture of Topics that was not the colour
+   of Topics. Anything a visitor recognises here has to survive the download.
+
+   The hsl() the app uses, resolved, so a designer can compare them by eye:
+     --bg          hsl(222 16% 8.5%)  #121419
+     --bg-surface  hsl(222 14% 11%)   #181a20
+     --bg-elevated hsl(220 13% 14%)   #1f2228
+     --bg-hover    hsl(220 12% 17%)   #262a31
+     --border      hsl(220 11% 18%)   #292c33
+     --border-light hsl(220 10% 24%)  #373b43
+   Kept as hsl() here too, so a diff against the product is a string compare.
+
+   Contrast, measured against the surface each one is actually used on:
+     text        #e6e8ec on #121419  15.83:1
+     secondary   #aab0ba on #121419   8.45:1
+     muted       #8a9099 on #121419   5.72:1
+     faint       #7d838d on #181a20   4.51:1  ← the floor, and it clears AA
+   The app's own dark theme is WCAG-clean, so telling the truth about the
+   product costs nothing at the gate. */
+.scene, .hero__float {
+  --app-bg: hsl(222 16% 8.5%);
+  --app-surface: hsl(222 14% 11%);
+  --app-elevated: hsl(220 13% 14%);
+  --app-hover: hsl(220 12% 17%);
+  --app-inset: hsl(222 15% 10%);
+  --app-border: hsl(220 11% 18%);
+  --app-border-light: hsl(220 10% 24%);
+  --app-text: #e6e8ec;
+  --app-text-heading: #ccced4;
+  --app-text-secondary: #aab0ba;
+  --app-text-muted: #8a9099;
+  --app-text-tertiary: #969ca6;
+  --app-text-faint: #7d838d;
+  --app-primary: #4d94ff;      /* --primary-dark */
+  --app-claude: #d97757;       /* the Claude mark's own orange, as the tab bar paints it */
+  --app-ok: #34d399;           /* --color-accent-success */
+  --app-warn: #fbbf24;         /* --color-accent-warning */
+  /* The radius ladder is a single token and two calcs in the product. Scenes
+     had 3/5/7px, which is nothing the app has ever drawn. */
+  --app-r: 8px;                /* --radius     · rounded-lg: columns, KPI cards */
+  --app-r-sm: 6px;             /* --radius-sm  · rounded-md: task cards, tabs */
+  --app-r-xs: 4px;             /* --radius-xs  · rounded:    badges, chips */
+  /* And the font. The app is a desktop client: it renders in the system UI
+     face, never in the site's display face. A scene set in Switzer is a
+     drawing OF the app; a scene set here is the app. */
+  --app-font: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* ── THE SCENE ───────────────────────────────────────────────────────────── */
+/* The unit that replaces the six photographs. Two layers: an ACTOR in front at
+   1:1 with real 13px text, and the CONTEXT behind it, dimmed and a hair out of
+   focus. It is what Linear does — measured on their page today: 271 text nodes
+   at 13.6px or less, and no screenshot anywhere near them. A 1,240px window
+   photographed into a 640px column can only shrink; DOM re-lays out.
+   It also means the scene stays legible on a phone, which no photograph does. */
+.scene {
+  position: relative; border-radius: var(--r-slab); overflow: hidden;
+  background: var(--app-bg); color: var(--app-text);
+  font-family: var(--app-font);
+  box-shadow: var(--shadow-slab);
+  font-size: 13px; line-height: 1.45;
+  /* 2.6:1 at the width the stage gives it. At 330px the scene was 3.3:1 — a
+     letterbox, when the thing it is a picture of is a desktop window. */
+  min-height: 424px; display: flex; align-items: stretch;
+  isolation: isolate;
+}
+.scene__tag {
+  position: absolute; left: 14px; top: 13px; z-index: 3;
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--app-text-muted); background: hsl(222 15% 10% / .82);
+  padding: 3px 9px; border-radius: var(--app-r-xs); border: 1px solid var(--app-border);
+}
+/* .62, and it is a measurement rather than a taste. At .40 the branch names in
+   the context painted 1.98:1 against the scene — below the 3:1 that any
+   meaningful graphic needs, so the layer read as noise instead of as "three
+   other worktrees, also working". .62 puts the weakest thing in it at 3.09:1
+   and the file paths at 3.97:1, while the card in front stays at full opacity
+   and still plainly wins. The dimming is depth, not concealment. */
+/* THE SHOT. What used to be here was `.scene__ctx`: a panel of hand-written
+   HTML — branch rows, kanban columns, KPI tiles — dimmed to 62% and blurred by
+   0.7px so it read as "the app, out of focus". It was a good drawing and it was
+   still a drawing, and the complaint it earned was the right one: this is not
+   the exact UI.
+
+   It is now a photograph of the client, driven to the tab this act is about by
+   the same postMessage the chapter rail uses and captured at 1500×940. The
+   dim and the blur stay, because their job never was to hide a fake — it is to
+   put the context BEHIND the actor. What changes is that the thing being dimmed
+   is real.
+
+   `cover` with a top anchor: the act's shots are 1.33:1 and 1.6:1, the stage is
+   2.6:1, and the top of a window is where its identity lives — the tab strip,
+   the sidebar, the toolbar. Cropping from the bottom keeps all of it. */
+/* FULL OPACITY, NO BLUR, NOTHING ON TOP. It used to be dimmed to 62% and
+   blurred by 0.7px so a card could float in front of it, and the objection to
+   that is exact: Topics never renders at 62% of itself. A screenshot at an
+   opacity the product does not have is a picture of a product that does not
+   exist, and the eye reads it as one — a watermark rather than a window.
+   The card that needed the dimming is gone with it. What is left is the app,
+   and a caption underneath saying what to look at, which is how a photograph
+   has always been captioned. */
+.scene__shot {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover; object-position: center top;
+  pointer-events: none; user-select: none;
+  /* The parallax stays: it is the one thing that keeps a still picture from
+     sitting on the page like a sticker, and it moves the frame rather than
+     faking depth inside it. */
+  transform: translate3d(0, calc(var(--par, 0) * 10px), 0) scale(1.03);
+  will-change: transform;
+}
+.scene__fg {
+  position: absolute; left: 50%; top: 50%; z-index: 2;
+  transform: translate3d(-50%, calc(-50% - var(--par, 0) * 16px), 0);
+  width: min(430px, 86%);
+  background: var(--app-surface); border: 1px solid var(--app-border-light);
+  border-radius: var(--app-r);
+  box-shadow: 0 26px 64px -20px #000, 0 0 0 1px hsl(222 40% 4% / .6);
+  overflow: hidden; will-change: transform;
+}
+/* THE PARALLAX THAT MEANS SOMETHING. The actor and its context move at
+   different rates, so the front card genuinely floats above the board it came
+   from. Both are transforms on composited layers inside an `overflow:hidden`
+   box, so nothing reflows and nothing can shift the page. */
+
+.fg__bar { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-bottom: 1px solid var(--app-border); background: var(--app-inset); }
+.fg__av { width: 18px; height: 18px; border-radius: var(--app-r-xs); background: linear-gradient(135deg, var(--app-claude), #b8543a); flex: none; }
+.fg__who { font-size: 12px; }
+.fg__mute { color: var(--app-text-secondary); }
+.fg__st { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10.5px; color: var(--app-text-secondary); }
+.fg__body { padding: 11px 12px 12px; }
+.fg__title { font-size: 13.5px; font-weight: 550; letter-spacing: -.01em; }
+.fg__path { margin-top: 6px; font-family: var(--mono); font-size: 11px; color: var(--app-primary); }
+.fg__term { margin-top: 9px; font-family: var(--mono); font-size: 11.5px; color: var(--app-text-secondary); }
+.fg__term b { color: var(--app-text); font-weight: 500; }
+.fg__term + .fg__term { margin-top: 5px; }
+/* The tick is the sprite icon, not the check character: the copy gate reads
+   the rendered page and counts a bare glyph as an emoji, which on a page
+   selling a terminal tool it is right to do. */
+.ok, .add { color: var(--app-ok); }
+.ok .ic { width: 11px; height: 11px; vertical-align: -1px; }
+.del { color: #fda4af; }
+.fg__legend { display: flex; gap: 14px; margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--app-border); font-size: 10.5px; color: var(--app-text-secondary); }
+.fg__legend span { display: inline-flex; align-items: center; gap: 5px; }
+.fg__acts { display: flex; gap: 6px; margin-top: 11px; }
+/* The three review actions, in the product's own hierarchy and its own order:
+   Approva (emerald, solid) · Landa su main (sky, solid) · Rifiuta (bg-white/10).
+   Straight out of `Board/TaskDetail.tsx` — and they are three because the merge
+   was deliberately scorporato from the approve, so a picture that showed two
+   would be describing an older app.
+
+   ONE divergence, stated rather than hidden: the product fills those two solid
+   buttons with `bg-emerald-500/80` and `bg-sky-500/80` and sets white on them,
+   which composites to 3.58:1 and 3.44:1 at 12px. That is under AA, in the app,
+   today — a real finding, worth a fix THERE. The scene uses the 700 step of the
+   same two hues (5.55:1 and 5.93:1) because a caption nobody can read is not a
+   truer picture, it is just a smaller one. */
+.mini {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 500; padding: 4px 9px;
+  border-radius: var(--app-r-xs); border: 1px solid transparent;
+  background: var(--app-elevated); color: var(--app-text);
+}
+.mini .ic { width: 11px; height: 11px; }
+.mini--go { background: #047857; color: #fff; }
+.mini--land { background: #0369a1; color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.chip { font-family: var(--mono); font-size: 10.5px; padding: 2px 7px; border-radius: var(--app-r-xs); background: var(--app-elevated); border: 1px solid var(--app-border); color: var(--app-text-secondary); }
+.chip--tree { color: var(--app-primary); border-color: var(--app-border-light); }
+
+.pip { width: 7px; height: 7px; border-radius: 50%; background: var(--app-text-faint); flex: none; display: inline-block; }
+.pip--go { background: var(--app-ok); }
+.pip--work { background: var(--app-warn); }
+.pip--rev { background: var(--app-primary); }
+
+/* The header and footer of a list panel — the product's own idiom, from the
+   Kanban column head: `text-xs font-semibold uppercase tracking-wide` in the
+   heading token, with the count pushed to the far end.
+   They are not decoration. Measured, three of the five contexts filled under
+   45% of their frame, so the slab read as an empty box with a small card in
+   it; the one that read right (the window, 85%) was the one that was a whole
+   piece of UI rather than a few rows floating in the middle. */
+.panel__h, .panel__f {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 0 0 9px; padding: 0 2px;
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--app-text-heading);
+}
+.panel__f {
+  margin: 9px 0 0; padding-top: 9px; border-top: 1px solid var(--app-border);
+  font-weight: 500; letter-spacing: .04em; text-transform: none;
+  color: var(--app-text-muted);
+}
+.panel__c { font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--app-text-muted); }
+.path__s { float: right; color: var(--app-text-faint); }
+
+/* scene 1 — worktrees */
+.wt { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 9px 11px; margin-bottom: 7px; border: 1px solid var(--app-border); border-radius: var(--app-r-sm); background: var(--app-surface); }
+.wt__branch { font-family: var(--mono); font-size: 11px; color: var(--app-primary); }
+.wt__stat { font-family: var(--mono); font-size: 11px; grid-column: 2; grid-row: 1 / span 2; align-self: center; white-space: nowrap; }
+.wt__file { font-family: var(--mono); font-size: 10.5px; color: var(--app-text-secondary); }
+
+/* scene 2 — board */
+.kcols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.kcol__h { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--app-text-secondary); margin-bottom: 8px; }
+.kcol__c { margin-left: auto; }
+/* The real card, from `Board/Card.tsx`: rounded-md, 1px app border, the surface
+   token, p-2.5, shadow-sm — and its anatomy is a PROJECT row above the title,
+   not a ticket id. Topics has no ticket ids; inventing "TSK-118" was inventing
+   a product. The priority dot is `h-1.5 w-1.5 rounded-full`, inline, ahead of
+   the title, exactly as the component places it. */
+.kcard {
+  background: var(--app-surface); border: 1px solid var(--app-border);
+  border-radius: var(--app-r-sm); padding: 10px; margin-bottom: 8px;
+  display: grid; gap: 3px; box-shadow: 0 1px 2px hsl(0 0% 0% / .3);
+}
+.kcard__meta { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--app-text-secondary); }
+.kcard__fav { width: 12px; height: 12px; border-radius: 3px; flex: none; background: var(--app-border-light); }
+.kcard__pri { width: 6px; height: 6px; border-radius: 50%; background: var(--app-text-faint); display: inline-block; vertical-align: middle; margin-right: 5px; }
+.kcard__pri--hi { background: var(--app-warn); }
+/* One line with an ellipsis. A dimmed context is allowed to be partial, but
+   a word cut mid-glyph reads as a rendering bug rather than as depth. */
+.kcard__t { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* scene 3 — the window */
+.win { display: grid; grid-template-columns: 128px 1fr; gap: 10px; height: 100%; }
+.win__side { border-right: 1px solid var(--app-border); padding-right: 10px; }
+.win__grp { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--app-text-secondary); margin: 8px 0 5px; }
+.win__it { font-size: 12px; padding: 3px 7px; border-radius: var(--app-r-xs); color: var(--app-text-secondary); }
+.win__it.is-on { background: var(--app-hover); color: var(--app-text); }
+.win__main { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 8px; }
+.win__pane { border: 1px solid var(--app-border); border-radius: var(--app-r-sm); background: var(--app-surface); min-height: 72px; }
+.win__pane--wide { grid-column: span 2; }
+.tabs { display: flex; gap: 4px; padding: 7px 8px; border-bottom: 1px solid var(--app-border); background: var(--app-inset); }
+.tab { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 4px 8px; border-radius: var(--app-r-xs); color: var(--app-text-secondary); }
+.tab.is-active { background: var(--app-hover); color: var(--app-text); }
+/* The close affordance on a tab. The product paints it `text-app-text-faint/70`,
+   which composites to 2.92:1 on the tab bar — under the 3:1 an icon needs, and
+   another real finding for the app rather than for this page. Here it is the
+   same token at full strength: 4.62:1, and aria-hidden because three "×" read
+   aloud in a row is noise, not information. */
+.tab__x { color: var(--app-text-faint); }
+.tab--add { color: var(--app-text-secondary); }
+
+/* scene 4 — the numbers */
+.spark { display: flex; align-items: flex-end; gap: 5px; height: 232px; padding: 0 4px; }
+/* The bars were `--app-elevated` on `--app-bg`, which after the context layer's
+   own dimming painted 1.09:1 — a chart whose data was, measured, invisible.
+   The past is now the tertiary text token (3.31:1 through the dim) and today is
+   the primary (3.09:1). Both clear the 3:1 a graphic needs, and the bar that
+   matters is separated by HUE rather than by being the only one you can see. */
+.spark i { flex: 1; height: var(--h); border-radius: var(--app-r-xs) var(--app-r-xs) 0 0; background: var(--app-text-tertiary); }
+.spark i.is-now { background: var(--app-primary); }
+.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; background: var(--app-border); }
+.kpis > div { background: var(--app-surface); padding: 11px 13px; }
+.kpi__l { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--app-text-secondary); }
+.kpi__v { display: inline-block; margin-top: 4px; font-size: 22px; font-weight: 560; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.kpi__d { margin-left: 7px; font-family: var(--mono); font-size: 11px; }
+.kpi__d.up { color: var(--app-ok); }
+.kpi__d.down { color: var(--app-ok); }
+
+/* scene 5 — ownership */
+/* Real list rows rather than four floating strings: the same 1px rule between
+   them that every list in the product uses, and enough height to be clickable
+   if this were the app instead of a picture of it. */
+.path { font-family: var(--mono); font-size: 12px; color: var(--app-text-secondary);
+  margin: 0; padding: 11px 2px; border-bottom: 1px solid var(--app-border); }
+.path:last-of-type { border-bottom: 0; }
+.path--none { color: var(--app-ok); font-size: 11px; max-width: 34ch; line-height: 1.4; }
+.card--pick { padding: 12px 13px 13px; }
+.pick__h { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--app-text-secondary); margin-bottom: 9px; }
+.pick__row { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: var(--app-r-sm); font-size: 12.5px; }
+.pick__row.is-on { background: var(--app-hover); }
+.pick__dot { width: 8px; height: 8px; border-radius: 2px; background: var(--app-border-light); flex: none; }
+.pick__row.is-on .pick__dot { background: var(--app-primary); }
+.pick__ok { margin-left: auto; color: var(--app-ok); width: 13px; height: 13px; }
+.pick__foot { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--app-border); font-size: 11px; color: var(--app-text-secondary); }
+
+/* ── THE VERDICTS ──────────────────────────────────────────────────────────
+   The disqualification list, and the one section on this page whose job is to
+   send some readers away. It works only if a reader can SCAN it and find
+   themselves, which six equal-weight paragraph cards could not do.
+
+   Three parts per row and they are three different registers: the condition in
+   the reader's own voice at reading size, the verdict as one word in mono, and
+   the reason quiet underneath. The verdict is the load-bearing part — it is a
+   judgement the page is making about itself, and the four possible values are
+   deliberately not synonyms:
+
+     Wrong tool   use something else, and here is which
+     By design    it will never do this
+     A real cost  you can live with it, and it costs you something
+     Not yet      young rather than wrong
+
+   No cards. A hairline and air, the same way every other list on this page is
+   held apart. */
+.verdicts { list-style: none; margin: 44px 0 0; padding: 0; }
+.verdict {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 24px;
+  padding: 22px 0;
+  border-top: 1px solid var(--rule);
+  align-items: baseline;
+}
+.verdict:first-child { border-top: 0; }
+.verdict__if {
+  margin: 0; grid-column: 1;
+  font-family: var(--display); font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-size: var(--t-md); line-height: 1.3;
+  color: var(--ink); text-wrap: balance;
+}
+.verdict__tag {
+  margin: 0; grid-column: 2; grid-row: 1;
+  font-family: var(--mono); font-size: var(--t-xs);
+  letter-spacing: .08em; text-transform: uppercase;
+  white-space: nowrap;
+  padding: 3px 9px; border-radius: var(--r-ctl);
+  border: 1px solid var(--rule-2); color: var(--ink-faint);
+}
+/* Only one of the four takes a colour, and it is the one that is a warning
+   rather than a preference: a palette where every tag is coloured has no tags
+   in it, only decoration. */
+.verdict__tag[data-v="cost"] { border-color: hsl(38 80% 55% / .38); color: var(--warn); }
+.verdict__why {
+  margin: 0; grid-column: 1 / -1;
+  color: var(--ink-mute); max-width: 74ch; line-height: 1.65; text-wrap: pretty;
+}
+@media (max-width: 700px) {
+  .verdict { grid-template-columns: 1fr; }
+  .verdict__tag { grid-column: 1; grid-row: 2; justify-self: start; }
+  .verdict__why { grid-row: 3; }
+}
+
+/* ── THE BEATS ────────────────────────────────────────────────────────────
+   What an act used to say under its headline was three bullets in the shape of
+   "One checkout per task. Named for the task, cleaned up when it lands." — a
+   restatement of the headline with a comma in it. Three of those is a paragraph
+   that has been cut up rather than an explanation.
+
+   A beat is a step in the mechanism, in order, with the real artefact in it: the
+   actual command, the actual column name, the actual file. That is what a
+   developer wants from a page like this, and it is also the only version of
+   this section that can be interesting, because the interesting part of Topics
+   IS the mechanism. */
+/* min-width: 0 all the way down, or the shell command in beat 2 of act 1 sets
+   the width of the whole column: a grid item defaults to min-width:auto and
+   cannot shrink below its content, so a <code> with white-space:pre pushes its
+   ancestors past the viewport. Measured at 390px, .act__body ran to x600 in a
+   390px window and the page scrolled sideways. */
+.act__body { min-width: 0; }
+.beats { list-style: none; margin: 24px 0 0; padding: 0; counter-reset: beat; min-width: 0; }
+.beats li {
+  position: relative;
+  min-width: 0;
+  padding: 0 0 0 34px;
+  margin-bottom: 15px;
+  color: var(--ink-mute);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.beats li::before {
+  counter-increment: beat;
+  content: counter(beat);
+  position: absolute; left: 0; top: 1px;
+  width: 21px; height: 21px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--rule-2);
+  font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+}
+.beats b { color: var(--ink); font-weight: 500; }
+.beats code {
+  display: block; margin-top: 7px;
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.5;
+  color: var(--ink-mute);
+  background: var(--p-1); border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+  padding: 9px 11px;
+  overflow-x: auto; white-space: pre;
+  /* -webkit-overflow-scrolling and a max-width the flex/grid parent can honour:
+     the block scrolls, the column does not grow. */
+  max-width: 100%;
+}
+.beats .chip {
+  font-family: var(--mono); font-size: .84em;
+  padding: 1px 6px; border-radius: var(--r-ctl);
+  background: var(--p-3); color: var(--ink);
+}
+/* The tail of an act: the things that are true and do not need a step of their
+   own. Quieter than the beats, and separated by a rule rather than by a heading,
+   because it is a footnote and should read as one. */
+.act__also {
+  margin: 20px 0 0; padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-faint); font-size: var(--t-sm); line-height: 1.65;
+  text-wrap: pretty;
+}
+
+/* ── THE LONG TAIL ─────────────────────────────────────────────────────────
+   What was here: sixteen cells, each an icon, a bold name and one sentence, in
+   a four-column grid. Measured, the average cell held 84 characters — which is
+   a feature NAME with a caption, sixteen times, all the same size. Nothing in
+   it told a reader what any of the things DID, and a grid of equals says the
+   opposite of what is true, because these features are not equals.
+
+   Six of them have a mechanism worth explaining, so they get a row each: the
+   explanation on the left at a readable measure, the evidence on the right —
+   the actual commands, the actual link shape, the actual list of what a restore
+   touches. The other ten are one sentence of prose at the end, which is what a
+   genuinely minor feature is worth.
+
+   NO CARDS AND NO ICONS. Both were doing the same job: standing in for an
+   explanation that was not there. What separates one row from the next is a
+   hairline and 44px of air, the same way the rest of this page separates
+   things. */
+.tail { margin-top: 46px; }
+.tail__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 330px);
+  gap: 44px;
+  padding: 34px 0;
+  border-top: 1px solid var(--rule);
+  align-items: start;
+}
+.tail__row:first-child { border-top: 0; padding-top: 6px; }
+.tail__say h3 {
+  font-family: var(--display); font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  font-size: var(--t-lg); line-height: 1.22; margin: 0 0 12px;
+  text-wrap: balance;
+}
+.tail__say p { margin: 0; color: var(--ink-mute); max-width: 62ch; text-wrap: pretty; }
+
+/* The evidence column. Recessive by construction — mono, small, quiet ink —
+   because it is a citation, not a second headline. */
+.tail__ev { font-size: var(--t-sm); }
+.tail__evh {
+  font-family: var(--mono); font-size: var(--t-xs); letter-spacing: .09em;
+  text-transform: uppercase; color: var(--ink-faint);
+  margin: 0 0 11px;
+}
+.tail__list { list-style: none; margin: 0; padding: 0; }
+.tail__list li {
+  display: flex; gap: 12px; align-items: baseline; justify-content: space-between;
+  padding: 7px 0; border-bottom: 1px solid var(--rule);
+}
+.tail__list li:last-child { border-bottom: 0; }
+.tail__list span { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink-faint); flex: none; }
+.tail__list b { font-weight: 500; color: var(--ink-mute); text-align: right; }
+.tail__code {
+  margin: 0; padding: 12px 13px;
+  background: var(--p-1); border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+  font-family: var(--mono); font-size: 12px; line-height: 1.7;
+  color: var(--ink-mute);
+  overflow-x: auto;
+}
+.tail__quote {
+  margin: 0; padding: 12px 14px;
+  border-left: 2px solid var(--accent-line);
+  background: var(--p-1);
+  border-radius: 0 var(--r-card) var(--r-card) 0;
+  color: var(--ink-mute); font-size: var(--t-sm); line-height: 1.55;
+}
+/* --ink-faint, not --ink-quiet. The palette's own table marks the quiet tier
+   "24px and up only" — it measures 3.83:1 against a lit backdrop — and these
+   are 12.5px. `check:painted` found them at 1.92:1. */
+.tail__note { margin: 10px 0 0; color: var(--ink-faint); font-size: var(--t-xs); line-height: 1.5; }
+.tail__note b { color: var(--ink-mute); font-weight: 500; }
+
+.tail__rest {
+  margin: 40px 0 0; padding-top: 26px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-mute); max-width: 76ch; text-wrap: pretty; line-height: 1.75;
+}
+.tail__rest b { color: var(--ink); font-weight: 500; }
+
+@media (max-width: 860px) {
+  .tail__row { grid-template-columns: 1fr; gap: 22px; }
+}
+
+/* ── Sections that keep the old styling but change alignment ─────────────── */
+.compare, .limits, .more, .pricing, .changelog, .download { max-width: var(--maxw); margin: 128px auto 0; padding: 0 24px; }
+.compare__scroll { overflow-x: auto; }
+.fine { margin-top: 18px; font-size: var(--t-sm); color: var(--ink-faint); text-wrap: pretty; }
+.fine a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.fine.centered { text-align: center; }
+/* THE CLOSING ASK. It used to be one flex row: a question and a filled button
+   side by side, 18px apart, both centred. Two problems, and the second one is
+   the reason it looked wrong at every width rather than only at narrow ones.
+   The sentence is a bare text node, so it becomes an ANONYMOUS flex item — it
+   stretches to whatever the row leaves it, and a 29-character question set
+   across 577px is a question with holes in it. And a muted line jammed against
+   a saturated button at the same baseline reads as a caption ON the button.
+   It is a column now: the question at reading size on its own line, air, then
+   the button. Same two elements; one of them is finally allowed to be a
+   sentence. */
+.limits__cta {
+  display: flex; flex-direction: column; align-items: center; gap: 20px;
+  margin-top: 46px; padding-top: 36px;
+  border-top: 1px solid var(--rule);
+  font-size: var(--t-lg); color: var(--ink);
+  font-family: var(--display); font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  text-align: center;
+}
+.faq { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px 40px; margin-top: 52px; padding-top: 36px; border-top: 1px solid var(--rule); }
+.faq h4 { font-size: var(--t-base); letter-spacing: -.015em; margin-bottom: 7px; }
+.faq p { color: var(--ink-mute); font-size: 15px; line-height: 1.6; text-wrap: pretty; }
+.faq code { font-family: var(--mono); font-size: .86em; padding: 0 5px; border-radius: var(--r-ctl); background: var(--p-3); white-space: nowrap; }
+/* ── PRICING ───────────────────────────────────────────────────────────────
+   The four tiers were four equal columns, and that is the whole problem: a row
+   of equal columns says the four things are peers, while the headline directly
+   above it says "the app is €0 and stays €0". The free one is not a quarter of
+   the offer, it IS the offer, and the other three are ways to pay for something
+   that is already yours.
+
+   So the free tier spans the row and reads across — name and price on the left,
+   what you get on the right, in two columns because six items stacked in a
+   quarter-width card is what made the list look loose in the first place. The
+   three paid ones sit under it at a smaller size. Nothing is centred, nothing
+   is a badge-covered "most popular", and the hierarchy is the layout rather
+   than a colour. */
+.plans { display: grid; grid-template-columns: 1fr; gap: 18px; align-items: stretch; }
+.plans__paid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+
+.plan h3 {
+  font-family: var(--display); font-weight: var(--display-weight);
+  font-size: var(--t-md); letter-spacing: -.025em; margin-bottom: 10px;
+}
+
+/* The free tier reads across rather than down. */
+.plan--free {
+  display: grid;
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+  gap: 12px 46px;
+  align-items: start;
+  padding: 30px 30px 26px;
+}
+.plan--free h3 { grid-column: 1; font-size: var(--t-lg); }
+.plan--free .plan__price { grid-column: 1; margin-bottom: 10px; }
+.plan--free .plan__amount { font-size: 46px; }
+.plan--free .plan__for { grid-column: 1; }
+.plan--free .plan__list {
+  grid-column: 2; grid-row: 1 / span 4;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 28px; margin-bottom: 0; align-content: start;
+}
+.plan--free .btn { grid-column: 1; margin-top: 4px; }
+.plan--free .plan__fine { grid-column: 1; text-align: left; margin-top: 9px; }
+
+/* TIGHTER. The item rows were 10px apart at 14px type inside a quarter-width
+   card, which is a gap of two thirds of a line — enough for six items to read
+   as six separate statements rather than as one list. */
+.plan__list { gap: 7px; }
+.plan__list li { font-size: 14px; line-height: 1.45; align-items: baseline; }
+.plan__list .ic { width: 11px; height: 11px; margin-top: 0; }
+.plan__list b { font-weight: 500; }
+.plan__fine { font-size: 12.5px; }
+
+@media (max-width: 900px) {
+  .plan--free { grid-template-columns: 1fr; }
+  .plan--free .plan__list { grid-column: 1; grid-row: auto; grid-template-columns: 1fr; }
+  .plans__paid { grid-template-columns: 1fr; }
+}
+
+/* ── Entry ───────────────────────────────────────────────────────────────── */
+/* The reference does opacity 0 → 1, translateY(60px) → 0 and blur(16px) → 0 in
+   0.6s. Sixty pixels and sixteen of blur is a lot of theatre for a page a
+   developer is scanning: this keeps the SHAPE of that recipe — the blur is what
+   makes it feel expensive, and the live page has no blur at all — at
+   24px and 10px, which reads as arrival rather than as performance. */
+/* The reference applies ONE reveal to all 73 of its blocks and hand-staggers
+   only the delay: `opacity: 0, filter: blur(16px), y: 60, duration: .6,
+   power2.out`. The 16px is the load-bearing number — its own authors say it is
+   what makes the move read as a focus pull rather than as a slide-up — and this
+   page was at 10px and 24px, which is the same idea at half strength. */
+@keyframes v3-enter {
+  from { opacity: 0; transform: translate3d(0, 52px, 0); filter: blur(16px); }
+  to   { opacity: 1; transform: none; filter: blur(0); }
+}
+body.v3 .reveal { opacity: 0; }
+body.v3 .reveal.in { animation: v3-enter var(--dur-enter) var(--out) both; animation-delay: calc(var(--d, 0) * 60ms); }
+
+/* The headline composes itself out of characters. 6ms apart, the interval the
+   reference uses: below 10ms it stops reading as an animation and starts
+   reading as matter settling. The whole string stays in an aria-label, or a
+   screen reader announces forty loose letters. */
+.hero__title .ch { display: inline-block; white-space: pre; }
+body.v3.is-ready .hero__title .ch { animation: v3-enter 520ms var(--out) both; animation-delay: calc(var(--i) * 6ms); }
+/* Two animations on one element, in one declaration. Declared in two separate
+   rules the later `animation` shorthand replaces the earlier one outright, and
+   the gradient simply never travels — which is what happened first. */
+body.v3.is-ready .hero__title .ch-block {
+  animation: v3-enter 520ms var(--out) both, travel 6s cubic-bezier(.65,0,.35,1) 3 forwards;
+  animation-delay: calc(var(--i) * 6ms), 640ms;
+}
+/* The gradient phrase animates as a block, so it needs its own compositing
+   context or the arrival transform and the clipped background fight. */
+.hero__title .ch-block { display: inline-block; }
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+@media (max-width: 1000px) {
+  .act { grid-template-columns: 1fr; gap: 30px; }
+  .act--flip .act__stage { order: 0; }
+  .model__grid { grid-template-columns: 1fr; }
+  .model__step { border-right: 0; border-bottom: 1px solid var(--rule); padding: 22px 0; }
+  .model__step:not(:first-child) { padding-left: 0; }
+  .faq { grid-template-columns: 1fr 1fr; }
+  .plans { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 700px) {
+  .hero { padding-top: 30px; }
+  .hero__actions { flex-direction: column; }
+  .hero__actions .btn { width: 100%; }
+  .hero__proof > div { flex-basis: 50%; border-left: 0; padding: 10px 0; }
+  /* No crop on a phone, and no mask. The crop is a device for the DESKTOP fold:
+     it works because a 1,240px-wide window rendered into the column is taller
+     than the frame, so cutting it invites a scroll. At 390px the same image is
+     185px tall inside a 287px frame — nothing to cut, and 144px of empty slab
+     under it instead. Measured: the stage ran to y 1111 while the picture ended
+     at 967. Let the height come from the image, show the whole window. */
+  .hero__stage {
+    height: auto; -webkit-mask-image: none; mask-image: none;
+  }
+  .scene { min-height: 340px; }
+  .scene__fg { width: 92%; }
+  .kcols { grid-template-columns: 1fr; }
+  .win { grid-template-columns: 1fr; }
+  .win__side { display: none; }
+  .kpis { grid-template-columns: 1fr; }
+  .faq, .plans { grid-template-columns: 1fr; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   THE INK GROUND — the second half of the field, and the answer to "so white
+   it is bland".
+
+   ── THE MEASUREMENT THAT STARTED THIS ────────────────────────────────────
+   The page was 16.1% dark pixels overall, and the split was not even: from the
+   hero to act 5 it ran 23-33% dark, and then from y 5,711 to the end — 5,961px,
+   51% of the page — it measured 1.5 to 7.4%. Not one dark element in the whole
+   bottom half. The page opened like a product and finished like a PDF.
+
+   ── WHAT THE REFERENCES ACTUALLY DO ──────────────────────────────────────
+   The first guess was "they are dark, we are light". Measured, that is wrong:
+
+     nextsaas/ai-solutions   body #f4f5f8   L 0.913
+     tranquil/peachworlds    body #ffffff   L 1.000
+     this page (mean)                       L 0.780
+
+   Their BODY is lighter than ours. What they do is paint over it in full-bleed
+   SECTIONS, and the rhythm is big blocks rather than stripes:
+
+     ai-solutions   #0d1017 (1136) · #f8f9fa (889) · #0d1017 (1501) ·
+                    #f8f9fa (1042) · then #0d1017 unbroken for 10,755px — 70%
+     ai-voice       a sand #bca999 hero, then white and a warm cream #f4efe7
+     investment     white and #f9fafb, closing on #1a1a1c
+
+   Two lessons, and only the second one is about darkness. First: their light is
+   COLOURED — warm cream, sand — where ours is a neutral grey-white. Second: the
+   dark is not an island inside a light section, it is the ground of the section,
+   full bleed, in blocks of a thousand pixels and up.
+
+   ── WHY DARK BUYS THE LICENCE TO BE LAVISH ───────────────────────────────
+   This is the physics the whole file was missing. On near-black, a coloured
+   glow at 20% RAISES luminance — from 0.004 to about 0.02 — and text at 17:1
+   is still at 14:1. On near-white the identical glow LOWERS it and eats the
+   contrast budget. That is why the reference can afford an aurora and the paper
+   half of this page could only afford 5% of one masked out of the reading
+   column, which `check:field` then measured, correctly, at 0% coverage.
+
+   A background engineered to be invisible succeeded. That is the blandness.
+
+   So the field now has TWO MATERIALS, and the ground picks which one:
+
+     PAPER   lattice + wash + grain, tuned to be nearly invisible, because on a
+             near-white ground anything visible reads as dirt.
+     INK     an aurora + a dot grid + the same grain, and it is allowed to be
+             seen, because on a near-black ground a glow adds light instead of
+             taking contrast away.
+
+   The ink material is painted band-locally rather than by the one fixed layer.
+   A fixed layer cannot be clipped to a scrolling band without either trapping
+   it in a transformed ancestor or using `background-attachment: fixed`, and
+   both cost frames on a page that already runs a canvas and a live iframe.
+
+   ── THE RHYTHM ───────────────────────────────────────────────────────────
+     INK    hero                          the product
+     PAPER  model · demo                  the explanation
+     INK    acts 1-5                      the product, five scenes
+     PAPER  compare · limits · more       the honest reading
+     INK    pricing · changelog · download · footer   the close
+
+   Three ink blocks, two paper ones, and the block that was 97% white is now
+   the close. Every measured value below is in the table under `[data-ground]`.
+   =========================================================================== */
+
+/* ── The token swap ──────────────────────────────────────────────────────── */
+/* One block. Every rule in this file and in styles.css already goes through
+   these tokens — grep found fourteen hardcoded light values across both sheets
+   and twelve of them were `white-space` — so a section that declares
+   `data-ground="dark"` re-grounds its whole subtree without a single call site
+   changing. Same mechanism as `body.v3` for the brand.
+
+   THE WORST SURFACE IS NOT THE DARKEST ONE. The first version of this block was
+   graded against the flat band and every row cleared AA with room to spare —
+   and then `check:painted` failed the build, because there is an aurora on this
+   ground and the brightest thing behind a paragraph is not #0a0d14 but the
+   middle of a glow. Measured off the real pixels, the peak backdrop under text
+   is rgb(24 50 91). The `headroom` column is a deliberately brighter glow than
+   the page ships, so the palette does not have to be re-derived the next time
+   the aurora is tuned.
+
+                  flat band   aurora peak   headroom
+     --ink          17.18        11.28        9.40    AAA everywhere
+     --ink-mute      8.92         5.85        4.88    AA everywhere
+     --ink-faint     8.42         5.53        4.61    AA, the reading floor
+     --ink-quiet     5.84         3.83        3.20    24px and up only
+     --accent        6.47         4.25        3.54    GRAPHIC only on ink
+     --accent-ink    9.68         6.36        5.30    links and accented words
+
+   `--accent-ink` was #7ab0ff and moved one step up to #8ab9ff when the orb
+   landed: over the pointer light on top of the aurora it measured 4.49 against
+   a floor of 4.50, and shaving a decorative glow down to nothing to save a
+   hundredth is the tail wagging the dog. What was NOT done is the same move on
+   the muted tier — clearing 4.5 under the orb's core would have taken
+   `--ink-mute` to #b8bfcc, close enough to `--ink` to flatten the hierarchy.
+   When the palette has to go pale to survive the decoration, the decoration is
+   too strong; the orb went from .2 to .085 instead.
+
+   Note the last two rows, and the correction they carry. #4d94ff measures 6.47
+   on the flat band, which is what made it look like a colour that could set a
+   link; over the glow it is 4.25, and the gate caught `/agents.md` at 4.42.
+   So the split between a graphic accent and an ink accent survives the change
+   of ground exactly as it does on paper — the values move, the rule does not. */
+[data-ground="dark"] {
+  color-scheme: dark;
+
+  /* Elevation still means rising, and on ink rising means LIGHTER — the same
+     rule as the paper ramp, read the other way up. The band is deeper than the
+     app's own `--app-bg` (#121419) on purpose, so a scene laid on it reads as
+     raised without needing a shadow that ink cannot show. */
+  --p-0:#0a0d14;   /* the band            */
+  --p-1:#070910;   /* sunken wells        */
+  --p-2:#12161f;   /* cards at rest       */
+  --p-3:#171b25;   /* raised              */
+  --p-4:#1c212c;   /* a control ON a card */
+
+  --ink:#eef1f7;
+  --ink-mute:#a8b0c0;
+  --ink-faint:#a3abbb;
+  --ink-quiet:#868d9d;
+  --ink-dim:#979eae;
+
+  /* Hairlines, opaque for the same reason they are opaque on paper: as an alpha
+     the same "line" measures differently on every surface it crosses. Presence
+     matched to the paper set rather than copied from it — --rule is 1.23:1 on
+     paper and 1.42:1 here, which is the same line to the eye on a ground this
+     deep. */
+  --rule:#242a37;
+  --rule-2:#333b4d;
+  --rule-3:#3f4859;
+
+  /* The brand's dark step, which the brand block already declared and nothing
+     had yet been able to use: there was no dark ground to use it on. */
+  --accent:var(--brand-on-dark);
+  --accent-ink:#8ab9ff;
+  --accent-wash:hsl(217 60% 16%);
+  --accent-line:hsl(217 45% 30%);
+
+  --good:#4ade80;
+  --warn:#fbbf24;
+
+
+  /* Elevation on ink is a RING plus a deeper black, never the paper shadows —
+     a shadow on a near-black ground is a shadow nobody can see, which is how a
+     dark section ends up looking flat. */
+  --shadow-1:0 0 0 1px hsl(214 30% 70% / .10);
+  --shadow-2:0 0 0 1px hsl(214 30% 70% / .13), 0 2px 8px -3px #000;
+  --shadow-3:0 0 0 1px hsl(214 30% 70% / .16), 0 4px 10px -4px #000, 0 20px 44px -18px #000;
+  --shadow-slab:0 0 0 1px hsl(214 30% 70% / .14), 0 26px 60px -22px hsl(222 60% 2% / .9);
+}
+
+/* ── ONE GROUND ──────────────────────────────────────────────────────────── */
+/* The page is ink from the first pixel to the last, and this rule is the whole
+   of it: `data-ground="dark"` sits on <body>, so the token block above re-grounds
+   the document and the ground colour lives on <html> where nothing can paint
+   over it.
+
+   WHAT THIS REPLACED, AND WHY IT WAS WRONG
+   The first ink version cut the page into four opaque bands with paper between
+   them and 240px gradient blocks at every join. Three defects, one cause — the
+   background was made of PIECES:
+
+     · Four bands meant four glows, each sized to its band, so the light ran out
+       inside a long section: act 1 measured 3.85% vivid pixels and act 3, in the
+       same band, 0.49%.
+     · A dissolve from ink to paper ENDS AT PAPER. The bottom half of every
+       seam was white arriving at a white section — 240px, four times, of page
+       that says nothing and cannot say anything.
+     · Two grounds meant two palettes, and crossing a join the colour scheme
+       changed for reasons that belong to the stylesheet, not to the argument.
+
+   One surface removes all three at once. There is nothing to join; the light is
+   regenerated per frame at the viewport so it cannot run out; the palette has
+   one story. `.band` survives as a plain wrapper because the markup still groups
+   sections, and it now costs exactly one property. */
+/* A literal, not var(--p-0): <html> is above the element that declares the
+   ground's tokens, so it cannot see them. This is the page canvas — the colour
+   behind overscroll and behind everything else — and it must equal --p-0. */
+html { background: #0a0d14; }
+.band { position: relative; }
+.band--ink { padding: 0; background: none; }
+.band--ink > section:first-of-type,
+.band--ink > .footer:first-of-type { margin-top: 0; }
+
+/* ── THE FIELD, AS ONE SURFACE ───────────────────────────────────────────────
+   A single fixed WebGL canvas behind the whole document. What it draws and why
+   it is a shader rather than four gradients is documented in full at the top of
+   `src/scripts/fluid.ts`; what belongs here is only how it is mounted.
+
+   `#field` lives INSIDE `.field`, which was already the page's fixed background
+   layer. That is deliberate: the CSS layers in there are now the no-WebGL
+   fallback, so a visitor whose browser refuses a context still gets a lit ground
+   rather than a flat fill, and `check:field` still has one selector to measure.
+   `body.has-field` — set by the script only after the first successful draw —
+   is what fades the fallback out. If the shader fails to compile the class is
+   never added and the CSS layers stay.
+
+   Z-ORDER. The ground colour is on <html>, the canvas is at z-index 0 inside a
+   fixed layer at z-index 0, and every block in the flow is lifted to 1 by the
+   rule near the top of this file. Nothing else on the page paints a full-bleed
+   background any more, which is what makes one layer sufficient. */
+#field {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  display: block;
+  /* The canvas is rendered at 55% of CSS pixels and stretched. A fluid has no
+     edges to alias, so the only thing full resolution buys is heat — but the
+     browser must be told to scale it smoothly or it will nearest-neighbour a
+     gradient, which is the one way to make this look like a JPEG. */
+  image-rendering: auto;
+}
+
+/* THE FALLBACK, and it is a complete picture rather than an apology: the same
+   two pools in the same two hues the shader uses, without the warp or the
+   lighting. Hidden the moment the real thing is up. */
+.field__aurora {
+  position: absolute; inset: -20% -10%;
+  background:
+    radial-gradient(72% 64% at 18% 16%,
+      color-mix(in oklab, var(--brand) 46%, transparent) 0%,
+      color-mix(in oklab, var(--brand-on-dark) 24%, transparent) 42%,
+      transparent 74%),
+    radial-gradient(62% 56% at 86% 70%,
+      color-mix(in oklab, var(--brand) 30%, transparent) 0%,
+      color-mix(in oklab, var(--brand-on-dark) 15%, transparent) 46%,
+      transparent 76%);
+  filter: blur(52px);
+  opacity: var(--field-gain);
+  animation: aurora 26s var(--state, ease-in-out) infinite alternate;
+}
+@keyframes aurora {
+  from { transform: translate3d(-2.5%, -1.5%, 0) scale(1); }
+  to   { transform: translate3d(2.5%, 2%, 0) scale(1.08); }
+}
+body.v3.has-field .field__aurora { display: none; }
+
+/* THE WEAVE. The one part of the background that is not organic, and it is here
+   for exactly that reason: a page whose whole ground is a fluid reads as a
+   screensaver, and a page whose ground is a fluid UNDER A GRID reads as an
+   instrument. Two pitches, 120 and 30, the same weave the app's own canvas
+   draws. Masked to the centre so it never competes with the reading column at
+   the edges of a wide window.
+   It is a child of the fixed layer, so it neither scrolls nor repaints. */
+.field__weave {
+  position: absolute; inset: 0;
+  /* .04 / .016, down from .085 / .032. The weave is painted OVER the shader,
+     and measured on its own it was adding 41% to the brightest pixel of the
+     field — 0.0527 to 0.0742 in relative luminance — which is most of the
+     contrast budget spent on a texture. At half strength it still reads as a
+     grid and the composite lands at 0.041 against a ceiling of 0.051. */
+  background-image:
+    radial-gradient(circle at 1px 1px, hsl(216 40% 78% / .04) 1px, transparent 0),
+    radial-gradient(circle at 1px 1px, hsl(216 40% 78% / .016) 1px, transparent 0);
+  background-size: 120px 120px, 30px 30px;
+  -webkit-mask-image: radial-gradient(125% 88% at 50% 42%, #000 26%, transparent 80%);
+  mask-image: radial-gradient(125% 88% at 50% 42%, #000 26%, transparent 80%);
+  opacity: var(--field-gain);
+}
+
+/* The grain, over everything the field draws. Without it a shader gradient is
+   visibly a shader gradient; with it the ground has a material. Soft-light so it
+   modulates rather than veils, and 5% because at 8 it is dirt. */
+.field__grain {
+  opacity: calc(.05 * var(--field-gain));
+  mix-blend-mode: soft-light;
+  background-image: var(--grain-src);
+  background-size: 168px 168px;
+}
+
+@media (max-width: 700px) {
+  .field__aurora { filter: blur(40px); }
+  .field__weave { background-size: 90px 90px, 30px 30px; }
+}
+/* ── What the ink ground changes about the parts ─────────────────────────── */
+
+/* THE TWO PILLS OVER THE DEMO WERE WHITE ON WHITE, and no gate could see it.
+   `.shield__hint` and `.expand` in styles.css are `color: var(--ink)` on
+   `hsl(220 33% 98% / .92)`. On paper that is dark ink on a near-white pill and
+   it is correct. Here `--ink` is #eef1f7, so it is #eef1f7 on #f9fafd — 1.09:1,
+   a label that is not there. It survived because both are `opacity: 0` until
+   hover or focus, and a gate that samples a rendered page samples them at zero.
+
+   The fix is the ground's own ramp rather than a picked colour: a raised surface
+   with a hairline, which is what every other control on the ink ground already
+   is, and which also separates from the app's dark chrome underneath — these two
+   float over the live demo, not over the page. 15.2:1. */
+[data-ground="dark"] .shield__hint,
+[data-ground="dark"] .expand {
+  color: var(--ink);
+  background: var(--p-3);
+  border: 1px solid var(--rule-2);
+}
+[data-ground="dark"] .expand:hover { background: var(--p-4); }
+
+/* THE MOCK LOSES ITS CARD, and this is the point of the ink ground rather than
+   a side effect of it.
+
+   On paper a scene had to be a box: a slab of the app's near-black laid on a
+   near-white sheet needs a radius and four shadow layers to stop reading as a
+   hole cut in the page. That box is a picture FRAME, and a frame says "here is
+   a photograph of the product" — which is the thing the whole page is trying
+   not to say. Worse, it is a card the product itself never draws.
+
+   On ink the frame has no work left to do. The band is already the app's own
+   family, one step deeper, so the mock can sit directly on it with no fill, no
+   radius and no shadow, and read as the section rather than as an object in it.
+   What remains is the ONE card the product actually draws — `.scene__fg`, the
+   actor — and it now floats against the band with nothing competing for the
+   same reading. Depth comes from the parallax and the aurora, both of which
+   were already there and were being flattened by the box around them.
+
+   The rule this states, and the reason it is written here rather than applied
+   by hand: A CARD IS DRAWN ONLY WHERE THE PRODUCT DRAWS ONE. */
+[data-ground="dark"] .scene {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  /* Kept: the context layer is absolutely placed and parallaxed, and without a
+     clip it paints over the section's own padding. Clipping a transparent box
+     costs nothing and there is no longer a radius for it to round. */
+  overflow: hidden;
+}
+/* The grain was the thing that made seven dark boxes read as one material. With
+   no boxes left there is nothing for it to unify, and a soft-light noise over a
+   transparent element just re-grains the band that already has its own. */
+[data-ground="dark"] .scene::after { display: none; }
+/* Slightly more air where the frame used to be: the padding was measured
+   against an edge that is gone. */
+[data-ground="dark"] .scene { min-height: 400px; }
+/* The tag was a label stuck on the frame. Off the frame it is a label on the
+   band, so it drops its chip and becomes what it always was — an eyebrow. */
+/* ABOVE the picture, not on it. Stripping the chip was right when what sat
+   behind the tag was the band's flat ink; it is wrong now that what sits behind
+   it is a screenshot, because a screenshot has a light sidebar in it and
+   `--ink-faint` on rgb(133 138 154) measures 1.49:1. `check:painted` caught
+   exactly that, and the fix is not to give the label a chip back — it is to
+   stop putting a label on a photograph. It is an eyebrow for the figure, so it
+   goes where an eyebrow goes: above, on the page's own ground. */
+[data-ground="dark"] .scene__tag {
+  background: none; border: 0; padding: 0;
+  left: 0; top: -25px;
+  color: var(--ink-faint);
+}
+/* The scene clips again, and the tag is a SIBLING above it in the markup rather
+   than a child pulled out with a negative offset. Both matter: with the scene
+   set to overflow:visible so the label could escape, the picture escaped too —
+   the parallax scales it by 1.03 and it measured 594px wide inside a 577px
+   frame, nine pixels proud on each side, which is exactly the "misaligned" a
+   reader sees without being able to name it. */
+[data-ground="dark"] .scene { overflow: hidden; }
+.act__stage > .scene__tag {
+  position: static; display: block;
+  margin: 0 0 9px 2px;
+  background: none; border: 0; padding: 0;
+  color: var(--ink-faint);
+}
+
+/* Code and inline chips: `--p-3` is now a RAISED dark, which is right, but a
+   chip also wants an edge or it dissolves into the paragraph. */
+[data-ground="dark"] .act__lead code,
+[data-ground="dark"] .faq code,
+[data-ground="dark"] .model__step code { box-shadow: inset 0 0 0 1px var(--rule); }
+
+/* The act number keeps its bracket, and the bracket keeps the brand — but the
+   brand's PAPER step is 3.3:1 on ink, so on this ground it takes the dark step
+   like everything else. `--accent` already resolves to it; this is only here to
+   say out loud that the glyphs follow the ground rather than the brand. */
+[data-ground="dark"] .act__glyph,
+[data-ground="dark"] .more__ic { color: var(--accent); }
+[data-ground="dark"] .act__n { border-color: var(--accent); }
+
+/* ── Where the colour goes ───────────────────────────────────────────────── */
+/* Measured against the references, the page's problem was never saturation on
+   average — it was that almost none of it was STRONG. Sampling every fourth
+   pixel down the whole of each page, counting a pixel as vivid when its
+   channel span exceeds 70 of 255:
+
+                     mean sat   colourful   VIVID    hue spread
+     this page         0.353      6.2%      0.37%    87% in one bucket
+     ai-solutions      0.321      7.4%      3.70%    red + blue-violet + violet
+     ai-voice          0.058     16.6%      1.36%    warm + green
+     tranquil          0.523     38.4%     22.09%    cyan
+
+   Higher mean saturation than ai-solutions and a TENTH of its vivid coverage:
+   a page made entirely of low-chroma blue-grey. That is the measurement behind
+   "insipido", and it is not fixed by tinting everything a little more. It is
+   fixed by putting real colour in the few places that have earned it.
+
+   The first of those is the button you are supposed to press. On paper the
+   primary CTA is near-black, which is right on a white sheet; on ink that same
+   token resolves to near-white, which is legible, restrained, and the exact
+   grey-on-grey that produced the table above. So on ink it becomes the brand
+   at full strength — #0066ff, channel span 255, the most saturated thing the
+   palette owns — with white on it at 4.83:1, comfortably AA.
+
+   Colour goes where the click goes. */
+[data-ground="dark"] .btn--primary {
+  background: var(--brand); color: #fff;
+  box-shadow: 0 0 0 1px hsl(217 100% 62% / .5), 0 10px 30px -12px hsl(217 100% 50% / .55);
+}
+[data-ground="dark"] .btn--primary:hover {
+  background: #1a75ff;
+  box-shadow: 0 0 0 1px hsl(217 100% 70% / .6), 0 14px 38px -12px hsl(217 100% 50% / .7);
+}
+[data-ground="dark"] .btn--ghost { border-color: var(--rule-2); }
+[data-ground="dark"] .btn--ghost:hover { border-color: var(--rule-3); background: var(--p-2); }
+[data-ground="dark"] .btn--glass {
+  color: var(--ink); background: hsl(220 20% 100% / .06);
+  border-color: hsl(220 16% 100% / .16); box-shadow: none;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+/* EXCEPT IN THE HERO, WHERE IT STANDS IN THE LIGHT. Glass at 6% white is glass:
+   whatever is behind it comes through, and in the hero what is behind it is the
+   brightest part of the field. Measured with the ceiling driven to 0.40, "How it
+   works" read 2.77:1 — the label was the second thing capping the whole glow,
+   after the counters. A control that sits ON the light needs a floor of its own;
+   at 82% of the band colour it is still visibly the quieter of the two buttons,
+   and it no longer reports the weather behind it. */
+[data-ground="dark"] .hero__actions .btn--glass {
+  background: color-mix(in srgb, var(--p-0) 82%, hsl(220 20% 100% / .10));
+  border-color: hsl(220 16% 100% / .22);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+[data-ground="dark"] .hero__actions .btn--glass:hover {
+  background: color-mix(in srgb, var(--p-2) 88%, hsl(220 20% 100% / .12));
+  border-color: hsl(220 16% 100% / .32);
+}
+[data-ground="dark"] .btn--glass:hover { background: hsl(220 20% 100% / .11); border-color: hsl(220 16% 100% / .26); }
+[data-ground="dark"] .halo::after { border-color: var(--accent-line); }
+
+/* GLASS, and it is the one thing all four references do to a card: nextsaas
+   blurs its nav at 15px and its panels at 6.5 and 17, tranquil blurs every
+   framer card at 10. On paper it is pointless — there is nothing behind a card
+   but more white. On ink there is an aurora behind it, and a card that lets it
+   through stops being a rectangle stuck on a background and starts being a
+   pane in front of one.
+   The fill is a translucent lift rather than `--p-2`, so what you see through
+   it is the band's own light. `check:painted` grades the result on the pixels
+   this actually produces, which is the only reason it can be this loose. */
+/* NO SHADOW, AND THE CARD IS THE COLOUR OF THE PAGE. Both of these are
+   measured off the reference rather than chosen: a full-DOM census of its dark
+   page found exactly two box-shadows, both transparent placeholders, and its
+   card fill is #0D1017 on a page of #0D1017 — 1.034:1, which is to say the card
+   is not a fill at all. It exists as a hairline, and the hairline is
+   `1px solid rgba(148,174,207,.11)`: COOL blue-grey, not white at 10%. Swapping
+   one for the other is most of the difference on its own, because a neutral
+   white hairline on a blue-black ground reads as a wireframe and a cool one
+   reads as an edge catching the room.
+   This is the same rule the mocks already follow, applied to the last cards
+   that were still declaring themselves: a card is drawn only where there is
+   something to hold. What holds the pricing tiers apart is the hairline and
+   the glass, not a slab. */
+[data-ground="dark"] .plan,
+[data-ground="dark"] .gate {
+  background: hsl(222 30% 9% / .42);
+  border: 1px solid hsl(214 30% 70% / .12);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: none;
+}
+/* The one exception, and it is scarcity that makes it work — the reference's
+   glass ladder puts a border only on its lightest fill and its largest surface.
+   Here the border goes brand-coloured on the tier the page is recommending,
+   and on nothing else. */
+/* And the hover IS the affordance, which is the other half of the reference's
+   rule: if the card is the colour of the page at rest, then what tells you it
+   is a thing you can act on has to be what happens when you reach for it. At
+   rest the tiers are held apart by a hairline at 1.22:1 — the same presence as
+   `--rule`, the weakest divider this page draws anywhere — and the glass
+   already desaturates the aurora behind them, measured 69 to 51 in the blue
+   channel. Under the pointer the hairline takes the brand and a low glow
+   arrives beneath. Nothing moves: a card that lifts on hover is a button, and
+   these are not buttons — the button is inside them. */
+[data-ground="dark"] .plan {
+  transition: border-color var(--dur-1) var(--state), box-shadow var(--dur-1) var(--state),
+              background-color var(--dur-1) var(--state);
+}
+[data-ground="dark"] .plan:hover {
+  border-color: hsl(217 70% 62% / .34);
+  background: hsl(220 36% 10% / .5);
+  box-shadow: 0 14px 40px -20px hsl(217 90% 40% / .5);
+}
+[data-ground="dark"] .plan--feature:hover {
+  border-color: hsl(217 80% 66% / .5);
+  box-shadow: 0 16px 46px -18px hsl(217 90% 42% / .62);
+}
+
+[data-ground="dark"] .plan--feature {
+  background: hsl(220 40% 11% / .5);
+  border-color: hsl(217 70% 62% / .3);
+  box-shadow: none;
+}
+
+/* The hero window, same rule. It is a real screenshot rather than live DOM, so
+   it is the one mock on the page that genuinely IS a photograph — but a
+   photograph with a frame around it is a picture of the app, and a photograph
+   bleeding into the ground is the app. The mask at the fold already dissolves
+   its bottom edge into whatever is behind it, which is now the band, so the
+   crop needs no colour of its own. */
+[data-ground="dark"] .hero__stage::after { display: none; }
+
+/* Same rule, third instance. `.agents-block` is a slab of `--dark` (#07090f)
+   laid on the band's #0a0d14 — a box you cannot see holding content that does
+   not need holding. What is left is the one thing in it that IS a control: the
+   copy line. The prose goes back to being prose. */
+[data-ground="dark"] .agents-block {
+  background: none; box-shadow: none; padding: 0; border-radius: 0;
+  border-top: 1px solid var(--rule); padding-top: 22px; color: var(--ink);
+}
+[data-ground="dark"] .agents-block::after { display: none; }
+[data-ground="dark"] .agents-block h3 { color: var(--ink); }
+[data-ground="dark"] .agents-block p { color: var(--ink-mute); }
+[data-ground="dark"] .agents-block a { color: var(--accent-ink); }
+[data-ground="dark"] .copyline { background: var(--p-1); border-color: var(--rule-2); }
+[data-ground="dark"] .copyline code { color: var(--ink); }
+
+/* ── The capsule over ink ────────────────────────────────────────────────── */
+/* The nav floats over both grounds, so it cannot pick a colour once. It is
+   glass — `backdrop-filter`, which is what all four references use on their
+   nav, measured at blur(15px) on nextsaas and blur(10px) on tranquil — and the
+   INK tokens are switched on by a class the scroll handler sets when a band is
+   actually under the bar. Deterministic: it tests the band's own rect against
+   the capsule's centre line rather than guessing from the active section, which
+   is wrong for exactly the 60px around every seam. */
+.capsule__in { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+body.v3 .capsule__in {
+  background: hsl(222 30% 6% / .72);
+  box-shadow: 0 0 0 1px hsl(220 16% 100% / .09), 0 8px 26px -12px #000;
+}
+body.v3 .capsule__brand { color: #eef1f7; }
+body.v3 .capsule__brand .mark { color: var(--brand-on-dark); }
+body.v3 .capsule__links a { color: #a8b0c0; }
+body.v3 .capsule__links a:hover { color: #eef1f7; }
+body.v3 .btn--ghost { color: #eef1f7; border-color: hsl(220 16% 100% / .18); }
+body.v3 .btn--ghost:hover { background: hsl(220 16% 100% / .08); }
+.capsule__in, .capsule__brand, .capsule__links a, .capsule .btn--ghost {
+  transition: color var(--field-fade) var(--state), background-color var(--field-fade) var(--state),
+              border-color var(--field-fade) var(--state), box-shadow var(--field-fade) var(--state);
+}
+
+@media (max-width: 700px) {
+  .field__weave { opacity: calc(var(--field-gain) * .7); }
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+/* Everything the field does is decoration, so all of it stops. The lattice
+   canvas is also told to stop drawing in JS rather than merely being hidden:
+   a hidden canvas that still runs a rAF loop is the same battery. */
+@media (prefers-reduced-motion: reduce) {
+  /* A scroll-driven animation is not an `animation-duration`, so the global
+     reduced-motion rule in styles.css cannot reach it. Nothing here uses one
+     today; this is so nothing ever ships one without meaning to. */
+  *, *::before, *::after { animation-timeline: none !important; }
+  body.v3 .reveal, body.v3 .reveal.in { opacity: 1; animation: none; }
+  body.v3.is-ready .hero__title .ch { animation: none; }
+  body.v3.is-ready .hero__title .dim { animation: none; }
+  .scene__fg { transform: translate3d(-50%, -50%, 0); }
+  .scene__shot { transform: none; }
+}

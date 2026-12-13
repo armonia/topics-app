@@ -1,0 +1,7601 @@
+{
+  "$schema": "identifier-language-baseline-v1",
+  "files": {
+    "client/src/app/BootDeepLinkResolver.tsx": [
+      "BOOT_TAB_PERMALINK"
+    ],
+    "client/src/components/Auth/PairingApproval.tsx": [
+      "Richiesta",
+      "corpo",
+      "rispondi"
+    ],
+    "client/src/components/Auth/PairingGate.test.ts": [
+      "avvia",
+      "contenitore",
+      "corpo"
+    ],
+    "client/src/components/Auth/PairingGate.tsx": [
+      "MotivoPairing",
+      "VERSIONE",
+      "attendi",
+      "avvia",
+      "corpo",
+      "installazione",
+      "revocato",
+      "riprovaPiuTardi",
+      "scaduto",
+      "spiegazione",
+      "titolo",
+      "vivo"
+    ],
+    "client/src/components/Auth/pairingErrore.test.ts": [
+      "chiave",
+      "corpo",
+      "inglesi",
+      "italiane",
+      "motivo"
+    ],
+    "client/src/components/Auth/pairingErrore.ts": [
+      "ATTESA_BASE_MS",
+      "ATTESA_MAX_MS",
+      "MotivoPairing",
+      "attesaRiprova",
+      "chiaveFrase",
+      "chiaveStato",
+      "motivoDaRisposta"
+    ],
+    "client/src/components/Board/Card.tsx": [
+      "attesa",
+      "contesto",
+      "costo",
+      "evidenza",
+      "lavoroInPlace",
+      "parti",
+      "scelte",
+      "senzaCommit",
+      "senzaConsegna",
+      "spostataAMano"
+    ],
+    "client/src/components/Board/DeliveryFiles.tsx": [
+      "apri",
+      "prossimo"
+    ],
+    "client/src/components/Board/FloatingTaskComposer.tsx": [
+      "prioBtnRef",
+      "projBtnRef"
+    ],
+    "client/src/components/Board/KanbanBoardPane.tsx": [
+      "compRect",
+      "raf",
+      "raf2"
+    ],
+    "client/src/components/Board/PreviewMedia.tsx": [
+      "expandable"
+    ],
+    "client/src/components/Board/ProjectPicker.tsx": [
+      "multi"
+    ],
+    "client/src/components/Board/TaskDetail.tsx": [
+      "escGuardRef",
+      "openProjMenu",
+      "prioBtnRef",
+      "projChipRef"
+    ],
+    "client/src/components/Board/cardComments.taglio.test.ts": [
+      "consegna",
+      "lungo",
+      "nota"
+    ],
+    "client/src/components/Board/cardComments.test.ts": [
+      "adesso",
+      "consegna",
+      "domanda",
+      "evidenza",
+      "mossa",
+      "nota",
+      "notifica",
+      "perche",
+      "richiesta",
+      "risolta",
+      "risposta",
+      "vecchia"
+    ],
+    "client/src/components/Board/cardComments.thread.test.ts": [
+      "commento",
+      "consegna",
+      "domanda",
+      "inVolo",
+      "nota",
+      "notifica",
+      "vecchio",
+      "vuota"
+    ],
+    "client/src/components/Board/cardComments.ts": [
+      "contorno",
+      "nota"
+    ],
+    "client/src/components/Board/constants.ts": [
+      "COMMENTO_PIEGA_CHARS",
+      "FANOUT_CHOICES",
+      "RICHIESTA_PIEGA_CHARS"
+    ],
+    "client/src/components/Board/dispatchChip.test.ts": [
+      "atteso",
+      "fallito",
+      "stato"
+    ],
+    "client/src/components/Board/dndSensors.test.ts": [
+      "bersaglio",
+      "evento"
+    ],
+    "client/src/components/Board/format.ts": [
+      "desc",
+      "descSummary",
+      "fmtAttesa",
+      "fmtTok"
+    ],
+    "client/src/components/Board/planPanel.test.ts": [
+      "chiacchiera",
+      "dopo",
+      "nuovo",
+      "vecchio"
+    ],
+    "client/src/components/Board/queueReason.test.ts": [
+      "FRASI",
+      "colpevoli",
+      "corpo",
+      "senzaCommenti"
+    ],
+    "client/src/components/Board/reviewNotes.ts": [
+      "isCommentable"
+    ],
+    "client/src/components/Board/taskActionError.test.ts": [
+      "detto"
+    ],
+    "client/src/components/Board/taskChoices.test.ts": [
+      "rosso",
+      "verde"
+    ],
+    "client/src/components/Board/taskChoices.ts": [
+      "scelte"
+    ],
+    "client/src/components/Board/useBoardMotion.ts": [
+      "Istantanea",
+      "anim",
+      "atterra",
+      "chiuso",
+      "gioca",
+      "interrompi",
+      "scivola",
+      "vola"
+    ],
+    "client/src/components/Browser/DomCoBrowse.tsx": [
+      "acc",
+      "focusKbdAt",
+      "kbdRef",
+      "replayer",
+      "replayerRef",
+      "scrollAccRef"
+    ],
+    "client/src/components/Browser/NativeBrowserPlaceholder.tsx": [
+      "coalesceRaf",
+      "rafId",
+      "slideRaf"
+    ],
+    "client/src/components/Browser/ParkedPane.tsx": [
+      "hhmm"
+    ],
+    "client/src/components/Browser/RemoteBrowserPanel.tsx": [
+      "kbdRef"
+    ],
+    "client/src/components/Browser/SelectElementOverlay.tsx": [
+      "coords",
+      "mapCoordsToPage",
+      "pageBboxToClient",
+      "vid"
+    ],
+    "client/src/components/Browser/navErrorMessage.test.ts": [
+      "rete"
+    ],
+    "client/src/components/Browser/navErrorMessage.ts": [
+      "ATS_BLOCKED",
+      "TLS_CODES",
+      "hhmm"
+    ],
+    "client/src/components/Browser/paneContextModel.ts": [
+      "PANE_CONTEXT_TAKE_EXPR"
+    ],
+    "client/src/components/ChangelogModal.tsx": [
+      "isSel"
+    ],
+    "client/src/components/Chat/ChatEmptyState.tsx": [
+      "effettivo"
+    ],
+    "client/src/components/Chat/ChatInput.tsx": [
+      "onEsc"
+    ],
+    "client/src/components/Chat/ChatPane.tsx": [
+      "annullato",
+      "raf",
+      "tentativo"
+    ],
+    "client/src/components/Chat/CheckpointTimeline.tsx": [
+      "hrs"
+    ],
+    "client/src/components/Chat/MessageBubble.tsx": [
+      "EMOJI_REGEX",
+      "emojiMsg",
+      "isEmojiOnly"
+    ],
+    "client/src/components/Chat/MessageList.tsx": [
+      "apertura",
+      "distanza",
+      "distanzaPrima",
+      "fermi",
+      "gesto",
+      "guarda",
+      "inApertura",
+      "indexRefrozenRef",
+      "inizio",
+      "lista",
+      "nostro",
+      "raf",
+      "raf1",
+      "raf2",
+      "residuo",
+      "riferimento",
+      "ritardo",
+      "teleported",
+      "trascorso",
+      "uguale"
+    ],
+    "client/src/components/Chat/MessageMetaFooter.tsx": [
+      "contesto",
+      "costo",
+      "parti"
+    ],
+    "client/src/components/Chat/ToolCards.tsx": [
+      "LspCard",
+      "armato"
+    ],
+    "client/src/components/Chat/ToolInputForm.tsx": [
+      "rec",
+      "showRec"
+    ],
+    "client/src/components/Chat/coalesceToolRun.test.ts": [
+      "MINUTO",
+      "azione",
+      "corsa",
+      "dopo",
+      "lista",
+      "primo",
+      "secondo",
+      "tardi",
+      "vivo"
+    ],
+    "client/src/components/Chat/coalesceToolRun.ts": [
+      "fondibile"
+    ],
+    "client/src/components/Chat/emptyStateContext.ts": [
+      "modello"
+    ],
+    "client/src/components/Chat/noReplyBanner.test.ts": [
+      "casi"
+    ],
+    "client/src/components/Chat/partitionMarkers.ts": [
+      "arr",
+      "pickRichest"
+    ],
+    "client/src/components/Chat/planDetection.test.ts": [
+      "PROSA",
+      "deciso",
+      "planoInAttesa"
+    ],
+    "client/src/components/Chat/scrollAuthority.test.ts": [
+      "ancorato",
+      "assestamento",
+      "dopoInvio",
+      "gesto",
+      "primo",
+      "secondo"
+    ],
+    "client/src/components/Chat/selectLatestTodo.test.ts": [
+      "asstWith",
+      "letture",
+      "primo",
+      "secondo",
+      "spia"
+    ],
+    "client/src/components/Chat/selectLatestTodo.ts": [
+      "pieno"
+    ],
+    "client/src/components/Chat/toolCardBody.test.ts": [
+      "sempre"
+    ],
+    "client/src/components/Chat/toolGrouping.test.ts": [
+      "parziale",
+      "tutta"
+    ],
+    "client/src/components/Chat/turnError.test.ts": [
+      "caso",
+      "errore",
+      "testo"
+    ],
+    "client/src/components/Chat/turnError.ts": [
+      "primoCapoverso"
+    ],
+    "client/src/components/Chat/useVoiceRecording.ts": [
+      "SondaLivello",
+      "sondaRef"
+    ],
+    "client/src/components/Context/CostProbePanel.tsx": [
+      "dollari",
+      "milioni"
+    ],
+    "client/src/components/Dashboard/TimeSeriesChart.tsx": [
+      "closest",
+      "closestDist"
+    ],
+    "client/src/components/Editor/BreadcrumbNav.tsx": [
+      "BreadcrumbNav",
+      "BreadcrumbNavProps",
+      "BreadcrumbSegment"
+    ],
+    "client/src/components/Editor/CodeEditor.tsx": [
+      "langCompartment",
+      "langExt"
+    ],
+    "client/src/components/Editor/DiffViewer.tsx": [
+      "langExt",
+      "langExtensions"
+    ],
+    "client/src/components/Editor/EditorTabs.tsx": [
+      "obs"
+    ],
+    "client/src/components/Editor/FilePane.tsx": [
+      "filename",
+      "handleBreadcrumbOpen",
+      "obs"
+    ],
+    "client/src/components/Git/BranchList.tsx": [
+      "forza",
+      "nonUnito"
+    ],
+    "client/src/components/Git/CommitHistory.tsx": [
+      "aperto",
+      "mio"
+    ],
+    "client/src/components/Git/HunkActions.tsx": [
+      "applica",
+      "dati",
+      "dentro",
+      "fuori",
+      "vivo"
+    ],
+    "client/src/components/Layout/CellSubStack.tsx": [
+      "deltaFrac"
+    ],
+    "client/src/components/Layout/GroupLayout.tsx": [
+      "acc",
+      "cardVar",
+      "fgid",
+      "guardata",
+      "quanti",
+      "resetDndOverlays"
+    ],
+    "client/src/components/Layout/PaneTabBar.tsx": [
+      "etichettaTab",
+      "sottotitolo"
+    ],
+    "client/src/components/Layout/PanelGrid.tsx": [
+      "acc",
+      "desc",
+      "handleUnsoloTopic",
+      "isPrimaryOfMultiTab"
+    ],
+    "client/src/components/Layout/SplitTree.tsx": [
+      "deltaFrac"
+    ],
+    "client/src/components/Layout/StandaloneChatGroup.tsx": [
+      "utilType"
+    ],
+    "client/src/components/Layout/flattenLayout.ts": [
+      "singleRowNeedsEqualise"
+    ],
+    "client/src/components/Layout/gridWidths.test.ts": [
+      "approx"
+    ],
+    "client/src/components/Layout/groupLayoutStacks.ts": [
+      "loc"
+    ],
+    "client/src/components/Layout/hooks/projectPersistence.ts": [
+      "hsum",
+      "lraw"
+    ],
+    "client/src/components/Layout/hooks/usePaneLifecycle.ts": [
+      "handleUnsolo",
+      "isSplittable"
+    ],
+    "client/src/components/Layout/hooks/useProjectBrowserPanes.ts": [
+      "fgid",
+      "grp"
+    ],
+    "client/src/components/Layout/hooks/useProjectChatSync.ts": [
+      "STABLE_MULTI_TYPES",
+      "ftopic",
+      "retitle"
+    ],
+    "client/src/components/Layout/hooks/useProjectFileOpen.ts": [
+      "filename"
+    ],
+    "client/src/components/Layout/hooks/useProjectLayout.ts": [
+      "bctx",
+      "capturedLoc",
+      "fgid",
+      "loc",
+      "rec",
+      "retitled",
+      "targetLoc"
+    ],
+    "client/src/components/Layout/soloCells.ts": [
+      "reorderCellPreservingPrimary"
+    ],
+    "client/src/components/Layout/spaceHelpers.test.ts": [
+      "morto"
+    ],
+    "client/src/components/Layout/usePanelGridPersistence.ts": [
+      "hsum",
+      "wsum"
+    ],
+    "client/src/components/MessageContent.tsx": [
+      "RipresoBanner",
+      "WokenBanner",
+      "approxK",
+      "hljsReady",
+      "resto",
+      "ripreso",
+      "woken"
+    ],
+    "client/src/components/MessageParts.tsx": [
+      "adesso",
+      "origine"
+    ],
+    "client/src/components/Modals/TopicSettingsModal.test.tsx": [
+      "reso"
+    ],
+    "client/src/components/Profile/ProfilePane.tsx": [
+      "chiesta"
+    ],
+    "client/src/components/Project/FileExplorer.tsx": [
+      "cartella",
+      "isMultiSelect",
+      "isMultiSelected",
+      "isRenaming",
+      "multiSelectCount",
+      "quanti",
+      "sel",
+      "stato"
+    ],
+    "client/src/components/Project/FileSearch.tsx": [
+      "multi"
+    ],
+    "client/src/components/Project/GitChanges.tsx": [
+      "handleBatchUnstage",
+      "handleUnstage",
+      "handleUnstageAll",
+      "hdrReveal",
+      "isMultiKey",
+      "isMultiSelected",
+      "leggiEstremita",
+      "motivo",
+      "ripiego",
+      "stato",
+      "tracciati",
+      "voce"
+    ],
+    "client/src/components/Project/ProcessLogPane.tsx": [
+      "rec"
+    ],
+    "client/src/components/Project/ProjectSidebar.tsx": [
+      "comandi",
+      "etichetta",
+      "giu",
+      "partenzaSopra",
+      "partenzaSotto",
+      "pavimento",
+      "striscia"
+    ],
+    "client/src/components/Project/ScriptRunner.tsx": [
+      "comando",
+      "piuManifest"
+    ],
+    "client/src/components/Project/diffEndpoints.ts": [
+      "nuovo",
+      "vecchio"
+    ],
+    "client/src/components/Project/diffGuards.test.ts": [
+      "finto"
+    ],
+    "client/src/components/Project/diffGuards.ts": [
+      "sostituzioni"
+    ],
+    "client/src/components/Project/projectSidebarHeights.ts": [
+      "SEZIONI",
+      "capSezione"
+    ],
+    "client/src/components/Settings/DiscordSection.tsx": [
+      "Anteprima",
+      "COLORE",
+      "LIVELLI",
+      "acceso",
+      "livello",
+      "stato",
+      "vivo"
+    ],
+    "client/src/components/Settings/IdentitySection.test.tsx": [
+      "Membro",
+      "bottoni",
+      "bottoniCancella",
+      "dentro",
+      "elementi",
+      "frasi",
+      "fuori",
+      "membri",
+      "reso",
+      "senza",
+      "tolti"
+    ],
+    "client/src/components/Settings/IdentitySection.tsx": [
+      "Gruppo",
+      "InModifica",
+      "Membro",
+      "RUOLI",
+      "Ruolo",
+      "TolliQueue",
+      "aggiungi",
+      "amministra",
+      "cancellaGruppo",
+      "cancellaPersona",
+      "conferma",
+      "corpo",
+      "gruppo",
+      "ricarica",
+      "rotta",
+      "togli"
+    ],
+    "client/src/components/Settings/OrgProjectsSection.tsx": [
+      "vivo"
+    ],
+    "client/src/components/Settings/PlanSection.tsx": [
+      "StatoPagamento",
+      "StatoPiano",
+      "bottone",
+      "compra",
+      "conferma",
+      "giorni",
+      "installa",
+      "rimuovi"
+    ],
+    "client/src/components/Settings/ProfileStatsSection.tsx": [
+      "Cifra",
+      "Sparkline",
+      "tok",
+      "vivo"
+    ],
+    "client/src/components/Settings/accountState.test.ts": [
+      "buchiEn",
+      "buchiIt",
+      "chiave",
+      "stato"
+    ],
+    "client/src/components/Settings/accountState.ts": [
+      "chiaveErrore",
+      "mostraSezione"
+    ],
+    "client/src/components/Settings/membri.ts": [
+      "Membro",
+      "Ruolo",
+      "membriDaRisposta",
+      "splitMembri"
+    ],
+    "client/src/components/Settings/pianoState.test.ts": [
+      "MotivoLicenza",
+      "chiavi",
+      "codici",
+      "muti"
+    ],
+    "client/src/components/Settings/pianoState.ts": [
+      "POSTI_MAX_ACQUISTO",
+      "POSTI_MIN_ACQUISTO",
+      "StatoPagamento",
+      "StatoPiano",
+      "chiaveErroreCheckout",
+      "chiaveMotivo",
+      "colpaNostra",
+      "giorniAllaScadenza",
+      "mostraMotivo",
+      "postiValidi",
+      "scadenzaVicina",
+      "siPuoComprare"
+    ],
+    "client/src/components/Share/GuestView.tsx": [
+      "vuoto"
+    ],
+    "client/src/components/Share/ShareControl.tsx": [
+      "ETICHETTA",
+      "chiave",
+      "condividi",
+      "disponibili",
+      "revocaLink",
+      "togli"
+    ],
+    "client/src/components/Shared/CommandPalette.tsx": [
+      "descBits",
+      "projLabel"
+    ],
+    "client/src/components/Shared/MorphText.test.tsx": [
+      "sorgente"
+    ],
+    "client/src/components/Shared/MorphText.tsx": [
+      "Volo",
+      "indice",
+      "partenze",
+      "precedente"
+    ],
+    "client/src/components/Shared/PendingActionProgressOverlay.tsx": [
+      "raf1",
+      "raf2"
+    ],
+    "client/src/components/Shared/Select.test.tsx": [
+      "ESENZIONI",
+      "colpevoli",
+      "primitiva",
+      "righe",
+      "sorgenti",
+      "voce"
+    ],
+    "client/src/components/Shared/SessionActivity.tsx": [
+      "TopicSubline"
+    ],
+    "client/src/components/Shared/Skeleton.test.ts": [
+      "colpevoli",
+      "corpo",
+      "sorgenti",
+      "usi",
+      "uso",
+      "voce"
+    ],
+    "client/src/components/Shared/Skeleton.tsx": [
+      "mio",
+      "righe"
+    ],
+    "client/src/components/Shared/SplitMiniMap.tsx": [
+      "SplitMiniMap"
+    ],
+    "client/src/components/Shared/Toast.test.ts": [
+      "originalRaf"
+    ],
+    "client/src/components/Shared/Toast.tsx": [
+      "dur"
+    ],
+    "client/src/components/Shared/Tooltip.tsx": [
+      "APERTURA_MS",
+      "CHIUSURA_MS",
+      "MARGINE_FINESTRA",
+      "STACCO",
+      "apri",
+      "centro",
+      "chiudi",
+      "sopra",
+      "sotto"
+    ],
+    "client/src/components/Shared/TooltipDelegate.tsx": [
+      "APERTURA_MS",
+      "CHIUSURA_MS",
+      "MARGINE_FINESTRA",
+      "STACCO",
+      "Stato",
+      "centro",
+      "fuoriPortata",
+      "osservatore",
+      "restituisci",
+      "sopra",
+      "sospeso",
+      "sotto",
+      "testo"
+    ],
+    "client/src/components/Sidebar/MobileChromeBar.tsx": [
+      "ALTEZZA",
+      "BottoneFila",
+      "FormaScatola",
+      "MOBILE_CHROME_H_VAR",
+      "PortaProfilo",
+      "SOPRA",
+      "attivo",
+      "forma",
+      "radice",
+      "raggio",
+      "scatole"
+    ],
+    "client/src/components/Sidebar/PerfSection.tsx": [
+      "FpsSparkline",
+      "scelta",
+      "vociPeso",
+      "vociTrattenuteVisibili"
+    ],
+    "client/src/components/Sidebar/PinnedTiles.tsx": [
+      "aperta",
+      "apribili",
+      "attiva",
+      "dentro",
+      "haAzioni",
+      "inVolo",
+      "inizio",
+      "radice",
+      "riga",
+      "uscente"
+    ],
+    "client/src/components/Sidebar/PresencePopover.tsx": [
+      "LARGHEZZA",
+      "pannello"
+    ],
+    "client/src/components/Sidebar/TopicTree.tsx": [
+      "colonna",
+      "dentro",
+      "ditoVersoIFissati",
+      "dopo",
+      "fissati",
+      "projOnFill",
+      "projTier",
+      "riga",
+      "sfissa",
+      "sfissaConRete",
+      "sfissaDalDito",
+      "soloIlResto",
+      "utilType",
+      "versoIFissati"
+    ],
+    "client/src/components/Sidebar/chromeSignals.ts": [
+      "PALLINO_ATTESA",
+      "PALLINO_OK",
+      "SEGNALE_ATTESA",
+      "SEGNALE_GUASTO",
+      "SEGNALE_OK"
+    ],
+    "client/src/components/Sidebar/identityLabel.test.ts": [
+      "telefono"
+    ],
+    "client/src/components/Sidebar/identityLabel.ts": [
+      "etichettaIdentita",
+      "ferro",
+      "iniziali",
+      "nomeDelFerro"
+    ],
+    "client/src/components/Sidebar/orgPresence.test.ts": [
+      "ADESSO",
+      "accesa",
+      "membri",
+      "righe",
+      "spenta",
+      "tanto"
+    ],
+    "client/src/components/Sidebar/orgPresence.ts": [
+      "MembroPresenza",
+      "PRESENZA_MS",
+      "RigaRubrica",
+      "facceOnline",
+      "gentePresenza",
+      "gia",
+      "gruppo",
+      "presentiOra"
+    ],
+    "client/src/components/Sidebar/pinnedLayout.test.ts": [
+      "anteprima",
+      "cambia",
+      "nuova",
+      "piena",
+      "storta"
+    ],
+    "client/src/components/Sidebar/pinnedLayout.ts": [
+      "mostrate",
+      "posto",
+      "riga",
+      "unici"
+    ],
+    "client/src/components/Sidebar/pinnedTileMetrics.test.ts": [
+      "larghezza",
+      "rientro",
+      "risolvi"
+    ],
+    "client/src/components/Sidebar/useCellFlip.ts": [
+      "CURVA",
+      "DURATA_MS",
+      "Riquadro",
+      "anim",
+      "chiave",
+      "dopo",
+      "inVolo",
+      "origine",
+      "piatta",
+      "radice",
+      "tridi"
+    ],
+    "client/src/components/Sidebar/useProfileIdentity.ts": [
+      "iniziali",
+      "primo"
+    ],
+    "client/src/components/Sidebar/useSpaceCards.ts": [
+      "enc"
+    ],
+    "client/src/components/Sidebar/verdict.test.ts": [
+      "quieto"
+    ],
+    "client/src/components/Sidebar/verdict.ts": [
+      "IngressiVerdetto",
+      "MIN_COMPRESSI_MB",
+      "QUOTA_SWAPPATA",
+      "SOGLIA_PRESSIONE_MB",
+      "Verdetto",
+      "compressi",
+      "mostraResidenteInBarra",
+      "scegliVerdetto"
+    ],
+    "client/src/components/Terminal/SingleTerminalPane.tsx": [
+      "buf",
+      "fitAddon",
+      "obs",
+      "raf",
+      "xterm"
+    ],
+    "client/src/components/Terminal/wrappedLinkProvider.ts": [
+      "acc",
+      "accum",
+      "endCoord",
+      "indexToCoord",
+      "startCoord"
+    ],
+    "client/src/components/Terminal/writeCoalescer.test.ts": [
+      "reentered"
+    ],
+    "client/src/hooks/browserCoords.test.ts": [
+      "MEvt",
+      "evt"
+    ],
+    "client/src/hooks/browserCoords.ts": [
+      "CoordMeta",
+      "dsf",
+      "mapCoordinates",
+      "vid"
+    ],
+    "client/src/hooks/chatHistory.ts": [
+      "riconciliato"
+    ],
+    "client/src/hooks/chatRequestPayload.test.ts": [
+      "bolla",
+      "contenuto",
+      "dopo",
+      "enorme",
+      "indici",
+      "riga",
+      "risposta",
+      "stato",
+      "trascritto",
+      "ultimaTenuta"
+    ],
+    "client/src/hooks/chatRequestPayload.ts": [
+      "speso",
+      "testo"
+    ],
+    "client/src/hooks/chatSend.ts": [
+      "idemKey"
+    ],
+    "client/src/hooks/chatShared.ts": [
+      "SSE_FAILSAFE_MS"
+    ],
+    "client/src/hooks/chatStreamEvents.ts": [
+      "passaAncheAlMittente"
+    ],
+    "client/src/hooks/liveTurn.test.ts": [
+      "utente"
+    ],
+    "client/src/hooks/messageCacheWrite.test.ts": [
+      "adesso",
+      "gigante",
+      "primo",
+      "sanaPrima",
+      "secondo"
+    ],
+    "client/src/hooks/outboundQueue.test.ts": [
+      "vecchio"
+    ],
+    "client/src/hooks/reconcileMessages.test.ts": [
+      "parziale",
+      "utente"
+    ],
+    "client/src/hooks/reconcileMessages.ts": [
+      "chiavi",
+      "codaInVolo",
+      "disponibili",
+      "echiDisponibili",
+      "identico",
+      "testo",
+      "vecchio"
+    ],
+    "client/src/hooks/rosterTrust.test.ts": [
+      "GRAZIA",
+      "VUOTO"
+    ],
+    "client/src/hooks/stopSessionPolicy.test.ts": [
+      "agenticTurn"
+    ],
+    "client/src/hooks/streamCatchupMerge.test.ts": [
+      "finito",
+      "segnaposto",
+      "txt",
+      "vivo"
+    ],
+    "client/src/hooks/streamReattachReset.test.ts": [
+      "pieno",
+      "vuoto"
+    ],
+    "client/src/hooks/terminalRosterFetch.test.ts": [
+      "SORGENTE",
+      "corpo",
+      "inizio",
+      "scritture"
+    ],
+    "client/src/hooks/useAutoResize.ts": [
+      "bordi"
+    ],
+    "client/src/hooks/useChat.ts": [
+      "arr",
+      "buf",
+      "clearSSEFailsafe",
+      "liveDeltaRafRef",
+      "scheduleSSEFailsafe",
+      "sseFailsafeRef",
+      "toolUpdateRafRef"
+    ],
+    "client/src/hooks/useChatLiveTurn.test.ts": [
+      "DOPO",
+      "SRV_U1",
+      "SRV_U2"
+    ],
+    "client/src/hooks/useClaudeSessionState.ts": [
+      "flushRafRef"
+    ],
+    "client/src/hooks/useDetectedScripts.ts": [
+      "VUOTO",
+      "dati"
+    ],
+    "client/src/hooks/useDictation.ts": [
+      "SondaLivello",
+      "chiedi",
+      "riprova",
+      "sondaRef",
+      "spezzoni",
+      "testo"
+    ],
+    "client/src/hooks/useDismissable.ts": [
+      "unregister"
+    ],
+    "client/src/hooks/useFeatureWeights.ts": [
+      "IngressiMisurati",
+      "VocePeso"
+    ],
+    "client/src/hooks/useFloatingVibrancy.ts": [
+      "collapsing",
+      "durStr",
+      "durs",
+      "fns",
+      "liveRaf",
+      "retarget"
+    ],
+    "client/src/hooks/useGitStatus.ts": [
+      "AUTOFETCH_MS",
+      "autofetch",
+      "eraEsplicita"
+    ],
+    "client/src/hooks/useGlobalBoard.ts": [
+      "unregister"
+    ],
+    "client/src/hooks/useGridResize.ts": [
+      "hResizing",
+      "rafId",
+      "vResizing"
+    ],
+    "client/src/hooks/useIdentityPresence.ts": [
+      "MembroPresenza",
+      "adesso",
+      "membri",
+      "mioId"
+    ],
+    "client/src/hooks/useKeyboardShortcuts.ts": [
+      "evt"
+    ],
+    "client/src/hooks/useOwnerName.ts": [
+      "annuncia",
+      "ascoltatori",
+      "assicura",
+      "inVolo"
+    ],
+    "client/src/hooks/usePanelLifecycle.ts": [
+      "bctx",
+      "closedProjectRec",
+      "focusLoc",
+      "loc",
+      "onUnarchive"
+    ],
+    "client/src/hooks/usePresenceSummary.ts": [
+      "INTERVALLO_MS",
+      "leggi",
+      "vivo"
+    ],
+    "client/src/hooks/useProjectFiles.test.ts": [
+      "albero",
+      "profondo"
+    ],
+    "client/src/hooks/useProjectFiles.ts": [
+      "attuali",
+      "cambiato",
+      "eraEsplicita",
+      "figli"
+    ],
+    "client/src/hooks/usePushNotifications.ts": [
+      "arr",
+      "urlBase64ToUint8Array"
+    ],
+    "client/src/hooks/useRemoteBrowser.ts": [
+      "MAX_DSF",
+      "WEBRTC_CONNECT_TIMEOUT_MS",
+      "WEBRTC_ENABLED",
+      "WEBRTC_MAX_ATTEMPTS",
+      "WEBRTC_NO_ANSWER_TIMEOUT_MS",
+      "WEBRTC_RETRY_DELAY_MS",
+      "armWebrtcWatchdog",
+      "coords",
+      "dsf",
+      "dsfRef",
+      "failWebrtc",
+      "psf",
+      "psfChanged",
+      "retryWebrtc",
+      "startWebrtc",
+      "teardownWebrtc",
+      "typeBufRef",
+      "webrtcActiveRef",
+      "webrtcAttemptRef",
+      "webrtcPauseRef",
+      "webrtcRetryTimerRef",
+      "webrtcStartRef",
+      "webrtcTeardownRef",
+      "webrtcWatchdogRef"
+    ],
+    "client/src/hooks/useSheetDrag.test.ts": [
+      "ALTEZZA",
+      "fermo",
+      "lancio"
+    ],
+    "client/src/hooks/useSheetDrag.ts": [
+      "CURVA",
+      "FINESTRA_MS",
+      "LANCIO_PX_MS",
+      "POSA_MAX_MS",
+      "POSA_MIN_MS",
+      "POSA_MS",
+      "altezza",
+      "attivo",
+      "azzera",
+      "campiona",
+      "campioni",
+      "canonico",
+      "chiudi",
+      "corsa",
+      "daDisegnare",
+      "disegna",
+      "distanza",
+      "durataMs",
+      "posa",
+      "posaTimer",
+      "preso",
+      "rapida",
+      "velocitaFinale"
+    ],
+    "client/src/hooks/useSidebarAndLayout.ts": [
+      "sidebarResizing"
+    ],
+    "client/src/hooks/useSidebarFitCoalesce.ts": [
+      "endRaf"
+    ],
+    "client/src/hooks/useSidebarFlipPush.ts": [
+      "playRaf"
+    ],
+    "client/src/hooks/useSidebarState.test.ts": [
+      "visti"
+    ],
+    "client/src/hooks/useSidebarSwipe.ts": [
+      "CURVA",
+      "FINESTRA_MS",
+      "LANCIO_PX_MS",
+      "POSA_MAX_MS",
+      "POSA_MIN_MS",
+      "POSA_MS",
+      "aDestra",
+      "aSinistra",
+      "aperto",
+      "applica",
+      "avanzamento",
+      "azzera",
+      "campiona",
+      "campioni",
+      "canonico",
+      "chiuso",
+      "daBordo",
+      "daDisegnare",
+      "dentro",
+      "disegna",
+      "distanza",
+      "durata",
+      "larghezza",
+      "modo",
+      "posa",
+      "posaTimer",
+      "preso",
+      "soglia",
+      "velocita",
+      "velocitaFinale"
+    ],
+    "client/src/hooks/useSpeech.ts": [
+      "ttsAudioRef"
+    ],
+    "client/src/hooks/useTauriBrowser.ts": [
+      "fwd"
+    ],
+    "client/src/hooks/useWaitedProcess.test.ts": [
+      "riga"
+    ],
+    "client/src/hooks/useWebSocket.test.ts": [
+      "SocketFinta",
+      "Sonda",
+      "armati",
+      "guida",
+      "intervalli",
+      "nuova",
+      "orologio",
+      "salvati",
+      "scatola",
+      "scattaITimeout",
+      "visti"
+    ],
+    "client/src/hooks/useWebSocket.ts": [
+      "NOMI",
+      "perdiIlFilo",
+      "persa"
+    ],
+    "client/src/lib/apiBase.ts": [
+      "obj"
+    ],
+    "client/src/lib/apiSystem.ts": [
+      "ProfiloGitHubClient"
+    ],
+    "client/src/lib/auth/session.test.ts": [
+      "fetchVero",
+      "raccogli",
+      "rispondi",
+      "visti"
+    ],
+    "client/src/lib/authErrors.test.ts": [
+      "buchiEn",
+      "buchiIt",
+      "chiave"
+    ],
+    "client/src/lib/authErrors.ts": [
+      "chiaveErroreAuth"
+    ],
+    "client/src/lib/bannerShare.ts": [
+      "pubblica"
+    ],
+    "client/src/lib/board.test.ts": [
+      "altri",
+      "comuni",
+      "disegnate",
+      "mie",
+      "ragioni",
+      "senzaConsegna"
+    ],
+    "client/src/lib/board.ts": [
+      "enc",
+      "isProjectlessId",
+      "quando"
+    ],
+    "client/src/lib/boardFlight.test.ts": [
+      "colonne"
+    ],
+    "client/src/lib/boardFlight.ts": [
+      "rapporto",
+      "schermo",
+      "scivolate",
+      "voli"
+    ],
+    "client/src/lib/boardOrder.test.ts": [
+      "altro",
+      "appena",
+      "arretrata",
+      "atterrate",
+      "consegnata",
+      "ferma",
+      "finali",
+      "fresca",
+      "fuori",
+      "inVolo",
+      "intera",
+      "molte",
+      "nascosta",
+      "nuovo",
+      "presa",
+      "senza",
+      "vecchia",
+      "vecchio",
+      "visibile",
+      "wip"
+    ],
+    "client/src/lib/boardOrder.ts": [
+      "cmp"
+    ],
+    "client/src/lib/boardProjectsStore.ts": [
+      "noto"
+    ],
+    "client/src/lib/boardTasksStore.test.ts": [
+      "nuovo",
+      "vecchio",
+      "woken"
+    ],
+    "client/src/lib/browserForgetSite.ts": [
+      "rec"
+    ],
+    "client/src/lib/browserNavUrl.ts": [
+      "isLocalHostname"
+    ],
+    "client/src/lib/buildSidebarItems.test.ts": [
+      "aperta",
+      "aperto",
+      "chiusa",
+      "chiuso",
+      "conArchiviate",
+      "soloArchiviate"
+    ],
+    "client/src/lib/buildSidebarItems.ts": [
+      "arr",
+      "hostname",
+      "projSubAgents",
+      "utilType"
+    ],
+    "client/src/lib/cacheBreakdown.test.ts": [
+      "pctCosto"
+    ],
+    "client/src/lib/columnFlash.test.ts": [
+      "chiusa",
+      "riaperta"
+    ],
+    "client/src/lib/devLayoutProbe.ts": [
+      "classNameDesc",
+      "desc",
+      "eff",
+      "gbcr",
+      "geomProps",
+      "origRaf",
+      "rafTotal",
+      "rafs",
+      "testid"
+    ],
+    "client/src/lib/dndTypes.test.ts": [
+      "projA",
+      "projB"
+    ],
+    "client/src/lib/dndTypes.ts": [
+      "DND_TYPES",
+      "TIPI_NOSTRI"
+    ],
+    "client/src/lib/domCensus.test.ts": [
+      "documento",
+      "elemento"
+    ],
+    "client/src/lib/dragPreview.test.ts": [
+      "ScattoRegistrato",
+      "presa",
+      "presaDedotta",
+      "primo",
+      "reali",
+      "rimaste",
+      "scatto",
+      "secondo",
+      "testoDi",
+      "traslazioneDi",
+      "trovate",
+      "vecchia"
+    ],
+    "client/src/lib/dragPreview.ts": [
+      "aggancia",
+      "agganciato",
+      "colonna",
+      "costruisci",
+      "nodo",
+      "posiziona",
+      "riga",
+      "sotto",
+      "titolo"
+    ],
+    "client/src/lib/dropFeedback.ts": [
+      "Z_DROP_FULLROW"
+    ],
+    "client/src/lib/edgeSwipeGuard.test.ts": [
+      "LARGHEZZA",
+      "bottone",
+      "elemento",
+      "finto"
+    ],
+    "client/src/lib/edgeSwipeGuard.ts": [
+      "DA_METTERE_A_FUOCO",
+      "armaIlTocco",
+      "fuggito",
+      "nato",
+      "smonta",
+      "sotto"
+    ],
+    "client/src/lib/fastMode.ts": [
+      "applies",
+      "prezzo"
+    ],
+    "client/src/lib/featureUsage.test.ts": [
+      "IngressiMisurati",
+      "vuoto"
+    ],
+    "client/src/lib/featureUsage.ts": [
+      "IngressiMisurati",
+      "vociMisurate"
+    ],
+    "client/src/lib/featureWeight.test.ts": [
+      "VocePeso",
+      "ciclo",
+      "rotto",
+      "voce"
+    ],
+    "client/src/lib/featureWeight.ts": [
+      "PesoDichiarato",
+      "Proprietario",
+      "VocePeso",
+      "ordinaVoci",
+      "pesoDaVoce",
+      "proprietari",
+      "voceVuota"
+    ],
+    "client/src/lib/featureWeightSources.test.ts": [
+      "raccogli",
+      "rotte",
+      "senzaNome",
+      "spegni",
+      "voci"
+    ],
+    "client/src/lib/featureWeightSources.ts": [
+      "perTipo"
+    ],
+    "client/src/lib/featureWeightText.test.ts": [
+      "casi",
+      "molte",
+      "tutte"
+    ],
+    "client/src/lib/featureWeightText.ts": [
+      "NOMI",
+      "RIGHE_NEL_TOOLTIP",
+      "bloccoTooltip",
+      "coppia",
+      "mostrate",
+      "parti",
+      "quantita",
+      "quantitaBreve",
+      "raggruppato",
+      "resto",
+      "rigaVoce",
+      "righe",
+      "vociPerNatura"
+    ],
+    "client/src/lib/formatTokens.test.ts": [
+      "LEADERBOARD"
+    ],
+    "client/src/lib/fpsMonitor.test.ts": [
+      "pendingRaf",
+      "rafSeq"
+    ],
+    "client/src/lib/fpsMonitor.ts": [
+      "rafId"
+    ],
+    "client/src/lib/fuzzyScore.test.ts": [
+      "consecutivi",
+      "sparsi"
+    ],
+    "client/src/lib/fuzzyScore.ts": [
+      "consecutivo"
+    ],
+    "client/src/lib/gitStatusColors.test.ts": [
+      "aggiunto",
+      "cancellato",
+      "modificato",
+      "rinominato"
+    ],
+    "client/src/lib/haptics.test.ts": [
+      "cliccato",
+      "creati"
+    ],
+    "client/src/lib/i18n-lazy.test.ts": [
+      "woken"
+    ],
+    "client/src/lib/i18n-perf-keys.test.ts": [
+      "informativa",
+      "mancanti",
+      "nostre",
+      "reso"
+    ],
+    "client/src/lib/i18n.test.ts": [
+      "disallineate",
+      "segnaposti"
+    ],
+    "client/src/lib/i18n.ts": [
+      "chiaviDelCatalogo"
+    ],
+    "client/src/lib/livello-audio.test.ts": [
+      "SondaLivello",
+      "sonda",
+      "sorgente"
+    ],
+    "client/src/lib/livello-audio.ts": [
+      "SOGLIA_TRACCIA_MUTA",
+      "SondaLivello",
+      "analizzatore",
+      "ascoltaLivello",
+      "chiuso",
+      "finestra",
+      "massimo",
+      "messaggioTrascrittoVuoto",
+      "picco",
+      "scarto",
+      "secondi",
+      "sorgente"
+    ],
+    "client/src/lib/missions.test.ts": [
+      "PROJ"
+    ],
+    "client/src/lib/motion.test.ts": [
+      "chiamate",
+      "finto",
+      "globale"
+    ],
+    "client/src/lib/notificationStatus.test.ts": [
+      "senzaConsegna"
+    ],
+    "client/src/lib/openTaskLink.test.ts": [
+      "popstateCbs"
+    ],
+    "client/src/lib/openTaskLink.ts": [
+      "subscribePopstateTask"
+    ],
+    "client/src/lib/outsidePress.test.ts": [
+      "Registrato",
+      "attese",
+      "disarma",
+      "visti"
+    ],
+    "client/src/lib/outsidePress.ts": [
+      "disarma",
+      "disarmato",
+      "mangia"
+    ],
+    "client/src/lib/paneCellBg.test.ts": [
+      "regole"
+    ],
+    "client/src/lib/paneDragFlag.ts": [
+      "accendi",
+      "agganciato",
+      "spegni"
+    ],
+    "client/src/lib/path-utils.ts": [
+      "basename",
+      "tryHostname"
+    ],
+    "client/src/lib/popoverRegistry.test.ts": [
+      "unregister",
+      "unregisterFirst"
+    ],
+    "client/src/lib/reducedMotion.test.ts": [
+      "chiesta",
+      "costruiti",
+      "vivo"
+    ],
+    "client/src/lib/reloadFlash.test.ts": [
+      "ciclo",
+      "corpo"
+    ],
+    "client/src/lib/reloadSites.ts": [
+      "CONST_RE"
+    ],
+    "client/src/lib/reviewEvidence.test.ts": [
+      "manuale",
+      "misurata",
+      "tipi",
+      "vuota"
+    ],
+    "client/src/lib/safeAreaArc.test.ts": [
+      "ALTEZZA",
+      "comune",
+      "fila",
+      "larga",
+      "larghezza",
+      "prec",
+      "stretta"
+    ],
+    "client/src/lib/safeAreaArc.ts": [
+      "FormaScatola",
+      "LatoCurvo",
+      "alzataCurva",
+      "arco",
+      "concentrico",
+      "curvatura",
+      "curvaturaEsterna",
+      "daDestra",
+      "daSinistra",
+      "formaFila",
+      "gioco",
+      "lontano",
+      "raggioSchermo",
+      "scarto",
+      "vicino"
+    ],
+    "client/src/lib/selectionStyles.test.ts": [
+      "riga",
+      "risolvi"
+    ],
+    "client/src/lib/selectionStyles.ts": [
+      "CHROME_BAR_H_VAR",
+      "GLYPH_KBD_PADDING"
+    ],
+    "client/src/lib/settings.ts": [
+      "syncableSettings"
+    ],
+    "client/src/lib/shell/app.ts": [
+      "sel"
+    ],
+    "client/src/lib/shell/browserOcclusion.test.ts": [
+      "lontano",
+      "sopra",
+      "visti"
+    ],
+    "client/src/lib/shell/focus.ts": [
+      "isFocusSilencing",
+      "queried"
+    ],
+    "client/src/lib/shell/navErrorQueue.ts": [
+      "canonicalize"
+    ],
+    "client/src/lib/shell/net.ts": [
+      "ShimmedEventSource",
+      "rewriting"
+    ],
+    "client/src/lib/sidebarStateGroups.test.ts": [
+      "figlioAttende",
+      "figlioLavora"
+    ],
+    "client/src/lib/stt.ts": [
+      "filename",
+      "messaggioNotaVuota",
+      "segnalaNotaVuota"
+    ],
+    "client/src/lib/syntaxHighlight.ts": [
+      "Hljs",
+      "LANG_ALIASES",
+      "SPECIAL_FILENAMES",
+      "ensureHljsLoaded",
+      "highlighterReady",
+      "hljs",
+      "langFromPath",
+      "subscribeHighlighter"
+    ],
+    "client/src/lib/tabLink.test.ts": [
+      "colpi",
+      "enc"
+    ],
+    "client/src/lib/textMorph.test.ts": [
+      "lunga"
+    ],
+    "client/src/lib/topicsFootprint.test.ts": [
+      "dopo",
+      "letture",
+      "mancante",
+      "primo",
+      "ripreso",
+      "stesso"
+    ],
+    "client/src/lib/topicsFootprint.ts": [
+      "EMA_ALPHA"
+    ],
+    "client/src/lib/updater.ts": [
+      "isAclDenial"
+    ],
+    "client/src/lib/vad.ts": [
+      "AudioCtor",
+      "buf",
+      "calibrating",
+      "rms"
+    ],
+    "client/src/state/attention.test.ts": [
+      "byCsid"
+    ],
+    "client/src/state/awaitingFeedback.test.ts": [
+      "byCsid"
+    ],
+    "client/src/state/browserSiteHistory.test.ts": [
+      "antico"
+    ],
+    "client/src/state/browserSiteHistory.ts": [
+      "frecency"
+    ],
+    "client/src/state/chatQueue.test.ts": [
+      "preso",
+      "primo",
+      "ripreso"
+    ],
+    "client/src/state/chatQueue.ts": [
+      "readback",
+      "rec",
+      "unshiftTurn"
+    ],
+    "client/src/state/layout/goldenGeometry.test.ts": [
+      "EPS"
+    ],
+    "client/src/state/messageStore.test.ts": [
+      "lasciata",
+      "primaDiLasciarla",
+      "scritta",
+      "vuota"
+    ],
+    "client/src/state/messageStore.ts": [
+      "__messageStoreDebug",
+      "iscritti"
+    ],
+    "client/src/state/pane/adapters/browserOriginStore.test.ts": [
+      "chatRec",
+      "closedRec",
+      "rec"
+    ],
+    "client/src/state/pane/adapters/browserOriginStore.ts": [
+      "rec"
+    ],
+    "client/src/state/pane/adapters/closedTabRecord.revive409.test.ts": [
+      "rec"
+    ],
+    "client/src/state/pane/adapters/closedTabRecord.test.ts": [
+      "rec"
+    ],
+    "client/src/state/pane/adapters/closedTabRecord.ts": [
+      "idempotencyKey"
+    ],
+    "client/src/state/pane/adapters/hooks/useClosedTabs.ts": [
+      "rec"
+    ],
+    "client/src/state/pane/adapters/projectLayoutSync.ts": [
+      "__getUnackedProjectSyncKeys",
+      "unackedJsonByKey"
+    ],
+    "client/src/state/pane/adapters/terminalLocator.test.ts": [
+      "loc"
+    ],
+    "client/src/state/pane/adapters/tombstoneSync.ts": [
+      "__getUnackedTombstoneSyncKeys",
+      "loc",
+      "unackedJson"
+    ],
+    "client/src/state/pane/middleware/serverHydrated.test.ts": [
+      "applicato",
+      "ordine"
+    ],
+    "client/src/state/pane/middleware/syncServer.ts": [
+      "armaSpinta",
+      "flushNowKeepalive"
+    ],
+    "client/src/state/pane/middleware/syncWS.ts": [
+      "upd"
+    ],
+    "client/src/state/pane/reducers/panes.test.ts": [
+      "grp",
+      "mkRec",
+      "rec"
+    ],
+    "client/src/state/pane/reducers/panes.ts": [
+      "cambiato",
+      "rec"
+    ],
+    "client/src/state/pane/reducers/staleTombstoneRetraction.test.ts": [
+      "webapp",
+      "webappPut"
+    ],
+    "client/src/state/pane/reducers/undoCausalRestamp.test.ts": [
+      "prepara"
+    ],
+    "client/src/state/pane/residency/registry.ts": [
+      "__residencyDebug"
+    ],
+    "client/src/state/pane/selectors.ts": [
+      "selectSyncableSnapshot"
+    ],
+    "client/src/state/pane/store.test.ts": [
+      "dopo",
+      "rec"
+    ],
+    "client/src/state/pendingAsk.test.ts": [
+      "multi",
+      "normale"
+    ],
+    "client/src/state/pendingAsk.ts": [
+      "submittedAt"
+    ],
+    "client/src/state/profileTarget.test.ts": [
+      "finestra"
+    ],
+    "client/src/state/profileTarget.ts": [
+      "EVENTO_PAGINA_PROFILO",
+      "apriProfilo",
+      "dimenticaPaginaProfilo",
+      "richiesta"
+    ],
+    "client/src/state/signals.ts": [
+      "byCsid"
+    ],
+    "client/src/state/streamingContract.test.ts": [
+      "vivi"
+    ],
+    "client/src/state/taskBrowserLayout.test.ts": [
+      "morto",
+      "vivo"
+    ],
+    "client/src/state/taskBrowserLayout.ts": [
+      "isNumArr",
+      "isStrArr",
+      "loc"
+    ],
+    "client/src/state/taskBrowserTabs.test.ts": [
+      "mai",
+      "uniq"
+    ],
+    "client/src/state/taskBrowserTabs.ts": [
+      "dst",
+      "neighbourActive"
+    ],
+    "client/src/state/taskSessions.test.ts": [
+      "woken",
+      "wokenA",
+      "wokenB"
+    ],
+    "client/src/state/topicPreviews.test.ts": [
+      "corto",
+      "mostro",
+      "sveglie",
+      "sveglieT1",
+      "sveglieT2"
+    ],
+    "client/src/state/turnClock.test.ts": [
+      "dopo"
+    ],
+    "client/src/state/useSignalsSync.ts": [
+      "byCsid"
+    ],
+    "client/src/state/workLongevity.test.ts": [
+      "ferma",
+      "lavora"
+    ],
+    "client/src/test/reactHarness.ts": [
+      "unimplemented"
+    ],
+    "client/src/types/index.ts": [
+      "WSUIStateInitMessage",
+      "WSUIStateUpdatedMessage"
+    ],
+    "scripts/ai-bridge-replay-bench.ts": [
+      "acc",
+      "buf",
+      "listLatencies",
+      "synthStore"
+    ],
+    "scripts/bench/ai-latency-shape.ts": [
+      "summarise"
+    ],
+    "scripts/bench/cache-first-paint.ts": [
+      "med",
+      "mss"
+    ],
+    "scripts/bench/concurrency.ts": [
+      "finiti",
+      "tls"
+    ],
+    "scripts/bench/proc.ts": [
+      "buf",
+      "machFootprintBytes",
+      "parseSmapsRollup"
+    ],
+    "scripts/bench/session-memory.ts": [
+      "tls"
+    ],
+    "scripts/bench/streaming-shape.ts": [
+      "summarise"
+    ],
+    "scripts/bench/turn-time.ts": [
+      "WORKDIR",
+      "dec",
+      "tls"
+    ],
+    "scripts/board-arms.ts": [
+      "rec",
+      "resummarise",
+      "summarise",
+      "xhigh"
+    ],
+    "scripts/board-baseline.ts": [
+      "buf",
+      "cov",
+      "fmtTok",
+      "makeRng",
+      "meds",
+      "quantile",
+      "rng"
+    ],
+    "scripts/board-cases.ts": [
+      "assenti",
+      "disp"
+    ],
+    "scripts/board-doctor.test.ts": [
+      "assente",
+      "cieco",
+      "conDesc",
+      "corretto",
+      "idNoti",
+      "ingenuo",
+      "pricey",
+      "ptr",
+      "repliedNaive",
+      "senza",
+      "storpiato",
+      "wip"
+    ],
+    "scripts/board-doctor.ts": [
+      "DENIES_SUBTASKS",
+      "DESC_MINIMA",
+      "SHA_IN_TESTO",
+      "checkBehaviourWithoutPreview",
+      "desc",
+      "descParla",
+      "elenco",
+      "idNoti",
+      "mancanti",
+      "riassunto",
+      "righe",
+      "shaDaChiedere",
+      "shaRivendicati",
+      "shq",
+      "tok"
+    ],
+    "scripts/board-duplicates.ts": [
+      "aperte",
+      "cascata",
+      "conta",
+      "fatte",
+      "soglia",
+      "vecchie"
+    ],
+    "scripts/board-vs-chat.test.ts": [
+      "agg",
+      "brk"
+    ],
+    "scripts/board-vs-chat.ts": [
+      "apcValues",
+      "boardTaskStmt",
+      "fmtTok",
+      "ident",
+      "multi",
+      "rewritten"
+    ],
+    "scripts/branch-audit.ts": [
+      "deletable",
+      "occupied"
+    ],
+    "scripts/browser-orphan-dryrun.ts": [
+      "condannati",
+      "verdetto"
+    ],
+    "scripts/changelog-lib.test.ts": [
+      "boundaries"
+    ],
+    "scripts/check-any.test.ts": [
+      "truncating"
+    ],
+    "scripts/check-any.ts": [
+      "overridden"
+    ],
+    "scripts/check-bloat.ts": [
+      "normalise"
+    ],
+    "scripts/check-bundle-size.ts": [
+      "buf"
+    ],
+    "scripts/check-client-deps.ts": [
+      "eslint"
+    ],
+    "scripts/check-deadcode-blindspots.ts": [
+      "KnipJsonIssue",
+      "knipPath",
+      "readKnipWorkspaces",
+      "sym"
+    ],
+    "scripts/check-done-landed.ts": [
+      "LandingEsito",
+      "capo",
+      "debiti",
+      "dentroPerContenuto",
+      "esito",
+      "indecisi",
+      "indiceMain",
+      "indici",
+      "ripassoStorico",
+      "senzaRamo",
+      "spreco",
+      "storico",
+      "superati",
+      "turniPagatiDopoUnLand",
+      "verdetto"
+    ],
+    "scripts/check-eslint-disable.ts": [
+      "isJustified"
+    ],
+    "scripts/check-migration-numbers.ts": [
+      "contatori",
+      "rimedio"
+    ],
+    "scripts/check-nul-bytes.ts": [
+      "buf"
+    ],
+    "scripts/check-ref-callbacks.ts": [
+      "chiamati",
+      "corpo",
+      "dichiaratoLocale",
+      "difetto",
+      "esc",
+      "riga",
+      "righe",
+      "rossi",
+      "sano",
+      "verdi"
+    ],
+    "scripts/check-route-latency.test.ts": [
+      "entrambe",
+      "solaStorica",
+      "sopra"
+    ],
+    "scripts/check-route-latency.ts": [
+      "RAPPORTO_MAX",
+      "WARMUP",
+      "acc",
+      "rapporto"
+    ],
+    "scripts/check-script-naming.test.ts": [
+      "STOPWORDS"
+    ],
+    "scripts/check-scroll-fluidity.ts": [
+      "rapporto"
+    ],
+    "scripts/check-security.test.ts": [
+      "chiave",
+      "copia",
+      "copiaAlbero",
+      "elenco",
+      "esegui",
+      "pulito",
+      "ripristina",
+      "sporco",
+      "temporanea",
+      "temporanee",
+      "vero"
+    ],
+    "scripts/check-security.ts": [
+      "EXTENSIONLESS",
+      "LOCKFILE_DIRS",
+      "advisories",
+      "checkDependencies",
+      "freq"
+    ],
+    "scripts/check-ui-language.ts": [
+      "acc"
+    ],
+    "scripts/compress-message-blobs.test.ts": [
+      "SOGLIA",
+      "casuale",
+      "testo",
+      "tipico"
+    ],
+    "scripts/compress-message-blobs.ts": [
+      "LIMITE",
+      "SELEZIONE",
+      "SOGLIA",
+      "aggiorna",
+      "compresso",
+      "iLimite",
+      "nuovi",
+      "rapporto",
+      "riga",
+      "viste"
+    ],
+    "scripts/conio-lib.ts": [
+      "OpzioniConio",
+      "POSTI_MAX",
+      "POSTI_MIN",
+      "PREFISSO_PKCS8",
+      "caricaPrivata",
+      "carico",
+      "chiave",
+      "coniaGettone",
+      "firma",
+      "iid",
+      "leggiCaricoNonVerificato",
+      "pCarico",
+      "pezzi"
+    ],
+    "scripts/conio-licenze.test.ts": [
+      "CHIAVE",
+      "FINE_PERIODO_S",
+      "IID",
+      "PRIV_B64",
+      "SEGRETO",
+      "abbonamento",
+      "altrui",
+      "chiamate",
+      "chiavi",
+      "coppia",
+      "corpo",
+      "evento",
+      "finto",
+      "gettone",
+      "righe",
+      "scritto",
+      "stato",
+      "testo",
+      "toccato",
+      "vecchio"
+    ],
+    "scripts/conio-licenze.ts": [
+      "ConfigConio",
+      "Decisione",
+      "GRAZIA_MS",
+      "STATI_FINITI",
+      "TOLLERANZA_SCADENZA_MS",
+      "adesso",
+      "avvia",
+      "buono",
+      "corpo",
+      "creaGestoreConio",
+      "decidiConio",
+      "diretto",
+      "esistente",
+      "firma",
+      "gestore",
+      "gettone",
+      "grezzo",
+      "leggiConfigConio",
+      "leggiFinePeriodo",
+      "oggetto",
+      "posti",
+      "pulita",
+      "righe",
+      "scadenza",
+      "scriviGettone",
+      "stato",
+      "stringa"
+    ],
+    "scripts/disk-report.ts": [
+      "REGEN",
+      "proj",
+      "regen"
+    ],
+    "scripts/dispatch-brake-bench.ts": [
+      "AGENTI",
+      "AUTO_SPEGNIMENTO_S",
+      "BRUCIATORI",
+      "PAVIMENTO",
+      "WARMUP_DEFAULT_S",
+      "aRiposo",
+      "altrui",
+      "attesa",
+      "bruciatori",
+      "caricoAltrui",
+      "caricoNostro",
+      "esiti",
+      "fai1",
+      "fai2",
+      "guardiano",
+      "libero",
+      "misure",
+      "nostriCore",
+      "nostro",
+      "perAgente",
+      "premessaGamba2",
+      "riga",
+      "strutturale",
+      "tettoVecchio",
+      "warmup"
+    ],
+    "scripts/e2e-plan-shards.test.ts": [
+      "dur"
+    ],
+    "scripts/e2e-plan-shards.ts": [
+      "collisioni",
+      "lightest",
+      "sel"
+    ],
+    "scripts/e2e-shards-summary.ts": [
+      "perMotivo"
+    ],
+    "scripts/event-loop-lag.ts": [
+      "SONDA",
+      "campioni",
+      "ordinati",
+      "resta",
+      "secondi",
+      "sopra",
+      "stallo",
+      "totale"
+    ],
+    "scripts/extract-cost-probe-fixture.ts": [
+      "arr"
+    ],
+    "scripts/fd-leak-probe.ts": [
+      "countFds",
+      "ctl"
+    ],
+    "scripts/fix-node-pty-exec-bit.ts": [
+      "prebuilds"
+    ],
+    "scripts/handoff-evidence.ts": [
+      "esito",
+      "pausa"
+    ],
+    "scripts/job-quota-live-demo.ts": [
+      "AMBIENTE",
+      "RADICE",
+      "SESSIONE",
+      "atteso4",
+      "atteso6",
+      "colore",
+      "compila",
+      "congelato",
+      "finisce",
+      "finta",
+      "nasce",
+      "riga",
+      "righe",
+      "rotte",
+      "scritti"
+    ],
+    "scripts/landed-lib.ts": [
+      "reverseApplies"
+    ],
+    "scripts/layer-growth.ts": [
+      "MINUTI",
+      "esplicito",
+      "pidPiuPesante",
+      "regioni"
+    ],
+    "scripts/licenza.ts": [
+      "CHIAVI_INTEGRATE",
+      "adesso",
+      "carico",
+      "chiave",
+      "chiavi",
+      "conia",
+      "gettone",
+      "giorni",
+      "ispeziona",
+      "pezzi",
+      "posti",
+      "priv",
+      "scadenza"
+    ],
+    "scripts/mcp-cap-bench/bench.ts": [
+      "atteso",
+      "buf",
+      "cred",
+      "dentro"
+    ],
+    "scripts/mcp-cap-bench/compact-bench.ts": [
+      "SOGLIA",
+      "attesa",
+      "attesi",
+      "blocco",
+      "buf",
+      "compattazioni",
+      "conta",
+      "corpo",
+      "cred",
+      "dTok",
+      "perche",
+      "primoTurno",
+      "pulito",
+      "tok",
+      "turnConRitenti"
+    ],
+    "scripts/mcp-cap-bench/compact-sim.ts": [
+      "dTok",
+      "scarto"
+    ],
+    "scripts/mcp-cap-bench/decompose.ts": [
+      "misure",
+      "prefisso",
+      "sonda",
+      "sonde"
+    ],
+    "scripts/mcp-cap-bench/fake-web-mcp.ts": [
+      "buf",
+      "parti"
+    ],
+    "scripts/mcp-cap-bench/fetch-pages.ts": [
+      "buf"
+    ],
+    "scripts/mcp-cap-bench/prefix-ladder.ts": [
+      "MINIMO",
+      "TOOL_ESSENZIALI",
+      "appaiata",
+      "basi",
+      "cred",
+      "misure",
+      "mosso",
+      "nuovi",
+      "righe",
+      "rumore",
+      "scelti",
+      "sotto",
+      "spariti"
+    ],
+    "scripts/mcp-cap-bench/prefix-probe.ts": [
+      "MINIMO",
+      "buf",
+      "cred",
+      "nota"
+    ],
+    "scripts/mcp-cap-bench/real-context-curve.ts": [
+      "med",
+      "riassunti",
+      "sidechainRequests",
+      "sidechainTotal",
+      "tagli"
+    ],
+    "scripts/measure-task-tab-teardown.ts": [
+      "censimento",
+      "dopo",
+      "dopo2",
+      "grassi",
+      "simula",
+      "stampa"
+    ],
+    "scripts/mem-growth.ts": [
+      "Campione",
+      "campioni",
+      "leggi",
+      "minuti",
+      "primo",
+      "srv"
+    ],
+    "scripts/mem-report.ts": [
+      "buf",
+      "commBatch",
+      "compressa",
+      "libc",
+      "mio"
+    ],
+    "scripts/new-migration.ts": [
+      "presi"
+    ],
+    "scripts/obscura-track.ts": [
+      "applies"
+    ],
+    "scripts/prefix-budget.ts": [
+      "agg",
+      "est"
+    ],
+    "scripts/probe-boot-memory.ts": [
+      "RADICE",
+      "bootFinito",
+      "casa",
+      "dati",
+      "esci",
+      "figlio",
+      "guarda",
+      "picco",
+      "scadenza",
+      "uscita",
+      "verdetto"
+    ],
+    "scripts/reload-gate-migration.test.ts": [
+      "daPulire",
+      "eseguiCancello",
+      "voci"
+    ],
+    "scripts/retitle-review-cards.ts": [
+      "migliore",
+      "prov",
+      "righe"
+    ],
+    "scripts/scrub-history.ts": [
+      "PUBBLICO",
+      "RADICE",
+      "ambito",
+      "contenuti",
+      "insieme",
+      "locali",
+      "mappa",
+      "messaggi",
+      "radice",
+      "righe",
+      "sporchi"
+    ],
+    "scripts/stalled-parents.test.ts": [
+      "testo"
+    ],
+    "scripts/stalled-parents.ts": [
+      "righe"
+    ],
+    "scripts/thread-vs-work.ts": [
+      "coord"
+    ],
+    "scripts/ui-language-words.ts": [
+      "STOPWORDS"
+    ],
+    "scripts/watch-board-tasks.ts": [
+      "TLS_LOOPBACK"
+    ],
+    "scripts/webcontent-owners.ts": [
+      "nostri"
+    ],
+    "scripts/webrtc-probe.ts": [
+      "ans",
+      "codecs",
+      "latencies",
+      "ver"
+    ],
+    "server/ai-bridge-singleton.test.ts": [
+      "srv"
+    ],
+    "server/ai-bridge.test.ts": [
+      "atteso",
+      "buf",
+      "contenuto",
+      "pezzi",
+      "riga",
+      "totale"
+    ],
+    "server/app-context/app-statements.ts": [
+      "stmts"
+    ],
+    "server/app-context/message-branches.ts": [
+      "deleteMessageSubtree",
+      "subtree"
+    ],
+    "server/app-context/message-thread-writes.ts": [
+      "riusabile"
+    ],
+    "server/app-context/stream-registry.ts": [
+      "eraPermesso"
+    ],
+    "server/boot-orphan-scan.test.ts": [
+      "inCorso",
+      "ins",
+      "molte",
+      "riga",
+      "righe",
+      "stato",
+      "trovatiScorrendo"
+    ],
+    "server/boot/browser.ts": [
+      "savedOpenaiApiKey"
+    ],
+    "server/boot/delivery-audit.ts": [
+      "visti"
+    ],
+    "server/boot/dispatch-prep.ts": [
+      "turniInVolo"
+    ],
+    "server/boot/dispatcher.ts": [
+      "testo"
+    ],
+    "server/boot/front.ts": [
+      "opzioniServer"
+    ],
+    "server/boot/governor.ts": [
+      "MEMSIG_EVERY_MS",
+      "memsigAt"
+    ],
+    "server/boot/headless-turns.ts": [
+      "runHeadlessWoken"
+    ],
+    "server/boot/heartbeat.ts": [
+      "flipped",
+      "rec",
+      "snapMgr"
+    ],
+    "server/boot/http.ts": [
+      "tlsCert",
+      "tlsKey",
+      "useTls"
+    ],
+    "server/boot/listen.ts": [
+      "fetchCompresso",
+      "pathname"
+    ],
+    "server/boot/preview-delivery.ts": [
+      "forma",
+      "lista"
+    ],
+    "server/boot/quiescence.ts": [
+      "attesaQuiescenza",
+      "attesaS",
+      "avvisato",
+      "avviso",
+      "inizio",
+      "prov",
+      "sorti",
+      "turnFinishedStmt",
+      "ultimoRinvioLoggatoS",
+      "verdetto"
+    ],
+    "server/boot/reattach.ts": [
+      "CtxRipresa",
+      "adottaTurniRisvegliati",
+      "prov"
+    ],
+    "server/boot/relay.ts": [
+      "interruttoreRelay",
+      "relayLicenzaTimer",
+      "riga"
+    ],
+    "server/boot/routers-first.ts": [
+      "licenzaSvc",
+      "webrtcBridge"
+    ],
+    "server/browser-chromium-extensions.test.ts": [
+      "NOMAN"
+    ],
+    "server/browser-chromium-extensions.ts": [
+      "versionGte"
+    ],
+    "server/browser-chromium-sidecar.test.ts": [
+      "eng",
+      "thunkCalls"
+    ],
+    "server/browser-dom-cobrowse.test.ts": [
+      "CSP_HTML",
+      "CSP_MARKER"
+    ],
+    "server/browser-dom-walker.ts": [
+      "buf"
+    ],
+    "server/browser-focused-field.test.ts": [
+      "otp",
+      "readonly"
+    ],
+    "server/browser-framing.ts": [
+      "addrs",
+      "csp",
+      "loc",
+      "xfo"
+    ],
+    "server/browser-native-delegate.test.ts": [
+      "intruso",
+      "legittimo",
+      "nuovo",
+      "vecchio"
+    ],
+    "server/browser-native-state.test.ts": [
+      "decArgs"
+    ],
+    "server/browser-network-log.test.ts": [
+      "buf",
+      "dati",
+      "molte"
+    ],
+    "server/browser-restore-cap.test.ts": [
+      "riga"
+    ],
+    "server/browser-screenshot-file.test.ts": [
+      "buf"
+    ],
+    "server/browser-service.ts": [
+      "buf",
+      "clampDsf",
+      "dbs",
+      "dsf",
+      "effectiveDsf",
+      "txt"
+    ],
+    "server/browser-session-handoff.heavy.test.ts": [
+      "stato",
+      "suLocalhost"
+    ],
+    "server/browser-session-handoff.test.ts": [
+      "CONDIVISO",
+      "altro",
+      "assente",
+      "barattolo",
+      "vuoto"
+    ],
+    "server/browser-session-handoff.ts": [
+      "impronta",
+      "posato"
+    ],
+    "server/browser-site-data.heavy.test.ts": [
+      "casa",
+      "dopo",
+      "dopoAutosave",
+      "mio",
+      "nomi",
+      "stato",
+      "suDisco",
+      "vicino"
+    ],
+    "server/browser-site-data.ts": [
+      "idb"
+    ],
+    "server/browser-snapshot.ts": [
+      "evalOnPage",
+      "loc",
+      "repl"
+    ],
+    "server/browser-store-keep-list.test.ts": [
+      "troncata"
+    ],
+    "server/browser-tab-inventory.ts": [
+      "hostnameOf"
+    ],
+    "server/browser-tool-dispatcher.ts": [
+      "buf"
+    ],
+    "server/browser-tools-adapters.ts": [
+      "isPassthroughProvider"
+    ],
+    "server/browser-tools-handler.ts": [
+      "buf",
+      "handleBrowserEval"
+    ],
+    "server/context/adapt-dedup.test.ts": [
+      "normale",
+      "nota",
+      "nuovo",
+      "primo",
+      "readmeNuovo",
+      "secondo",
+      "testo"
+    ],
+    "server/context/adapt.ts": [
+      "CLI_BUILTINS",
+      "isCliBuiltin",
+      "sys",
+      "tmplFiles"
+    ],
+    "server/context/history-override.test.ts": [
+      "troncato"
+    ],
+    "server/context/inline-sent-state.test.ts": [
+      "altro",
+      "definitivo",
+      "iniziale"
+    ],
+    "server/context/inline-sent-state.ts": [
+      "rekeyInlineSent"
+    ],
+    "server/context/snapshots.ts": [
+      "arr"
+    ],
+    "server/db.ts": [
+      "normalizzate"
+    ],
+    "server/db/activity-log.test.ts": [
+      "stmt"
+    ],
+    "server/db/message-tree.ts": [
+      "collectSubtree"
+    ],
+    "server/db/notification-log.test.ts": [
+      "notifica"
+    ],
+    "server/db/test-schema.test.ts": [
+      "attese",
+      "dichiarate",
+      "stmt"
+    ],
+    "server/file-watcher.ts": [
+      "unwatchProjectFiles"
+    ],
+    "server/git-watcher.ts": [
+      "unwatchGitDir"
+    ],
+    "server/integrations/chrome-cookies.ts": [
+      "buf",
+      "dec",
+      "dst",
+      "exp",
+      "pfx"
+    ],
+    "server/integrations/moondream-client.ts": [
+      "MoondreamCaptionResponse",
+      "MoondreamPointError",
+      "MoondreamPointResponse",
+      "MoondreamPointResult",
+      "MoondreamQueryResponse",
+      "MoondreamVisionResult",
+      "resetMoondreamCounter"
+    ],
+    "server/lib/account.test.ts": [
+      "IDENTITA",
+      "MIGRAZIONI",
+      "OpzioniServizio",
+      "RADICE",
+      "aggiungiPersona",
+      "altro",
+      "caduta",
+      "chiamate",
+      "invitato",
+      "nega",
+      "nudo",
+      "primaMacchina",
+      "proprietario",
+      "rigaPersona",
+      "risposta",
+      "rotto",
+      "servizio",
+      "spazzatura",
+      "troppe",
+      "uscito",
+      "vuoto"
+    ],
+    "server/lib/account.ts": [
+      "ComeRiconciliato",
+      "EsitoCollega",
+      "OpzioniServizio",
+      "RigaPersona",
+      "bersaglio",
+      "chiamata",
+      "chiediCodice",
+      "collegaAccount",
+      "dato",
+      "indirizzo",
+      "leggiAccountUrl",
+      "normalizzaEmail",
+      "scollegaAccount",
+      "statoAccount",
+      "verificaCodice",
+      "vuoto"
+    ],
+    "server/lib/ai-bridge-ack-deadline.test.ts": [
+      "buf",
+      "errore",
+      "rumore"
+    ],
+    "server/lib/ai-bridge-client.test.ts": [
+      "priv",
+      "scritture",
+      "vero"
+    ],
+    "server/lib/ai-bridge-client.ts": [
+      "muto"
+    ],
+    "server/lib/ask-user-bridge.ts": [
+      "buf"
+    ],
+    "server/lib/auth-gate.test.ts": [
+      "ammesse",
+      "finta",
+      "passa"
+    ],
+    "server/lib/auth-gate.ts": [
+      "MUTATING"
+    ],
+    "server/lib/boot-catena-ripresa.test.ts": [
+      "blocchi"
+    ],
+    "server/lib/boot-partial-sweep.test.ts": [
+      "figli",
+      "notif",
+      "percorso",
+      "righe"
+    ],
+    "server/lib/browser-orphan-sweep.test.ts": [
+      "CASA",
+      "CRASHPAD",
+      "estraneo"
+    ],
+    "server/lib/cancelled-notice.test.ts": [
+      "casi",
+      "guasto",
+      "haProdotto",
+      "spegnimento",
+      "testo"
+    ],
+    "server/lib/cancelled-notice.ts": [
+      "CARTELLI_RIPRENDIBILI",
+      "CAUSE_NOSTRE",
+      "avvisoPerTurno",
+      "eCartelloDiInterruzione",
+      "perche"
+    ],
+    "server/lib/cartello-confine.test.ts": [
+      "avviso",
+      "blocco",
+      "casi",
+      "riga"
+    ],
+    "server/lib/claude-session-repo.test.ts": [
+      "stmt"
+    ],
+    "server/lib/claude-session-repo.ts": [
+      "pathTakenStmt",
+      "relinkStmt",
+      "selectActiveStmt",
+      "selectImportableStmt",
+      "selectLiveStmt",
+      "setImportOffsetStmt"
+    ],
+    "server/lib/claude-session-state.test.ts": [
+      "primo",
+      "secondo"
+    ],
+    "server/lib/claude-session-state.ts": [
+      "normaliseApprovalKind",
+      "obj"
+    ],
+    "server/lib/claude-session-tracker.test.ts": [
+      "altrui",
+      "asst",
+      "jline",
+      "rec",
+      "rec2",
+      "stmt",
+      "taskNotifLine",
+      "trk"
+    ],
+    "server/lib/claude-session-tracker.ts": [
+      "attesArmate",
+      "buf",
+      "conAttesa",
+      "forkScanCooldownMs"
+    ],
+    "server/lib/claude-subagent-transcript.ts": [
+      "birthtimeMs",
+      "buf",
+      "rec"
+    ],
+    "server/lib/codex-session.ts": [
+      "buf",
+      "obj",
+      "safeSubdirs"
+    ],
+    "server/lib/commit-message.test.ts": [
+      "insidioso",
+      "marcatore",
+      "molti",
+      "righe"
+    ],
+    "server/lib/commit-message.ts": [
+      "avanzo",
+      "blocco",
+      "chiudi",
+      "lista",
+      "nomi",
+      "omesse",
+      "righe",
+      "sforano",
+      "suo",
+      "tagliato",
+      "testo",
+      "verbo"
+    ],
+    "server/lib/compress-json.ts": [
+      "gzip"
+    ],
+    "server/lib/detect-project-path.test.ts": [
+      "ESEGUIBILE",
+      "MESSAGGIO"
+    ],
+    "server/lib/detect-project-path.ts": [
+      "MODELLI",
+      "Messaggio",
+      "modello"
+    ],
+    "server/lib/device-auth.test.ts": [
+      "ospite",
+      "vecchio",
+      "vietati"
+    ],
+    "server/lib/empty-turn-headstone.test.ts": [
+      "CARTELLO",
+      "futura",
+      "lapide",
+      "misti",
+      "vecchia"
+    ],
+    "server/lib/empty-turn-headstone.ts": [
+      "nata",
+      "soloIlBloccoDErrore"
+    ],
+    "server/lib/external-claude-sessions.ts": [
+      "buf",
+      "entrypoint",
+      "obj",
+      "sidechain"
+    ],
+    "server/lib/fleet-usage.test.ts": [
+      "ferma",
+      "senza",
+      "sessioni"
+    ],
+    "server/lib/fleet-usage.ts": [
+      "buf"
+    ],
+    "server/lib/gateway-sse-consumer.test.ts": [
+      "enc"
+    ],
+    "server/lib/git-hunks.test.ts": [
+      "applica",
+      "contenuto",
+      "dueEtre",
+      "vero"
+    ],
+    "server/lib/git-hunks.ts": [
+      "fuori",
+      "nuovoInizio",
+      "riga",
+      "righe",
+      "scelti"
+    ],
+    "server/lib/git-identity-callsites.test.ts": [
+      "Offence",
+      "colpevoli",
+      "esaminate",
+      "offences"
+    ],
+    "server/lib/git-numstat.test.ts": [
+      "BINARIO"
+    ],
+    "server/lib/git-numstat.ts": [
+      "Contabile",
+      "leggi",
+      "primo",
+      "rec",
+      "secondo"
+    ],
+    "server/lib/git-porcelain.test.ts": [
+      "ren"
+    ],
+    "server/lib/git-porcelain.ts": [
+      "rec"
+    ],
+    "server/lib/git-show.test.ts": [
+      "rinominato"
+    ],
+    "server/lib/git-show.ts": [
+      "conteggi"
+    ],
+    "server/lib/github-profile.ts": [
+      "OpzioniGitHub",
+      "ProfiloGitHub",
+      "Riga",
+      "TTL_ERRORE_MS",
+      "fresca",
+      "loginValido",
+      "profilo",
+      "profiloGitHub",
+      "profiloInCache",
+      "scriviFallimento"
+    ],
+    "server/lib/gitignore.ts": [
+      "esc"
+    ],
+    "server/lib/grants-query.test.ts": [
+      "RADICE",
+      "esploso",
+      "principali"
+    ],
+    "server/lib/grants-query.ts": [
+      "dentro",
+      "fuori",
+      "negati",
+      "righe"
+    ],
+    "server/lib/grants.test.ts": [
+      "ammessi",
+      "deroga"
+    ],
+    "server/lib/idempotency-cache.test.ts": [
+      "clk"
+    ],
+    "server/lib/idempotency-cache.ts": [
+      "IdempotencyCache",
+      "IdempotencyCacheOptions",
+      "createIdempotencyCache"
+    ],
+    "server/lib/identity.test.ts": [
+      "RADICE",
+      "aggiungi"
+    ],
+    "server/lib/identity.ts": [
+      "riga"
+    ],
+    "server/lib/idle-gc.test.ts": [
+      "conteggio",
+      "esito",
+      "eventi",
+      "fermo",
+      "raccolte",
+      "righe"
+    ],
+    "server/lib/idle-gc.ts": [
+      "ATTESA_RILASCIO_MS",
+      "IDLE_GC_SOGLIA_MB",
+      "dopo",
+      "fonti",
+      "inVolo",
+      "reso"
+    ],
+    "server/lib/licenza.test.ts": [
+      "CaricoGettone",
+      "IID",
+      "MotivoLicenza",
+      "altro",
+      "attesi",
+      "carico",
+      "casi",
+      "chiavi",
+      "der",
+      "dopo",
+      "esito",
+      "eventi",
+      "firma",
+      "firmaGrezza",
+      "interrogata",
+      "itSenzaRoot",
+      "manomesso",
+      "motivi",
+      "nuovaCoppia",
+      "ogniModoDiAndareMale",
+      "permessi",
+      "pieno",
+      "scaduta",
+      "servizio",
+      "storto"
+    ],
+    "server/lib/licenza.ts": [
+      "CHIAVI_INTEGRATE",
+      "CaricoGettone",
+      "EntitlementSulFilo",
+      "Esito",
+      "Interruttore",
+      "OpzioniServizio",
+      "POSTI_GRATUITI",
+      "POSTI_MAX",
+      "Richiesta",
+      "SPKI_ED25519",
+      "ServizioLicenza",
+      "acceso",
+      "aggiorna",
+      "baseUrlConcesso",
+      "buona",
+      "caricaChiavi",
+      "carico",
+      "chiave",
+      "chiavi",
+      "consentito",
+      "creaInterruttoreLicenza",
+      "creaServizioLicenza",
+      "firma",
+      "firmato",
+      "grezze",
+      "grezzo",
+      "leggiCarico",
+      "leggiGettoneGrezzo",
+      "membri",
+      "orologio",
+      "percorsoGettone",
+      "pezzi",
+      "pianoGratuito",
+      "riga",
+      "stato",
+      "sulFilo",
+      "verificaGettone",
+      "vuole"
+    ],
+    "server/lib/loopback-probe.test.ts": [
+      "srv"
+    ],
+    "server/lib/machine-cores.test.ts": [
+      "primo"
+    ],
+    "server/lib/machine-cores.ts": [
+      "letto",
+      "migliore"
+    ],
+    "server/lib/media-ownership.test.ts": [
+      "ALTRUI",
+      "ciclico",
+      "corto",
+      "mio"
+    ],
+    "server/lib/media-ownership.ts": [
+      "altrui",
+      "attribuisciMedia",
+      "nominato",
+      "pagliaio",
+      "propri"
+    ],
+    "server/lib/message-author.ts": [
+      "autoreDaIdentita",
+      "etichettaAutore"
+    ],
+    "server/lib/ndjson-lines.test.ts": [
+      "buf",
+      "riga",
+      "righe",
+      "taglio",
+      "testo"
+    ],
+    "server/lib/nome-installazione.test.ts": [
+      "dopo",
+      "durata",
+      "primo"
+    ],
+    "server/lib/nome-installazione.ts": [
+      "__scordaNomeInstallazione",
+      "compatto",
+      "daHostname",
+      "nomeInstallazione",
+      "pulisciNome",
+      "senzaControlli"
+    ],
+    "server/lib/opencode-session.ts": [
+      "deriveOpencodeSessionTitle",
+      "discoverOpencodeSessionId",
+      "opencodeDbPath"
+    ],
+    "server/lib/orgs.test.ts": [
+      "MIGRAZIONI",
+      "RADICE",
+      "metti",
+      "mia",
+      "proprietario",
+      "vecchio"
+    ],
+    "server/lib/orgs.ts": [
+      "puntata",
+      "ripiego"
+    ],
+    "server/lib/os-open-path.ts": [
+      "vcsRoots"
+    ],
+    "server/lib/pairing-quota.test.ts": [
+      "esito",
+      "inonda",
+      "inondatore",
+      "vittima"
+    ],
+    "server/lib/pairing-quota.ts": [
+      "gruppo",
+      "peggiore",
+      "piuVecchiaLa",
+      "piuVecchiaQui",
+      "sceltoPerSfratto",
+      "suoi",
+      "vittima"
+    ],
+    "server/lib/permission-bridge.test.ts": [
+      "mia"
+    ],
+    "server/lib/permission-bridge.ts": [
+      "buf"
+    ],
+    "server/lib/permission-paint.ts": [
+      "arr"
+    ],
+    "server/lib/person-stats.ts": [
+      "StatistichePersona",
+      "VUOTE",
+      "statistichePersona"
+    ],
+    "server/lib/plan-approval.test.ts": [
+      "altro",
+      "rec"
+    ],
+    "server/lib/port-squatter.test.ts": [
+      "NOSTRA",
+      "visti"
+    ],
+    "server/lib/port-squatter.ts": [
+      "comando",
+      "risposta"
+    ],
+    "server/lib/principals.test.ts": [
+      "RADICE",
+      "dispositivo",
+      "membro",
+      "organizzazione",
+      "proprietaria"
+    ],
+    "server/lib/principals.ts": [
+      "riga",
+      "soloIlFerro"
+    ],
+    "server/lib/process-tree.ts": [
+      "arr"
+    ],
+    "server/lib/process-wait.ts": [
+      "acc"
+    ],
+    "server/lib/project-icon.test.ts": [
+      "fav",
+      "ico"
+    ],
+    "server/lib/project-ref.ts": [
+      "basename"
+    ],
+    "server/lib/project-scripts.test.ts": [
+      "DENO",
+      "MAKEFILE",
+      "finto"
+    ],
+    "server/lib/project-scripts.ts": [
+      "aggiungi",
+      "arr",
+      "chiave",
+      "comp",
+      "deno",
+      "dentro",
+      "lista",
+      "parseDenoTasks",
+      "parseMakefileTargets",
+      "parsePyprojectTasks",
+      "parseTaskfileTasks",
+      "parseTomlTables",
+      "primoChe",
+      "rientro",
+      "riga",
+      "spazi",
+      "valore",
+      "visti"
+    ],
+    "server/lib/project-visibility.test.ts": [
+      "MACCHINA",
+      "Osservatore",
+      "ProgettoVisibilita",
+      "RIGA",
+      "tipo"
+    ],
+    "server/lib/project-visibility.ts": [
+      "Osservatore",
+      "ProgettoTrasmesso",
+      "ProgettoVisibilita",
+      "TipoFrameProgetto",
+      "envelopeProgettoPer",
+      "mio",
+      "osservatoreDaDispositivo",
+      "vedeProgetto",
+      "visibilitaDi"
+    ],
+    "server/lib/provenienza.ts": [
+      "Provenienza",
+      "nudo",
+      "privato",
+      "provenienzaDi",
+      "secondo"
+    ],
+    "server/lib/pty-activity.test.ts": [
+      "ESC"
+    ],
+    "server/lib/pty-activity.ts": [
+      "CSI",
+      "ESC2"
+    ],
+    "server/lib/quiescence.test.ts": [
+      "giri",
+      "inizio",
+      "uscita",
+      "verdetto"
+    ],
+    "server/lib/recipients.test.ts": [
+      "MIGRAZIONI",
+      "RADICE",
+      "dispositivo",
+      "metti",
+      "miaOrg",
+      "proprietario"
+    ],
+    "server/lib/recipients.ts": [
+      "righe",
+      "tutte"
+    ],
+    "server/lib/ripresa-boot.test.ts": [
+      "RigaDaValutare",
+      "guasto",
+      "interrotto",
+      "prosa"
+    ],
+    "server/lib/ripresa-boot.ts": [
+      "CtxRipresa",
+      "FINESTRA_RIPRESA_MS",
+      "RigaDaValutare",
+      "candidati",
+      "conTraccia",
+      "messaggio",
+      "righe",
+      "riprendiTurniInterrotti"
+    ],
+    "server/lib/session-free-mode.test.ts": [
+      "altra",
+      "mia"
+    ],
+    "server/lib/session-parking.ts": [
+      "ParkableTracker"
+    ],
+    "server/lib/slash-command-source.test.ts": [
+      "segreto"
+    ],
+    "server/lib/stripe.test.ts": [
+      "CORPO",
+      "SEGRETO",
+      "alterato",
+      "chiamate",
+      "corpo",
+      "evento",
+      "posti",
+      "serializzato",
+      "tardi"
+    ],
+    "server/lib/stripe.ts": [
+      "POSTI_MAX_CHECKOUT",
+      "STATI_FINITI",
+      "TOLLERANZA_MS",
+      "atteso",
+      "corpo",
+      "dato",
+      "firme",
+      "grezzo",
+      "interpretaEvento",
+      "leggiConfigStripe",
+      "leggiInstallationId",
+      "oggetto",
+      "pezzo",
+      "posti",
+      "risposta",
+      "stato",
+      "statoPubblico",
+      "stringa",
+      "valore",
+      "verificaFirmaWebhook"
+    ],
+    "server/lib/stt.test.ts": [
+      "Chiamata",
+      "chiamate",
+      "esito",
+      "rotta"
+    ],
+    "server/lib/stt.ts": [
+      "ELEVENLABS_FALLBACK_MODEL",
+      "OPENAI_FALLBACK_MODEL",
+      "grezzo",
+      "lang",
+      "motivo",
+      "transcribeDeepgram"
+    ],
+    "server/lib/subagent-watch.ts": [
+      "buf"
+    ],
+    "server/lib/tab-resolver.test.ts": [
+      "OTHER_PROJ",
+      "PROJ",
+      "ignoto",
+      "morto",
+      "vivo"
+    ],
+    "server/lib/tab-resolver.ts": [
+      "isAddressableProjectPath",
+      "rec"
+    ],
+    "server/lib/terminal-idle-park.test.ts": [
+      "parkable",
+      "riga"
+    ],
+    "server/lib/terminal-idle-park.ts": [
+      "perMotivo",
+      "voci"
+    ],
+    "server/lib/terminal-screen.test.ts": [
+      "CSI",
+      "ESC",
+      "testo"
+    ],
+    "server/lib/terminal-screen.ts": [
+      "buf"
+    ],
+    "server/lib/test-node-bin.ts": [
+      "candidati",
+      "dettaglio",
+      "nodeMancanteMessage"
+    ],
+    "server/lib/topics-agent-prompt.test.ts": [
+      "dopo",
+      "lang"
+    ],
+    "server/lib/transcript-fork.test.ts": [
+      "asst",
+      "jline",
+      "molto"
+    ],
+    "server/lib/transcript-fork.ts": [
+      "buf"
+    ],
+    "server/lib/trash.test.ts": [
+      "cestino",
+      "presi",
+      "sotto"
+    ],
+    "server/lib/trash.ts": [
+      "quando",
+      "sistema",
+      "tentativo"
+    ],
+    "server/lib/tunnel.test.ts": [
+      "finto",
+      "richiesta"
+    ],
+    "server/lib/tunnel.ts": [
+      "dichiarato",
+      "primo"
+    ],
+    "server/lib/turn-deadline.ts": [
+      "silenzio"
+    ],
+    "server/lib/turno-troncato.test.ts": [
+      "dbDiProva",
+      "inserisci",
+      "leggi",
+      "testo"
+    ],
+    "server/lib/turno-troncato.ts": [
+      "TURNO_TRONCATO",
+      "spiegaTurnoTroncato"
+    ],
+    "server/lib/verdetto-turno-interrotto.test.ts": [
+      "TESTO",
+      "dbDiProva",
+      "inserisci",
+      "leggi",
+      "primo"
+    ],
+    "server/lib/verdetto-turno-interrotto.ts": [
+      "bonificaTurniMuti",
+      "interrotto",
+      "upd",
+      "verdetto",
+      "verdettoDaApporre"
+    ],
+    "server/mcp/agent-tools.ts": [
+      "buf"
+    ],
+    "server/mcp/board-tools.ts": [
+      "anteprima"
+    ],
+    "server/mcp/chat-tools.ts": [
+      "buf"
+    ],
+    "server/mcp/tool-catalog.ts": [
+      "MODIFICA",
+      "SOLA_LETTURA"
+    ],
+    "server/mcp/topics-mcp-server.e2e.test.ts": [
+      "buf",
+      "dec"
+    ],
+    "server/mcp/topics-mcp-server.test.ts": [
+      "MODIFICANO",
+      "SOLA_LETTURA",
+      "chiamate",
+      "gambe",
+      "invisibile",
+      "subito"
+    ],
+    "server/providers/acp-jcode-model.integration.test.ts": [
+      "CHIESTI",
+      "rec"
+    ],
+    "server/providers/acp-provider.test.ts": [
+      "AcpProviderConfig",
+      "rec"
+    ],
+    "server/providers/acp.ts": [
+      "ACP_PROTOCOL_VERSION",
+      "ACP_VERSION_UNSUPPORTED",
+      "AcpProvider",
+      "AcpSessionState",
+      "AcpSessionUpdate",
+      "AcpTranslateState"
+    ],
+    "server/providers/acp/agents.ts": [
+      "AcpAgentSpec",
+      "KNOWN_ACP_AGENTS",
+      "mergeAcpAgents",
+      "parseAcpAgentsEnv"
+    ],
+    "server/providers/acp/config-options.test.ts": [
+      "CATALOGO"
+    ],
+    "server/providers/acp/config-options.ts": [
+      "assaggio"
+    ],
+    "server/providers/acp/protocol-version.test.ts": [
+      "AcpProviderConfig",
+      "diag",
+      "rec"
+    ],
+    "server/providers/acp/translate.test.ts": [
+      "AcpSessionUpdate"
+    ],
+    "server/providers/acp/translate.ts": [
+      "AcpContentBlock",
+      "AcpSessionUpdate",
+      "AcpToolCallContent",
+      "AcpToolCallStatus",
+      "AcpTranslateState",
+      "AcpTranslated"
+    ],
+    "server/providers/ask-user-detector.ts": [
+      "multiSelect",
+      "rec",
+      "sanitiseQuestion"
+    ],
+    "server/providers/claude-code-abort-exit.test.ts": [
+      "fini"
+    ],
+    "server/providers/claude-code-boot-replay.test.ts": [
+      "ProviderCtor",
+      "attacchi",
+      "fase2Dopo",
+      "parcheggiato",
+      "prov",
+      "provA",
+      "provDopo",
+      "provPrima",
+      "replayIntegraliDi",
+      "vero"
+    ],
+    "server/providers/claude-code-broker-resilience.test.ts": [
+      "handlerResolving"
+    ],
+    "server/providers/claude-code-compact-turn.integration.test.ts": [
+      "Registrato",
+      "primo",
+      "secondo"
+    ],
+    "server/providers/claude-code-reattach.test.ts": [
+      "ProviderCtor",
+      "prov",
+      "provA",
+      "provB",
+      "vero"
+    ],
+    "server/providers/claude-code-session.ts": [
+      "certsDir",
+      "useTls"
+    ],
+    "server/providers/claude-code-subagent-coalesce.test.ts": [
+      "ppWithSidechain",
+      "sidechain"
+    ],
+    "server/providers/claude-code-woken-turn.test.ts": [
+      "risveglio",
+      "sveglie",
+      "testo",
+      "umano"
+    ],
+    "server/providers/claude-code.reset-session.test.ts": [
+      "vicina"
+    ],
+    "server/providers/claude-code.ts": [
+      "ClaudeCliCompat"
+    ],
+    "server/providers/claude-models.ts": [
+      "buf"
+    ],
+    "server/providers/claude/args.test.ts": [
+      "agente",
+      "lista",
+      "spento"
+    ],
+    "server/providers/claude/cli-compat.ts": [
+      "ClaudeCliCompat",
+      "checkClaudeCliCompat",
+      "compareSemver",
+      "parseSemver"
+    ],
+    "server/providers/claude/events.fixture.ts": [
+      "PARTIAL_SIDECHAIN",
+      "SIDECHAIN_ASSISTANT"
+    ],
+    "server/providers/claude/sidechain-tracker.ts": [
+      "SidechainAction",
+      "SidechainState",
+      "SidechainTracker",
+      "obj"
+    ],
+    "server/providers/claude/woken-turn.test.ts": [
+      "risveglio"
+    ],
+    "server/providers/claude/woken-turn.ts": [
+      "WOKEN_BUFFER_MAX",
+      "WokenSlot",
+      "buf",
+      "bufferWoken",
+      "cartelloRisveglio",
+      "drainWoken",
+      "isWokenTurnLine"
+    ],
+    "server/providers/codex.ts": [
+      "errObj",
+      "obj",
+      "stderrBuf"
+    ],
+    "server/providers/default-preference-acp.test.ts": [
+      "FAKE_ACP"
+    ],
+    "server/providers/index.ts": [
+      "resolveAcpAgents"
+    ],
+    "server/providers/mcp-coldboot.test.ts": [
+      "esclusi",
+      "globali"
+    ],
+    "server/providers/native-usage-registry.test.ts": [
+      "turno"
+    ],
+    "server/providers/native/abort-cause.test.ts": [
+      "Spia",
+      "casa",
+      "durata",
+      "eventi",
+      "fetchVero",
+      "fini",
+      "giri",
+      "partito",
+      "prov",
+      "spia"
+    ],
+    "server/providers/native/agent-loop.ts": [
+      "buf",
+      "causa",
+      "prosaDelGiro"
+    ],
+    "server/providers/native/auth-lock.test.ts": [
+      "credPath",
+      "tok"
+    ],
+    "server/providers/native/auth.ts": [
+      "acct",
+      "creds"
+    ],
+    "server/providers/native/compaction.test.ts": [
+      "copia",
+      "grande",
+      "piccola",
+      "risultati",
+      "usi",
+      "vecchio"
+    ],
+    "server/providers/native/history-repair.test.ts": [
+      "blocchi",
+      "mista",
+      "sana",
+      "semplice",
+      "storia",
+      "storiaRotta",
+      "storta",
+      "usi"
+    ],
+    "server/providers/native/history-repair.ts": [
+      "dopo",
+      "orfani",
+      "risposti",
+      "tenuti"
+    ],
+    "server/providers/native/long-window.ts": [
+      "ModelloRichiesto",
+      "SUFFISSO",
+      "eLaFinestra",
+      "nudo",
+      "spiegaErrore"
+    ],
+    "server/providers/native/model-catalog.test.ts": [
+      "lunghi"
+    ],
+    "server/providers/native/permissions.test.ts": [
+      "bloccati"
+    ],
+    "server/providers/native/provider.ts": [
+      "causa",
+      "creds",
+      "sessionIsEvictable",
+      "tok",
+      "tolte"
+    ],
+    "server/providers/native/round-usage.test.ts": [
+      "casa",
+      "consegne",
+      "fetchVero",
+      "risposte"
+    ],
+    "server/providers/native/runtime.integration.test.ts": [
+      "rec",
+      "rifiuti",
+      "tok"
+    ],
+    "server/providers/native/thinking-blocks.test.ts": [
+      "grezzo"
+    ],
+    "server/providers/native/tool-abort.test.ts": [
+      "durata",
+      "partito"
+    ],
+    "server/providers/native/tools.ts": [
+      "MOTIVO_ANNULLATO",
+      "abbatti",
+      "annullato",
+      "chiudi"
+    ],
+    "server/providers/normalize-history.test.ts": [
+      "turni"
+    ],
+    "server/providers/prompt-cache.test.ts": [
+      "dopoUna"
+    ],
+    "server/providers/registry-acp.test.ts": [
+      "acpConfig",
+      "primo",
+      "secondo"
+    ],
+    "server/providers/runtime-default-safety.test.ts": [
+      "acpMissing",
+      "acpPresent"
+    ],
+    "server/providers/stop-reason.ts": [
+      "ACP_STOP_REASONS",
+      "isAcpStopReason"
+    ],
+    "server/providers/types.ts": [
+      "AcpProviderConfig"
+    ],
+    "server/push-triggers.ts": [
+      "SilenceableTopic",
+      "proj"
+    ],
+    "server/routes/access-gate.ts": [
+      "codiceRifiuto",
+      "concessa",
+      "dettaglio",
+      "princ",
+      "principali",
+      "richiesto"
+    ],
+    "server/routes/account.test.ts": [
+      "MIGRAZIONI",
+      "RADICE",
+      "Rotta",
+      "aggiungiPersona",
+      "buono",
+      "casi",
+      "chiama",
+      "corpo",
+      "dopo",
+      "mircea",
+      "nudo",
+      "personeprima",
+      "proprietario",
+      "rete",
+      "rigaPersona",
+      "risposta",
+      "rotta",
+      "rotto",
+      "sbagliato",
+      "storto",
+      "tentativo"
+    ],
+    "server/routes/account.ts": [
+      "CodiceAccount",
+      "OpzioniServizio",
+      "adesso",
+      "agganciato",
+      "codice",
+      "rifiuto",
+      "servizio",
+      "stato"
+    ],
+    "server/routes/auth.ts": [
+      "__invecchiaPendingPerTests",
+      "__scadenzeArmatePerTests",
+      "attuale",
+      "conDispositivo",
+      "dimenticaPush",
+      "dispositivi",
+      "dispositiviDelSoggetto",
+      "esito",
+      "ident",
+      "installazione",
+      "licenza",
+      "nulla",
+      "persone",
+      "questoHash",
+      "remota",
+      "rifiuto",
+      "righe",
+      "risolvePersonaPerAppaiamento",
+      "risorsa",
+      "ruolo",
+      "scadenze",
+      "segna",
+      "sogTipo",
+      "sogTipoRaw",
+      "soggetti",
+      "subj",
+      "tipo"
+    ],
+    "server/routes/billing.test.ts": [
+      "CaricoGettone",
+      "IID",
+      "altra",
+      "altrui",
+      "attiva",
+      "buono",
+      "chiama",
+      "corpo",
+      "der",
+      "evento",
+      "finto",
+      "gettone",
+      "impostore",
+      "inviato",
+      "manomesso",
+      "nuovaCoppia",
+      "pieno",
+      "senza",
+      "servizio",
+      "stato",
+      "testo",
+      "vecchio",
+      "vero"
+    ],
+    "server/routes/billing.ts": [
+      "PERCORSO_WEBHOOK",
+      "adesso",
+      "corpo",
+      "esito",
+      "evento",
+      "firma",
+      "grezzo",
+      "iid",
+      "isBillingWebhookPath",
+      "mio",
+      "origine",
+      "posti",
+      "rifiuto",
+      "servizio"
+    ],
+    "server/routes/board-settings-passthrough.test.ts": [
+      "ESENTI",
+      "ROTTA",
+      "SERVIZIO",
+      "campiDellaRotta",
+      "corpo",
+      "inizio",
+      "mancanti",
+      "nomi",
+      "rotta"
+    ],
+    "server/routes/browser-bridge.test.ts": [
+      "orfana",
+      "sensibili"
+    ],
+    "server/routes/browser-close-keeps-session.test.ts": [
+      "ALTRO"
+    ],
+    "server/routes/browser.ts": [
+      "agentEvalMatch",
+      "buf",
+      "evalResult"
+    ],
+    "server/routes/chat.ts": [
+      "adottaTurnoVivo",
+      "chatIdempotency",
+      "idempotencyKey",
+      "idempotencySlot",
+      "isWoken"
+    ],
+    "server/routes/context-preview.test.ts": [
+      "pathnameParts"
+    ],
+    "server/routes/context.ts": [
+      "filepath"
+    ],
+    "server/routes/crashedTurnNotice.test.ts": [
+      "giu"
+    ],
+    "server/routes/dashboard.ts": [
+      "stmts",
+      "wipCount"
+    ],
+    "server/routes/edit.ts": [
+      "autore",
+      "regenParams"
+    ],
+    "server/routes/files.ts": [
+      "assoluto",
+      "azione",
+      "basename",
+      "esempi",
+      "esito",
+      "gitignorePath",
+      "gitignorePatterns",
+      "indici",
+      "leggi",
+      "parseGitignoreFlat",
+      "risposta",
+      "scaduto",
+      "toplevelProc"
+    ],
+    "server/routes/front-door.ts": [
+      "pathname"
+    ],
+    "server/routes/history.ts": [
+      "prov"
+    ],
+    "server/routes/license.test.ts": [
+      "CaricoGettone",
+      "EntitlementSulFilo",
+      "IID",
+      "chiama",
+      "corpo",
+      "der",
+      "firma",
+      "itSenzaRoot",
+      "letto",
+      "messo",
+      "nuovaCoppia",
+      "pieno",
+      "servizio"
+    ],
+    "server/routes/license.ts": [
+      "gettone",
+      "servizio"
+    ],
+    "server/routes/media.test.ts": [
+      "attivo",
+      "letta",
+      "troppo",
+      "vero"
+    ],
+    "server/routes/media.ts": [
+      "MULTIPART_SLACK",
+      "filename",
+      "filepath",
+      "guardie"
+    ],
+    "server/routes/memory.ts": [
+      "filepath"
+    ],
+    "server/routes/open.ts": [
+      "inv"
+    ],
+    "server/routes/people.ts": [
+      "OpzioniGitHub",
+      "RigaPersona",
+      "inst",
+      "mieOrg",
+      "puo",
+      "segnaposto"
+    ],
+    "server/routes/permission.test.ts": [
+      "altra",
+      "mia",
+      "primo",
+      "secondo"
+    ],
+    "server/routes/processes-detection.ts": [
+      "pcwd"
+    ],
+    "server/routes/processes-output.ts": [
+      "buf"
+    ],
+    "server/routes/processes-shells.ts": [
+      "esitoShellMorta",
+      "unregisterPreviewProcess"
+    ],
+    "server/routes/processes.session-run.test.ts": [
+      "multiCtx"
+    ],
+    "server/routes/processes.ts": [
+      "dpid",
+      "rilevati",
+      "rilevato"
+    ],
+    "server/routes/profile.ts": [
+      "servizio"
+    ],
+    "server/routes/projects.icon-gate.test.ts": [
+      "dentro",
+      "estranea",
+      "proj"
+    ],
+    "server/routes/projects.ts": [
+      "esistente",
+      "osservatore",
+      "visibile"
+    ],
+    "server/routes/public-profile.ts": [
+      "cifra",
+      "compatto",
+      "mostraCosto",
+      "sparklineSvg"
+    ],
+    "server/routes/push.test.ts": [
+      "dbCheEsplode",
+      "destinatari",
+      "identita",
+      "originale",
+      "visti"
+    ],
+    "server/routes/reattachMerge.ts": [
+      "blocchiTenuti",
+      "verdetti"
+    ],
+    "server/routes/regenerate-evidence.ts": [
+      "testo"
+    ],
+    "server/routes/static-files.ts": [
+      "dentroProgetto"
+    ],
+    "server/routes/status.ts": [
+      "topicCountStmt"
+    ],
+    "server/routes/task-patch.test.ts": [
+      "inserisci",
+      "violazione"
+    ],
+    "server/routes/task-patch.ts": [
+      "expr"
+    ],
+    "server/routes/tasks-board.ts": [
+      "aggiornata",
+      "esito",
+      "migliore",
+      "prov"
+    ],
+    "server/routes/tasks-checks-delivery.ts": [
+      "spente"
+    ],
+    "server/routes/tasks-intake.ts": [
+      "aggiornata",
+      "esc",
+      "fresca",
+      "migliore",
+      "prov",
+      "titoloInSottofondo"
+    ],
+    "server/routes/tasks-land.ts": [
+      "aperti",
+      "capturaConsegna",
+      "elenco"
+    ],
+    "server/routes/tasks-reap.ts": [
+      "capturaConsegna",
+      "nota"
+    ],
+    "server/routes/tasks.test.ts": [
+      "NUOVI",
+      "archivio",
+      "candidati",
+      "chiuso",
+      "cyc",
+      "dopo",
+      "esito",
+      "gambe",
+      "globale",
+      "hres",
+      "nascosta",
+      "nuovo",
+      "orfano",
+      "padreCheChiede",
+      "proj",
+      "radice",
+      "salvati",
+      "secondo",
+      "sei",
+      "testo",
+      "tornata",
+      "traccia",
+      "troppi",
+      "uno",
+      "vicina",
+      "vivo"
+    ],
+    "server/routes/tasks.ts": [
+      "condivisi",
+      "giaScelto",
+      "identita",
+      "miePath"
+    ],
+    "server/routes/terminal-children.ts": [
+      "buf"
+    ],
+    "server/routes/terminal-queries.ts": [
+      "cbs"
+    ],
+    "server/routes/terminal-session-create.ts": [
+      "autoNameOpencodeSession",
+      "sweepAutoNameOpencodeSessions"
+    ],
+    "server/routes/terminal.ts": [
+      "idemKey",
+      "idempotencyCache"
+    ],
+    "server/routes/topics-tool-response.ts": [
+      "normalised",
+      "submittedAt"
+    ],
+    "server/routes/topics-ui-state.ts": [
+      "rec"
+    ],
+    "server/routes/topics.ts": [
+      "detectLocalhostAutoNav",
+      "localhostMatch",
+      "stmt"
+    ],
+    "server/routes/ui-state-settings-strip.test.ts": [
+      "arr"
+    ],
+    "server/routes/ui-state.ts": [
+      "layoutObj",
+      "recObj"
+    ],
+    "server/routes/voice.test.ts": [
+      "chiama",
+      "riga",
+      "righe"
+    ],
+    "server/routes/voice.ts": [
+      "LANG_RE",
+      "MAX_TTS_CHARS",
+      "corpo",
+      "langField",
+      "testo"
+    ],
+    "server/routes/ws-close.ts": [
+      "bset"
+    ],
+    "server/routes/ws-message.ts": [
+      "offeredSdp"
+    ],
+    "server/routes/ws-open.ts": [
+      "bset",
+      "inviaIniziale",
+      "ospiteWS",
+      "tipo"
+    ],
+    "server/services/agent-census.test.ts": [
+      "coordTopic",
+      "lavora"
+    ],
+    "server/services/agent-census.ts": [
+      "stmt"
+    ],
+    "server/services/agent-job-quota.test.ts": [
+      "atteso",
+      "chiavi",
+      "dbVivo",
+      "esegui",
+      "finto",
+      "inSei",
+      "pezzi",
+      "precedente",
+      "radice",
+      "reale",
+      "strettissimo",
+      "suoi",
+      "vuota"
+    ],
+    "server/services/agent-job-quota.ts": [
+      "COMANDI_RECINTATI",
+      "POSTI_DI_TOOLCHAIN",
+      "TASK_VIVO",
+      "apici",
+      "binarioReale",
+      "candidato",
+      "casa",
+      "codaDaTenere",
+      "congelato",
+      "divisore",
+      "interroga",
+      "legatura",
+      "pezzi",
+      "reale",
+      "righe",
+      "scritti",
+      "spento",
+      "suaDir",
+      "testo",
+      "tutte"
+    ],
+    "server/services/app-settings.ts": [
+      "resolveOpenaiMaxTokens",
+      "resolveOpenaiModel"
+    ],
+    "server/services/board-ask-routing.test.ts": [
+      "COORD"
+    ],
+    "server/services/board-ask-routing.ts": [
+      "intro"
+    ],
+    "server/services/board-protocol-parity.test.ts": [
+      "REGOLE_CHE_PARLANO_ALL_AGENTE"
+    ],
+    "server/services/branch-status.test.ts": [
+      "assente",
+      "ereditato",
+      "fuori",
+      "radice",
+      "ricopiato"
+    ],
+    "server/services/browser-orphan-reap.test.ts": [
+      "CASA"
+    ],
+    "server/services/browser-orphan-reap.ts": [
+      "sigkill"
+    ],
+    "server/services/checks-gate.test.ts": [
+      "attive",
+      "bloccata",
+      "differita",
+      "gambe",
+      "giri",
+      "maxContemporanee",
+      "ordine",
+      "rosso",
+      "sblocca",
+      "verde"
+    ],
+    "server/services/checks-gate.ts": [
+      "Corsa",
+      "corsa"
+    ],
+    "server/services/daemon-state.ts": [
+      "obj"
+    ],
+    "server/services/db-snapshot.ts": [
+      "stmt"
+    ],
+    "server/services/delivery-backfill.ts": [
+      "candidati",
+      "ptr"
+    ],
+    "server/services/delivery-branch-ref.test.ts": [
+      "chiesto"
+    ],
+    "server/services/delivery-sheet.test.ts": [
+      "righe"
+    ],
+    "server/services/delivery-sheet.ts": [
+      "larghezza",
+      "passi",
+      "righe",
+      "testo"
+    ],
+    "server/services/discord-activity.test.ts": [
+      "tutto",
+      "uno",
+      "vuoto"
+    ],
+    "server/services/discord-ipc.ts": [
+      "buf",
+      "evt"
+    ],
+    "server/services/discord-presence.test.ts": [
+      "attesa",
+      "attesa2",
+      "dopoPrima"
+    ],
+    "server/services/dispatch-capacity.test.ts": [
+      "dbConImpostazioni",
+      "disco",
+      "finto",
+      "processi",
+      "strutturale"
+    ],
+    "server/services/dispatch-capacity.ts": [
+      "costo",
+      "nuovi"
+    ],
+    "server/services/external-sessions.ts": [
+      "acc"
+    ],
+    "server/services/goals.test.ts": [
+      "nuovo",
+      "primo",
+      "riaperto",
+      "secondo",
+      "vecchio"
+    ],
+    "server/services/image-shape.test.ts": [
+      "dht"
+    ],
+    "server/services/image-shape.ts": [
+      "buf"
+    ],
+    "server/services/known-project-dirs.test.ts": [
+      "vero"
+    ],
+    "server/services/known-project-dirs.ts": [
+      "projTokenRe"
+    ],
+    "server/services/landing-audit-pass.test.ts": [
+      "RIGA",
+      "annunci",
+      "commenti",
+      "commitAtterrato",
+      "esito",
+      "piena"
+    ],
+    "server/services/landing-audit-pass.ts": [
+      "gia",
+      "indiceMain",
+      "indici",
+      "nuovo",
+      "trovato",
+      "verdetto"
+    ],
+    "server/services/landing-audit-recovery.test.ts": [
+      "CARD_ATTERRATA",
+      "RIGA",
+      "commitAtterrato",
+      "ptr"
+    ],
+    "server/services/landing-audit.test.ts": [
+      "chiesti",
+      "chiesto"
+    ],
+    "server/services/landing-audit.ts": [
+      "classifyLandingEsito"
+    ],
+    "server/services/landing-verdict.test.ts": [
+      "codice",
+      "consegna",
+      "creati",
+      "impronte",
+      "indice",
+      "prosa",
+      "repoSquashLandato",
+      "scrivi"
+    ],
+    "server/services/landing-verdict.ts": [
+      "CommitSuperante",
+      "DiffRaccolto",
+      "LandingEsito",
+      "RIGA_DISTINTIVA_MIN",
+      "RIGHE_MINIME",
+      "aggiunte",
+      "assentiSuMain",
+      "candidati",
+      "cercaSupersessione",
+      "commitDopo",
+      "contaSostanza",
+      "contenutoGiaNellAlbero",
+      "dentroPerContenuto",
+      "esistenti",
+      "gia",
+      "impronte",
+      "indice",
+      "indiceRigheMain",
+      "isRigaDiSostanza",
+      "isRigaDistintiva",
+      "landabile",
+      "mancanti",
+      "nudo",
+      "passa",
+      "presenti",
+      "quali",
+      "quanti",
+      "riga",
+      "righe",
+      "sostanza",
+      "superatoDa",
+      "tocco",
+      "tuttiIFileIdentici"
+    ],
+    "server/services/machine-store.ts": [
+      "stmts"
+    ],
+    "server/services/night-mode.ts": [
+      "parseHHMM",
+      "soglia"
+    ],
+    "server/services/nudge-gate.test.ts": [
+      "RIPRESE",
+      "rotta",
+      "usciti"
+    ],
+    "server/services/nudge-gate.ts": [
+      "dentro"
+    ],
+    "server/services/orphan-census.test.ts": [
+      "soloQuestaRiga",
+      "vuote"
+    ],
+    "server/services/own-commits.test.ts": [
+      "SENZA_RESIDUI",
+      "codice",
+      "corpo",
+      "modifica",
+      "nascita",
+      "ptr",
+      "punte",
+      "ritocco",
+      "rotto",
+      "senza",
+      "strano"
+    ],
+    "server/services/own-commits.ts": [
+      "senzaResidui"
+    ],
+    "server/services/pane-retirement-cascade.ts": [
+      "rec"
+    ],
+    "server/services/preview-manager.test.ts": [
+      "attesa",
+      "inAvvio",
+      "prominenti"
+    ],
+    "server/services/preview-manager.ts": [
+      "nostro",
+      "spegniAlbero"
+    ],
+    "server/services/profile-banner.test.ts": [
+      "benFormato",
+      "errori",
+      "senzaIncerte",
+      "testo"
+    ],
+    "server/services/profile-banner.ts": [
+      "TEMI",
+      "celle",
+      "costo",
+      "riquadri"
+    ],
+    "server/services/profile-stats.test.ts": [
+      "GIORNO",
+      "messaggio",
+      "progetto"
+    ],
+    "server/services/project-path-resolver.ts": [
+      "NON_PROJECT_DOTDIR"
+    ],
+    "server/services/project-store.ts": [
+      "stmt",
+      "stmts"
+    ],
+    "server/services/relay-client.test.ts": [
+      "LinkCondivisione",
+      "armati",
+      "busta",
+      "chiedi",
+      "parti",
+      "righe",
+      "servita"
+    ],
+    "server/services/relay-client.ts": [
+      "ATTESE",
+      "ApriSocketLocale",
+      "ChiusuraWs",
+      "FrameTubo",
+      "Intestazioni",
+      "LinkCondivisione",
+      "MAX_IN_VOLO",
+      "MessaggioRelay",
+      "MotivoStream",
+      "RISERVA_DEVICE",
+      "RuoloSessione",
+      "WS_TROPPO_ARRETRATO",
+      "aperto",
+      "apriSocket",
+      "apriSocketLocale",
+      "attesa",
+      "busta",
+      "canale",
+      "cePosto",
+      "chiaro",
+      "chiudiSocket",
+      "chiusuraDallOspite",
+      "codice",
+      "collega",
+      "confermato",
+      "coppie",
+      "corpo",
+      "creaProxyTubo",
+      "dato",
+      "dichiaraChiusura",
+      "emetti",
+      "esito",
+      "ferma",
+      "fermaVolo",
+      "fermato",
+      "finito",
+      "flusso",
+      "gestisci",
+      "intestazioni",
+      "lettore",
+      "manda",
+      "maxInVolo",
+      "maxSessioni",
+      "motivo",
+      "normalizza",
+      "opzioni",
+      "ospiteEntrato",
+      "ospiteUscito",
+      "pendente",
+      "richiesta",
+      "rifiuta",
+      "riprova",
+      "riservaDevice",
+      "rispondiSubito",
+      "risposta",
+      "scarta",
+      "scelto",
+      "senzaCorpo",
+      "servi",
+      "sessioni",
+      "tentativo"
+    ],
+    "server/services/relay-config.ts": [
+      "leggiInstallationId",
+      "leggiRelayConfig",
+      "leggiRelaySegreto",
+      "leggiRelayUrl",
+      "nuovo"
+    ],
+    "server/services/relay-proxy-ws.test.ts": [
+      "Chiusura",
+      "ChiusuraWs",
+      "DatiSocket",
+      "FrameTubo",
+      "GIRI",
+      "SocketFinta",
+      "aperti",
+      "aperto",
+      "apertura",
+      "apri",
+      "arrivati",
+      "ascoltatore",
+      "chiusi",
+      "chiusuraDichiarata",
+      "chiusure",
+      "daChiudere",
+      "dammi",
+      "dati",
+      "fino",
+      "giu",
+      "macchina",
+      "manda",
+      "messaggi",
+      "occupaLaMacchina",
+      "ospite",
+      "percorsi",
+      "primaDelSessantacinquesimo",
+      "ricevuti",
+      "rifiuti",
+      "rimandati",
+      "stato",
+      "vivi"
+    ],
+    "server/services/relay-proxy.test.ts": [
+      "Chiusura",
+      "FrameTubo",
+      "SocketFinta",
+      "apertoPrima",
+      "arrivata",
+      "busta",
+      "buste",
+      "chiamate",
+      "chiaro",
+      "chiesto",
+      "chiudi",
+      "corpo",
+      "daChiudere",
+      "dati",
+      "enc",
+      "finoA",
+      "finta",
+      "frameUsciti",
+      "interrotta",
+      "ospite",
+      "ricevuto",
+      "sconosciuto",
+      "segreto",
+      "spingi",
+      "srv",
+      "storti",
+      "testo"
+    ],
+    "server/services/relay-sessioni.test.ts": [
+      "ApriSocketLocale",
+      "FiloFinto",
+      "FrameTubo",
+      "agganciata",
+      "apriSocketLocale",
+      "apriWs",
+      "capo",
+      "disp",
+      "macchina",
+      "osp",
+      "rifiuti",
+      "usciti"
+    ],
+    "server/services/retirement.test.ts": [
+      "inv"
+    ],
+    "server/services/retirement.ts": [
+      "inv"
+    ],
+    "server/services/review-checks.test.ts": [
+      "conRosso",
+      "nonPartito",
+      "rosso",
+      "rotto",
+      "scaduto",
+      "spia",
+      "visti"
+    ],
+    "server/services/task-automerge-delivery.test.ts": [
+      "orfano"
+    ],
+    "server/services/task-automerge-ramo-potato.test.ts": [
+      "TITOLO",
+      "consegna",
+      "strano"
+    ],
+    "server/services/task-automerge-realign.test.ts": [
+      "consegnato"
+    ],
+    "server/services/task-automerge.ts": [
+      "LandFallout",
+      "cnt",
+      "landFallout",
+      "titolo",
+      "toccati",
+      "visti"
+    ],
+    "server/services/task-delivery-capture.ts": [
+      "scritto"
+    ],
+    "server/services/task-diff-range.ts": [
+      "introducing"
+    ],
+    "server/services/task-dispatcher-admission.ts": [
+      "gcap"
+    ],
+    "server/services/task-dispatcher-cap-note.test.ts": [
+      "nota"
+    ],
+    "server/services/task-dispatcher-claim.ts": [
+      "atteso",
+      "chiusa",
+      "dietro",
+      "posti",
+      "tappo",
+      "vivi"
+    ],
+    "server/services/task-dispatcher-core.ts": [
+      "untilHHMM"
+    ],
+    "server/services/task-dispatcher-events.ts": [
+      "dep",
+      "marcate"
+    ],
+    "server/services/task-dispatcher-fanout.test.ts": [
+      "righe",
+      "rotto"
+    ],
+    "server/services/task-dispatcher-heavy-gate.test.ts": [
+      "codaConPesanteInTesta",
+      "nota"
+    ],
+    "server/services/task-dispatcher-interrupted.test.ts": [
+      "dette",
+      "marcate",
+      "righe",
+      "seedOrfana"
+    ],
+    "server/services/task-dispatcher-kickoff.ts": [
+      "buildFanoutKickoff",
+      "langFor"
+    ],
+    "server/services/task-dispatcher-launch.ts": [
+      "gia"
+    ],
+    "server/services/task-dispatcher-nudge.test.ts": [
+      "INTERO",
+      "processo",
+      "riga",
+      "seedOrfana"
+    ],
+    "server/services/task-dispatcher-reconcile.ts": [
+      "acceso",
+      "detta",
+      "nota",
+      "perche"
+    ],
+    "server/services/task-dispatcher-tick.ts": [
+      "fermi",
+      "fila",
+      "perche"
+    ],
+    "server/services/task-dispatcher-turn-end.ts": [
+      "lavoroNonCommittato",
+      "mossa",
+      "nienteDaVedere",
+      "sporchi"
+    ],
+    "server/services/task-dispatcher-usage.ts": [
+      "stillTriaging"
+    ],
+    "server/services/task-dispatcher.test.ts": [
+      "ALTRA",
+      "ITALIANO",
+      "RECUPERABILI",
+      "accendiDispatch",
+      "bloccato",
+      "blocchi",
+      "chieste",
+      "consegna",
+      "dopo",
+      "envelopeDiSollecito",
+      "esterne",
+      "finiti",
+      "finoAllaConsegnaForzata",
+      "grande",
+      "normale",
+      "nota",
+      "ordine",
+      "passaggio",
+      "piccola",
+      "primo",
+      "ramo",
+      "riga",
+      "righe",
+      "rimessa",
+      "slimmed",
+      "storico",
+      "testi",
+      "testo"
+    ],
+    "server/services/task-intake.ts": [
+      "STOPWORDS",
+      "idf",
+      "idfMap"
+    ],
+    "server/services/task-merge.test.ts": [
+      "altrove",
+      "dipendente",
+      "esito",
+      "figlio",
+      "nipote",
+      "ponte",
+      "ricevuta",
+      "spostato",
+      "suAssorbita",
+      "suSuperstite",
+      "testi",
+      "vicini"
+    ],
+    "server/services/task-model-picker.test.ts": [
+      "corpo",
+      "lunga"
+    ],
+    "server/services/task-tab-teardown.ts": [
+      "taskSubtreeIds"
+    ],
+    "server/services/task-title.test.ts": [
+      "DETTATO",
+      "finto",
+      "rotto"
+    ],
+    "server/services/task-title.ts": [
+      "descrizione",
+      "materiale",
+      "ripulisci",
+      "tagliato",
+      "titolo",
+      "titoloMigliore"
+    ],
+    "server/services/tasks-service-types.ts": [
+      "Neighbour"
+    ],
+    "server/services/tasks-test-db.test.ts": [
+      "colpevoli",
+      "fuori"
+    ],
+    "server/services/tasks.archive-restore.test.ts": [
+      "altro",
+      "nipote",
+      "tornato"
+    ],
+    "server/services/tasks.comment-slot.test.ts": [
+      "righe"
+    ],
+    "server/services/tasks.delivery.test.ts": [
+      "buona",
+      "conConsegna",
+      "consegna",
+      "disegno",
+      "dopo",
+      "gira",
+      "mia",
+      "rosso",
+      "scheda",
+      "scritte",
+      "testi",
+      "verde"
+    ],
+    "server/services/tasks.interrupt-claim.test.ts": [
+      "altro",
+      "senza"
+    ],
+    "server/services/tasks.landing.test.ts": [
+      "accusata",
+      "approvata",
+      "assolta",
+      "atterraggio",
+      "candidati",
+      "chiusa",
+      "conConsegna",
+      "dedotto",
+      "dopo",
+      "figlio",
+      "landata",
+      "nuovo",
+      "riga",
+      "riletta",
+      "vivo"
+    ],
+    "server/services/tasks.orphan-subtask.test.ts": [
+      "chiudiAMano",
+      "colonna",
+      "orfano"
+    ],
+    "server/services/tasks.parked-stall.test.ts": [
+      "alLavoro",
+      "archiviato",
+      "chiesti",
+      "chiuso",
+      "domande",
+      "esito",
+      "figlio",
+      "opzioni",
+      "riga",
+      "rinviato",
+      "testo",
+      "uno",
+      "vivo"
+    ],
+    "server/services/tasks.queue-reason.test.ts": [
+      "altrove",
+      "altrui",
+      "bloccante",
+      "carico",
+      "chiesto",
+      "dipendente",
+      "dopo",
+      "ferma",
+      "figlio",
+      "lista",
+      "mai",
+      "mio",
+      "pesanteInVolo",
+      "primo",
+      "scorre",
+      "secondo",
+      "tappo",
+      "toni"
+    ],
+    "server/services/tasks.system-delivery.test.ts": [
+      "commenti",
+      "evidenza",
+      "figlio",
+      "parlate"
+    ],
+    "server/services/tasks.test.ts": [
+      "agente",
+      "altra",
+      "aperti",
+      "aperto",
+      "attende",
+      "atteso",
+      "bloccante",
+      "chiuso",
+      "consegnato",
+      "dallaLista",
+      "dep",
+      "dettaglio",
+      "di_nuovo",
+      "dipendente",
+      "domanda",
+      "dopo",
+      "epica",
+      "evts",
+      "fatto",
+      "fermo",
+      "grande",
+      "grassa",
+      "inizioSerie",
+      "ins",
+      "listati",
+      "magra",
+      "nipote",
+      "nonno",
+      "nota",
+      "passa",
+      "pendenti",
+      "riga",
+      "rigaDi",
+      "senzaGrasso",
+      "sotto",
+      "sottotask",
+      "superstite",
+      "testi",
+      "testo",
+      "totale",
+      "tuttoPieno",
+      "upd"
+    ],
+    "server/services/tasks.ts": [
+      "Neighbour",
+      "ins",
+      "stmt"
+    ],
+    "server/services/tasks/comments.ts": [
+      "detto",
+      "marcate",
+      "stmt",
+      "tagliata"
+    ],
+    "server/services/tasks/delivery.ts": [
+      "coperte",
+      "domanda",
+      "dopo",
+      "nota",
+      "testo"
+    ],
+    "server/services/tasks/land.ts": [
+      "anche",
+      "dentro",
+      "esclusi",
+      "noRipunta",
+      "risalita"
+    ],
+    "server/services/tasks/shared-card-read.ts": [
+      "SQL_MIA",
+      "SQL_PAROLA",
+      "contorno",
+      "dalPiuRecente",
+      "primaDiNoi",
+      "scelta"
+    ],
+    "server/services/tasks/shared-children.ts": [
+      "elenco"
+    ],
+    "server/services/tasks/shared-core.ts": [
+      "archiveSubtree"
+    ],
+    "server/services/tasks/shared-delivery-claims.ts": [
+      "nonScavalcare",
+      "spegniDone"
+    ],
+    "server/services/tasks/shared-previews.ts": [
+      "PREVIEWABLE_MEDIA",
+      "anteprimaUtile",
+      "attuale",
+      "cappello",
+      "figli"
+    ],
+    "server/services/tasks/shared-task-mapping.ts": [
+      "mrows"
+    ],
+    "server/services/tasks/status.ts": [
+      "ammessa",
+      "candidati",
+      "chiave",
+      "chiesti",
+      "detto",
+      "elenco",
+      "firma",
+      "giaRimessi",
+      "lettura",
+      "minuti",
+      "nota",
+      "opzioni",
+      "quanto",
+      "rimborso",
+      "serieMs",
+      "stessa",
+      "titolo"
+    ],
+    "server/services/tasks/worktree.ts": [
+      "archiviati",
+      "ereditati",
+      "tok"
+    ],
+    "server/services/transcript-usage.ts": [
+      "buf"
+    ],
+    "server/services/ui-state-backup.ts": [
+      "filename"
+    ],
+    "server/services/ui-state-orphan-cleanup.ts": [
+      "txn"
+    ],
+    "server/services/worktree-gc-free-checkout.test.ts": [
+      "attivo",
+      "chiuso",
+      "sporco"
+    ],
+    "server/services/worktree-gc-runner.test.ts": [
+      "annunci",
+      "esito",
+      "fantasma",
+      "giri",
+      "letture",
+      "toccati"
+    ],
+    "server/services/worktree-gc-runner.ts": [
+      "annuncia",
+      "avviata",
+      "inVolo",
+      "qualcosaVivoDentro"
+    ],
+    "server/services/worktree-gc.test.ts": [
+      "slimmed"
+    ],
+    "server/services/worktree-manager.ts": [
+      "awaitMaterialisation",
+      "materialiseOnDisk"
+    ],
+    "server/services/worktree-residue.ts": [
+      "IN_CORSO",
+      "nuovo"
+    ],
+    "server/services/worktree-root.test.ts": [
+      "casa"
+    ],
+    "server/services/worktree-slim.ts": [
+      "isSlimmableDirName",
+      "toPosix"
+    ],
+    "server/services/worktree-store.ts": [
+      "stmt",
+      "stmts"
+    ],
+    "server/silent-catch-sites.test.ts": [
+      "enc"
+    ],
+    "server/spa-fallback.test.ts": [
+      "pathname"
+    ],
+    "server/usage/context-window.test.ts": [
+      "NUDO",
+      "entrambe",
+      "stretta"
+    ],
+    "server/usage/cost-probe.test.ts": [
+      "atteso",
+      "corto",
+      "ins",
+      "percorso",
+      "riga",
+      "scarto",
+      "testo"
+    ],
+    "server/usage/cost-probe.ts": [
+      "arr"
+    ],
+    "server/usage/pricing.test.ts": [
+      "giusto",
+      "misto",
+      "sbagliato"
+    ],
+    "server/usage/pricing.ts": [
+      "findPricing",
+      "pricing"
+    ],
+    "server/usage/turn-usage.test.ts": [
+      "casi"
+    ],
+    "server/utils-compact-discard.test.ts": [
+      "domanda",
+      "finalizzato",
+      "rimasti",
+      "risposta",
+      "scartato",
+      "vuoto"
+    ],
+    "server/utils-message-persistence.test.ts": [
+      "CARTELLO",
+      "adottata",
+      "creata",
+      "dopo",
+      "lapide",
+      "nuova",
+      "riga",
+      "ripresa",
+      "seminaLapide"
+    ],
+    "server/utils.ts": [
+      "Osservatore",
+      "TipoFrameProgetto",
+      "arr",
+      "chiave",
+      "chiuse",
+      "fresche",
+      "osservatori",
+      "serializzati"
+    ],
+    "server/utils/executable.ts": [
+      "semver"
+    ],
+    "server/utils/worktree-naming.ts": [
+      "adj"
+    ],
+    "server/webrtc-bridge.test.ts": [
+      "orfano",
+      "sano"
+    ],
+    "server/webrtc-bridge.ts": [
+      "WebrtcBridge",
+      "createWebrtcBridge"
+    ],
+    "shared/account.ts": [
+      "CODICI_ACCOUNT",
+      "CodiceAccount"
+    ],
+    "shared/auth-codes.ts": [
+      "CODICI_AUTH",
+      "CodiceAuth",
+      "isCodiceAuth"
+    ],
+    "shared/board-base.ts": [
+      "MAX_FANOUT"
+    ],
+    "shared/board-parking.ts": [
+      "NOTE_UNQUEUED_BY_HUMAN"
+    ],
+    "shared/board.test.ts": [
+      "carico",
+      "leggera",
+      "mai",
+      "multi",
+      "spento",
+      "tappo",
+      "tutto"
+    ],
+    "shared/browser-snapshot-core.ts": [
+      "acc",
+      "accName",
+      "desc",
+      "txt"
+    ],
+    "shared/browser-ws-messages.ts": [
+      "webrtcAnswerMessageSchema",
+      "webrtcIceMessageSchema",
+      "webrtcOfferMessageSchema"
+    ],
+    "shared/clear-messages-policy.test.ts": [
+      "agenticTurn",
+      "attivo"
+    ],
+    "shared/element-describe.test.ts": [
+      "desc"
+    ],
+    "shared/element-describe.ts": [
+      "escAttr",
+      "escText",
+      "txt"
+    ],
+    "shared/empty-turn.ts": [
+      "SENTINELLE_VUOTE",
+      "arr",
+      "blocco",
+      "testo"
+    ],
+    "shared/lean-tool-call.test.ts": [
+      "propria"
+    ],
+    "shared/lean-tool-call.ts": [
+      "LeanableBlock",
+      "LeanableMessage",
+      "LeanableToolCall",
+      "StrippableMessage",
+      "StrippableToolCall",
+      "det",
+      "newDet",
+      "rec"
+    ],
+    "shared/licenza-motivi.ts": [
+      "MOTIVI_LICENZA",
+      "MotivoLicenza"
+    ],
+    "shared/media-kind.ts": [
+      "isPreviewablePath"
+    ],
+    "shared/notify-actions.test.ts": [
+      "roundTripped"
+    ],
+    "shared/os-open-path.test.ts": [
+      "assoc",
+      "plist",
+      "plistExts"
+    ],
+    "shared/os-open-path.ts": [
+      "VCS_MARKERS",
+      "deepestContaining"
+    ],
+    "shared/parked-question.test.ts": [
+      "SECONDA",
+      "altro",
+      "conteggi",
+      "sys"
+    ],
+    "shared/presence-phrase.test.ts": [
+      "fermo",
+      "riga"
+    ],
+    "shared/presence-phrase.ts": [
+      "pezzi"
+    ],
+    "shared/preview-retirement.test.ts": [
+      "BONIFICA",
+      "CANCELLO"
+    ],
+    "shared/question-prose.test.ts": [
+      "DOMANDA",
+      "codice",
+      "normale",
+      "rotto",
+      "vuoto"
+    ],
+    "shared/question-prose.ts": [
+      "opzioni",
+      "prosa"
+    ],
+    "shared/relay-crypto.test.ts": [
+      "parti",
+      "testo"
+    ],
+    "shared/relay-crypto.ts": [
+      "BUSTA_V",
+      "apri",
+      "chiaro",
+      "componiLink",
+      "importa",
+      "nuovaChiave",
+      "parti",
+      "sigilla"
+    ],
+    "shared/relay-fake.test.ts": [
+      "EsitoTubo",
+      "GIRI",
+      "MessaggioRelay",
+      "allOspite",
+      "allaMacchina",
+      "aperti",
+      "arrivati",
+      "buste",
+      "capo",
+      "chiesto",
+      "dati",
+      "disp",
+      "esterne",
+      "finiti",
+      "lunga",
+      "numeri",
+      "ospite",
+      "parola",
+      "primi",
+      "registro",
+      "ricevuti",
+      "rinviato",
+      "secondi",
+      "tel",
+      "telA",
+      "testo",
+      "tuboGuest",
+      "tuboHost",
+      "visibile"
+    ],
+    "shared/relay-fake.ts": [
+      "AperturaWs",
+      "CapoTuboOpts",
+      "EsitoInvio",
+      "EsitoTubo",
+      "Intestazioni",
+      "Invia",
+      "LatoTubo",
+      "MessaggioRelay",
+      "MotivoStream",
+      "Rifiutato",
+      "RispostaTubo",
+      "RuoloSessione",
+      "SEGRETO_FINTO",
+      "SocketOspite",
+      "annuncia",
+      "attese",
+      "atteso",
+      "canale",
+      "capo",
+      "collegaDispositivo",
+      "collegaMacchina",
+      "collegaOspite",
+      "consegna",
+      "contatore",
+      "corpo",
+      "creaCapoTubo",
+      "creaOspiteHttp",
+      "creaOspiteWs",
+      "creaRelayFinto",
+      "gia",
+      "macchine",
+      "manda",
+      "nega",
+      "ospiti",
+      "perCanale",
+      "pronte",
+      "prossimo",
+      "risolvi",
+      "risposta",
+      "spegni",
+      "stacca",
+      "tubo"
+    ],
+    "shared/relay-http.test.ts": [
+      "cattivo",
+      "dentro",
+      "fuori",
+      "storte",
+      "tante"
+    ],
+    "shared/relay-http.ts": [
+      "GENERE_RICHIESTA",
+      "GENERE_RISPOSTA",
+      "Intestazioni",
+      "MAX_INTESTAZIONI",
+      "METODI",
+      "TestaRichiesta",
+      "TestaRisposta",
+      "VIETATE_RICHIESTA",
+      "haControlli",
+      "intestazioniRichiesta",
+      "intestazioniRisposta",
+      "ipAccettabile",
+      "leggiIntestazioni",
+      "leggiTestaRichiesta",
+      "leggiTestaRisposta",
+      "pulisci",
+      "risolviUrlLocale",
+      "scriviTesta"
+    ],
+    "shared/relay-identita.ts": [
+      "FORMA_RELAY_ID",
+      "LUNGHEZZA_RELAY_ID"
+    ],
+    "shared/relay-protocol.test.ts": [
+      "EsitoTubo",
+      "FrameTubo",
+      "MessaggioRelay",
+      "buoni",
+      "busta",
+      "completo",
+      "dentro",
+      "enc",
+      "esiti",
+      "eti",
+      "finiti",
+      "pezzi",
+      "pieno",
+      "ricevente",
+      "rimesso",
+      "testo",
+      "tetto",
+      "troppo"
+    ],
+    "shared/relay-protocol.ts": [
+      "ARRETRATO_MAX",
+      "Accolto",
+      "BustaVersoMacchina",
+      "BustaVersoOspite",
+      "EsitoInvio",
+      "EsitoTubo",
+      "FrameTubo",
+      "LatoTubo",
+      "MOTIVI",
+      "MessaggioRelay",
+      "MotivoStream",
+      "OpzioniRiassemblatore",
+      "RUOLI",
+      "Rifiutato",
+      "RuoloSessione",
+      "TUBO_BYTE_PER_FRAME",
+      "TUBO_DATI_MAX",
+      "TUBO_LIMITE_CLOUDFLARE",
+      "accumula",
+      "aperti",
+      "aperto",
+      "apri",
+      "arretratoMax",
+      "avvisa",
+      "binario",
+      "canale",
+      "chiuso",
+      "completa",
+      "componiStream",
+      "comune",
+      "continuazione",
+      "costoMessaggio",
+      "creaCapoCanale",
+      "creaContatoreStream",
+      "creaRiassemblatore",
+      "credito",
+      "dati",
+      "dec",
+      "dividiBinario",
+      "dividiTesto",
+      "emetti",
+      "involucro",
+      "latoDiStream",
+      "leggiFrame",
+      "leggiFramePayload",
+      "leggiMessaggio",
+      "massimoVisto",
+      "messaggio",
+      "passoDiTaglio",
+      "pezzi",
+      "raccogli",
+      "ricaricaPer",
+      "scorreva",
+      "scriviFrame",
+      "svuota",
+      "svuotando",
+      "testo"
+    ],
+    "shared/relay-ws.test.ts": [
+      "EsitoInvio",
+      "EsitoTubo",
+      "FrameTubo",
+      "arrivati",
+      "busta",
+      "capo",
+      "daOspite",
+      "dopo",
+      "esiti",
+      "fuori",
+      "giu",
+      "iniziale",
+      "segnali",
+      "testi",
+      "uno"
+    ],
+    "shared/relay-ws.ts": [
+      "ChiusuraWs",
+      "GENERE_WS",
+      "GENERE_WS_APERTO",
+      "GENERE_WS_CHIUSO",
+      "Intestazioni",
+      "MAX_INTESTAZIONI",
+      "MAX_PROTOCOLLI",
+      "PROTOCOLLO_VALIDO",
+      "TestaWsAperto",
+      "TestaWsChiuso",
+      "WS_APERTO",
+      "WS_CHIUSURA_ANOMALA",
+      "WS_CHIUSURA_NORMALE",
+      "codiceInviabile",
+      "intestazioniUpgrade",
+      "leggiChiusuraWs",
+      "leggiIntestazioni",
+      "leggiTestaWs",
+      "leggiTestaWsAperto",
+      "leggiTestaWsChiuso",
+      "oggetto",
+      "scriviChiusuraWs",
+      "scriviTestaWs",
+      "testo"
+    ],
+    "shared/shortcuts.ts": [
+      "byCodepoint"
+    ],
+    "shared/tab-link.test.ts": [
+      "enc",
+      "proj"
+    ],
+    "shared/task-attempt.ts": [
+      "formatFanoutComment"
+    ],
+    "shared/task-similarity.test.ts": [
+      "fratelli",
+      "raggruppati"
+    ],
+    "shared/task-similarity.ts": [
+      "NEIGHBOUR_THRESHOLD",
+      "Neighbour",
+      "STOPWORDS",
+      "findNeighbours"
+    ],
+    "shared/task-title.test.ts": [
+      "DETTATO"
+    ],
+    "shared/task-title.ts": [
+      "TITOLO_MAX",
+      "accorcia",
+      "finestra",
+      "resto",
+      "righe",
+      "testo",
+      "titoloDaTesto"
+    ],
+    "shared/token-cost.test.ts": [
+      "daMessaggio"
+    ],
+    "shared/tool-call-detail.ts": [
+      "lspSchema"
+    ],
+    "shared/tray-board.test.ts": [
+      "intero",
+      "molti",
+      "tenuto"
+    ],
+    "shared/tray-board.ts": [
+      "miei",
+      "spazio",
+      "tagliato"
+    ],
+    "shared/types.ts": [
+      "AcpUsageUpdate"
+    ],
+    "shared/ws-handshake.ts": [
+      "formatZodIssues"
+    ],
+    "tests/e2e/add-menu.spec.ts": [
+      "kbds",
+      "sovrapposti"
+    ],
+    "tests/e2e/banner-action-subtask.spec.ts": [
+      "EPICA",
+      "chiamato",
+      "epica",
+      "stato"
+    ],
+    "tests/e2e/bench-ai-latency.spec.ts": [
+      "serialised",
+      "warmup"
+    ],
+    "tests/e2e/bench-latency.spec.ts": [
+      "fcp"
+    ],
+    "tests/e2e/board-archive-restore.spec.ts": [
+      "RESTA",
+      "VIAGGIA",
+      "archivia",
+      "cardResta",
+      "cardViaggia",
+      "resta",
+      "ripristina",
+      "viaggia"
+    ],
+    "tests/e2e/board-blocked-chip.spec.ts": [
+      "DIPENDENTE",
+      "EPICA",
+      "dipendente",
+      "epica"
+    ],
+    "tests/e2e/board-card-action-error.spec.ts": [
+      "FIGLIO",
+      "approva",
+      "striscia"
+    ],
+    "tests/e2e/board-card-choices.spec.ts": [
+      "T_CORSO",
+      "T_RAMO",
+      "bloccata",
+      "proj",
+      "ramo"
+    ],
+    "tests/e2e/board-card-last-exchange.spec.ts": [
+      "apriBoard",
+      "colonna",
+      "commenta"
+    ],
+    "tests/e2e/board-card-stop.spec.ts": [
+      "ferma"
+    ],
+    "tests/e2e/board-card-vs-session.spec.ts": [
+      "TASK_VIVO",
+      "morto",
+      "topicMorto",
+      "vivo"
+    ],
+    "tests/e2e/board-column-elastic-width.spec.ts": [
+      "sopra",
+      "visibile"
+    ],
+    "tests/e2e/board-column-volume.spec.ts": [
+      "altri"
+    ],
+    "tests/e2e/board-composer-dictation.spec.ts": [
+      "SECONDA"
+    ],
+    "tests/e2e/board-composer-persistence.spec.ts": [
+      "PROJ",
+      "PROJ_ID"
+    ],
+    "tests/e2e/board-copy-task.spec.ts": [
+      "ATTESO",
+      "DESCRIZIONE",
+      "TITOLO",
+      "copia",
+      "pannello",
+      "voce"
+    ],
+    "tests/e2e/board-created-flash.spec.ts": [
+      "guarda",
+      "mio",
+      "precedente",
+      "remoto",
+      "restano",
+      "scorrimentoFermo",
+      "uguali"
+    ],
+    "tests/e2e/board-diff-review.spec.ts": [
+      "commenta",
+      "modifiche",
+      "pannello",
+      "proj"
+    ],
+    "tests/e2e/board-done-flash.spec.ts": [
+      "approvato",
+      "primo",
+      "secondo",
+      "vecchio"
+    ],
+    "tests/e2e/board-drag-frames.spec.ts": [
+      "rec"
+    ],
+    "tests/e2e/board-drawer-scroll.spec.ts": [
+      "scrollableAncestors"
+    ],
+    "tests/e2e/board-drawer-truth.spec.ts": [
+      "DESC_FIRST_LINE",
+      "NOTA_RITIRO",
+      "desc",
+      "dopo",
+      "superstite",
+      "testo"
+    ],
+    "tests/e2e/board-feed-reads.spec.ts": [
+      "FINESTRA_MS",
+      "altro",
+      "corpo",
+      "estraneo",
+      "inVolo",
+      "letture",
+      "marcato",
+      "marcatore",
+      "ricomparsa",
+      "testo"
+    ],
+    "tests/e2e/board-flash-curve.spec.ts": [
+      "DURATA_MS",
+      "anim",
+      "durata",
+      "inCorso",
+      "parti",
+      "viaggiatrice"
+    ],
+    "tests/e2e/board-intake-link.spec.ts": [
+      "aperta",
+      "nuova",
+      "vecchia"
+    ],
+    "tests/e2e/board-labels.spec.ts": [
+      "ALTRA",
+      "INVISIBILE",
+      "VISIBILE",
+      "altra",
+      "cardInv",
+      "invisibile",
+      "visibile"
+    ],
+    "tests/e2e/board-land-conflict.spec.ts": [
+      "evento",
+      "nota",
+      "proj",
+      "riga"
+    ],
+    "tests/e2e/board-landing-honesty.spec.ts": [
+      "aperta",
+      "bottone",
+      "lungo",
+      "piegata"
+    ],
+    "tests/e2e/board-preview-autoplay.spec.ts": [
+      "lontane",
+      "sopra",
+      "sotto",
+      "stati"
+    ],
+    "tests/e2e/board-project-selector.spec.ts": [
+      "PROJ_A",
+      "PROJ_B"
+    ],
+    "tests/e2e/board-queue-reason-chip.spec.ts": [
+      "BLOCCANTE",
+      "BLOCCATA",
+      "RINVIATA",
+      "alLavoro",
+      "bloccante",
+      "bloccata",
+      "cardChiede",
+      "chiede",
+      "colonna",
+      "congelato",
+      "esaurita",
+      "figlio",
+      "giu",
+      "rinviata",
+      "testi"
+    ],
+    "tests/e2e/board-recapture-preview.spec.ts": [
+      "bottone",
+      "nota",
+      "proj"
+    ],
+    "tests/e2e/board-reopened-chip.spec.ts": [
+      "didascalia"
+    ],
+    "tests/e2e/board-review-column-mobile.spec.ts": [
+      "dopo",
+      "widest"
+    ],
+    "tests/e2e/board-review-quiet-note.spec.ts": [
+      "NOTA",
+      "nota",
+      "proj"
+    ],
+    "tests/e2e/board-review-unfinished.spec.ts": [
+      "T_CONSEGNATA",
+      "approva",
+      "consegnata",
+      "dopo",
+      "proj",
+      "sys"
+    ],
+    "tests/e2e/board-subtask-deeplink.spec.ts": [
+      "EPICA",
+      "epica"
+    ],
+    "tests/e2e/board-subtask-work-chip.spec.ts": [
+      "EPICA",
+      "epica"
+    ],
+    "tests/e2e/board-task-changes-panel.spec.ts": [
+      "ALTRA",
+      "modifiche",
+      "pannello",
+      "proj"
+    ],
+    "tests/e2e/board-task-id-chip.spec.ts": [
+      "FACCE",
+      "camminatore",
+      "dopo",
+      "gruppo",
+      "riga",
+      "righe",
+      "testo"
+    ],
+    "tests/e2e/board-task-panels-i18n.spec.ts": [
+      "commenta",
+      "proj"
+    ],
+    "tests/e2e/board-text-never-lands.spec.ts": [
+      "T_RAMO",
+      "proj",
+      "ramo"
+    ],
+    "tests/e2e/board-theme.spec.ts": [
+      "GRAFICA",
+      "TESTO",
+      "apriAlbero",
+      "lettere",
+      "progetto",
+      "quanti"
+    ],
+    "tests/e2e/board-topbar-legibility.spec.ts": [
+      "agente",
+      "canale",
+      "conteggi",
+      "contrasto",
+      "dipingi",
+      "geometrie",
+      "globali",
+      "pannello",
+      "pausa",
+      "piccoli",
+      "riga",
+      "sel",
+      "sfondo",
+      "titolo",
+      "voci"
+    ],
+    "tests/e2e/board-waiting-on-chip.spec.ts": [
+      "BLOCCANTE",
+      "DIPENDENTE",
+      "EPICA",
+      "SOTTOTASK",
+      "bloccante",
+      "dipendente",
+      "epica",
+      "sottotask"
+    ],
+    "tests/e2e/board.spec.ts": [
+      "altro",
+      "atteso",
+      "colonne",
+      "dst",
+      "mio",
+      "primo",
+      "secondo",
+      "testo",
+      "vuoto"
+    ],
+    "tests/e2e/browser-agent-control.spec.ts": [
+      "buf",
+      "obs",
+      "obs2",
+      "obs2Res",
+      "obsRes",
+      "txt",
+      "txtRes"
+    ],
+    "tests/e2e/browser-forget-site-shared.spec.ts": [
+      "apriIlDialogo",
+      "bordo",
+      "dentro",
+      "dialogo",
+      "entra",
+      "fondo",
+      "origine",
+      "percorso",
+      "sito",
+      "stato"
+    ],
+    "tests/e2e/browser-login-state.spec.ts": [
+      "evalA",
+      "evalABody"
+    ],
+    "tests/e2e/browser-mobile-keyboard.spec.ts": [
+      "kbd",
+      "otp"
+    ],
+    "tests/e2e/browser-persistence.spec.ts": [
+      "buf"
+    ],
+    "tests/e2e/browser-ws-streaming.spec.ts": [
+      "bandwidthKbps"
+    ],
+    "tests/e2e/changelog.spec.ts": [
+      "Versione",
+      "Voce",
+      "primaVoce",
+      "storia"
+    ],
+    "tests/e2e/chat-affordances-audit.spec.ts": [
+      "MINIMO",
+      "bolla",
+      "bordi",
+      "canale",
+      "contrasto",
+      "forma",
+      "freccia",
+      "lista",
+      "luminanza",
+      "misure",
+      "righe",
+      "scarto",
+      "striscia",
+      "varco"
+    ],
+    "tests/e2e/chat-background-shell-live.spec.ts": [
+      "riga",
+      "stato"
+    ],
+    "tests/e2e/chat-compact-drain.spec.ts": [
+      "apriCancello",
+      "cancello",
+      "primo",
+      "vuote"
+    ],
+    "tests/e2e/chat-composer-ink-band.spec.ts": [
+      "mosso",
+      "sopra",
+      "testimone"
+    ],
+    "tests/e2e/chat-empty-context.spec.ts": [
+      "modelloBarra",
+      "riga"
+    ],
+    "tests/e2e/chat-fast-mode.spec.ts": [
+      "FAST_SERVIBILE",
+      "dichiaraFastMode"
+    ],
+    "tests/e2e/chat-inflight-bubble-identity.spec.ts": [
+      "TESTO",
+      "apri",
+      "assistenti",
+      "bolla",
+      "corpo",
+      "quante",
+      "trovato"
+    ],
+    "tests/e2e/chat-reattach-bubble.spec.ts": [
+      "EVIDENZA",
+      "TESTO",
+      "apri",
+      "bolla",
+      "detta",
+      "occorrenze",
+      "pezzo",
+      "posa"
+    ],
+    "tests/e2e/chat-scroll.spec.ts": [
+      "assertScrollabile",
+      "dopo",
+      "eccedenza",
+      "fermi",
+      "lungo",
+      "massimo",
+      "stato"
+    ],
+    "tests/e2e/chat-subagent-exit-bubble.spec.ts": [
+      "DOPO",
+      "REPORT_RESO",
+      "apri",
+      "assistenti",
+      "rapporto",
+      "segnale",
+      "turno"
+    ],
+    "tests/e2e/chat-tool-run-grouping.spec.ts": [
+      "azioni",
+      "bolle",
+      "corsa",
+      "gruppi",
+      "gruppo",
+      "margine",
+      "neutro",
+      "rossoParziale",
+      "rossoPersa",
+      "scattoDiConsegna"
+    ],
+    "tests/e2e/chat.spec.ts": [
+      "eccedenza"
+    ],
+    "tests/e2e/checklist-ui-verify.spec.ts": [
+      "bordo"
+    ],
+    "tests/e2e/chrome-bar-continuity.spec.ts": [
+      "PROJ",
+      "barre",
+      "rgba",
+      "righe",
+      "risolvi",
+      "sfocatura",
+      "sonda",
+      "srgb",
+      "tinte"
+    ],
+    "tests/e2e/chrome-bar-overlay.spec.ts": [
+      "apri",
+      "cime",
+      "contenitore",
+      "lista",
+      "lunga",
+      "primo",
+      "scorre"
+    ],
+    "tests/e2e/claude-code-provider.spec.ts": [
+      "multiTopic",
+      "multiTopicData",
+      "multiTopicName"
+    ],
+    "tests/e2e/context-ring.spec.ts": [
+      "dentro",
+      "dettagli",
+      "interruttore"
+    ],
+    "tests/e2e/cross-feature.spec.ts": [
+      "campione",
+      "scrollable",
+      "treeitem"
+    ],
+    "tests/e2e/cross-window-topic-sync.spec.ts": [
+      "conversazione"
+    ],
+    "tests/e2e/dictation-real-mic.spec.ts": [
+      "attendiFraseDetta",
+      "buf",
+      "didascalia",
+      "irraggiungibile",
+      "motivoSttIrraggiungibile"
+    ],
+    "tests/e2e/diff-project-scope.spec.ts": [
+      "PROJ_A",
+      "PROJ_B"
+    ],
+    "tests/e2e/drag-preview.spec.ts": [
+      "Intento",
+      "SPAZIO",
+      "anteprima",
+      "aperte",
+      "arrivo",
+      "bersaglio",
+      "bersaglioDichiara",
+      "cardAltroGruppo",
+      "colonna",
+      "consegna",
+      "corpo",
+      "gesto",
+      "iniziaGestoHtml5",
+      "presa",
+      "riga",
+      "sorgente",
+      "tipi"
+    ],
+    "tests/e2e/drop-zones-v2.spec.ts": [
+      "gotoAndWait"
+    ],
+    "tests/e2e/effort-single-surface.spec.ts": [
+      "prov"
+    ],
+    "tests/e2e/feature-weight.spec.ts": [
+      "figli",
+      "iSessioni",
+      "iTrattenuto",
+      "inventario",
+      "righeTrattenute",
+      "testo",
+      "titolo",
+      "tooltipTrattenuti",
+      "totale"
+    ],
+    "tests/e2e/file-explorer-cache.spec.ts": [
+      "albero",
+      "aperta",
+      "chiusa",
+      "fermo",
+      "intestazione",
+      "precedente"
+    ],
+    "tests/e2e/file-explorer-git.spec.ts": [
+      "cancellato",
+      "modificati",
+      "newfileItem",
+      "newfileRow",
+      "nuovo",
+      "riga"
+    ],
+    "tests/e2e/file-explorer-panels.spec.ts": [
+      "breadcrumb"
+    ],
+    "tests/e2e/file-explorer.spec.ts": [
+      "breadcrumb",
+      "newfileItem",
+      "newfileTabContainer",
+      "newfileTabSpan",
+      "newfileTxt"
+    ],
+    "tests/e2e/files-trash.spec.ts": [
+      "fuori",
+      "nuovo"
+    ],
+    "tests/e2e/fixtures/browser-v2.fixture.ts": [
+      "FakeRTCPeerConnection"
+    ],
+    "tests/e2e/fixtures/dashboard.fixture.ts": [
+      "MOCK_TIMESERIES"
+    ],
+    "tests/e2e/fixtures/hermetic.ts": [
+      "righe"
+    ],
+    "tests/e2e/focus-bounce-board.spec.ts": [
+      "apriBoard",
+      "apriProgettoDaSidebar",
+      "armaIntento",
+      "attive",
+      "boardTornata",
+      "riga",
+      "visti"
+    ],
+    "tests/e2e/git-changes-ui.spec.ts": [
+      "apriGit",
+      "casella",
+      "dopo",
+      "riga"
+    ],
+    "tests/e2e/git-commit-history.spec.ts": [
+      "IDENTITA",
+      "PROJ",
+      "VUOTO",
+      "bottone",
+      "colori",
+      "dentro",
+      "iniziale",
+      "pannello",
+      "riga",
+      "righe",
+      "rinominato",
+      "secondo",
+      "sforo",
+      "storia",
+      "usato"
+    ],
+    "tests/e2e/git-diff-sides.spec.ts": [
+      "disco",
+      "indice"
+    ],
+    "tests/e2e/git-hunk-staging.spec.ts": [
+      "PROJ",
+      "blocchi",
+      "righe"
+    ],
+    "tests/e2e/global-setup.ts": [
+      "stato"
+    ],
+    "tests/e2e/global-teardown.ts": [
+      "rimasti"
+    ],
+    "tests/e2e/grid-split.spec.ts": [
+      "draggableTabs"
+    ],
+    "tests/e2e/group-drop-sources.spec.ts": [
+      "battuta",
+      "cardAltroGruppo",
+      "centro",
+      "chiavi",
+      "didascalia",
+      "dividi",
+      "divisa",
+      "passataAllAltroGruppo",
+      "primaDivisa",
+      "riga",
+      "rigaSidebar",
+      "sel"
+    ],
+    "tests/e2e/guest-confinement.spec.ts": [
+      "altrui",
+      "apri",
+      "condivisa",
+      "controllo",
+      "creazione",
+      "destinatario",
+      "dopo",
+      "elenco",
+      "finto",
+      "furto",
+      "inv",
+      "inventario",
+      "letta",
+      "lettura",
+      "lista",
+      "messa",
+      "mia",
+      "nascosta",
+      "nudo",
+      "ospiteWs",
+      "pannello",
+      "proprietario",
+      "scrittura",
+      "suo",
+      "tutte",
+      "voce"
+    ],
+    "tests/e2e/helpers/api-fixtures.ts": [
+      "unarchiveTopic",
+      "visti"
+    ],
+    "tests/e2e/helpers/bench-ai-probe.ts": [
+      "TappedWebSocket"
+    ],
+    "tests/e2e/helpers/clip.ts": [
+      "clipDiConsegna",
+      "destinazione",
+      "muroMs",
+      "paginaPrologo",
+      "registra",
+      "salvata",
+      "secondi"
+    ],
+    "tests/e2e/helpers/contrast.ts": [
+      "AA_GRAFICA",
+      "AA_TESTO"
+    ],
+    "tests/e2e/helpers/evidence.ts": [
+      "didascalia"
+    ],
+    "tests/e2e/helpers/fake-claude-compact.ts": [
+      "buf",
+      "riga",
+      "rispondi",
+      "testo",
+      "testoDi"
+    ],
+    "tests/e2e/helpers/node-websocket.ts": [
+      "opzioni"
+    ],
+    "tests/e2e/helpers/ospite.ts": [
+      "approvato",
+      "corpo",
+      "daOspite",
+      "ospite",
+      "richiesta",
+      "stato"
+    ],
+    "tests/e2e/helpers/relay-e2e.ts": [
+      "AperturaWs",
+      "FiloFinto",
+      "FrameTubo",
+      "INSTALLAZIONE",
+      "RispostaTubo",
+      "SocketOspite",
+      "SocketPonte",
+      "agganciaDispositivo",
+      "alzaRelayE2E",
+      "busta",
+      "capo",
+      "chiusura",
+      "daChiudere",
+      "finisci",
+      "finito",
+      "framePonte",
+      "grezzi",
+      "instrada",
+      "involucri",
+      "limite",
+      "macchina",
+      "ospiteWs",
+      "ponte",
+      "ponteVivo",
+      "registra",
+      "scadenza",
+      "sveglia",
+      "vuoto"
+    ],
+    "tests/e2e/helpers/sse-helpers.ts": [
+      "unmockChatStream"
+    ],
+    "tests/e2e/helpers/terminal-workspace.ts": [
+      "gotoTerminalProject"
+    ],
+    "tests/e2e/helpers/webm-duration.ts": [
+      "Elemento",
+      "ID_CLUSTER_TIMECODE",
+      "ID_TIMECODE_SCALE",
+      "TIMECODE_SCALE_DEFAULT",
+      "camminata",
+      "corpo",
+      "dur",
+      "figlio",
+      "marcatore",
+      "primo",
+      "ultimoTimecodeCluster"
+    ],
+    "tests/e2e/hover-reveal-touch-audit.spec.ts": [
+      "apriGit",
+      "bottone",
+      "riga",
+      "segnali",
+      "sotto",
+      "voce"
+    ],
+    "tests/e2e/idle-frame-budget.spec.ts": [
+      "MAX_RAF",
+      "origRaf",
+      "rafTop"
+    ],
+    "tests/e2e/kanban-icone.spec.ts": [
+      "apriBoard",
+      "lato",
+      "lineaResa",
+      "riga",
+      "sezione",
+      "tutte",
+      "viste",
+      "voce"
+    ],
+    "tests/e2e/lan-same-origin.spec.ts": [
+      "acao"
+    ],
+    "tests/e2e/layout-edge-cases.spec.ts": [
+      "chiudiTab",
+      "xterm"
+    ],
+    "tests/e2e/long-session-growth.spec.ts": [
+      "riga"
+    ],
+    "tests/e2e/message-queue.spec.ts": [
+      "TESTO",
+      "apre",
+      "bolla",
+      "bolle",
+      "didascalia",
+      "inviaSubito",
+      "mio",
+      "occupata",
+      "primoTurno",
+      "testo",
+      "turnoUnito"
+    ],
+    "tests/e2e/mobile-chrome-bar.spec.ts": [
+      "PROFILO",
+      "apri",
+      "foglio",
+      "haCampitura",
+      "parti",
+      "porte",
+      "primo",
+      "profilo",
+      "riga",
+      "righe",
+      "sel",
+      "tasto"
+    ],
+    "tests/e2e/mobile-edge-swipe-no-history.spec.ts": [
+      "Spia",
+      "apriApp",
+      "bordoDestro",
+      "dito",
+      "dopo",
+      "fini",
+      "grossi",
+      "larghezza",
+      "leggi",
+      "spia"
+    ],
+    "tests/e2e/mobile-responsive-audit.spec.ts": [
+      "pulita",
+      "rotta",
+      "vuota"
+    ],
+    "tests/e2e/no-reply-live-turn.spec.ts": [
+      "giriAllInizio",
+      "giriDelPoll"
+    ],
+    "tests/e2e/org-presence.spec.ts": [
+      "membro"
+    ],
+    "tests/e2e/pane-over-pane-group.spec.ts": [
+      "battuta",
+      "celle",
+      "didascalia",
+      "trascina"
+    ],
+    "tests/e2e/pane-undo.spec.ts": [
+      "gotoAndWait"
+    ],
+    "tests/e2e/perf-panel.spec.ts": [
+      "costo",
+      "pannello",
+      "testo",
+      "testoCosto",
+      "titolo",
+      "totale",
+      "verdetto"
+    ],
+    "tests/e2e/performance.spec.ts": [
+      "sel",
+      "testid"
+    ],
+    "tests/e2e/permission-panel.spec.ts": [
+      "dopo",
+      "suo",
+      "traccia",
+      "vicina"
+    ],
+    "tests/e2e/pinned-tile-action-slot.spec.ts": [
+      "CORTO",
+      "LUNGO",
+      "chiavi",
+      "gotoSidebar",
+      "piu",
+      "riposo",
+      "stampa"
+    ],
+    "tests/e2e/plan-approval.spec.ts": [
+      "autonomia",
+      "chiave",
+      "corpo"
+    ],
+    "tests/e2e/preview-slide.spec.ts": [
+      "apriBoard",
+      "attiva",
+      "chiuso",
+      "lista",
+      "mio",
+      "partenza",
+      "quante",
+      "riga",
+      "schede",
+      "sezione",
+      "testo",
+      "voce"
+    ],
+    "tests/e2e/profile-discord.spec.ts": [
+      "anteprima",
+      "attivita",
+      "dettagliata",
+      "interruttore",
+      "scegli",
+      "seminaConsumo",
+      "testo"
+    ],
+    "tests/e2e/project-badge-attributable.spec.ts": [
+      "spiegazione",
+      "tabProgetto"
+    ],
+    "tests/e2e/project-rail-row-gap.spec.ts": [
+      "PROJ",
+      "primo",
+      "varco"
+    ],
+    "tests/e2e/project-scripts.spec.ts": [
+      "riga",
+      "vuoto"
+    ],
+    "tests/e2e/project-sidebar-auto-height.spec.ts": [
+      "apri",
+      "colonna",
+      "garantisciAperta",
+      "scatola",
+      "tetto"
+    ],
+    "tests/e2e/project-sidebar-rail.spec.ts": [
+      "PROJ",
+      "acceso",
+      "aperta",
+      "attesa",
+      "contenuto",
+      "dati",
+      "dipinta",
+      "pastiglia"
+    ],
+    "tests/e2e/project-sidebar-sections-resize.spec.ts": [
+      "PROJ",
+      "apri",
+      "boxGitPerFermarsi",
+      "divisore",
+      "dopoTesta",
+      "garantisciAperta",
+      "riquadro",
+      "trascina"
+    ],
+    "tests/e2e/project-tab-seen.spec.ts": [
+      "altrove",
+      "chiusa",
+      "chiuso",
+      "dopo",
+      "tabProgetto"
+    ],
+    "tests/e2e/project-tabs.spec.ts": [
+      "finestra",
+      "progetto",
+      "questaTab"
+    ],
+    "tests/e2e/real-tool-calls.spec.ts": [
+      "TC_MULTI_IDS"
+    ],
+    "tests/e2e/reduced-motion-chrome-controls.spec.ts": [
+      "apriEMisura",
+      "comandi",
+      "margine",
+      "normale",
+      "primo",
+      "verificaAssoluta"
+    ],
+    "tests/e2e/refresh-durability-board.spec.ts": [
+      "PROJ",
+      "PROJ_ID",
+      "albero",
+      "atteso",
+      "bozza",
+      "briciole",
+      "cerca",
+      "dopo",
+      "larghezza2",
+      "larghezzaColonna",
+      "manDesc",
+      "maniglia",
+      "partenza",
+      "portaSezione",
+      "riga",
+      "scelta",
+      "seconda",
+      "sezione"
+    ],
+    "tests/e2e/refresh-durability.spec.ts": [
+      "chiavi",
+      "dopo",
+      "esistenti"
+    ],
+    "tests/e2e/relay-reachability.spec.ts": [
+      "PEZZA",
+      "altrui",
+      "atteso",
+      "condivisa",
+      "corpo",
+      "creazione",
+      "dopo",
+      "dritto",
+      "elenco",
+      "finto",
+      "inizio",
+      "leggibile",
+      "lettura",
+      "limite",
+      "lista",
+      "nascosta",
+      "nudo",
+      "osservatorePadrone",
+      "padrone",
+      "pezzi",
+      "senza",
+      "spento",
+      "suo",
+      "tutte"
+    ],
+    "tests/e2e/reopen-closed-tab.spec.ts": [
+      "gotoAndWait"
+    ],
+    "tests/e2e/retirement-single-fact.spec.ts": [
+      "inv"
+    ],
+    "tests/e2e/row-actions-overlay.spec.ts": [
+      "EPS",
+      "Rett",
+      "comandoDi",
+      "dopo",
+      "figli",
+      "misure",
+      "nomi",
+      "opacita",
+      "rett",
+      "riga",
+      "rigaDi",
+      "varco"
+    ],
+    "tests/e2e/scroll-fluidity.spec.ts": [
+      "Passata",
+      "arrotonda",
+      "corsa",
+      "frazione",
+      "indicePrec",
+      "iniettaLentezza",
+      "iniettaLentezzaUniforme",
+      "longtasks",
+      "mediana",
+      "ord",
+      "passata",
+      "passate"
+    ],
+    "tests/e2e/settings-lingua-org.spec.ts": [
+      "appunti",
+      "avviso",
+      "copia",
+      "inglesi",
+      "origine",
+      "pannello",
+      "parola",
+      "testi",
+      "voci"
+    ],
+    "tests/e2e/settings-mobile.spec.ts": [
+      "lista"
+    ],
+    "tests/e2e/settings-profile-devices.spec.ts": [
+      "apriImpostazioni",
+      "dispositivi",
+      "pannello",
+      "profilo"
+    ],
+    "tests/e2e/share-project.spec.ts": [
+      "pannello",
+      "riga",
+      "voce"
+    ],
+    "tests/e2e/sheet-finger-follow.spec.ts": [
+      "Campione",
+      "FOGLIO",
+      "apriApp",
+      "attesa",
+      "atteso",
+      "campioni",
+      "cima",
+      "creati",
+      "dito",
+      "fermo",
+      "foglio",
+      "muoviIlDito",
+      "nodo",
+      "partenza",
+      "primo",
+      "riga",
+      "spara",
+      "tocco"
+    ],
+    "tests/e2e/sidebar-finger-follow.spec.ts": [
+      "Campione",
+      "apriApp",
+      "attesa",
+      "atteso",
+      "bordoDestro",
+      "campioni",
+      "creati",
+      "dito",
+      "dopo",
+      "fissati",
+      "griglia",
+      "larghezza",
+      "muoviIlDito",
+      "nodo",
+      "nuovo",
+      "originale",
+      "posato",
+      "posizioni",
+      "primo",
+      "scatti",
+      "scorso",
+      "spara",
+      "spostamentoFinestra",
+      "tocco",
+      "trascina"
+    ],
+    "tests/e2e/sidebar-group-lifecycle.spec.ts": [
+      "colonna",
+      "deborda",
+      "freccia",
+      "gruppo",
+      "principale",
+      "trascina"
+    ],
+    "tests/e2e/sidebar-header-gap.spec.ts": [
+      "SCHERMI",
+      "candidati",
+      "colonna",
+      "dipinge",
+      "fondi",
+      "inchiostroHeader",
+      "passi",
+      "primo",
+      "scendi"
+    ],
+    "tests/e2e/sidebar-pin-drag-touch.spec.ts": [
+      "apriApp",
+      "arrivo",
+      "attesa",
+      "centro",
+      "creati",
+      "dito",
+      "fissa",
+      "lista",
+      "muovi",
+      "nodo",
+      "partenza",
+      "passi",
+      "primo",
+      "riga",
+      "sezione",
+      "spara",
+      "tocco",
+      "trascinaColDito"
+    ],
+    "tests/e2e/sidebar-pinned-tiles.spec.ts": [
+      "MINIMO",
+      "Scarto",
+      "accettaAltraRiga",
+      "accettaPropriaRiga",
+      "accettaSopraSe",
+      "accettaSopraTutto",
+      "accettaSotto",
+      "altra",
+      "animati",
+      "annulla",
+      "anteprima",
+      "apertaSopraSe",
+      "apertaSopraTutto",
+      "attendi",
+      "avviso",
+      "bersaglio",
+      "bordo",
+      "boxProj",
+      "campiona",
+      "celle",
+      "centri",
+      "chev",
+      "chiave",
+      "chiaveProj",
+      "colore",
+      "compagno",
+      "conIcona",
+      "creati",
+      "dentro",
+      "destra",
+      "dichiarato",
+      "disposizione",
+      "dopo",
+      "durante",
+      "esito",
+      "finto",
+      "fissata",
+      "fissati",
+      "forma",
+      "gia",
+      "gotoSidebar",
+      "grado",
+      "larga",
+      "lascia",
+      "lista",
+      "mentre",
+      "mia",
+      "minuscola",
+      "misure",
+      "nodo",
+      "nudo",
+      "opacita",
+      "ordine",
+      "parti",
+      "peggio",
+      "pezzi",
+      "piu",
+      "posata",
+      "posizione",
+      "posizioni",
+      "prec",
+      "progetto",
+      "proj",
+      "projChat",
+      "resta",
+      "riempitivi",
+      "riga",
+      "riga0",
+      "riga1",
+      "righe",
+      "sbordano",
+      "scarti",
+      "scarto",
+      "segno",
+      "senzaIcona",
+      "sfissaTrascinando",
+      "sinistra",
+      "sopra",
+      "sotto",
+      "spazi",
+      "stati",
+      "stretta",
+      "svanisce",
+      "tessellaProj",
+      "tessellaSopra",
+      "testo",
+      "tipi",
+      "trascina",
+      "tutte",
+      "vicino",
+      "visti",
+      "voce",
+      "vuoto",
+      "zona"
+    ],
+    "tests/e2e/sidebar-rotte-allineate.spec.ts": [
+      "conIcona",
+      "creati",
+      "senzaIcona"
+    ],
+    "tests/e2e/sidebar-touch-audit.spec.ts": [
+      "TETTO",
+      "albero",
+      "attendiTessereFerme",
+      "attesa",
+      "cerca",
+      "colonna",
+      "etichetta",
+      "fantasma",
+      "fermo",
+      "fila",
+      "geom",
+      "leggi",
+      "misuraBersagli",
+      "nomiPrima",
+      "piu",
+      "prec",
+      "primo",
+      "profilo",
+      "seconda",
+      "suo",
+      "tessere",
+      "tocco",
+      "voce"
+    ],
+    "tests/e2e/sidebar.spec.ts": [
+      "ICONFUL_PROJECT",
+      "ICONLESS_PROJECT",
+      "kbd",
+      "raggi",
+      "riga"
+    ],
+    "tests/e2e/spaces-switcher.spec.ts": [
+      "dst",
+      "gruppo2",
+      "principale",
+      "tabAinSpace"
+    ],
+    "tests/e2e/split-badge-focus.spec.ts": [
+      "badgeDestra",
+      "badgeSinistra",
+      "destra",
+      "rigaSidebar",
+      "sinistra",
+      "tabDestra",
+      "tabSinistra"
+    ],
+    "tests/e2e/split-screen-sync.spec.ts": [
+      "proj"
+    ],
+    "tests/e2e/sub-chrome-row.spec.ts": [
+      "PROJ",
+      "apri",
+      "arrotonda",
+      "barre",
+      "inchiostro",
+      "stato"
+    ],
+    "tests/e2e/sw-restart-vs-offline.spec.ts": [
+      "bootWithControllingSW"
+    ],
+    "tests/e2e/tab-bar-command-air.spec.ts": [
+      "Comando",
+      "Riga",
+      "arrotonda",
+      "attesa",
+      "fermo",
+      "nomi",
+      "precedente",
+      "riga",
+      "riserva"
+    ],
+    "tests/e2e/tab-close-ring-touch.spec.ts": [
+      "TETTO",
+      "annulla",
+      "cerchio",
+      "chiudi",
+      "disegnato",
+      "etichetta",
+      "misuraBersagli",
+      "suo"
+    ],
+    "tests/e2e/tab-coherence-mobile.spec.ts": [
+      "Profilo",
+      "colonna",
+      "creati",
+      "dipinto",
+      "fissata",
+      "fissati",
+      "fondi",
+      "fondo",
+      "misure",
+      "passi",
+      "profilo",
+      "riapri",
+      "righe",
+      "riposo",
+      "scelta",
+      "spazi",
+      "tessere"
+    ],
+    "tests/e2e/tab-permalink.spec.ts": [
+      "inventato",
+      "morto",
+      "vivo"
+    ],
+    "tests/e2e/tab-state-view.spec.ts": [
+      "attende",
+      "attesa",
+      "finito",
+      "lavora",
+      "tabAttende",
+      "tabFinito",
+      "tabLavora"
+    ],
+    "tests/e2e/tab-system-reliability.spec.ts": [
+      "gotoAndWait",
+      "tgt"
+    ],
+    "tests/e2e/tab-widget-geometry.spec.ts": [
+      "CANDIDATI",
+      "GLIFO",
+      "Riquadro",
+      "centro",
+      "famiglia",
+      "ostile",
+      "previsione",
+      "provati",
+      "rif",
+      "riposo",
+      "sopra",
+      "supporta"
+    ],
+    "tests/e2e/task-open-in-workspace.spec.ts": [
+      "evts",
+      "openProj",
+      "rec"
+    ],
+    "tests/e2e/terminal-tab-reload.spec.ts": [
+      "ricarica",
+      "rinomina",
+      "xtermAlreadyVisible"
+    ],
+    "tests/e2e/text-clipping.spec.ts": [
+      "cima",
+      "conScheda",
+      "fuori",
+      "giu",
+      "inkGiu",
+      "sopra",
+      "sotto",
+      "tagliati",
+      "testo"
+    ],
+    "tests/e2e/tool-card-legibility.spec.ts": [
+      "corpo",
+      "inerte",
+      "turno"
+    ],
+    "tests/e2e/tooltip-app.spec.ts": [
+      "primaRiga",
+      "righe"
+    ],
+    "tests/e2e/topic-management-org.spec.ts": [
+      "gotoAndOpenTopic",
+      "searchbox"
+    ],
+    "tests/e2e/topic-management.spec.ts": [
+      "disp",
+      "disp2"
+    ],
+    "tests/e2e/turn-awaiting-input.spec.ts": [
+      "durata",
+      "primaLettura"
+    ],
+    "tests/e2e/turn-cost-multiplier.spec.ts": [
+      "CONTESTO",
+      "chiamate",
+      "didascalia",
+      "moltiplicatore",
+      "pannello",
+      "prodotto"
+    ],
+    "tests/e2e/turn-error-rendering.spec.ts": [
+      "ERRORE",
+      "PROSA",
+      "bolla",
+      "verdetto"
+    ],
+    "tests/e2e/unread-badge-cross-client.spec.ts": [
+      "gotoAndWait"
+    ],
+    "tests/e2e/worktree-domain.spec.ts": [
+      "proj"
+    ],
+    "tests/integration/auth-routes.test.ts": [
+      "Gruppo",
+      "MIGRAZIONI",
+      "RADICE",
+      "acceso",
+      "alterazioniSuccessive",
+      "annuncio",
+      "anonimo",
+      "approva",
+      "cancella",
+      "chiama",
+      "chiuse",
+      "collega",
+      "conDispositivo",
+      "condividi",
+      "corpo",
+      "creato",
+      "dopo",
+      "elenco",
+      "giorni",
+      "inviati",
+      "invita",
+      "leggi",
+      "mia",
+      "miaOrg",
+      "mio",
+      "nella",
+      "nellaRubrica",
+      "nuovo",
+      "ospite",
+      "primi",
+      "quando",
+      "quarta",
+      "revocaDi",
+      "rifiutato",
+      "riga",
+      "righe",
+      "risolti",
+      "ruoli",
+      "soggetto",
+      "spento",
+      "suo",
+      "tardi",
+      "tipo",
+      "uno",
+      "vivo",
+      "vuoto"
+    ],
+    "tests/integration/board-payload-weight.test.ts": [
+      "altre",
+      "grasso",
+      "ins",
+      "insC"
+    ],
+    "tests/integration/card-comments-window.test.ts": [
+      "SQL_MIA",
+      "SQL_PAROLA",
+      "contesto",
+      "estrai",
+      "leggi",
+      "principale"
+    ],
+    "tests/integration/chat-stream-abort.test.ts": [
+      "assistente",
+      "cartello",
+      "cumulato",
+      "fanout",
+      "pezzi",
+      "prosa",
+      "testo"
+    ],
+    "tests/integration/chat-woken-turn.test.ts": [
+      "adotta",
+      "adottabile",
+      "assistente",
+      "rigaPrecedente",
+      "righe"
+    ],
+    "tests/integration/conio-webhook-e2e.test.ts": [
+      "FINE_PERIODO_S",
+      "IID",
+      "PRIV",
+      "SEGRETO_CONIO",
+      "abbonamento",
+      "cliente",
+      "coppia",
+      "corpo",
+      "emessi",
+      "finziStripe",
+      "firma",
+      "gestore",
+      "latoInstallazione",
+      "latoVenditore",
+      "secondo",
+      "servizio",
+      "stato",
+      "venditore"
+    ],
+    "tests/integration/history-payload-weight.test.ts": [
+      "det",
+      "fattedDet"
+    ],
+    "tests/integration/install-claude-hooks.test.ts": [
+      "altrui",
+      "primo",
+      "vecchio"
+    ],
+    "tests/integration/license-seats-members.test.ts": [
+      "CaricoGettone",
+      "IID",
+      "MIGRAZIONI",
+      "RADICE",
+      "carico",
+      "chiama",
+      "der",
+      "elenco",
+      "emittente",
+      "gettone",
+      "nuovaCoppia",
+      "quarta",
+      "ruolo",
+      "vivi"
+    ],
+    "tests/integration/licenza-conio.test.ts": [
+      "IID",
+      "RADICE",
+      "STRUMENTO",
+      "chiavi",
+      "conia",
+      "coppia",
+      "esegui",
+      "esito",
+      "fraDueGiorni",
+      "gettone",
+      "posti",
+      "priv"
+    ],
+    "tests/integration/live-phase-gate.test.ts": [
+      "CSID"
+    ],
+    "tests/integration/machines.test.ts": [
+      "flipped",
+      "renResp",
+      "renUrl"
+    ],
+    "tests/integration/master-sessions.test.ts": [
+      "arr",
+      "bufResp"
+    ],
+    "tests/integration/message-author-roundtrip.test.ts": [
+      "caricati",
+      "dopo",
+      "edita",
+      "ignoto",
+      "nuova",
+      "scritto"
+    ],
+    "tests/integration/message-blob-codec.test.ts": [
+      "BLOCKS_OBJ",
+      "TOOL_CALLS_OBJ",
+      "enc"
+    ],
+    "tests/integration/message-write-lean.test.ts": [
+      "dopo",
+      "grezzo",
+      "nuovo",
+      "occorrenze",
+      "riga"
+    ],
+    "tests/integration/migration-071-empty-turns.test.ts": [
+      "orfani",
+      "stmt"
+    ],
+    "tests/integration/migration-074-messages-timestamp-index.test.ts": [
+      "ins"
+    ],
+    "tests/integration/migration-077-stale-opus-pricing.test.ts": [
+      "dopoUna",
+      "stmt"
+    ],
+    "tests/integration/migration-078-model-1m-window.test.ts": [
+      "ins"
+    ],
+    "tests/integration/migration-084-people-orgs.test.ts": [
+      "RADICE",
+      "applica",
+      "confinato",
+      "conta",
+      "dopo",
+      "esploso",
+      "persone",
+      "righe",
+      "stmt",
+      "suo",
+      "tipo"
+    ],
+    "tests/integration/migration-088-board-language.test.ts": [
+      "stmt"
+    ],
+    "tests/integration/migration-092-project-org-incognito.test.ts": [
+      "stmt"
+    ],
+    "tests/integration/migration-095-message-author.test.ts": [
+      "autori",
+      "righe",
+      "semina",
+      "stmt"
+    ],
+    "tests/integration/migration-098-task-reopen-trace.test.ts": [
+      "stmt"
+    ],
+    "tests/integration/migration-20260813135636-disjoint-cache.test.ts": [
+      "Riga",
+      "negativi",
+      "restano",
+      "stmt"
+    ],
+    "tests/integration/migration-20260815013610-task-comments-index.test.ts": [
+      "ins",
+      "righe",
+      "umano"
+    ],
+    "tests/integration/migration-machine-notes-are-service.test.ts": [
+      "CASI",
+      "ins"
+    ],
+    "tests/integration/migration-nota-senza-riassunto.test.ts": [
+      "NOTA",
+      "ORDINE",
+      "dopoUna",
+      "ins",
+      "ordinati"
+    ],
+    "tests/integration/migration-timeout-is-not-a-red.test.ts": [
+      "CASI",
+      "ins"
+    ],
+    "tests/integration/native-shutdown-notice.test.ts": [
+      "assistente",
+      "cartello",
+      "casa",
+      "fetchVero",
+      "giri",
+      "messaggi",
+      "prosa",
+      "scadenza",
+      "spentoOra"
+    ],
+    "tests/integration/people-profiles.test.ts": [
+      "MIGRAZIONI",
+      "RADICE",
+      "RISPOSTA_GITHUB",
+      "chiama",
+      "chiamate",
+      "collega",
+      "dbVero",
+      "devMircea",
+      "finto",
+      "suo",
+      "turno"
+    ],
+    "tests/integration/preview-teardown-tree.test.ts": [
+      "mgr",
+      "srv"
+    ],
+    "tests/integration/project-broadcast-visibility.test.ts": [
+      "SocketFinta",
+      "archivia",
+      "chiama",
+      "chiusa",
+      "collega",
+      "collega3",
+      "devEstraneo",
+      "devMircea",
+      "estraneo",
+      "macchina",
+      "mircea",
+      "ospite",
+      "rinomina",
+      "ripristina",
+      "tipi",
+      "tipo",
+      "tutto",
+      "uno"
+    ],
+    "tests/integration/project-worktree-domain.test.ts": [
+      "projResp",
+      "projUrl"
+    ],
+    "tests/integration/projects-org-visibility.test.ts": [
+      "MIGRAZIONI",
+      "RADICE",
+      "chiama",
+      "collega",
+      "dbVero",
+      "devEstraneo",
+      "devMircea",
+      "elenco",
+      "mio",
+      "segreto",
+      "suo",
+      "valore",
+      "verbo"
+    ],
+    "tests/integration/pty-bridge-mjs.test.ts": [
+      "buf"
+    ],
+    "tests/integration/relocate-pane.test.ts": [
+      "TEST_PROJ_CHAT",
+      "TEST_PROJ_SOLO"
+    ],
+    "tests/integration/served-file-headers.test.ts": [
+      "vecchio"
+    ],
+    "tests/integration/shared-inventory-principals.test.ts": [
+      "MIGRAZIONI",
+      "RADICE",
+      "chiama",
+      "elencoSchede",
+      "inventario",
+      "principali",
+      "seminaTask"
+    ],
+    "tests/integration/shutdown-wiring.test.ts": [
+      "righe"
+    ],
+    "tests/integration/task-tab-teardown.test.ts": [
+      "PROJ"
+    ],
+    "tests/integration/turn-end-topic-write.test.ts": [
+      "dopo"
+    ],
+    "tests/integration/ultima-prosa-agente.test.ts": [
+      "CARTELLO",
+      "PROSA",
+      "testo",
+      "ultimaProsaDellAgente"
+    ],
+    "tests/integration/worktree-deps.test.ts": [
+      "corpo",
+      "creazione"
+    ],
+    "tests/setup/bun-test-preload.ts": [
+      "TIMEOUT_ENV_VAR",
+      "applicato"
+    ],
+    "tests/unit/auth-errors-are-codes.test.ts": [
+      "RADICE",
+      "SORGENTE",
+      "codiciEmessi",
+      "emessi",
+      "finto",
+      "frasi",
+      "noti",
+      "sconosciuti",
+      "testo"
+    ],
+    "tests/unit/auto-update-badge.test.ts": [
+      "RADICE",
+      "riga"
+    ],
+    "tests/unit/bench-specs-are-nightly.test.ts": [
+      "colpevoli"
+    ],
+    "tests/unit/bump-version.test.ts": [
+      "allineati"
+    ],
+    "tests/unit/card-meta-row-completeness.test.ts": [
+      "SORGENTE",
+      "apre",
+      "chipCondizionato",
+      "condizione",
+      "corpo",
+      "dopo",
+      "governatoDa",
+      "inizio",
+      "mancanti",
+      "occorrenze",
+      "riga",
+      "scoperti",
+      "trovati"
+    ],
+    "tests/unit/check-scripts-are-wired.test.ts": [
+      "cablato",
+      "commentato",
+      "intrusi"
+    ],
+    "tests/unit/ci-check-job-measures-everything.test.ts": [
+      "armati",
+      "senza"
+    ],
+    "tests/unit/claude-transcript-title.test.ts": [
+      "jline"
+    ],
+    "tests/unit/codex-transcript-title.test.ts": [
+      "jline"
+    ],
+    "tests/unit/db-nasce-da-zero.test.ts": [
+      "presenti",
+      "versioni"
+    ],
+    "tests/unit/deadcode-blindspots.test.ts": [
+      "colpevoli",
+      "fantasmi",
+      "muti"
+    ],
+    "tests/unit/delivery-diffstat.test.ts": [
+      "dallaLista",
+      "dopo",
+      "primo",
+      "secondo"
+    ],
+    "tests/unit/destinazioni.test.ts": [
+      "RADICE",
+      "esiste",
+      "mancanti"
+    ],
+    "tests/unit/e2e-git-identity.test.ts": [
+      "Offence",
+      "offences"
+    ],
+    "tests/unit/e2e-run-lock.test.ts": [
+      "rec",
+      "vecchio"
+    ],
+    "tests/unit/e2e-shard-selector.test.ts": [
+      "collisioni",
+      "nudo",
+      "presi"
+    ],
+    "tests/unit/fanout-guest-filter.test.ts": [
+      "ESENTI",
+      "FANOUT",
+      "FINTA",
+      "RADICE",
+      "apre",
+      "colpevoli",
+      "corpo",
+      "gestore",
+      "inizio",
+      "innocua",
+      "mandaATutti",
+      "nomi",
+      "nudi",
+      "profondita",
+      "sembraUnaFanout"
+    ],
+    "tests/unit/gatekeeper-instructions.test.ts": [
+      "MORTE",
+      "RADICE",
+      "forma",
+      "nega",
+      "paragrafo",
+      "testo",
+      "trovato"
+    ],
+    "tests/unit/icon-only-buttons-have-a-name.test.ts": [
+      "chiusura",
+      "colpevoli",
+      "corpo",
+      "fineTagApertura",
+      "riga",
+      "righe",
+      "senzaNome",
+      "sorgenti"
+    ],
+    "tests/unit/landing-claims.test.ts": [
+      "DENIES_AUTH",
+      "REWRITTEN",
+      "deniesAuth"
+    ],
+    "tests/unit/migration-030-name-source.test.ts": [
+      "ins"
+    ],
+    "tests/unit/migration-auto-dispatch-move.test.ts": [
+      "righe"
+    ],
+    "tests/unit/migration-number-collision.test.ts": [
+      "dettaglio",
+      "eseguiCancello",
+      "repoDiProva",
+      "scrivi"
+    ],
+    "tests/unit/migration-registry-by-name.test.ts": [
+      "daPulire",
+      "primo",
+      "registro",
+      "tabelle",
+      "vecchio"
+    ],
+    "tests/unit/migration-timestamp-naming.test.ts": [
+      "CON_SOTTOPROCESSI",
+      "applica",
+      "cancello",
+      "creati",
+      "daPulire",
+      "gemelle",
+      "registro",
+      "versioni"
+    ],
+    "tests/unit/nightly-closes-what-it-opens.test.ts": [
+      "esito",
+      "etichette",
+      "mantiene",
+      "promette"
+    ],
+    "tests/unit/no-home-paths-tracked.test.ts": [
+      "ESENTI",
+      "TESTABILE",
+      "colpevoli",
+      "tracciati",
+      "utente"
+    ],
+    "tests/unit/no-import-cycles.test.ts": [
+      "DEROGHE",
+      "SOLO_TIPI",
+      "ammessi",
+      "archi",
+      "chiave",
+      "cicli",
+      "grafo",
+      "nuovi",
+      "pila",
+      "risolvi",
+      "sorgenti",
+      "stato",
+      "trovati"
+    ],
+    "tests/unit/no-nul-bytes.test.ts": [
+      "dettaglio"
+    ],
+    "tests/unit/no-org-nesting.test.ts": [
+      "MIGRAZIONI",
+      "codice",
+      "colpevoli",
+      "corpo",
+      "finto"
+    ],
+    "tests/unit/no-personal-data-tracked.test.ts": [
+      "ESENTI",
+      "TESTABILE",
+      "colpevoli",
+      "testo",
+      "tracciati"
+    ],
+    "tests/unit/no-raw-turn-usage.test.ts": [
+      "blocco",
+      "colpevoli"
+    ],
+    "tests/unit/no-seats-message.test.ts": [
+      "RADICE",
+      "ROTTE",
+      "SEZIONE",
+      "chiavi",
+      "corpo",
+      "dopoRifiuto",
+      "testo"
+    ],
+    "tests/unit/no-shared-tmp-paths.test.ts": [
+      "riga",
+      "spiega"
+    ],
+    "tests/unit/no-third-party-emails.test.ts": [
+      "RADICE",
+      "TESTABILE",
+      "colpevoli",
+      "personale",
+      "prova",
+      "testo",
+      "tracciati",
+      "trovati"
+    ],
+    "tests/unit/org-presence.test.ts": [
+      "ADESSO",
+      "membri"
+    ],
+    "tests/unit/overlay-z-plane.test.ts": [
+      "CHROME_LEGITTIMO",
+      "DIFETTI_NOTI",
+      "Esito",
+      "RADICE",
+      "RIPARATE",
+      "SORGENTI",
+      "arbitrario",
+      "chiave",
+      "colpevoli",
+      "corsa",
+      "corseDiClassi",
+      "eSuperficieASchermoIntero",
+      "esplora",
+      "legittimo",
+      "pieno",
+      "sano",
+      "superficiEsaminate",
+      "testo",
+      "viste",
+      "voce"
+    ],
+    "tests/unit/project-veil-tint-must-equal-base.test.ts": [
+      "RADICE",
+      "finto",
+      "valore"
+    ],
+    "tests/unit/pty-bridge-e2e-isolation.test.ts": [
+      "nonEseguibili",
+      "prebuilds"
+    ],
+    "tests/unit/publish-consequence.test.ts": [
+      "PANNELLO",
+      "RADICE",
+      "riga",
+      "valore"
+    ],
+    "tests/unit/release-assets-gate.test.ts": [
+      "completa",
+      "senzaMsi"
+    ],
+    "tests/unit/shell-permissions.test.ts": [
+      "PLIST",
+      "chiavi",
+      "chiusure",
+      "plist"
+    ],
+    "tests/unit/single-door.test.ts": [
+      "AMMESSI",
+      "RADICE",
+      "colpevoli",
+      "esplora",
+      "pieno",
+      "sorgenti",
+      "testo",
+      "voce"
+    ],
+    "tests/unit/stt-capabilities-cache.test.ts": [
+      "CAPACE",
+      "chiamate",
+      "vero"
+    ],
+    "tests/unit/task-empty-thread.test.ts": [
+      "RADICE",
+      "chiavi",
+      "riga",
+      "stato"
+    ],
+    "tests/unit/test-default-timeout.test.ts": [
+      "applicato",
+      "atteso",
+      "bunfig",
+      "costanteDichiarata",
+      "scriptCheLancianoBunTest",
+      "sorgentePreload"
+    ],
+    "tests/unit/tests-read-tracked-files.test.ts": [
+      "LETTORI",
+      "colpevoli",
+      "falsi",
+      "senzaCommenti",
+      "tracciati"
+    ],
+    "tests/unit/token-one-definition.test.ts": [
+      "CHIAMATE",
+      "SUPERFICI",
+      "daMessaggio",
+      "sessione",
+      "turno",
+      "vecchia"
+    ],
+    "tests/unit/version-lockstep.test.ts": [
+      "atteso",
+      "trovate"
+    ],
+    "tests/unit/webm-duration.test.ts": [
+      "ID_EBML",
+      "ID_TIMECODE",
+      "ID_TIMECODE_SCALE",
+      "uint"
+    ],
+    "tests/unit/worktree-naming.test.ts": [
+      "adjSet"
+    ]
+  }
+}

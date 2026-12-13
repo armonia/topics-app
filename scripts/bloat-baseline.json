@@ -1,0 +1,858 @@
+{
+  "$schema": "bloat-baseline-v2",
+  "_comment": [
+    "Frozen from the tree of 2026-08-14 (main 43c1ec53) with",
+    "`bun run check:bloat --update-baseline`. Read scripts/check-bloat.ts for what",
+    "the two numbers mean and why this is a ratchet and not an absolute bar.",
+    "",
+    "WHY 800 LINES. It is where the concentration shows up. 93 files out of 1.997",
+    "(4,7%) are over it, and those 93 hold 156.891 of the tree's 497.049 lines:",
+    "31,6% of the code sits in 4,7% of the files. Lower thresholds do not change",
+    "the shape, only the size of this file (>500: 169 files / 40,8%; >1200: 50",
+    "files / 23,4%).",
+    "",
+    "WHY 20 LINES FOR A CLONE. Twenty normalised lines is about a third of a",
+    "screen: nobody types that twice by accident. At 20 there are 15 groups and",
+    "426 redundant lines, and all 15 were opened and read. Raising the threshold",
+    "to 25 drops the count to 6 and loses genuine finds, among them the three",
+    "components that Editor/EditorTabs.tsx and Editor/FilePane.tsx hold byte for",
+    "byte (CopyPathBtn, WrapBtn, PreviewBtn).",
+    "",
+    "WHY IT EXISTS AT ALL. In the night of 13-14/08/2026 the two biggest files of",
+    "client/src/components/Board produced three semantic conflicts across three",
+    "different merges: two branches renaming the same prop, two rewriting the same",
+    "state machine, two adding the same function under different names. Git merged",
+    "all three cleanly.",
+    "",
+    "RAISING A NUMBER HERE is allowed, in the same commit as the change that grew",
+    "it, so the diff shows what the lines bought. Lowering one is free and the",
+    "gate asks for it out loud when a file gets cured.",
+    "",
+    "HOW TO RECORD (v2, 01/10/2026). Do NOT append dated paragraphs to this",
+    "comment: two branches appending at the same end of an array conflict every",
+    "time. The reason a size was recorded goes inside that file's entry, written",
+    "as { \"lines\": 1234, \"why\": [\"...\"] } instead of the bare number, or in",
+    "the commit message: branches recording different files then write different",
+    "lines. `files` is sorted by path with a blank line between entries, and the",
+    "date of the baseline is the last commit that touched this file: keep that",
+    "shape when editing by hand, or let `--update-baseline` write it (it keeps",
+    "every `why` whose file is still listed). The dated paragraphs below are the",
+    "history written before v2 and stay where they are.",
+    "",
+    "2026-08-15: duplication was raised 368 -> 413 in the commit that added the",
+    "two new performance gates, and the two groups that did it are named here so",
+    "the number is not anonymous:",
+    "  - scripts/check-drag-frames.ts <-> scripts/check-session-growth.ts (23 lines):",
+    "    the CLI tail both gates share, differing only in the payload each writes",
+    "    into its own baseline. Two callers is where extracting starts to pay, not",
+    "    where it has already paid; the third gate of this shape is the one that",
+    "    should force it.",
+    "  - scripts/check-emdash.ts <-> scripts/check-ui-language.ts (22 lines): the",
+    "    quote/comment/regex lexer, COPIED. This one is real debt and it is the",
+    "    kind this repo has been bitten by: the copy's own comment cites a false",
+    "    positive the original already had to fix, which is drift arriving before",
+    "    the ink is dry. The two outputs differ today (emdash wants comments",
+    "    blanked with strings kept, ui-language wants codeOnly plus a literal",
+    "    table with offsets), so unifying them is a real refactor with both gates'",
+    "    tests as the net, not a five-minute extraction. Named, not hidden.",
+    "",
+    "2026-08-15, later: `client/src/lib/i18n-en.ts` (906) is the English half of the",
+    "translation catalogue, split out of `i18n.ts` so it stops riding in the eager",
+    "bundle (that split is what put `check:bundle` back inside its budget without",
+    "moving the budget). It is DATA: 900 lines of key-value pairs, and cutting a",
+    "dictionary at an arbitrary line number to satisfy a threshold meant for logic",
+    "would make it harder to read, not easier. Its sibling `i18n.ts` drops 2096 ->",
+    "1210 in the same move, which is the half of this edit that is free.",
+    "",
+    "2026-09-04: duplication recorded 411 -> 437 WITHOUT this branch having grown",
+    "it. Measured on a clean tree at main 31f9bd306: the gate is already red there,",
+    "so the 26 lines landed with an earlier card that did not record them. Named,",
+    "not hidden, so the next reader does not attribute them to live dictation:",
+    "  - client/src/components/Layout/InsertDividers.tsx:71-102 <-> 168-195 (25",
+    "    lines): the same divider block for the two axes.",
+    "  - client/src/components/Terminal/SingleTerminalPane.tsx:1060-1090 <-> ",
+    "    1126-1156 (26 lines), and server.ts:923-962 <-> 1030-1069 (26 lines).",
+    "These are three real extractions somebody owes; recording the number here is",
+    "what keeps the gate meaningful for everybody else in the meantime.",
+    "",
+    "2026-09-09: task-dispatcher.test.ts is ratcheted for AGPT-03 model/effort",
+    "requeue, manual-model fallback, and fanout regressions. The stateful cases",
+    "share its dispatcher harness; moving them without a clean harness boundary",
+    "would hide their lifecycle assertions rather than reduce coupling.",
+    "",
+    "2026-09-10: codex.ts grew for CODEX-02 thread persistence (resolveCodexInvocation,",
+    "thread.started capture, resume vs fresh argv branching). It mirrors the existing",
+    "claude_code_sessions pattern already living in claude-code.ts, so splitting it out",
+    "now would just move the coupling rather than remove it.",
+    "",
+    "2026-09-14: `client/src/lib/i18n-en.ts` recorded 2363 -> 2484. Only +10 are the",
+    "branch that records it (the keys of the browser tab sheet): the other +111 landed",
+    "on main after a8b151bb8 without being recorded, and they surfaced only because the",
+    "ten new keys pushed the file one line past its ceiling. Same day:",
+    "`tests/e2e/browser-tab-chrome.spec.ts` is new at 896 - the TOPIC-BROWSER-02",
+    "scenario extends the file that already defends the tab chrome and its site fixture,",
+    "instead of copying both into a second spec - and RemoteBrowserPanel.tsx is lowered",
+    "1501 -> 1422 by the deleted toolbar.",
+    "15/09: task-dispatcher.ts 5160 -> 5444 and the other rows of this date are PR #63 (a held resume writes its",
+    "chip only when the hold changes), PR #64 (the board reads the e2e from the pull request CI: lane release,",
+    "off-lane admission, envelope rules) and PR #53 (agent control on the tab chrome). Each PR alone stayed inside",
+    "the 5% tolerance; merged in one batch they did not, and main's check went red on this file.",
+    "17/09, the checks memory floor becomes a setting: dispatch-capacity.ts 1043 -> 1180, and only 27 of those",
+    "137 lines are this round. 110 had already landed on main across the six tornate of 16-17/09 without the",
+    "baseline being recorded, so the file sat at 1153 just under its 1163 ceiling and the next change to touch it",
+    "was going to pay for all of them; this is that change. The 27 are `readChecksMemFloorGB`, which reads",
+    "`checks_mem_floor_gb` off the reserved '*' row with the same shape as `readSpendCaps` beside it. It lives",
+    "here and not in a file of its own for the reason written over `readGlobalCap`: two copies of what NULL means",
+    "in this column is exactly how the defaults of this repo have already drifted. Recorded by hand, one line,",
+    "NOT with `--update-baseline`: that flag re-measures and re-sorts every row, which would have absolved the",
+    "pre-existing growth of ninety-odd other files in a 95-line diff nobody would have read.",
+    "15/09, PR #65 (memory window and swap brake, over #67): dispatch-capacity.ts 960 -> 1020 is `probeVm`/",
+    "`parseVmStat` (the async 10 s memory sample of mem-signal.ts) and the floor read on the 2-minute minimum;",
+    "review-checks.ts 781 -> 810 is `UNIT_CI_CHECK` and its red wording, the round's brake hooks",
+    "(`throwIfInterrupted`, the release callback) and the detached spawn the group kill needs, the waiter and",
+    "the brake themselves live in review-checks-brakes.ts; server.ts +36 the memSignal beat, the `[memsig]`",
+    "line and the brake wiring; task-dispatcher.ts +23 and its test +25 the life-of-turn reservation counted",
+    "once; routes/tasks.ts +29 the restart of a swap-interrupted delivery without realigning; shared/board.ts +9",
+    "`UNIT_CI_CHECK` and the gates rule that names the pull request CI.",
+    "16/09, PR #55 (the terminal holds what you type until the reattach is proven):",
+    "SingleTerminalPane.tsx 1229 -> 1359. +121 are the queue itself wired into the pane (the",
+    "`TerminalInputQueue` instance, `markAttached`/`markDetached` around `replay-end`, the three input",
+    "doors routed through it, and the two bands); +9 are what the adversarial review bought: the loss",
+    "band now carries its CAUSE (`data-reason`) and withholds the invitation to retype until the attach",
+    "is back (`inputAttached` state, `data-retype`), because one sentence for three causes told a reader",
+    "whose 8 KB paste was refused on the spot that it `was too old to send`. i18n-it/en +5 each are the",
+    "three sentences plus the retype invitation as a string of its own, which is what makes it",
+    "withholdable. The other rows of this date arrived with main and were never recorded.",
+    "16/09, PR #46 (the address sheet no longer reopens by itself after leaving zoom):",
+    "`tests/e2e/pane-zoom.spec.ts` 1707 -> 1753 is LAYOUT-40, the scenario that leaves the",
+    "zoom and asserts the address sheet stays shut; it extends the spec that already owns",
+    "the zoom lifecycle instead of opening a second file with the same fixture.",
+    "`RemoteBrowserPanel.tsx` 1440 -> 1451 is the guard that reopens the sheet only on a",
+    "real user intent, not on the layout sync that follows the un-zoom. The other rows of",
+    "this date arrived with main and are recorded at main's sizes, not this branch's.",
+    "16/09 (PR #59, instradamento dei link di topic): topic-browser-window.spec.ts 1182 -> 1645 sono i casi",
+    "04a-04e piu' la variante che chiede zero finestre quando la pane vive in una cella accanto, e",
+    "usePaneOrdering.ts passa 800 righe perche' la porta unica verso la finestra sta li' con il suo commento.",
+    "",
+    "17/09/2026, server/services/ci-evidence.ts a 948 righe. Nessuno dei due rami",
+    "che l'hanno toccato la sforava da solo: 680 su main dopo la pulizia delle",
+    "bozze (closeCiDraft, contains, closePullRequest, deleteRemoteBranch), 765 sul",
+    "ramo del verdetto azionabile (rerun letto da run_attempt, uscita al primo",
+    "rosso, sonda del conflitto consumata solo su risposta conclusiva, la guardia",
+    "KANBAN-86 che nega il verde su una run rossa). Sommati fanno 948, ed e' la",
+    "soglia a essere superata dalla fusione, non da una delle due.",
+    "",
+    "Registrata invece che spezzata, e la ragione e' la data: le due meta' sono",
+    "appena uscite da quattro giri di verifica avversaria ciascuna, e spezzare il",
+    "file adesso vorrebbe dire rimettere in gioco codice appena provato per una",
+    "misura di forma. Il taglio naturale c'e' e va fatto a freddo: il ciclo di vita",
+    "della pull request (apri, trova, chiudi, cancella il ramo) e' un'altra cosa",
+    "dalla LETTURA della prova (chi legge run e job e ne ricava un verdetto).",
+    "",
+    "Stessa sera, stessa forma: server/routes/tasks.ts da 4.703 a 4.952 (+249, tetto",
+    "4.938). Anche qui e' la somma a sfondare — la spazzata delle bozze dopo il land",
+    "da una parte, dall'altra il callback che fa arrivare sulla card il link della",
+    "pull request e della run mentre la CI gira, invece dei quindici minuti ciechi",
+    "misurati sulla prima consegna.",
+    "",
+    "27/09, run_command (card 25ad016c, change adhoc-processes-visibility): server/routes/processes.ts",
+    "1913 -> 2090. The +177 are a new kind of row the registry owns: its spawn into a log file in its own",
+    "process group, the once-a-second tail of file-backed logs (commands and the CLI's shells), the one",
+    "`finishCommand` that exit, re-adoption, boot and Stop all go through, and the session route. They stay",
+    "here because they read and write `runningScripts`/`recentScripts`, which nothing outside this module",
+    "touches; everything that does not (the wrapper argv, the exit file, the cwd fence, the tail read, the",
+    "wake) went to lib/command-process.ts, lib/file-tail.ts and lib/process-exit-wake.ts, and the two copies",
+    "of the row shape became one (`publicRow`, -30). server/mcp/topics-mcp-server.ts 2764 -> 2905: +3 are",
+    "this change (import, spread, dispatcher line; the tool lives in mcp/command-tools.ts), the other +138",
+    "landed on main unrecorded and sat exactly at the 2902 ceiling. Recorded by hand, two lines.",
+    "",
+    "27/09, card 0fcb7b87: server/services/task-dispatcher-held-resume-quiet.test.ts 764 -> 848. +35 pin a",
+    "held resume a person writes to every five minutes at one write an hour; +49 prove that an open drawer",
+    "re-reads a held Todo card when its block changes, figures move or it lifts, since those frames carry no",
+    "write. Recorded, not split: every describe drives the same harness (real service, dispatcher and floor",
+    "composer), and a split would first move that harness into a module of its own, a refactor of its own.",
+    "",
+    "28/09, tornata 2b: server/routes/topics.ts 2953 -> 3103 (ceiling 3100). main already stood at 3093;",
+    "the last ten lines are three backlog branches landing together, each under the ceiling alone:",
+    "task-changes-range +5 (the task's own diff range for the changes strip, card b27ff9c2),",
+    "pr135-leftovers +5 (a second answer before the tool result patches the right row, card 63f2a686),",
+    "cut-row-end-reason +0 (end_reason on the Stop route, card a57e6d4d). Recorded, not split: the file is",
+    "the topics router and each addition is one route's own branch.",
+    "",
+    "28/09, merge of main into feat/adhoc-processes-visibility-0927: server/services/task-dispatcher.ts",
+    "5893 -> 6219 (ceiling 6187). Base 5999; each side stood under the ceiling alone: this branch +145 (the",
+    "command-wake wait of a card whose turn ends on a run_command, and the LONG COMMANDS rule of the envelope,",
+    "card 25ad016c), main +75 (the Topics-routing reasons of a reused session and the one queued-chip write).",
+    "Recorded, not split: both are the dispatcher's own turn-end and admission branches.",
+    "",
+    "28/09, tornata 2c: server/lib/ripresa-boot.ts 829 -> 992 (ceiling 949). main stood at 799; the",
+    "tornata's outage branches brought it to 948 unrecorded (the resend of an outage's cut only on the direct",
+    "answer to the person's message, the /compact carried out, the machine-row verdict). The last +44 are the",
+    "cross-review of the run_command wake: `outageCutUnanswered` and `outageResendAttempt` (a wake whose turn",
+    "an outage cut goes again on the sweep's budget, `resendAttempt` shared with the sweep), `outageResendOwed`",
+    "(the wake waits behind a resend the notice promised). Recorded, not split: they read the chain walk and",
+    "the outage rule that live here, and a copy of either on the wake's side is how the two would drift.",
+    "",
+    "28/09, merge of tornata 2c into 2d: server/lib/ripresa-boot.ts recorded at its size, 982 (2c 992, 2d",
+    "927): the chain walk left for lib/resend-count.ts, and the wake's copies count through the sweep's",
+    "`nextResend` on the same `resend_counts`. server/routes/chat.outage-direct-answer.test.ts 446 -> 1030",
+    "(threshold 800, a new offender): 2c brought it to 646 (the machine rows and the command wake's outage",
+    "cases), 2d to 761 (the count per message: service rows under a resent answer, a new message, a wake",
+    "after an answered chain, the chain in flight at deploy), the merge +69 (one count across the wake's",
+    "copies and the sweep's resends, the free probes under a background notice, and the turns left open",
+    "closed before the database, whose deferred writes turned the next file of the process red). Recorded,",
+    "not split: every case drives the same real route and sweep through the helpers at the top of the file.",
+    "",
+    "29/09 (the chat's sub-agent strip keeps an ended sub-agent instead of losing it): i18n-it/en +3",
+    "each are the ended row, its dismiss button and the strip label that was a hardcoded Italian string;",
+    "the rest of both deltas arrived with main since 17/09 and is recorded at main's size.",
+    "",
+    "01/10 (a terminal evicted by the residency cap shows its last screen or a skeleton until xterm draws",
+    "the replay): SingleTerminalPane.tsx 1476 on main -> 1488. +12 are the replay-drawn state that replaces",
+    "the seed flag (the flush, the write callback and the frame that removes the cover), the row height kept",
+    "for the copy written while hidden, and the copy's box set to xterm's rows once it opens; the copy and",
+    "the skeleton themselves moved out to TerminalCover.tsx. Recorded by hand, this row only.",
+    "01/10 (a chat rebuilt by a group switch mounts from the sizes it measured, and the rows at the bottom",
+    "are rendered before the first frame of a return): MessageList.tsx 2239 on main -> 2256. +12 are the",
+    "return pin made between layout and paint (`renderNow`, the scroll event it sends, the one-pixel pin",
+    "made in the same callback), +5 the snapshot passed to Virtuoso; the snapshot store and the hook that",
+    "saves and reads it live in listStateCache.ts. Recorded by hand, this row only.",
+    "01/10, the human board routes (`/api/boards/:projectId/...`) move out of createTasksRouter as one block:",
+    "server/routes/tasks.ts 4952 -> 3981 and the new server/routes/tasks-board.ts at 1197. Not split further on",
+    "purpose: 1062 of those lines are ONE route function body moved unchanged, and cutting it means touching its",
+    "logic. Recorded by hand, these two rows only.",
+    "02/10, a run from the chat that a restart loses closes at its last output, not at its start: the boot",
+    "deletes the log of every process the registry does not know, so its time now goes on the command_runs row",
+    "while the run prints. server/routes/processes.ts 2207 on main -> 2213: +3 the stat of the log as a second",
+    "source, +1 the port of a server's page, +2 the call in the once-a-second tail; the throttle and the write",
+    "live in lib/command-runs.ts. Recorded by hand, this row only.",
+    "03/10, integra/tornata2z-1003, two lanes on the same two files, each inside the ceiling alone and over it",
+    "together. client/src/lib/api.ts 1990 on main -> 1999: +5 the commands lane (the /project and /reasoning",
+    "answers as codes, the slash menu read for the topic's project), +4 the settings lane (the MCP fleet peek and",
+    "the Claude plan on the providers snapshot). client/src/components/Chat/ChatInput.tsx 1834 on main -> 1908:",
+    "+44 the commands lane (the doors /model /effort /context open, the menu filtered by the declared provider,",
+    "attach during a turn), +14 the settings lane (the tools row of the «+» and its anchor), +12 the door /mcp",
+    "opens, hung from the same «+». Recorded by hand, these two rows only.",
+    "03/10, model-selector: `client/src/lib/i18n-en.ts` recorded 2661 -> 2802. Only +12 are this change (the one",
+    "selector: band line, three direct reasons, search, four company headings, older fold, retirement, chat settings;",
+    "nine keys of the two-level menu left): main was already at 2790 against a ceiling of 2794, unrecorded.",
+    "04/10, six fixes of the night session. server/lib/ripresa-boot.ts 1065 on main -> 1163: +98 the restart",
+    "continuation (a native chat cut by a restart after it had already run tools is continued with a note instead",
+    "of resending the question, without spending a resume attempt, capped at ten in a row). main was already over",
+    "the 982 recorded on 28/09, inside the ceiling. server/lib/claude-session-tracker.test.ts 1131 on main -> 1160:",
+    "+29 the two tests of a SessionStart that declares a transcript path that does not exist. Recorded by hand,",
+    "these two rows only.",
+    "04/10, preview screenshots on WebKit (PR #219). tests/e2e/global-setup.ts 800 -> 821: +21 hand the isolated",
+    "test server PLAYWRIGHT_BROWSERS_PATH, because its HOME is isolated and Playwright looked for WebKit in an",
+    "empty cache. Recorded by hand, this row only.",
+    "05/10, tornata of #234 and #236. server/lib/claude-session-tracker.ts 961 -> 1082: +121 from two PRs each",
+    "inside the ceiling alone: hooks made async and put back in order by when they fired (#234), and a",
+    "terminal's turn closed when the phase rests without a Stop, the Esc case (#236). Recorded by hand, this row only.",
+    "05/10, native sub-agents (PR #238, subagent-nativi). Three files already at their ceiling on main, pushed over",
+    "by small additions. server/utils.ts 2877 (3020 on main) -> 3043: +23 the subagentOf projection on topic reads",
+    "and isSubagent for the quiet attention rule. server/providers/native/agent-loop.ts 922 -> 1049: +7 tools refused",
+    "at execution by profile and depth. server/providers/native/provider.ts 869 -> 999: +35 the language directive in",
+    "the native system prompt and the profile tool filter. The rest of each growth was already on main. Recorded by",
+    "hand, these three rows only.",
+    "05/10, same PR, review fixes. server/attention/store.ts 894 (990 on main) -> 1036: +46 the engaged exception",
+    "made real, a focused sub-agent counts and is written down so a restart keeps it. Recorded by hand, this row only.",
+    "05/10, same PR, review 3. server/routes/terminal.ts 3767 on main -> 3888: +121 native sub-agents on the routes",
+    "(the spawn's engine branch, send/read/stop/list on a native child, the resume that moves a CLI child to the",
+    "engine, one resume at a time, the CLI stop as a function the tree stop reuses); review 2 had it at 3940, the",
+    "runtime choice, the profile launch, the move and the native list went to server/lib/native-subagents.ts.",
+    "server/attention/store.ts 1036 -> 1072: +36 the engage dwell starts only on a frame the person chose, and a",
+    "re-announce of the same subject neither starts nor cuts it. Recorded by hand, these two rows only.",
+    "05/10, same PR, review 4. server/lib/native-subagents.ts new on this PR, 750 -> 844: +94 every turn of a native",
+    "child named by its user row and reported once by that name (start listener, report chain, claim), and the Stop",
+    "that marks the whole tree before its first await. Recorded by hand, this row only.",
+    "05/10, same PR, review 5. server/lib/native-subagents.ts 844 -> 884: +40 one open turn per child chat closed by",
+    "any end, the shutdown kept as a suspended turn, the driven turn known by its key and a refused send answered as",
+    "an error. The report chain's dedup set and the end-time guesses went. Recorded by hand, this row only.",
+    "08/10, PR #259 generative views: server/mcp/topics-mcp-server.ts 2905 -> 3057 (ceiling 3050). main stood at",
+    "3046 unrecorded; +11 are show_view (import, tool, handler line, the rich tools/call line) and the resources",
+    "capability with its one-call dispatch. The tool, the resources and the call result live in mcp/view-tools.ts.",
+    "server/mcp/topics-mcp-server.test.ts 2337 -> 2457: +4 the capability and show_view in both tool lists, the rest",
+    "landed on main. Recorded by hand, these two rows only.",
+    "08/10, infinite scroll (LIST-PAGE-01): client/src/components/Board/Card.tsx 1927 -> 2051 (ceiling 2047). main",
+    "stood at 2047 unrecorded; +4 are the column's load-on-reach hook (import, call, the show-more row's ref) and",
+    "the drag flag the column needs so it does not grow under a carried card. The logic lives in lib/loadOnReach.ts",
+    "and hooks/useLoadOnReach.ts. Recorded by hand, this row only.",
+    "09/10, absorbed task notices (PR #270). server/attention/store.ts 1093 on main -> 1193: +100 a reattached",
+    "terminal's catch-up of the task ends written while the server was down (finishBackgroundTasks late, markLate),",
+    "the tasks in flight across the restart and the finished ids kept through the start's reread, and an end that",
+    "leaves the way it was read, live or late. Recorded by hand, this row only.",
+    "18/10, the outage file's waits and its cascade. server/routes/chat.outage-direct-answer.test.ts 1030 -> 1159:",
+    "its waits read the wake's own log instead of a fixed tick (on CI a 304 ms INSERT made one lose its race), and",
+    "afterEach stops a test's wakes before the next one: bun does not stop a timed-out test, and its wake ran on",
+    "into the next test's turns, behind the hold it had left. Recorded by hand, this row only.",
+    "24/10, the native prompt-cache keep-alive (PR #437). server/providers/native/provider.ts 1022 -> 1162: +140 the",
+    "ping every 4.5 minutes after a turn (keepCacheWarm, its checks when a late timer fires, the round request built",
+    "once for the turn and the ping), measured at -45% of the cold cache writes on the log of 18-24/10. Recorded by",
+    "hand, this row only."
+  ],
+  "tolerance_pct": 5,
+  "max_lines": 800,
+  "min_clone_lines": 20,
+  "duplicated_lines": 219,
+  "clone_groups": 9,
+  "max_over_files": 158,
+  "files": {
+    "client/src/App.tsx": 1140,
+
+    "client/src/components/Board/Card.tsx": 2350,
+
+    "client/src/components/Board/FloatingTaskComposer.tsx": {
+      "lines": 908,
+      "why": [
+        "2026-10-30, overflow dispatch (card 6d60b323): 790 on main -> 808, +18 the \"this Mac only\" mark settable when the card is created (the composer's menu), next to the machine choice it qualifies."
+      ]
+    },
+
+    "client/src/components/Board/KanbanBoardPane.tsx": 1561,
+
+    "client/src/components/Board/TaskDetail.tsx": 1471,
+
+    "client/src/components/Browser/RemoteBrowserPanel.tsx": 1379,
+
+    "client/src/components/Chat/ChatInput.tsx": {
+      "lines": 2089,
+      "why": [
+        "2026-10-03, commands-ui: +125 on main (1930), the grouped «/» menu (Topics, engine, skills) and its rows, the «Comandi /» row of the «+», the /resume picker host and the control doors /permissions /fast open.",
+        "2026-10-03, merged with main 5125e396b (tornata 3b): 2085 measured. Main 1930 -> 1944 bought +14 (the /model completion, the pinned model handed to the chip, the ⌘⇧M door); this branch +141 on top (the grouped menu, /resume host, control doors, and the /model completion rows typed as menu rows)."
+      ]
+    },
+
+    "client/src/components/Chat/ChatPane.tsx": {
+      "lines": 1313,
+      "why": [
+        "2026-10-03, commands-ui: +93 on main (1969), the command card's state and the stream:command-answer listener, the aliases resolved before routing, /status /help /resume /permissions /fast /rename /export, the pinned line. The card, the picker and the answer types live in their own files.",
+        "2026-10-03, merged with main 5125e396b (tornata 3b): 2092 measured. Main 1969 -> 1986 bought +17 (⌘F: the find bar and the chat finder, the pinned model for the route); this branch +106 on top (the command card replaces the old banner, the commands listed above)."
+      ]
+    },
+
+    "client/src/components/Chat/MessageList.tsx": 2525,
+
+    "client/src/components/Layout/GroupLayout.tsx": 1890,
+
+    "client/src/components/Layout/PaneTabBar.tsx": 1718,
+
+    "client/src/components/Layout/PanelGrid.tsx": 2944,
+
+    "client/src/components/Layout/StandaloneChatGroup.tsx": 1277,
+
+    "client/src/components/Layout/hooks/usePaneOrdering.ts": 820,
+
+    "client/src/components/Layout/hooks/useProjectLayout.ts": 2002,
+
+    "client/src/components/MessageContent.tsx": {
+      "lines": 1263,
+      "why": [
+        "2026-10-03, commands-ui: +5 on main (1537), the command mark drawn only for a name a menu knows."
+      ]
+    },
+
+    "client/src/components/Project/FileExplorer.tsx": 1724,
+
+    "client/src/components/Project/GitChanges.tsx": 1859,
+
+    "client/src/components/Project/ProjectSidebar.tsx": 1379,
+
+    "client/src/components/Shared/CommandPalette.tsx": 1085,
+
+    "client/src/components/Shared/ModelSelector/ModelList.tsx": 811,
+
+    "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
+
+    "client/src/components/Sidebar/TopicTree.tsx": 3290,
+
+    "client/src/components/Terminal/SingleTerminalPane.tsx": 1620,
+
+    "client/src/hooks/useChat.ts": 1189,
+
+    "client/src/hooks/usePanelLifecycle.ts": 2894,
+
+    "client/src/hooks/useRemoteBrowser.ts": {
+      "lines": 1683,
+      "why": [
+        "2026-10-15, D4a mirror in pieces: 1661 measured. Main grew 1535 -> 1655 since the record; this branch +6, a large mirror event joined from its pieces (NATIVE-HOST-05). The joining itself lives in lib/domEventJoiner.ts, not here."
+      ]
+    },
+
+    "client/src/hooks/useTauriBrowser.ts": 2212,
+
+    "client/src/lib/board.ts": 1488,
+
+    "client/src/lib/buildSidebarItems.test.ts": 1073,
+
+    "client/src/lib/buildSidebarItems.ts": 1067,
+
+    "client/src/lib/i18n-en.ts": {
+      "lines": 3860,
+      "why": [
+        "2026-11-29, fuso-del-dispositivo (PR 1903): 3860 measured after merging main (3854 there, 2 lines under the 3856 ceiling). This branch +6: the Appearance «Time zone» row (label, aria, device option, hint) and the scheduled card's «Follows the user» / «Fixed zone» choice.",
+        "2026-10-15, first-run (D6a): 3024 measured. Main 2863 -> 2992 since the last record (scheduled cards and the merges before them); this branch +32 on top, the strings of the first-run screen and its provider box.",
+        "2026-10-03, commands-ui: +56 on main (2790), the English twin of the same keys.",
+        "2026-10-03, merged with main 5125e396b (tornata 3b): 2863 measured. Main 2790 -> 2806 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
+      ]
+    },
+
+    "client/src/lib/i18n-it.ts": {
+      "lines": 4240,
+      "why": [
+        "2026-11-29, merged with main (card be63c357): 4240 measured. +6 over the 4234 ceiling are the readable-view strings of this card.",
+        "2026-10-15, live-terminals-launchd: 3393 measured on main 703294a85. The last +12 (over the 3381 ceiling) are the liveTerminals.* strings of #331, the menu of the terminals live on the Mac; the other +161 came in under the ceiling through D5f, D6a and D6d. Recorded by hand, this row only.",
+        "2026-10-03, commands-ui: +56 on main (3147), the strings of the three menu groups, /resume, the command card, /fast /rename /export, the week bar, the pinned line and the board hint.",
+        "2026-10-03, merged with main 5125e396b (tornata 3b): 3220 measured. Main 3147 -> 3163 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
+      ]
+    },
+
+    "client/src/lib/selectionStyles.ts": 1171,
+
+    "client/src/lib/tabLink.test.ts": 1016,
+
+    "client/src/lib/tabLink.ts": 1050,
+
+    "client/src/state/pane/reducers/panes.test.ts": 1188,
+
+    "client/src/state/pane/reducers/panes.ts": 891,
+
+    "client/src/state/signals.ts": 1089,
+
+    "client/src/types/index.ts": {
+      "lines": 1696,
+      "why": [
+        "2026-10-04, notifications-redesign (client half): 1647 on main, +23 measured. The two attention frames in the WS union (attention:init, attention:updated) and PhaseTier split from AttentionTier, which now has three lit tiers (needs-you, error, done)."
+      ]
+    },
+
+    "client/src/ui-gallery/app/Container.tsx": 858,
+
+    "client/src/ui/fixtures/nocera-org/cards.ts": 1737,
+
+    "client/src/ui/fixtures/nocera-org/knowledge.ts": 1114,
+
+    "client/src/ui/fixtures/orbit-org/cards.ts": 1648,
+
+    "client/src/ui/fixtures/orbit-org/knowledge.ts": 1045,
+
+    "desktop-tauri/pty-bridge/src/bridge.rs": 1275,
+
+    "desktop-tauri/src-tauri/src/browser_panes.rs": 5608,
+
+    "desktop-tauri/src-tauri/src/os_integration.rs": 1031,
+
+    "desktop-tauri/src-tauri/src/perf_metrics.rs": 1059,
+
+    "desktop-tauri/src-tauri/src/sidecar_boot.rs": 3179,
+
+    "desktop-tauri/src-tauri/src/window_chrome.rs": 2150,
+
+    "playwright.config.ts": 879,
+
+    "relay/ponte-ws.test.ts": 969,
+
+    "relay/ponte.test.ts": 809,
+
+    "relay/src/ponte.ts": 933,
+
+    "scripts/board-arms.ts": 1136,
+
+    "scripts/board-baseline.ts": 1222,
+
+    "scripts/board-cases.ts": 1750,
+
+    "scripts/board-doctor.test.ts": 1056,
+
+    "scripts/board-doctor.ts": 1624,
+
+    "scripts/board-vs-chat.ts": 1959,
+
+    "scripts/check-identifier-language.ts": 868,
+
+    "scripts/check-route-latency.ts": 1069,
+
+    "scripts/check-route-shadowing.test.ts": {
+      "lines": 1398,
+      "why": [
+        "2026-10-25, main merged after #425 emptied KNOWN: 1435 -> 1385, the three bench tests that used its entry gone; then 1398, the script run on its own tree takes a KNOWN entry of its own and is judged with and without ROUTE_SHADOWING_ROOT, and row SW7 (a break ends the switch, not the block) for a mutant that lived; rows, no new helpers.",
+        "2026-10-24, the mutants of the fix measured against main: 1362 -> 1367, a catch that goes on after a try whose path test held, and calls with no check verb that name a method (the loop over the method names moves off allow, now a check verb); rows, no new helpers.",
+        "2026-10-24, the round-3 fix measured row by row against main: 1274 -> 1362, one row per corpus id where it was worse than main (a factory parameter, a helper's own parameter, a type or a method name taken for the request, a callback's router, a try that leaves through its catch, a refusal with !==, a clause that may throw, a check verb in snake case or allow/throw) and one per mutant of the changed code; rows, no new helpers.",
+        "2026-10-24, verifiers of the round-3 fix: 1052 -> 1274, their cases transcribed one row per id (a stored read of the method, null and false as false, field names and callback parameters, the calls that check and the ones that only pass the method, a sub-router passed on or not, while and for conditions) plus one parametrized test per check verb and per method name and the injections on BY_ID; rows, no new helpers.",
+        "2026-10-24, verifiers of the switch branch: 885 -> 1052, their cases transcribed one row per id (a case written as a block, a refusal or guard the gate cannot read, a tail past one, an alias of the method, a clause that cannot be shown to fall through, a function typed to answer a value) plus their whole realistic.ts router; one row per case, no new helpers.",
+        "2026-10-24, review follow-ups of PR #424: 757 -> 885, the reviewer's 27 cases (switch on the method before the literal and around it, fallthrough, defaults that serve or refuse, ternaries, opaque method tests) transcribed one test per id, the boolean helper H1, the stale filter read from the environment and the script run on its own tree without ROUTE_SHADOWING_ROOT; each case is one row of router lines, so the file grows by rows, not by code."
+      ]
+    },
+
+    "scripts/check-route-shadowing.ts": {
+      "lines": 1434,
+      "why": [
+        "2026-10-25, measured on the file after main was merged in: 1428 on the branch -> 1417, the KNOWN entry #425 removed on main (1006 there).",
+        "2026-10-24, the round-3 fix measured row by row against main: 1345 -> 1358, a parameter is the request only for the function it belongs to (not a factory around the router, not a helper inside what is read), types and method names are not reads, a try that leaves through its catch keeps its winner, a body that refuses with !== and a clause entered past a statement stay unknown as on main, and snake_case, allow and throw read as check verbs; the callback rule goes. Same walk, so it stays in this file.",
+        "2026-10-24, verifiers of the round-3 fix: 1184 -> 1345, mostly the comment that lists what stays unknown and what stays a finding at a known cost; in code, a stored read of the method followed through the name it was stored in, null and false read as false, a field name or a callback parameter not taken for the request, a check told from a call that only passes the method, a sub-router passed on only when its answer is the request's, and a while or for condition read like an if. Same walk, so it stays in this file.",
+        "2026-10-24, verifiers of the switch branch: 1017 -> 1184, a third flow value for a break inside the switch being followed (so a case written as a block, a labelled break or a closure in a falling clause are read as the language runs them), a mark on every outcome that depends on a read of the method the gate cannot evaluate (an alias, method.toUpperCase(), a set or a call handed the method, but not a sub-router handed the path) so an unknown refusal or guard before the winner never becomes a finding, the body's own tests read below the top, and a function typed to answer a boolean or a literal kept out as a predicate. Each is a rule of the same walk, so it stays in this file.",
+        "2026-10-24, route-shadowing-gate (PR #424): 505 on main -> 1017, the check inside one router (findInnerShadows): it follows one request per method through the router's code (pathname and method only when they are the request's parameters, every name looked up the way the language scopes it, the earlier condition evaluated on the literal path, any return, throw, break or continue as leaving, a switch whose every case leaves, a match bound through a ternary on the method, a gate with no path test as the reason a method is not served, the methods the literal's own ifs, case or body refuse or switch on). It shares the path helpers and KNOWN with the claims, so it stays in this file."
+      ]
+    },
+
+    "server/attention/store.ts": {
+      "lines": 1298,
+      "why": [
+        "2026-10-04, notifications-redesign: new, the ONE writer of subject_attention (design 2.2, checked by server/attention/boundary.test.ts). Its pure parts already live apart (compose.ts, background-tasks.ts, the words in push-triggers.ts); splitting the writer would open a second door on the table."
+      ]
+    },
+
+    "server/browser-service.ts": 2486,
+
+    "server/browser-tools-handler.ts": 813,
+
+    "server/context/assemble.test.ts": 1244,
+
+    "server/context/assemble.ts": 1140,
+
+    "server/lib/claude-session-state.test.ts": 963,
+
+    "server/lib/claude-session-state.ts": 1025,
+
+    "server/lib/claude-session-tracker.test.ts": 1266,
+
+    "server/lib/claude-session-tracker.ts": 1199,
+
+    "server/lib/native-subagents.ts": 1128,
+
+    "server/lib/ripresa-boot.test.ts": 937,
+
+    "server/lib/ripresa-boot.ts": 1252,
+
+    "server/lib/tab-resolver.ts": 1018,
+
+    "server/mcp/topics-mcp-server.test.ts": 2573,
+    "server/mcp/tool-catalog.ts": 803,
+
+    "server/providers/acp.ts": 917,
+
+    "server/providers/claude-code.ts": 3847,
+
+    "server/providers/codex.ts": 1347,
+
+    "server/providers/index.ts": {
+      "lines": 841,
+      "why": [
+        "2026-10-06, muse-provider: new offender at 803, the muse case in createProvider plus the detect+register init block."
+      ]
+    },
+
+    "server/providers/muse.ts": {
+      "lines": 1048,
+      "why": [
+        "2026-10-06, muse-provider: new file, the Muse chat provider as a deliberate CodexProvider mirror (one-shot exec + sid resume, JSONL mapping, abort, usage). The mirror is also the +113 duplicated lines / +5 clone groups recorded above."
+      ]
+    },
+
+    "server/providers/native/agent-loop.ts": 1370,
+
+    "server/providers/native/auth.ts": 891,
+
+    "server/providers/native/provider.ts": {
+      "lines": 1523,
+      "why": [
+        "2026-11-07, lossless-restart: +180, the native turn runs in its own process under the AI broker (detached-turn.ts, turn-host.ts). What stays here is the provider contract that process needs: stop() detaching instead of aborting, reattach(), hasLiveSession(), the Stop that reaches a re-adopted turn, and the turn spec built from the same per-turn reads as the in-process path. The journal, the host and the broker client live in their own files."
+      ]
+    },
+
+    "server/providers/native/tools.ts": {
+      "lines": 852,
+      "why": [
+        "2026-10-22, topics/gateway-token-secretref: +1 on main (800), the native bash tool spawns with agentBaseEnv(): with no env Bun hands the child the server's launch environment, secrets included."
+      ]
+    },
+
+    "server/providers/types.ts": {
+      "lines": 885,
+      "why": [
+        "2026-10-03, commands-ui: 800 on main -> 818, CommandAnswerPayload and StreamHandler.onCommandAnswer, the contract every provider shares."
+      ]
+    },
+
+    "server/routes/auth.ts": 1791,
+
+    "server/routes/browser-bridge.test.ts": {
+      "lines": 1854,
+      "why": [
+        "2026-10-12, op-opens-pane r1 (unrecorded, 1127 -> 1242): the six auto-open tests, the bridge opening before a pane-less page op. r2 1242 -> 1283 (+41): the task-topic no-announce case, the live-url-beats-persisted case, the 60 s retry-window case, and the getUrl/liveUrls harness seam. Recorded, not split: every case drives the same bridge harness through the helpers at the top of the file.",
+        "2026-10-24, 1306 -> 1436 (+130) from two fixes: #420 open-pane from a terminal answers 400 on a refused URL (four URL cases), #421 every 5xx of the bridge logs its reason (eval, open-pane and list-tabs cases, plus the harness options evalRejects and listContextsThrows). Recorded, not split: both drive the same bridge harness.",
+        "2026-10-24, #421 round 2, 1436 -> 1539 (+103): one test per warn point (import-chrome 502/500, the generic catch, the blank pane, the terminal branch), the silent cases (task tab, auto-open before a page op) and the one-line cut of the reason. Same harness, same describe.",
+        "2026-10-24, #429 follow-ups, 1632 on main (#429, unrecorded) -> 1723 (+91): a log line that never throws (list-tabs through the route, nine reasons on warnBridgeServerError), the error's name for a TypeError(\"\") on the generic and import-chrome catches, and the dispatchThrows harness option. Same harness, same describe.",
+        "2026-10-24, #429 follow-ups round 2, 1723 -> 1777 (+54): the 500 goes out on all four catches (list-tabs, generic, import-chrome, open-pane) whatever was thrown, as one table of four reasons, the open-pane TypeError(\"\") logging its name, and the name fallback for a null, undefined or throwing message. Same harness, same describe."
+      ]
+    },
+
+    "server/routes/chat-handler.ts": 811,
+
+    "server/routes/chat.outage-direct-answer.test.ts": 1159,
+
+    "server/routes/chat.ts": 1113,
+
+    "server/routes/e2e.ts": 1053,
+
+    "server/routes/files.ts": 1636,
+
+    "server/routes/nodes.ts": {
+      "lines": 833,
+      "why": [
+        "2026-11-19, node pairing scope (card d665f0ba): 800 on main -> 825, +25 only the device holding the node's channel creates runs, and each caller reads, bundles and cancels only the runs it created."
+      ]
+    },
+
+    "server/routes/outbound.test.ts": 1049,
+
+    "server/routes/tasks-guards.ts": 813,
+    "server/routes/tasks-board.ts": 1732,
+    "server/lib/primary-switch.ts": 806,
+    "server/routes/tasks-ci-phase.ts": {
+      "lines": 858,
+      "why": [
+        "2026-11-29, inherited red (card 01fa491e): crossed 800 with the wait for a red main shows too, instead of a bounce."
+      ]
+    },
+
+    "server/routes/tasks-land.ts": {
+      "lines": 1199,
+      "why": [
+        "2026-11-30, card 1cc597e2 realigned onto origin/main: the growth comes from card lands already on the local main, none from this card.",
+        "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts."
+      ]
+    },
+
+    "server/routes/tasks.test.ts": 2887,
+
+    "server/routes/tasks.ts": 1514,
+
+    "server/routes/terminal.ts": 1216,
+
+    "server/routes/topics.control.test.ts": 869,
+
+    "server/routes/topics.ts": 1380,
+
+    "server/services/app-settings.ts": 805,
+
+    "server/services/ci-evidence.test.ts": 821,
+
+    "server/services/ci-evidence.ts": 1215,
+
+    "server/services/dispatch-capacity.ts": 1248,
+
+    "server/services/external-proxy.ts": 926,
+
+    "server/services/preview-manager.test.ts": 982,
+
+    "server/services/preview-manager.ts": 1098,
+
+    "server/services/relay-client.ts": 1300,
+
+    "server/services/review-checks-brakes.test.ts": 1001,
+
+    "server/services/review-checks.ts": 1035,
+
+    "server/services/task-automerge.test.ts": 1103,
+
+    "server/services/task-automerge.ts": 2246,
+
+    "server/services/task-dispatcher-admission.test.ts": 812,
+
+    "server/services/task-dispatcher-held-resume-quiet.test.ts": 818,
+
+    "server/services/task-dispatcher-overflow.test.ts": {
+      "lines": 1631,
+      "why": [
+        "2026-11-22, card pinned at its machine's seats: 1556 on main -> 1578, +22 the two cases of a pinned card held in todo while its node is at its seats (no claim, no attempt spent) and started once a seat frees, on the file's own harness and fake machines.",
+        "2026-11-26, two cards landed together: 1586 -> 1715, +129. Card e4fe62e2 (+46): a waiting or closed run no longer holds a node seat. Card a06e82ad (+64): an empty run whose work is already on main is not put back in todo. Each one alone stayed under the ceiling; together they cross it.",
+        "2026-11-27, CI-red bounce cards (2c7a9d21 and its follow-up): 1715 -> 1891, +176, cases on the file's own harness for the bounce only while main is red."
+      ]
+    },
+
+    "server/services/task-dispatcher-remote-node.test.ts": {
+      "lines": 2086,
+      "why": [
+        "2026-12-10, a node delivery nobody concluded (card 63046057): 2034 on main -> 2076, +42 the cases for it reaching review without checks, going back to the agent on red checks and waiting longer on running ones, on the lane own fake node.",
+        "2026-11-29, a verdict that goes stale during the pre-review measure (card c6069b16): 1742 -> 1920, +178 the cases for a card moved by a person mid-measure, an unmeasured answer, the wall-clock ceiling and the shutdown mark, on the lane own fake node which a second file would have to copy.",
+        "2026-12-10, a delivery that is not on origin never reaches review (card 0078b437): 2034 on main -> 2044, +10 the node cases: publish check refused and throwing park the card.",
+        "2026-11-27, `null` is absence, not a hiccup (card a16ec772): 1651 -> 1742, +91 the three cases a `fetchMedia` answering `null` must land once without that attachment and never be retried, an exception retried up to NODE_MEDIA_RETRY_POLLS before giving up the same way, and a transient throw healing before the cap, on the lane's own fake node and clock.",
+        "2026-11-27, node attachments on the primary and delivery mainRef (card 990222b0): 1507 on main -> 1651, +144 (plus the 30 the file already picked up from the two red-bounce cards that landed in between, 03c40cd63e and d7ff626556) for a retry on a failed attachment fetch instead of marking it seen forever, previewImage read straight off the card, and the planted-branch mainRef wiring on its own test, on the lane's own fake node and clock, which a second file would have to copy.",
+        "2026-11-21, corsa vuota due volte di fila: 1497 on main -> 1507, +10 the second empty node run in a row stays on this machine for six hours instead of bouncing to a third node (f562cda4 ran 11 times in 35 minutes), on the lane's own fake node and clock.",
+        "2026-10-26, copia vecchia dopo un riavvio: 998 on main -> 1124, +126 the five cases of the stale mirror a node hands back after a server restart (retired and requeued, the slot freed, a cancel that fails keeps it, one that never works parks the card, a live run is never taken for it) on the lane's own fake node and clock, which a second file would have to copy.",
+        "2026-10-26, pc-nodo (PR #457): 750 on main -> 899, +149 the node-run hook's cases (green light, veto deferred like a silent node with no attempt burned, a runner that throws, the hook before the cancel of the old run, the payload) on the lane's own fake node and clock, which a second file would have to copy."
+      ]
+    },
+
+    "server/services/task-dispatcher-remote-node.ts": {
+      "lines": 2286,
+      "why": [
+        "2026-12-10, a delivery that is not on origin never reaches review (card 175d67c2): 2270 on main -> 2286, +16 the publish check in conclude() that parks the card with the reason.",
+        "2026-12-06, lossless restart (PR 2438): 1986 -> 2152, +166 a silent node keeps its run instead of a cancel and a rerun, a delivery cut in its measure resumes the measure, and the boot tells reattached runs apart from untouched cards.",
+        "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
+        "2026-11-29, stale verdict and shutdown mark for the pre-review measure (card c6069b16): 1935 -> 1974, +39 the card is re-read before the verdict applies, a wall-clock ceiling, the unmeasured answer kept apart from a green, and the measuring cards marked interrupted at shutdown.",
+        "2026-11-29, inherited red and node delivery (card 01fa491e): 1799 -> 1935, +136 the node delivery is measured against the same gates as a local one before it enters review, and a red that main shows too is held as a wait with its reason instead of bounced to the agent.",
+        "2026-11-27, `null` is absence, not a hiccup (card a16ec772): 1671 -> 1799, +128 `mirroredMedia` split into `missingPaths` (the node's own `null`, mirrored once with a note naming the gone attachment) and `retryPaths` (an exception, retried up to NODE_MEDIA_RETRY_POLLS and then mirrored the same way), with `mediaRetries` on the NodeSlot counting the latter per comment.",
+        "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 1527 on main -> 1662, +135 reattachOpenRun and the six reasons NOT to reattach: on boot, an in_progress card with a machineId and an open node_run_id is reattached with readRun and polled inside the node's slots instead of always being requeued, while a run the node no longer has, one it closed or parked, one whose card was archived over there, one handing back the delivery this card already carries or already sent back, a delegated authorization that no longer names this capability and machine, a node that never answers inside the timeout, and a card another path relaunched while readRun was in the air all still go back to the queue (or are left to that other path). Its tests live in task-dispatcher-remote-node-restart.test.ts, on the lane's shared bench.",
+        "2026-10-30, overflow dispatch (card 6d60b323): 939 on main -> 982, +43 a card's own branch carried to the node (pushed first, parked when it cannot reach origin) and a cloud account without an active environment parked with its cause instead of deferred as a silent node. The push lives in branch-on-origin.ts.",
+        "2026-10-26, pc-nodo (PR #457): 797 on main -> 831, +34 the node-run hook that wakes a sleeping node before any call to it (two optional NodeDeps fields, the call and its veto). The hook runner lives in server/services/lifecycle-hooks.ts; the lane stays whole in one file as its header says."
+      ]
+    },
+
+    "server/services/task-dispatcher.test.ts": 5166,
+
+    "server/services/tasks-service-types.ts": 882,
+
+    "server/services/tasks.delivery.test.ts": 1088,
+
+    "server/services/tasks.test.ts": 2865,
+
+    "server/services/tasks.ts": 910,
+
+
+    "server/services/tasks/status.ts": 1969,
+
+    "server/services/voice-call/call.test.ts": 816,
+
+    "server/services/worktree-gc.test.ts": 919,
+
+    "server/services/worktree-gc.ts": 871,
+
+    "server/utils.ts": 1459,
+
+    "shared/board.test.ts": 1313,
+
+    "shared/relay-protocol.ts": 1098,
+
+    "shared/types.ts": 1740,
+
+    "shared/ws-outbound.ts": {
+      "lines": 1785,
+      "why": [
+        "2026-10-03, commands-ui: +15 on main (1600), the stream:command-answer frame schema."
+      ]
+    },
+
+    "tests/e2e/board-drawer-scroll.spec.ts": 856,
+
+    "tests/e2e/board.spec.ts": 1049,
+
+    "tests/e2e/browser-tab-chrome.spec.ts": 1020,
+
+    "tests/e2e/chat.spec.ts": 927,
+
+    "tests/e2e/grid-split.spec.ts": 949,
+
+    "tests/e2e/helpers/api-fixtures.ts": 986,
+
+    "tests/e2e/layout-edge-cases.spec.ts": 967,
+
+    "tests/e2e/pane-zoom.spec.ts": 1772,
+
+    "tests/e2e/sidebar-pinned-tiles.spec.ts": 2774,
+
+    "tests/e2e/sidebar-touch-audit.spec.ts": 898,
+
+    "tests/e2e/sidebar.spec.ts": 1008,
+
+    "tests/e2e/split-dnd-matrix.spec.ts": 1643,
+
+    "tests/e2e/topic-browser-window.spec.ts": 1836,
+
+    "tests/integration/auth-routes.test.ts": 1734,
+
+    "tests/integration/nodes-routes.test.ts": {
+      "lines": 809,
+      "why": [
+        "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 789 on main -> 809, +20 the GET of an archived run, plain and delegated, answers `archived` with the status still in_progress, which is what tells a restart on the origin side apart a run still going from a card archived over here. Its bench is one node checkout and one origin board booted in beforeAll, which a second file would boot again."
+      ]
+    },
+
+    "tests/integration/process-run-command.test.ts": 836,
+
+    "tests/unit/ws-outbound-schema.test.ts": 946
+  },
+
+  "exceptions": {
+    "server/services/app-settings.ts": {
+      "why": "805 lines: one more setting (finishedSessionPhrases, card 5a64817b) on a file already at the 800 limit; the column map moves out when it is next split.",
+      "expires": "2026-12-31"
+    },
+    "server/routes/tasks-guards.ts": {
+      "why": "813 lines: the land/approve gate rereads the PR checks now (card 8a2fe7e4); the reread block moves out when this file is next split.",
+      "expires": "2026-12-31"
+    },
+    "server/mcp/tool-catalog.ts": {
+      "why": "803 lines: human_ask_class added to the two delivery tools (card dd73c56a); to split by tool family later.",
+      "expires": "2026-12-31"
+    },
+    "server/lib/primary-switch.ts": {
+      "why": "806 lines after the media working set (#2059); to split along sender and receiver when T18 touches it. Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
+      "expires": "2026-12-31"
+    },
+    "server/routes/tasks-board.ts": {
+      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
+      "expires": "2026-12-31"
+    },
+    "server/routes/tasks-land.ts": {
+      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
+      "expires": "2026-12-31"
+    },
+    "client/src/lib/i18n-it.ts": {
+      "why": "The Italian half of the readable tool views strings (card be63c357): 4033 -> 4240 across the merge with origin/main, +6 over main. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
+      "expires": "2026-12-31"
+    },
+    "server/services/tasks/status.ts": {
+      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "client/src/lib/i18n-en.ts": {
+      "why": "The English half of the time-zone strings (PR 1903) took it 3673 -> 3860 on main; readable tool views (card 7f91c9fd) add +6 strings for the Readable/Original switch and the model setting: 3860 -> 3866. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
+      "expires": "2026-12-31"
+    },
+    "server/services/ci-evidence.ts": {
+      "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215.",
+      "expires": "2026-12-31"
+    },
+    "server/services/task-automerge.ts": {
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with.",
+      "expires": "2026-12-15"
+    },
+
+    "server/services/task-dispatcher-remote-node.test.ts": {
+      "why": "Node attachments on the primary and delivery mainRef (card 990222b0): raised 1507 -> 1651 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "server/services/task-dispatcher-remote-node.ts": {
+      "why": "An attachment the node answers `null` for (gone for good) was retried forever instead of mirrored without it (card a16ec772): raised 1671 -> 1799 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "server/routes/tasks-ci-phase.ts": {
+      "why": "Inherited red held as a wait with its own wait_reason instead of a bounce (card 01fa491e): crossed 800 lines in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "server/routes/chat-handler.ts": {
+      "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
+      "expires": "2026-12-31"
+    },
+
+    "server/providers/native/auth.ts": {
+      "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
+      "expires": "2026-12-31"
+    },
+
+    "server/services/preview-manager.ts": {
+      "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    },
+
+    "server/services/preview-manager.test.ts": {
+      "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up.",
+      "expires": "2026-12-15"
+    }
+  }
+}

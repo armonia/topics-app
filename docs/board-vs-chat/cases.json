@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "scripts/board-cases.ts --emit-cases",
+  "generatedAt": "2026-08-28T14:38:55.857Z",
+  "humanActionDefinition": "un gesto discreto e indivisibile: un click, oppure un invio di testo (digitare + Invio = 1). Leggere e scorrere non contano; i gesti di NAVIGAZIONE necessari a raggiungere il controllo sì.",
+  "fingerprint": {
+    "algo": "sha256",
+    "files": {
+      "client/src/components/Board/AgentSpendChip.tsx": "07e2b675ef53fdb886dff4cf8df94e6c30bedeb38f8f4e4680643b3c488877fc",
+      "client/src/components/Board/BoardSettingsPanel.tsx": "3f04794266100e00eab94fa86464b95c18afe976efafee480ee00d9e7e223c52",
+      "client/src/components/Board/BoardSettingsSections.tsx": "508aec2e98890aeadc6dd038cb97fec3acdaec47fb33c56591253ca315480f90",
+      "client/src/components/Board/Card.tsx": "e6246ae93fd0904fcba9e8c78d8de924449855623c3f47e167a7c1301746d326",
+      "client/src/components/Board/DeliveryFiles.tsx": "e40f41037351c60c37bd06c33d7e7bf02585079cfb4c16980f22a92fdfeb6f1b",
+      "client/src/components/Board/FilterTokenField.tsx": "a070a0f25c70419e342d03177c7e4efa843fdc055ce7d6a9463f78947655796d",
+      "client/src/components/Board/FloatingTaskComposer.tsx": "9298f8c7ff24493aaf027554db6a90196b1864059a1352d9539322df895fda60",
+      "client/src/components/Board/GlobalCapControl.tsx": "52d9bf92d69e424e93dcccc6c0514fcf060add1ddc35013b7b8ee3b063f92a57",
+      "client/src/components/Board/KanbanBoardPane.tsx": "4da19b88483286d6c7ed9f06bb1e35928aae7058b826d04ab80eb17e6b73980c",
+      "client/src/components/Board/NightModeCard.tsx": "3aea8050c9e8f776333eb3f47320017ed6dd4e45decb0bc3849bdac8b6333f99",
+      "client/src/components/Board/PreviewMedia.tsx": "f7ebf8871fafae9230bb1bfdb9ad3ce303f2710d5cf3d225f83bc41c2d63d375",
+      "client/src/components/Board/ProjectFilterPicker.tsx": "ba281890e906abc92f44aad8080c7b557f166e2e4b6cee0423c8bf10ae959e51",
+      "client/src/components/Board/ProjectPicker.tsx": "88e785ad778c1f187f6b586b9442889d26d8fe7a271c6e9b46459535a95e729d",
+      "client/src/components/Board/SessionPane.tsx": "c9a729419d56957672c326fc78c265eb884a3e971eeb3c92619aa5e4a6f1c519",
+      "client/src/components/Board/SpendCapControl.tsx": "fa3126f7157eee2c8e3776b1f793f42b195d1f847695d09ff21ba1ed268c0c5d",
+      "client/src/components/Board/TaskChoiceRow.tsx": "420a7f46bee12a404a58dbce9c99e65126d77067e48db367712b0df1c63a0220",
+      "client/src/components/Board/TaskDetail.tsx": "d66f027d1c849256798b9b311b785e55820f62078c901f576f2e1547f7a95c72",
+      "client/src/components/Board/ThreadRuns.tsx": "d11e29adb8f5d2125631a25d56447461567d6d2d031f99d5661c9d91a36fcce9",
+      "client/src/components/Board/UnifiedDiff.tsx": "15c18f24ae165781f9eb59b1d7830e0630513f25c1e00181e75d85af228d6a0c",
+      "client/src/components/Board/atoms.tsx": "ae7ebdaae543ac9f617371c70c754368a51d06e3479efa97aca1b928192d3a40",
+      "client/src/components/Board/cardComments.ts": "f5ec5b3d6b00f993ffbdad6fe448c9d80564435f695b9cd65aaed3b9779bdbb0",
+      "client/src/components/Board/chipKey.ts": "98de878830b877f14faae63fae67ef6daf590705d5b5e04b4bd11aaabe6f81c6",
+      "client/src/components/Board/constants.ts": "3987aa6ac8204aafa67b020b5c2bb7143d6dc1a29d411c1c24c0f9e6b99476c7",
+      "client/src/components/Board/diffFileRows.ts": "0be3994e617becd668827be961747f9ccf5e491971596a4d6ecdd5c8983a08f0",
+      "client/src/components/Board/dndSensors.ts": "3ef4a8c4ef82d33104779b20faba1ad9d2edf15f18605e56e4a7f4f3d042bf89",
+      "client/src/components/Board/emptyThread.ts": "cf31676ec9752f4036cb7c758e2d15d22288b51538ece83c1f4c658d6bce2e8c",
+      "client/src/components/Board/format.ts": "d867da794b048c1b90efb1cf956d1a99726037e5f43ca45ee9a6821fc401e8fc",
+      "client/src/components/Board/nightModeText.ts": "f60b8b8797bd9944cf33bb70598b1529e4264238843ca73db513e92e9aec2d8f",
+      "client/src/components/Board/planPanel.ts": "5cad309f10f9cd12a7f46f3baf97663df8ef756b419488db0ac8e9842970923d",
+      "client/src/components/Board/reviewNotes.ts": "f5efa475d863c03afe2f524dc49291fa6dd013b38715cad48721c8d9f87f246c",
+      "client/src/components/Board/sectionAccordion.tsx": "9dd49a03e8e79a8293a73b89b9bfc4767e3d589586fd5c4680e3c9b641bda64d",
+      "client/src/components/Board/sessionBuckets.ts": "126c42b537dc790dc5443fdedbd94c11cb5c00aca88b50cbc07b6506aecdf699",
+      "client/src/components/Board/spendFormat.ts": "584fcdef472a9275e3c7742f9e3185cef841c21c048040513de80e2871f7a68d",
+      "client/src/components/Board/taskActionError.ts": "6e08bff7bc254c7c502eef1ee5cd8cef4e9727f8b9e6cb51fb625bf8484c1ec6",
+      "client/src/components/Board/taskActionIcons.ts": "c0ef556c19399efc38bb8b052dc8226717a2ba2a45daebca0b75e432cbcbcc73",
+      "client/src/components/Board/taskActionWords.ts": "b92d7f4a548a53b65e10cca47eba4bdad4073e0e25f965ba0adf4eae2a651c71",
+      "client/src/components/Board/taskChoices.ts": "6efde066175b3b8bca6ee7335d60aee3b324a1a1d5e409f2bb7f1543d55745af",
+      "client/src/components/Board/taskMedia.ts": "c7df324360a961edb130f7c7bcbd0613a70ab96a24cc556e4781a368cb9189fa",
+      "client/src/components/Board/useBoardMotion.ts": "8dbc2118158b32caa5d1069c9e29f1a51529d19dd72529b6f8da00e17902d8ad",
+      "client/src/components/Board/useTaskBrowserGroupLayout.tsx": "b30244e38ce1a7ad575daf1fbefb8abea0ab62e40b1357127c742882efb1cee3",
+      "scripts/board-cases.ts": "a32b8a5aba3a17819a0916143b8aea3aa63322f05d725df50feb40b59a951a70",
+      "scripts/server-reload-gate.sh": "d05aea3d1330dd00bbc2aa675d507b87073e2a56aeb9ee5e7f39a8b542742169",
+      "scripts/start-prod.sh": "e09b6b57f032ee557a60552f615e739fffbcf4c210b609d283904ae4da6fb23d",
+      "server/lib/ask-user-bridge.ts": "ecd2323a1dd4620b2e44d9faa565fbc4160c733a7a4cb68c15259ec099462fbb",
+      "server/lib/autonomy-mode.ts": "b88477ef2a07f7ba6507d965e9cc6762b17141ae637dec2ab37996aba22526ef",
+      "server/lib/human-hold-events.ts": "94ea2730a3a66a47cc5cebc0cc58349db45a0a267b2dc607bc14225cb024d15b",
+      "server/lib/human-hold.test.ts": "a54c7a37a714b33bd13748d7b680ad16c2c6f3a53b9ed590cad91ca6f573aca9",
+      "server/lib/human-hold.ts": "18e85ecaccc22b35d24798b1bef72923ac2b50faaf1d8634b9c9d75d886e5c5c",
+      "server/lib/permission-bridge.test.ts": "4428a0bcf07c6ad85a849fb289fb23e2f91a1b8466190666728ad634485c448c",
+      "server/lib/permission-bridge.ts": "0d2be3ab822ba878275a12285db1cf468d9a13eeb7936a7547b7c9f594255962",
+      "server/lib/plan-approval.test.ts": "81a2bc43cbfffc44306f97d374abf3c514654a242fd65e89544e6f7ef53d1812",
+      "server/lib/plan-approval.ts": "6bd70d1d3b0675cbefc8e404625df99013355238a8e64acdbf120f0daab7bfdb",
+      "server/lib/turn-deadline.ts": "f149f5bea7b03a1dbcc2ae81b870afc0db691f5b31dcd37b8193daca0bfc11d8",
+      "server/mcp/approval-prompt.test.ts": "edcf630d8085b39f90f7feb50fb0a15effd02c9e6eb6132372a3fb8f2004d2fb",
+      "server/mcp/topics-mcp-server.ts": "ca6d5f4bb2ce14610bded15e26859e3bff0615891ad6d16eb900d4d5a6043b5b",
+      "server/providers/ask-user-detector.test.ts": "42f05159e98a09309aa0935dff1756cbe095b1829ca55869d4a84157e8b16c1e",
+      "server/providers/ask-user-detector.ts": "274e10e9b09db5397825a6faa1e3da7b661870fc5b4e09e2c927133e1fc9ade9",
+      "server/providers/ask-user-flow.test.ts": "fca06f5eacb7dfef6fd65f358de443b7f4cabe95210082ab1acceed9a71f0f60",
+      "server/providers/claude-code-abort-exit.test.ts": "ab019148830a98d72a998b798767bc70cff80f18c401a526301c34fc9cec0ff5",
+      "server/providers/claude-code-context-size.test.ts": "bcce52dca7150ba7aeb36bc0788bd4fd655f450185edac995cd2758045264ac0",
+      "server/providers/claude-code-inactivity.test.ts": "b51d513d71ea2bf1008e9e298902f58ef3a0dc7aeba51c6cf02f26b7ee6bafed",
+      "server/providers/claude-code.ts": "ad62077ca2abafb8f60347e42d5d421af6c1f683af290335703679d0def39564",
+      "server/providers/turn-watchdog.test.ts": "fca10a00ed3b2a6faa614889f041764986417f62515d268331762e3dca4a6a40",
+      "server/routes/tasks.test.ts": "53df324ac8b617116a57e30b9e4258dbb47a796a9b805497e265b68579c91185",
+      "server/routes/tasks.ts": "15aea9b1a82931ec1445b5b1364184e6ce51c85734940a7d5d2b01022e12c108",
+      "server/routes/topics.ts": "a6d32c2330bd1a7962cf5b0df6a5efa3090ac57d4843680ea3f7b8ee210a7a96",
+      "server/services/task-dispatcher.test.ts": "d3e5a459904805847ff89ad2c7850938028cdecfb9d2f414e902b84ebcb6e42c",
+      "server/services/task-dispatcher.ts": "02cc55c7705662afc8a60361efd995bbff233517fd3cf614ee855dd46df22e4a",
+      "server/services/tasks.ts": "6fb9c960056f48171e45c8ec73b14b6317f426b983beb29e605e57598608714f",
+      "server/services/transcript-usage.ts": "9ae1b6c15f7162f81eb4d12b23453a60e9ac22b5dd26173faedc093554aa38a8"
+    }
+  },
+  "cases": [
+    {
+      "id": "1",
+      "title": "L'agente fa una domanda",
+      "coverage": "workaround",
+      "humanActions": 1,
+      "note": "verdetto della matrice: partial → 'workaround' nello schema di board-vs-chat: una strada esiste, ma non sulla superficie della board. GESTO: canale (a): 1 click sul bottone dell'opzione sulla card (→ POST /review reject+comment → reviewDecision + dispatcher.resume). canale (b): 1 click «apri tab» + 1 click sull'opzione = 2. BOARD: DUE canali, e solo uno arriva sulla card. (a) Il canale della board — comment_task(options=[…]) + status=review: il server compone lui il blocco ```question, la card lo rende con un bottone per opzione e il chip diventa needs_input («serve te»). (b) mcp__topics__ask_user_question NON è escluso per gli agenti di dispatch: un agente può aprire il pannello IN CHAT a metà turno — lì il turno resta vivo (isHumanHold disarma watchdog, reaper e tetto di vita). Fino al 2026-08-09 la card restava 'working' e non mostrava niente; ora il dispatcher annuncia l'attesa con l'evento TRANSITORIO `task:awaiting-human` (server/lib/human-hold-events.ts). Transitorio e non un chip in DB: `needs_input` persistito faceva uscire il task dalla porta del recupero orfani e lo congelava dopo un riavvio. Resta 'workaround' perche' la RISPOSTA si da' comunque nel tab della sessione, non dalla card. CHAT: Il pannello a bottoni è nativo nel thread; il turno resta bloccato sulla risposta JSON-RPC del bridge.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 1",
+        "exitCode": 0,
+        "expectExit": 0,
+        "output": "9 prove eseguite (9 verdi, 0 rosse), 0 saltate\n✓ [bun-test] comment_task(options) → il SERVER compone il blocco ```question (unico scrittore) — bun test server/routes/tasks.test.ts -t \"server-composed question block\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] una domanda come ultima parola dell'agente ribalta il chip su needs_input — bun test server/services/task-dispatcher.test.ts -t \"flips the chip to needs_input\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] il giro completo del pannello in chat: tool_use → pending → tool_result su stdin — bun test server/providers/ask-user-flow.test.ts → 7 pass, 0 fail (exit 0)\n✓ [bun-test] il rilevatore riconosce AskUserQuestion, il bridge MCP e l'elicitation — bun test server/providers/ask-user-detector.test.ts → 14 pass, 0 fail (exit 0)\n✓ [probe] una domanda aperta tiene il turno VIVO: isHumanHold vero, e senza scadenza — probe: beginAsk → isHumanHold → cancelAsk → hold ON con domanda aperta (anche a 23h), OFF dopo cancelAsk\n✓ [probe] ask_user_question NON è tolto agli agenti di board: il canale (b) esiste davvero — probe: toolsForProfile('dispatch') → profilo dispatch: 36 tool, ask_user_question incluso; il rilevatore lo classifica 'questions'\n✓ [source] la card rende il blocco question e risponde con un reject che porta il testo — grep-assert client/src/components/Board/Card.tsx → c'è \"parseQuestionBlock\"; c'è \"answer(opt)\"; c'è \"review('reject', text)\"\n✓ [source] NEGATIVO: nessuna superficie della board conosce il pannello di domanda in-chat — grep -L {pendingAsk,userInputRequest,ask_user_question} — 40 file → 40 file letti, 0 occorrenze\n✓ [http-get] censimento: quanti task portano il chip needs_input adesso (conta, non asserisce; rossa solo se la colonna sparisce dal payload) — curl -sk https://localhost:3333/api/boards/topics-app-ar3jt5/tasks → 0 task con dispatchState=needs_input su 606"
+      }
+    },
+    {
+      "id": "2",
+      "title": "Permesso richiesto (--permission-prompt-tool)",
+      "coverage": "workaround",
+      "humanActions": 2,
+      "note": "verdetto della matrice: gap → 'workaround' nello schema di board-vs-chat: una strada esiste, ma non sulla superficie della board. GESTO: 1 click «apri tab» dalla card + 1 click su allow/deny nel thread = 2. BOARD: SEGNALATA ma non decidibile dalla card. Il pannello lo dipinge la rotta POST /api/sessions/:sk/permission sulla RIGA DI TOOL nella chat della sessione, agganciata per sessionKey+tool_use_id; nessun componente della board legge permissionRequest/awaiting_permission. Dal 2026-08-09 la card MOSTRA l'attesa (badge «aspetta te», dall'evento transitorio `task:awaiting-human`), ma mostrarla non e' deciderla: il pannello con allow/deny sta nel thread della sessione, quindi il gesto resta 'apri il tab'. Il segnale c'è ma su un'ALTRA superficie: /api/topics/streaming dichiara la sessione state='waiting' (via humanHoldAgeMs), cioè il tab dell'agente in sidebar dice «aspetta te». CHAT: Il pannello è sulla riga di tool nel thread: si decide dove si sta già guardando.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 2",
+        "exitCode": 0,
+        "expectExit": 0,
+        "output": "10 prove eseguite (10 verdi, 0 rosse), 0 saltate\n✓ [bun-test] il rendez-vous per sessionKey+tool_use_id: gambe, dispensa, alias, chiusure, TTL — bun test server/lib/permission-bridge.test.ts → 18 pass, 0 fail (exit 0)\n✓ [bun-test] `cancelled` chiude con un NO, non con un sì — bun test server/mcp/approval-prompt.test.ts -t \"chiude con un NO\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] Topics irraggiungibile oltre la grazia → deny (nessun sì per inerzia) — bun test server/mcp/approval-prompt.test.ts -t \"Topics irraggiungibile\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] un server incastrato su `pending` finisce le gambe e NEGA — bun test server/mcp/approval-prompt.test.ts -t \"finisce le gambe e nega\" → 1 pass, 0 fail (exit 0)\n✓ [probe] consegnare a una richiesta che non è aperta torna FALSO: nessun sì al buio — probe: deliverDecision/resolvePendingPermission su permission-bridge → vuoto→false, id sconosciuto→null, alias scritto→risolve, consegna→chiude\n✓ [probe] un permesso aperto disarma le reti di sicurezza, ma SOLO entro il suo TTL (2h) — probe: pendingPermissionAgeMs + isHumanHold oltre PERMISSION_TTL_MS → TTL=120min: hold ON dentro, OFF fuori; releaseHumanHold chiude entrambe le sorgenti\n✓ [probe] il canale di permesso è pubblicato SEMPRE, anche nel profilo ridotto degli agenti di board — probe: isToolAllowedForProfile('dispatch', 'approval_prompt') → --permission-prompt-tool mcp__topics__approval_prompt, chiamabile nel profilo dispatch\n✓ [source] NEGATIVO: nessuna superficie della board sa cos'è una richiesta di permesso — grep -L {permissionRequest,awaiting_permission,approval_prompt} — 40 file → 40 file letti, 0 occorrenze\n✓ [source] il segnale «aspetta te» esiste, ma sulla superficie SESSIONI — grep-assert server/routes/topics.ts → c'è \"/api/topics/streaming\"; c'è \"humanHoldAgeMs(topic.sessionKey)\"; c'è \"\\\"waiting\\\"\"\n✓ [http-get] sul campo: la rotta che porta il segnale «waiting» risponde con lo snapshot delle sessioni — curl -sk https://localhost:3333/api/topics/streaming → /api/topics/streaming → 1 sessioni nello snapshot, di cui 0 in state=\"waiting\""
+      }
+    },
+    {
+      "id": "3",
+      "title": "Guardare la sessione viva sotto il task",
+      "coverage": "covered",
+      "humanActions": 0,
+      "note": "verdetto della matrice: covered. GESTO: 0 per leggere l'anteprima sulla card/nel drawer; 1 click per aprire il tab vivo. BOARD: Sì, per intero e senza aprire niente: il drawer deriva la sessione dal task (sessionKey = 'topic:' + assignedTopicId.slice(0,8)), legge /api/history/:sk, la polla ogni 3s mentre l'agente lavora e intercala le SLICE della sessione fra un commento e l'altro, con la coda dell'ultimo messaggio come anteprima. Un click su «apri tab» porta alla chat vera, dove si può intervenire — e intervenire NON rompe il dispatch: scrivere lì è un messaggio in più sulla stessa sessione, il legame task↔topic resta. CHAT: È la chat: si guarda e si scrive nello stesso posto.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 3",
+        "exitCode": 1,
+        "expectExit": 0,
+        "output": "5 prove eseguite (4 verdi, 1 rosse), 0 saltate\n✓ [bun-test] il legame task↔topic è quello che il dispatcher usa per riprendere la STESSA sessione — bun test server/services/task-dispatcher.test.ts -t \"resume re-kicks the SAME topic with the human message\" → 1 pass, 0 fail (exit 0)\n✗ [source] il drawer deriva la sessione dal task, la legge e la polla mentre l'agente lavora — grep-assert client/src/components/Board/TaskDetail.tsx → atteso ma assente in client/src/components/Board/TaskDetail.tsx: \"setInterval(() => { void loadSession(); }, 3000)\"\n✓ [source] il dispatcher deriva la STESSA chiave: quello che il drawer legge è la sessione dell'agente — grep-assert server/services/task-dispatcher.ts → c'è \"\\\"topic:\\\" + t.assignedTopicId.slice(0, 8)\"\n✓ [http-get] censimento: quanti task hanno una sessione raggiungibile dal drawer (conta; rossa se il payload perde assignedTopicId, cioè se il binding task↔sessione sparisce) — curl -sk https://localhost:3333/api/boards/topics-app-ar3jt5/tasks → 423 task su 606 hanno assignedTopicId (→ sessione leggibile dal drawer)\n✓ [http-get] sul campo: la storia della sessione di un task vero è leggibile dal suo binding — curl -sk https://localhost:3333/api/history/topic%3Ae7c2e69b?limit=5 → topic:e7c2e69b → 5 messaggi (derivato da assignedTopicId del task 8d018b03)"
+      }
+    },
+    {
+      "id": "4",
+      "title": "Ciclo di feedback su un task in review",
+      "coverage": "covered",
+      "humanActions": 1,
+      "note": "verdetto della matrice: covered. GESTO: 1 click sull'opzione, oppure 1 invio di testo nel campo della card. Sul thread di uno STEP: 1 click per aprire il drawer + 1 invio = 2. BOARD: UNA richiesta, un gesto. Il click su un'opzione (o l'Invio nel campo «Rispondi…») è un POST /review con decision='reject' e il testo come comment: il server chiama reviewDecision(reject) — che riporta il task a in_progress — e SOLO DOPO dispatcher.resume sulla STESSA sessione. L'ordine è dentro una sola richiesta, quindi dall'interfaccia non si può sbagliare. Sbagliarlo si può da API grezza: POST /comments risveglia l'agente solo se la radice è in review o in_progress — un commento su un task in todo/backlog resta una nota che l'agente non vedrà mai. A turno VIVO il resume non si perde: viene bufferato (pendingResume) e consegnato al confine del turno. CHAT: Si scrive nel composer: 1 invio di testo. Se il turno è in volo la CLI accoda il messaggio.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 4",
+        "exitCode": 0,
+        "expectExit": 0,
+        "output": "9 prove eseguite (9 verdi, 0 rosse), 0 saltate\n✓ [bun-test] un commento su uno STEP di una radice in review ri-calcia l'agente (reject + resume col riferimento allo step) — bun test server/routes/tasks.test.ts -t \"comment on a STEP of a root in review re-kicks\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] aggiungere uno step sotto una radice in review ri-calcia l'agente senza cerimonie — bun test server/routes/tasks.test.ts -t \"adding a step under a root in review re-kicks the agent\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] resume riparte sulla STESSA sessione col messaggio umano — bun test server/services/task-dispatcher.test.ts -t \"resume re-kicks the SAME topic with the human message\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] a turno VIVO il messaggio è bufferato e consegnato al confine del turno (non perso, non doppio) — bun test server/services/task-dispatcher.test.ts -t \"buffers a resume landing while the turn is in flight\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] senza legame al topic il resume è un no-op: non nasce un agente nuovo per un commento — bun test server/services/task-dispatcher.test.ts -t \"resume is a no-op when the task has no bound topic\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] gli allegati del commento arrivano all'agente ripreso come path su disco — bun test server/routes/tasks.test.ts -t \"media reaches the thread AND the resumed agent\" → 1 pass, 0 fail (exit 0)\n✓ [source] ORDINE nella rotta /review: reviewDecision PRIMA, dispatcher.resume DOPO — grep-assert server/routes/tasks.ts → const task = svc.reviewDecision({ precede dispatcher.resume(bReview.taskId\n✓ [source] il risveglio da commento è recintato: solo review o in_progress (altrimenti si sveglierebbe un agente per niente) — grep-assert server/routes/tasks.ts → c'è \"(root.status === \\\"review\\\" || root.status === \\\"in_progress\\\")\"\n✓ [source] la card manda il testo come reject: rispondere È il ciclo di feedback — grep-assert client/src/components/Board/Card.tsx → c'è \"const answer = (text: string) => review('reject', text);\"; c'è \"onKeyDown\""
+      }
+    },
+    {
+      "id": "5",
+      "title": "Consegna senza commento di sintesi",
+      "coverage": "covered",
+      "humanActions": 0,
+      "note": "verdetto della matrice: covered. GESTO: 0 — il testo arriva da solo sulla card; la review resta 1 click. BOARD: Due reti, non una — e NESSUNA si chiama ensureAgentSummary (quel nome non esiste nel repo: la funzione da citare è recoverAgentWords in task-dispatcher.ts). (a) Auto-consegna: il gate di servizio review_needs_summary RIFIUTA con 409 una review senza un commento fresco di QUESTO turno — l'agente deve scrivere le sue parole. (b) Consegna di sistema: se il turno muore prima della review, recoverAgentWords specchia l'ULTIMA prosa della sessione DENTRO la nota di sistema (attribuzione onesta: mai spacciata per un commento dell'agente) e il task va comunque in review. Solo un task che non ha prodotto NIENTE — né commento fresco né parole in sessione — viene parcheggiato come failed. CHAT: Non esiste il problema: l'ultimo messaggio È la consegna, si legge nel thread.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 5",
+        "exitCode": 0,
+        "expectExit": 0,
+        "output": "7 prove eseguite (7 verdi, 0 rosse), 0 saltate\n✓ [bun-test] una consegna muta rimbalza con 409 review_needs_summary, e un commento la sblocca — bun test server/routes/tasks.test.ts -t \"review opens approval; agent → done is 409\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] le ultime parole dell'agente sono RECUPERATE nella nota di sistema quando il turno muore prima della review — bun test server/services/task-dispatcher.test.ts -t \"RECOVERS the agent's last words into the SYSTEM note\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] un task lavorato ma senza turni residui va all'umano in review, non a failed — bun test server/services/task-dispatcher.test.ts -t \"HANDS an exhausted-but-worked task to review\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] col commento fresco già lì non si specchia niente (nessun doppione) — bun test server/services/task-dispatcher.test.ts -t \"does NOT recover into the note when the agent already left a fresh comment\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] chi non ha prodotto NIENTE viene parcheggiato: la rete non inventa un lavoro — bun test server/services/task-dispatcher.test.ts -t \"still parks when the agent produced NOTHING\" → 1 pass, 0 fail (exit 0)\n✓ [probe] il nome citato nel brief non esiste: la funzione vera è recoverAgentWords — probe: grep ensureAgentSummary su server/ + client/ → 0 occorrenze di ensureAgentSummary; recoverAgentWords + deliverToReviewBySystem presenti\n✓ [http-get] censimento: quante consegne sono d'agente e quante di sistema (conta; rossa se le colonne che distinguono le due strade spariscono dal payload) — curl -sk https://localhost:3333/api/boards/topics-app-ar3jt5/tasks → deliveredBy: agent=245, system=145; dispatchState=failed: 0"
+      }
+    },
+    {
+      "id": "6",
+      "title": "Plan mode e turno in attesa di una persona",
+      "coverage": "workaround",
+      "humanActions": 1,
+      "note": "verdetto della matrice: partial → 'workaround' nello schema di board-vs-chat: una strada esiste, ma non sulla superficie della board. GESTO: 1 click sull'opzione «Approva il piano» sulla card. BOARD: Plan mode sulla board NON è il plan mode della CLI: è il flag planFirst del task, che riscrive il kickoff («analizza, NON implementare, poi comment_task(options=[Approva il piano, Da rivedere]) e vai in review»). Il piano torna come una domanda normale sulla card, e l'approvazione è un click. L'attesa umana vera (human-hold) resta un fatto di SESSIONE: copre domanda e permesso con la stessa porta, ma con due orologi diversi — la domanda non scade mai, il permesso vale come attesa solo entro 2h. CHAT: Plan mode vero: a fine turno shouldAskPlanApproval trasforma il piano nel pannello di approvazione, con l'opzione consigliata e l'avviso che l'autonomia cambia.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 6",
+        "exitCode": 1,
+        "expectExit": 0,
+        "output": "6 prove eseguite (5 verdi, 1 rosse), 0 saltate\n✓ [bun-test] il piano diventa una domanda normale: il pannello che c'è già la sa rendere — bun test server/lib/plan-approval.test.ts → 14 pass, 0 fail (exit 0)\n✓ [bun-test] il kickoff plan-first pretende il piano in review PRIMA di implementare — bun test server/services/task-dispatcher.test.ts -t \"plan-first kickoff demands a plan in review BEFORE implementing\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] human-hold: le due sorgenti sono lo stesso fatto, con due orologi diversi — bun test server/lib/human-hold.test.ts → 10 pass, 0 fail (exit 0)\n✓ [probe] la porta unica regge: domanda e permesso insieme, e l'esenzione si misura sulla PIÙ VECCHIA — probe: beginAsk + beginPermission → humanHoldAgeMs → età = max(domanda 10min, permesso 1min) = 10min; releaseHumanHold chiude entrambe\n✗ [source] il flag planFirst è ciò che riscrive il kickoff, e chiede opzioni cliccabili — grep-assert server/services/task-dispatcher.ts → atteso ma assente in server/services/task-dispatcher.ts: \"\\\"Approva il piano\\\", \\\"Da rivedere\\\"\"\n✓ [http-get] censimento: quanti task sono stati messi in plan-first (conta; rossa se la colonna planFirst sparisce dal payload) — curl -sk https://localhost:3333/api/boards/topics-app-ar3jt5/tasks → 16 task con planFirst su 606"
+      }
+    },
+    {
+      "id": "7",
+      "title": "Turno lungo: watchdog, autocompact, reaper d'inattività",
+      "coverage": "covered",
+      "humanActions": 0,
+      "note": "verdetto della matrice: covered. GESTO: 0 — nessuna: le reti sono automatiche. BOARD: Gli stessi quattro orologi della chat, più due reti che esistono SOLO per il dispatch. Gli orologi: watchdog del turno, tetto di vita del figlio, reaper della pool fra un turno e l'altro, grazia sul rate-limit — tutti e quattro chiedono a isHumanHold prima di mordere, e il reaper è quello che l'esenzione l'ha presa per ultimo. L'autocompact non è silenzio sospetto: la dimensione post-compaction si legge dalla PRIMA chiamata dopo il divisore, e un contesto pieno si riprende sulla stessa sessione dicendolo (non è un fallimento). Le due reti in più: il tetto di ritentativi (default 2, con backoff) e lo sweep di liveness che seppellisce un run solo dopo DUE sonde morte consecutive — «non lo so» non è «è morto». CHAT: Stessi orologi, nessuna rete di ripresa: un turno che muore lascia la chat com'è e tocca a te riscrivere.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 7",
+        "exitCode": 0,
+        "expectExit": 0,
+        "output": "9 prove eseguite (9 verdi, 0 rosse), 0 saltate\n✓ [bun-test] watchdog: silenzio oltre la finestra uccide, ma una domanda in volo NON muore per quanto lungo sia il silenzio — bun test server/providers/turn-watchdog.test.ts → 4 pass, 0 fail (exit 0)\n✓ [bun-test] reaper d'inattività: mai durante un turno, riarmato dopo, mai su un processo morto — bun test server/providers/claude-code-inactivity.test.ts → 3 pass, 0 fail (exit 0)\n✓ [bun-test] autocompact: la dimensione del contesto si legge per chiamata, non sommando il turno — bun test server/providers/claude-code-context-size.test.ts → 4 pass, 0 fail (exit 0)\n✓ [bun-test] un figlio vivo ma muto durante un auto-compact non è un turno morto — bun test server/providers/claude-code-abort-exit.test.ts -t \"mute during auto-compact\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] il CONTESTO PIENO si riprende sulla stessa sessione e lo dice: non è un fallimento — bun test server/services/task-dispatcher.test.ts -t \"il CONTESTO PIENO si riprende e lo dice\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] una sessione VIVA ma muta non viene mai toccata (pensare a lungo non è morire) — bun test server/services/task-dispatcher.test.ts -t \"una sessione VIVA ma muta non viene mai toccata\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] un probe che non sa, o che lancia, non seppellisce niente (fail-safe) — bun test server/services/task-dispatcher.test.ts -t \"non è 'è morto'\" → 1 pass, 0 fail (exit 0)\n✓ [probe] il turno tenuto fermo da una persona è ESENTE da tutti gli orologi, tramite una porta sola — probe: isHumanHold nei siti di armamento (claude-code.ts) → 4 punti interrogano isHumanHold; deadline + reaper entrambi coperti\n✓ [http-get] censimento: quanti task hanno consumato più di un turno (conta; rossa se la colonna dispatchAttempts sparisce dal payload) — curl -sk https://localhost:3333/api/boards/topics-app-ar3jt5/tasks → 178 task con dispatchAttempts > 1 su 606 (turni ripresi dopo un'interruzione)"
+      }
+    },
+    {
+      "id": "8",
+      "title": "Reload del server durante un turno dispatchato",
+      "coverage": "covered",
+      "humanActions": 0,
+      "note": "verdetto della matrice: covered. GESTO: 0 — la ricucitura è automatica. BOARD: È il caso in cui la board vince di netto. Prima del reload c'è un CANCELLO (scripts/server-reload-gate.sh, ~30ms): se l'albero dei moduli non si risolve il giro si salta e il server vecchio resta su. Dopo il reload, reconcile ricuce i task orfani con quattro strade distinte: se una sessione del broker è sopravvissuta si RIATTACCA in place; se il topic è vivo ma la sessione no si RIPRENDE su quella sessione (senza bruciare un tentativo); se il topic è morto si ri-dispaccia da capo; con l'interruttore globale spento si rimette in coda senza chip appesi. E il giro è idempotente sotto il poll: un turno ripreso non si sdoppia. CHAT: La chat non ha reconcile: al reload il turno in volo si perde e il messaggio resta senza risposta — è chi lo riscrive a rimetterlo in piedi.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 8",
+        "exitCode": 0,
+        "expectExit": 0,
+        "output": "7 prove eseguite (7 verdi, 0 rosse), 0 saltate\n✓ [bun-test] un riavvio NON è un fallimento: l'orfano si rimette sempre in coda, il tentativo si rimborsa — bun test server/services/task-dispatcher.test.ts -t \"ALWAYS requeues a restart orphan\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] l'orfano che stava lavorando RIPRENDE sulla sua sessione, senza requeue e senza bruciare un tentativo — bun test server/services/task-dispatcher.test.ts -t \"RESUMES a working restart-orphan on its own session\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] se una sessione del broker è sopravvissuta al riavvio, si RIATTACCA in place — bun test server/services/task-dispatcher.test.ts -t \"REATTACHES in place\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] sotto il poll il giro è idempotente: un turno ripreso non viene doppiato — bun test server/services/task-dispatcher.test.ts -t \"reconcile is idempotent under the poll\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] se il topic è morto durante il buio, si ri-dispaccia da capo — bun test server/services/task-dispatcher.test.ts -t \"whose topic died during the downtime\" → 1 pass, 0 fail (exit 0)\n✓ [probe] il cancello del reload esiste, è eseguibile e ADESSO dice verde sull'albero di HEAD — probe: scripts/server-reload-gate.sh (eseguito) → exit 0 in 785ms\n✓ [source] il watcher di produzione passa dal cancello prima di segare il server che sta lavorando — grep-assert scripts/start-prod.sh → scripts/server-reload-gate.sh precede kill -TERM \"$SP\""
+      }
+    },
+    {
+      "id": "9",
+      "title": "Cosa NON si può fare dalla board (e in chat sì)",
+      "coverage": "workaround",
+      "humanActions": 2,
+      "note": "verdetto della matrice: gap → 'workaround' nello schema di board-vs-chat: una strada esiste, ma non sulla superficie della board. GESTO: Il costo del buco è +1 gesto di navigazione (aprire il tab) sui casi (a) e (b). BOARD: L'elenco onesto, in ordine di quanto costa: (a) DECIDERE UN PERMESSO — la card non lo mostra e non lo sa: serve aprire il tab (caso 2). (b) RISPONDERE A UN PANNELLO ask_user_question aperto a metà turno — stessa storia: la card lo SEGNALA (evento `task:awaiting-human`) ma non ci si puo' rispondere sopra (caso 1b). (c) FERMARE senza distruggere — POST /stop parcheggia il task in backlog, lo SLEGA dal topic e non lo rimette in coda; in chat un ESC interrompe il turno e la sessione resta dov'è, pronta a ripartire. (d) INTERVENIRE SUBITO a turno vivo — un commento è bufferato fino al confine del turno; nella chat della sessione si scrive e basta. (e) ORCHESTRARE — sotto-agenti (spawn/send/read/stop_agent), chat cross-topic, navigazione topic/progetto e import dei cookie di Chrome sono TOLTI al profilo dispatch: un agente di board non può fare fan-out né cambiare stanza. (f) CAMBIARE MODELLO O EFFORT a metà lavoro — si scelgono al dispatch e restano; nella chat il picker è lì. (g) I COMANDI SLASH e gli allegati arbitrari: sulla board un allegato deve stare sotto ~/.topics/media/ o nel workspace, o il commento viene rifiutato. CHAT: Tutto quanto sopra è a portata di composer, nello stesso posto in cui si legge.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 9",
+        "exitCode": 1,
+        "expectExit": 0,
+        "output": "7 prove eseguite (6 verdi, 1 rosse), 0 saltate\n✗ [probe] (e) il profilo dispatch TOGLIE davvero l'orchestrazione: elenco misurato, non dedotto — probe: toolsForProfile('dispatch') vs toolsForProfile(undefined) → atteso tolto al profilo dispatch, ma c'è ancora: read_agent\n✓ [bun-test] (c) POST /stop parcheggia in backlog e ABORTA il turno: non è una pausa, non c'è auto-requeue — bun test server/routes/tasks.test.ts -t \"POST stop parks the task\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] (d) a turno vivo il commento NON entra subito: è bufferato fino al confine del turno — bun test server/services/task-dispatcher.test.ts -t \"buffers a resume landing while the turn is in flight\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] (g) un allegato fuori dall'allowlist è SCARTATO in scrittura, non solo nascosto — bun test server/routes/tasks.test.ts -t \"media outside the /api/media allowlist is DROPPED\" → 1 pass, 0 fail (exit 0)\n✓ [source] (a)+(b) NEGATIVO su tutta la superficie board: né permessi né pannelli di domanda in-chat — grep -L {permissionRequest,awaiting_permission,pendingAsk,userInputRequest} — 40 file → 40 file letti, 0 occorrenze\n✓ [source] (f) NEGATIVO: la card non ha un selettore di modello/effort — sono decisi al dispatch — grep -L {ProviderModelPicker,setModel(,onChangeEffort} — 1 file → 1 file letti, 0 occorrenze\n✓ [source] (f) modello ed effort si scelgono al dispatch e viaggiano nel topic dell'agente — grep-assert server/services/task-dispatcher.ts → c'è \"task.model\"; c'è \"effort\""
+      }
+    },
+    {
+      "id": "10",
+      "title": "Cosa si può dalla board e NON in chat",
+      "coverage": "covered",
+      "humanActions": 1,
+      "note": "verdetto della matrice: covered. GESTO: 1 click per «Landa su main»; 0 per tutto il resto (è automatico). BOARD: (a) WORKTREE ISOLATO — ogni task lavora in un albero suo; se il worktree serve e non c'è, il task viene PARCHEGGIATO invece di andare a scrivere nella working tree condivisa. (b) PARALLELISMO GOVERNATO — un tetto di concorrenza unico per macchina e una coda servita per priorità (4 prima, età come spareggio). (c) STORICO E CONSUMO PER TASK — agent_ms, agent_tokens e agent_cache_read_tokens restano scritti sulla riga del task: dopo, si può chiedere quanto è costato QUEL lavoro. In chat non c'è la riga a cui attaccarlo. (d) ANTEPRIMA DURATURA — previewImage (screenshot o VIDEO) resta sulla card quando la sessione è morta da un pezzo; l'output_url del dev server dell'agente no, è effimero e il kickoff lo dice. (e) CHECKS PRE-REVIEW automatici nel worktree del task: rossi → la consegna viene rifiutata con l'output. (f) LAND LOCALE come scelta di un'opzione: il merge su main lo fa il sistema, l'agente non fa mai git merge/push. CHAT: Una chat non ha un worktree suo, non ha una coda, non lascia un consuntivo e non conserva un'anteprima.",
+      "proof": {
+        "kind": "command",
+        "cmd": "bun scripts/board-cases.ts --case 10",
+        "exitCode": 0,
+        "expectExit": 0,
+        "output": "9 prove eseguite (9 verdi, 0 rosse), 0 saltate\n✓ [bun-test] (a) se il worktree serve e non c'è, il task viene PARCHEGGIATO (non gira in place) — bun test server/services/task-dispatcher.test.ts -t \"when a worktree is required but unavailable\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] (a) e in place ci gira solo se la board lo ha scelto — bun test server/services/task-dispatcher.test.ts -t \"when the board opts out\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] (b) il tetto di concorrenza è rispettato — bun test server/services/task-dispatcher.test.ts -t \"respects the concurrency cap\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] (b) la coda serve prima le priorità alte, età come spareggio — bun test server/services/task-dispatcher.test.ts -t \"serves the queue by priority\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] (c) ogni fine turno scrive sul task il DELTA di orologio e di consumo (billable e cache-read SEPARATI) — bun test server/services/task-dispatcher.test.ts -t \"books wall-clock\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] (e) checks rossi → 409 con l'OUTPUT del comando, e il task NON entra in review — bun test server/routes/tasks.test.ts -t \"409 con L'OUTPUT del comando\" → 1 pass, 0 fail (exit 0)\n✓ [bun-test] (f) scegliere «Landa su main» approva e fa il merge: non è un reject/resume — bun test server/routes/tasks.test.ts -t \"Landa su main\" → 2 pass, 0 fail (exit 0)\n✓ [probe] (c) le due colonne del consumo esistono e sono SEPARATE, con la data che le rende comparabili — probe: migration 048 + colonne sul task → agent_cache_read_tokens separata da agent_tokens; soglia applicata 2026-07-15T10:52:05.319Z (schema_migrations.applied_at = 2026-07-15T10:52:05.319Z); i valori PRIMA sono gonfiati ~2,4×\n✓ [http-get] censimento: (c)+(d) quanto storico esiste. Conteggio grezzo sul payload della board (denominatore = task con agentTokens>0), non l'aritmetica dei token: quella è di scripts/board-vs-chat.ts, che legge il transcript. Qui serve solo a dire che la riga esiste; è rossa se le colonne dei token spariscono dal payload. — curl -sk https://localhost:3333/api/boards/topics-app-ar3jt5/tasks → 432/606 task con agentTokens>0; 429 post-048 (comparabili), 3 pre-048 (gonfiati ~2,4×, da escludere); 4 senza cache-read registrato; 296 con previewImage"
+      }
+    }
+  ]
+}

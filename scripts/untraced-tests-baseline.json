@@ -1,0 +1,12 @@
+{
+ "$schema": "untraced-tests-v1",
+ "_comment": [
+  "File di test che non dichiarano quale requisito coprono, tollerati.",
+  "SCENDE SOLTANTO: un file che guadagna un `@covers` (o l'annotazione",
+  "Playwright `type: \"spec\"`) esce da qui e non puo' rientrare.",
+  "Un file NUOVO senza dichiarazione e' rosso, e la cura non e' aggiungerlo",
+  "a questa lista: e' scrivere il requisito che quel test prova gia'."
+ ],
+ "count": 0,
+ "files": []
+}

@@ -1,0 +1,45 @@
+--- a/db.go
++++ b/db.go
+@@ -1316,16 +1316,36 @@
+ 		return err
+ 	}
+ 
+-	// Copy shadow WAL before checkpoint to copy as much as possible.
++	// PATCH (lost-frames race): hold the write lock across the copy and the
++	// checkpoint. Upstream copies, then checkpoints with no lock: a frame the
++	// application commits in between is backfilled into the database, the WAL
++	// restarts on the next write, and the frame never reaches the replica. The
++	// restore then applies later frames on top of a stale page (malformed
++	// image). The checkpoint runs PASSIVE on another pooled connection, since
++	// RESTART and TRUNCATE would wait on the writer lock held here.
++	wtx, err := db.db.BeginTx(ctx, nil)
++	if err != nil {
++		return fmt.Errorf("begin checkpoint write lock: %w", err)
++	}
++	if _, err := wtx.ExecContext(ctx, `INSERT INTO _litestream_lock (id) VALUES (1);`); err != nil {
++		_ = rollback(wtx)
++		return fmt.Errorf("checkpoint write lock: %w", err)
++	}
+ 	if _, _, err := db.copyToShadowWAL(shadowWALPath); err != nil {
++		_ = rollback(wtx)
+ 		return fmt.Errorf("cannot copy to end of shadow wal before checkpoint: %w", err)
+ 	}
+-
+-	// Execute checkpoint and immediately issue a write to the WAL to ensure
+-	// a new page is written.
+-	if err := db.execCheckpoint(mode); err != nil {
++	if err := db.execCheckpoint(CheckpointModePassive); err != nil {
++		_ = rollback(wtx)
+ 		return err
+-	} else if _, err = db.db.Exec(`INSERT INTO _litestream_seq (id, seq) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET seq = seq + 1`); err != nil {
++	}
++	if err := wtx.Rollback(); err != nil {
++		return fmt.Errorf("release checkpoint write lock: %w", err)
++	}
++	_ = mode
++
++	// Issue a write so the fully backfilled WAL restarts.
++	if _, err = db.db.Exec(`INSERT INTO _litestream_seq (id, seq) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET seq = seq + 1`); err != nil {
+ 		return err
+ 	}
+ 

@@ -1,0 +1,69 @@
+---
+/**
+ * Every release.
+ *
+ * Three things changed here at once, and they were the same mistake three
+ * times. It pulled a second type pairing off Google Fonts — a render-blocking
+ * stylesheet, for a page that already had three families loaded; it carried
+ * five decorative layers belonging to a backdrop that no longer exists; and its
+ * list was written by JavaScript at runtime, so 127 versions of dated release
+ * notes were invisible to every crawler and to anything summarising the site.
+ * The page is now rendered, on the site's own type, with nothing in the head it
+ * does not use.
+ *
+ * The URL was /changelog.html and is now /changelog; public/_redirects keeps the
+ * old one working, because it is linked from the home page and from og:url.
+ */
+import Base from '../layouts/Base.astro';
+import ChangelogList from '../components/ChangelogList.astro';
+import IconSprite from '../components/IconSprite.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import { versions, latestDate } from '../lib/changelog';
+
+const all = versions();
+const updated = latestDate();
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'WebPage',
+  name: 'Topics changelog',
+  url: 'https://topics.armonia.io/changelog',
+  description: `Every Topics release, version by version. ${all.length} of them.`,
+  ...(updated ? { dateModified: updated } : {}),
+  publisher: { '@type': 'Organization', name: 'Armonia', url: 'https://armonia.io' },
+  inLanguage: 'en',
+};
+---
+
+<Base
+  title="Changelog · Topics"
+  description="Every Topics release, version by version: new features, fixes and performance improvements for the agent-first desktop workspace."
+  ogDescription="Every Topics release, version by version."
+  path="/changelog"
+  bodyClass="cl-page"
+  jsonLd={jsonLd}
+>
+  <IconSprite />
+
+  <div class="grain" aria-hidden="true"></div>
+
+  <SiteHeader current="changelog" />
+
+  <main id="top">
+    <header class="cl-page-hero">
+      <span class="eyebrow">changelog</span>
+      <h1>Every release, in full.</h1>
+      <p>
+        {all.length} versions{updated ? `, the most recent on ${updated}` : ''}. Topics ships
+        continuously, and every merge to main goes out through the auto-updater.
+      </p>
+    </header>
+
+    <ChangelogList level={2} />
+  </main>
+
+  <SiteFooter />
+
+  <script>import '../scripts/site';</script>
+</Base>

@@ -1,0 +1,36 @@
+{
+  "name": "topics-landing",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/mdx": "^7.0.5",
+    "@astrojs/rss": "^4.0.19",
+    "@astrojs/sitemap": "^3.7.3",
+    "astro": "7.4.12",
+    "astro-expressive-code": "^0.44.1",
+    "unist-util-visit": "^5.1.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.10",
+    "typescript": "^6"
+  },
+  "overrides": {
+    "devalue": "^5.9.4",
+    "fast-uri": "^3.1.9",
+    "js-yaml": "^4.3.2",
+    "nanoid": "^3.3.18",
+    "sharp": "^0.35.4",
+    "svgo": "^4.1.0",
+    "undici": "^8.12.2",
+    "vite": "^8.2.4",
+    "zod": "^4.6.6",
+    "fast-xml-parser": "^5.12.1",
+    "css-what": "^8.1.0"
+  }
+}

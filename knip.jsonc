@@ -1,0 +1,597 @@
+// Knip esce 0 con 0 orfani, test inclusi come uso; il codice morto in
+// produzione non è misurato. I test sono entrypoint (`entry` qui sotto, anche
+// nel workspace `client`), quindi un file o un export che vive solo perché lo
+// importa un test conta come usato: «zero morti» qui vuol dire «nessuno che
+// nemmeno un test nomini», non «tutto ciò che è spedito serve». Noti, vivi
+// solo per i test: `client/src/lib/reloadSites.ts` e
+// `client/src/lib/settingsHomes.ts`. Nessuno è stato cancellato: la misura
+// vera del codice di produzione non raggiunto richiederebbe di togliere i test
+// dagli entrypoint, e non lo si è fatto.
+//
+// Gli unici avvisi che restano sono
+// «configuration hints» e sono VOLUTI: knip chiama "ridondanti" i pattern che
+// coincidono coi suoi default (`server.ts`, `src/main.tsx`, i config di Vite),
+// ma qui gli entrypoint stanno scritti perché questo file è anche la mappa di
+// cosa entra nel grafo — toglierli affiderebbe la copertura a un default che
+// può cambiare sotto. L'ultimo, su `.css`, dice solo che knip non segue gli
+// import dei fogli di stile: servirebbe un plugin, e non ci sono CSS orfani da
+// cercare. Gli hint NON contano nell'exit code: misurato, `check:deadcode`
+// esce 0 stampando tutti e otto.
+//
+// La versione di knip è PINNATA in package.json (devDependency esatta) e il
+// gate lancia il binario locale, non `bunx knip`. Non è pignoleria: `bunx`
+// scarica l'ultima, e sullo STESSO albero (main e110b4c2, deps fresche)
+// knip@5 e knip@6 danno due verdetti diversi — 5 elenca un file inutilizzato,
+// un binario non dichiarato (`python3`) e cinque export/tipi morti, di cui
+// almeno due sono falsi positivi (usi via `await import()` e via namespace);
+// 6 ne trova uno solo, vero. È il motivo per cui questo cancello ha dato tre
+// esiti diversi a tre misure diverse, e la stessa lezione già scritta sopra
+// `typecheck` in ci.yml («usa il tsc pinnato, `bunx tsc` può prendere un major
+// nuovo»). Chi alza la versione lo fa in un commit che si vede.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      // `!` = "this IS an entrypoint, even though nothing imports it".
+      // Everything marked so is reached from OUTSIDE the import graph:
+      // a shell command, a launchd job, or Claude Code's hook settings.
+      //
+      // AGGIUNGI UNO SCRIPT CHE SI LANCIA A MANO (una sonda, un banco, una
+      // misura)? La voce qui sotto va nello STESSO commit che aggiunge il file,
+      // con accanto la riga che dice come si lancia. Senza, `check:deadcode` è
+      // rosso — e ha ragione: per knip un file che nessuno importa È codice
+      // morto. L'11/08 tre card di fila hanno lasciato main rosso proprio così
+      // (`scripts/mcp-cap-bench/`, `decompose.ts` + `prefix-probe.ts`,
+      // `scripts/webrtc-probe.ts`).
+      "entry": [
+        "server.ts!",
+        // The entry the SHIPPED binary is compiled from (scripts/build-server-sidecar.sh):
+        // it picks between being the server and being the ai-bridge daemon.
+        "server/sidecar-entry.ts!",
+        "server/ai-bridge.mjs!", // spawned as a detached daemon
+        "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
+        "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
+        "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
+        "scripts/offload-guard-hook.ts!", // run by the pre-tool hook entry: bun scripts/offload-guard-hook.ts (JSON on stdin)
+        "scripts/mail-adapters/gmail-gws.ts!", // the reference mailbox adapter: a command the person writes in the mailbox setting
+        "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
+        "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
+        "server/pty-bridge.mjs!", // idem
+        "server/lib/serial-queue-survivor.ts", // spawned as a child process by serial-queue.test.ts
+        "cli/topics.ts!", // the `topics` CLI binary
+        // Loaded by bun before EVERY `bun test` of this repo (`preload` in
+        // bunfig.toml:30). Nothing imports it, and it is the one place below
+        // the scripts that every entrance to the suite goes through: it is
+        // where the gate semaphore is taken for a hand-typed `bun test`.
+        "tests/setup/bun-test-preload.ts",
+        // Il Worker del relay: è il `main` di `relay/wrangler.jsonc`, cioè
+        // codice che sta IN PRODUZIONE su Cloudflare. Knip ha un plugin
+        // `wrangler` che leggerebbe quel `main` da solo, e qui non si accende
+        // per due motivi indipendenti: si abilita solo se `wrangler` è una
+        // dipendenza dichiarata (il deploy usa `bunx wrangler@latest`, quindi
+        // non lo è) e cerca il config nella RADICE del workspace, dove sta
+        // l'altro `wrangler.jsonc` — quello del sito. Scritto a mano, allora.
+        "relay/src/worker.ts!",
+        // Entrypoints are invoked as `bun <path>`, never imported, so knip
+        // can't reach them — but the `!` must be NARROW. A blanket
+        // `scripts/**/*.ts!` amnestied the whole folder: any dead script there
+        // was invisible by construction, which is how watch-board-tasks.ts sat
+        // orphaned for months. List the three families that really are
+        // entrypoints and let everything else in `scripts/` be checked.
+        "scripts/check-*.ts",            // wired to package.json / CI
+        // `bun run build:client` (and `cd client && bun run build`, which now
+        // delegates here): vite builds into a staging dir and this publishes
+        // the result into public/ only once whole. Nobody imports it - it is a
+        // command - but its publishing rules live next to it in
+        // `build-client-publish.ts`, which its test does import.
+        "scripts/backfill-card-channel.ts", // lancio a mano: bun run scripts/backfill-card-channel.ts [--apply] (collega le card aperte al canale di Jarvis)
+        "scripts/harness-usage.ts!", // run by hand: bun scripts/harness-usage.ts report
+        "scripts/guard-recursive-grep.ts!", // agent CLI PreToolUse hook: bun run scripts/guard-recursive-grep.ts (exit 2 on a recursive grep over 1 GB)
+        "scripts/backfill-agent-account.ts", // lancio a mano: bun run scripts/backfill-agent-account.ts <id>=<account> [--apply] (dichiara l'account di un agente senza riavviare la migrazione automatica)
+        "scripts/migrate-principal-soul.ts", // lancio a mano: bun run scripts/migrate-principal-soul.ts <agentId> [--keep "<heading>"] [--apply] (sposta le direttive dal SOUL dell agente principale allo strato utente)
+        "scripts/perdite.ts", // run by hand: bun scripts/perdite.ts --db data/topics.db (what the lifecycle lost, read-only; exit 1 on any loss)
+        "scripts/replica-doctor.ts", // run by hand or on a schedule: bun scripts/replica-doctor.ts --replica <folder> --db <file> --log <file> [--restore --config <file>] (whether the Litestream copy is still current; exit 1 when it is not, docs/litestream-replica.md)
+        "scripts/redact-stored-secrets.ts", // lancio a mano: bun run scripts/redact-stored-secrets.ts [--apply] [--db PATH] (SEC-02: oscura i segreti già salvati, dopo il backup)
+        "scripts/secret-read.ts", // run by deploy/cloud-node/node-pool: bun scripts/secret-read.ts <name> (one secret of the store on stdout)
+        "scripts/build-client.ts",
+        "scripts/compose-release-manifest.ts", // invoked by .github/workflows/tauri-release.yml
+        "scripts/assert-sig.ts", // invoked by .github/workflows/tauri-release.yml (publish job)
+        // `bun run test:unit`: the unit run, one `bun test` process per file. It
+        // exists as a file and not as a command line in package.json because it
+        // has to MEASURE the load before bun starts, to hand the slack factor
+        // down (GATE-16). Nobody imports it: it is a command, like the two above.
+        "scripts/test-unit-shards.ts",
+        // `bun run test:touched`: the unit tests the branch diff reaches, picked from the import graph.
+        "scripts/test-touched.ts",
+        // `bun scripts/ci-impact.ts`: what a pull request reaches (e2e specs and unit tests); ci.yml runs it.
+        "scripts/ci-impact.ts",
+        // `bun scripts/ci-impact-measure.ts`: replays ci-impact on past red runs of main (needs gh).
+        "scripts/ci-impact-measure.ts",
+        // `bun scripts/test-touched-measure.ts`: replays the selector on past red CI runs (needs gh).
+        "scripts/test-touched-measure.ts",
+        // Same shape: only .github/workflows/e2e-nightly.yml runs it, to name the
+        // red tests inside the issue instead of sending the reader to the run.
+        "scripts/e2e-failed-titles.ts",
+        "scripts/typecheck-*.ts",
+        // I banchi: uno per asse, si lanciano a mano (`bun run bench` li chiama
+        // tutti, ma ognuno vive anche da solo) e nessuno li importa, quindi per
+        // knip sarebbero file morti. Stessa forma delle due famiglie qui sopra e
+        // altrettanto stretta: `scripts/bench/*.ts` e non `scripts/**`, così un
+        // file morto dentro bench/ resta visibile.
+        "scripts/bench/*.ts",
+        // Il banco cloud contro locale e la sonda dello stop delle sessioni cloud:
+        // si lanciano a mano, i numeri stanno in cloud-vs-local/RESULTS.md.
+        "scripts/bench/cloud-vs-local/*.ts",
+        // `bun scripts/webrtc-probe.ts` — la sonda del percorso WebRTC: si lancia a
+        // mano quando si vuole vedere encode/trasporto dal vivo, nessuno la importa.
+        "scripts/webrtc-probe.ts",
+        // `bun scripts/anti-bot/chromium-bar.ts` - la barra anti-bot del Chromium
+        // headless del server (Hetzner, sannysoft, Cloudflare). A mano, nessuno la importa.
+        "scripts/anti-bot/chromium-bar.ts",
+        // `bun run scripts/browser-qos-probe.ts` - the control measure of the
+        // shared Chromium's QoS band (card 7f4d8f32): prints the process table
+        // of the browser tree with only an agent using it and again with a
+        // person watching. Run by hand, imported by nobody.
+        "scripts/browser-qos-probe.ts",
+        // `bun scripts/probe-claim-loss.ts [seconds] [runs]` - the seconds of writes a
+        // claim loses when the primary dies without warning (track T9), with a real
+        // Litestream 0.3.x and age-keygen in PATH. Run by hand; its test runs one round.
+        "scripts/probe-claim-loss.ts",
+        // `bun scripts/project-quota-check.ts --db PATH [--now ISO]`
+        // - limiti-consumo-progetto's probe: every project's points in the last
+        // 24h and 7d with the split by surface, read-only, run by hand against a
+        // COPY of the database. Imported by nobody.
+        "scripts/project-quota-check.ts",
+        // `bun run scripts/terminal-attach-latency.ts` - how long a terminal
+        // pane stays mute after a reload (socket open, `replay-end`, and the
+        // server's roster warming window). Run by hand against its own server
+        // instance, imported by nobody.
+        "scripts/terminal-attach-latency.ts",
+        // `bun run scripts/smoke-muse-provider.ts` - the BAR-5 live smoke of
+        // the Muse chat provider (two real meta turns, sid resume). Run by
+        // hand, imported by nobody, never in CI.
+        "scripts/smoke-muse-provider.ts",
+        // `bun run probe:gate-slots` - the control measure of the gate
+        // semaphore: how many `bun test` runs are alive against how many slots
+        // are declared. Run by hand while the board is busy, imported by
+        // nobody but its own bench.
+        "scripts/probe-gate-concurrency.ts",
+        // `bun run probe:budget` - the synthetic bench of the CPU budget: it
+        // starts a real burner, checks that one card per tick is admitted and
+        // that a check runner really stops (`ps -o stat` = T) and starts again.
+        // Run by hand, imported by nobody.
+        "scripts/probe-dispatch-budget.ts",
+        "scripts/e2e-shards-summary.ts", // invoked by scripts/e2e-shards.sh:88
+        "scripts/e2e-shard-run.ts", // invoked by scripts/e2e-shards.sh before starting any shard
+        // `bun run scripts/merge-shard-reports.ts <dir> --out <file>` — fonde i
+        // report-N.json dei quattro shard in un report solo. Lo chiama
+        // `scripts/specflow-evidence.sh:90`, cioe' una riga di shell: knip legge
+        // gli import, non i comandi, quindi per lui questo file e' morto. Non lo
+        // e': senza, la catena che pubblica la living-doc non ha un report da
+        // caricare.
+        "scripts/merge-shard-reports.ts",
+        "scripts/gen-migrations-manifest.ts", // run by hand to regenerate migrations-embedded.ts
+        "scripts/install-db-snapshot.ts",
+    "scripts/new-migration.ts",           // `bun run migration:new <slug>` — crea la migration col prefisso timestamp
+    "scripts/token-before-after.ts",  // misura i token prima e dopo sul DB vero (card 65deecdf)
+        // Congela la coda di review dell'11/08 come fixture della derivazione
+        // delle etichette (`bun run scripts/build-review-queue-fixture.ts`).
+        // Si rilancia solo per rigenerare il file: legge il DB vero e git, quindi
+        // non puo' essere un test — il test legge il JSON che questo ha scritto.
+        "scripts/build-review-queue-fixture.ts",
+        "scripts/watch-board-tasks.ts",  // CLI tool for the Monitor loop, run by hand
+        // `bun run scripts/boot-sweep-probe.ts [db]` — read-only probe that
+        // replays the three boot-sweep SELECTs with and without the archived
+        // filter. Run by hand against a copy of a database; imported by nobody.
+        "scripts/boot-sweep-probe.ts",
+        // `bun run scripts/dedupe-imported-claude-messages.ts [--db data/topics.db] [--apply]`
+        // - one-off cleanup of the bare copies the adopted-session import sweep
+        // wrote of Topics-streamed turns. Dry run unless `--apply`. Run by hand,
+        // imported by nobody.
+        "scripts/dedupe-imported-claude-messages.ts",
+        // Le tre sonde di performance CITATE in `docs/perf-map.md`: si lanciano
+        // per path (`bun run scripts/layer-growth.ts`), non da package.json,
+        // quindi per knip erano file morti e tenevano `check:deadcode` rosso su
+        // main. Non sono morte: sono l'attrezzo con cui quella pagina misura i
+        // layer del compositore, la memoria di una finestra nel tempo e lo
+        // stallo dell'event loop del server. Elencate a una a una, non con un
+        // glob, per la stessa ragione delle famiglie qui sopra.
+        "scripts/layer-growth.ts",
+        "scripts/mem-growth.ts",
+        // The same curve with a declared limit and an exit code, narrowed to
+        // the app's renderer: `bun run check:renderer-growth`. It ships as a
+        // check, hence the `!`.
+        "scripts/renderer-growth-check.ts!",
+        "scripts/event-loop-lag.ts",
+        // `bun scripts/prompt-ab.ts` — il banco A/B sul prompt del giudice: si
+        // lancia a mano quando si vuole rimisurare quale formulazione declassa
+        // meno. Nessuno lo importa, e i suoi bracci stanno nel file accanto
+        // (`prompt-ab.arms.ts`, importato solo da lui). L'esito misurato e il
+        // metodo stanno in `docs/effort-variance/prompt-ab.md`.
+        "scripts/prompt-ab.ts",
+        // La prova che i test del doctor sanno diventare rossi: si lancia a
+        // mano (`bun scripts/board-doctor.mutants.ts`), non lo importa nessuno
+        // e non deve — mentre gira riscrive il file che sta mutando.
+        "scripts/board-doctor.mutants.ts",
+        // The same proof for the measured card weight and the cap on agent
+        // waits: run by hand (`bun scripts/card-weight.mutants.ts`), imported
+        // by nobody, and it rewrites the files it mutates while it runs.
+        "scripts/card-weight.mutants.ts",
+        // La sonda degli stalli muti: `bun run probe:stalls [--db <file>]
+        // [--json] [--gate]`. Sola lettura sul DB della board, si lancia a mano
+        // (o da un cron) e non la importa nessuno tranne il suo test.
+        "scripts/stalled-parents.ts",
+        // La sonda dei descrittori persi: `bun run probe:fdleak [--port 3333]
+        // [--n 500] [--json] [--gate]`. Spara N connessioni abortite al server
+        // vivo e riconta i suoi descrittori. Si lancia a mano (sola lettura
+        // sul server: tocca una sola GET), e non la importa nessuno tranne il
+        // suo test.
+        "scripts/fd-leak-probe.ts",
+        // `bun run scripts/ws-catchup-probe.ts` [E2E_PORT=… PROBE_STREAMS=…]:
+        // seeds N turns in flight on the TEST server and counts the bytes one
+        // socket open costs, per frame type. Run by hand, and it never writes
+        // on the socket it measures.
+        "scripts/ws-catchup-probe.ts",
+        "scripts/effort-variance.ts",
+        // La rimisura del cancello sui rapporti di consegna: `bun run
+        // scripts/delivery-claims-audit.ts [--db <file>] [--code <codice>]
+        // [--list] [--json]`. Sola lettura sul DB della board e su git, si
+        // lancia a mano prima di decidere se un controllo puo' bloccare una
+        // consegna, e non lo importa nessuno tranne il suo test.
+        "scripts/delivery-claims-audit.ts",
+        // `bun run scripts/mem-report.ts [--json]` — dove stanno i megabyte che
+        // la status bar riassume in due numeri: si lancia a mano quando uno dei
+        // due sembra alto, legge e basta, nessuno lo importa.
+        "scripts/mem-report.ts",
+        // Il banco del freno del dispatch: `bun run scripts/dispatch-brake-bench.ts
+        // [--warmup=60] [--json=<path>]`. Carica la macchina due volte (carico
+        // altrui fuori dal nostro albero di processi, carico nostro dentro) e
+        // guarda cosa risponde il tetto automatico. Si lancia a mano, occupa la
+        // macchina un paio di minuti, e nessuno lo importa.
+        "scripts/dispatch-brake-bench.ts",
+        // `bun run test:unit:junit [paths...]` - the unit suite with a junit
+        // report on a path derived per run. Launched as a command, never
+        // imported except by its own bench.
+        "scripts/test-junit.ts",
+    "scripts/disk-report.ts",        // `bun run report:disk`
+    "scripts/test-placement-report.ts", // `bun scripts/test-placement-report.ts <runs.jsonl>`
+    "scripts/maintainer.ts", // `bun run maintainer <state.json> [findings.json]`: one round of the supervision loop (imports maintainer-core)
+    "scripts/offload-strip.ts", // `echo "cmd" | bun scripts/offload-strip.ts`
+    "scripts/legacy-cleanup.ts",     // `bun scripts/legacy-cleanup.ts [--apply]`
+    "scripts/cloud-probe.ts",        // `bun scripts/cloud-probe.ts [dir...]`, exit 0 when every cloud login can open sessions
+    "scripts/cloud-slots.ts",        // `bun scripts/cloud-slots.ts <dir> <owner/repo>`: how many cloud sessions one account accepts at once
+    "scripts/ci-latency.ts",         // `bun run ci:latency`: p50/p90 of the CI verdict over the last 20 PR runs
+    "scripts/primary.ts",            // `bun run primary switch <machine>`: hands the primary over
+    "scripts/primary-switch-probe.ts", // `bun scripts/primary-switch-probe.ts --db <copy>`: the switch bar on a copy of a real DB
+    "scripts/primary-working-set.ts", // `bun run scripts/primary-working-set.ts [--db <path>] [--media <dir>]`: the media list for `rsync --files-from`
+    "scripts/disk-budget-check.ts!", // `bun run check:disk-budget`, also run every night by the `disk-budget-check` launchd job: it ships, so `!`
+    "scripts/brief-sections.ts!", // command job after a brief agent job (bun scripts/brief-sections.ts [file]); it ships, so `!`
+    "scripts/proposal-cards.ts!", // command job after a nightly reflection job (bun scripts/proposal-cards.ts <file> --section S --board B); it ships, so `!`
+    "scripts/server-watchdog.ts!", // run every minute by the `server-watchdog` launchd job (bun scripts/server-watchdog.ts [--dry-run]); it ships, so `!`
+        // Read-only run of the landing audit over a whole board:
+        // `bun run scripts/landing-audit-probe.ts --db <topics.db>`.
+        "scripts/landing-audit-probe.ts",
+    "scripts/heavy-slot.ts",         // `bun run heavy-slot <label> -- <cmd>`: any harness runs a heavy command behind the Topics queue
+        // Does the PTY bridge boot and open a terminal on THIS platform?
+        // `node scripts/pty-bridge-probe.mjs`, or on the Windows PC
+        // `tools/topwin run "node scripts\\pty-bridge-probe.mjs"`. Run by hand:
+        // it starts a real daemon and a real shell, which is the whole point.
+        "scripts/pty-bridge-probe.mjs",
+        // Verdetto sui rami PER CONTENUTO: `bun run report:branches`, e
+        // `--delete-landed` per cancellare quelli che main ha già dentro.
+        "scripts/branch-audit.ts",
+        // Misura a mano quanti doppioni ha una board, in sola lettura:
+        // `bun scripts/board-duplicates.ts [--db <file>] [--json]`.
+        "scripts/board-duplicates.ts",
+        // Audit read-only of permanent `stay_local` pins against the reason
+        // that put them there: `bun scripts/stay-local-audit.ts [--db <file>]`.
+        // Writes nothing, run by hand, imported only by its own test.
+        "scripts/stay-local-audit.ts",
+        "scripts/token-live.ts",         // diagnostica a mano: `bun scripts/token-live.ts [filtro] [--watch]`
+        "scripts/orphan-park-dryrun.ts", // `bun run orphan:dryrun` — prova a vuoto sul db vero
+        // `bun run browser:dryrun [--tutti]` — la spazzata dei chromium orfani
+        // provata a vuoto sul `ps` vero: dice chi ucciderebbe e chi si salva,
+        // senza inviare un segnale. Si lancia a mano, nessuno la importa.
+        "scripts/browser-orphan-dryrun.ts",
+        "scripts/skill-listing-probe.ts", // misura a mano: `bun run scripts/skill-listing-probe.ts`
+        // Estrazione a mano della fixture della BARRA di `cost-probe.test.ts`,
+        // contro il database VIVO in sola lettura: si rilancia solo se quella
+        // misura va rifatta su un'altra chat.
+        "scripts/extract-cost-probe-fixture.ts",
+        // Il conio delle licenze. Non è un residuo: il servizio che firmerà i
+        // gettoni non esiste ancora (`CHIAVI_INTEGRATE` è vuota, e il ramo
+        // Stripe `no_token_in_event` dice esplicitamente che «il gettone lo
+        // conia il servizio che ha la chiave privata»), quindi OGGI questo è
+        // l'unico modo di emetterne uno. Lo lancia anche
+        // `tests/integration/licenza-conio.test.ts`, ma con `spawnSync` su un
+        // path in stringa: un riferimento che knip non può vedere.
+        "scripts/licenza.ts",
+        "scripts/prefix-budget.ts",      // diagnostica a mano: `bun run scripts/prefix-budget.ts [--probe]`
+        // Il `postinstall` di package.json — invocato da `bun install`, quindi da
+        // fuori del grafo degli import. Rimette il bit +x su spawn-helper di
+        // node-pty, senza il quale ogni terminale è morto.
+        "scripts/fix-node-pty-exec-bit.ts",
+        // La prova che la quota di core si RILEGGE a metà sessione: fa girare un
+        // finto `cargo` attraverso lo shim vero con l'ambiente congelato, e
+        // esce non-zero se il numero non cambia. Si lancia a mano
+        // (`bun run scripts/job-quota-live-demo.ts`) e alimenta il video di
+        // `scripts/job-quota-live-video.mjs`.
+        "scripts/job-quota-live-demo.ts",
+        // Il banco del tetto ai risultati MCP: `bun scripts/mcp-cap-bench/bench.ts`
+        // fa i due bracci (taglio spento e acceso) e misura i token di prompt. Si
+        // lancia a mano — è la prova che il tetto serve, non un pezzo della app —
+        // e `fake-web-mcp` è il server MCP finto che bench.ts SPAWNA, quindi
+        // nessun import lo raggiunge mai.
+        "scripts/mcp-cap-bench/bench.ts",
+        "scripts/mcp-cap-bench/fake-web-mcp.ts",
+        "scripts/mcp-cap-bench/fetch-pages.ts",
+        "scripts/mcp-cap-bench/pages.ts",
+        // La decomposizione del prompt e la sonda del prefisso: si lanciano a
+        // mano accanto al banco, e come lui nessuno le importa.
+        "scripts/mcp-cap-bench/decompose.ts",
+        "scripts/mcp-cap-bench/prefix-probe.ts",
+        // La SCALA di ablazione: toglie una voce di prefisso alla volta e
+        // misura il delta (`bun scripts/mcp-cap-bench/prefix-ladder.ts`). Come
+        // le altre si lancia a mano e nessuno la importa.
+        "scripts/mcp-cap-bench/prefix-ladder.ts",
+        // La soglia di compattazione, tre pezzi e si lanciano in quest'ordine:
+        //   bun scripts/mcp-cap-bench/real-context-curve.ts --out <file>
+        //     legge i transcript veri della CLI e ne tira fuori la curva del
+        //     contesto, richiesta per richiesta;
+        //   bun scripts/mcp-cap-bench/compact-sim.ts
+        //     su quelle curve rigira la sessione come se avesse compattato a
+        //     soglia T, e dice dove sta il minimo in dollari;
+        //   bun scripts/mcp-cap-bench/compact-bench.ts --soglia off|<token>
+        //     il banco vivo a due bracci, che è la barra della card.
+        "scripts/mcp-cap-bench/real-context-curve.ts",
+        "scripts/mcp-cap-bench/compact-sim.ts",
+        "scripts/mcp-cap-bench/compact-bench.ts",
+        // `bun run measure:task-tabs <copia.db>` — la misura prima/dopo del
+        // ripasso sulle tab dei task archiviati, su una COPIA del db vivo. Si
+        // lancia a mano quando si vuole rifare il conto (o rispondere a «quanto
+        // rende davvero»): nessuno lo importa e non deve.
+        "scripts/measure-task-tab-teardown.ts",
+        // bun run measure:thread — il thread del task si assottiglia col coordinatore?
+        "scripts/thread-vs-work.ts",
+        // `bun run measure:ui-state-init <copia.db>` — quanto pesa il frame
+        // `ui-state:init` con e senza le chiavi per-task del browser. Stesso
+        // patto del precedente: si lancia a mano su una COPIA del db, nessuno
+        // lo importa.
+        "scripts/measure-ui-state-init.ts",
+        // Chi lo chiama: `scripts/check-occlusion.mjs` (`bun run check:occlusion`),
+        // che lo bundla con `bun build` per portare il modulo di occlusione VERO
+        // dentro un WebKit vero. Il riferimento è un path in stringa dentro un
+        // comando, non un import: knip non può vederlo.
+        "scripts/occlusion-probe-entry.ts",
+        // `bun run scripts/retitle-review-cards.ts [--apply]` riscrive i titoli
+        // delle card vecchie, quelle nate col preambolo della richiesta al
+        // posto del titolo («Potremmo fare una roba molto figa…»). Le nuove il
+        // titolo se lo generano alla nascita; questo serve solo per la
+        // cronologia gia' scritta, si lancia a mano, e in secco stampa cosa
+        // cambierebbe senza toccare niente. Nessuno lo importa, e non deve:
+        // e' un gesto una tantum su un DB vero.
+        "scripts/retitle-review-cards.ts",
+        // Two one-off migrations on a REAL database, both run by hand and both
+        // read-only until `--apply`:
+        //   bun scripts/canonicalizza-progetti.ts [--apply]   (project split in
+        //   two by a symlink: merges the twin identities)
+        //   bun scripts/migrate-uuid-board-ids.ts [--apply]   (tasks born on a
+        //   board id that is a UUID, which no kanban reads)
+        // Nobody imports them, and nobody should: they landed without this
+        // declaration and the dead-code gate was red on main for it.
+        "scripts/canonicalizza-progetti.ts",
+        "scripts/migrate-uuid-board-ids.ts",
+        "scripts/*.test.ts",             // run by `bun test ./scripts` in test:unit
+        "scripts/git-hooks/*.test.ts",   // idem: `bun test ./scripts` walks the folder, the hook scripts have no other caller
+        // `bun scripts/backfill-project-parents.ts [--db <path>] [--apply]` - the
+        // manual door of the project-family backfill the server also runs at boot.
+        // Dry run unless `--apply`; run by hand, imported by nobody.
+        "scripts/backfill-project-parents.ts",
+        // `bun scripts/worktree-hook-probe.ts [--keep]` - asks the real Claude Code
+        // to make a worktree through the hook script (worktree-standard, T10).
+        // Spends a few tokens of a real session: by hand, never in CI.
+        "scripts/worktree-hook-probe.ts",
+        // Everything else under scripts/ stays a PROJECT file only (see the
+        // `project` list below). Listing the folder here — with or without `!` —
+        // would re-grant the amnesty this narrowing exists to remove: any dead
+        // script would be invisible by construction. The cost of the explicit
+        // list is one line when a script is added; the benefit is that adding
+        // it forces the question "who calls this?" to have an answer.
+        // Types for `import ... from "../assets/rrweb.min.js" with { type: "text" }`
+        // (server/lib/rrweb-recorder.ts). tsc reads this sibling instead of the
+        // script, which has no exports; knip resolves the import to the .js and
+        // would call the .d.ts unused.
+        "server/assets/rrweb.min.d.ts!",
+        // `*.fixture.ts` = processo finto lanciato da un test con `bun <path>`
+        // (es. l'agente ACP di `acp-provider.test.ts`): nessuno lo IMPORTA, il
+        // riferimento è una stringa di path.
+        "server/**/*.fixture.ts",
+        "scripts/**/*.fixture.ts",
+        "server/**/*.test.ts",
+        "shared/**/*.test.ts", // girati da `test:unit`, non importati da nessuno
+        "relay/*.test.ts",     // idem, via `./relay` in `test:unit`
+        "cli/**/*.test.ts",    // idem, via `./cli` in `test:unit`
+        "tests/**/*.{test,spec}.ts",
+        // UN BANCO DI PROVA CHE SI LANCIA COME PROCESSO, non si importa.
+        //
+        // `files.git-commit-identity.test.ts` deve mettersi nella condizione
+        // del runner (nessun `~/.gitconfig`), e `Bun.spawn` passa al figlio
+        // l'ambiente FOTOGRAFATO all'avvio, non `process.env` di adesso:
+        // ripulire l'ambiente e chiamare la route in-process non tocca il git
+        // che la route lancia, e il banco passa anche col fix rimosso
+        // (misurato il 16/08, prima versione di quel test). Da qui l'harness,
+        // lanciato come processo separato con l'ambiente pulito dalla nascita.
+        //
+        // Il test lo raggiunge con un percorso costruito a runtime
+        // (`join(import.meta.dir, ...)`), che knip non puo' seguire: senza
+        // questa riga risulta «file morto» e tiene rosso il cancello per
+        // tutti. Il `!` dice «e' un entrypoint anche se nessuno lo importa».
+        "server/routes/files.git-commit-harness.ts",
+        // `bun run review:open-prs` - prepares review prompts for every open PR
+        // on a read-only mirror clone. Run by hand (or from a cron), not imported.
+        "scripts/review-open-prs.ts"
+      ],
+      "project": [
+        "server/**/*.{ts,mjs}!",
+        "shared/**/*.ts!",
+        "cli/**/*.ts!",
+        "scripts/**/*.ts",
+        // `relay/` è un Worker DEPLOYATO, e fino al 15/08/2026 stava fuori da
+        // qui, fuori da ogni tsconfig e fuori da eslint: 1.703 righe in
+        // produzione senza un cancello che le guardasse. Un export morto lì
+        // dentro non aveva modo di risultare morto.
+        "relay/**/*.ts!",
+        "server.ts!",
+        // Test-only support files: alive through the tests that import them, so
+        // they are excluded from `project` in `--production` only (`!...!`),
+        // which leaves the normal check:deadcode as sharp as before.
+        "!server/**/*{-test-support,.testkit,.harness,.world,-test-helpers,-parity-helpers}.ts!",
+        "!server/db/test-schema.ts!",
+        "!server/lib/test-node-bin.ts!",
+        "!server/services/tasks-test-db.ts!",
+        "!shared/relay-fake.ts!",
+        "!relay/**/*-test-helpers.ts!",
+        "!server/lib/remove-dir-reporting.ts!",
+        // The pure halves of the nightly disk budget job: production code, but its
+        // only caller is `scripts/disk-budget-check.ts`, run by launchd
+        // (scripts/launchd/com.armonia.topics-disk-budget-check.plist.in), and
+        // scripts/ is outside the production graph.
+        "!server/lib/disk-budget.ts!",
+        "!server/lib/log-retention.ts!",
+        "!server/lib/backup-retention.ts!",
+        // The `--check` and `--projects` halves of `bun run worktrees:orphans`
+        // (scripts/worktree-orphans.ts), a command run by hand or by the bar of
+        // the worktree-standard change: production code with no caller in the
+        // server, for the same reason as the disk budget above.
+        "!server/services/worktree-root-check.ts!",
+        "!server/services/project-worktree-check.ts!",
+        // The secret store of trace T3 (openspec/changes/nodo-principale-a-mano):
+        // the trace lands the store and its tests only, with no real secret on the
+        // server; its first production caller arrives with the later traces of the
+        // same change. Drop this line when that caller lands.
+        "!server/lib/secret-store.ts!"
+      ],
+      // `ws` e `@types/ws` sono USATE, da `tests/e2e/helpers/node-websocket.ts`,
+      // che da' alle spec un WebSocket anche su Node 20 (dove non e' globale: la
+      // CI gira su 20, le macchine che scrivono le spec su 25). Knip non arriva a
+      // vederlo: gli `entry` includono `tests/**/*.{test,spec}.ts`, ma il suo
+      // risolutore attribuisce le dipendenze solo ai file di `project`, e provate
+      // tutte e tre le forme — `tests/**/*.ts`, `tests/e2e/helpers/**/*.ts`,
+      // quest'ultima piu' `tests/e2e/*.spec.ts` — la riga «Unused devDependencies»
+      // non si e' mossa, mentre le prime due aggiungevano falsi positivi
+      // (`global-setup.ts` e `global-teardown.ts` li monta playwright.config.ts,
+      // non un import, quindi risultavano «file morti»).
+      // Quindi qui: non e' una dipendenza morta nascosta, e' un limite del tool
+      // scritto con la prova. Se un giorno knip la vede, questa riga va tolta e
+      // il cancello resta verde da solo.
+      // `axe-core` sta qui per una ragione piu' netta: non viene MAI importato.
+      // `chat-layout-audit.spec.ts` lo inietta nella pagina per PATH
+      // (`page.addScriptTag({ path: .../node_modules/axe-core/axe.min.js })`),
+      // quindi nessun analizzatore di import puo' vederlo. Toglierlo dal
+      // package.json romperebbe l'audit a11y, che e' l'unica misura di contrasto
+      // che il repo ha.
+      // `@hughescr/stryker-bun-runner` is loaded by Stryker by NAME (`appendPlugins` in
+      // stryker.config.mjs), never imported; knip reads `testRunner: "bun"` and looks for an
+      // official `@stryker-mutator/bun-runner` that does not exist. `@stryker-mutator/core` is
+      // only its `stryker` binary, run through `bun --bun stryker` which knip does not parse.
+      "ignoreDependencies": ["ws", "@types/ws", "axe-core", "typescript7", "@hughescr/stryker-bun-runner", "@stryker-mutator/bun-runner", "@stryker-mutator/core", "jscpd"], // jscpd: run by scripts/check-dup.ts through its binary path; typescript7: alias del TS nativo, gli script lo usano per percorso
+
+      // Niente `ignore`. C'era `tests/e2e/**`, ed era il motivo per cui questo
+      // check dava falsi positivi a raffica: un export usato SOLO da uno spec
+      // e2e risultava morto, e chi leggeva il report doveva verificarli a mano
+      // uno per uno. Knip li risolve benissimo — l'esclusione costava precisione
+      // e non comprava niente. Il resto (public/, landing/, desktop-tauri/,
+      // openspec/, videos/, performance/, .reference/) cade già fuori da
+      // `project` e non va elencato.
+    },
+    "client": {
+      "entry": [
+        "src/main.tsx!",
+        "vite.config.ts!",
+        "vite.landing.config.ts!",
+        // Il boot della demo della landing: lo compila vite.landing.config.ts
+        // da un percorso scritto come stringa, che knip non segue.
+        "src/demo/boot.ts!",
+        // La galleria dello strato UI e l'anteprima collegata: le aprono
+        // client/ui.html e client/app.html, che knip non legge.
+        // Neither the gallery nor the development scripts carry `!`: nothing ships
+        // them (no workflow runs `build:ui`, scripts are run by hand or by CI), so
+        // in --production they must not keep what they import alive. The kit files
+        // only the gallery reaches therefore show up in the prod baseline.
+        "vite.ui.config.ts",
+        "src/ui-gallery/main.tsx",
+        "src/ui-gallery/app-main.tsx",
+        // Le due demo (client/orbit.html e client/consorzio.html): senza, knip
+        // dava per inutilizzata tutta la galleria che solo loro montano.
+        "src/ui-gallery/*-main.tsx",
+        "src/**/*.{test,spec}.{ts,tsx}"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}!",
+        // Production-only exclusions (`!...!`): test support alive through its tests.
+        "!src/**/test*/**!",
+        "!src/**/*testSupport.ts!",
+        "!src/**/*[fF]ixtures.ts!",
+        "!src/lib/reloadSites.ts!",
+        "!src/lib/settingsHomes.ts!"
+      ]
+      // `src/hooks/usePushNotifications.ts` stava qui, ignorato perché
+      // «deliberatamente non cablato». Era la forma esatta del guasto: il codice
+      // per iscriversi esisteva, nessuno lo montava, `push_subscriptions` aveva
+      // 0 righe e ad app chiusa non arrivava niente. Ora lo montano
+      // `PushEnrollPrompt` e Impostazioni → Notifiche, quindi l'eccezione non
+      // serve più — e non va rimessa: un hook di notifiche che nessuno importa
+      // non è codice in attesa, è una funzione che non c'è.
+    }
+  },
+  // `pkill`, `du` e `tsc` sono invocati dagli script di package.json ma non sono
+  // dipendenze: i primi due sono coreutils POSIX, il terzo è il tsc pinnato
+  // sotto client/node_modules. `playwright`, `eslint` e `spec-flow` stavano qui
+  // e non servivano più — knip li risolve da solo.
+  //
+  // `sqlite3` lo spawna `tests/e2e/friend-profiles.spec.ts` per seminare le
+  // righe che quella clip deve far vedere (turni attribuiti e cache del profilo
+  // GitHub). Non passa da `bun:sqlite` perché Playwright gira sotto node, non
+  // sotto Bun; sta qui accanto a `git`, `cp`, `lsof` e `ps`, che le altre spec
+  // spawnano per la stessa ragione. È preinstallato sia su macOS sia sull'immagine
+  // ubuntu-latest che esegue il job `e2e`.
+  // `vm_stat` e' la sonda della memoria disponibile del pavimento sul dispatch
+  // (server/services/dispatch-capacity.ts): esiste solo su macOS e li' e' di
+  // sistema, quindi non e' una dipendenza da dichiarare da nessuna parte.
+  // `mkfifo` sta qui per un test, non per uno script: e' l'unico modo di
+  // FABBRICARE il caso che `outbound-staging` deve rifiutare (un allegato che
+  // non e' un file regolare), e senza di esso la prova sarebbe una FIFO
+  // descritta a parole. Node non sa crearne una.
+  // `openssl` is run by server/services/external-proxy.test.ts to verify with a real chain
+  // verifier (name constraints included) that the local CA of the external-sessions proxy
+  // signs nothing but api.anthropic.com. It is preinstalled on macOS and on ubuntu-latest.
+  // `xcode-select` and `swiftc` are run by server/reasoning-translation/apple-adapter.ts on macOS only,
+  // to build and probe the on-device translation helper; both ship with the Mac, not with the repo.
+  "ignoreBinaries": ["xcode-select", "swiftc", "pkill", "pgrep", "du", "tsc", "sqlite3", "ffmpeg", "vm_stat", "mkfifo", "trash", "openssl", "age-keygen", "age", "litestream"],
+  // NON è un import: è il primo argomento di
+  // `spawnSync("bun", ["scripts/board-cases.ts", "--case", …], { cwd: ROOT })`
+  // in scripts/board-cases.ts:1624 — il rilancio di sé stesso che genera la
+  // prova ricopiabile di ogni caso. Knip legge gli argomenti di child_process
+  // come riferimenti a file e li risolve rispetto alla cartella del file
+  // chiamante, cioè `scripts/scripts/board-cases.ts`: da lì il "non risolto".
+  // Il percorso è relativo alla RADICE apposta, perché `cwd` è `ROOT` e perché
+  // dev'essere lo stesso che finisce in `cases.json` come comando da
+  // ricopiare. Renderlo assoluto zittirebbe knip ma cambierebbe l'impronta
+  // della matrice, che è calcolata anche sul contenuto di questo file.
+  "ignoreUnresolved": ["scripts/board-cases.ts"],
+  // Components declared AND consumed inside their own file (a local card
+  // registry, the sub-components of one screen) are exported only so the file
+  // reads as a set of named units. Without this knip flags ~150 of them and
+  // the report becomes noise nobody reads.
+  "ignoreExportsUsedInFile": true,
+  // `@knipignore` nel JSDoc = "questo export HA un consumatore che knip non può
+  // vedere". Oggi il caso è uno solo e preciso: un test che carica il modulo con
+  // `await import()` — perché deve prima installare una finestra finta — e ne
+  // destruttura i seam. L'import dinamico non è un vezzo, è l'ordine di
+  // esecuzione, quindi il riferimento non è statico. Il tag va sul singolo
+  // export, col motivo scritto sopra: un ignore per NOME in questo file
+  // sopravviverebbe alla morte del test che lo giustifica.
+  "tags": ["-knipignore"],
+  "bun": false,
+  "playwright": false
+}

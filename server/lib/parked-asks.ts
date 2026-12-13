@@ -1,0 +1,202 @@
+/**
+ * WHICH CHATS ARE PARKED ON A QUESTION - read from the rows, not from memory.
+ *
+ * The quiescence gate needs a fourth source: the sessions whose panel is on
+ * screen with nobody having answered it yet. The registry that the bridge keeps
+ * (`hasPendingAsk` in `ask-user-bridge.ts`) is the obvious candidate and it is
+ * not enough on its own: that map is IN MEMORY and empties on every restart,
+ * while the child keeps polling and the question is still very much there. Read
+ * only the map, and the deferral works for the first question and for no
+ * question that survived an earlier restart - which is the same defect one
+ * restart later.
+ *
+ * An open question is a fact of the ROW: a tool call left in a status that
+ * waits for a human. `waiting-ask.ts` already reads exactly that, for the
+ * sidebar, and it is reused here rather than written a second time: two
+ * readings of "is a question on screen" would drift apart, and the one that
+ * drifts is always the one nobody is looking at. A QUESTION OR A PERMISSION
+ * prompt count the same, as they do in the sidebar: from outside they are one
+ * fact - this chat is waiting for a person - and a restart takes both away.
+ *
+ * AND IT MUST STOP HOLDING. A deferral without an end is a block with a nicer
+ * name: an answered question flips its status (so it stops matching by itself),
+ * and since 11/10 the gate gives it the chat minute and then reloads
+ * (`quiescenceVerdict`): a question has no life to protect from the clock, it
+ * survives the reload on its row (its answer then reaches the model as the next
+ * message, `lib/question-outlives-asker.ts`). The minute only spares an answer
+ * being typed the detour. `PARKED_ASK_HOLD_MS` just drops rows too old to count.
+ *
+ * A question whose asking process is already gone (`askerGone`) holds nothing:
+ * no process is blocked on it, so a restart cannot hurt it.
+ */
+
+import { waitingAskStartedAt } from "./waiting-ask";
+
+/** How long a reload waits for a live question before going ahead anyway. */
+export const PARKED_ASK_HOLD_MS = 24 * 60 * 60 * 1000;
+
+/** One stored message, already decoded, with the session it belongs to. */
+export interface ParkedAskRow {
+  sessionKey: string | null | undefined;
+  toolCalls: string | null | undefined;
+  blocks: string | null | undefined;
+  /**
+   * The topic this session belongs to is archived. Such a question holds
+   * nothing back: it has no row and no tab, so no person can reach it, and a
+   * deferral that waits for an unreachable answer is a block until the ask TTL
+   * runs out a whole day later.
+   */
+  archived?: boolean;
+}
+
+/**
+ * @internal The rule over decoded rows, pinned by the tests. Production goes
+ * through `chatsParkedOnQuestion`, which applies the same rule to cached
+ * per-row verdicts: a change to one belongs in the other.
+ *
+ * The session keys sitting on an unanswered question, de-duplicated.
+ *
+ * `rows` is a window of recent messages, newest first or not - order does not
+ * matter, because one open question anywhere in the window parks its session.
+ * The caller narrows the window in SQL (cheap) and this decides (precise).
+ */
+export function sessionsParkedOnQuestion(
+  rows: Iterable<ParkedAskRow>,
+  opts: { now: number; ttlMs: number },
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = row.sessionKey;
+    if (!key || seen.has(key)) continue;
+    // An archived topic is off the screen: nobody can answer, so it does not
+    // park anything.
+    if (row.archived) continue;
+    // No timestamp on the tool call: the question exists all the same, and
+    // treating it as just opened is the only reading that does not invent an
+    // age. It costs at most one TTL window of patience, once.
+    const startedAt = waitingAskStartedAt(row.toolCalls, row.blocks, opts.now, { liveOnly: true });
+    if (startedAt === null) continue;
+    if (opts.now - startedAt >= opts.ttlMs) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
+/** The slice of a database handle this probe needs: prepared reads. */
+export interface AskRowReader {
+  prepare(sql: string): { iterate(...params: unknown[]): Iterable<unknown>; get?(...params: unknown[]): unknown };
+}
+
+/**
+ * What one message row says about open questions, remembered between scans.
+ *
+ * `sig` is the byte length of the two compressed columns: SQLite reads it from
+ * the record header without touching the blob pages. A row whose tool calls
+ * change (a question asked, answered, a tool finishing) changes its blob, and
+ * the blob changes its length in practice; a full rescan every
+ * `PARKED_ROW_CACHE_MS` bounds the rare same-length change anyway.
+ * `startedAt` is `null` when the row holds no waiting question and `"now"`
+ * when it holds one without a timestamp (read as "just opened", see below).
+ */
+interface RowVerdict { sig: string; startedAt: number | "now" | null }
+const rowVerdicts = new WeakMap<AskRowReader, { at: number; rows: Map<number, RowVerdict> }>();
+/** Full rescan period: the only bound on a same-length blob change. */
+export const PARKED_ROW_CACHE_MS = 10 * 60_000;
+
+/**
+ * The chats parked on a QUESTION nobody has answered yet, read from the db.
+ *
+ * THE PRICE. SQL narrows (a window of recent messages, index on the timestamp)
+ * and JS decides, because the two columns are zstd-compressed and no `LIKE`
+ * would find anything in them (see `shared/message-blob.ts`). The window is two
+ * days in SQL and the exact ask TTL in JS: the comparison against SQLite's
+ * `date()` is coarse, so it is left coarse, and the TTL check below cuts
+ * precisely (same rules as `sessionsParkedOnQuestion`).
+ *
+ * ONLY NEW OR CHANGED ROWS ARE DECODED. The scan runs every few seconds (the
+ * keep-awake tick and the restart gate ask "what is still working" on a 5 s
+ * timer) and decoding two days of blobs each time was the second hottest path
+ * of the idle server (profiled 2026-12-04: ~12% of a core). The window is now
+ * read as ids and blob lengths only, and a row's verdict is decoded once and
+ * kept until its length changes.
+ *
+ * `fastPathKeys` is the in-memory registry, for the window between "the panel
+ * opened" and "the row is on disk". It adds nothing after a restart, which is
+ * the whole reason the rows are read at all.
+ *
+ * ARCHIVED SESSIONS ARE READ FIRST AND SUBTRACTED FROM BOTH. The archived keys
+ * are one small query (one row per closed chat, no blobs) and they cut the
+ * message rows AND the in-memory registry: a question on an archived topic has
+ * no row and no tab, so it can never be answered, and holding the restart for
+ * it means holding it until the ask TTL expires a day later.
+ */
+export function chatsParkedOnQuestion(
+  db: AskRowReader,
+  decode: (v: unknown) => string | null,
+  opts: { now: number; ttlMs: number; fastPathKeys: readonly string[] },
+): string[] {
+  let parked: string[] = [];
+  const archived = archivedSessionKeys(db);
+  try {
+    let cache = rowVerdicts.get(db);
+    if (!cache || opts.now - cache.at >= PARKED_ROW_CACHE_MS || opts.now < cache.at) {
+      cache = { at: opts.now, rows: new Map() };
+      rowVerdicts.set(db, cache);
+    }
+    const rows = db.prepare(
+      `SELECT id, session_key, length(tool_calls) AS lt, length(blocks) AS lb FROM messages
+       WHERE timestamp >= date('now', '-2 days')
+         AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)`,
+    ).iterate() as Iterable<{ id: number; session_key: string | null; lt: number | null; lb: number | null }>;
+    const body = db.prepare(`SELECT tool_calls, blocks FROM messages WHERE id = ?`);
+    const seen = new Map<number, RowVerdict>();
+    const verdicts: Array<{ sessionKey: string | null; startedAt: number | "now" | null }> = [];
+    for (const r of rows) {
+      const sig = `${r.lt ?? -1}:${r.lb ?? -1}`;
+      let v = cache.rows.get(r.id);
+      if (!v || v.sig !== sig) {
+        const full = body.get?.(r.id) as { tool_calls: unknown; blocks: unknown } | null | undefined;
+        // fallback 0 marks "waiting, no timestamp": a real startedAt is > 0.
+        const at = full ? waitingAskStartedAt(decode(full.tool_calls), decode(full.blocks), 0, { liveOnly: true }) : null;
+        v = { sig, startedAt: at === 0 ? "now" : at };
+      }
+      seen.set(r.id, v);
+      verdicts.push({ sessionKey: r.session_key, startedAt: v.startedAt });
+    }
+    // Rows that left the window leave the cache with it.
+    cache.rows = seen;
+    const out = new Set<string>();
+    for (const v of verdicts) {
+      const key = v.sessionKey;
+      if (!key || out.has(key) || archived.has(key) || v.startedAt === null) continue;
+      const startedAt = v.startedAt === "now" ? opts.now : v.startedAt;
+      if (opts.now - startedAt >= opts.ttlMs) continue;
+      out.add(key);
+    }
+    parked = [...out];
+  } catch { /* an unreadable table holds nothing back: the gate keeps its other sources */ }
+  for (const key of opts.fastPathKeys) {
+    if (archived.has(key)) continue;
+    if (!parked.includes(key)) parked.push(key);
+  }
+  return parked;
+}
+
+/**
+ * The session keys of the archived topics, as a set.
+ *
+ * Failing open (an empty set) keeps the previous behaviour on an unreadable
+ * table: the gate defers, which is the safe direction for a live chat.
+ */
+export function archivedSessionKeys(db: AskRowReader): Set<string> {
+  const out = new Set<string>();
+  try {
+    const rows = db.prepare(
+      `SELECT session_key FROM topics WHERE archived = 1 AND session_key IS NOT NULL`,
+    ).iterate() as Iterable<{ session_key: string | null }>;
+    for (const r of rows) if (r.session_key) out.add(r.session_key);
+  } catch { /* no readable topics table: nothing is known archived */ }
+  return out;
+}

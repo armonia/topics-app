@@ -1,0 +1,92 @@
+{
+  "_notes": [
+    "Completeness config for spec-flow (STANDARD.md in @armonia-io/spec-flow).",
+    "Today only D9 Tier A is wired: the mutation score of the modules where a bug the tests miss",
+    "really costs (a land that merges the wrong branch, a card launched at the wrong account's",
+    "expense, a permission granted). `spec-flow check-mutation` reads mutation.tierA and the",
+    "baseline; stryker.config.mjs mutates exactly these targets. A module enters with its",
+    "starting score (`spec-flow check-mutation --update-baseline`), and from there it only goes up."
+  ],
+  "consumer": "topics",
+  "names": {
+    "_note": "Words of the imported channels service (services/channels), whose identifiers are Italian domain terms; renaming them is the service's own change. Also the Italian words of tools/estimates/stime.py, the work-time estimator ported with its own vocabulary (card 06559fa7).",
+    "allow": ["jcode", "appeso", "avvisi", "battito", "cartella", "discorso", "doppie", "fuso", "impacchetta", "indietro", "luca", "mani", "menzione", "mig", "misura", "muro", "nuovi", "prima", "principale", "profili", "promesse", "prova", "quadra", "recapito", "riavvio", "ripartenza", "risposta", "risposte", "ritorno", "ruoli", "ruolo", "servizio", "spacchetta", "tauri", "uhome", "una", "voce", "aiuta", "applicabili", "att", "attesa", "cambio", "cerca", "chiavi", "copertura", "correggi", "dal", "derivate", "detti", "deve", "disordine", "distorsione", "entro", "errore", "eventi", "fattore", "fermo", "frequenza", "giudizio", "giusta", "gws", "idd", "inizio", "instabile", "interattivi", "latenza", "lavori", "lavoro", "leggi", "lenti", "letto", "limite", "lst", "lunghi", "margine", "mediano", "metodi", "miglior", "nome", "nuova", "nuove", "ora", "ottimista", "parziale", "pausa", "plausibile", "rapporti", "rapporto", "registro", "residuo", "ricostruire", "righe", "scrive", "scrivi", "segno", "senza", "serale", "sid", "silenzio", "sint", "sistema", "soglia", "stantio", "stima", "stime", "tabella", "tempi", "testi", "testo", "tipi", "tipo", "tolta", "umano", "usi", "utente", "valutati", "vero", "versione", "visto"]
+  },
+  "intersections": {
+    "_note": "D19: the declarations live in the specs (`**Intersects:**`); only the pair exceptions live here, each with a reason, an owner that is a ROLE (this repo is public) and an expiry.",
+    "waivers": [
+      {
+        "pair": [
+          "KANBAN-76",
+          "WORKTREE-STD-03"
+        ],
+        "reason": "The GC pass proves live work is never removed on real git, and KANBAN-76 proves a card chosen for a node runs there, but no test names both: it needs a paired node with a live card and a GC pass on it, which the cross-machine round (WORKTREE-STD-11) has not filmed yet.",
+        "owner": "worktrees-maintainers",
+        "expires": "2026-12-24"
+      }
+    ]
+  },
+  "mutation": {
+    "tierA": {
+      "tool": "stryker",
+      "on": "nightly+pr",
+      "targets": [
+        "server/services/landing-verdict.ts",
+        "server/services/landing-files.ts",
+        "server/services/dispatch-card-price.ts",
+        "server/services/dispatch-card-weight.ts",
+        "server/services/dispatch-topic-identity.ts",
+        "server/providers/native/permissions.ts"
+      ],
+      "tests": [
+        "server/services/landing-verdict.test.ts",
+        "server/services/landing-files.test.ts",
+        "server/services/dispatch-card-price.test.ts",
+        "server/services/dispatch-card-weight.test.ts",
+        "server/services/dispatch-topic-identity.test.ts",
+        "server/providers/native/permissions.test.ts"
+      ],
+      "threshold": 0.9,
+      "report": "reports/mutation/mutation.json",
+      "baseline": "spec-flow.mutation-baseline.json",
+      "coverageAnalysis": "perTest",
+      "incremental": true
+    }
+  },
+  "designSystem": {
+    "_note": "D20: the design system is DESIGN.md (google design.md format, linted in CI) plus the primitives below. Debt that existed when the gate was adopted is the baseline (spec-flow.design-baseline.json); a new file, or a file that grows, is red. Visual proof for touched components lives in openspec/changes/<change>/visual-proof.json.",
+    "designFile": "DESIGN.md",
+    "uiRoots": [
+      "client/src"
+    ],
+    "uiExtensions": [
+      ".tsx"
+    ],
+    "exclude": [
+      ".test.",
+      "/test/",
+      "/ui-gallery/",
+      "/demo/",
+      ".stories."
+    ],
+    "primitives": {
+      "dirs": [
+        "client/src/ui/primitives",
+        "client/src/components/Shared"
+      ],
+      "native": {
+        "button": "Button",
+        "input": "Field",
+        "textarea": "Field",
+        "select": "Menu"
+      }
+    },
+    "tokenFiles": [],
+    "baseline": "spec-flow.design-baseline.json",
+    "proofGlobs": [
+      "openspec/changes"
+    ],
+    "base": "origin/main",
+    "report": "design-conformity.json"
+  }
+}
