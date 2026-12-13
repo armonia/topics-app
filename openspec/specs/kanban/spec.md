@@ -6356,7 +6356,7 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **THEN** the board SHALL wait at least as long as the push's own deadline (`NODE_PUBLISH_CEILING_MS`), and SHALL NOT park a card whose push is still running
 
 > Born on 13/12/2026: a 30 s ceiling parked 14 node deliveries in one night while the hooks took 25-50 s on a loaded Mac.
-> Tests: `server/services/task-dispatcher-remote-node-publish-ceiling.test.ts`.
+> Tests: `server/services/task-dispatcher-remote-node-publish-ceiling.test.ts` (the race uses `NODE_PUBLISH_CEILING_MS` itself, no local copy).
 
 #### Scenario: the pull request
 - **GIVEN** a published branch on a GitHub origin

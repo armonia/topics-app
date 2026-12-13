@@ -459,7 +459,6 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const proving = new Set<string>();
   /** Cards whose delivery is being measured before review: no run is open, but nobody else may take them. */
   const measuringBeforeReview = new Set<string>();
-  const PUBLISH_CEILING_MS = NODE_PUBLISH_CEILING_MS;
 
   /**
    * Consecutive STARTS of a task answered with a cloud account error
@@ -1495,7 +1494,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const refusal = await Promise.race([
           publish ? publish(taskId) : Promise.resolve(`the publish check is not wired, the branch \`${branch}\` cannot be verified on origin`),
-          new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${PUBLISH_CEILING_MS / 1000} s`), PUBLISH_CEILING_MS); }),
+          new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${NODE_PUBLISH_CEILING_MS / 1000} s`), NODE_PUBLISH_CEILING_MS); }),
         ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
           .finally(() => clearTimeout(timer));
         const card = svc.get(taskId)?.task;
