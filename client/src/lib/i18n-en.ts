@@ -1938,6 +1938,7 @@ const EN = {
   'board.gauge.nodeFull': '{name} busy',
   'board.gauge.nodeOffline': '{name} offline',
   'board.gauge.ramUnreported': 'RAM not reported',
+  'board.gauge.daemonOutdated': 'daemon to update',
   'board.gauge.diskUnderFloor': 'disk: {free} GB free, under the {floor} GB floor',
   'board.gauge.memLine': 'memory: Topics holds {ours} GB, {free} GB free for Topics, one agent asks {cost}',
   'board.gauge.ariaResources': '{running} agents working, Topics is using {pctIl} of the Mac',
