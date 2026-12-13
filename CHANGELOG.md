@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.114 — 2026-12-13
+
+### Sotto il cofano
+- Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)
+
 ## 2.5.113 — 2026-12-13
 
 ### Correzioni
