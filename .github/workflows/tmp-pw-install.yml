@@ -38,7 +38,8 @@ jobs:
           path: ${{ runner.temp }}/debs
       - name: Cached .deb, fast path
         run: APT_PLAYWRIGHT_CACHE="$RUNNER_TEMP/debs" bash scripts/playwright-install.sh chromium webkit 2>&1 | tee "$RUNNER_TEMP/out.log"
-      - run: grep -q 'fast path: true' "$RUNNER_TEMP/out.log"
+      - run: |
+          grep -q 'fast path: true' "$RUNNER_TEMP/out.log"
       - name: The browsers really start
         run: node -e "const {chromium,webkit}=require('@playwright/test');(async()=>{for(const b of [chromium,webkit]){const x=await b.launch();const p=await x.newPage();await p.setContent('<p>ok</p>');console.log(b.name(),await p.textContent('p'));await x.close()}})().catch(e=>{console.error(e);process.exit(1)})"
   broken-set:
@@ -60,6 +61,7 @@ jobs:
           echo "dropping $f"; rm "$f"
       - name: Cached set with a hole, must recover through apt
         run: APT_PLAYWRIGHT_CACHE="$RUNNER_TEMP/debs" bash scripts/playwright-install.sh chromium webkit 2>&1 | tee "$RUNNER_TEMP/out.log"
-      - run: grep -q 'fast path: false' "$RUNNER_TEMP/out.log" && [ -z "$(dpkg --audit)" ]
+      - run: |
+          grep -q 'fast path: false' "$RUNNER_TEMP/out.log" && [ -z "$(dpkg --audit)" ]
       - name: The browsers really start
         run: node -e "const {chromium,webkit}=require('@playwright/test');(async()=>{for(const b of [chromium,webkit]){const x=await b.launch();const p=await x.newPage();await p.setContent('<p>ok</p>');console.log(b.name(),await p.textContent('p'));await x.close()}})().catch(e=>{console.error(e);process.exit(1)})"
