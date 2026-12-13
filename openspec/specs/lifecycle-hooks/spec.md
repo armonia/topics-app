@@ -217,3 +217,16 @@ filter `post-tool`, with several names joined by `|`. With no such entry in
 - **GIVEN** a `session-start` hook running `session-neighbours.ts` and another recent session in the same repo
 - **WHEN** a session starts
 - **THEN** the runner SHALL return an `additionalContext` listing that session
+
+### Requirement: HOOKS-07 — A jcode final report that says "you can close it" while naming an open item is fed back to the model
+jcode's `turn_end` is an observer and cannot block, so the close-claim hook
+(`scripts/close-claim-guard-hook.ts`) SHALL store a warning for the session when
+the final text (`JCODE_HOOK_LAST_ASSISTANT_TEXT`, else `JCODE_HOOK_PAYLOAD`)
+contains a close claim and a named wait or unproven item, and SHALL print it once
+on `post_tool_feedback` so it reaches the model on its next tool call. A report
+that says "do not close it", or names nothing open, SHALL leave nothing.
+
+#### Scenario: A close claim with a named wait is fed back once
+- **GIVEN** a `turn_end` whose text says a card is "non atterrata" and ends with "Puoi chiuderla"
+- **WHEN** the next `post_tool_feedback` event of that session runs
+- **THEN** its stdout SHALL carry the warning, and a second event SHALL print nothing
