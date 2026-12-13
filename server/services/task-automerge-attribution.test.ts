@@ -78,6 +78,43 @@ describe("land attribution gate", () => {
     }
   }, TIMEOUT);
 
+  // 13/12, card eb9f1340: the PC was offline, the land compared the branch with
+  // a cached origin/main that predated a CI release bump the branch already had,
+  // and refused the branch for that bot commit, asking the agent to rewrite it.
+  test("an unrefreshable base does not judge the branch: trunk commits are never blamed on it", async () => {
+    const repo = repoWithBranch("add work");
+    const remote = mkdtempSync(join(tmpdir(), "land-attribution-remote-"));
+    try {
+      git(remote, "init", "-q", "--bare");
+      git(repo, "remote", "add", "origin", remote);
+      git(repo, "push", "-q", "origin", "main");
+      git(repo, "fetch", "-q", "origin");
+      // origin/main moves on with a bot commit; this checkout's cached copy does not see it.
+      commit(repo, "VERSION", "chore(release): bump", "github-actions[bot] <bot@users.noreply.github.com>");
+      git(repo, "push", "-q", "origin", "main");
+      git(repo, "update-ref", "refs/remotes/origin/main", "main~1");
+      git(repo, "reset", "-q", "--hard", "main~1");
+      // The card branch was born from the fresh trunk, so it carries the bot commit.
+      git(repo, "checkout", "-q", "topics/feature");
+      git(repo, "rebase", "-q", git(remote, "rev-parse", "main"));
+      git(repo, "checkout", "-q", "main");
+      // The network goes down.
+      git(repo, "remote", "set-url", "origin", join(remote, "gone"));
+      const before = git(repo, "rev-parse", "main");
+      const res = await land(repo).tryMerge("t-4", "Feature");
+      expect(res.status).toBe("skipped");
+      if (res.status !== "skipped") return;
+      expect(res.code).toBe("base-unrefreshed");
+      expect(git(repo, "rev-parse", "main")).toBe(before);
+      const fall = landFallout(res.code);
+      expect(fall.status).toBe("review");
+      expect(fall.resume).toBeUndefined();
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+      rmSync(remote, { recursive: true, force: true });
+    }
+  }, TIMEOUT);
+
   test("the refusal sends the card back to the agent, never closes it", () => {
     expect(landFallout("attribution").status).toBe("in_progress");
   });
