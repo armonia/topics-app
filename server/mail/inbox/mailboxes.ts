@@ -22,6 +22,8 @@ export interface MailboxAdapter {
   env: Record<string, string>;
   /** The adapter answers the optional `draft` op (rule P9: a draft rule is refused when this is not true). */
   canDraft?: boolean;
+  /** The adapter answers the optional `watch` op: a long process that writes `{"changed":true}` when the mailbox changes. */
+  canWatch?: boolean;
 }
 
 export interface Mailbox {
@@ -55,7 +57,7 @@ function adapterOf(value: unknown): MailboxAdapter | null {
   if (!Array.isArray(argv) || !argv.length || !argv.every((item) => typeof item === "string") || !(argv[0] as string).trim()) return null;
   const clean: Record<string, string> = {};
   for (const [name, item] of Object.entries((env ?? {}) as Record<string, unknown>)) if (typeof item === "string") clean[name] = item;
-  return { argv: argv as string[], env: clean, canDraft: (value as { canDraft?: unknown }).canDraft === true };
+  return { argv: argv as string[], env: clean, canDraft: (value as { canDraft?: unknown }).canDraft === true, canWatch: (value as { canWatch?: unknown }).canWatch === true };
 }
 
 /** Reads the setting text. A broken text or entry is skipped, never thrown: the app must boot. */
