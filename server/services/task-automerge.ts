@@ -40,7 +40,7 @@ import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type Git
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
-import { resolveLandingBase, resolveLandingBaseFresh } from "./worktree-base-ref";
+import { resolveLandingBaseFresh } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
 import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
@@ -635,16 +635,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   const repoQueue = makeSerialQueue();
   function chain<T>(key: string, fn: () => Promise<T>): Promise<T> {
     return repoQueue.enqueue(key, fn);
-  }
-
-  /**
-   * What the land compares and realigns the branch against: `origin/<main>`,
-   * just fetched. With no remote (or no such ref, or a remote with no history in
-   * common, see `resolveLandingBase`) it stays the local main. A failed fetch
-   * does not stop the land: the local copy of `origin` is used.
-   */
-  async function comparisonBase(repoPath: string, mainBranch: string): Promise<string> {
-    return resolveLandingBase(runGit, repoPath, mainBranch);
   }
 
   /**
@@ -1272,7 +1262,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     }
     const target = choice.target;
     const { repoPath, defaultBranch } = target;
-    /** What the branch is compared with: `origin/main` (see `comparisonBase`). `defaultBranch` is where the result lands. */
+    /** What the branch is compared with: `origin/main` (`resolveLandingBaseFresh`, refused when stale). `defaultBranch` is where the result lands. */
     let base = defaultBranch;
 
     // Riempiti da `resolveLanding` prima di qualunque merge: `branch` è il ramo

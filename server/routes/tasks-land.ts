@@ -853,7 +853,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // A land stopped on a stale base judged nothing: the next sweep offers the same commit again,
       // up to a cap. A fetch that keeps failing is this machine's problem, so then a person is asked.
       const stale = autoLander.staleBaseRound(taskId, res.status === "skipped" && res.code === "base-unrefreshed");
-      if (!stale.retry) {
+      if (!stale.retry && res.status === "skipped") {
         const since = new Date(stale.since).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
         const why = `la macchina ${hostname()} non riesce ad aggiornare main dalle ${since} (${stale.rounds} land di fila fermi): ${res.reason}`;
         try {
