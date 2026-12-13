@@ -2,6 +2,23 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.118 — 2026-12-13
+
+### Sotto il cofano
+- il bump di versione aspetta che la coda di merge sia vuota (#3404)
+- Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3419)
+- browser di Playwright scritti su main e letti ovunque, librerie senza apt-get update (GATE-39) (#3438)
+- topics/tranquil-thimble (#3412)
+- topics/massive-chalice (#3388)
+- topics/mindful-pyre (card de4d4fe0) (#3275)
+- il rosso di e2e (0) di una PR carica screenshot ed error-context (#3427)
+- Il sì semplice in review con land già deciso non rimanda la card (55a0c2ef) (#3398)
+- topics/still-whisker (#3250)
+- notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3435)
+- Test dei due server: porte pescate al primo avvio e sonda con scadenza, errore che dice se il processo è vivo (#3443)
+- notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3451)
+- anche la fine di un gruppo della coda fa partire il bump (#3453)
+
 ## 2.5.117 — 2026-12-13
 
 ### Sotto il cofano
