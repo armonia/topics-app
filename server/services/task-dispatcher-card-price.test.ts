@@ -629,8 +629,8 @@ describe("il peso misurato delle card sposta la riga della board", () => {
 
     expect(h.task("first").status).toBe("in_progress");
     expect(h.task("second").status).toBe("in_progress");
-    // MACHINE-36: the machine verdict reads the measured card too (0.5 held up to the 1 GB native floor), never the 4 GB list.
-    expect(h.holds.some((hold) => Math.abs(hold.cardGB - 1) < 1e-9)).toBe(true);
+    // Three cards are not a machine-wide price yet (MACHINE-36 wants five): the machine verdict reads the list, the card asks again at its board's weight.
+    expect(h.holds.some((hold) => Math.abs(hold.cardGB - 0.5) < 1e-9)).toBe(true);
   });
 
   it("sotto la riga misurata (6 + 0,5 + 0,5 = 7 GB) la card aspetta lo stesso", async () => {

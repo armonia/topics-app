@@ -256,6 +256,9 @@ describe("reservedMemGB: la riserva scende per card, con la memoria del suo albe
 });
 
 describe("priceFor senza board: il peso misurato sulla macchina al posto dei 4 GB del listino (MACHINE-36)", () => {
+  it("senza misura di macchina (meno di cinque card) resta il listino da 4 GB", () => {
+    expect(prices({ machine: null, peaks: [] }).priceFor(undefined)).toBe(4);
+  });
   it("una card misurata a 1,8 GB prezza 1,8, non 4", () => {
     expect(prices({ machine: 1.8 }).priceFor(undefined)).toBeCloseTo(1.8, 6);
   });
