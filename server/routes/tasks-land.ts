@@ -294,8 +294,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
     bounceWithReason: ciPhase.bounceWithReason, reviewPrMergeable: opts?.reviewPrMergeable,
     reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
-    // Same cap the checks gate itself holds: a second serialization on top of
-    // it meant a long-running measure held every other review card still.
+    // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
     remeasureStore: sqliteRemeasureStore(db),
     githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) || "", t.deliveryCommit),
