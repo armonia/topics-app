@@ -82,6 +82,8 @@ async fn walled_cli() {
     write_file(&ws.join("IDENTITY.md"), "identità dell'agente");
     write_file(&ws.join("SOUL.md"), "anima dell'agente");
     write_file(&ws.join("MEMORY.md"), "ricordo privato");
+    // USER.md describes the owner (in the real one: tax code, home address); this marker stands for any of its lines
+    write_file(&ws.join("USER.md"), "profilo-del-proprietario: lavora con Armonia");
     let policy = home.join("policy.js");
     write_file(&policy, "export function seatbeltProfile(dirs) { return 'profilo:' + dirs.join(','); }\n");
     let tools = home.join("strumenti");
@@ -123,6 +125,7 @@ async fn walled_cli() {
     assert!(stdin.contains("identità dell'agente"), "identità al primo turno");
     assert!(!stdin.contains("anima"), "SOUL resta fuori dal muro: parla della macchina, che l'ospite non raggiunge");
     assert!(!stdin.contains("ricordo privato"), "memoria privata mai in un gruppo");
+    assert!(!stdin.contains("profilo-del-proprietario"), "USER.md never reaches a guest turn (13/12): {stdin}");
     assert!(stdin.contains("jc s --file"), "invio di file spiegato, col nome corto");
     assert!(stdin.contains("ciao nel gruppo"), "il messaggio arriva al motore");
     assert!(!stdin.contains("<TOOLS.md>") && !args.iter().any(|a| a.contains("<TOOLS.md>")), "la guida degli strumenti non va agli ospiti");

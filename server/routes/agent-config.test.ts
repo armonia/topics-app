@@ -265,7 +265,7 @@ describe("GET /api/agent-config/persona", () => {
     expect((await get("agent=main&walled=1&owner=1&private=1")).text).not.toContain("OWNER-NOTE");
   });
 
-  test("?walled=1 returns identity and profile only", async () => {
+  test("?walled=1 returns the identity only, never the profile", async () => {
     const p = fixture();
     writeFileSync(join(p.home, "USER.md"), "Works in Rome, Italy.");
     const router = createAgentConfigRouter(ctx(), () => p);
@@ -276,7 +276,8 @@ describe("GET /api/agent-config/persona", () => {
       "GET",
     );
     const body = await res!.json();
-    expect(body.layers.map((l: { name: string }) => l.name)).toEqual(["profile", "identity"]);
+    expect(body.layers.map((l: { name: string }) => l.name)).toEqual(["identity"]);
+    expect(JSON.stringify(body)).not.toContain("Works in Rome");
   });
 
   test("an unknown agent answers 404, not a throw", async () => {
