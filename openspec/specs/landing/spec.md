@@ -655,6 +655,12 @@ consegnato non c'è in questo checkout (un impianto dal nodo fallito).
 - **GIVEN** una card rimandata indietro il cui giro sul nodo torna senza impianto
 - **THEN** il land NON SHALL atterrare il ramo del giro precedente
 
+#### Scenario: PR del ramo già unita con squash, main locale indietro
+- **GIVEN** una consegna che è un merge di riallineamento, la PR di quel ramo unita con squash su GitHub e il main del checkout non ancora aggiornato
+- **WHEN** il land non trova niente da portare
+- **THEN** il commit SHALL contare come su main solo se GitHub dice MERGED e la testa della PR è il commit consegnato o discende da lui
+- **AND** se GitHub non risponde, la PR è aperta o la sua testa non porta il commit, il land SHALL rifiutare con `not-on-main`
+
 ### Requirement: LAND-19 — Un worktree usa-e-getta tagliato a metà non blocca il land
 
 Il rilascio di un worktree usa-e-getta (check dei nodi, riallineamento, land)
