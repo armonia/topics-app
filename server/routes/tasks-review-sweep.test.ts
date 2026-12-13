@@ -400,3 +400,43 @@ describe("sqliteRemeasureStore", () => {
     expect(store.get("b")).toBeUndefined();
   });
 });
+
+describe("a green CI on GitHub is read again before a person is asked", () => {
+  let db: Database; let svc: TaskService;
+  beforeEach(() => { db = freshDb(); svc = createTaskService(db); });
+
+  function exhaustedCard(remeasureStore: ReturnType<typeof sqliteRemeasureStore>): Task {
+    const t = svc.create({ projectId: "p1", text: "card" });
+    db.prepare("UPDATE tasks SET status = 'review', delivery_branch = ?, delivery_commit = ?, checks_state = NULL WHERE id = ?").run("topics/x", "abc1234", t.id);
+    remeasureStore.set(t.id, { commit: "abc1234", at: 0, tries: 3 });
+    return svc.get(t.id)!.task;
+  }
+  const build = (remeasureStore: ReturnType<typeof sqliteRemeasureStore>, green: boolean, gateCalls: string[]) => createReviewSweep({
+    svc, broadcastToAll: () => undefined,
+    runChecksGate: async (id) => { gateCalls.push(id); return null; },
+    capturaConsegna: async () => false,
+    nodeMeter: { measure: async () => undefined },
+    bounceRed: async () => false,
+    afterDelivery: async () => undefined,
+    bounceWithReason: () => true,
+    remeasureStore,
+    githubCiGreen: async () => green,
+  });
+
+  test("a commit whose CI is green on GitHub gets another measure instead of the no-verdict question", async () => {
+    const store = sqliteRemeasureStore(db);
+    const card = exhaustedCard(store);
+    const { remeasureInReview } = build(store, true, []);
+    await remeasureInReview(card);
+    expect(svc.get(card.id)!.task.humanAsk ?? null).toBeNull();
+    expect(store.get(card.id)!.tries).toBe(0);
+  });
+
+  test("without a green run on GitHub the question is still asked", async () => {
+    const store = sqliteRemeasureStore(db);
+    const card = exhaustedCard(store);
+    const { remeasureInReview } = build(store, false, []);
+    await remeasureInReview(card);
+    expect(svc.get(card.id)!.task.humanAsk).toContain("non dà un esito");
+  });
+});
