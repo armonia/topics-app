@@ -29,10 +29,11 @@
 //   • On any non-zero merge we `merge --abort`, so main is never left mid-conflict.
 //   • Serialized per repo path, so two approvals on the same project can't race.
 
+import { isOwnGitRoot } from "../lib/git-own-root";
 import { join } from "path";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } from "./task-automerge-gates";
-import { worktreeRegistrationLost } from "./worktree-registration";
+import { worktreeHasNoGit, worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findAttributionViolations } from "./land-attribution-gate";
 import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
@@ -976,6 +977,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (changed) writeFileSync(abs, text);
       }
 
+      if (!(await isOwnGitRoot(cwd))) return { note: null };
       const add = await runGit(cwd, ["add", "-A"]);
       if (add.code !== 0) return { note: null };
       await runGit(cwd, ["commit", "--amend", "--no-edit"]);
@@ -2185,6 +2187,8 @@ export interface WorktreeDirtProbe {
   paths: string[];
   /** The folder's git registration is lost: it is no longer a checkout. */
   unregistered?: boolean;
+  /** The folder has no `.git` at all: reported as broken, never read through a parent repo. */
+  noGit?: boolean;
 }
 
 export async function worktreeDirtProbe(
@@ -2197,6 +2201,10 @@ export async function worktreeDirtProbe(
   // dirty. The dangling `gitdir:` pointer is the one shape that cannot be a
   // checkout any more and that every failed `worktree remove` leaves behind.
   if (worktreeRegistrationLost(path)) return { ok: false, unregistered: true, paths: [] };
+  if (worktreeHasNoGit(path)) {
+    console.warn(`[worktree] ${path} has no .git: broken worktree, left untouched`);
+    return { ok: false, noGit: true, paths: [] };
+  }
   let st: GitRunResult;
   try {
     st = await runGit(path, ["status", "--porcelain"]);
