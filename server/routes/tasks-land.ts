@@ -298,7 +298,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // it meant a long-running measure held every other review card still.
     maxConcurrent: checksLanes(),
     remeasureStore: sqliteRemeasureStore(db),
-    githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) ?|| "", t.deliveryCommit),
+    githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) || "", t.deliveryCommit),
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
   /**
