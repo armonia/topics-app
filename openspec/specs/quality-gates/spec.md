@@ -1368,7 +1368,8 @@ in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
 SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse dipendenze, stesso testo, stessa matrice),
 salvo le differenze che la PR dichiara riga per riga in `.github/ci-queue-changes.txt`: la dichiarazione sta nel diff,
-cosi' la review vede che il cancello cambia di proposito.
+cosi' la review vede che il cancello cambia di proposito. Contano solo le righe che la PR aggiunge rispetto a
+`origin/main`: una riga lasciata da una PR vecchia non dichiara niente.
 
 #### Scenario: PR stretta
 - **THEN** il piano e2e non ritarda gates e unit, e i test toccati girano solo in `gates`
