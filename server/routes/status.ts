@@ -238,8 +238,9 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
       // Free GB of the volume holding the app data: the primary stops sending cards to a node whose disk is nearly full.
       const freeDiskGb = freeDiskGB(os.homedir());
       // CPU busy %: the primary stops sending cards to a node over its CPU threshold (MACHINE-35).
+      // `resourceReport: 1` declares this daemon reports RAM and CPU, so the primary fails closed without them.
       const cpuBusyPercent = await readNodeCpuBusy();
-      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}), ...(freeDiskGb !== null ? { freeDiskGb: Math.round(freeDiskGb * 10) / 10 } : {}), ...(cpuBusyPercent !== null ? { cpuBusyPercent } : {}) }), {
+      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}), ...(freeDiskGb !== null ? { freeDiskGb: Math.round(freeDiskGb * 10) / 10 } : {}), ...(cpuBusyPercent !== null ? { cpuBusyPercent } : {}), resourceReport: 1 }), {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }

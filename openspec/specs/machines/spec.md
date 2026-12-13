@@ -319,12 +319,12 @@ MISURA: `bun test server/lib/available-memory.test.ts` green.
 
 Every node SHALL report its CPU busy percent in `/api/version` (`cpuBusyPercent`, from the core counters, since `os.loadavg()` is 0 on Windows). `effectiveSlots` SHALL give a node its running cards plus a step: `min(NODE_STEP_PER_READING (2) minus the cards already sent since the reading, the cards its free RAM over the 4 GB reserve can price at NODE_CARD_PRICE_MB (4 GB until the measured card weight reaches the nodes))`. The step SHALL be 0 when the RAM or the CPU reading is missing or older than two heartbeats (60 s), or when the CPU gate is closed. The gate SHALL close at 60% (the threshold `offload` applies to the PC) and reopen only under 50%. No declared figure SHALL lift a node above `NODE_SAFETY_CEILING` (50); declared 0 stays a drain.
 
-The rule SHALL follow the node's daemon version, not a reading seen once: a daemon at or past `NODE_RESOURCE_REPORT_VERSION` (the first that reports `cpuBusyPercent`) is always judged as above, so with no reading it gets no new card. An older or unknown daemon (0.0.0) SHALL keep the seats main gave it before this requirement, and the board gauge SHALL say «daemon to update». The legacy branch SHALL be removed once every node runs that version or newer.
+The rule SHALL follow a capability the daemon declares, not its version: a daemon that sends `resourceReport: 1` in `/api/version` is always judged as above, so with no reading, or a stale one, it gets no new card. A daemon that does not declare it SHALL keep the seats main gave it before this requirement, and the board gauge SHALL say «daemon to update». The legacy branch SHALL be removed once every node declares the report.
 
 MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib/cpu-busy.test.ts` green.
 
 #### Scenario: no reading
-- **GIVEN** a node on a current daemon with no CPU or no RAM reading, or one older than 60 s
+- **GIVEN** a node whose daemon declares `resourceReport: 1`, with no CPU or no RAM reading, or one older than 60 s
 - **THEN** it SHALL take no new card
 
 #### Scenario: hysteresis
@@ -340,5 +340,5 @@ MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib
 - **THEN** it SHALL never run more than 50
 
 #### Scenario: old daemon
-- **GIVEN** a node whose daemon is 0.0.0 or older than `NODE_RESOURCE_REPORT_VERSION`
+- **GIVEN** a node whose daemon does not declare `resourceReport`
 - **THEN** it SHALL keep the seats main computed, and the gauge SHALL say the daemon needs an update

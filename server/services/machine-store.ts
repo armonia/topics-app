@@ -74,7 +74,7 @@ export interface MachineStore {
    * What a node said about itself on the last probe: its real version (written to the row) and the
    * coding models it can run (kept in memory, re-read every probe). `null` when the row is gone.
    */
-  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; freeDiskGb?: number | null; cpuBusyPercent?: number | null; capabilities?: MachineCapabilities | null }): Machine | null;
+  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; freeDiskGb?: number | null; cpuBusyPercent?: number | null; resourceReport?: boolean; capabilities?: MachineCapabilities | null }): Machine | null;
   /**
    * Say a node is offline NOW, whatever its last heartbeat: the cloud row has
    * no heartbeat of its own, and an account without an active cloud environment
@@ -188,6 +188,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
   const reportedCpu = new Map<string, { value: number; at: number }>();
   /** The CPU gate of each node after hysteresis: closes at 60%, reopens under 50% (`cpuGateClosed`). */
   const cpuClosedById = new Map<string, boolean>();
+  /** Nodes whose daemon declared `resourceReport: 1` on its last probe (MACHINE-35). */
+  const declaresReport = new Set<string>();
   /** When the older of a node's fresh RAM and CPU readings arrived; absent when either is missing. */
   const resourcesAt = (id: string): number | undefined => {
     const mem = freshFreeMemory(id) !== undefined ? reportedFreeMemory.get(id)?.at : undefined;
@@ -248,6 +250,7 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       ...(freshFreeDisk(row.id) !== undefined ? { freeDiskGb: freshFreeDisk(row.id)! } : {}),
       ...(freshCpu(row.id) !== undefined ? { cpuBusyPercent: freshCpu(row.id)!, cpuClosed: cpuClosedById.get(row.id) ?? true } : {}),
       ...(resourcesAt(row.id) !== undefined ? { resourcesAtMs: resourcesAt(row.id)! } : {}),
+      ...(declaresReport.has(row.id) ? { resourceReport: true } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -352,6 +355,8 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       if (input.capabilities) reportedCapabilities.set(id, input.capabilities);
       if (input.freeMemoryMb != null) reportedFreeMemory.set(id, { value: input.freeMemoryMb, at: Date.now() });
       else if (input.freeMemoryMb === null) reportedFreeMemory.delete(id);
+      if (input.resourceReport === true) declaresReport.add(id);
+      else if (input.resourceReport === false) declaresReport.delete(id);
       if (input.cpuBusyPercent != null) {
         reportedCpu.set(id, { value: input.cpuBusyPercent, at: Date.now() });
         cpuClosedById.set(id, cpuGateClosed(input.cpuBusyPercent, cpuClosedById.get(id) ?? true));

@@ -74,9 +74,9 @@ export interface OverflowMachine {
   freeDiskGb?: number;
   /** CPU busy % the node last reported; absent = not reported, which opens no seat. */
   cpuBusyPercent?: number;
-  /** A node only: its daemon version (machines row); decides whether the fail-closed rule applies (MACHINE-35). */
-  daemonVersion?: string;
-  /** A node only: its daemon predates the RAM+CPU report, so its declared seats apply; the client words it. */
+  /** A node only: its daemon declared `resourceReport: 1` on its last probe, so the fail-closed rule applies (MACHINE-35). */
+  resourceReport?: true;
+  /** A node only: its daemon does not declare the RAM+CPU report, so main's seats apply; the client words it. */
   daemonOutdated?: true;
   /** The CPU gate after hysteresis (`cpuGateClosed`); absent = unknown, which opens no seat. */
   cpuClosed?: boolean;
@@ -128,27 +128,6 @@ export const NODE_READING_MAX_AGE_MS = 2 * 30_000;
 /** The cap on a node's cards: no declared figure lifts it. */
 export const NODE_SAFETY_CEILING = 50;
 
-/**
- * The first daemon that reports `cpuBusyPercent`. From it on a node is admitted
- * only on fresh readings (fail closed); an older or unknown daemon (0.0.0) keeps
- * the rule main had before, so the rollout weakens nothing. REMOVE the legacy
- * branch (`legacyNodeSlots`) once every node runs this version or newer.
- */
-export const NODE_RESOURCE_REPORT_VERSION = "2.5.119";
-
-/** Whether a daemon version is at or past `NODE_RESOURCE_REPORT_VERSION`; unparsable or 0.0.0 = no. */
-export function daemonReportsResources(version: string | null | undefined): boolean {
-  const parse = (v: string) => {
-    const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
-    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-  };
-  const have = version ? parse(version) : null;
-  const need = parse(NODE_RESOURCE_REPORT_VERSION)!;
-  if (!have || (have[0] === 0 && have[1] === 0 && have[2] === 0)) return false;
-  for (let i = 0; i < 3; i++) if (have[i] !== need[i]) return have[i]! > need[i]!;
-  return true;
-}
-
 /** Legacy daemons: the seats main computed before MACHINE-35 (declared, or running + RAM at 150 MB a card up to max(declared, 50)). */
 const LEGACY_CARD_MB = 150;
 function legacyNodeSlots(m: OverflowMachine, running: number, declared: number): number {
@@ -179,7 +158,8 @@ export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Da
   if (m.kind === "node" && m.freeDiskGb !== undefined && m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB) return 0;
   if (m.kind !== "node") return declared;
   if (declared === 0) return 0; // an explicit drain stays a drain
-  if (!daemonReportsResources(m.daemonVersion)) return legacyNodeSlots(m, running, declared);
+  // REMOVE with `legacyNodeSlots` once every node declares the report.
+  if (m.resourceReport !== true) return legacyNodeSlots(m, running, declared);
   const runs = Math.min(NODE_SAFETY_CEILING, Math.max(0, running));
   const fresh = m.resourcesAtMs !== undefined && now - m.resourcesAtMs <= NODE_READING_MAX_AGE_MS;
   if (!fresh || m.freeMemoryMb === undefined || m.cpuBusyPercent === undefined || m.cpuClosed !== false) return runs;
@@ -525,8 +505,8 @@ export interface OverflowMachineRow {
   status: string;
   /** Declared cards-at-once, when the person set one. */
   slots?: number | null;
-  /** The daemon version on the machines row. */
-  daemonVersion?: string | null;
+  /** The node's daemon declared the RAM+CPU report on its last probe. */
+  resourceReport?: boolean | null;
   /** Models the node reported on its last probe. */
   models?: readonly string[] | null;
   /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
@@ -594,7 +574,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.daemonVersion ? { daemonVersion: m.daemonVersion } : {}), ...(daemonReportsResources(m.daemonVersion) ? {} : { daemonOutdated: true as const }), ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...(m.cpuClosed != null ? { cpuClosed: m.cpuClosed } : {}), ...(m.resourcesAtMs != null ? { resourcesAtMs: m.resourcesAtMs } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.resourceReport === true ? { resourceReport: true as const } : { daemonOutdated: true as const }), ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...(m.cpuClosed != null ? { cpuClosed: m.cpuClosed } : {}), ...(m.resourcesAtMs != null ? { resourcesAtMs: m.resourcesAtMs } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }

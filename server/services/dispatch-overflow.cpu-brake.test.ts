@@ -3,14 +3,14 @@
  */
 import { describe, expect, it } from "bun:test";
 import {
-  cpuGateClosed, daemonReportsResources, effectiveSlots, NODE_RESOURCE_REPORT_VERSION, NODE_CARD_PRICE_MB, NODE_READING_MAX_AGE_MS, NODE_SAFETY_CEILING, NODE_STEP_PER_READING,
+  cpuGateClosed, effectiveSlots, overflowMachinesFrom, NODE_CARD_PRICE_MB, NODE_READING_MAX_AGE_MS, NODE_SAFETY_CEILING, NODE_STEP_PER_READING,
   type OverflowMachine,
 } from "./dispatch-overflow";
 
 const NOW = 1_800_000_000_000;
 const GiB = 1024;
 const pc = (o: Partial<OverflowMachine> = {}): OverflowMachine => ({
-  id: "pc", name: "PC Windows", kind: "node", online: true, slots: 4, daemonVersion: NODE_RESOURCE_REPORT_VERSION,
+  id: "pc", name: "PC Windows", kind: "node", online: true, slots: 4, resourceReport: true,
   freeMemoryMb: 64 * GiB, cpuBusyPercent: 20, cpuClosed: false, resourcesAtMs: NOW, ...o,
 });
 
@@ -62,28 +62,24 @@ describe("CPU hysteresis: closes at 60, reopens only under 50", () => {
   });
 });
 
-describe("the rule follows the daemon version: new daemons fail closed, old ones keep main's seats", () => {
-  it("version comparison", () => {
-    expect(daemonReportsResources(NODE_RESOURCE_REPORT_VERSION)).toBe(true);
-    expect(daemonReportsResources("2.5.120")).toBe(true);
-    expect(daemonReportsResources("2.6.0")).toBe(true);
-    expect(daemonReportsResources("3.0.0")).toBe(true);
-    expect(daemonReportsResources("2.5.118")).toBe(false);
-    expect(daemonReportsResources("2.4.999")).toBe(false);
-    expect(daemonReportsResources("1.9.200")).toBe(false);
-    expect(daemonReportsResources("0.0.0")).toBe(false);
-    expect(daemonReportsResources("")).toBe(false);
-    expect(daemonReportsResources(undefined)).toBe(false);
-    expect(daemonReportsResources("garbage")).toBe(false);
-  });
-  it("a new daemon built with no readings: 0 seats, the declared 4 do not apply", () => {
-    const bare: OverflowMachine = { id: "pc", name: "PC", kind: "node", online: true, slots: 4, daemonVersion: "2.5.120" };
+describe("the rule follows the declared capability: a daemon that declares the report fails closed, others keep main's seats", () => {
+  it("a declaring daemon built with no readings: 0 seats, the declared 4 do not apply", () => {
+    const bare: OverflowMachine = { id: "pc", name: "PC", kind: "node", online: true, slots: 4, resourceReport: true };
     expect(effectiveSlots(bare, 0, NOW)).toBe(0);
     expect(effectiveSlots({ ...bare, freeMemoryMb: 64 * GiB }, 0, NOW)).toBe(0);
   });
-  it("an old or unknown daemon keeps the seats main gave it", () => {
-    const old: OverflowMachine = { id: "pc", name: "PC", kind: "node", online: true, slots: 4, daemonVersion: "0.0.0" };
+  it("a daemon that does not declare it keeps the seats main gave it", () => {
+    const old: OverflowMachine = { id: "pc", name: "PC", kind: "node", online: true, slots: 4 };
     expect(effectiveSlots(old, 0, NOW)).toBe(4);
-    expect(effectiveSlots({ ...old, daemonVersion: "2.5.90", freeMemoryMb: 4096 + 2 * 150 }, 0, NOW)).toBe(2);
+    expect(effectiveSlots({ ...old, freeMemoryMb: 4096 + 2 * 150 }, 0, NOW)).toBe(2);
+  });
+  it("the machine list carries the capability, and the gauge note for the rest", () => {
+    const row = { id: "n", name: "N", baseUrl: "http://n", status: "online", capabilities: null };
+    const [declares] = overflowMachinesFrom({ rows: [{ ...row, resourceReport: true }], isCloud: () => false, cloudEnabled: false, environmentOk: null, wakeable: false });
+    const [older] = overflowMachinesFrom({ rows: [row], isCloud: () => false, cloudEnabled: false, environmentOk: null, wakeable: false });
+    expect(declares!.resourceReport).toBe(true);
+    expect(declares!.daemonOutdated).toBeUndefined();
+    expect(older!.resourceReport).toBeUndefined();
+    expect(older!.daemonOutdated).toBe(true);
   });
 });

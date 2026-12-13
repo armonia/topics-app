@@ -1522,6 +1522,8 @@ export interface Machine {
   freeDiskGb?: number | null;
   /** CPU busy % the node last reported (heartbeat probe); absent = not reported. Over the threshold the node takes no new card (MACHINE-35). */
   cpuBusyPercent?: number | null;
+  /** The node's daemon declared the RAM+CPU report (`resourceReport: 1`); absent = an older daemon. */
+  resourceReport?: boolean | null;
   /** The node's CPU gate after hysteresis (closes at 60%, reopens under 50%); absent = no reading. */
   cpuClosed?: boolean | null;
   /** When the older of the node's RAM and CPU readings arrived (epoch ms); absent = one of them missing. */
