@@ -55,9 +55,25 @@ export function carriesAgentCredential(headers: Headers): boolean {
   return !!(headers.get("authorization")?.trim() || headers.get("x-daemon-token")?.trim() || headers.get("x-gateway-token")?.trim());
 }
 
+/**
+ * The brief ASKS for the sight-ok, as opposed to merely naming it. On 13/12 two server-only cards
+ * (2e686774, f7778c9f) were held because their brief told the story of an earlier «ok a vista»
+ * ("falso «ok a vista» per checkout indietro", "in attesa dell'ok a vista"). A request is a verb or
+ * preposition in front of the words ("serve l'ok a vista", "senza ok a vista", "chiedi un ok a vista")
+ * or the words opening a line as a heading ("Ok a vista: ..."); quoted text is a citation, never a request.
+ */
+const QUOTED_RE = /«[^»]*»|“[^”]*”|"[^"\n]*"/g;
+const BRIEF_ASK_RE = new RegExp(
+  "(?:\\b(?:serv[eo]n?o?|chied[eio]|richied[eio]|vuole|voglio|aspett[aio]|attend[ie]|con|senza|prima)\\s+(?:(?:il|l['’]|un|un['’]|il\\s+tuo|il\\s+suo)\\s*)?|^\\s*(?:[-*>]\\s*)?)ok a vista\\b", // allow-italian: the words a brief uses to ask
+  "im",
+);
+export function briefAsksSightOk(brief: string): boolean {
+  return BRIEF_ASK_RE.test(brief.replace(QUOTED_RE, " "));
+}
+
 /** True when the card is one a person must look at before it lands. */
 export function needsSightOk(brief: string, files: readonly string[] | null): boolean {
-  if (SIGHT_OK_RE.test(brief)) return true;
+  if (briefAsksSightOk(brief)) return true;
   return (files ?? []).some((f) => UI_PATH_RE.test(f));
 }
 

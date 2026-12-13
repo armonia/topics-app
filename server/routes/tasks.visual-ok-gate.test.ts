@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
-import { needsSightOk, hasSightOk, isSightOkYes } from "../services/visual-ok-gate";
+import { needsSightOk, hasSightOk, isSightOkYes, briefAsksSightOk } from "../services/visual-ok-gate";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 import type { IntegrationMeasure } from "../services/integration-queue";
 
@@ -30,6 +30,22 @@ describe("pure gate", () => {
     expect(needsSightOk("x", ["client/src/a.tsx"])).toBe(true);
     expect(needsSightOk("serve l'ok a vista", [])).toBe(true);
     expect(needsSightOk("x", ["server/a.ts"])).toBe(false);
+  });
+  test("a brief that asks for the ok holds the card", () => {
+    for (const ask of ["serve l'ok a vista", "serve ok a vista", "non unire senza l'ok a vista", "Servono il tuo ok a vista e la foto", "chiedi un ok a vista ad Attilio", "Ok a vista: la pagina a 375", "- ok a vista sul video"]) {
+      expect(briefAsksSightOk(ask)).toBe(true);
+    }
+  });
+  test("a brief that only names an earlier sight-ok does not hold a server-only card (2e686774, f7778c9f)", () => {
+    const told = [
+      "In fila, sette guasti: (2) falso «ok a vista» per checkout del board indietro di 203 commit (de4d4fe0);",
+      "Il 12/12 la sessione tiger ha scritto «puoi chiuderla» con 66b985fb in attesa dell'ok a vista; Attilio ha chiesto.",
+      'il gate "serve ok a vista" scattava a vuoto',
+    ];
+    for (const brief of told) {
+      expect(briefAsksSightOk(brief)).toBe(false);
+      expect(needsSightOk(brief, ["server/a.ts"])).toBe(false);
+    }
   });
   test("only a person after review counts", () => {
     const thread = [{ author: "master", content: "ok", createdAt: "2026-12-06T04:00:00.000Z" }];
