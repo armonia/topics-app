@@ -25,6 +25,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { readAgentToolsSettings } from "../lib/agent-tools-settings";
+import { readGatewaySettings } from "../mcp/gateway/config";
 
 /** A server definition, copied verbatim so it is mounted/spawned identically. */
 export type McpServerDef = Record<string, unknown>;
@@ -117,6 +118,11 @@ export function globalMcpConfigPath(): string | null {
  * rest are out. Server definitions are copied verbatim so they mount
  * identically to the way the user configured them.
  */
+function builtInGatewayConfigured(): boolean {
+  const s = readGatewaySettings();
+  return s.children.length > 0 || !!s.skillsDir || !!s.distilledDir;
+}
+
 export function resolveInheritedMcp(): ResolvedMcpFleet {
   const path = globalMcpConfigPath();
   if (process.env.TOPICS_SESSION_MCP_INHERIT_ALL === "1") {
@@ -138,8 +144,11 @@ export function resolveInheritedMcp(): ResolvedMcpFleet {
   const servers: Record<string, McpServerDef> = {};
   for (const [name, def] of Object.entries(global)) {
     if (name === "topics") continue; // our own bridge is wired by the host, not inherited
-    // Old copies of the board and of the external gateway: the Topics bridge and the built-in gateway replace them.
-    if (name === "topics-board" || name === "gateway") continue;
+    // Old copy of the board: the Topics bridge replaces it.
+    if (name === "topics-board") continue;
+    // The external gateway steps aside only once the built-in one has something to mount: until its children are
+    // migrated, dropping the external entry would leave every session without its tools.
+    if (name === "gateway" && builtInGatewayConfigured()) continue;
     if (allow.length > 0) {
       if (allow.includes(name)) servers[name] = def as McpServerDef;
       else excluded.push({ name, reason: "allowlist", detail: "not in TOPICS_SESSION_MCP_ALLOW" });
