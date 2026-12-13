@@ -2,7 +2,30 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.112 — 2026-12-12
+## 2.5.115 — 2026-12-13
+
+### Sotto il cofano
+- topics/crested-cocoon (#3378)
+- topics/magic-jubilee (card 15e1e4d9) (#3128)
+- Pausa di progetto per quota: la causa si legge nel log, sulla card e nell'API, e l'avviso senza destinatari arriva comunque (USAGE-36) (#3333)
+- topics/mottled-heron (#3033)
+- un cambio voluto alla coda di merge si dichiara (GATE-37) (#3382)
+
+## 2.5.114 — 2026-12-13
+
+### Sotto il cofano
+- Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)
+
+## 2.5.113 — 2026-12-13
+
+### Correzioni
+- **chat** · il pannello della domanda resta visibile se la chat è aperta in una finestra (#3368)
+
+### Sotto il cofano
+- claude/card-9bffca9a-916d-r9334a (card 9bffca9a) (#3137)
+- con GitHub pieno i job leggeri usano i runner 1 e 2 del nodo (GATE-38) (#3359)
+
+## 2.5.112 — 2026-12-13
 
 ### Sotto il cofano
 - il piano e2e della PR esce dal percorso critico (GATE-37) (#3356)

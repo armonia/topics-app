@@ -43,6 +43,8 @@ export interface CiPhaseDeps {
   integrationRepo?: (taskId: string) => Promise<string | null>;
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
   integrationCollectMs?: number;
+  /** Is GitHub's merge queue on for the repo behind this card? Absent = never skip the measure. */
+  mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
   /**
    * main's own CI, for the red no card owns (`services/main-ci-watch.ts`): git and GitHub of the
    * repository behind a project. `null` = this project has none. Absent = the watch is inert.
@@ -350,6 +352,15 @@ export function createCiPhase(deps: CiPhaseDeps) {
   const integration = createIntegrationQueue({
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
+    // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.
+    // Only "on" counts; "off" and "unknown" keep the measure. The land checks the commit it was cleared on.
+    viaMergeQueue: deps.mergeQueueMode ? async (projectId, taskId) => {
+      if ((await deps.mergeQueueMode!(taskId)) !== "on") return false;
+      const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
+      if (!commit) return false;
+      ciMeasured.set(taskId, commit);
+      return true;
+    } : undefined,
     // Landed like a person's «Landa»: the integration commit measured main plus this branch, so the land may
     // bring origin/main into the branch first (the automatic land's `noRealign` would refuse every branch
     // that fell behind). The one fact re-read here is the commit: a card that moved on is measured again.

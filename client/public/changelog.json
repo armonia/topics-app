@@ -1,7 +1,93 @@
 [
   {
+    "version": "2.5.115",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/crested-cocoon (#3378)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/magic-jubilee (card 15e1e4d9) (#3128)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Pausa di progetto per quota: la causa si legge nel log, sulla card e nell'API, e l'avviso senza destinatari arriva comunque (USAGE-36) (#3333)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/mottled-heron (#3033)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un cambio voluto alla coda di merge si dichiara (GATE-37) (#3382)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.114",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.113",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "il pannello della domanda resta visibile se la chat è aperta in una finestra (#3368)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-9bffca9a-916d-r9334a (card 9bffca9a) (#3137)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "con GitHub pieno i job leggeri usano i runner 1 e 2 del nodo (GATE-38) (#3359)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.112",
-    "date": "2026-12-12",
+    "date": "2026-12-13",
     "sections": {
       "new": [],
       "fixes": [],

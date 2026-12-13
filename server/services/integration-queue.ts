@@ -73,6 +73,12 @@ export interface IntegrationQueueDeps {
   log?(line: string): void;
   maxBatch?: number;
   /**
+   * LAND-16: true when the repo's merge queue is certainly on, so the card skips this phase's measure and goes
+   * straight to the land (pull request plus queue): the queue's merge group rebuilds the whole suite on main
+   * plus the card, so measuring first pays the same CI twice. Never true for an unknown queue state.
+   */
+  viaMergeQueue?(projectId: string, taskId: string): Promise<boolean>;
+  /**
    * The cards are ALREADY on main (the `after` rule of the CI phase): the measure reads main as it is,
    * so cutting the batch in halves would measure the same commit again and again. A green means "main
    * is fine with these".
@@ -150,7 +156,21 @@ export function createIntegrationQueue(deps: IntegrationQueueDeps): IntegrationQ
     return batch;
   }
 
-  async function round(projectId: string, batch: string[]): Promise<void> {
+  async function round(projectId: string, all: string[]): Promise<void> {
+    // Cards behind a certain merge queue land at once: the queue's merge group is their measure.
+    let batch = all;
+    if (deps.viaMergeQueue && !deps.landed) {
+      const direct: string[] = [];
+      for (const id of all) if (await deps.viaMergeQueue(projectId, id).catch(() => false)) direct.push(id);
+      batch = all.filter((id) => !direct.includes(id));
+      for (const id of direct) {
+        limit.delete(id);
+        if (!deps.stillWanted(projectId, id)) continue;
+        note(id, "La merge queue di GitHub è accesa su main: salto la misura di integrazione e la card va in PR e coda, dove il gruppo di merge rifà la suite su main più questa card.");
+        await deps.land(projectId, id).catch((err) => log(`[integration] land fallito per ${id}: ${String(err)}`));
+      }
+      if (!batch.length) return;
+    }
     measuring.set(projectId, batch);
     let out: IntegrationMeasure;
     try {
