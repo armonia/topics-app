@@ -23,8 +23,8 @@ import { NODE_BREAKERS_FILE } from "../server/services/wake-breaker";
 function defaultBreakers(db: string): string | undefined {
   const dataDir = dirname(resolve(db));
   if (basename(dataDir) !== "data") return undefined;
-  const file = join(dirname(dataDir), NODE_BREAKERS_FILE);
-  return existsSync(file) ? file : undefined;
+  const root = dirname(dataDir);
+  return [join(root, ".state", NODE_BREAKERS_FILE), join(root, NODE_BREAKERS_FILE)].find((file) => existsSync(file));
 }
 
 interface Args { db: string; min: number; breakers?: string; local?: string }

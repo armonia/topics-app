@@ -15,7 +15,8 @@
  * The CLI transcripts are not here: they live in the CLI's own projects folder
  * and are found through the DB (`collectTranscripts`).
  */
-import { join } from "node:path";
+import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /** Which folder of an instance an entry lives under (the resolvers of `data-dir.ts` say where each one is). */
 export type InstanceRoot = "state" | "secrets" | "app-data" | "data";
@@ -45,6 +46,12 @@ export interface InstanceEntry {
   accept: readonly string[];
   /** Also looked for here when it is not under `root`: the installation id of a state that never moved to the secrets folder. */
   fallbackRoot?: InstanceRoot;
+  /**
+   * The file name this entry had directly in the state root before it moved below `base`. The first
+   * time the path is resolved, a file still there is renamed into place (never over an existing one),
+   * so a checkout that kept its state next to the code is tidied on the first boot after the upgrade.
+   */
+  legacyRootFile?: string;
 }
 
 export const ID_SEGMENT = "[A-Za-z0-9_-]{1,128}";
@@ -77,11 +84,13 @@ export const TOPIC_MEMORY: InstanceEntry = {
   kind: "state", prefix: "state", root: "state", base: "", path: "memory", type: "folder", accept: [`memory/${TOPIC_ID}\\.md`],
 };
 export const CLAUDE_CLOUD_RUNS: InstanceEntry = {
-  kind: "state", prefix: "state", root: "state", base: "", path: "claude-cloud-runs.json", type: "file", accept: ["claude-cloud-runs\\.json"],
+  kind: "state", prefix: "state", root: "state", base: "", path: ".state/claude-cloud-runs.json", type: "file", accept: ["\\.state/claude-cloud-runs\\.json"],
+  legacyRootFile: "claude-cloud-runs.json",
 };
 /** The messages the saving phase is holding back until the quota frees up: lost on the new primary, nobody would send them. */
 export const SAVING_HOLDS: InstanceEntry = {
-  kind: "state", prefix: "state", root: "state", base: "", path: "saving-holds.json", type: "file", accept: ["saving-holds\\.json"],
+  kind: "state", prefix: "state", root: "state", base: "", path: ".state/saving-holds.json", type: "file", accept: ["\\.state/saving-holds\\.json"],
+  legacyRootFile: "saving-holds.json",
 };
 /**
  * The key pair that signs every web push. The subscriptions travel in the DB,
@@ -89,7 +98,8 @@ export const SAVING_HOLDS: InstanceEntry = {
  * A secret: it lands owner-only like the node tokens.
  */
 export const VAPID_KEYS: InstanceEntry = {
-  kind: "state", prefix: "state", root: "state", base: "", path: "vapid-keys.json", type: "file", accept: ["vapid-keys\\.json"],
+  kind: "secrets", prefix: "secrets", root: "secrets", base: "", path: "vapid-keys.json", type: "file", accept: ["vapid-keys\\.json"],
+  fallbackRoot: "state",
 };
 /** The person's per-agent engine tuning. */
 export const AGENT_ENGINE: InstanceEntry = {
@@ -136,5 +146,16 @@ export function instanceBaseDir(entry: InstanceEntry, dirs: InstanceDirs): strin
 
 /** Where an entry lives, resolved from the folders the caller got from the `data-dir.ts` functions. */
 export function instanceEntryPath(entry: InstanceEntry, dirs: InstanceDirs): string {
-  return join(instanceBaseDir(entry, dirs), entry.path);
+  const target = join(instanceBaseDir(entry, dirs), entry.path);
+  if (entry.legacyRootFile) adoptLegacyRootFile(join(rootDir(entry.root, dirs), entry.legacyRootFile), target);
+  return target;
+}
+
+/** Moves a state file left in the state root to its new folder, once; an existing new file always wins. */
+export function adoptLegacyRootFile(legacy: string, target: string): void {
+  if (legacy === target || !existsSync(legacy) || existsSync(target)) return;
+  try {
+    mkdirSync(dirname(target), { recursive: true });
+    renameSync(legacy, target);
+  } catch { /* the file stays where it was: the next boot tries again */ }
 }

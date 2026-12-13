@@ -4,9 +4,9 @@
 import { readAgents, registryHome } from "../agents/registry";
 import { homedir } from "node:os";
 import { createLandingQueue } from "../services/landing-queue";
-import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
+import { stateFilePath } from "../lib/state-files";
 import { cloudOffReason, setCloudCapacityReader } from "../providers/claude-cloud/capacity";
 import { claudeReadingOf } from "../usage/quota-readings";
 import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
@@ -540,7 +540,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * starts and before anything can freeze again.
    */
   const swapFreezeLedger = createSwapFreezeLedger(
-    fileLedgerIo(join(resolveStateDir(process.cwd()), "swap-freeze.json"), (line) => console.warn(line)),
+    fileLedgerIo(stateFilePath(resolveStateDir(process.cwd()), "swap-freeze.json"), (line) => console.warn(line)),
   );
 
   void thawLedgerAtBoot({
@@ -561,7 +561,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const memSignal = createMemSignal({
     probe: probeVm,
     measurable: process.platform === "darwin",
-    store: fileMemSampleStore(join(resolveStateDir(process.cwd()), "mem-samples.json")),
+    store: fileMemSampleStore(stateFilePath(resolveStateDir(process.cwd()), "mem-samples.json")),
   });
 
   const dispatchMemoryHistory = createDispatchMemoryHistory();

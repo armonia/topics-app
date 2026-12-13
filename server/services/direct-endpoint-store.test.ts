@@ -41,7 +41,7 @@ describe("the endpoint file", () => {
     saveDirectEndpoint(endpoint("Local llama"), dir);
     expect(listDirectEndpoints(dir).map((entry) => entry.id)).toEqual(["local-llama"]);
     expect(getDirectEndpoint("local-llama", dir)?.baseUrl).toBe("http://127.0.0.1:18080/v1");
-    expect(statSync(join(dir, "direct-endpoints.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, ".state", "direct-endpoints.json")).mode & 0o777).toBe(0o600);
   });
 
   test("saving the same id replaces it in place instead of duplicating it", () => {
@@ -81,7 +81,7 @@ describe("the bearer token", () => {
     saveDirectEndpoint(endpoint("Gateway", "https://gateway.example.com/v1"), dir);
     writeEndpointSecret("gateway", "tok-abc", dir);
     expect(readEndpointSecret("gateway", dir)).toBe("tok-abc");
-    expect(readFileSync(join(dir, "direct-endpoints.json"), "utf8")).not.toContain("tok-abc");
+    expect(readFileSync(join(dir, ".state", "direct-endpoints.json"), "utf8")).not.toContain("tok-abc");
     expect(statSync(join(dir, ".topics-secrets", "direct-endpoint-secrets.json")).mode & 0o777).toBe(0o600);
   });
 
