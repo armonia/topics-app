@@ -12,6 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { judgeEvent } from "./ci-changes.ts";
+import { declaredQueueChanges, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
@@ -600,7 +601,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(10);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(11);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
@@ -764,8 +765,8 @@ describe("merge_group and push are the same as on main", () => {
     return r.exitCode === 0 ? r.stdout.toString() : TEXT;
   })();
 
-  it("every job and step that runs on the queue and on push is what origin/main runs", () => {
-    expect(queueDrift(baseText, TEXT)).toEqual([]);
+  it("every job and step that runs on the queue and on push is what origin/main runs, or is declared", () => {
+    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges())).toEqual([]);
   });
 
   it("mutation: a step of unit-shard left off the queue, red", () => {
