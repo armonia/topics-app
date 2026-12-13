@@ -26,7 +26,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, CloudOff, MessageSquare, Pause, Route,
+  AlertTriangle, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, CloudOff, Copy, Hash, MessageSquare, Pause, Route,
   SquareKanban, SquareTerminal, Terminal, Workflow, Wrench, X, type LucideIcon,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
@@ -46,6 +46,7 @@ import { peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobs
 import { exchangeRateOf, formatCurrency } from '../../lib/hubUsage';
 import { JobProjectIcon } from './JobProjectIcon';
 import { useCloseLevel } from '../Shared/levelClose';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { setGateWaits } from '../../state/gateWaits';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
@@ -575,6 +576,20 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
   const { Icon, tone } = leadOf(row);
   const title = titleOf(tr, row);
   const live = row.tone === 'live' && !row.idleSince && !row.onCommand;
+  const copy = useCopyWithToast();
+  // The row's own verbs (open, timeline, withdraw) plus copies of what it shows.
+  const rowMenu = useObjectMenu({
+    label: title,
+    testId: 'agents-jobs-row-menu',
+    items: [
+      onOpen && { id: 'open', label: tr(row.source === 'terminal' ? 'agentsJobs.openTerminal' : 'agentsJobs.openChat'), icon: ChevronRight, run: onOpen },
+      onAutomation && { id: 'open-automation', label: tr('agentsJobs.openAutomations'), icon: Workflow, run: onAutomation },
+      onTimeline && { id: 'timeline', label: tr('agentsJobs.timeline'), icon: Clock, run: onTimeline },
+      !!title && { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(title), separated: true },
+      row.target && { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Hash, run: () => copy(row.target!.id) },
+      onWithdraw && { id: 'withdraw', label: tr('agentsJobs.withdraw'), icon: X, run: onWithdraw, separated: true },
+    ],
+  });
   const body = (
     <>
       <span className="mt-0.5 flex h-4 w-4 flex-none items-center justify-center" title={tr(SOURCE_KIND[row.source])} data-kind-glyph={row.source}>
@@ -616,7 +631,8 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
     // A card: what it asks, in its words, and the one way to answer it from here.
     const act = `inline-flex items-center gap-1 whitespace-nowrap rounded-sm bg-primary px-2.5 font-medium text-white hover:bg-primary/90 ${isMobile ? 'h-9 text-body' : 'h-6 text-mini coarse:h-11'}`;
     return (
-      <div data-testid={rowTestId(row)} data-kind={row.source} data-tone={row.tone}>
+      <div {...rowMenu.target} data-testid={rowTestId(row)} data-kind={row.source} data-tone={row.tone}>
+        {rowMenu.menu}
         <div className={rowClass}>{body}</div>
         {row.question && (
           <div data-testid="agents-jobs-question" className={`${isMobile ? 'ml-11.5 text-body' : 'ml-9.5 text-compact'} mr-3 text-app-text`}>“{row.question}”</div>
@@ -642,7 +658,8 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
     );
   }
   return (
-    <div data-testid={rowTestId(row)} data-kind={row.source} data-tone={row.tone} className="group flex items-start">
+    <div {...rowMenu.target} data-testid={rowTestId(row)} data-kind={row.source} data-tone={row.tone} className="group flex items-start">
+      {rowMenu.menu}
       {onOpen
         ? <button type="button" onClick={onOpen} className={`${rowClass} hover:bg-app-hover`}>{body}</button>
         : <div className={rowClass}>{body}</div>}
