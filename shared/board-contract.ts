@@ -423,14 +423,14 @@ export interface BoardSettings {
    * `server/services/dispatch-overflow.ts`.
    */
   dispatchOverflow: boolean;
-  /**
-   * Every card of this board touches this Mac itself (local processes,
-   * Jarvis, sessions, macOS): the overflow never moves them. The same mark
-   * a single card carries as `stayLocal`.
-   */
+  /** Every card of this board touches this Mac itself: the overflow never moves them (the mark a card carries as `stayLocal`). */
   dispatchStayLocal: boolean;
   /** `cloud_first` (default): a free seat elsewhere wins even with this Mac free; `mac_first`: only while the Mac's floor holds. */
   dispatchPlacement: DispatchPlacement;
+  /** Engines a card may fall back to when its plan is spent, first wins; `null` = built-in order. */
+  dispatchFallbackOrder: string[] | null;
+  /** Cards of this board are a client's: they may take the last quota of a fallback engine. */
+  dispatchClientBoard: boolean;
   /**
    * Twice a day a cheap model sorts the backlog of this board: a card an agent
    * can do goes to todo, one that needs a person gets a question, one already
