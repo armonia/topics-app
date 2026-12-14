@@ -75,7 +75,7 @@ async function stage(page: Page) {
   });
   await page.route("**/api/agent-channels", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ titles: { "100": "#generale", "200": "#vendite" } }) }));
   await page.route("**/api/agent-channels/places", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ places: {} }) }));
-  await page.route("**/api/system/agents-health", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ problems: [], count: 0, types: [] }) }));
+  await page.route("**/api/system/agents-health*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ problems: [], count: 0, types: [] }) }));
   await goToApp(page);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
   await expect(page.getByTestId("agents-pane")).toBeVisible({ timeout: 15_000 });

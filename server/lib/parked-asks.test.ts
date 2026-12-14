@@ -10,6 +10,7 @@
  * @covers HOLD-05
  */
 import { test, expect, describe } from "bun:test";
+import { Database } from "bun:sqlite";
 import { sessionsParkedOnQuestion, chatsParkedOnQuestion } from "./parked-asks";
 
 const NOW = 1_800_000_000_000;
@@ -146,7 +147,7 @@ describe("chatsParkedOnQuestion - il registro in memoria non riapre un archiviat
       if (sql.includes("FROM topics")) {
         return { iterate: () => archivedKeys.map((session_key) => ({ session_key })) };
       }
-      if (sql.includes("WHERE id = ?")) {
+      if (sql.includes("WHERE rowid = ?")) {
         return { iterate: () => [], get: (id: unknown) => { reads.bodies++; const m = messages[Number(id)]; return m ? { tool_calls: m.tool_calls, blocks: null } : null; } };
       }
       return { iterate: () => messages.map((m, id) => ({ id, session_key: m.session_key, lt: m.tool_calls?.length ?? null, lb: null })) };
@@ -187,5 +188,65 @@ describe("chatsParkedOnQuestion - il registro in memoria non riapre un archiviat
     messages[1].tool_calls = toolCalls("waiting_for_input", NOW - 500);
     expect(chatsParkedOnQuestion(db, identity, opts).sort()).toEqual(["topic:a", "topic:b"]);
     expect(reads.bodies).toBe(3);
+  });
+});
+
+describe("chatsParkedOnQuestion - between two full passes only what can change is read", () => {
+  /** A real SQLite file in memory, wrapped to count the head rows each pass walks. */
+  function realDb() {
+    const db = new Database(":memory:");
+    db.run(`CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, tool_calls TEXT, blocks TEXT, partial INTEGER DEFAULT 0, timestamp TEXT)`);
+    db.run(`CREATE TABLE topics (session_key TEXT, archived INTEGER)`);
+    const counter = { heads: 0 };
+    const reader = {
+      prepare(sql: string) {
+        const st = db.prepare(sql);
+        return {
+          iterate: (...p: unknown[]) => {
+            const rows = st.all(...(p as never[]));
+            if (sql.includes("length(tool_calls)")) counter.heads += rows.length;
+            return rows;
+          },
+          get: (...p: unknown[]) => st.get(...(p as never[])),
+        };
+      },
+    };
+    return { db, reader, counter };
+  }
+  const identity = (v: unknown) => (typeof v === "string" ? v : null);
+  const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+
+  test("old settled rows are not walked again, an answer and a new question are still seen", () => {
+    const { db, reader, counter } = realDb();
+    const now = Date.now();
+    const insert = db.prepare(`INSERT INTO messages (id, session_key, tool_calls, timestamp) VALUES (?, ?, ?, ?)`);
+    for (let i = 0; i < 500; i++) insert.run(`old${i}`, `topic:o${i}`, toolCalls("success", now - 5 * 3_600_000), iso(5 * 3_600_000));
+    insert.run("ask", "topic:asker", toolCalls("waiting_for_input", now - 5 * 3_600_000), iso(5 * 3_600_000));
+    const opts = { now, ttlMs: ASK_LIFETIME_MS, fastPathKeys: [] };
+
+    expect(chatsParkedOnQuestion(reader, identity, opts)).toEqual(["topic:asker"]);
+    expect(counter.heads).toBe(501);
+
+    counter.heads = 0;
+    expect(chatsParkedOnQuestion(reader, identity, { ...opts, now: now + 1_000 })).toEqual(["topic:asker"]);
+    expect(counter.heads).toBeLessThan(5);
+
+    // The old waiting row gets its answer, and a brand-new chat asks.
+    db.prepare(`UPDATE messages SET tool_calls = ? WHERE id = 'ask'`).run(toolCalls("success", now - 5 * 3_600_000) + "  ");
+    insert.run("new", "topic:new", toolCalls("waiting_for_input", now), iso(0));
+    counter.heads = 0;
+    expect(chatsParkedOnQuestion(reader, identity, { ...opts, now: now + 2_000 })).toEqual(["topic:new"]);
+    expect(counter.heads).toBeLessThan(5);
+  });
+
+  test("a deleted question (cancelled, chat cleared) stops parking its chat at the next delta pass", () => {
+    const { db, reader } = realDb();
+    const now = Date.now();
+    db.prepare(`INSERT INTO messages (id, session_key, tool_calls, timestamp) VALUES (?, ?, ?, ?)`)
+      .run("gone", "topic:gone", toolCalls("waiting_for_input", now - 5 * 3_600_000), iso(5 * 3_600_000));
+    const opts = { now, ttlMs: ASK_LIFETIME_MS, fastPathKeys: [] };
+    expect(chatsParkedOnQuestion(reader, identity, opts)).toEqual(["topic:gone"]);
+    db.run(`DELETE FROM messages WHERE id = 'gone'`);
+    expect(chatsParkedOnQuestion(reader, identity, { ...opts, now: now + 1_000 })).toEqual([]);
   });
 });
