@@ -46,6 +46,8 @@ export interface CiPhaseDeps {
   integrationCollectMs?: number;
   /** Is GitHub's merge queue on for the repo behind this card? Absent = never skip the measure. */
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
+  /** True when the card's merged pull request carries `commit` (`TaskAutoMerge.landedPullRequestProof`). */
+  landedByPullRequest?: (taskId: string, commit: string) => Promise<boolean>;
   /**
    * main's own CI, for the red no card owns (`services/main-ci-watch.ts`): git and GitHub of the
    * repository behind a project. `null` = this project has none. Absent = the watch is inert.
@@ -356,6 +358,13 @@ export function createCiPhase(deps: CiPhaseDeps) {
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.
     // Only "on" counts; "off" and "unknown" keep the measure. The land checks the commit it was cleared on.
+    // Already merged through its pull request: the land closes it on that proof, nothing is measured.
+    alreadyMerged: deps.landedByPullRequest ? async (projectId, taskId) => {
+      const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
+      if (!commit || !(await deps.landedByPullRequest!(taskId, commit))) return false;
+      ciMeasured.set(taskId, commit);
+      return true;
+    } : undefined,
     viaMergeQueue: deps.mergeQueueMode ? async (projectId, taskId) => {
       if ((await deps.mergeQueueMode!(taskId)) !== "on") return false;
       const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;

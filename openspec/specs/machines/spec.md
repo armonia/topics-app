@@ -301,11 +301,66 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 - **THEN** the Mac SHALL count `ssh` as declared by default (it holds the owner's keys) and MAY start the card
 - **AND** a machine without `ssh` SHALL leave the card waiting with a readable reason naming the tool
 
-### Requirement: MACHINE-34 — Il server tiene i suoi file di stato fuori dalla radice del checkout
-Il server SHALL scrivere i suoi piccoli file di stato (freni dei nodi, registro dei congelamenti, campioni di memoria, trattenute, corse cloud, endpoint diretti) in `<stato>/.state/`, e le chiavi push nella cartella dei segreti, mai direttamente nella radice. Un file lasciato nella radice da una versione precedente SHALL essere spostato al primo avvio, senza sovrascrivere un file nuovo già presente.
+### Requirement: MACHINE-34 - Every node is admitted on its measured RAM, the Windows PC included
 
-#### Scenario: un file vecchio nella radice si sposta una volta
-- **GIVEN** `swap-freeze.json` nella radice dello stato e nessun file sotto `.state/`
-- **WHEN** il server risolve il percorso del file
-- **THEN** il file SHALL trovarsi sotto `.state/` con lo stesso contenuto e SHALL NOT restare nella radice
-- **AND** un file già presente sotto `.state/` SHALL NOT essere sovrascritto
+`readAvailableMemoryMb` SHALL report the free memory on Windows too (`os.freemem()`, the kernel's available physical memory), so the Windows PC's `/api/version` carries `freeMemoryMb` and `effectiveSlots` admits it on the RAM it reports, like the Linux node (MACHINE-35). A platform with no reading SHALL still report nothing (never zero).
+
+MISURA: `bun test server/lib/available-memory.test.ts` green.
+
+#### Scenario: Windows reports its available memory
+- **GIVEN** a Windows node whose `os.freemem()` is 12 GiB
+- **THEN** the reading SHALL be 12288 MB
+
+#### Scenario: no figure on Windows
+- **GIVEN** `os.freemem()` throws or answers 0
+- **THEN** the reading SHALL be null, and the node takes no new card (MACHINE-35)
+
+### Requirement: MACHINE-35 - A node grows by a step on fresh RAM and CPU readings, and fails closed
+
+Every node SHALL report its CPU busy percent in `/api/version` (`cpuBusyPercent`, from the core counters, since `os.loadavg()` is 0 on Windows). `effectiveSlots` SHALL give a node its running cards plus a step: `min(NODE_STEP_PER_READING (2) minus the cards already sent since the reading, the cards its free RAM over the 4 GB reserve can price at NODE_CARD_PRICE_MB (4 GB until the measured card weight reaches the nodes))`. The step SHALL be 0 when the RAM or the CPU reading is missing or older than two heartbeats (60 s), or when the CPU gate is closed. The gate SHALL close at 60% (the threshold `offload` applies to the PC) and reopen only under 50%. No declared figure SHALL lift a node above `NODE_SAFETY_CEILING` (50); declared 0 stays a drain.
+
+The rule SHALL follow a capability the daemon declares, not its version: a daemon that sends `resourceReport: 1` in `/api/version` is always judged as above, so with no reading, or a stale one, it gets no new card. A daemon that does not declare it SHALL keep the seats main gave it before this requirement, and the board gauge SHALL say «daemon to update». The legacy branch SHALL be removed once every node declares the report.
+
+MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib/cpu-busy.test.ts` green.
+
+#### Scenario: no reading
+- **GIVEN** a node whose daemon declares `resourceReport: 1`, with no CPU or no RAM reading, or one older than 60 s
+- **THEN** it SHALL take no new card
+
+#### Scenario: hysteresis
+- **GIVEN** a node read at 61% and then at 59%
+- **THEN** its gate SHALL stay closed until a reading under 50%
+
+#### Scenario: restart
+- **GIVEN** a primary just restarted (no gate state) and a first reading at 55%
+- **THEN** the gate SHALL start closed
+
+#### Scenario: same reading, two rounds
+- **GIVEN** two dispatch rounds on the same reading
+- **THEN** the second SHALL add no card past the 2 the reading opened
+
+#### Scenario: stepped growth
+- **GIVEN** a node under the threshold with plenty of RAM
+- **THEN** it SHALL take at most 2 new cards per reading
+
+#### Scenario: cap
+- **GIVEN** a node that declares 80 seats
+- **THEN** it SHALL never run more than 50
+
+#### Scenario: old daemon
+- **GIVEN** a node whose daemon does not declare `resourceReport`
+- **THEN** it SHALL keep the seats main computed, and the gauge SHALL say the daemon needs an update
+
+### Requirement: MACHINE-36 - The Mac's machine-wide memory line reads the measured card, not the 4 GB list floor
+
+With no board in hand (the machine-wide verdict of the memory floor), `priceFor` SHALL price one more card at what cards measured on this machine across every board (`machineMeasuredGB`: the 90th percentile of the card trees of the last 24 hours, children included, with their check peaks, from the fifth card; a median would under-price half the cards), never under `reservationForRuntime` (1 GB native, the CLI peak with the CLI). Known lag: the growth of the server tree is split among the cards running together and becomes a vote only when a card ends, so the price follows a heavy card late; the fresh two-minute RAM reading of the floor is what corrects it meanwhile. Only while nothing is measured SHALL it fall back to the list (`estimatedAgentMemCost`, floor 4 GB). A board's own measure, a standard board without one, and a card flagged heavy SHALL keep their current prices. The native floor stays at 6 GB: on 11-13/12/2026, of 2 135 `[memsig]` minutes, sustained swap happened in 90% of the minutes with 3-4 GB held, 51% at 4-5, 8% at 5-6 and 0-1% from 6 GB up.
+
+MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/dispatch-card-weight.test.ts` green.
+
+#### Scenario: measured machine
+- **GIVEN** nine cards measured at 0.5 GB and one at 6 GB, and no board in hand
+- **THEN** the price SHALL be their 90th percentile (1.05 GB), not the median
+
+#### Scenario: nothing measured yet
+- **GIVEN** fewer than five measured cards in the last 24 hours
+- **THEN** the price SHALL stay the list's

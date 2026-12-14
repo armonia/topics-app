@@ -14,7 +14,7 @@ import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
 import { resolveStateDir } from "../lib/data-dir";
-import { stateFilePath } from "../lib/state-files";
+import { RUNTIME_STATE_FOLDER, runtimeStatePath } from "../lib/runtime-state";
 import { validateDirectEndpoint, type DirectEndpointConfig } from "../../shared/direct-endpoints";
 
 const STORE_FILE = "direct-endpoints.json";
@@ -33,7 +33,7 @@ function secretsDirectory(root: string): string { return join(root, ".topics-sec
 export function listDirectEndpoints(root = stateRoot()): DirectEndpointConfig[] {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(stateFilePath(root, STORE_FILE), "utf8"));
+    parsed = JSON.parse(readFileSync(runtimeStatePath(root, STORE_FILE), "utf8"));
   } catch {
     return [];
   }
@@ -51,8 +51,8 @@ export function getDirectEndpoint(id: string, root = stateRoot()): DirectEndpoin
 }
 
 function writeAll(endpoints: DirectEndpointConfig[], root: string): void {
-  mkdirSync(root, { recursive: true });
-  writeFileAtomic(stateFilePath(root, STORE_FILE), JSON.stringify(endpoints, null, 2), { mode: 0o600 });
+  mkdirSync(join(root, RUNTIME_STATE_FOLDER), { recursive: true });
+  writeFileAtomic(runtimeStatePath(root, STORE_FILE), JSON.stringify(endpoints, null, 2), { mode: 0o600 });
 }
 
 /** Insert or replace by id, keeping the position of an endpoint already there. */

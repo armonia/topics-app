@@ -38,7 +38,7 @@ describe("overflowMachinesFrom: the machine list the server hands the dispatcher
     expect(overflowMachinesFrom({ rows, isCloud, cloudEnabled: true, environmentOk: true, wakeable: true })).toEqual([
       { id: "cloud", name: "Cloud Claude", kind: "cloud", online: true, capabilities: { os: "linux", tools: [], secrets: [] } },
       // MACHINE-20: a node that never reported has only the OS of its row (none here).
-      { id: "pc", name: "PC Windows", kind: "node", online: false, wakeable: true, ramUnreported: true, capabilities: { os: null, tools: [], secrets: [] } },
+      { id: "pc", name: "PC Windows", kind: "node", online: false, wakeable: true, daemonOutdated: true, ramUnreported: true, capabilities: { os: null, tools: [], secrets: [] } },
     ]);
   });
 
@@ -97,7 +97,7 @@ describe("server.ts hands those functions to the dispatcher, with the live input
   });
 
   it("the node breakers adopt their file in the state dir before the dispatcher exists (21/11)", () => {
-    const at = server.indexOf("persistNodeBreakers(stateFilePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));");
+    const at = server.indexOf("persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));");
     expect(at, "the breakers forget an open window at every restart").toBeGreaterThan(-1);
     expect(at).toBeLessThan(server.indexOf("const taskDispatcher = createTaskDispatcher({"));
   });

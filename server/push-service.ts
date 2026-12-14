@@ -2,8 +2,8 @@ import { createECDH } from "crypto";
 import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
 import { dirname, join } from "path";
 import { getDatabase } from "./db";
-import { resolveSecretsDir, resolveStateDir, stateDirTarget } from "./lib/data-dir";
-import { adoptLegacyRootFile, instanceEntryPath, VAPID_KEYS } from "./lib/instance-files";
+import { resolveStateDir, stateDirTarget } from "./lib/data-dir";
+import { instanceEntryPath, VAPID_KEYS } from "./lib/instance-files";
 import { DEFAULT_WHEN_OPEN, parseWhenOpen } from "./push-devices";
 import { deliverableSubscriptions } from "./push-recipients";
 import { deliverPush, type VapidDetails } from "./push-delivery";
@@ -24,7 +24,7 @@ let configuredStateDir: string | null = null;
  * from the repo root, never the `server/` folder this module sits in.
  */
 export function vapidKeysPath(stateDir: string = configuredStateDir ?? resolveStateDir(dirname(import.meta.dir))): string {
-  return instanceEntryPath(VAPID_KEYS, { stateDir, secretsDir: resolveSecretsDir(stateDir) });
+  return instanceEntryPath(VAPID_KEYS, { stateDir });
 }
 
 /** Where releases before the state folder kept the keys: the module's own folder, unless a data folder is set. */
@@ -41,7 +41,7 @@ export function legacyVapidKeysPath(env: NodeJS.ProcessEnv = process.env): strin
  */
 export function adoptLegacyVapidKeys(keysPath: string, legacy: string = legacyVapidKeysPath()): void {
   if (legacy === keysPath || existsSync(keysPath) || !existsSync(legacy)) return;
-  mkdirSync(dirname(keysPath), { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(keysPath), { recursive: true });
   copyFileSync(legacy, keysPath);
   chmodSync(keysPath, 0o600);
   console.log("[Push] Copied the VAPID keys into the state folder");
@@ -55,9 +55,6 @@ export function initVapid(stateDir?: string): VapidKeys {
   // read-only app bundle (the file is gitignored and NOT staged, so a fresh
   // download always hits the generate+write path).
   const keysPath = vapidKeysPath();
-  // Keys left in the state root (the checkout, under the production LaunchAgent) move to the secrets folder.
-  const stateRoot = stateDir ?? configuredStateDir ?? resolveStateDir(dirname(import.meta.dir));
-  adoptLegacyRootFile(join(stateRoot, "vapid-keys.json"), keysPath);
   adoptLegacyVapidKeys(keysPath);
 
   if (existsSync(keysPath)) {

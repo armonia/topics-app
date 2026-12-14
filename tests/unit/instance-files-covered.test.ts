@@ -32,7 +32,6 @@ import {
   applyPendingPrimaryChange, collectAttachmentFiles, collectStateFiles, commitIncoming, DB_NAME, isSafeBundleName, sha256File,
   snapshotDatabase, writeIncomingChunk, type SwitchManifest,
 } from "../../server/lib/primary-switch";
-import { resolveSecretsDir } from "../../server/lib/data-dir";
 import { adoptLegacyVapidKeys, legacyVapidKeysPath, vapidKeysPath } from "../../server/push-service";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -143,8 +142,7 @@ describe("the server keeps its state in the folder the switch collects", () => {
       mkdirSync(join(root, "server"), { recursive: true });
       writeFileSync(legacy, "the key every subscription is bound to");
       const keysPath = vapidKeysPath(join(root, "state"));
-      const stateDir = join(root, "state");
-      expect(keysPath).toBe(instanceEntryPath(VAPID_KEYS, { stateDir, secretsDir: resolveSecretsDir(stateDir) }));
+      expect(keysPath).toBe(instanceEntryPath(VAPID_KEYS, { stateDir: join(root, "state") }));
       adoptLegacyVapidKeys(keysPath, legacy);
       expect(readFileSync(keysPath, "utf-8")).toBe("the key every subscription is bound to");
       // The old file stays: a release that still reads it there keeps signing with the same key.
@@ -165,7 +163,7 @@ describe("the server keeps its state in the folder the switch collects", () => {
       process.env.TOPICS_DATA_DIR = join(root, "legacy");
       mkdirSync(join(root, "legacy"), { recursive: true });
       writeFileSync(join(root, "legacy", "vapid-keys.json"), "the key of the old place");
-      const keysPath = join(root, "state", "vapid-keys.json");
+      const keysPath = join(root, "state", ".state", "vapid-keys.json");
       adoptLegacyVapidKeys(keysPath);
       expect(readFileSync(keysPath, "utf-8")).toBe("the key of the old place");
     } finally {

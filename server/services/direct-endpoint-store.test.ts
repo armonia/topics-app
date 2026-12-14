@@ -4,7 +4,7 @@
  * @covers MP-DIRECT-01
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -22,6 +22,7 @@ const roots: string[] = [];
 function root(): string {
   const dir = mkdtempSync(join(tmpdir(), "direct-endpoints-"));
   roots.push(dir);
+  mkdirSync(join(dir, ".state"), { recursive: true });
   return dir;
 }
 
@@ -56,14 +57,14 @@ describe("the endpoint file", () => {
 
   test("a damaged file reads as no endpoints, it does not throw", () => {
     const dir = root();
-    writeFileSync(join(dir, "direct-endpoints.json"), "{ not json", "utf8");
+    writeFileSync(join(dir, ".state", "direct-endpoints.json"), "{ not json", "utf8");
     expect(listDirectEndpoints(dir)).toEqual([]);
   });
 
   test("one invalid entry does not cost the valid ones", () => {
     const dir = root();
     writeFileSync(
-      join(dir, "direct-endpoints.json"),
+      join(dir, ".state", "direct-endpoints.json"),
       JSON.stringify([{ label: "broken" }, { label: "Good", baseUrl: "http://10.0.0.5:8000" }]),
       "utf8",
     );

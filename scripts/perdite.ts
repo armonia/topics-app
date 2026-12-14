@@ -17,6 +17,7 @@ import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { countLosses, type LossCount } from "../server/lib/lifecycle-losses";
+import { runtimeStatePath } from "../server/lib/runtime-state";
 import { NODE_BREAKERS_FILE } from "../server/services/wake-breaker";
 
 /** The breakers file next to the database's state root, or undefined when the layout is not `<root>/data/<db>`. */
@@ -24,7 +25,7 @@ function defaultBreakers(db: string): string | undefined {
   const dataDir = dirname(resolve(db));
   if (basename(dataDir) !== "data") return undefined;
   const root = dirname(dataDir);
-  return [join(root, ".state", NODE_BREAKERS_FILE), join(root, NODE_BREAKERS_FILE)].find((file) => existsSync(file));
+  return [runtimeStatePath(root, NODE_BREAKERS_FILE), join(root, NODE_BREAKERS_FILE)].find((file) => existsSync(file));
 }
 
 interface Args { db: string; min: number; breakers?: string; local?: string }

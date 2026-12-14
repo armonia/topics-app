@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { landingFiles, referencedByTheJudge } from "./landing-files";
+import type { GitRunner } from "./own-commits";
 import { classifyDelivery } from "./auto-land";
 import { RESIDUE_SUBJECT } from "./worktree-residue";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -216,4 +217,70 @@ describe("referencedByTheJudge: files that bunfig.toml, scripts/, package.json o
     // Only data under scripts/ is the judge by being edited: a json elsewhere is judged by what names it.
     expect(await referencedByTheJudge(dir, sha, ["docs/scripts/data.json", "scripts/data.json.bak"])).toEqual([]);
   }, WITH_REAL_GIT);
+});
+
+/**
+ * The git answers the real repos above do not produce: a remote ref missing or
+ * empty, a hex-looking branch, a git that fails, more files than one grep call.
+ * Each case is a decision of the land, so a wrong branch here lands or holds the
+ * wrong card.  @covers LAND-17
+ */
+describe("landingFiles and referencedByTheJudge with a scripted git", () => {
+  type Reply = { code: number; stdout: string };
+  function scripted(reply: (args: string[]) => Reply): { run: GitRunner; calls: string[][] } {
+    const calls: string[][] = [];
+    const run: GitRunner = async (_cwd, args) => { calls.push(args); return reply(args); };
+    return { run, calls };
+  }
+  const diffRange = (calls: string[][]): string | undefined => calls.find((a) => a[0] === "diff")?.[4];
+
+  test("an empty tip has no landing files and asks git nothing", async () => {
+    const { run, calls } = scripted(() => ({ code: 0, stdout: "" }));
+    expect(await landingFiles("/r", "  ", { runGit: run })).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  test("a missing or empty origin ref keeps the local main as base", async () => {
+    for (const remote of [{ code: 1, stdout: "abc\n" }, { code: 0, stdout: " \n" }]) {
+      const { run, calls } = scripted((a) => (a[0] === "rev-parse" ? remote : { code: 0, stdout: "x.ts\0" }));
+      expect(await landingFiles("/r", "topics/x", { runGit: run })).toEqual(["x.ts"]);
+      expect(diffRange(calls)).toBe("refs/heads/main...refs/heads/topics/x");
+      expect(calls.some((a) => a[0] === "merge-base")).toBe(false);
+    }
+  });
+
+  test("a hex name that is not a commit, or only contains hex, stays a branch", async () => {
+    const { run, calls } = scripted((a) => (a[0] === "rev-parse" ? { code: 1, stdout: "" } : { code: 0, stdout: "" }));
+    await landingFiles("/r", "deadbeef", { runGit: run });
+    expect(diffRange(calls)).toBe("refs/heads/main...refs/heads/deadbeef");
+    for (const name of ["x-deadbeef", "deadbeef-x"]) {
+      const s = scripted((a) => (a[0] === "rev-parse" ? { code: 0, stdout: "f".repeat(40) } : { code: 0, stdout: "" }));
+      await landingFiles("/r", name, { runGit: s.run });
+      expect(s.calls.filter((a) => a[0] === "rev-parse").map((a) => a[3])).toEqual(["refs/remotes/origin/main^{commit}"]);
+    }
+  });
+
+  test("a commit git cannot resolve is not judged", async () => {
+    for (const reply of [{ code: 128, stdout: "abc\n" }, { code: 0, stdout: "\n" }]) {
+      const { run } = scripted(() => reply);
+      expect(await referencedByTheJudge("/r", "abc1234", ["a.ts"], { runGit: run })).toBeNull();
+    }
+  });
+
+  test("files go to git in chunks of 40, a failing grep stops the verdict", async () => {
+    const files = Array.from({ length: 41 }, (_, i) => `server/f${i}.jsx`);
+    const { run, calls } = scripted((a) => (a[0] === "rev-parse" ? { code: 0, stdout: "s\n" } : a.includes("server/f40") ? { code: 0, stdout: " server/f40 \n" } : { code: 1, stdout: "" }));
+    expect(await referencedByTheJudge("/r", "s", files, { runGit: run })).toEqual(["server/f40.jsx"]);
+    const searchCalls = calls.filter((a) => a[0] === "grep");
+    expect(searchCalls.map((a) => a.filter((x) => x === "-e").length)).toEqual([40, 1]);
+    expect(searchCalls[0]).toEqual(expect.arrayContaining(["bunfig.toml", "scripts", "package.json", ".github"]));
+    const broken = scripted((a) => (a[0] === "rev-parse" ? { code: 0, stdout: "s\n" } : { code: 2, stdout: "" }));
+    expect(await referencedByTheJudge("/r", "s", ["a.ts"], { runGit: broken.run })).toBeNull();
+  });
+
+  test("only a trailing code extension is dropped before matching", async () => {
+    const { run, calls } = scripted((a) => (a[0] === "rev-parse" ? { code: 0, stdout: "s\n" } : { code: 1, stdout: "" }));
+    await referencedByTheJudge("/r", "s", ["docs/a.ts.md", "web/b.jsx"], { runGit: run });
+    expect(calls.find((a) => a[0] === "grep")).toEqual(expect.arrayContaining(["docs/a.ts.md", "web/b"]));
+  });
 });

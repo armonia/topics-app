@@ -12,9 +12,10 @@
  *                `<workspace>/AGENTS.md`        and operating rules
  *
  * `owner` + `private` add a sixth layer from settings (tools file, memory, core blocks), empty by default.
- * `walled: true` is the variant for guests behind the wall: identity and
- * profile only, as the channel engine always did. SOUL and AGENTS stay out on
- * purpose, and so do the base and the rules.
+ * `walled: true` is the variant for guests behind the wall: identity only.
+ * SOUL and AGENTS stay out on purpose, and so do the base and the rules. The
+ * profile stays out too: USER.md holds the owner's personal data (tax code,
+ * home address), which reached every guest turn until 13/12.
  *
  * Replaces the channel engine's own reads of the four files: callers fetch
  * the result from `GET /api/agent-config/persona`, see
@@ -81,7 +82,7 @@ export interface OwnerContext {
 }
 
 export interface AssembleOptions {
-  /** Guest behind the wall: identity and profile only. */
+  /** Guest behind the wall: identity only. */
   walled?: boolean;
   /** The caller is the owner of the agent. */
   owner?: boolean;
@@ -101,9 +102,7 @@ export function assemblePersona(agentId: string, workspace: string, paths: Paths
   const profile = readSafe(homeUser) || readSafe(join(workspace, "USER.md"));
   const identity = layer("identity", readSafe(join(workspace, "IDENTITY.md")));
   const layers: AgentPersonaLayer[] = opts.walled
-    ? [layer("profile", profile), identity].sort(
-        (a, b) => (PERSONA_LAYER_NAMES as readonly string[]).indexOf(a.name) - (PERSONA_LAYER_NAMES as readonly string[]).indexOf(b.name),
-      )
+    ? [identity]
     : [
         layer("base", readSafe(BASE_SOUL_PATH)),
         layer("rules", readSafe(join(paths.home, "RULES.md"))),
