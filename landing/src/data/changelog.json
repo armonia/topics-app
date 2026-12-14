@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.122",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il test del recupero dopo il riavvio aspetta la fine della lettura, non un tick fortunato (#3519)",
+          "scope": "attention"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.116",
     "date": "2026-12-13",
     "sections": {
