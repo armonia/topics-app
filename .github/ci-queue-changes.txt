@@ -12,3 +12,5 @@ push: e2e step Restore the apt packages of the Playwright browsers runs differen
 push: e2e step pw-version runs differently
 push: e2e step Restore the Playwright browsers changed
 push: e2e step Build client, and install Playwright browsers (Chromium + WebKit) meanwhile changed
+merge_group: unit-shard step Install age changed
+push: unit-shard step Install age changed
