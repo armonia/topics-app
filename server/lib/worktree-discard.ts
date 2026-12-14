@@ -17,7 +17,7 @@
  * skips), or an unregistered leftover that the next discard of the same path
  * removes.
  */
-import { readFileSync, readdirSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -57,9 +57,25 @@ export async function discardWorktree(git: DiscardGit, repoPath: string | null, 
     // registration "locked initializing", which prune skips for ever and which
     // keeps the branch checked out. The path is the caller's own, so its lock goes.
     await git(repoPath, ["worktree", "unlock", path]).catch(() => undefined);
-    await git(repoPath, ["worktree", "prune"]).catch(() => undefined);
+    // Drop only THIS registration: a repo-wide `worktree prune` would also drop the
+    // registration of every other worktree whose folder is momentarily missing.
+    await dropRegistrationsOf(repoPath, path);
   }
   for (const leftover of asideCopiesOf(path)) await deleteTree(leftover).catch(() => undefined);
+}
+
+/** Remove the registrations under `<repo>/.git/worktrees` that point at `path` while its folder is gone. */
+export async function dropRegistrationsOf(repoPath: string, path: string): Promise<void> {
+  if (existsSync(path)) return;
+  const admin = join(repoPath, ".git", "worktrees");
+  let names: string[];
+  try { names = readdirSync(admin); } catch { return; }
+  for (const name of names) {
+    try {
+      const pointer = readFileSync(join(admin, name, "gitdir"), "utf8").trim();
+      if (resolve(pointer) === resolve(path, ".git")) await rm(join(admin, name), { recursive: true, force: true });
+    } catch { /* gone meanwhile */ }
+  }
 }
 
 /** The copies of `path` a previous discard moved aside and did not finish deleting. */

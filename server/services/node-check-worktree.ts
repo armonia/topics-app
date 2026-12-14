@@ -30,7 +30,7 @@
 import { readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { ASIDE_MARK, discardWorktree, worktreeRepoOf, type DiscardDeps, type DiscardGit } from "../lib/worktree-discard";
+import { ASIDE_MARK, discardWorktree, dropRegistrationsOf, worktreeRepoOf, type DiscardDeps, type DiscardGit } from "../lib/worktree-discard";
 import { installWorktreeDeps } from "../lib/worktree-install-deps";
 import { scratchDir } from "./worktree-scratch";
 import type { NodeDeliveryCheckout } from "./node-delivery-meter";
@@ -233,6 +233,7 @@ export function createNodeCheckWorktrees(deps: Omit<NodeCheckWorktreeInput, "rep
     let names: string[];
     try { names = readdirSync(deps.root); } catch { return []; }
     const gone: string[] = [];
+    const repos = new Set<string>();
     // A copy a cut release moved aside belongs to its card's folder: the discard of that folder deletes it.
     for (const card of new Set(names.map((name) => name.split(ASIDE_MARK)[0]!))) {
       const path = join(deps.root, card);
@@ -243,7 +244,10 @@ export function createNodeCheckWorktrees(deps: Omit<NodeCheckWorktreeInput, "rep
         .find((r): r is string => r !== null) ?? null;
       await discardWorktree(deps.git, repo, path, deps.discard);
       gone.push(path);
+      if (repo) repos.add(repo);
     }
+    // A folder with no `.git` file names no repository, but a sibling's does: drop its leftover registration.
+    for (const repo of repos) for (const path of gone) await dropRegistrationsOf(repo, path);
     return gone;
   }
 

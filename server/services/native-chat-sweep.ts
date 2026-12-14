@@ -67,12 +67,16 @@ async function changedSince(dir: string, since: number): Promise<boolean> {
 }
 
 /** Why the checkout must stay, or null when it can go. */
-async function reasonToKeep(git: GitRunner, path: string, since: number): Promise<string | null> {
+async function reasonToKeep(git: GitRunner, path: string, since: number, repo: string, refreshed: Map<string, Promise<boolean>>): Promise<string | null> {
   if (await changedSince(path, since)) return "recent";
   const st = await git(path, ["status", "--porcelain", "--ignored"]);
   if (st.code !== 0) return "status-failed";
   const dirty = st.stdout.split("\n").filter((l) => l.trim() && !/(^|\/)node_modules\/?$/.test(l.slice(3).trim()));
   if (dirty.length > 0) return "dirty";
+  // A branch deleted on the remote still shows in the local remote refs: refresh them (once per
+  // repo per run) before judging, and keep the checkout when the remote cannot be reached.
+  if (!refreshed.has(repo)) refreshed.set(repo, git(repo, ["fetch", "--prune", "--quiet", "origin"]).then((f) => f.code === 0));
+  if (!(await refreshed.get(repo))) return "fetch-failed";
   const rc = await git(path, ["branch", "-r", "--contains", "HEAD"]);
   if (rc.code !== 0 || rc.stdout.trim() === "") return "not-on-remote";
   return null;
@@ -87,6 +91,7 @@ export async function sweepNativeChatCheckouts(opts: NativeChatSweepOptions): Pr
   const dir = scratchDir("native-chat", opts.root);
   const live = new Set([...opts.liveSessionKeys()].map((k) => scratchId(k)));
   const result: NativeChatSweepResult = { removed: [], kept: [] };
+  const refreshed = new Map<string, Promise<boolean>>();
   const isLive = (name: string) => [...opts.liveSessionKeys()].some((k) => scratchId(k) === name);
   let names: string[];
   try { names = await readdir(dir); } catch { return result; }
@@ -96,7 +101,7 @@ export async function sweepNativeChatCheckouts(opts: NativeChatSweepOptions): Pr
     if (live.has(name)) { result.kept.push({ path, reason: "live" }); continue; }
     const repo = worktreeRepoOf(path);
     if (!repo) { result.kept.push({ path, reason: "not-a-worktree" }); continue; }
-    const why = await reasonToKeep(git, path, since);
+    const why = await reasonToKeep(git, path, since, repo, refreshed);
     if (why) { result.kept.push({ path, reason: why }); continue; }
     // The judgement above took seconds: a turn may have started since. Decide again under the lock.
     const outcome = await withNativeChatLock(name, async () => {

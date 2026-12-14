@@ -163,6 +163,18 @@ describe("native-chat sweep", () => {
     git(prod, "worktree", "prune");
   });
 
+  test("a branch deleted on the remote no longer vouches for the checkout", async () => {
+    const ws = await checkout("topic:gone-remote", (w) => {
+      git(w, "commit", "-q", "--allow-empty", "-m", "only-here");
+      git(w, "push", "-q", "origin", "HEAD:refs/heads/doomed");
+    });
+    git(prod, "fetch", "-q", "origin");
+    Bun.spawnSync(["git", "-C", remote, "branch", "-q", "-D", "doomed"], { env: gitEnv({}) });
+    const r = await sweep();
+    expect(existsSync(ws)).toBe(true);
+    expect(r.kept.find((k) => k.path === ws)?.reason).toBe("not-on-remote");
+  });
+
   test("cap per run and hourly throttle", async () => {
     await checkout("topic:cap1");
     await checkout("topic:cap2");
