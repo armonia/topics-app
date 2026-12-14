@@ -582,6 +582,10 @@ SHALL riscrivere la storia: il ramo si corregge dall'agente.
 - **GIVEN** un ramo i cui commit hanno l'autore del repo e nessuna riga di attribuzione
 - **THEN** il land SHALL atterrarlo
 
+#### Scenario: base non aggiornata
+- **GIVEN** un fetch di `origin/main` fallito mentre ne esiste una copia locale, forse vecchia
+- **THEN** il land NON SHALL giudicare il ramo: SHALL fermarsi con codice `base-unrefreshed`, la card SHALL restare in review senza tornare all'agente e il land SHALL riprovare
+
 ### Requirement: LAND-14 — Un land confermato arriva su origin, o lo dice
 
 Dopo un land confermato su main il server SHALL portare `main` su origin, solo
