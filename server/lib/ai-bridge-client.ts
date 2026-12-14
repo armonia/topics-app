@@ -42,9 +42,7 @@ export type { AttachResult, SessionHandlers, SessionInfo, SpawnOpts } from "./ai
 // Env overrides for tests — production never sets these.
 // TOPICS_AI_BRIDGE_ACK_MS, TOPICS_AI_BRIDGE_WATCHDOG_MS, TOPICS_AI_BRIDGE_PONG_MS,
 // TOPICS_AI_BRIDGE_STALL_TICK_MS let a test shrink the wait windows without
-// sitting through the real production timers. A test that shrinks the silence windows
-// shrinks TOPICS_AI_BRIDGE_STALL_FORGIVE_MS with them: a stall of our own event loop
-// longer than the window, but shorter than the 2 s forgiveness, reads as a mute daemon.
+// sitting through the real production timers. Shrink TOPICS_AI_BRIDGE_STALL_FORGIVE_MS with them.
 const ACK_TIMEOUT_MS = Number(process.env.TOPICS_AI_BRIDGE_ACK_MS) || 5_000;
 const SPAWN_ACK_TIMEOUT_MS = Number(process.env.TOPICS_AI_BRIDGE_SPAWN_ACK_MS) || 20_000;
 const ATTACH_ACK_TIMEOUT_MS = Number(process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS) || 15_000;
