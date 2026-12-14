@@ -365,11 +365,11 @@ export function createReconcile(ctx: DispatcherCtx) {
           // 2026-09-17: 3 cards rejected on the 15th, stopped 45 hours, 44
           // restarts each, and the words still sitting unread in the thread.
           //
-          // The words themselves come from the service (`pendingHumanReopen`),
+          // The words themselves come from the service (`pendingReopen`),
           // which owns both the row that says who reopened and the record of
           // which comments a resume envelope has already carried.
           let rejection: { text: string; commentIds: string[] } | null = null;
-          try { rejection = deps.svc.pendingHumanReopen({ taskId: t.id }); }
+          try { rejection = deps.svc.pendingReopen({ taskId: t.id }); }
           catch { rejection = null; }
           // A card cut on a question its person has not answered is waiting, not
           // interrupted: the nudge would tell the agent to carry on without the
