@@ -1,6 +1,8 @@
 import { API_CALLER_CREATED_BY, CREATED_BY_HUMAN, parseCreatedBy } from "../../shared/created-by";
 import type { Database } from "bun:sqlite";
 import { agentAuthOk } from "./agent-auth";
+import { AGENT_AUTHOR } from "../../shared/comment-author";
+import { carriesAgentCredential } from "../services/visual-ok-gate";
 
 /**
  * Which `created_by` a card gets, from the request that creates it.
@@ -34,7 +36,22 @@ export function resolveCreatedBy(req: Request, body: { createdBy?: unknown } | n
  * still an agent (see `resolveCreatedBy` above).
  */
 export function isInterfaceRequest(req: Request): boolean {
-  return !agentAuthOk(req) && req.headers.get("X-Topics-Action-Origin") === "interface";
+  return !agentAuthOk(req) && !carriesAgentCredential(req.headers) && req.headers.get("X-Topics-Action-Origin") === "interface";
+}
+
+/** The signature a person writes with: `by`, `author`, the status row. */
+export const PERSON_SIGNER = "user";
+
+/**
+ * THE ONE PLACE that decides who signs a write made on the person's routes
+ * (status moves, review approve/reject, comments, attachments). Permissions do
+ * not come from here: `actor: "human"` stays the gate. Only the interface signs
+ * as the person; an unmarked caller or one with an agent credential signs as an
+ * agent. On 2026-12-14 a scheduled check reopened three done cards over
+ * loopback and they read «reopened by you».
+ */
+export function requestSigner(req: Request): string {
+  return isInterfaceRequest(req) ? PERSON_SIGNER : AGENT_AUTHOR;
 }
 
 /**

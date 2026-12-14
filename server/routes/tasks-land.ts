@@ -55,11 +55,11 @@ export interface LandRunOpts {
    */
   force?: boolean;
   /**
-   * The automatic land's verdict again, handed to `tryMerge` as `beforeMerge`
-   * (inside the repo's queue, a moment before the merge), told the full sha about
-   * to be merged; a string = stop for that reason.
+   * The automatic land's verdict again, handed to `tryMerge` as `beforeMerge` (in the
+   * repo's queue, just before the merge), told the full sha; a string = stop for that reason.
    */
   recheck?: (commit: string | null) => Promise<string | null>;
+  signer?: string; // who asked (`requestSigner`): an empty branch closes signed by them
 }
 
 export function createTasksLand(core: TasksCore, late: TasksLate) {
@@ -1113,7 +1113,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // the repo (content, not ancestry) before destroying anything.
         const verifiedEmpty = await nothingToLand.branchHasNoOwnCommits(taskId);
         await reapAfterLand(taskId, "nothing");
-        nothingToLand.settle(projectId, taskId, "il ramo non porta commit che main non abbia", { recheck: landOpts?.recheck, verifiedEmpty });
+        nothingToLand.settle(projectId, taskId, "il ramo non porta commit che main non abbia", { recheck: landOpts?.recheck, verifiedEmpty, signer: landOpts?.signer });
       } else if (res.status === "conflict") {
         // La card ESCE da `done`, e la riga di storico deve dire perché. Prima
         // diceva "user → In corso": la stessa riga che scrive un umano quando
@@ -1193,7 +1193,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // da fare. `no-branch` (`fall.status === null`) non è un fallimento:
         // non c'era niente da atterrare, e la card si accetta.
         if (!fall.status) {
-          nothingToLand.settle(projectId, taskId, "non c'era nessun ramo da atterrare", { recheck: landOpts?.recheck, verifiedEmpty: true });
+          nothingToLand.settle(projectId, taskId, "non c'era nessun ramo da atterrare", { recheck: landOpts?.recheck, verifiedEmpty: true, signer: landOpts?.signer });
         } else if (cur && cur.status === "done" && cur.doneActor === "human") {
           // Same guard as the `conflict` branch, same reason: `landingState`
           // (written below, unconditionally) is enough to surface the "not

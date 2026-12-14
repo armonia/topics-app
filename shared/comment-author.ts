@@ -58,6 +58,17 @@ export const AGENT_AUTHOR = 'agent';
  * already uses to make a task id recognisable (`shortId` in `board.ts`), so an
  * agent and a card are read at the same glance width.
  */
+/**
+ * The actor a write is RECORDED under (`done_actor`, `reopened_actor`), given
+ * the permission axis and the signature. `actor: "human"` only opens the
+ * person's gates; a move signed by an agent (`agent` or `agent:<id>`) is an
+ * agent's, so it never reads «closed by you» or «reopened by you».
+ */
+export function recordedActor<A extends string>(actor: A, by: string | null | undefined): A | 'agent' {
+  const signer = (by ?? '').trim();
+  return signer === AGENT_AUTHOR || signer.startsWith(AGENT_AUTHOR_PREFIX) ? 'agent' : actor;
+}
+
 export const AGENT_ID_SHORT_CHARS = 8;
 
 /**
