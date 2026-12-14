@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { cargoTargetDir, cargoTargetEnv, createAgentWorktree, reviveAgentWorktree, resolveAgentProject, worktreeCargoEnv, type AgentWorktreeDeps } from "./worktree-for-agent";
 
 function fakeDeps(over: Partial<AgentWorktreeDeps> = {}) {
@@ -143,7 +144,7 @@ describe("reviveAgentWorktree", () => {
     const { tmpdir } = require("node:os") as typeof import("node:os");
     const root = mkdtempSync(join(tmpdir(), "revive-"));
     const run = (cwd: string, ...args: string[]) => {
-      const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+      const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: gitEnv(), stdout: "pipe", stderr: "pipe" });
       if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
       return r.stdout.toString();
     };
@@ -176,7 +177,7 @@ describe("reviveAgentWorktree", () => {
       const r = await reviveAgentWorktree(deps(g), "p", "topics/prev", 1000, { baseBranch: "main" });
       expect(r).toEqual({ worktreeId: "w1", mergeConflict: ["f.txt"] });
       const wt = g.join(g.root, "wt");
-      expect(Bun.spawnSync(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: wt }).exitCode).not.toBe(0);
+      expect(Bun.spawnSync(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: wt, env: gitEnv() }).exitCode).not.toBe(0);
       expect(g.run(wt, "log", "-1", "--format=%s").trim()).toBe("card");
     } finally { g.cleanup(); }
   });
@@ -189,7 +190,7 @@ describe("reviveAgentWorktree", () => {
       g.run(g.main, "fetch", "-q", "origin");
       const r = await reviveAgentWorktree(deps(g), "p", "topics/prev", 1000, { baseBranch: "main" });
       expect(r.mergeConflict).toEqual([]);
-      expect(Bun.spawnSync(["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: g.join(g.root, "wt") }).exitCode).toBe(0);
+      expect(Bun.spawnSync(["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: g.join(g.root, "wt"), env: gitEnv() }).exitCode).toBe(0);
     } finally { g.cleanup(); }
   });
 });
