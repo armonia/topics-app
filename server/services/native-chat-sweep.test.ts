@@ -141,6 +141,8 @@ describe("native-chat sweep", () => {
     const r = await sweepNativeChatCheckouts({ root, git: g, liveSessionKeys: () => [] });
     expect(r.removed).toContain(ws);
     expect(await turn).toBe(true);
+    // Where the turn's tools run once the sweep is done: the folder must be there.
+    expect(existsSync(join(ws, ".git"))).toBe(true);
   });
 
   test("race: a session gone live mid-run is read again right before removal", async () => {
