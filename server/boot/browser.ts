@@ -1,6 +1,7 @@
 /**
  * Browser wiring: presence, the per-context WebSocket fan-out, the DOM host mirror, the UI-state repairs, the AI provider and the browser service.
  */
+import { resolveTopicForBrowserContext } from "../lib/topic-for-browser-context";
 import { configureApiCredentialRoot, readApiProviderKey } from "../services/api-provider-credentials";
 import type { ServerWebSocket } from "bun";
 import type { WSData } from "../types";
@@ -318,14 +319,7 @@ export async function bootBrowser(scope: AfterCore) {
       try {
         // Same resolution chain as onNavigate below: the indexed session-key
         // lookup first, the scan only when it misses.
-        let topic = ctx.getTopicBySessionKey("topic:" + contextId);
-        if (!topic || topic.id.slice(0, 8) !== contextId) {
-          const topics = Object.values(ctx.loadTopics().topics);
-          topic = topics.find(t => t.id === contextId)
-            ?? topics.find(t => t.browserState?.contextId === contextId)
-            ?? topics.find(t => t.id.slice(0, 8) === contextId)
-            ?? null;
-        }
+        const topic = resolveTopicForBrowserContext(contextId, ctx);
         if (topic) known = { sessionKey: topic.sessionKey, workspace: topic.projectPath };
       } catch { /* an owner we cannot read is an owner we do not claim */ }
       // Only a resolved owner is remembered: a context created before its topic
@@ -343,27 +337,10 @@ export async function bootBrowser(scope: AfterCore) {
     // un servizio. Vedi il commento sull'opzione in server/browser-service.ts.
     sweepOrphansAtBoot: true,
     onNavigate: (contextId, url, viewport) => {
-      // Find the topic whose first 8 chars of id match contextId (matches
-      // the convention at server/routes/topics.ts:1650). Topics are created with
-      // `sessionKey = "topic:" + id.slice(0,8)`, so the indexed session_key lookup
-      // resolves the common case in O(1) instead of a full loadTopics() table-scan
-      // + 5 joins on every browser navigation. Fall back to the scan only if that
-      // misses or returns a topic whose id prefix doesn't actually match (a topic
-      // with a non-standard sessionKey), preserving the original behaviour exactly.
+      // By id or session key first (`resolveTopicForBrowserContext`): this
+      // fires on every navigation and must not scan the topics table.
       try {
-        let topic = ctx.getTopicBySessionKey("topic:" + contextId);
-        if (!topic || topic.id.slice(0, 8) !== contextId) {
-          // Chat panes resolve their contextId via resolveContextIdForTopic ->
-          // `topic.browserState?.contextId ?? topic.id`, i.e. the FULL topic id —
-          // NOT the 8-char sessionKey prefix. Match both the full id and the
-          // prefix, else onNavigate silently never resolves a normal chat pane and
-          // browserState is never populated (which is exactly why it read as dead).
-          const topics = Object.values(ctx.loadTopics().topics);
-          topic = topics.find(t => t.id === contextId)
-            ?? topics.find(t => t.browserState?.contextId === contextId)
-            ?? topics.find(t => t.id.slice(0, 8) === contextId)
-            ?? null;
-        }
+        const topic = resolveTopicForBrowserContext(contextId, ctx);
         if (!topic) return;  // contextId may be temp/standalone — ignore
         // Scrittura MIRATA sulla sola colonna `browser_state` (migration 075).
         //

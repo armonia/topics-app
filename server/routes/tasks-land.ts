@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { hostname } from "node:os";
 import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
@@ -38,7 +39,7 @@ import { commentAuthorLabel, isAgentAuthor } from "../../shared/comment-author";
 import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
-import { classifyAsk, isServerAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
+import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
@@ -524,8 +525,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const lastAgent = [...got.comments].reverse().find((c) => isAgentAuthor(c.author) && c.kind === "comment");
     const question = openQuestionOf(t.humanAsk, lastAgent?.content);
     if (!question || sortedAsks.get(t.id) === question) return false;
-    // The server's own notes are never the agent's question: sending them back would restart the agent on a PR still queued.
-    if (isServerAsk(question)) return false;
+    // Only a question the server saw an agent write is judged: the automatic review's line, the server's notes and
+    // old rows without an origin wait for a person (14/12: a sight-ok hold bounced back to the agent). By origin, not words.
+    const by = (db.prepare("SELECT human_ask_by FROM tasks WHERE id = ?").get(t.id) as { human_ask_by: string | null } | null)?.human_ask_by;
+    if (!askIsAgentsOwn(t.humanAsk, by)) return false;
     // A person who wrote after the question is answering it, whatever its kind.
     if (personSpokeSinceReview(got.task.reviewAt ?? null, got.comments)) return false;
     sortedAsks.set(t.id, question);
@@ -847,7 +850,20 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       }
       // The pull request's checks are still running and GitHub merges it at the verdict: the next sweep asks the
       // automatic land again, which finds the PR merged and fast-forwards. Without this the commit stays "already offered".
+      // A land stopped on a stale base judged nothing: the next sweep offers the same commit again.
       if (res.status === "skipped" && res.code === "pull-request-waiting-ci") autoLander.forget(taskId);
+      // A land stopped on a stale base judged nothing: the next sweep offers the same commit again,
+      // up to a cap. A fetch that keeps failing is this machine's problem, so then a person is asked.
+      const stale = autoLander.staleBaseRound(taskId, res.status === "skipped" && res.code === "base-unrefreshed");
+      if (!stale.retry && res.status === "skipped") {
+        const since = new Date(stale.since).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+        const why = `la macchina ${hostname()} non riesce ad aggiornare main dalle ${since} (${stale.rounds} land di fila fermi): ${res.reason}`;
+        try {
+          svc.setLandIntent({ taskId, who: null });
+          const asked = svc.update({ taskId, actor: "human", by: "system", projectId, patch: { humanAsk: `Land fermo: ${why.slice(0, 220)}` } });
+          broadcastToAll({ type: "task:updated", projectId, task: asked });
+        } catch (err) { console.warn(`[land] ${taskId.slice(0, 8)} non restituita a una persona:`, err); }
+      }
       // Il ramo era vecchio e il land l'ha riportato al passo con main da sé: è
       // un commit che nessun umano ha fatto, quindi lo si dice — e per PRIMO,
       // perché è successo prima di tutto il resto.
