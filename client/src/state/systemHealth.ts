@@ -35,11 +35,13 @@ function emit(): void {
   for (const listener of [...listeners]) listener();
 }
 
-/** Read the list now; calls made while a fetch is in flight share it. */
-export function reloadSystemHealth(): Promise<void> {
+/** Read the list now; calls made while a fetch is in flight share it. `fresh` skips the server's 30 s cache. */
+export function reloadSystemHealth(fresh = false): Promise<void> {
+  // A fresh read must not ride on a cached one already in flight.
+  if (fresh && inFlight) return inFlight.then(() => reloadSystemHealth(true));
   inFlight ??= (async () => {
     try {
-      const next = parseHealth(await readJson('/api/system/agents-health', { cache: 'no-store' }));
+      const next = parseHealth(await readJson(`/api/system/agents-health${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' }));
       if (next) { current = next; emit(); }
     } finally {
       inFlight = null;
@@ -50,7 +52,7 @@ export function reloadSystemHealth(): Promise<void> {
 
 /** Every mounted reader reads again now, e.g. after a fix. */
 export function refreshSystemHealth(): void {
-  void reloadSystemHealth();
+  void reloadSystemHealth(true);
 }
 
 function subscribe(listener: () => void): () => void {

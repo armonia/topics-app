@@ -12,14 +12,14 @@ import { healthTarget, openHealthTarget } from './systemNav';
 import { healthSentence } from './healthSentence';
 import type { HealthProblem } from '../../../../shared/agents-health';
 
-export function SystemHealth({ problems, reload }: { problems: HealthProblem[] | null; reload: () => Promise<void> }) {
+export function SystemHealth({ problems, reload }: { problems: HealthProblem[] | null; reload: (fresh?: boolean) => Promise<void> }) {
   const tr = useT();
   useEffect(() => { void reload(); }, [reload]);
   return (
     <section data-testid="system-health" className="max-w-3xl">
       <div className="mb-3 flex items-center gap-2">
         <h2 className="flex-1 text-body font-semibold text-app-text">{tr('system.health.title')}</h2>
-        <button type="button" data-testid="system-health-refresh" onClick={() => { void reload(); }} className={BTN}>
+        <button type="button" data-testid="system-health-refresh" onClick={() => { void reload(true); }} className={BTN}>
           <RefreshCw size={12} aria-hidden="true" className="mr-1 inline" />{tr('system.health.refresh')}
         </button>
       </div>

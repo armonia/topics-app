@@ -81,26 +81,57 @@ export interface ExternalSessionsDeps {
   log?: (msg: string, err?: unknown) => void;
 }
 
-/** One long-lived worker for the real scan; requests are answered in order, one at a time. */
-function workerScan(projectsDir: string, log: (msg: string, err?: unknown) => void) {
+/**
+ * Where the census worker lives. From source it sits next to this file's
+ * `../lib`. In a `bun build --compile` binary every module is bundled into one
+ * virtual file, so a URL relative to `import.meta.url` points nowhere
+ * (`/$bunfs/lib/...`, ModuleNotFound): there the worker is an extra entrypoint
+ * of the build (scripts/build-server-sidecar.sh) and is addressed by its path
+ * relative to the entrypoints' common root, `server/`.
+ */
+export function censusWorkerSpec(moduleUrl: string = import.meta.url): string {
+  if (/\$bunfs|~BUN/.test(moduleUrl)) return "./lib/external-sessions-worker.ts";
+  return new URL("../lib/external-sessions-worker.ts", moduleUrl).href;
+}
+
+/** A worker scan slower than this is treated as hung: terminated, and the census falls back. */
+export const CENSUS_WORKER_TIMEOUT_MS = 30_000;
+
+export interface WorkerScanOptions {
+  spec?: string;
+  timeoutMs?: number;
+}
+
+/**
+ * One long-lived worker for the real scan; requests are answered in order, one
+ * at a time. Any failure (worker not found, crash, error reply, timeout)
+ * rejects the pending requests and terminates the worker; the next request
+ * starts a fresh one.
+ */
+export function workerScan(projectsDir: string, log: (msg: string, err?: unknown) => void, wopts: WorkerScanOptions = {}) {
   let worker: Worker | null = null;
   let seq = 0;
-  const waiting = new Map<number, { resolve: (v: ExternalClaudeSession[]) => void; reject: (e: unknown) => void }>();
+  const timeoutMs = wopts.timeoutMs ?? CENSUS_WORKER_TIMEOUT_MS;
+  const waiting = new Map<number, { resolve: (v: ExternalClaudeSession[]) => void; reject: (e: unknown) => void; timer: ReturnType<typeof setTimeout> }>();
+  const kill = (err: unknown) => {
+    for (const w of waiting.values()) { clearTimeout(w.timer); w.reject(err); }
+    waiting.clear();
+    worker?.terminate();
+    worker = null;
+  };
   return (opts: Parameters<typeof scanExternalClaudeSessions>[0]): Promise<ExternalClaudeSession[]> => {
     if (!worker) {
-      worker = new Worker(new URL("../lib/external-sessions-worker.ts", import.meta.url).href);
+      worker = new Worker(wopts.spec ?? censusWorkerSpec());
       worker.onmessage = (e: MessageEvent<{ id: number; sessions?: ExternalClaudeSession[]; error?: string }>) => {
         const w = waiting.get(e.data.id);
         waiting.delete(e.data.id);
         if (!w) return;
+        clearTimeout(w.timer);
         if (e.data.sessions) w.resolve(e.data.sessions); else w.reject(new Error(e.data.error ?? "scan failed"));
       };
       worker.onerror = (err) => {
-        log("census worker failed", err);
-        for (const w of waiting.values()) w.reject(err);
-        waiting.clear();
-        worker?.terminate();
-        worker = null;
+        log("census worker failed", (err as ErrorEvent).message ?? err);
+        kill(err);
       };
       // The worker must never hold the process open at shutdown.
       (worker as unknown as { unref?: () => void }).unref?.();
@@ -116,10 +147,29 @@ function workerScan(projectsDir: string, log: (msg: string, err?: unknown) => vo
       nowMs: opts.nowMs ?? Date.now(),
     };
     return new Promise((resolve, reject) => {
-      waiting.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        log(`census worker silent for ${timeoutMs} ms, terminating it`);
+        kill(new Error(`census worker timed out after ${timeoutMs} ms`));
+      }, timeoutMs);
+      waiting.set(id, { resolve, reject, timer });
       worker!.postMessage(req);
     });
   };
+}
+
+/**
+ * `--census-worker-selftest`: one scan of an empty directory through the real
+ * worker. The sidecar smoke runs it on the compiled binary, where a worker left
+ * out of the build entrypoints fails only at runtime.
+ */
+export async function censusWorkerSelftest(dir: string): Promise<string | null> {
+  const scanOnce = workerScan(dir, () => undefined, { timeoutMs: 15_000 });
+  try {
+    const found = await scanOnce({ knownSessionIds: new Set(), candidatePaths: [], projectIdFor: () => "", projectsDir: dir, worktreeRoot: "", nowMs: Date.now() });
+    return Array.isArray(found) ? null : "no session list in the reply";
+  } catch (err) {
+    return String((err as ErrorEvent)?.message ?? err);
+  }
 }
 
 function isUnder(cwd: string, path: string): boolean {
@@ -180,15 +230,23 @@ export function createExternalSessionsService(deps: ExternalSessionsDeps): Exter
       inFlight = true;
       scanAsync(scanOpts(t))
         .then((found) => accept(found.map((s) => ({ ...s, projectId: s.projectPath ? deps.projectIdFor(s.projectPath) : null })), t))
-        // Keep the previous census: a transient fs error must never be read as
-        // "the repo is free" by the dispatcher guard.
-        .catch((err) => log("scan failed, keeping previous census", err))
+        // The worker is gone (not found, crashed, hung): one synchronous scan
+        // keeps the census moving instead of freezing it at the last good one.
+        .catch((err) => {
+          log("census worker failed, scanning on the main thread", err);
+          syncRefresh(now());
+        })
         .finally(() => { inFlight = false; });
       return;
     }
+    syncRefresh(t);
+  }
+  function syncRefresh(t: number): void {
     try {
       accept(scan(scanOpts(t)), t);
     } catch (err) {
+      // Keep the previous census: a transient fs error must never be read as
+      // "the repo is free" by the dispatcher guard.
       log("scan failed, keeping previous census", err);
     }
   }

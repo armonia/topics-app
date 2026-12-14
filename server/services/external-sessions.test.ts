@@ -6,7 +6,7 @@ import { describe, test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createExternalSessionsService } from "./external-sessions";
+import { censusWorkerSpec, createExternalSessionsService, workerScan } from "./external-sessions";
 import { scanExternalClaudeSessions, type ExternalClaudeSession } from "../lib/external-claude-sessions";
 
 const NOW = 1_700_000_000_000;
@@ -189,5 +189,54 @@ describe("external sessions service - an expired census is refreshed off the loo
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("external sessions service - a broken or hung worker never freezes the census", () => {
+  test("a failed background scan falls back to one inline scan", async () => {
+    let n = 0;
+    const h = make(() => [session({ sessionId: `s${++n}` })], {
+      scanAsync: () => Promise.reject(new Error("ModuleNotFound")),
+    });
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s1"]);
+    h.tick(11_000);
+    h.svc.list();
+    await Promise.resolve(); await Promise.resolve();
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s2"]);
+  });
+
+  const scanOpts = (dir: string) => ({ knownSessionIds: new Set<string>(), candidatePaths: [], projectIdFor: () => "", projectsDir: dir, worktreeRoot: "", nowMs: NOW });
+
+  test("a worker that never answers is terminated after the timeout and the next request gets a fresh one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "census-hang-"));
+    try {
+      const hang = join(dir, "hang.ts");
+      writeFileSync(hang, "self.onmessage = () => {};\n");
+      const logs: string[] = [];
+      const scan = workerScan(dir, (m) => { logs.push(m); }, { spec: hang, timeoutMs: 200 });
+      const t0 = Date.now();
+      await expect(scan(scanOpts(dir))).rejects.toThrow(/timed out/);
+      expect(Date.now() - t0).toBeLessThan(5_000);
+      expect(logs.some((m) => m.includes("terminating"))).toBe(true);
+      await expect(scan(scanOpts(dir))).rejects.toThrow(/timed out/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a worker that cannot be loaded rejects instead of waiting forever", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "census-missing-"));
+    try {
+      const scan = workerScan(dir, () => undefined, { spec: join(dir, "nope.ts"), timeoutMs: 10_000 });
+      await expect(scan(scanOpts(dir))).rejects.toBeDefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("inside a compiled binary the worker is addressed as a build entrypoint", () => {
+    expect(censusWorkerSpec("file:///$bunfs/root/topics-server")).toBe("./lib/external-sessions-worker.ts");
+    expect(censusWorkerSpec("file:///B:/~BUN/root/topics-server.exe")).toBe("./lib/external-sessions-worker.ts");
+    expect(censusWorkerSpec("file:///app/server/services/external-sessions.ts")).toBe("file:///app/server/lib/external-sessions-worker.ts");
   });
 });

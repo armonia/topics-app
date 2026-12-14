@@ -104,6 +104,9 @@ export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): 
       }));
     }
     if (pathname !== "/api/system/agents-health") return null;
+    // `?fresh=1`: the reader just fixed something (Memorie archive, the refresh
+    // button). With a 30 s TTL the cached list would still show the fixed problem.
+    if (url.searchParams.get("fresh") === "1") health.delete("all");
     const r = await health.get("all");
     return ctx.json({ ...r.value, ...(r.stale ? { stale: true, ageMs: r.ageMs } : {}) });
   };

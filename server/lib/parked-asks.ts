@@ -158,6 +158,7 @@ export function chatsParkedOnQuestion(
     // loop stalls under /api/machines/overview). The delta pass reads only
     // what can change between two full passes, through rowid and indexes.
     const heads: Iterable<Head>[] = [];
+    const waitingIds: number[] = [];
     if (full) {
       heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE timestamp >= date('now', '-2 days') AND ${blobs}`).iterate() as Iterable<Head>);
     } else {
@@ -165,9 +166,9 @@ export function chatsParkedOnQuestion(
       heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE rowid > ? AND ${blobs}`).iterate(cache.maxId) as Iterable<Head>);
       heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE timestamp >= ? AND ${blobs}`).iterate(recent) as Iterable<Head>);
       heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE partial = 1 AND ${blobs}`).iterate() as Iterable<Head>);
-      const waiting = [...cache.rows].filter(([, v]) => v.startedAt !== null).map(([id]) => id);
-      if (waiting.length > 0) {
-        heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE rowid IN (${waiting.map(() => "?").join(",")})`).iterate(...waiting) as Iterable<Head>);
+      for (const [id, v] of cache.rows) if (v.startedAt !== null) waitingIds.push(id);
+      if (waitingIds.length > 0) {
+        heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE rowid IN (${waitingIds.map(() => "?").join(",")})`).iterate(...waitingIds) as Iterable<Head>);
       }
     }
     const body = db.prepare(`SELECT tool_calls, blocks FROM messages WHERE rowid = ?`);
@@ -186,6 +187,10 @@ export function chatsParkedOnQuestion(
         cache.rows.set(r.id, { sig, sessionKey: r.session_key, ts: r.ts ?? null, startedAt: at === 0 ? "now" : at });
       }
     }
+    // A waiting row the delta pass no longer finds was deleted (a cancelled
+    // question, a cleared chat): it stops parking its chat now, not at the next
+    // full rescan up to PARKED_ROW_CACHE_MS later.
+    for (const id of waitingIds) if (!touched.has(id)) cache.rows.delete(id);
     // Rows that left the window leave the cache with it (same cut as the full pass's SQL).
     const windowStart = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
     for (const [id, v] of cache.rows) if (v.ts !== null && v.ts < windowStart) cache.rows.delete(id);

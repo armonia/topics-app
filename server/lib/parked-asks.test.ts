@@ -238,4 +238,15 @@ describe("chatsParkedOnQuestion - between two full passes only what can change i
     expect(chatsParkedOnQuestion(reader, identity, { ...opts, now: now + 2_000 })).toEqual(["topic:new"]);
     expect(counter.heads).toBeLessThan(5);
   });
+
+  test("a deleted question (cancelled, chat cleared) stops parking its chat at the next delta pass", () => {
+    const { db, reader } = realDb();
+    const now = Date.now();
+    db.prepare(`INSERT INTO messages (id, session_key, tool_calls, timestamp) VALUES (?, ?, ?, ?)`)
+      .run("gone", "topic:gone", toolCalls("waiting_for_input", now - 5 * 3_600_000), iso(5 * 3_600_000));
+    const opts = { now, ttlMs: ASK_LIFETIME_MS, fastPathKeys: [] };
+    expect(chatsParkedOnQuestion(reader, identity, opts)).toEqual(["topic:gone"]);
+    db.run(`DELETE FROM messages WHERE id = 'gone'`);
+    expect(chatsParkedOnQuestion(reader, identity, { ...opts, now: now + 1_000 })).toEqual([]);
+  });
 });
