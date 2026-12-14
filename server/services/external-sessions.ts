@@ -89,8 +89,10 @@ export interface ExternalSessionsDeps {
  * of the build (scripts/build-server-sidecar.sh) and is addressed by its path
  * relative to the entrypoints' common root, `server/`.
  */
-export function censusWorkerSpec(moduleUrl: string = import.meta.url): string {
-  if (/\$bunfs|~BUN/.test(moduleUrl)) return "./lib/external-sessions-worker.ts";
+export function censusWorkerSpec(moduleUrl: string = import.meta.url, main: string = typeof Bun !== "undefined" ? Bun.main : ""): string {
+  // Windows binaries live under `B:\~BUN\root`, and in a file URL the tilde is
+  // percent-encoded (`B:/%7EBUN/root`). `Bun.main` is the plain path, checked too.
+  if (/\$bunfs|~BUN|%7EBUN/i.test(moduleUrl) || /\$bunfs|~BUN/i.test(main)) return "./lib/external-sessions-worker.ts";
   return new URL("../lib/external-sessions-worker.ts", moduleUrl).href;
 }
 

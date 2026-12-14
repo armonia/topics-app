@@ -237,6 +237,7 @@ describe("external sessions service - a broken or hung worker never freezes the 
   test("inside a compiled binary the worker is addressed as a build entrypoint", () => {
     expect(censusWorkerSpec("file:///$bunfs/root/topics-server")).toBe("./lib/external-sessions-worker.ts");
     expect(censusWorkerSpec("file:///B:/~BUN/root/topics-server.exe")).toBe("./lib/external-sessions-worker.ts");
+    expect(censusWorkerSpec("file:///B:/%7EBUN/root/topics-server.exe")).toBe("./lib/external-sessions-worker.ts");
     expect(censusWorkerSpec("file:///app/server/services/external-sessions.ts")).toBe("file:///app/server/lib/external-sessions-worker.ts");
   });
 });
