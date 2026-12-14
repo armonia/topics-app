@@ -146,3 +146,48 @@ describe("one disk scan for both views", () => {
     expect(h.scans()).toBe(1);
   });
 });
+
+describe("external sessions service - an expired census is refreshed off the loop", () => {
+  test("after the first read the scan is never run inline: the old census is served until the new one lands", async () => {
+    let asyncScans = 0;
+    let release: (v: ExternalClaudeSession[]) => void = () => {};
+    const h = make(() => [session()], {
+      scanAsync: () => { asyncScans++; return new Promise((r) => { release = r; }); },
+    });
+    expect(h.svc.activeAt("/repo")).toHaveLength(1);
+    expect(h.scans()).toBe(1);
+
+    h.tick(11_000);
+    // Expired: served at once from the previous census, one background scan.
+    expect(h.svc.activeAt("/repo")).toHaveLength(1);
+    expect(h.svc.activeAt("/repo")).toHaveLength(1);
+    expect(h.scans()).toBe(1);
+    expect(asyncScans).toBe(1);
+
+    release([session({ sessionId: "s2", projectId: null })]);
+    await Promise.resolve(); await Promise.resolve();
+    const list = h.svc.list();
+    expect(list.map((s) => s.sessionId)).toEqual(["s2"]);
+    // The board id is put back on this side of the worker.
+    expect(list[0]!.projectId).toBe("p:/repo");
+  });
+
+  test("the real worker answers the same census as the inline scan", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "census-worker-"));
+    try {
+      mkdirSync(join(dir, "-repo"), { recursive: true });
+      writeFileSync(join(dir, "-repo", "abc.jsonl"), JSON.stringify({ cwd: "/repo", gitBranch: "main", entrypoint: "cli" }) + "\n");
+      const svc = createExternalSessionsService({
+        knownSessionIds: () => [], candidatePaths: () => ["/repo"], projectIdFor: (p) => `p:${p}`, projectsDir: dir, ttlMs: 0,
+      });
+      const first = svc.list().filter((s) => s.sessionId === "abc");
+      expect(first).toHaveLength(1);
+      svc.list();
+      for (let i = 0; i < 100 && svc.list().length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(svc.list().filter((s) => s.sessionId === "abc")).toEqual(first);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

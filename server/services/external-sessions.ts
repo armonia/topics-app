@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { isInsideDir } from "../lib/path-containment";
 import { scanAllExternalSessions } from "../lib/external-sessions-registry";
+import type { CensusRequest } from "../lib/external-sessions-worker";
 import {
   scanExternalClaudeSessions,
   DEFAULT_ACTIVE_MS,
@@ -71,7 +72,54 @@ export interface ExternalSessionsDeps {
   now?: () => number;
   /** Test seam: replace the disk scan entirely. */
   scan?: typeof scanExternalClaudeSessions;
+  /**
+   * The scan that refreshes an expired census without stopping the loop.
+   * Default: the worker thread when the real scan is in use; with a `scan`
+   * seam and no `scanAsync` the census refreshes synchronously, as before.
+   */
+  scanAsync?: (opts: Parameters<typeof scanExternalClaudeSessions>[0]) => Promise<ExternalClaudeSession[]>;
   log?: (msg: string, err?: unknown) => void;
+}
+
+/** One long-lived worker for the real scan; requests are answered in order, one at a time. */
+function workerScan(projectsDir: string, log: (msg: string, err?: unknown) => void) {
+  let worker: Worker | null = null;
+  let seq = 0;
+  const waiting = new Map<number, { resolve: (v: ExternalClaudeSession[]) => void; reject: (e: unknown) => void }>();
+  return (opts: Parameters<typeof scanExternalClaudeSessions>[0]): Promise<ExternalClaudeSession[]> => {
+    if (!worker) {
+      worker = new Worker(new URL("../lib/external-sessions-worker.ts", import.meta.url).href);
+      worker.onmessage = (e: MessageEvent<{ id: number; sessions?: ExternalClaudeSession[]; error?: string }>) => {
+        const w = waiting.get(e.data.id);
+        waiting.delete(e.data.id);
+        if (!w) return;
+        if (e.data.sessions) w.resolve(e.data.sessions); else w.reject(new Error(e.data.error ?? "scan failed"));
+      };
+      worker.onerror = (err) => {
+        log("census worker failed", err);
+        for (const w of waiting.values()) w.reject(err);
+        waiting.clear();
+        worker?.terminate();
+        worker = null;
+      };
+      // The worker must never hold the process open at shutdown.
+      (worker as unknown as { unref?: () => void }).unref?.();
+    }
+    const id = ++seq;
+    const req: CensusRequest = {
+      id,
+      knownSessionIds: [...opts.knownSessionIds],
+      candidatePaths: opts.candidatePaths,
+      projectsDir: opts.projectsDir ?? projectsDir,
+      windowMs: opts.windowMs ?? DEFAULT_WINDOW_MS,
+      activeMs: opts.activeMs ?? DEFAULT_ACTIVE_MS,
+      nowMs: opts.nowMs ?? Date.now(),
+    };
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      worker!.postMessage(req);
+    });
+  };
 }
 
 function isUnder(cwd: string, path: string): boolean {
@@ -100,25 +148,47 @@ export function createExternalSessionsService(deps: ExternalSessionsDeps): Exter
   let ownCensus: ExternalClaudeSession[] = [];
   let cachedAt = 0;
 
+  const scanOpts = (t: number) => ({
+    knownSessionIds: new Set(deps.knownSessionIds()),
+    candidatePaths: deps.candidatePaths(),
+    projectIdFor: deps.projectIdFor,
+    projectsDir: deps.projectsDir,
+    worktreeRoot: "",
+    windowMs: deps.windowMs ?? DEFAULT_WINDOW_MS,
+    activeMs: deps.activeMs ?? DEFAULT_ACTIVE_MS,
+    nowMs: t,
+  });
+  const scanAsync = deps.scanAsync ?? (deps.scan ? null : workerScan(projectsDir, log));
+  let inFlight = false;
+
+  function accept(found: ExternalClaudeSession[], t: number): void {
+    census = found;
+    ownCensus = census.filter((s) => !(isInsideDir(s.transcriptPath, projectsDir) && isUnder(s.cwd, worktreeRoot)));
+    cachedAt = t;
+  }
+
+  /**
+   * An expired census is served as it is while the next one is read off the
+   * loop: the guard reads at most one TTL plus one scan late, never "nobody".
+   * Only the very first read (nothing to serve yet) and `force` scan inline.
+   */
   function refresh(opts?: { force?: boolean }): void {
     const t = now();
     if (!opts?.force && cachedAt !== 0 && t - cachedAt < ttlMs) return;
+    if (scanAsync && !opts?.force && cachedAt !== 0) {
+      if (inFlight) return;
+      inFlight = true;
+      scanAsync(scanOpts(t))
+        .then((found) => accept(found.map((s) => ({ ...s, projectId: s.projectPath ? deps.projectIdFor(s.projectPath) : null })), t))
+        // Keep the previous census: a transient fs error must never be read as
+        // "the repo is free" by the dispatcher guard.
+        .catch((err) => log("scan failed, keeping previous census", err))
+        .finally(() => { inFlight = false; });
+      return;
+    }
     try {
-      census = scan({
-        knownSessionIds: new Set(deps.knownSessionIds()),
-        candidatePaths: deps.candidatePaths(),
-        projectIdFor: deps.projectIdFor,
-        projectsDir: deps.projectsDir,
-        worktreeRoot: "",
-        windowMs: deps.windowMs ?? DEFAULT_WINDOW_MS,
-        activeMs: deps.activeMs ?? DEFAULT_ACTIVE_MS,
-        nowMs: t,
-      });
-      ownCensus = census.filter((s) => !(isInsideDir(s.transcriptPath, projectsDir) && isUnder(s.cwd, worktreeRoot)));
-      cachedAt = t;
+      accept(scan(scanOpts(t)), t);
     } catch (err) {
-      // Keep the previous census: a transient fs error must never be read as
-      // "the repo is free" by the dispatcher guard.
       log("scan failed, keeping previous census", err);
     }
   }

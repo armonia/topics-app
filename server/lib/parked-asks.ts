@@ -100,10 +100,15 @@ export interface AskRowReader {
  * `startedAt` is `null` when the row holds no waiting question and `"now"`
  * when it holds one without a timestamp (read as "just opened", see below).
  */
-interface RowVerdict { sig: string; startedAt: number | "now" | null }
-const rowVerdicts = new WeakMap<AskRowReader, { at: number; rows: Map<number, RowVerdict> }>();
-/** Full rescan period: the only bound on a same-length blob change. */
+interface RowVerdict { sig: string; sessionKey: string | null; ts: string | null; startedAt: number | "now" | null }
+const rowVerdicts = new WeakMap<AskRowReader, { at: number; maxId: number; rows: Map<number, RowVerdict> }>();
 export const PARKED_ROW_CACHE_MS = 10 * 60_000;
+/**
+ * Between two full rescans only rows this recent are read again (plus new,
+ * partial and still-waiting rows): a turn writes its question on a row it is
+ * still streaming, and an answer flips a row already known as waiting.
+ */
+export const PARKED_RECENT_MS = 60 * 60_000;
 
 /**
  * The chats parked on a QUESTION nobody has answered yet, read from the db.
@@ -141,32 +146,50 @@ export function chatsParkedOnQuestion(
   const archived = archivedSessionKeys(db);
   try {
     let cache = rowVerdicts.get(db);
-    if (!cache || opts.now - cache.at >= PARKED_ROW_CACHE_MS || opts.now < cache.at) {
-      cache = { at: opts.now, rows: new Map() };
+    const full = !cache || opts.now - cache.at >= PARKED_ROW_CACHE_MS || opts.now < cache.at;
+    if (full || !cache) {
+      cache = { at: opts.now, maxId: 0, rows: new Map() };
       rowVerdicts.set(db, cache);
     }
-    const rows = db.prepare(
-      `SELECT id, session_key, length(tool_calls) AS lt, length(blocks) AS lb FROM messages
-       WHERE timestamp >= date('now', '-2 days')
-         AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)`,
-    ).iterate() as Iterable<{ id: number; session_key: string | null; lt: number | null; lb: number | null }>;
-    const body = db.prepare(`SELECT tool_calls, blocks FROM messages WHERE id = ?`);
-    const seen = new Map<number, RowVerdict>();
-    const verdicts: Array<{ sessionKey: string | null; startedAt: number | "now" | null }> = [];
-    for (const r of rows) {
-      const sig = `${r.lt ?? -1}:${r.lb ?? -1}`;
-      let v = cache.rows.get(r.id);
-      if (!v || v.sig !== sig) {
-        const full = body.get?.(r.id) as { tool_calls: unknown; blocks: unknown } | null | undefined;
-        // fallback 0 marks "waiting, no timestamp": a real startedAt is > 0.
-        const at = full ? waitingAskStartedAt(decode(full.tool_calls), decode(full.blocks), 0, { liveOnly: true }) : null;
-        v = { sig, startedAt: at === 0 ? "now" : at };
+    const cols = `rowid AS id, session_key, timestamp AS ts, length(tool_calls) AS lt, length(blocks) AS lb`;
+    const blobs = `(tool_calls IS NOT NULL OR blocks IS NOT NULL)`;
+    type Head = { id: number; session_key: string | null; ts?: string | null; lt: number | null; lb: number | null };
+    // The full pass walks two days of rows (~7k on 2026-12-14, ~40% of the
+    // loop stalls under /api/machines/overview). The delta pass reads only
+    // what can change between two full passes, through rowid and indexes.
+    const heads: Iterable<Head>[] = [];
+    if (full) {
+      heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE timestamp >= date('now', '-2 days') AND ${blobs}`).iterate() as Iterable<Head>);
+    } else {
+      const recent = new Date(opts.now - PARKED_RECENT_MS).toISOString();
+      heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE rowid > ? AND ${blobs}`).iterate(cache.maxId) as Iterable<Head>);
+      heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE timestamp >= ? AND ${blobs}`).iterate(recent) as Iterable<Head>);
+      heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE partial = 1 AND ${blobs}`).iterate() as Iterable<Head>);
+      const waiting = [...cache.rows].filter(([, v]) => v.startedAt !== null).map(([id]) => id);
+      if (waiting.length > 0) {
+        heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE rowid IN (${waiting.map(() => "?").join(",")})`).iterate(...waiting) as Iterable<Head>);
       }
-      seen.set(r.id, v);
-      verdicts.push({ sessionKey: r.session_key, startedAt: v.startedAt });
     }
-    // Rows that left the window leave the cache with it.
-    cache.rows = seen;
+    const body = db.prepare(`SELECT tool_calls, blocks FROM messages WHERE rowid = ?`);
+    const touched = new Set<number>();
+    for (const rows of heads) {
+      for (const r of rows) {
+        if (touched.has(r.id)) continue;
+        touched.add(r.id);
+        if (r.id > cache.maxId) cache.maxId = r.id;
+        const sig = `${r.lt ?? -1}:${r.lb ?? -1}`;
+        const prev = cache.rows.get(r.id);
+        if (prev && prev.sig === sig) continue;
+        const fullRow = body.get?.(r.id) as { tool_calls: unknown; blocks: unknown } | null | undefined;
+        // fallback 0 marks "waiting, no timestamp": a real startedAt is > 0.
+        const at = fullRow ? waitingAskStartedAt(decode(fullRow.tool_calls), decode(fullRow.blocks), 0, { liveOnly: true }) : null;
+        cache.rows.set(r.id, { sig, sessionKey: r.session_key, ts: r.ts ?? null, startedAt: at === 0 ? "now" : at });
+      }
+    }
+    // Rows that left the window leave the cache with it (same cut as the full pass's SQL).
+    const windowStart = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    for (const [id, v] of cache.rows) if (v.ts !== null && v.ts < windowStart) cache.rows.delete(id);
+    const verdicts = [...cache.rows.values()];
     const out = new Set<string>();
     for (const v of verdicts) {
       const key = v.sessionKey;
