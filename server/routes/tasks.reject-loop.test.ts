@@ -60,10 +60,10 @@ test("an unknown script's reject is agent:unknown and reaches the assigned agent
   expect(createTaskService(db).pendingReopen({ taskId: id })?.text).toBe("rifai");
 });
 
-test("a credential that names no session is agent:unknown, even with the interface mark", () => {
+test("a credential that names no session is agent:unidentified, even with the interface mark", () => {
   const req = (h: Record<string, string>) => new Request("http://x/", { headers: h });
-  expect(resolveRequestSigner(req({ "X-Topics-Action-Origin": "interface", Authorization: "Bearer tok-of-tp1" }), db).author).toBe("agent:unknown");
-  expect(resolveRequestSigner(req({ "X-Topics-Action-Origin": "interface", [SESSION_TOKEN_HEADER]: "f".repeat(64) }), db).author).toBe("agent:unknown");
+  expect(resolveRequestSigner(req({ "X-Topics-Action-Origin": "interface", Authorization: "Bearer tok-of-tp1" }), db).author).toBe("agent:unidentified");
+  expect(resolveRequestSigner(req({ "X-Topics-Action-Origin": "interface", [SESSION_TOKEN_HEADER]: "f".repeat(64) }), db).author).toBe("agent:unidentified");
   expect(resolveRequestSigner(req({ "X-Topics-Action-Origin": "interface" }), db)).toEqual({ kind: "human", author: "user" });
 });
 
@@ -80,6 +80,7 @@ for (const [stored, delivered] of [
   ["agent:tp2", true],
   ["agent: tp2", true],
   ["agent:unknown", true],
+  ["agent:unidentified", false],
 ] as const) {
   test(`legacy author «${stored}» is ${delivered ? "" : "not "}delivered to tp1`, () => {
     const svc = createTaskService(db);

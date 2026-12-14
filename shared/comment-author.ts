@@ -77,6 +77,16 @@ export function recordedActor<A extends string>(actor: A, by: string | null | un
 export const UNKNOWN_AGENT_ID = 'unknown';
 
 /**
+ * The id an agent signs with when it presents a credential that names no
+ * session: `x-agent-token`, the shared daemon token, a bearer. Every agent
+ * holds those, the assigned session included, so this signature may be the
+ * assigned session itself and `pendingReopen` never delivers it (a missed
+ * note beats a reject loop). A caller with no credential at all (a
+ * coordinator's curl, a script) signs `agent:unknown` and is delivered.
+ */
+export const UNIDENTIFIED_AGENT_ID = 'unidentified';
+
+/**
  * THE ONE SHAPE of an agent signature: `agent:<id>`, lowercase prefix, the id
  * with every whitespace removed and its case kept (topic ids are opaque).
  * Every writer goes through it and `pendingReopen` compares only this shape,

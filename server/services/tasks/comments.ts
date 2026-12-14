@@ -6,7 +6,7 @@ import { INTERRUPT_CLAIM_MS, TaskServiceError, REOPEN_COMMENT_SLACK_MS } from ".
 import { NUDGE_CLAIM_MS, gateNudge } from "../nudge-gate";
 import { type TaskComment, hasPlanApproveOption, HUMAN_AUTHOR } from "../../../shared/board";
 import { restartAskRefusal } from "../../../shared/ask-class";
-import { agentAuthor, canonicalAgentAuthor, isAgentAuthor } from "../../../shared/comment-author";
+import { agentAuthor, canonicalAgentAuthor, isAgentAuthor, UNIDENTIFIED_AGENT_ID } from "../../../shared/comment-author";
 
 export function createCommentsMethods(db: Database, opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "recheckRecentDeliveries" | "addComment" | "claimInterruption" | "pendingReopen" | "claimNudge" | "markInterrupted" | "noteStranded"> {
   const {
@@ -274,8 +274,11 @@ pendingReopen({ taskId }): { text: string; commentIds: string[] } | null {
       // so a legacy `agent: tp1` row is the same speaker as `agent:tp1`.
       // A legacy bare `agent` names nobody: it may be the assigned session
       // itself, so it is NOT delivered (a missed note beats a reject loop).
-      // `agent:unknown`, what a credential-less script signs now, is delivered.
+      // `agent:unidentified` (a credential that names no session) may be the
+      // assigned session too, so it is not delivered either. `agent:unknown`,
+      // what a credential-less caller signs (a coordinator's curl), is.
       const self = row.assigned_topic_id ? agentAuthor(row.assigned_topic_id) : null;
+      const unidentified = agentAuthor(UNIDENTIFIED_AGENT_ID);
       const args: unknown[] = [taskId, HUMAN_AUTHOR, da];
       if (supportsMessages()) args.push(row.assigned_topic_id ?? "");
       let rows: Array<{ id: string; content: string; author: string }> = [];
@@ -296,7 +299,7 @@ pendingReopen({ taskId }): { text: string; commentIds: string[] } | null {
       rows = rows.filter((r) => {
         if (r.author === HUMAN_AUTHOR) return true;
         const signer = canonicalAgentAuthor(r.author);
-        return signer !== null && signer !== self;
+        return signer !== null && signer !== self && signer !== unidentified;
       });
       if (rows.length === 0) return null;
       return {

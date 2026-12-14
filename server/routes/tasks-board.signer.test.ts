@@ -47,7 +47,7 @@ test("an unmarked loopback caller reopens as an agent", async () => {
 
 test("the interface marker with an agent token is still an agent", async () => {
   const { row } = await reopenDone({ ...INTERFACE, "x-agent-token": "abc" });
-  expect(row).toEqual({ reopened_by: "agent:unknown", reopened_actor: "agent" });
+  expect(row).toEqual({ reopened_by: "agent:unidentified", reopened_actor: "agent" });
 });
 
 test("comments: interface writes the person's row, an unmarked caller an agent's", async () => {
@@ -63,7 +63,7 @@ test("comments: interface writes the person's row, an unmarked caller an agent's
 const CALLERS = [
   { name: "interface", headers: INTERFACE, signer: "user", actor: "human" },
   { name: "unmarked loopback", headers: {}, signer: "agent:unknown", actor: "agent" },
-  { name: "marker + agent credential", headers: { ...INTERFACE, "x-daemon-token": "abc" }, signer: "agent:unknown", actor: "agent" },
+  { name: "marker + agent credential", headers: { ...INTERFACE, "x-daemon-token": "abc" }, signer: "agent:unidentified", actor: "agent" },
 ] as const;
 
 async function cardIn(status: string) {
