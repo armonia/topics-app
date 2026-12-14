@@ -40,6 +40,7 @@
  * scroll past.
  */
 import { loadavg } from "node:os";
+import { stallProfileLine, type StallTrace } from "./loop-lag-profile";
 
 /** How often the sampler asks the loop what time it is. */
 export const LOOP_LAG_TICK_MS = 500;
@@ -53,6 +54,9 @@ export const LOOP_LAG_TICK_MS = 500;
  * bury the 2.5 to 12.5 second windows this exists for.
  */
 export const LOOP_LAG_THRESHOLD_MS = 1000;
+
+/** Cap on `[LAG-PROFILE]` lines per hour; each line names at most 6+6 functions. */
+export const PROFILE_LINES_PER_HOUR = 60;
 
 /** What the process looks like at the instant the loop came back. */
 export interface LoopLagSample {
@@ -191,6 +195,8 @@ export function startLoopLagSampler(deps: {
   sample?: () => Omit<LoopLagSample, "load1" | "cpuMs">;
   load1?: () => number;
   cpuMs?: () => number;
+  /** Drains the JS profile collected since the last tick (`loop-lag-profile.ts`); a stall prints it. */
+  profile?: (() => StallTrace[]) | null;
 }): ReturnType<typeof setInterval> {
   const tickMs = deps.tickMs ?? LOOP_LAG_TICK_MS;
   const thresholdMs = deps.thresholdMs ?? LOOP_LAG_THRESHOLD_MS;
@@ -202,6 +208,8 @@ export function startLoopLagSampler(deps: {
   let previousDiskFaults: number | null = null;
   let previousCpuMs: number | null = null;
   let previousRunnableMs: number | null = null;
+  let profileHourStart: number | null = null;
+  let profileLines = 0;
   const timer = setInterval(() => {
     const at = now();
     const lagMs = at - due;
@@ -211,7 +219,15 @@ export function startLoopLagSampler(deps: {
     previousDiskFaults = taken.diskFaults;
     previousCpuMs = taken.cpuMs;
     previousRunnableMs = taken.runnableMs ?? null;
-    if (line !== null) deps.log(line);
+    const traces = deps.profile ? deps.profile() : [];
+    if (line !== null) {
+      deps.log(line);
+      // At most PROFILE_LINES_PER_HOUR a hour: at 350 stalls an hour the first
+      // dozens already name the phase, the rest would only grow the log.
+      if (profileHourStart === null || at - profileHourStart >= 3_600_000) { profileHourStart = at; profileLines = 0; }
+      const where = profileLines < PROFILE_LINES_PER_HOUR ? stallProfileLine(traces) : null;
+      if (where !== null) { profileLines++; deps.log(`${new Date(at).toISOString()} ${where}`); }
+    }
   }, tickMs);
   timer.unref?.();
   return timer;
