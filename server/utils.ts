@@ -319,6 +319,8 @@ export function createAppContext(baseDir: string): AppContext {
     // standalone (migration 044). Only attached when truthy so legacy/normal
     // rows round-trip unchanged through inspector serializers.
     if (row.standalone) topic.standalone = true;
+    // listed (migration 20261214203457). Only attached when truthy.
+    if (row.listed) topic.listed = true;
     // mcp_policy (migration 049). NULL omitted: inherit-the-fleet default.
     if (row.mcp_policy) topic.mcpPolicy = row.mcp_policy;
     // browser_state (migration 075). Prima non aveva colonna: l'hook onNavigate
@@ -415,6 +417,8 @@ export function createAppContext(baseDir: string): AppContext {
         // standalone (migration 044). 1 = keep project_path (cwd) but present as
         // a standalone task workspace / loose tab, never a project node.
         $standalone: topic.standalone ? 1 : 0,
+        // listed (migration 20261214203457): a chat created for the person.
+        $listed: topic.listed ? 1 : 0,
         // mcp_policy (migration 049). NULL = inherit fleet; 'bridge-only' =
         // dispatch-scoped session (topics bridge only, reduced tool profile).
         $mcp_policy: topic.mcpPolicy || null,
