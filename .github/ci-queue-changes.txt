@@ -14,3 +14,23 @@ push: e2e step Restore the Playwright browsers changed
 push: e2e step Build client, and install Playwright browsers (Chromium + WebKit) meanwhile changed
 merge_group: unit-shard step Install age changed
 push: unit-shard step Install age changed
+merge_group: process-groups step Card command route tests changed
+merge_group: process-groups step Card status process cleanup tests changed
+merge_group: process-groups step Command process tests changed
+merge_group: process-groups step Install server deps changed
+merge_group: process-groups step Process group registry tests changed
+merge_group: process-groups step Rebuild node-pty changed
+merge_group: process-groups step Restore executable bit on node-pty helpers changed
+merge_group: process-groups step Setup Bun changed
+merge_group: process-groups step Setup Node (node-pty native bridge used by route imports) changed
+merge_group: process-groups step actions/checkout@v5 changed
+push: process-groups step Card command route tests changed
+push: process-groups step Card status process cleanup tests changed
+push: process-groups step Command process tests changed
+push: process-groups step Install server deps changed
+push: process-groups step Process group registry tests changed
+push: process-groups step Rebuild node-pty changed
+push: process-groups step Restore executable bit on node-pty helpers changed
+push: process-groups step Setup Bun changed
+push: process-groups step Setup Node (node-pty native bridge used by route imports) changed
+push: process-groups step actions/checkout@v5 changed
