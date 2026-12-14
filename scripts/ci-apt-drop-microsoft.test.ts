@@ -43,13 +43,13 @@ describe("scripts/ci-apt-drop-microsoft.sh", () => {
     return { code: r.exitCode, left };
   };
   const archiveSource = "Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\nSuites: noble\nComponents: main\n";
-  const microsoftSources = "Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n";
+  const vendorSource = "Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n";
 
   test("nothing to drop: exit 0, Ubuntu untouched", () => {
     expect(run({ "ubuntu.sources": archiveSource })).toEqual({ code: 0, left: ["ubuntu.sources"] });
   });
   test("a .list and a .sources from Microsoft: both dropped, exit 0", () => {
-    const r = run({ "ubuntu.sources": archiveSource, "microsoft-prod.list": "deb [arch=amd64] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n", "azure-cli.sources": microsoftSources });
+    const r = run({ "ubuntu.sources": archiveSource, "microsoft-prod.list": "deb [arch=amd64] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n", "azure-cli.sources": vendorSource });
     expect(r).toEqual({ code: 0, left: ["ubuntu.sources"] });
   });
   test("run twice: still exit 0", () => {
