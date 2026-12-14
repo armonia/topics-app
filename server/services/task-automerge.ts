@@ -174,11 +174,7 @@ export type LandSkipCode =
   | "pull-request-waiting-ci"
   /** A commit of the branch credits an assistant, or has an author other than the repo identity (LAND-13). */
   | "attribution"
-  /**
-   * The fetch of `origin/<main>` failed: the cached copy may lack trunk commits
-   * the branch already carries, so no range check can tell the branch's own
-   * commits apart. Nothing is judged, the card stays in review and the land is retried.
-   */
+  /** The fetch of `origin/<main>` failed: a stale copy cannot tell the branch's commits apart, so nothing is judged and the land is retried. */
   | "base-unrefreshed"
   /** The land found nothing to bring over, or no branch, while the delivered commit is not on main: nothing landed, so the card is not accepted. */
   | "not-on-main"
