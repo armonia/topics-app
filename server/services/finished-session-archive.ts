@@ -113,16 +113,23 @@ export function pickFinished(
   return out;
 }
 
-/** Open topics whose last message (by sort order, then time) is an assistant one. */
-export function lastAssistantMessages(db: Database): FinishedCandidate[] {
-  const rows = db.query(
-    `SELECT t.id AS topicId, t.session_key AS sessionKey, m.content AS lastText, m.timestamp AS lastAt
+/**
+ * Open topics whose last message (by sort order, then time) is an assistant one.
+ * The max sort order comes from `idx_messages_session_order` once per topic, so
+ * only the rows tied on it are compared: the old "no later row" NOT EXISTS
+ * compared every assistant row with every row of its chat, quadratic on long
+ * chats (2.4 s per pass on the live server, on the main thread).
+ */
+export const LAST_ASSISTANT_MESSAGES_SQL = `SELECT t.id AS topicId, t.session_key AS sessionKey, m.content AS lastText, m.timestamp AS lastAt
        FROM topics t JOIN messages m ON m.session_key = t.session_key
+        AND m.sort_order = (SELECT MAX(x.sort_order) FROM messages x WHERE x.session_key = t.session_key)
       WHERE t.archived = 0 AND m.role = 'assistant'
         AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.session_key = m.session_key
-              AND (n.sort_order > m.sort_order OR (n.sort_order = m.sort_order AND n.rowid <> m.rowid
-                AND (n.timestamp IS NULL OR n.timestamp > m.timestamp OR (n.timestamp = m.timestamp AND n.rowid > m.rowid)))))`,
-  ).all() as Array<{ topicId: string; sessionKey: string; lastText: string | null; lastAt: string | null }>;
+              AND n.sort_order = m.sort_order AND n.rowid <> m.rowid
+              AND (n.timestamp IS NULL OR n.timestamp > m.timestamp OR (n.timestamp = m.timestamp AND n.rowid > m.rowid)))`;
+
+export function lastAssistantMessages(db: Database): FinishedCandidate[] {
+  const rows = db.query(LAST_ASSISTANT_MESSAGES_SQL).all() as Array<{ topicId: string; sessionKey: string; lastText: string | null; lastAt: string | null }>;
   return rows.map((r) => ({ topicId: r.topicId, sessionKey: r.sessionKey, lastText: r.lastText ?? "", lastAt: r.lastAt ?? "" }));
 }
 

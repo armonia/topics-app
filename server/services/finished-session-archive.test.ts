@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_FINISHED_PHRASES, hasOpenTodos, parsePhrases, pickFinished, saysFinished, sessionIsLive, sweepFinishedSessions, type LiveProbes } from "./finished-session-archive";
+import { DEFAULT_FINISHED_PHRASES, hasOpenTodos, LAST_ASSISTANT_MESSAGES_SQL, lastAssistantMessages, parsePhrases, pickFinished, saysFinished, sessionIsLive, sweepFinishedSessions, type LiveProbes } from "./finished-session-archive";
 import { resolveFinishedSessionPhrases } from "./attention-settings";
 
 const P = parsePhrases("you can close it, all done here");
@@ -170,5 +170,49 @@ describe("resolveFinishedSessionPhrases", () => {
   test("`off` turns it off, a custom list replaces the defaults", () => {
     expect(phrasesFor("off")).toEqual([]);
     expect(phrasesFor("Ship it\nwrapped up")).toEqual(["ship it", "wrapped up"]);
+  });
+});
+
+/** The query before 14/12/2026, verbatim: the reference for the rows. */
+const OLD_LAST_ASSISTANT_SQL = `SELECT t.id AS topicId, t.session_key AS sessionKey, m.content AS lastText, m.timestamp AS lastAt
+       FROM topics t JOIN messages m ON m.session_key = t.session_key
+      WHERE t.archived = 0 AND m.role = 'assistant'
+        AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.session_key = m.session_key
+              AND (n.sort_order > m.sort_order OR (n.sort_order = m.sort_order AND n.rowid <> m.rowid
+                AND (n.timestamp IS NULL OR n.timestamp > m.timestamp OR (n.timestamp = m.timestamp AND n.rowid > m.rowid)))))`;
+
+describe("lastAssistantMessages", () => {
+  function seeded() {
+    const db = new Database(":memory:");
+    db.exec(`CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER);
+      CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER);
+      CREATE INDEX idx_messages_session_order ON messages(session_key, sort_order);`);
+    // Deterministic pseudo-random chats: ties on sort order and time, undated rows, archived topics.
+    let seed = 7;
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+    for (let t = 0; t < 120; t++) {
+      db.run("INSERT INTO topics VALUES (?, ?, ?)", [`t${t}`, `k${t}`, rnd(5) === 0 ? 1 : 0]);
+      const n = rnd(25);
+      for (let i = 0; i < n; i++) {
+        const ts = rnd(40) === 0 ? null : `2026-12-06T10:${String(rnd(6)).padStart(2, "0")}:00Z`;
+        db.run("INSERT INTO messages VALUES (?,?,?,?,?)", [`k${t}`, rnd(2) ? "assistant" : "user", `m${t}-${i}`, ts, i - rnd(2)]);
+      }
+    }
+    return db;
+  }
+  const key = (r: { topicId: string; lastText: string | null }) => `${r.topicId}|${r.lastText}`;
+  test("returns the same rows as the old quadratic query", () => {
+    const db = seeded();
+    const old = (db.query(OLD_LAST_ASSISTANT_SQL).all() as Array<{ topicId: string; lastText: string }>).map(key).sort();
+    const now = lastAssistantMessages(db).map(key).sort();
+    expect(old.length).toBeGreaterThan(20);
+    expect(now).toEqual(old);
+  });
+  test("compares only the rows tied on the max sort order, through the index", () => {
+    const plan = (seeded().query(`EXPLAIN QUERY PLAN ${LAST_ASSISTANT_MESSAGES_SQL}`).all() as Array<{ detail: string }>).map((r) => r.detail);
+    const messageSearches = plan.filter((d) => / (m|n|x) /.test(d));
+    expect(messageSearches.length).toBe(3);
+    for (const d of messageSearches) expect(d).toContain("idx_messages_session_order");
+    expect(plan.filter((d) => /sort_order=\?/.test(d)).length).toBe(2);
   });
 });
