@@ -53,7 +53,7 @@ export interface ImapListOptions {
   /** Set for a PEC mailbox: the authserv-id written on a certified message (the mailbox's `trustedAuthserv`). */
   pecAuthserv?: string;
   /**
-   * The strong check of a certified envelope (`server/mail/inbox/pec-verify.ts`): given the whole envelope and the sender
+   * The strong check of a certified envelope (`scripts/mail-adapters/pec-verify.ts`): given the whole envelope and the sender
    * the display name claims. A certified message that does not pass loses its `pec=pass` line, so nothing vouches for it.
    */
   pecVerify?: (envelope: Uint8Array, claimedSender: string) => Promise<{ ok: boolean }>;

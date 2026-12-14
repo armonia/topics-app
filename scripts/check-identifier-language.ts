@@ -86,7 +86,7 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
-  // daticert: the provider's statement file inside a PEC envelope (`daticert.xml`), named in `server/mail/inbox/pec-verify.ts`.
+  // daticert: the provider's statement file inside a PEC envelope (`daticert.xml`), named in `scripts/mail-adapters/pec-verify.ts`.
   "daticert",
   // etag: the HTTP entity tag header, cached for conditional GitHub reads (`server/services/ci-evidence.ts`).
   "etag",

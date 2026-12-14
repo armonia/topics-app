@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createImapList } from "./imap-adapter";
-import { verifyPecEnvelope } from "./pec-verify";
+import { verifyPecEnvelope } from "../../../scripts/mail-adapters/pec-verify";
 import { mailbox, recordedImap } from "./inbox-test-support";
 import { validateNewWait, WaitRefused } from "../waits/store";
 import { validateRule } from "../rules/store";
