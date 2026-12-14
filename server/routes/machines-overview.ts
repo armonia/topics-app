@@ -42,8 +42,6 @@ const SAMPLE_GAP_MS = 30_000;
 const MAX_SAMPLES = 720;
 /** A node's answer is reused this long so several windows polling do not become several calls to the node. */
 const REMOTE_TTL_MS = 10_000;
-/** A machine never read yet holds the first answer at most this long; past it the row is stale with no age and fills in on the next poll. */
-const REMOTE_FIRST_WAIT_MS = 1_500;
 
 type Identity = { hostname: string; ips: string[] };
 type Remote = { metrics: MachineMetrics | null; reason: string | null; identity?: Identity };
@@ -59,9 +57,8 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
   const remotes = createStaleCache<string, Remote>({
     ttlMs: REMOTE_TTL_MS,
     timeoutMs: REMOTE_TIMEOUT_MS + 500,
-    firstWaitMs: REMOTE_FIRST_WAIT_MS,
-    // No new reason the client would have to word: the row reads "stale" with a null age until the node answers.
-    fallback: () => ({ metrics: null, reason: null }),
+    // A node never read yet is waited for (its own fetch timeout, as before): a first answer must not paint a live node red.
+    firstWaitMs: REMOTE_TIMEOUT_MS,
     now,
     load: (id) => fetchRemote(id, baseUrls.get(id) ?? ""),
   });
@@ -88,7 +85,8 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
 
   async function readRemote(id: string, baseUrl: string): Promise<Remote & { stale: boolean; ageMs: number | null }> {
     if (baseUrls.get(id) !== baseUrl) { baseUrls.set(id, baseUrl); remotes.delete(id); }
-    const r = await remotes.get(id);
+    // The load never throws (fetchRemote turns every failure into a reason); a load past the cache timeout still reads as unreachable.
+    const r = await remotes.get(id).catch(() => ({ value: { metrics: null, reason: "unreachable" } as Remote, stale: false, ageMs: null }));
     return { ...r.value, stale: r.stale, ageMs: r.ageMs };
   }
 

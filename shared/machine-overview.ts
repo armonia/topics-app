@@ -112,7 +112,7 @@ export interface MachineOverviewRow {
   reportedHostname?: string;
   /** Set when the node's figures are the last ones read, older than the cache TTL, while a refresh runs behind. */
   stale?: true;
-  /** Age of those figures in ms; null when the node has not answered yet. */
+  /** Age of those figures in ms; null when unknown. */
   ageMs?: number | null;
 }
 

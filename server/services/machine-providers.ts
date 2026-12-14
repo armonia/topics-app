@@ -166,8 +166,8 @@ export function createProviderRegistry(opts: {
   const now = opts.now ?? Date.now;
   // Served from the last listing and refreshed behind: a slow provider API never holds the overview.
   const cache = createStaleCache<string, { servers?: ProviderServer[]; error?: string }>({
-    ttlMs: CACHE_MS, timeoutMs: 10_000, firstWaitMs: 1_500, now,
-    fallback: () => ({ servers: [] }),
+    // First listing is waited for, as before: without it a powered-off node would read unreachable instead of stopped.
+    ttlMs: CACHE_MS, timeoutMs: 10_000, firstWaitMs: 10_000, now,
     load: async (key) => {
       const [id, token] = key.split("\0");
       const a = list.find((x) => x.id === id);
@@ -186,7 +186,7 @@ export function createProviderRegistry(opts: {
         const token = readProviderToken(opts.stateDir, a.id);
         if (!token) return;
         // The token is part of the key: a new token is read fresh, never answered with the old account's servers.
-        const hit = (await cache.get(`${a.id}\0${token}`)).value;
+        const hit = await cache.get(`${a.id}\0${token}`).then((r) => r.value, () => ({ error: "timeout" }) as { servers?: ProviderServer[]; error?: string });
         if (hit.error) errors[a.id] = hit.error;
         else for (const s of hit.servers ?? []) servers.push({ ...s, adapterId: a.id });
       }));

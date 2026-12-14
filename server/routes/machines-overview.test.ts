@@ -62,7 +62,7 @@ async function read(r: ReturnType<typeof route>): Promise<MachineOverview> {
 }
 
 describe("machines overview", () => {
-  test("a node that hangs never holds the answer: cold start capped, then the last reading at once", async () => {
+  test("first read waits for a slow live node; once it has a reading, a hanging node answers at once with it", async () => {
     writeNodeToken(stateDir, "node-1", "a".repeat(32));
     writeNodeToken(stateDir, "node-2", "b".repeat(32));
     let t = 1_000_000;
@@ -82,18 +82,13 @@ describe("machines overview", () => {
     const r = createMachinesOverviewRoute(ctx, { registry: createProviderRegistry({ stateDir, adapters: [], fetchImpl }), fetchImpl, now: () => t });
     const timed = async () => { const s = performance.now(); const o = await read(r); return { o, ms: performance.now() - s }; };
 
-    // Cold: before this change the read waited the 3 s node; now it stops at the 1.5 s cap.
+    // Cold: a node never read yet is waited for, as on main, so a slow but live node shows its real reading.
     const cold = await timed();
-    expect(cold.ms).toBeLessThan(2_000);
+    expect(cold.ms).toBeGreaterThanOrEqual(2_900);
     const n1 = cold.o.machines.find((m) => m.id === "node-1")!;
-    expect(n1.reason).toBeNull();
-    expect(n1.stale).toBe(true);
-    expect(n1.ageMs).toBeNull();
+    expect(n1.state).toBe("live");
+    expect(n1.stale).toBeUndefined();
     expect(cold.o.machines.find((m) => m.id === "node-2")!.reason).toBe("unreachable");
-
-    hang = false;
-    await new Promise((res) => setTimeout(res, 1_700));
-    expect((await read(r)).machines.find((m) => m.id === "node-1")!.state).toBe("live");
 
     // Expired while the node hangs again: the last reading comes back at once, marked with its age.
     hang = true;
@@ -104,7 +99,7 @@ describe("machines overview", () => {
     expect(w1.state).toBe("live");
     expect(w1.stale).toBe(true);
     expect(w1.ageMs).toBe(60_000);
-    console.log(`overview: cold ${Math.round(cold.ms)} ms (node hangs 3000 ms), expired ${warm.ms.toFixed(1)} ms`);
+    console.log(`overview: first read ${Math.round(cold.ms)} ms (node hangs 3000 ms), expired ${warm.ms.toFixed(1)} ms`);
   }, 10_000);
 
   test("a node behind a loopback tunnel is matched by the hostname or IP it reports itself", async () => {
