@@ -75,3 +75,17 @@ describe("a starved leg forgives nothing else", () => {
     }
   });
 });
+
+// Run 49336027505 (merge_group, 14/12): the need came as `abandoned`, the leg (job 151818313234) had all four signals.
+describe("an abandoned need is judged like a cancelled one", () => {
+  const leg = (): RunJob => ({ id: 151818313234, name: "process-groups (macos-latest)", conclusion: "cancelled", runner_name: "", steps: [] });
+  const abandoned = { changes: { result: "success" }, "process-groups": { result: "abandoned" } };
+  const verdict = (j: RunJob, notes = [NOTE], event = "merge_group") => {
+    const starved = event === "merge_group" ? starvedMacosJobs([j], () => notes) : [];
+    return eventVerdict(forgiveStarved(abandoned, [j], starved), event).state;
+  };
+  it("run 49336027505: abandoned need, all four signals, green", () => expect(verdict(leg())).toBe("success"));
+  it("mutation: a runner assigned, red", () => expect(verdict({ ...leg(), runner_name: "GitHub Actions 9" })).toBe("failure"));
+  it("mutation: no annotation, red", () => expect(verdict(leg(), [])).toBe("failure"));
+  it("mutation: on a pull request, red", () => expect(verdict(leg(), [NOTE], "pull_request")).toBe("failure"));
+});

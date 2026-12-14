@@ -152,11 +152,18 @@ export function starvedMacosJobs(jobs: RunJob[], annotationsOf: (id: number) => 
     .map((j) => j.name);
 }
 
+/**
+ * A need GitHub cancelled. A matrix job whose macOS leg was never placed can reach `needs`
+ * as `abandoned` instead of `cancelled` (run 49336027505, process-groups, 14/12): both
+ * mean "did not finish"; the four signals on the leg still decide.
+ */
+export const cancelledNeed = (n: Need): boolean => n.result === "cancelled" || n.result === "abandoned";
+
 /** The merge group verdict once starved macOS legs are set aside: a need is forgiven only when every cancelled leg of it is starved. */
 export function forgiveStarved(needs: Record<string, Need>, jobs: RunJob[], starved: string[]): Record<string, Need> {
   const out = { ...needs };
   for (const [name, n] of Object.entries(needs)) {
-    if (n.result !== "cancelled") continue;
+    if (!cancelledNeed(n)) continue;
     const legs = jobs.filter((j) => j.name === name || j.name.startsWith(`${name} (`));
     const bad = legs.filter((j) => j.conclusion !== "success" && j.conclusion !== "skipped");
     if (bad.length && bad.every((j) => starved.includes(j.name))) out[name] = { ...n, result: "success" };
@@ -381,7 +388,7 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
     let needs = parseNeeds(arg(argv, "--needs"));
     const event = arg(argv, "--event");
     const runId = process.env.GITHUB_RUN_ID ?? "";
-    if (event === "merge_group" && repo && token && runId && Object.values(needs).some((n) => n.result === "cancelled")) {
+    if (event === "merge_group" && repo && token && runId && Object.values(needs).some(cancelledNeed)) {
       const run = await runJobs(repo, runId, token, fetcher).catch(() => null);
       const starved = run ? starvedMacosJobs(run.jobs, (id) => run.notes.get(id) ?? []) : [];
       for (const name of starved) {
