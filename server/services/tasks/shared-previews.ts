@@ -401,7 +401,10 @@ function baseName(p: string): string { return p.slice(p.lastIndexOf("/") + 1); }
     let rows: Array<{ task_id: string; media: string | null }>;
     try {
       rows = db.query(
-        `SELECT task_id, media FROM task_comments
+        /* INDEXED BY: task_comments has no sqlite_stat1 (only `tasks` is analyzed,
+         * see db.ts), and without stats the planner keeps idx_task_comments_task,
+         * which reads every comment of the page to keep the few with media. */
+        `SELECT task_id, media FROM task_comments INDEXED BY idx_task_comments_task_media
           WHERE task_id IN (SELECT value FROM json_each(?)) AND media IS NOT NULL
           ORDER BY created_at ASC`,
       ).all(JSON.stringify(ids)) as Array<{ task_id: string; media: string | null }>;
