@@ -68,8 +68,8 @@ async function cancelLive(port: GithubPort, repo: string, head: string, keep: (r
   }
 }
 
-/** The card's open pull requests on a head other than `branch` (never `main`, never `keep`): closed with `comment`, their live runs cancelled. */
-async function closeOtherRounds(
+/** The card's open DRAFT pull requests on a head other than `branch` (never `main`, never `keep`): closed with `comment`, their live runs cancelled. */
+export async function closeOtherRounds(
   port: GithubPort,
   input: { cwd: string; repo: string; taskId: string; branch: string; baseBranch: string; keep?: number; comment: string },
 ): Promise<SupersedeOutcome> {
@@ -78,7 +78,8 @@ async function closeOtherRounds(
   const open = await port.openPullRequests(cwd, repo);
   if (!open.ok) { out.problems.push(open.error); return out; }
   const tag = cardTag(input.taskId);
-  const stale = open.value.filter((p) => p.title.includes(tag) && p.number !== input.keep
+  // Only drafts: a round marked ready or sitting in the merge queue is a person's (or the land's) decision, never housekeeping.
+  const stale = open.value.filter((p) => p.title.includes(tag) && p.isDraft === true && p.number !== input.keep
     && p.headRefName !== branch && p.headRefName !== baseBranch);
   for (const old of stale) {
     const closed = await port.closePullRequest(cwd, repo, old.number, input.comment);
