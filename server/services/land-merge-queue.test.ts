@@ -101,5 +101,7 @@ describe("freshMergeQueueOn age cap", () => {
   test("a clock that went back (negative age) is not fresh", async () => {
     await mergeQueueOn("/x", "o/r", async () => true, () => 1_000_000);
     expect(await freshMergeQueueOn("/x", "o/r", down, () => 0)).toBe("unknown");
+    // A clock a minute back stays inside the 10-minute cap in absolute value: still not fresh.
+    expect(await freshMergeQueueOn("/x", "o/r", down, () => 1_000_000 - 60_000)).toBe("unknown");
   });
 });
