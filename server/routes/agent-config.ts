@@ -323,7 +323,7 @@ export function createAgentConfigRouter(ctx: Pick<AppContext, "json"> & Partial<
     const p = paths();
     // GET /api/agent-config/persona?agent=<id>[&walled=1][&owner=1&private=1] — the assembled
     // persona (base → rules → profile → identity → agent; walled guests get
-    // identity and profile only), with the token weight of each layer. Used
+    // the identity only), with the token weight of each layer. Used
     // by the channel engine instead of reading the four files itself, and by
     // the context inspector (T4).
     if (method === "GET" && pathname === "/api/agent-config/persona") {

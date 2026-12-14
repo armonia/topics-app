@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.121 — 2026-12-13
+
+### Sotto il cofano
+- Il node-pool riallinea il nodo spostando main, non con la testa staccata (#3525)
+
 ## 2.5.120 — 2026-12-13
 
 ### Sotto il cofano

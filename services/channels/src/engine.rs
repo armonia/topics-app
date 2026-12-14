@@ -149,7 +149,8 @@ fn agent<'a>(cfg: &'a EngineCfg, m: &Meta) -> Result<&'a AgentCfg, String> {
 
 /// La persona a strati che compone Topics (`GET /api/agent-config/persona`): base comune, regole dell'utente, profilo,
 /// identità, aggiunte dell'agente. Un posto solo la compone per tutti gli agenti, così un agente nuovo eredita l'anima
-/// comune e le regole senza copiarle. Agli ospiti nel muro (`walled=1`) Topics dà solo profilo e identità, come prima.
+/// comune e le regole senza copiarle.
+/// Guests behind the wall (`walled=1`) keep the identity layer only, even if Topics sends more.
 /// None se Topics non risponde o non ha ancora la rotta: allora i file di prima (IDENTITY, SOUL, RULES, USER, AGENTS), e
 /// l'agente non resta mai senza identità né senza le regole spostate fuori dal SOUL.
 fn persona_from_topics(agent: &str, walled: bool) -> Option<Vec<String>> {
@@ -164,6 +165,11 @@ fn persona_from_topics(agent: &str, walled: bool) -> Option<Vec<String>> {
         .iter()
         .filter_map(|l| {
             let name = l["name"].as_str()?;
+            // a guest gets the identity layer only, whatever Topics sends: the profile is USER.md, with the owner's
+            // personal data (13/12, it reached every guest turn)
+            if walled && name != "identity" {
+                return None;
+            }
             let content = l["content"].as_str().filter(|c| !c.trim().is_empty())?;
             Some(format!("<{name}>\n{content}\n</{name}>"))
         })
@@ -191,8 +197,9 @@ fn memory_from_topics(agent: &str) -> Option<Vec<String>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// Chi sei e per chi lavori. Agli ospiti nel muro solo IDENTITY e USER: SOUL e AGENTS raccontano Portachiavi, registrazioni
-/// delle chiamate, carta prepagata e regole del lavoro sulla macchina, che dal muro non si raggiunge (audit 11/11).
+/// Who you are and who you work for. Guests behind the wall get IDENTITY only: SOUL and AGENTS describe Portachiavi, call
+/// recordings, the prepaid card and the rules of the work on the machine, which the wall does not reach (audit 11/11), and
+/// USER holds the owner's personal data (13/12: tax code and home address reached every guest turn).
 pub fn identity(ag: &AgentCfg, t: &Turn) -> Vec<String> {
     let ws = exp(&ag.workspace);
     let mut out = Vec::new();
@@ -202,7 +209,7 @@ pub fn identity(ag: &AgentCfg, t: &Turn) -> Vec<String> {
     } else {
         // RULES.md right after SOUL.md: a migration moves the user's directives from one to the other, and a layer that
         // moved must still be read by both routes (the persona route of Topics and this fallback)
-        let files: &[&str] = if t.meta.walled { &["IDENTITY.md", "USER.md"] } else { &["IDENTITY.md", "SOUL.md", "RULES.md", "USER.md", "AGENTS.md"] };
+        let files: &[&str] = if t.meta.walled { &["IDENTITY.md"] } else { &["IDENTITY.md", "SOUL.md", "RULES.md", "USER.md", "AGENTS.md"] };
         for f in files {
             if let Ok(s) = std::fs::read_to_string(ws.join(f)) {
                 out.push(format!("<{f}>\n{s}\n</{f}>"));
