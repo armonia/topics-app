@@ -132,7 +132,7 @@ export interface OutgoingSend {
   recordOutcome(id: string, outcome: "sent" | "uncertain"): void;
 }
 
-export type SendOutcome =
+export type LeaseSendOutcome =
   | { outcome: "sent" }
   | { outcome: "uncertain"; error: string }
   | { outcome: "refused"; reason: EffectRefusal | "not_confirmed_on_store"; rowWritten: boolean };
@@ -288,7 +288,7 @@ export class PrimaryLease {
    * object confirming ETag and epoch, send right away. A send that times out
    * stays "uncertain" and is never repeated; it raises an alarm instead.
    */
-  async sendOnce(msg: OutgoingSend): Promise<SendOutcome> {
+  async sendOnce(msg: OutgoingSend): Promise<LeaseSendOutcome> {
     const row = this.checkEffect("db_write");
     if (!row.ok) return { outcome: "refused", reason: row.reason, rowWritten: false };
     msg.recordSending(msg.id);

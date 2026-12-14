@@ -3,6 +3,8 @@
  * clocks. One `describe` per scenario of the requirement, named after it.
  * Every clock goes through `clocksFor("linux", ...)`, so the choice of
  * CLOCK_BOOTTIME is under test too.
+ *
+ * @covers MACHINE-26
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";

@@ -81,11 +81,11 @@ export function loadClockKernel(platform: NodeJS.Platform = process.platform): C
         mach_continuous_time: { args: [], returns: FFIType.u64 },
         mach_timebase_info: { args: [FFIType.ptr], returns: FFIType.i32 },
       });
-      const timebase = new Uint32Array(2);
-      if (lib.symbols.mach_timebase_info(ptr(timebase)) !== 0 || !timebase[1]) return {};
+      const tickRatio = new Uint32Array(2);
+      if (lib.symbols.mach_timebase_info(ptr(tickRatio)) !== 0 || !tickRatio[1]) return {};
       return {
         machContinuousTicks: () => Number(lib.symbols.mach_continuous_time()),
-        machNsPerTick: timebase[0]! / timebase[1]!,
+        machNsPerTick: tickRatio[0]! / tickRatio[1]!,
       };
     }
   } catch { /* no FFI: no clock */ }

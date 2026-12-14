@@ -111,7 +111,7 @@ export function leaseConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LeaseC
 export interface S3Credentials { accessKeyId: string; secretAccessKey: string }
 
 const sha256Hex = (data: string) => createHash("sha256").update(data).digest("hex");
-const hmac = (key: string | Buffer, data: string) => createHmac("sha256", key).update(data).digest();
+const keyedHash = (key: string | Buffer, data: string) => createHmac("sha256", key).update(data).digest();
 
 /** RFC 3986 encoding of one path segment, as SigV4 wants it. */
 function encodeSegment(segment: string): string {
@@ -127,13 +127,13 @@ export function signS3Request(input: {
   credentials: S3Credentials; region: string; now: Date;
 }): Record<string, string> {
   const url = new URL(input.url);
-  const amzDate = input.now.toISOString().replace(/[:-]|\.\d{3}/g, "");
-  const day = amzDate.slice(0, 8);
+  const signedAt = input.now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const day = signedAt.slice(0, 8);
   const payloadHash = sha256Hex(input.body);
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(input.headers)) headers[k.toLowerCase()] = v.trim();
   headers.host = url.host;
-  headers["x-amz-date"] = amzDate;
+  headers["x-amz-date"] = signedAt;
   headers["x-amz-content-sha256"] = payloadHash;
   const names = Object.keys(headers).sort();
   const canonicalHeaders = names.map((n) => `${n}:${headers[n]}\n`).join("");
@@ -145,8 +145,8 @@ export function signS3Request(input: {
     .map(([k, v]) => `${k}=${v}`).join("&");
   const canonical = [input.method, path, query, canonicalHeaders, signedHeaders, payloadHash].join("\n");
   const scope = `${day}/${input.region}/s3/aws4_request`;
-  const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonical)].join("\n");
-  const key = hmac(hmac(hmac(hmac(`AWS4${input.credentials.secretAccessKey}`, day), input.region), "s3"), "aws4_request");
+  const toSign = ["AWS4-HMAC-SHA256", signedAt, scope, sha256Hex(canonical)].join("\n");
+  const key = keyedHash(keyedHash(keyedHash(keyedHash(`AWS4${input.credentials.secretAccessKey}`, day), input.region), "s3"), "aws4_request");
   const signature = createHmac("sha256", key).update(toSign).digest("hex");
   const { host: _host, ...sent } = headers;
   return {
