@@ -45,11 +45,18 @@ export interface ImapSession {
   search(query: { fromUid: number } | { since: Date }): Promise<number[]>;
   /** The headers of these UIDs (BODY.PEEK). */
   fetch(uids: number[]): Promise<ImapRawMessage[]>;
+  /** The whole message of one UID (BODY.PEEK[]), asked only to check a PEC envelope; never stored. */
+  fetchRaw?(uid: number): Promise<Uint8Array>;
 }
 
 export interface ImapListOptions {
   /** Set for a PEC mailbox: the authserv-id written on a certified message (the mailbox's `trustedAuthserv`). */
   pecAuthserv?: string;
+  /**
+   * The strong check of a certified envelope (`server/mail/inbox/pec-verify.ts`): given the whole envelope and the sender
+   * the display name claims. A certified message that does not pass loses its `pec=pass` line, so nothing vouches for it.
+   */
+  pecVerify?: (envelope: Uint8Array, claimedSender: string) => Promise<{ ok: boolean }>;
 }
 
 /** Unfolds a raw header block into name -> first value, names lowercased. */
@@ -141,9 +148,17 @@ export function createImapList(session: ImapSession, options: ImapListOptions = 
     const more = uids.length > chunk.length;
     const fetched = chunk.length ? await session.fetch(chunk) : [];
     if (fetched.length !== chunk.length) throw new AdapterError(`asked ${chunk.length} IMAP messages, got ${fetched.length}`);
-    const messages = fetched
-      .sort((a, b) => a.uid - b.uid)
-      .map((raw) => toContract(raw, uidValidity, options))
+    const converted: ContractMessage[] = [];
+    for (const raw of fetched.sort((a, b) => a.uid - b.uid)) {
+      const message = toContract(raw, uidValidity, options);
+      if (message.authResults && options.pecVerify) {
+        if (!session.fetchRaw) throw new AdapterError("the IMAP session cannot fetch a whole envelope to verify it");
+        const verdict = await options.pecVerify(await session.fetchRaw(raw.uid), message.from).catch(() => ({ ok: false }));
+        if (!verdict.ok) message.authResults = null;
+      }
+      converted.push(message);
+    }
+    const messages = converted
       // SINCE is a day: the first read keeps only the window asked for.
       .filter((message) => cursor || Date.parse(message.receivedAt) > request.sinceMs);
     const last = chunk[chunk.length - 1];

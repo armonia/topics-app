@@ -8,8 +8,12 @@
 //   TOPICS_IMAP_PASSWORD_FILE: a 0600 file with the password (preferred: the setting never holds the secret);
 //     TOPICS_IMAP_PASSWORD is read when no file is named.
 //   TOPICS_IMAP_PEC_AUTHSERV: set for a PEC mailbox, the same text as the mailbox's `trustedAuthserv`.
+//   TOPICS_IMAP_PEC_CA_FILE: PEM file with the certificates of the certified-mail providers (the national agency's
+//     list). When set, a certified envelope is vouched for only if its S/MIME signature verifies against that file and
+//     `daticert.xml` names the same sender; otherwise only the provider's header counts.
 import { readFileSync } from "node:fs";
 import { ImapFlow } from "imapflow";
+import { verifyPecEnvelope } from "../../server/mail/inbox/pec-verify";
 import { createImapList, IMAP_HEADER_FIELDS, type ImapSession } from "../../server/mail/inbox/imap-adapter";
 
 const env = (name: string) => process.env[name]?.trim() ?? "";
@@ -32,7 +36,12 @@ const client = new ImapFlow({
 });
 client.on("error", () => { /* surfaced by the awaited call that fails */ });
 
+const caFile = env("TOPICS_IMAP_PEC_CA_FILE");
 const session: ImapSession = {
+  async fetchRaw(uid) {
+    const row = await client.fetchOne(String(uid), { source: true }, { uid: true });
+    return row ? new Uint8Array(row.source ?? []) : new Uint8Array();
+  },
   async open() {
     const box = await client.mailboxOpen(env("TOPICS_IMAP_FOLDER") || "INBOX", { readOnly: true });
     return { uidValidity: String(box.uidValidity), uidNext: Number(box.uidNext) };
@@ -51,7 +60,10 @@ const session: ImapSession = {
 
 try {
   await client.connect();
-  const answer = await createImapList(session, { pecAuthserv: env("TOPICS_IMAP_PEC_AUTHSERV") || undefined })({
+  const answer = await createImapList(session, {
+    pecAuthserv: env("TOPICS_IMAP_PEC_AUTHSERV") || undefined,
+    pecVerify: caFile ? (envelope, sender) => verifyPecEnvelope(envelope, caFile, sender) : undefined,
+  })({
     cursor: request.cursor ?? null, sinceMs: Number(request.sinceMs), limit: Number(request.limit ?? 100),
   });
   process.stdout.write(JSON.stringify(answer));
