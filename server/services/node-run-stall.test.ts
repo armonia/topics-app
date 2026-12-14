@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { NodeRunReport } from "./node-client";
-import { NODE_STALL_MS, NODE_STALL_OBSERVE_MS, observeRun } from "./node-run-stall";
+import { NODE_ALIVE_ONLY_MAX_MS, NODE_STALL_MS, NODE_STALL_OBSERVE_MS, observeRun } from "./node-run-stall";
 
 const H = 3_600_000;
 
@@ -76,5 +76,17 @@ describe("observeRun with the node's sign of life", () => {
     const first = observeRun(undefined, report({ status: "in_progress", aliveAt: deadAt }), { now: t0, launchedAt });
     const later = observeRun(first.watch, report({ status: "in_progress", aliveAt: deadAt }), { now: t0 + NODE_STALL_OBSERVE_MS, launchedAt });
     expect(later.stalled).toBe(true);
+  });
+
+  test("a process stuck in the worktree forever cannot keep the run open past the ceiling", () => {
+    const t0 = launchedAt + 4 * H;
+    let { watch } = observeRun(undefined, report({ status: "in_progress", aliveAt: t0 }), { now: t0, launchedAt });
+    let stalledAt = 0;
+    for (let now = t0 + 30 * 60_000; now <= launchedAt + 48 * H && !stalledAt; now += 30 * 60_000) {
+      const r = observeRun(watch, report({ status: "in_progress", aliveAt: now }), { now, launchedAt });
+      watch = r.watch;
+      if (r.stalled) stalledAt = now;
+    }
+    expect(stalledAt).toBe(launchedAt + NODE_ALIVE_ONLY_MAX_MS);
   });
 });

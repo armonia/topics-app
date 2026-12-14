@@ -24,6 +24,13 @@ export const NODE_STALL_MS = 3 * 60 * 60_000;
  */
 export const NODE_STALL_OBSERVE_MS = 20 * 60_000;
 
+/**
+ * How long the node's `aliveAt` alone may keep a run open. A process parked in the worktree
+ * (a hung agent, a dev server left running) reads as alive forever: past this much silence in
+ * the report itself, the run is closed anyway.
+ */
+export const NODE_ALIVE_ONLY_MAX_MS = 12 * 60 * 60_000;
+
 export interface StallWatch {
   fingerprint: string;
   /** When this process first saw the current fingerprint. */
@@ -67,7 +74,7 @@ export function observeRun(
     : watch.fingerprint !== fingerprint ? { fingerprint, since: now, moved: true } : watch;
   const reportBeat = next.moved ? next.since : Math.max(input.launchedAt ?? now, newestCommentAt(report));
   // The node's own sign of life (a process in the worktree, or its newest change): a silent build is not a stall.
-  const lastBeat = Math.max(reportBeat, report.aliveAt ?? 0);
+  const lastBeat = now - reportBeat >= NODE_ALIVE_ONLY_MAX_MS ? reportBeat : Math.max(reportBeat, report.aliveAt ?? 0);
   const stalled = report.status !== "review" && now - next.since >= NODE_STALL_OBSERVE_MS && now - lastBeat >= stallMs;
   return { watch: next, stalled };
 }
