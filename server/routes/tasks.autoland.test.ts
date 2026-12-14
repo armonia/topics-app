@@ -131,7 +131,7 @@ describe("a delivery that needs no one lands itself", () => {
   }, 30_000);
 
   test("case 1: the automatic review's line in the description stays with a person (14/12, sight-ok hold)", async () => {
-    // usage-hub/src/revisione.mjs writes «aspetta: attilio — …» into the description; the card's question comes from it.
+    // usage-hub/src/revisione.mjs writes the owner's waits line into the description; the card's question comes from it.
     const line = "aspetta: attilio — la revisione dice di unire, ma il server la tiene finché una persona non la guarda (tocca l'interfaccia)"; // allow-italian: the script's wording is the data
     // The owner names live in the settings database: opened for this case only.
     const home = mkdtempSync(join(tmpdir(), "autoland-owner-"));
@@ -151,7 +151,7 @@ describe("a delivery that needs no one lands itself", () => {
     expect(originOf(id)).toEqual({ by: "agent", cls: null });
     // The origin is never read from a body: no door accepts the field, and a person's question carries none.
     for (const door of ["agent", "human"] as const) {
-      const parsed = parseTaskPatch({ human_ask: "x", human_ask_by: "agent" }, door, false, []);
+      const parsed = parseTaskPatch({ human_ask: "x", human_ask_by: "agent" }, door, () => ({ ok: true, value: null }) as never, []);
       expect(parsed.ok).toBe(false);
     }
     svc.update({ taskId: id, actor: "human", by: "human", patch: { humanAsk: "Quale libreria uso?", humanAskBy: "agent" } as never });

@@ -230,11 +230,11 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261129120000: when the brief of that run was cut.
   node_run_briefed_at TEXT,
   human_ask_class TEXT,
-  -- 20261214010000: 'agent' when the server proved an agent wrote the human_ask, NULL otherwise.
-  human_ask_by TEXT,
   ai_review_person_commit TEXT,
   -- 20261204152558: what the card needs from the machine that runs it (MACHINE-20), NULL = undeclared.
-  requires TEXT
+  requires TEXT,
+  -- 20261214010000: 'agent' when the server proved an agent wrote the human_ask, NULL otherwise.
+  human_ask_by TEXT
 )`;
 
 /**
