@@ -77,5 +77,9 @@ export function useSystemHealth() {
       if (--readers === 0) { stopPolling?.(); stopPolling = null; }
     };
   }, []);
-  return { problems, reload: reloadSystemHealth };
+  // The Health section reads fresh: opening it or pressing «Aggiorna» comes
+  // after a fix more often than not, and the server cache is 30 s.
+  return { problems, reload: reloadFresh };
 }
+
+const reloadFresh = (): Promise<void> => reloadSystemHealth(true);
