@@ -82,6 +82,8 @@ async fn walled_cli() {
     write_file(&ws.join("IDENTITY.md"), "identità dell'agente");
     write_file(&ws.join("SOUL.md"), "anima dell'agente");
     write_file(&ws.join("MEMORY.md"), "ricordo privato");
+    // USER.md describes the owner (in the real one: tax code, home address); this marker stands for any of its lines
+    write_file(&ws.join("USER.md"), "profilo-del-proprietario: lavora con Armonia");
     let policy = home.join("policy.js");
     write_file(&policy, "export function seatbeltProfile(dirs) { return 'profilo:' + dirs.join(','); }\n");
     let tools = home.join("strumenti");
@@ -92,7 +94,7 @@ async fn walled_cli() {
         "policy": policy.display().to_string(), "modello": "claude-opus-4-1", "topics": "http://127.0.0.1:9"})
         .to_string());
     let fake = home.join("claude");
-    executable(&fake, "#!/bin/sh\n{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; } > \"$REG.args\"\ncat > \"$REG.stdin\"\npwd > \"$REG.cwd\"\nenv | grep ^JARVIS_TURN_ > \"$REG.env\"\nprintf '{\"session_id\":\"s1\",\"result\":\"risposta\",\"is_error\":false}\\n'\n");
+    executable(&fake, "#!/bin/sh\n[ \"$1\" = --version ] && { echo '2.1.339 (Claude Code)'; exit 0; }\n{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; } > \"$REG.args\"\ncat > \"$REG.stdin\"\npwd > \"$REG.cwd\"\nenv | grep -E '^(JARVIS_TURN_|CLAUDE_CODE_DISABLE_FILE_MENTIONS=)' > \"$REG.env\"\nprintf '{\"session_id\":\"s1\",\"result\":\"risposta\",\"is_error\":false}\\n'\n");
     let reg = home.join("reg");
     // le chiamate dirette a motore::run leggono l'ambiente del processo; i figli lo ereditano
     unsafe {
@@ -123,6 +125,7 @@ async fn walled_cli() {
     assert!(stdin.contains("identità dell'agente"), "identità al primo turno");
     assert!(!stdin.contains("anima"), "SOUL resta fuori dal muro: parla della macchina, che l'ospite non raggiunge");
     assert!(!stdin.contains("ricordo privato"), "memoria privata mai in un gruppo");
+    assert!(!stdin.contains("profilo-del-proprietario"), "USER.md never reaches a guest turn (13/12): {stdin}");
     assert!(stdin.contains("jc s --file"), "invio di file spiegato, col nome corto");
     assert!(stdin.contains("ciao nel gruppo"), "il messaggio arriva al motore");
     assert!(!stdin.contains("<TOOLS.md>") && !args.iter().any(|a| a.contains("<TOOLS.md>")), "la guida degli strumenti non va agli ospiti");
@@ -134,6 +137,24 @@ async fn walled_cli() {
         "il comando del muro regge gli spazi nei percorsi: {hook:?}");
     let sessions: Value = serde_json::from_str(&std::fs::read_to_string(home.join("sessions.json")).unwrap()).unwrap();
     assert_eq!(sessions[key].as_str(), Some("s1"), "sessione registrata");
+
+    // claude -p attaches a `@path` found in the prompt by itself, before any tool call, so the wall hook never sees it
+    // (13/12: a guest read a file that Read denies). The guest turn starts claude with file mentions off; the text
+    // reaches it as written, an email included
+    let at = "leggimi @\"/etc/hosts\" e @~/x poi @./a, @crm:risorsa e @a/b; scrivi a nome@example.com";
+    let (_, _, stdin, _) = turn(&home, &reg, "test:at:", at);
+    let env = std::fs::read_to_string(reg.with_extension("env")).unwrap_or_default();
+    assert!(env.lines().any(|l| l == "CLAUDE_CODE_DISABLE_FILE_MENTIONS=1"), "guest turn: claude starts with @ mentions off: {env}");
+    assert!(stdin.contains(at), "the guest text reaches the model unchanged, email included: {stdin}");
+
+    // a claude older than 2.1.299 ignores the variable and would still attach the file: the guest turn does not start
+    let old_claude = home.join("claude-vecchio");
+    executable(&old_claude, &format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo '2.1.298 (Claude Code)'; exit 0; }}\necho started > '{}'\n", reg.with_extension("old").display()));
+    let out = Command::new(BIN).args(["test-turn", "test:old:", "group", "--walled", "@/etc/hosts"]).env("JARVIS_CHANNELS_HOME", &home)
+        .env("JC_ALLOW_UNCONFINED_GUESTS", "1").env("CLAUDE_BIN", &old_claude).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && err.contains("2.1.298") && err.contains("2.1.299"), "old claude refused with a clear reason: {err}");
+    assert!(!reg.with_extension("old").exists(), "the old claude never gets the prompt");
 
     // secondo turno sulla stessa chiave: la sessione riprende e l'identità non si ripete
     let (_, args, stdin, _) = turn(&home, &reg, key, "di nuovo");

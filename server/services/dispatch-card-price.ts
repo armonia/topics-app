@@ -86,6 +86,8 @@ export function createCardPrices(deps: {
   taskOf(taskId: string): CardPriceTask | null | undefined;
   /** The board's measured card weight in GB, or null while it has too few cards (`measuredGB`). */
   measured?(projectId: string): number | null;
+  /** What a card weighed on this machine across every board, or null while unmeasured (`machineMeasuredGB`). */
+  machineMeasured?(): number | null;
   /**
    * What the process tree of THIS card holds right now, in GB, or null while it
    * has no measured tree. The kernel's available-memory reading already
@@ -110,6 +112,14 @@ export function createCardPrices(deps: {
       let measured: number | null = null;
       try { measured = deps.measured?.(projectId) ?? null; } catch { /* unmeasured: the board's kind decides */ }
       if (measured != null && Number.isFinite(measured) && measured > 0) return measured;
+    }
+    if (!projectId && dispatchWeight !== "heavy") {
+      // No board in hand (the machine-wide verdict): the cards measured here beat
+      // the list's 4 GB floor. Never under the agent and its light commands,
+      // the figure measured on the live server (p95 1,04 GB native).
+      let machineGB: number | null = null;
+      try { machineGB = deps.machineMeasured?.() ?? null; } catch { /* unmeasured: the list */ }
+      if (machineGB != null && Number.isFinite(machineGB) && machineGB > 0) return Math.max(reservationForRuntime(deps.isCliRuntime()), machineGB);
     }
     if (weightFor(projectId, dispatchWeight) === "light") return reservationForRuntime(deps.isCliRuntime());
     return estimatedAgentMemCost(safePeaks());

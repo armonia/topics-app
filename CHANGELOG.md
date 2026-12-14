@@ -2,6 +2,38 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.121 — 2026-12-13
+
+### Sotto il cofano
+- Il node-pool riallinea il nodo spostando main, non con la testa staccata (#3525)
+
+## 2.5.120 — 2026-12-13
+
+### Sotto il cofano
+- Il land riconosce la PR del ramo già unita con squash quando il main locale è indietro (#3492)
+- I test del land provano anche la testa della PR che discende dal commit consegnato e quello spinto dopo il merge (#3495)
+- il PC Windows ammesso sulla RAM misurata (MACHINE-34) (#3463)
+- niente menzioni @ dei file nei turni degli ospiti (#3494)
+- topics/curious-equator (card bf5e04b9) (#3498)
+- Nodo Hetzner: il riallineo dichiara lo spostamento al guardiano del checkout di produzione (#3505)
+- topics/still-ember (#3150)
+- landing-files: test per riportare la mutation sopra la baseline (#3504)
+- topics/elegant-verbena (#3480)
+- riga di memoria del Mac sul peso misurato delle card (MACHINE-36) (#3478)
+- Il land chiude come atterrata la card con la PR della board unita, anche a ramo pari a main o cancellato (#3511)
+
+## 2.5.119 — 2026-12-13
+
+### Sotto il cofano
+- harness-sync: toglie da nodo e PC il privato che la configurazione non elenca piu (#3455)
+- Prove visive: tolto il visual-proof.json orfano in radice di _visual-proof-auto (#3461)
+- topics/timid-obsidian (#3394)
+- Prove visive: tolti i visual-proof.json senza immagini di _visual-proof-auto (#3464)
+- topics/meadow-reed (#3395)
+- Ok a vista: niente blocco per un brief che solo lo nomina, e un «ok» semplice porta al land (#3466)
+- topics/youthful-memoir (card 2e686774) (#3474)
+- topics/static-scope (#3393)
+
 ## 2.5.118 — 2026-12-13
 
 ### Sotto il cofano
