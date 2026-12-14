@@ -12,7 +12,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { liveWorkApi } from '../lib/api';
 import { subscribeFrames, subscribeLifecycle } from '../lib/wsFrameBus';
-import { agentsAtWorkUnder, type ChildAgentRow, type LiveAgentState } from '../../../shared/live-work';
+import { agentsAtWorkBreakdown, agentsAtWorkUnder, type AgentsAtWork, type ChildAgentRow, type LiveAgentState } from '../../../shared/live-work';
 import { useTopicInProgress } from './signals';
 
 /** Context frames arrive on every model call: reading each one would be a read per call. */
@@ -102,6 +102,25 @@ export function useChildrenOf(topicId: string | null | undefined): readonly Chil
 export function useAgentsAtWork(topicId: string | null | undefined): number {
   const children = useChildren();
   return useMemo(() => (topicId ? agentsAtWorkUnder([...children.values()], topicId) : 0), [children, topicId]);
+}
+
+const NO_AGENTS: AgentsAtWork = { atWork: 0, viaChildren: 0 };
+
+/** The agents at work for this chat with the direct children they go through (`agentsAtWorkBreakdown`): what its line says in words. */
+export function useAgentsAtWorkBreakdown(topicId: string | null | undefined): AgentsAtWork {
+  const children = useChildren();
+  return useMemo(() => (topicId ? agentsAtWorkBreakdown([...children.values()], topicId) : NO_AGENTS), [children, topicId]);
+}
+
+/**
+ * The agents at work in words. When every one is a direct child the count is
+ * the rows under the chat; when some work sits deeper the line names the
+ * direct children it goes through, so «4 at work» under one visible row is
+ * not read as a miscount (13/12).
+ */
+export function agentsAtWorkText(tr: (key: string, vars?: Record<string, string | number>) => string, b: AgentsAtWork): string {
+  if (b.viaChildren > 0) return tr(b.viaChildren === 1 ? 'topic.waitLine.agentsViaOne' : 'topic.waitLine.agentsViaMany', { n: b.atWork, k: b.viaChildren });
+  return tr(b.atWork === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: b.atWork });
 }
 
 /**

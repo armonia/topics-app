@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
-  carryOverKickoffNote, freshStartKickoffNote, liveAttemptSession, previousAttemptWithWorktree, probeResumeGit,
+  carryOverKickoffNote, freshStartKickoffNote, liveAttemptSession, mergeConflictNote, previousAttemptWithWorktree, probeResumeGit,
   releaseDeferredWorktree, resolveCarriedWorktree,
 } from "./task-dispatcher-carryover";
 
@@ -332,5 +332,156 @@ describe("a deferred launch", () => {
     const cleaned: string[] = [];
     await releaseDeferredWorktree({ worktreeId: "fresh", carriedBranch: null, reused: false }, async (id) => { cleaned.push(id); });
     expect(cleaned).toEqual(["fresh"]);
+  });
+});
+
+// The measured loop of 2026-12-13: the GC freed the folder AND its `worktrees` row between two
+// turns, the branch stayed with its commits, and every relaunch restarted from main.
+describe("row and folder gone, branch alive: the card gets its own branch back", () => {
+  type Extra = { landing?: { landingState?: string | null; landIntent?: string | null }; mergeConflict?: string[]; branch?: string };
+  async function rowGone(g: ReturnType<typeof gitRepo>, extra: Extra = {}) {
+    const attempts = store();
+    const a = attempts.create({ taskId: "t", idx: 1, model: null });
+    attempts.bind(a.id, { worktreeId: "prev", branch: extra.branch ?? "topics/prev" });
+    attempts.finish(a.id, { state: "delivered" });
+    const created: unknown[] = [];
+    const revived: Array<{ branch: string; baseBranch: string }> = [];
+    const r = await resolveCarriedWorktree({
+      taskId: "t", projectStoreId: "p", attempts, baseBranch: "main", landing: extra.landing,
+      worktreeBranch: () => null, // the row is gone
+      createWorktree: async (_p, o) => { created.push(o ?? {}); return "fresh"; },
+      reviveWorktree: async (_p, branch, o) => {
+        revived.push({ branch, baseBranch: o.baseBranch });
+        return { worktreeId: "revived", mergeConflict: extra.mergeConflict ?? [] };
+      },
+      // What the boot wiring passes when the row is missing: no path, no recorded base.
+      resumeProbe: ({ branch, baseBranch }) => probeResumeGit({ repoPath: g.repo, worktreePath: null, branch, baseBranch, recordedBase: null }),
+    });
+    return { r, created, revived };
+  }
+  function dropFolder(g: ReturnType<typeof gitRepo>) {
+    rmSync(g.wt, { recursive: true, force: true });
+    g.run(g.repo, "worktree", "prune");
+  }
+
+  test("missing row + live unlanded branch → resumed on that branch, not from main", async () => {
+    const g = gitRepo();
+    try {
+      dropFolder(g);
+      const { r, created, revived } = await rowGone(g);
+      expect(r).toMatchObject({ worktreeId: "revived", carriedBranch: "topics/prev", revived: true, freshReason: null });
+      expect(revived).toEqual([{ branch: "topics/prev", baseBranch: "main" }]);
+      expect(created.length).toBe(0);
+    } finally { g.cleanup(); }
+  });
+
+  test("missing row + branch already landed → fresh", async () => {
+    const g = gitRepo();
+    try {
+      dropFolder(g);
+      g.run(g.repo, "push", "-q", "origin", "topics/prev:main");
+      const { r, revived } = await rowGone(g);
+      expect(r).toMatchObject({ worktreeId: "fresh", carriedBranch: null });
+      expect(r.freshReason).toContain("already in main");
+      expect(revived.length).toBe(0);
+    } finally { g.cleanup(); }
+  });
+
+  test("missing row + branch deleted → fresh", async () => {
+    const g = gitRepo();
+    try {
+      dropFolder(g);
+      g.run(g.repo, "branch", "-D", "topics/prev");
+      const { r, revived } = await rowGone(g);
+      expect(r).toMatchObject({ worktreeId: "fresh", carriedBranch: null });
+      expect(r.freshReason).toContain("not found");
+      expect(revived.length).toBe(0);
+    } finally { g.cleanup(); }
+  });
+
+  test("a revive that fails falls back to fresh with the branch named", async () => {
+    const g = gitRepo();
+    try {
+      dropFolder(g);
+      const attempts = store();
+      const a = attempts.create({ taskId: "t", idx: 1, model: null });
+      attempts.bind(a.id, { worktreeId: "prev", branch: "topics/prev" });
+      const r = await resolveCarriedWorktree({
+        taskId: "t", projectStoreId: "p", attempts, worktreeBranch: () => null,
+        createWorktree: async () => "fresh",
+        reviveWorktree: async () => { throw new Error("boom"); },
+        resumeProbe: ({ branch, baseBranch }) => probeResumeGit({ repoPath: g.repo, worktreePath: null, branch, baseBranch, recordedBase: null }),
+      });
+      expect(r).toMatchObject({ worktreeId: "fresh", carriedBranch: null });
+      expect(r.freshReason).toContain("`topics/prev`");
+    } finally { g.cleanup(); }
+  });
+
+  test("a revived branch whose base merge conflicted carries the files, and the note says so", async () => {
+    const g = gitRepo();
+    try {
+      dropFolder(g);
+      const { r } = await rowGone(g, { mergeConflict: ["f.txt"] });
+      expect(r).toMatchObject({ revived: true, carriedBranch: "topics/prev", mergeConflict: ["f.txt"] });
+      const note = mergeConflictNote("topics/prev", "main", r.mergeConflict!);
+      expect(note).toContain("Ripreso il tuo ramo `topics/prev`");
+      expect(note).toContain("conflitto in `f.txt`, fondi tu");
+    } finally { g.cleanup(); }
+  });
+
+  test("missing row + branch born from ANOTHER branch → not read as born from main: fresh", async () => {
+    const g = gitRepo();
+    try {
+      dropFolder(g);
+      // `feature` is a branch main does not have; `child` is born from it.
+      g.run(g.repo, "branch", "feature", "topics/prev");
+      g.run(g.repo, "checkout", "-q", "-b", "child", "feature");
+      writeFileSync(join(g.repo, "c.txt"), "child\n");
+      g.run(g.repo, "add", "."); g.run(g.repo, "commit", "-qm", "child");
+      g.run(g.repo, "checkout", "-q", "main");
+      g.run(g.repo, "branch", "-D", "topics/prev");
+      const { r, revived } = await rowGone(g, { branch: "child" });
+      expect(r).toMatchObject({ worktreeId: "fresh", carriedBranch: null });
+      expect(r.freshReason).toContain("base is not a known branch");
+      expect(revived.length).toBe(0);
+    } finally { g.cleanup(); }
+  });
+
+  test("a 3-commit branch squash-landed as one commit → landed, fresh", async () => {
+    const g = gitRepo();
+    try {
+      writeFileSync(join(g.wt, "a.txt"), "a\n"); g.run(g.wt, "add", "."); g.run(g.wt, "commit", "-qm", "a");
+      writeFileSync(join(g.wt, "f.txt"), "work2\n"); g.run(g.wt, "commit", "-qam", "f again");
+      dropFolder(g);
+      g.run(g.repo, "checkout", "-q", "-b", "squash", "main");
+      g.run(g.repo, "merge", "-q", "--squash", "topics/prev");
+      g.run(g.repo, "commit", "-qm", "squash of 3");
+      g.run(g.repo, "push", "-q", "origin", "squash:main");
+      g.run(g.repo, "checkout", "-q", "main");
+      g.run(g.repo, "branch", "-D", "squash");
+      const { r, revived } = await rowGone(g);
+      expect(r.carriedBranch).toBeNull();
+      expect(r.freshReason).toContain("already in main");
+      expect(revived.length).toBe(0);
+    } finally { g.cleanup(); }
+  });
+
+  test("a card with a queued land, or already landed, is never resumed", async () => {
+    const g = gitRepo();
+    try {
+      dropFolder(g);
+      const queued = await rowGone(g, { landing: { landIntent: "auto" } });
+      expect(queued.r.carriedBranch).toBeNull();
+      expect(queued.r.freshReason).toContain("land of this card is queued");
+      expect(queued.revived.length).toBe(0);
+      const landed = await rowGone(g, { landing: { landingState: "landed" } });
+      expect(landed.r.freshReason).toContain("already landed");
+    } finally { g.cleanup(); }
+  });
+
+  test("a deferred launch never cleans a revived worktree", async () => {
+    let cleaned = 0;
+    await releaseDeferredWorktree({ worktreeId: "w", carriedBranch: "b", reused: false, revived: true }, async () => { cleaned++; });
+    expect(cleaned).toBe(0);
   });
 });

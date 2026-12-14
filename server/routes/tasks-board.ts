@@ -22,8 +22,7 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
-import { carriesAgentCredential, isSightOkYes, sightOkHoldOf } from "../services/visual-ok-gate";
-import { AGENT_AUTHOR } from "../../shared/comment-author";
+import { isSightOkYes, sightOkHoldOf } from "../services/visual-ok-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -41,6 +40,7 @@ import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
+import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
@@ -109,14 +109,14 @@ export interface BoardRouteDeps {
   capturaConsegna: (taskId: string) => Promise<boolean>;
   triggerUrlProbe: (taskId: string, outputUrl: string | null, projectId?: string) => void;
   cutLiveTurn: (t: { id: string; assignedTopicId: string | null; dispatchState: string | null }, reason: string, cause: StopCause) => boolean;
-  enqueueLand: (projectId: string, taskId: string, landOpts?: { force?: boolean }) => LandingTicket;
-  enqueueLandOnDone: (projectId: string, taskId: string) => LandingTicket | null;
+  enqueueLand: (projectId: string, taskId: string, landOpts?: { force?: boolean; signer?: string }) => LandingTicket;
+  enqueueLandOnDone: (projectId: string, taskId: string, branch: string) => LandingTicket | null;
   /** A silent CI keeps a dragged-to-Done card in review with the decision to land kept: `true` = held. */
   holdDoneForSilentCi: (projectId: string, taskId: string) => boolean;
   /** The CI phase (`integration-queue.ts`): `true` = the card entered it, `false` = this board has none. */
   enterCiPhase: (projectId: string, taskId: string) => boolean;
   /** The land queue's own door, behind the CI phase: for "Landa e pubblica", which goes online now. */
-  landDirect: (projectId: string, taskId: string, landOpts?: { force?: boolean }) => LandingTicket;
+  landDirect: (projectId: string, taskId: string, landOpts?: { force?: boolean; signer?: string }) => LandingTicket;
   proposeDeployIfConfigured: (projectId: string, taskId: string) => void;
   runDeploy: (projectId: string, taskId: string, command: string) => Promise<void>;
   publishProject: (projectId: string) => Promise<{ ok: boolean; branch?: string; output?: string; error?: string; code?: string }>;
@@ -240,10 +240,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (method === "DELETE") { scheduledCards.remove(scheduleId, projectId); return json({ ok: true }); }
       } catch (error) { return error instanceof ScheduledCardsError ? json({ error: error.message }, error.status) : fail(error); }
     }
-    const HUMAN = "user";
     // Presentation metadata only. A caller cannot claim MCP/system through
     // this header, and it never participates in the human permission gates.
     const actionOrigin = req.headers.get("X-Topics-Action-Origin") === "interface" ? "interface" : "api";
+    // Who signs every write on this route; `actor: "human"` stays the permission axis.
+    const signer = resolveRequestSigner(req, ctx.db).author;
 
     /**
      * The REQUEUE half of an unbound reject: no live session to resume, so
@@ -255,7 +256,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
      */
     const requeueUnboundReject = (taskId: string, projectId: string): { task: Task; queued: boolean } => {
       const backInQueue = svc.update({
-        taskId, actor: "human", by: HUMAN, projectId,
+        taskId, actor: "human", by: signer, projectId,
         patch: { status: "todo" }, origin: actionOrigin,
       });
       try {
@@ -306,7 +307,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       if (!cutLiveTurn(t, reason, cause)) return null;
       // `stopped` e non NULL: un park senza stato è indistinguibile da un task
       // mai dispacciato, e la card tornava in Backlog senza dire perché.
-      return svc.release({ taskId: t.id, requeue: false, by: HUMAN, reason, parkState: PARKED_STOPPED });
+      return svc.release({ taskId: t.id, requeue: false, by: signer, reason, parkState: PARKED_STOPPED });
     };
 
     // GET/PATCH /api/boards/:projectId/settings — per-board dispatch config
@@ -701,7 +702,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (bornMedia.length) {
             try {
               svc.addComment({
-                taskId: task.id, author: HUMAN, content: "Allegati al task.",
+                taskId: task.id, author: signer, content: "Allegati al task.",
                 media: bornMedia, projectId: effectiveProjectId, origin: actionOrigin,
               });
             } catch (err) { console.warn(`[Tasks] birth attachments failed for ${task.id}:`, err); }
@@ -749,7 +750,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             if (dispatcher && task.parentTaskId) {
               const root = svc.boundRootOf(task.id);
               if (root && root.status === "review" && root.assignedTopicId) {
-                const rejected = svc.reviewDecision({ taskId: root.id, by: "user", decision: "reject", projectId, origin: actionOrigin });
+                const rejected = svc.reviewDecision({ taskId: root.id, by: signer, decision: "reject", projectId, origin: actionOrigin });
                 broadcastToAll({ type: "task:updated", projectId, task: rejected });
                 dispatcher.resume(root.id, `L'umano ha aggiunto un nuovo step al tuo task: "${task.text.slice(0, 80)}" (id=${task.id}). Lavoralo e marcalo done prima della consegna.`, { origin: PERSON })
                   .catch((err) => console.warn(`[Tasks] resume after add-step failed for ${root.id}:`, err));
@@ -885,7 +886,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           taskId: bMerge.taskId,
           intoTaskId: into,
           projectId: bMerge.projectId,
-          by: HUMAN,
+          by: signer,
         });
         requestCardProcessStop(bMerge.taskId);
         // The merged card is archived exactly like a DELETE, so its tabs go the
@@ -1002,7 +1003,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // The words go in BEFORE the phase starts: written after, they would read as the person speaking up
           // during the phase, which stops it. Written twice they are one row (author + content dedupe).
           if (said && !isLandActionLabel(said)) {
-            try { svc.addComment({ taskId: bReview.taskId, author: HUMAN, content: said, projectId: bReview.projectId, origin: actionOrigin }); }
+            try { svc.addComment({ taskId: bReview.taskId, author: signer, content: said, projectId: bReview.projectId, origin: actionOrigin }); }
             catch { /* the phase is what matters */ }
           }
           // A branch with no commit ever captured for it (the periodic backfill has
@@ -1104,7 +1105,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, json, by: HUMAN,
+              checksRedGate, json, by: signer,
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
@@ -1123,14 +1124,14 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (decision === "reject" && comment) {
           try {
             rejectCommentId = svc.addComment({
-              taskId: bReview.taskId, author: HUMAN, content: comment,
+              taskId: bReview.taskId, author: signer, content: comment,
               projectId: bReview.projectId, origin: actionOrigin,
             }).id;
           } catch { rejectCommentId = null; }
         }
         const prevStatus = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task.status;
         const task = svc.reviewDecision({
-          taskId: bReview.taskId, by: HUMAN, decision, comment,
+          taskId: bReview.taskId, by: signer, decision, comment,
           projectId: bReview.projectId, origin: actionOrigin,
         });
         if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(bReview.taskId);
@@ -1249,7 +1250,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // confermato su main, e a quel punto la chiude `settleLanded` dentro
         // `landTask`. Un land che fallisce, o che non parte affatto, lascia la
         // card in review col motivo scritto nel thread.
-        const ticket = enqueueLand(bLand.projectId, bLand.taskId, { force: landBody?.force === true });
+        const ticket = enqueueLand(bLand.projectId, bLand.taskId, { force: landBody?.force === true, signer });
         const fresh = svc.get(bLand.taskId, { projectId: bLand.projectId })?.task ?? task;
         return json({ ...fresh, landing: ticket }, 202);
       } catch (e) { return fail(e); }
@@ -1378,11 +1379,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const body = (await readJSON(req)) as any;
       try {
         let delivery: import('../../shared/task-comment-ack').TaskCommentAcknowledgement['delivery'] = 'note';
-        // An agent's credential on the person's route writes an agent's row: it never reads as a person's ok.
-        const commentAuthor = carriesAgentCredential(req.headers) ? AGENT_AUTHOR : HUMAN;
+        // Only the interface writes a person's row: an agent credential or an unmarked caller never reads as a person's ok.
+        const commentAuthor = signer;
         // Read BEFORE the comment is saved: the yes below has to know whether this card was still waiting for one.
         let sightOkWanted: string | null = null;
-        if (commentAuthor === HUMAN && body?.quiet !== true && isSightOkYes(body?.content)) {
+        if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
           // A plain yes on a card in review is never feedback, whether or not the card waited for a sight-ok or a
@@ -1508,7 +1509,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, json, by: HUMAN,
+              checksRedGate, json, by: signer,
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
@@ -1578,7 +1579,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (dispatcher && !isStep && task && task.status === "review" && !isLandedWork(task) && !task.archived
               && (isNodeCard(task) || (!task.assignedTopicId && hasPendingDelivery(task.id)))) {
             const rejected = svc.reviewDecision({
-              taskId: task.id, by: HUMAN, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
+              taskId: task.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
             });
             broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: rejected });
             const { queued } = requeueUnboundReject(task.id, bComments.projectId);
@@ -1612,7 +1613,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
                 && (root.status === "review" || root.status === "in_progress")) {
               if (root.status === "review") {
                 const rejected = svc.reviewDecision({
-                  taskId: root.id, by: HUMAN, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
+                  taskId: root.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
                 });
                 broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: rejected });
               }
@@ -1716,7 +1717,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             && autoMergeOn && !!prevTask && hasCodeToLand(prevTask);
           if (heldForLand) delete parsed.patch.status;
           let task = Object.keys(parsed.patch).length
-            ? svc.update({ taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin, patch: parsed.patch })
+            ? svc.update({ taskId, actor: "human", by: signer, projectId, origin: actionOrigin, patch: parsed.patch })
             : svc.get(taskId, { projectId })!.task;
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);
@@ -1751,7 +1752,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // archiving already closed its branch as "will not land".
           const archived = (ctx.db.query("SELECT archived FROM tasks WHERE id = ?").get(taskId) as { archived?: number } | null)?.archived === 1;
           if (prevStatus !== "done" && task.status === "done" && task.deliveryBranch && !archived) {
-            enqueueLandOnDone(projectId, taskId);
+            enqueueLandOnDone(projectId, taskId, task.deliveryBranch);
           }
           return json(task);
         } catch (e) { return fail(e); }
