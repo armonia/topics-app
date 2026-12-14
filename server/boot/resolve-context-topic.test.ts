@@ -1,6 +1,9 @@
+/**
+ * @covers BROWSER-CHAT-01
+ */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { resolveContextTopic } from "./resolve-context-topic";
+import { createNavigatePersister, resolveContextTopic } from "./resolve-context-topic";
 import type { Topic } from "../types";
 
 function setup() {
@@ -9,6 +12,7 @@ function setup() {
   const rows: [string, string, string | null][] = [
     ["aaaaaaaa-1111", "topic:aaaaaaaa", null],
     ["bbbbbbbb-2222", "custom:key", null],
+    ["0bad0bad-0000", "topic:0bad0bad", "{not json"],
     ["cccccccc-3333", "topic:cccccccc", JSON.stringify({ contextId: "ctx-stored" })],
   ];
   for (const r of rows) db.run(`INSERT INTO topics VALUES (?, ?, ?)`, r);
@@ -29,9 +33,45 @@ describe("resolveContextTopic", () => {
   test("unknown context", () => expect(resolveContextTopic(setup(), "zzzzzzzz-temp")).toBeNull());
 });
 
-test("boot/browser.ts never falls back to the full loadTopics() scan", async () => {
-  // onNavigate fires on every navigation; a loadTopics() there reads every row
-  // and ~98 MB of system_prompt on the main thread (measured 88-820 ms).
-  const src = await Bun.file(new URL("./browser.ts", import.meta.url)).text();
-  expect(src).not.toMatch(/loadTopics\(/);
+test("a malformed browser_state row does not break lookups by stored contextId", () => {
+  expect(resolveContextTopic(setup(), "ctx-stored")?.id).toBe("cccccccc-3333");
+  expect(resolveContextTopic(setup(), "ctx-missing")).toBeNull();
+});
+
+describe("onNavigate persister", () => {
+  function run(contextId: string) {
+    const deps = setup();
+    const queries: string[] = [];
+    const query = deps.db.query.bind(deps.db);
+    deps.db.query = ((sql: string) => { queries.push(sql); return query(sql); }) as typeof deps.db.query;
+    const writes: [string, unknown][] = [];
+    let fullScans = 0;
+    // The real ctx also carries loadTopics: a persister that reaches for it fails here.
+    const ctx = {
+      getTopicById: deps.getTopicById,
+      getTopicBySessionKey: deps.getTopicBySessionKey,
+      setTopicBrowserState: (id: string, state: unknown) => { writes.push([id, state]); },
+      loadTopics: () => { fullScans++; throw new Error("full topics scan on navigation"); },
+    };
+    createNavigatePersister({ db: deps.db, ctx })(contextId, "https://example.com/", { width: 800, height: 600 });
+    return { writes, fullScans, queries };
+  }
+
+  for (const id of ["aaaaaaaa", "bbbbbbbb-2222", "ctx-stored", "bbbbbbbb", "zzzzzzzz-temp"]) {
+    test(`never scans the whole topics table (${id})`, () => {
+      const { fullScans, queries } = run(id);
+      expect(fullScans).toBe(0);
+      expect(queries.length).toBeGreaterThan(0);
+      for (const sql of queries) expect(sql).toMatch(/\bWHERE\b/i);
+    });
+  }
+
+  test("writes the last URL on the owning topic", () => {
+    const { writes } = run("bbbbbbbb-2222");
+    expect(writes).toHaveLength(1);
+    expect(writes[0][0]).toBe("bbbbbbbb-2222");
+    expect(writes[0][1]).toMatchObject({ url: "https://example.com/", contextId: "bbbbbbbb-2222" });
+  });
+
+  test("an unknown context writes nothing", () => expect(run("zzzzzzzz-temp").writes).toHaveLength(0));
 });

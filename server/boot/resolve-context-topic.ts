@@ -39,10 +39,39 @@ export function resolveContextTopic(deps: ResolveContextTopicDeps, contextId: st
   return byPrefix ? deps.getTopicById(byPrefix.id) : null;
 }
 
-/** Topic id whose stored `browserState.contextId` is `contextId`, reading only two columns. */
+/**
+ * The `onNavigate` hook of the browser service: records the last URL on the
+ * owning topic. It fires on every navigation, so it receives only the narrow
+ * lookups it needs (no `loadTopics`) and writes the single `browser_state`
+ * column instead of upserting the whole row, which would also race other
+ * per-column writes on the same topic.
+ */
+export function createNavigatePersister(deps: {
+  db: Database;
+  ctx: Pick<ResolveContextTopicDeps, "getTopicById" | "getTopicBySessionKey"> & {
+    setTopicBrowserState: (topicId: string, state: Topic["browserState"] | null) => void;
+  };
+}) {
+  const { db, ctx } = deps;
+  return (contextId: string, url: string, viewport: { width: number; height: number }): void => {
+    try {
+      const topic = resolveContextTopic({ db, getTopicById: ctx.getTopicById, getTopicBySessionKey: ctx.getTopicBySessionKey }, contextId);
+      if (!topic) return; // temp or standalone context
+      ctx.setTopicBrowserState(topic.id, { url, contextId, lastActiveAt: Date.now(), viewport });
+    } catch (err) {
+      console.warn(`[server] onNavigate persist failed for ${contextId}:`, (err as Error).message);
+    }
+  };
+}
+
+/**
+ * Topic id whose stored `browserState.contextId` is `contextId`, reading only two columns.
+ * json_valid guards json_extract: one malformed row would otherwise make the
+ * query throw for every context id.
+ */
 export function findTopicIdByBrowserContextId(db: Database, contextId: string): string | null {
   const row = db
-    .query(`SELECT id FROM topics WHERE browser_state IS NOT NULL AND json_extract(browser_state, '$.contextId') = ? LIMIT 1`)
+    .query(`SELECT id FROM topics WHERE browser_state IS NOT NULL AND json_valid(browser_state) AND json_extract(browser_state, '$.contextId') = ? LIMIT 1`)
     .get(contextId) as { id: string } | null;
   return row?.id ?? null;
 }

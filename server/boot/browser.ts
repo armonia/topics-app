@@ -9,7 +9,7 @@ import { repairCanonicalPaneState } from "../services/ui-state-canonical-repair"
 import { sweepArchivedTaskBrowserState } from "../services/task-tab-teardown";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createBrowserService } from "../browser-service";
-import { resolveContextTopic } from "./resolve-context-topic";
+import { createNavigatePersister, resolveContextTopic } from "./resolve-context-topic";
 import { agentOwnerTest } from "../providers/agent-cli-priority";
 import { clearBrowserCaches } from "../browser-tools-handler";
 import { resetMoondreamCounter } from "../integrations/moondream-client";
@@ -335,35 +335,9 @@ export async function bootBrowser(scope: AfterCore) {
     // processo è davvero un server che sta partendo, e non un test che costruisce
     // un servizio. Vedi il commento sull'opzione in server/browser-service.ts.
     sweepOrphansAtBoot: true,
-    onNavigate: (contextId, url, viewport) => {
-      // Runs on every navigation: resolveContextTopic uses indexed and
-      // narrow-column lookups only, never the full topics scan.
-      try {
-        const topic = resolveContextTopic({ db, getTopicById: ctx.getTopicById, getTopicBySessionKey: ctx.getTopicBySessionKey }, contextId);
-        if (!topic) return;  // contextId may be temp/standalone — ignore
-        // Scrittura MIRATA sulla sola colonna `browser_state` (migration 075).
-        //
-        // Non `saveSingleTopic`: questo hook scatta a OGNI navigazione, e un
-        // upsert dell'intera riga a quel ritmo riscrive venti colonne più le
-        // relazioni per aggiornarne una — e corre con qualunque altra scrittura
-        // sullo stesso topic (rinomina, archiviazione, cambio modello), che è il
-        // lost-update per cui questo file preferisce le scritture per colonna.
-        //
-        // Fino alla 075 la colonna non c'era: `saveSingleTopic` salvava tutto
-        // TRANNE questo campo, e la lettura successiva lo ritrovava `undefined`.
-        // È il motivo per cui `browserState` sembrava scritto e non arrivava mai a
-        // nessun client — e per cui `restoreAllContexts`, che lo cercava, ha
-        // riportato «0 restored» per 962 boot.
-        ctx.setTopicBrowserState(topic.id, {
-          url,
-          contextId,
-          lastActiveAt: Date.now(),
-          viewport,
-        });
-      } catch (err: any) {
-        console.warn(`[server] onNavigate persist failed for ${contextId}:`, err.message);
-      }
-    },
+    // Runs on every navigation: indexed and narrow-column lookups only, never
+    // the full topics scan (see persistNavigation).
+    onNavigate: createNavigatePersister({ db, ctx }),
     // Flush the per-context browser caches (observe elements + ref snapshot) and
     // the vision budget counter when a context is torn down, so a recreated
     // same-id context can't act on stale refs/bboxes and per-context maps don't
