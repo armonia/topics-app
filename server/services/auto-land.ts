@@ -41,6 +41,7 @@
  *      owner's rule of 09/11 turned it: technical cards close themselves, with
  *      the whole bar green on the commit that lands.
  */
+import { createLandStall, type StallRound } from "./land-stall";
 import { agentAskInThread, askNeedsPerson, type PersonPath } from "../../shared/workflow";
 import { whoCloses } from "../../shared/task-labels";
 import { commentAuthorLabel } from "../../shared/comment-author";
@@ -515,36 +516,17 @@ export function createAutoLander(deps: AutoLanderDeps) {
   /** Cards no longer in review start clean: a card sent back and delivered again at the same commit is asked again. */
   function forgetExcept(inReview: ReadonlySet<string>): void {
     for (const id of [...attempted.keys()]) if (!inReview.has(id)) attempted.delete(id);
-    for (const id of [...staleBase.keys()]) if (!inReview.has(id)) staleBase.delete(id);
+    staleBase.keepOnly(inReview);
   }
 
-  /**
-   * Lands in a row stopped because this machine could not fetch `origin/<main>`
-   * (`base-unrefreshed`), with when the first one happened. Same shape as the
-   * integration queue's `MAX_SILENT`: a land that judged nothing is retried, but
-   * a fetch that keeps failing is a machine problem no sweep will fix, so after
-   * `MAX_STALE_BASE` rounds the card goes to a person instead of looping forever.
-   */
-  const staleBase = new Map<string, { rounds: number; since: number }>();
-  const MAX_STALE_BASE = deps.maxStaleBase ?? 3;
+  /** Lands in a row stopped because this machine could not fetch `origin/<main>` (`base-unrefreshed`): see `land-stall.ts`. */
+  const staleBase = createLandStall({ maxRounds: deps.maxStaleBase ?? 3 });
 
-  /**
-   * Records how a land ended for the stale-base streak. `stale: false` clears it.
-   * With `stale: true` answers whether to retry (the offer is forgotten, the next
-   * sweep asks again) or to give up: then the offer stays, and the caller hands
-   * the card to a person with `rounds` and `since` in the reason.
-   */
-  function staleBaseRound(taskId: string, stale: boolean, now = Date.now()): { retry: true } | { retry: false; rounds: number; since: number } {
-    if (!stale) { staleBase.delete(taskId); return { retry: true }; }
-    const cur = staleBase.get(taskId) ?? { rounds: 0, since: now };
-    cur.rounds += 1;
-    if (cur.rounds >= MAX_STALE_BASE) {
-      staleBase.delete(taskId);
-      return { retry: false, rounds: cur.rounds, since: cur.since };
-    }
-    staleBase.set(taskId, cur);
-    forget(taskId);
-    return { retry: true };
+  /** A stale-base round: on retry the offer is forgotten so the next sweep asks again; on give-up it stays. */
+  function staleBaseRound(taskId: string, stale: boolean, now = Date.now()): StallRound {
+    const r = staleBase.round(taskId, stale, now);
+    if (stale && r.retry) forget(taskId);
+    return r;
   }
 
   /** A land that is waiting on GitHub's own verdict is not a refusal: the commit may be offered again. */
