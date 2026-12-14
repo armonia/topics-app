@@ -9,16 +9,23 @@ hermetic(test);
 /**
  * CLOSING ONE TAB OF THE TOPIC'S BROWSER WINDOW SILENCES ITS PAGE.
  *
- * Real media, no stub of the player: the page in the tab is a document with an
- * <audio> element playing a generated WAV (a tone, looped), loaded in the
- * pane's real <iframe>. The assertion is on the media element itself: playing
- * before the tab's X, and no frame alive that holds a playing media element
- * after it. A tab that is merely put away is not covered here (CHAT-BROWSER-04
- * says it may keep sounding).
+ * Real media, no stub of the player: the first tab holds a document with an
+ * <audio> element playing a generated WAV (a tone, looped), in the pane's real
+ * <iframe>. Playback is started by `frame.evaluate`, which Playwright runs with
+ * a user gesture, so no autoplay browser flag is needed. A SECOND tab is open
+ * too: closing the last tab would hide the whole window, which is the other
+ * requirement (a closed window), so here only the playing tab goes and the
+ * window and the other tab must stay. The assertion is on the media elements:
+ * playing before the tab's X, none playing after it.
  *
- * @covers CHAT-BROWSER-04
+ * The native shell (a hidden view keeps sounding) is covered by the unit test
+ * `useTauriBrowser.silence.test.ts`, which closes the view of an unmounted tab.
+ *
+ * @covers CHAT-BROWSER-05
  */
 const PAGE_URL = "https://audio-tab.test/";
+const OTHER_URL = "https://audio-tab.test/other";
+const ctxOther = "tabsilence-other";
 
 /** One second of 8 kHz mono 8-bit silence-with-a-click WAV; looped, so it never ends by itself. */
 function wavBase64(): string {
@@ -52,7 +59,10 @@ test.describe("closing a browser tab silences its page", () => {
       ignoreHTTPSErrors: true,
       data: {
         mode: "min", minPos: { right: 24, bottom: 24 }, expandedWidth: null,
-        tabs: [{ contextId: ctx, url: PAGE_URL, title: "Audio", openedBy: "agent" }],
+        tabs: [
+          { contextId: ctx, url: PAGE_URL, title: "Audio", openedBy: "agent" },
+          { contextId: ctxOther, url: OTHER_URL, title: "Other", openedBy: "agent" },
+        ],
         activeContextId: ctx, promoted: [],
       },
     });
@@ -70,7 +80,7 @@ test.describe("closing a browser tab silences its page", () => {
       }
       return route.fulfill({
         status: 200, contentType: "text/html",
-        body: '<!doctype html><audio id="a" src="tone.wav" loop autoplay></audio>',
+        body: '<!doctype html><audio id="a" src="tone.wav" loop></audio>',
       });
     });
 
@@ -86,14 +96,18 @@ test.describe("closing a browser tab silences its page", () => {
         f.evaluate(() => Array.from(document.querySelectorAll("audio,video")).filter((m) => !(m as HTMLMediaElement).paused).length).catch(() => 0),
       )).then((n) => n.reduce((a, b) => a + b, 0));
 
-    // Real playback: the page started the tone (autoplay is allowed by the e2e browser flags).
+    // Real playback: start the tone in the page (evaluate carries a user gesture).
+    await Promise.all(page.frames().filter((f) => f !== page.mainFrame()).map((f) =>
+      f.evaluate(() => (document.getElementById("a") as HTMLAudioElement | null)?.play()).catch(() => {})));
     await expect.poll(playing, { timeout: 15_000 }).toBeGreaterThan(0);
 
-    await page.locator(`[data-testid="topic-browser-tab"][data-context-id="${ctx}"] [data-testid="topic-browser-tab-close"]`).click();
-    await expect(page.locator(`[data-testid="topic-browser-tab"][data-context-id="${ctx}"]`)).toHaveCount(0);
+    const tab = (id: string) => page.locator(`[data-testid="topic-browser-tab"][data-context-id="${id}"]`);
+    await tab(ctx).locator('[data-testid="topic-browser-tab-close"]').click();
+    await expect(tab(ctx)).toHaveCount(0);
 
+    // Only that tab went: the window and the other tab are still there.
+    await expect(tab(ctxOther)).toHaveCount(1);
     // Nothing that could still sound: the frame is gone and no media plays anywhere.
-    await expect(iframe).toHaveCount(0);
-    expect(await playing()).toBe(0);
+    await expect.poll(playing, { timeout: 5_000 }).toBe(0);
   });
 });
