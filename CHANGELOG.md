@@ -2,6 +2,29 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.122 — 2026-12-14
+
+### Correzioni
+- **attention** · il test del recupero dopo il riavvio aspetta la fine della lettura, non un tick fortunato (#3519)
+
+### Sotto il cofano
+- niente profilo del proprietario agli ospiti, e la prova delle fughe dal Bash murato (#3531)
+- La notturna e2e lanciata a mano su un ramo non scrive le durate su ci-state né apre issue (#3529)
+- La prova di atterraggio legge tutte le PR unite del ramo, non solo l'ultima (#3530)
+- bench-latency restores the suite's storage baseline after clearing it. Cause of the red nightly: an empty localStorage opens the board on the For you preset, which hides the API-seeded cards nobody owns (0 of 50 painted); the wiped tabsPosition was the earlier click timeout. Also check:safe-area-source compares forward-slash paths so it stops failing on Windows (#3542)
+- La barra unit ignora nella /tmp vera le voci di un altro utente (#3547)
+- un cancello senza il suo strumento non è un rosso del ramo (#3551)
+- jc send-to: rifiuta subito un'opzione al posto di canale o chat (id d'esempio neutri) (#3538)
+- runGit risponde 127 se la cartella non esiste (spawn_agent 500) (#3533)
+- topics/canny-lyre (#3543)
+- le draft dei giri vecchi di una card si chiudono davvero (#3556)
+- Consegna in review sotto i 30 s: l'hook di push guarda solo ciò che spinge (#3559)
+- Una card che torna all'agente riprende il suo ramo, non riparte da main (#3566)
+- Server senza blocchi: niente scansione completa delle chat a ogni navigazione, pid letti una volta per giro (#3584)
+- topics/lithe-mantle (#3536)
+- con origin/main non aggiornabile il ramo non si giudica più (#3535)
+- Le domande scritte dal server restano a una persona (#3552)
+
 ## 2.5.121 — 2026-12-13
 
 ### Sotto il cofano
