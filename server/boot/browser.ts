@@ -1,7 +1,6 @@
 /**
  * Browser wiring: presence, the per-context WebSocket fan-out, the DOM host mirror, the UI-state repairs, the AI provider and the browser service.
  */
-import { resolveTopicForBrowserContext } from "../lib/topic-for-browser-context";
 import { configureApiCredentialRoot, readApiProviderKey } from "../services/api-provider-credentials";
 import type { ServerWebSocket } from "bun";
 import type { WSData } from "../types";
@@ -10,6 +9,7 @@ import { repairCanonicalPaneState } from "../services/ui-state-canonical-repair"
 import { sweepArchivedTaskBrowserState } from "../services/task-tab-teardown";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createBrowserService } from "../browser-service";
+import { resolveContextTopic } from "./resolve-context-topic";
 import { agentOwnerTest } from "../providers/agent-cli-priority";
 import { clearBrowserCaches } from "../browser-tools-handler";
 import { resetMoondreamCounter } from "../integrations/moondream-client";
@@ -317,9 +317,8 @@ export async function bootBrowser(scope: AfterCore) {
     if (!known) {
       known = {};
       try {
-        // Same resolution chain as onNavigate below: the indexed session-key
-        // lookup first, the scan only when it misses.
-        const topic = resolveTopicForBrowserContext(contextId, ctx);
+        // Same resolution chain as onNavigate below (no full-table scan).
+        const topic = resolveContextTopic({ db, getTopicById: ctx.getTopicById, getTopicBySessionKey: ctx.getTopicBySessionKey }, contextId);
         if (topic) known = { sessionKey: topic.sessionKey, workspace: topic.projectPath };
       } catch { /* an owner we cannot read is an owner we do not claim */ }
       // Only a resolved owner is remembered: a context created before its topic
@@ -337,10 +336,10 @@ export async function bootBrowser(scope: AfterCore) {
     // un servizio. Vedi il commento sull'opzione in server/browser-service.ts.
     sweepOrphansAtBoot: true,
     onNavigate: (contextId, url, viewport) => {
-      // By id or session key first (`resolveTopicForBrowserContext`): this
-      // fires on every navigation and must not scan the topics table.
+      // Runs on every navigation: resolveContextTopic uses indexed and
+      // narrow-column lookups only, never the full topics scan.
       try {
-        const topic = resolveTopicForBrowserContext(contextId, ctx);
+        const topic = resolveContextTopic({ db, getTopicById: ctx.getTopicById, getTopicBySessionKey: ctx.getTopicBySessionKey }, contextId);
         if (!topic) return;  // contextId may be temp/standalone — ignore
         // Scrittura MIRATA sulla sola colonna `browser_state` (migration 075).
         //
