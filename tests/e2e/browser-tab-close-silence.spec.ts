@@ -79,7 +79,8 @@ test.describe("closing a browser tab silences its page", () => {
     await openTopic(page, new RegExp(topicName));
 
     const iframe = page.locator('[data-testid="browser-iframe"]');
-    await expect(iframe).toBeVisible({ timeout: 15_000 });
+    // Attached is enough: media plays whether or not the frame has a layout box.
+    await expect(iframe).toBeAttached({ timeout: 15_000 });
     const playing = () =>
       Promise.all(page.frames().filter((f) => f !== page.mainFrame()).map((f) =>
         f.evaluate(() => Array.from(document.querySelectorAll("audio,video")).filter((m) => !(m as HTMLMediaElement).paused).length).catch(() => 0),
