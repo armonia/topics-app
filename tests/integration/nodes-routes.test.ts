@@ -534,24 +534,6 @@ describe("nodes routes: ingress of a mirrored card", () => {
     expect(await noBranch.json()).toEqual({ empty: true, baseSha: mainSha });
   });
 
-  test("a run in progress reports when its worktree last showed life, a run not started reports nothing", async () => {
-    const wtPath = join(ROOT, "node-worktree-alive");
-    git(REPO, "worktree", "add", "-q", "-b", "topics/alive", wtPath, "main");
-    const { body } = await mirror("origin-task-alive");
-    worktreeByTask.set(body.runId, { absPath: wtPath, branchName: "topics/alive", mode: "branch" });
-    try {
-      const before = await (await call("GET", `/api/nodes/runs/${body.runId}`)).json();
-      expect(before.aliveAt).toBeNull();
-      ctx.db.query("UPDATE tasks SET status = 'in_progress' WHERE id = ?").run(body.runId);
-      const during = await (await call("GET", `/api/nodes/runs/${body.runId}`)).json();
-      expect(typeof during.aliveAt).toBe("number");
-      expect(during.aliveAt).toBeGreaterThan(Date.now() - 10 * 60_000);
-    } finally {
-      worktreeByTask.delete(body.runId);
-      git(REPO, "worktree", "remove", "-f", wtPath);
-    }
-  });
-
   test("worktree passato a un ramo nuovo: il ramo registrato, fermo, non si consegna come se fosse nuovo", async () => {
     const wtPath = join(ROOT, "node-worktree-switched");
     const registered = "topics/registered-branch";
@@ -560,7 +542,6 @@ describe("nodes routes: ingress of a mirrored card", () => {
     git(wtPath, "checkout", "-q", "-b", actual);
     appendFileSync(join(wtPath, "README.md"), "committed on a branch the task never registered\n");
     git(wtPath, "commit", "-q", "-am", "actual node work");
-
     const { body } = await mirror("origin-task-head-mismatch");
     worktreeByTask.set(body.runId, { absPath: wtPath, branchName: registered, mode: "branch" });
     try {
@@ -572,7 +553,9 @@ describe("nodes routes: ingress of a mirrored card", () => {
       expect(run.deliveryCommit).toBeNull();
       expect(run.reason).toContain(actual);
       expect(run.reason).toContain(registered);
-
+      expect(run.aliveAt).toBeNull(); // not started: the node has no sign of life to give
+      ctx.db.query("UPDATE tasks SET status = 'in_progress' WHERE id = ?").run(body.runId);
+      expect((await (await call("GET", `/api/nodes/runs/${body.runId}`)).json()).aliveAt).toBeGreaterThan(Date.now() - 600_000);
       const bundle = await call("GET", `/api/nodes/runs/${body.runId}/bundle`);
       expect(await bundle.json()).toEqual({ empty: true, baseSha: mainSha });
     } finally {

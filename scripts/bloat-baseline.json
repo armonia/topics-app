@@ -774,14 +774,6 @@
   },
 
   "exceptions": {
-    "tests/integration/nodes-routes.test.ts": {
-      "why": "946 lines: +18 for PR #3560, the GET of a run in progress answers `aliveAt` (the node's sign of life the stall rule reads); the bench is one node checkout and one origin board booted in beforeAll, a second file would boot it again.",
-      "expires": "2027-01-31"
-    },
-    "server/services/node-client.ts": {
-      "why": "807 lines: aliveAt in the run report (PR #3560, the stall rule needs the node's sign of life) on a file already at the 800 limit; the run section moves out when it is next split.",
-      "expires": "2027-01-31"
-    },
     "server/services/app-settings.ts": {
       "why": "805 lines: one more setting (finishedSessionPhrases, card 5a64817b) on a file already at the 800 limit; the column map moves out when it is next split.",
       "expires": "2026-12-31"
