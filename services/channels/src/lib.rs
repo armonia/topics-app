@@ -44,6 +44,7 @@ pub mod texts;
 pub mod threads;
 pub mod turn;
 pub mod voice;
+pub mod wall_reap;
 
 /// La cartella dei dati: `JARVIS_CHANNELS_HOME`, altrimenti quella del servizio (Library su macOS, XDG altrove).
 /// Una sola fonte: il 03/11 il motore leggeva la variabile da solo e un `resume` lanciato a mano girava senza cartella.

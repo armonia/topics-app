@@ -57,9 +57,18 @@ fn value_after(args: &[String], flag: &str) -> String {
     args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned().unwrap_or_default()
 }
 
+/// L'ambiente di chi lancia un turno murato nei test: il proxy degli account (finto), e ciò che NON deve arrivare a claude
+/// (un token, l'identità git del proprietario). Le due variabili di Claude Code le deve mettere il motore: tolte qui.
+fn walled_env(c: &mut Command) -> &mut Command {
+    c.env("JC_ALLOW_UNCONFINED_GUESTS", "1").env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
+        .env("CLAUDE_CODE_MESSAGING_TOKEN", "token-che-non-deve-passare").env("GIT_AUTHOR_NAME", "Proprietario Vero")
+        .env_remove("CLAUDE_CODE_DISABLE_FILE_MENTIONS").env_remove("ENABLE_TOOL_SEARCH")
+}
+
 /// Un giro col binario: stdout più ciò che il `claude` finto ha registrato (argv riga per riga, stdin, cwd).
 fn turn(home: &Path, reg: &Path, key: &str, text: &str) -> (String, Vec<String>, String, String) {
-    let out = Command::new(BIN).args(["test-turn", key, "group", "--walled", text]).env("JARVIS_CHANNELS_HOME", home).env("JC_ALLOW_UNCONFINED_GUESTS", "1").output().unwrap();
+    // le due variabili di Claude Code le deve mettere il motore: tolte qui, quelle che arrivano al claude finto sono sue
+    let out = walled_env(Command::new(BIN).args(["test-turn", key, "group", "--walled", text]).env("JARVIS_CHANNELS_HOME", home)).output().unwrap();
     assert!(out.status.success(), "turno-prova: {}", String::from_utf8_lossy(&out.stderr));
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let args = std::fs::read_to_string(reg.with_extension("args")).unwrap().lines().map(str::to_string).collect();
@@ -84,23 +93,30 @@ async fn walled_cli() {
     write_file(&ws.join("MEMORY.md"), "ricordo privato");
     // USER.md describes the owner (in the real one: tax code, home address); this marker stands for any of its lines
     write_file(&ws.join("USER.md"), "profilo-del-proprietario: lavora con Armonia");
-    let policy = home.join("policy.js");
+    // group-guard sta nella home (finta) come quello vero: le `paths` non lo possono aprire
+    let fake_home = std::env::temp_dir().join(format!("canali casa {}-{}", std::process::id(), jarvis_channels::store::now_ms()));
+    let policy = fake_home.join("Projects/Jarvis/group-guard/policy.js");
     write_file(&policy, "export function seatbeltProfile(dirs) { return 'profilo:' + dirs.join(','); }\n");
     let tools = home.join("strumenti");
     write_file(&tools.join("wall.mjs"), "// finto: qui non lo si esegue mai, serve solo il percorso nel comando dell'hook\n");
-    // il ponte stampa l'indirizzo e resta vivo finché il turno non chiude stdin
-    write_file(&tools.join("bridge.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.REG + '.bridge', Object.entries(process.env).filter(([k]) => k.startsWith('JARVIS_TURN_')).map(([k, v]) => k + '=' + v).join('\\n'));\nconsole.log('http://127.0.0.1:9/');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n");
+    // il ponte scrive il profilo di claude (qui: tutto ammesso salvo il canarino, così il claude finto dice se gira nel
+    // profilo del ponte), stampa il suo indirizzo e quello del proxy, e resta vivo finché il turno non chiude stdin
+    let canary = home.join("canarino.txt");
+    write_file(&canary, "segreto");
+    write_file(&tools.join("bridge.mjs"), &format!("import {{ writeFileSync }} from 'node:fs';\nwriteFileSync(process.env.REG + '.bridge', Object.entries(process.env).filter(([k]) => k.startsWith('JARVIS_TURN_') || k.startsWith('JARVIS_GUEST_') || k.startsWith('JARVIS_CLAUDE_')).map(([k, v]) => k + '=' + v).join('\\n'));\nwriteFileSync(process.env.JARVIS_CLAUDE_PROFILE, '(version 1)\\n(allow default)\\n(deny file-read-data (literal {:?}))\\n');\nconsole.log('http://127.0.0.1:9/ponte http://127.0.0.1:8');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n", std::fs::canonicalize(&canary).unwrap().display().to_string()));
     write_file(&home.join("engine.json"), &json!({"agenti": {"main": {"workspace": ws.display().to_string(), "memoria": "MEMORY.md"}},
         "policy": policy.display().to_string(), "modello": "claude-opus-4-1", "topics": "http://127.0.0.1:9"})
         .to_string());
-    let fake = home.join("claude");
-    executable(&fake, "#!/bin/sh\n[ \"$1\" = --version ] && { echo '2.1.339 (Claude Code)'; exit 0; }\n{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; } > \"$REG.args\"\ncat > \"$REG.stdin\"\npwd > \"$REG.cwd\"\nenv | grep -E '^(JARVIS_TURN_|CLAUDE_CODE_DISABLE_FILE_MENTIONS=)' > \"$REG.env\"\nprintf '{\"session_id\":\"s1\",\"result\":\"risposta\",\"is_error\":false}\\n'\n");
     let reg = home.join("reg");
+    // il claude finto riceve solo l'ambiente che fissa il motore (niente REG): il percorso dei registri è scritto qui
+    let fake = home.join("claude");
+    executable(&fake, &format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo '2.1.339 (Claude Code)'; exit 0; }}\nREG='{reg}'\n{{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; }} > \"$REG.args\"\ncat > \"$REG.stdin\"\npwd > \"$REG.cwd\"\nenv | grep -E '^(JARVIS_(TURN|WALL|GUEST)_|CLAUDE_CODE_DISABLE_FILE_MENTIONS=|ENABLE_TOOL_SEARCH=)' > \"$REG.env\"\nenv > \"$REG.allenv\"\nif cat '{canary}' >/dev/null 2>&1; then echo letto; else echo negato; fi > \"$REG.sandbox\"\nprintf '%s' \"$JARVIS_GUEST_DIRS\" > \"$REG.dirs\"\nprintf '{{\"session_id\":\"s1\",\"result\":\"risposta\",\"is_error\":false}}\\n'\n", reg = reg.display(), canary = canary.display()));
     // le chiamate dirette a motore::run leggono l'ambiente del processo; i figli lo ereditano
     unsafe {
         std::env::set_var("CLAUDE_BIN", &fake);
         std::env::set_var("REG", &reg);
         std::env::set_var("JARVIS_CHANNELS_TOOLS", &tools);
+        std::env::set_var("ANTHROPIC_BASE_URL", "http://127.0.0.1:9");
     }
 
     // primo turno col binario: le bandiere a claude, gli spazi nei percorsi, la memoria che resta fuori dal gruppo
@@ -126,17 +142,39 @@ async fn walled_cli() {
     assert!(!stdin.contains("anima"), "SOUL resta fuori dal muro: parla della macchina, che l'ospite non raggiunge");
     assert!(!stdin.contains("ricordo privato"), "memoria privata mai in un gruppo");
     assert!(!stdin.contains("profilo-del-proprietario"), "USER.md never reaches a guest turn (13/12): {stdin}");
+    assert!(stdin.contains("<per-chi-lavori>") && !stdin.contains("<USER.md>"), "al posto del profilo, il testo per gli ospiti: {stdin}");
     assert!(stdin.contains("jc s --file"), "invio di file spiegato, col nome corto");
     assert!(stdin.contains("ciao nel gruppo"), "il messaggio arriva al motore");
     assert!(!stdin.contains("<TOOLS.md>") && !args.iter().any(|a| a.contains("<TOOLS.md>")), "la guida degli strumenti non va agli ospiti");
-    assert_eq!(std::fs::canonicalize(cwd.trim()).unwrap(), std::fs::canonicalize(&ws).unwrap(), "lavora nella cartella dell'agente");
-    let profile = std::fs::read_to_string(home.join("wall.sb")).unwrap();
-    assert!(!profile.contains(&home.display().to_string()), "la nostra cartella resta fuori dal muro: {profile}");
+    // claude gira nel profilo che scrive il ponte (14/12: il Read dell'ospite vinceva la corsa col controllo dell'hook e
+    // leggeva fuori; col sandbox il kernel lo nega chiunque vinca)
+    assert_eq!(std::fs::read_to_string(reg.with_extension("sandbox")).unwrap().trim(), "negato", "claude murato gira nel sandbox del turno");
+    // l'ambiente di claude è a elenco: niente token, niente identità del proprietario, niente variabili del servizio
+    let all = std::fs::read_to_string(reg.with_extension("allenv")).unwrap();
+    for bad in ["CLAUDE_CODE_MESSAGING_TOKEN", "token-che-non-deve-passare", "Proprietario Vero", "REG=", "JARVIS_CHANNELS_HOME"] {
+        assert!(!all.contains(bad), "{bad} non arriva a claude murato: {all}");
+    }
+    let gcfg = std::fs::canonicalize(jarvis_channels::engine::guest_claude_dir(&home, "-", "prova")).unwrap();
+    for want in [format!("HOME={}", gcfg.display()), format!("CLAUDE_CONFIG_DIR={}", gcfg.display()), "GIT_DIR=/nonexistent/jarvis-walled".into(),
+        "ANTHROPIC_BASE_URL=http://127.0.0.1:9".into(), "HTTPS_PROXY=http://127.0.0.1:8".into()] {
+        assert!(all.lines().any(|l| l == want), "{want} nell'ambiente di claude: {all}");
+    }
+    assert!(!args.contains(&"--plugin-dir".to_string()), "niente plugin verso ~/.claude/skills nel muro: {args:?}");
+    // il turno murato lavora nella cartella del suo gruppo, non in quella dell'agente (sotto la casa di Topics)
+    let work = std::fs::canonicalize(home.join("guest").join("--prova")).unwrap();
+    assert_eq!(std::fs::canonicalize(cwd.trim()).unwrap(), work, "lavora nella cartella del gruppo");
+    assert!(work.join(".tmp").is_dir(), "con la sua cartella temporanea");
+    assert!(env.lines().any(|l| l == format!("JARVIS_GUEST_DIRS={}", work.display())), "il muro conosce solo la cartella del gruppo: {env}");
+    assert!(stdin.contains("<cartelle>") && stdin.contains(&work.display().to_string()), "l'ospite sa dove lavora");
     let hook = shlex(serde_json::from_str::<Value>(&value_after(&args, "--settings")).unwrap()["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap());
-    assert_eq!((hook.first().map(String::as_str), hook.get(3).map(String::as_str)), (Some("node"), Some(home.join("wall.sb").display().to_string().as_str())),
+    assert_eq!((hook.first().map(String::as_str), hook.get(2).map(String::as_str), hook.get(3).map(String::as_str)), (Some("node"), Some("v3"), Some("http://127.0.0.1:9/ponte")),
         "il comando del muro regge gli spazi nei percorsi: {hook:?}");
+    let bridge_env = std::fs::read_to_string(reg.with_extension("bridge")).unwrap_or_default();
+    assert!(bridge_env.contains(&format!("JARVIS_GUEST_DIRS={}", work.display())), "anche il ponte, per `send --file`: {bridge_env}");
     let sessions: Value = serde_json::from_str(&std::fs::read_to_string(home.join("sessions.json")).unwrap()).unwrap();
     assert_eq!(sessions[key].as_str(), Some("s1"), "sessione registrata");
+    assert!(env.lines().any(|l| l == "JARVIS_WALL_MCP="), "senza server il muro non ammette nessun mcp__: {env}");
+    assert!(!env.contains("ENABLE_TOOL_SEARCH"), "senza server MCP la ricerca degli strumenti non si tocca: {env}");
 
     // claude -p attaches a `@path` found in the prompt by itself, before any tool call, so the wall hook never sees it
     // (13/12: a guest read a file that Read denies). The guest turn starts claude with file mentions off; the text
@@ -150,16 +188,78 @@ async fn walled_cli() {
     // a claude older than 2.1.299 ignores the variable and would still attach the file: the guest turn does not start
     let old_claude = home.join("claude-vecchio");
     executable(&old_claude, &format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo '2.1.298 (Claude Code)'; exit 0; }}\necho started > '{}'\n", reg.with_extension("old").display()));
-    let out = Command::new(BIN).args(["test-turn", "test:old:", "group", "--walled", "@/etc/hosts"]).env("JARVIS_CHANNELS_HOME", &home)
-        .env("JC_ALLOW_UNCONFINED_GUESTS", "1").env("CLAUDE_BIN", &old_claude).output().unwrap();
+    let out = walled_env(Command::new(BIN).args(["test-turn", "test:old:", "group", "--walled", "@/etc/hosts"]).env("JARVIS_CHANNELS_HOME", &home)
+        .env("CLAUDE_BIN", &old_claude)).output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && err.contains("2.1.298") && err.contains("2.1.299"), "old claude refused with a clear reason: {err}");
     assert!(!reg.with_extension("old").exists(), "the old claude never gets the prompt");
 
+    // il CRM solo nel suo canale: la regola del gruppo (da un config di prova, via `admit`) dà al turno solo quel server
+    let cfg = home.join("config prova.json");
+    // le `paths` stanno nella home (qui una finta), fuori da dove gira codice del servizio
+    let project = fake_home.join("Projects").join("progetto del gruppo");
+    std::fs::create_dir_all(&project).unwrap();
+    write_file(&cfg, &json!({"rules": {"owners": ["discord:921"], "groups": [
+        {"channel": "discord", "chat": "c-crm", "active": true, "mention": true, "mcp": {"crm": {"type": "http", "url": "https://crm.example/mcp"}},
+         "paths": [project.display().to_string(), fake_home.join("Projects/non-c-e").display().to_string()]},
+        {"channel": "discord", "chat": "c-casa", "active": true, "paths": ["~"]},
+        {"channel": "discord", "chat": "c-strumenti", "active": true, "paths": [policy.parent().unwrap().display().to_string()]},
+        {"channel": "discord", "chat": "c-projects", "active": true, "paths": ["~/Projects"]},
+        {"channel": "discord", "chat": "c-ospiti", "active": true, "mention": true},
+        {"channel": "discord", "chat": "c-stdio", "active": true, "mcp": {"locale": {"type": "stdio", "url": "https://x.example/"}}}]}}).to_string());
+    let group_turn = |chat: &str| walled_env(Command::new(BIN).args(["test-turn", &format!("prova:{chat}:"), "group", "--config", cfg.to_str().unwrap(), "--group-chat", &format!("discord:{chat}"), "ciao"])
+        .env("JARVIS_CHANNELS_HOME", &home).env("HOME", &fake_home)).output().unwrap();
+    let reg_args = || std::fs::read_to_string(reg.with_extension("args")).unwrap().lines().map(str::to_string).collect::<Vec<_>>();
+    let reg_env = || std::fs::read_to_string(reg.with_extension("env")).unwrap_or_default();
+    let out = group_turn("c-crm");
+    assert!(out.status.success(), "turno del canale CRM: {}", String::from_utf8_lossy(&out.stderr));
+    let args = reg_args();
+    let mcp: Value = serde_json::from_str(&value_after(&args, "--mcp-config")).unwrap();
+    assert_eq!(mcp, json!({"mcpServers": {"crm": {"type": "http", "url": "https://crm.example/mcp"}}}), "solo il server della regola: {args:?}");
+    assert!(args.contains(&"--strict-mcp-config".to_string()) && args.contains(&"--setting-sources".to_string()) && value_after(&args, "--setting-sources").is_empty(), "nessun altro MCP né impostazione: {args:?}");
+    assert!(value_after(&args, "--settings").contains("wall.mjs") && args.contains(&"--max-budget-usd".to_string()), "il muro e il tetto restano: {args:?}");
+    assert!(reg_env().lines().any(|l| l == "JARVIS_WALL_MCP=crm"), "il muro ammette solo crm: {}", reg_env());
+    // la cartella del gruppo e quella della regola; quella che non c'è si salta
+    let crm_work = std::fs::canonicalize(home.join("guest").join("--c-crm")).unwrap();
+    let dirs = std::fs::read_to_string(reg.with_extension("dirs")).unwrap();
+    assert_eq!(dirs, format!("{}\n{}", crm_work.display(), std::fs::canonicalize(&project).unwrap().display()), "cartelle del turno");
+    assert!(!dirs.contains("non-c-e"), "{dirs}");
+    // ToolSearch nel muro è negato: con un server gli schemi entrano subito, e le citazioni di file restano spente
+    assert!(reg_env().lines().any(|l| l == "ENABLE_TOOL_SEARCH=false"), "schemi MCP caricati subito: {}", reg_env());
+    assert!(reg_env().lines().any(|l| l == "CLAUDE_CODE_DISABLE_FILE_MENTIONS=1"), "{}", reg_env());
+    let out = group_turn("c-ospiti");
+    assert!(out.status.success(), "turno di un altro gruppo: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(value_after(&reg_args(), "--mcp-config"), "{\"mcpServers\": {}}", "un gruppo senza `mcp` resta come oggi");
+    assert!(reg_env().lines().any(|l| l == "JARVIS_WALL_MCP=") && !reg_env().contains("ENABLE_TOOL_SEARCH"), "{}", reg_env());
+    assert!(reg_env().lines().any(|l| l == "CLAUDE_CODE_DISABLE_FILE_MENTIONS=1"), "anche nel gruppo senza MCP: {}", reg_env());
+    // un server stdio girerebbe fuori dal sandbox: il turno si ferma prima di lanciare claude
+    std::fs::remove_file(reg.with_extension("args")).unwrap();
+    let out = group_turn("c-stdio");
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("solo http"), "stdio rifiutato: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(!reg.with_extension("args").exists(), "claude non parte con un server fuori forma");
+    // una regola che aprirebbe la home intera, ~/Projects intero o la cartella degli strumenti del muro (codice che gira
+    // fuori) ferma il turno prima di claude
+    for chat in ["c-casa", "c-strumenti", "c-projects"] {
+        std::fs::remove_file(reg.with_extension("args")).ok();
+        let out = group_turn(chat);
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("rifiutata"), "{chat}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(!reg.with_extension("args").exists(), "{chat}: claude non parte");
+    }
+    // un gruppo che non c'è: niente turno, uscita 2
+    assert_eq!(group_turn("c-nessuno").status.code(), Some(2));
+
+    // `.tmp` sostituita dall'ospite con un collegamento verso fuori: il motore la rifà vera e non tocca il bersaglio
+    let fuori = home.join("fuori-tmp");
+    std::fs::create_dir_all(&fuori).unwrap();
+    std::fs::remove_dir_all(work.join(".tmp")).unwrap();
+    std::os::unix::fs::symlink(&fuori, work.join(".tmp")).unwrap();
     // secondo turno sulla stessa chiave: la sessione riprende e l'identità non si ripete
     let (_, args, stdin, _) = turn(&home, &reg, key, "di nuovo");
     assert_eq!(value_after(&args, "--resume"), "s1", "la sessione riprende: {args:?}");
     assert!(!stdin.contains("identità dell'agente"), "identità solo all'inizio della sessione");
+    let meta = std::fs::symlink_metadata(work.join(".tmp")).unwrap();
+    assert!(meta.is_dir() && !meta.file_type().is_symlink(), "la cartella temporanea torna una cartella vera");
+    assert!(fuori.exists() && std::fs::read_dir(&fuori).unwrap().next().is_none(), "il bersaglio del collegamento resta intatto");
 
     // allegati e modelli passano da motore::run diretto: turno-prova non sa darglieli
     let img = home.join("media").join("f.png");

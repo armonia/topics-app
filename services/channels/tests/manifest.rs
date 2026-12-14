@@ -33,7 +33,7 @@ impl Machine {
         for f in ["cron-host-migrate.py", "principale-manifest.py"] {
             std::fs::copy(format!("{SRC}/scripts/{f}"), jc.join("scripts").join(f)).unwrap();
         }
-        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs", "gws-guard"] {
+        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs", "guest-policy.mjs", "broker.mjs", "run-client.mjs", "gws-guard"] {
             std::fs::copy(format!("{SRC}/tools/{f}"), jc.join("tools").join(f)).unwrap();
         }
         let new = jc.join("target/release/jarvis-channels");

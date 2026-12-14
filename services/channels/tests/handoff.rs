@@ -71,7 +71,7 @@ impl Machine {
         // pack and mac-role migrate jobs.json with the script that sits next to tools/ in the repo
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/cron-host-migrate.py"), root.join("repo/scripts/cron-host-migrate.py")).unwrap();
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/principale-manifest.py"), root.join("repo/scripts/principale-manifest.py")).unwrap();
-        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs"] {
+        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs", "guest-policy.mjs", "broker.mjs", "run-client.mjs"] {
             std::fs::copy(format!("{}/tools/{f}", env!("CARGO_MANIFEST_DIR")), root.join("repo/tools").join(f)).unwrap();
         }
         let new = root.join("repo/target/release/jarvis-channels");

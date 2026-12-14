@@ -40,7 +40,7 @@ fn each_role_gets_its_own_prompt() {
     let work = Meta { ..Default::default() };
 
     let g = identity(&ag, &turn("whatsapp:g", "group", &guest)).join("\n");
-    assert!(g.contains("identita-di-jarvis"), "l'ospite sa chi è Jarvis: {g}");
+    assert!(g.contains("identita-di-jarvis") && g.contains("<per-chi-lavori>"), "l'ospite sa chi è Jarvis e per chi lavora: {g}");
     // USER.md holds the owner's personal data: never to a guest (13/12)
     for secret in ["anima-portachiavi", "chi-e-owner", "manuale-macchina", "guida-strumenti"] {
         assert!(!g.contains(secret), "{secret} non arriva all'ospite nel muro: {g}");

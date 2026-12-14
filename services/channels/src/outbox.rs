@@ -565,7 +565,8 @@ impl Outbox {
         }
         // una riga `MEDIA:<file>` nel testo è l'allegato (il testo finale di un turno la porta come negli invii): senza, il
         // percorso del Mac partiva come parole (17/11, outbox 8422). Chi ha già un file suo non la cerca
-        let (body, found) = if m.media.is_none() { crate::media::deliver_media_lines(m.text) } else { (m.text.to_string(), None) };
+        // da un turno murato no: il percorso lo sceglie l'ospite (vedi `turn::origin_walled`)
+        let (body, found) = if m.media.is_none() && !crate::turn::origin_walled(&self.db, m.origin) { crate::media::deliver_media_lines(m.text) } else { (m.text.to_string(), None) };
         let media: Option<String> = m.media.map(str::to_string).or(found);
         let m = Message { text: &body, media: media.as_deref(), ..m };
         // un file senza didascalia passa: le regole d'uscita guardano il testo, e qui non ce n'è

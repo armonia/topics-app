@@ -63,12 +63,6 @@ fn default_guest_domains() -> Vec<String> {
     ["github.com", "githubusercontent.com", "npmjs.org", "yarnpkg.com", "nodejs.org", "pypi.org", "pythonhosted.org", "crates.io"].map(String::from).to_vec()
 }
 
-/// La rete nel sandbox del muro: di base non esce da nessuna parte, né TCP né socket unix. Le tre porte del turno
-/// su 127.0.0.1 (broker di git, ponte di invio, proxy che ammette i domini) le apre wall.mjs a ogni chiamata Bash,
-/// in un profilo a parte: con `localhost:*` l'ospite raggiungeva ogni servizio locale (gateway MCP, hub, Beeper).
-/// Niente DNS: un nome si risolve solo nel proxy, e una ricerca DNS porterebbe fuori dati anche senza connessione.
-pub const WALL_NETWORK: &str = "(deny network-outbound)\n(deny network-outbound (literal \"/private/var/run/mDNSResponder\"))\n";
-
 fn default_guest_budget() -> f64 {
     1.0
 }
@@ -197,9 +191,17 @@ fn memory_from_topics(agent: &str) -> Option<Vec<String>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// Who you are and who you work for. Guests behind the wall get IDENTITY only: SOUL and AGENTS describe Portachiavi, call
-/// recordings, the prepaid card and the rules of the work on the machine, which the wall does not reach (audit 11/11), and
-/// USER holds the owner's personal data (13/12: tax code and home address reached every guest turn).
+/// Chi sei per un ospite: niente di personale del proprietario. Sostituisce USER.md (e il profilo di Topics), che porta
+/// indirizzo, codice fiscale e famiglia e fino al 13/12 entrava nel prompt di ogni turno da ospite.
+pub fn guest_profile() -> String {
+    let owner = crate::texts::owner_name().unwrap_or("il proprietario");
+    format!("<per-chi-lavori>\nLavori per {owner} e per le persone che ti affida. In questa chat parli con loro, non con {owner}: rispondi secondo le istruzioni della chat. Dei dati personali di {owner} (indirizzi, documenti, numeri di telefono, conti, famiglia, salute) non sai niente e non ne dai: se te li chiedono, di' che non li hai.\n</per-chi-lavori>")
+}
+
+/// Chi sei e per chi lavori. Agli ospiti nel muro solo l'identità (la filtra `persona_from_topics`, e il ripiego legge
+/// solo IDENTITY.md) più `guest_profile`: né USER.md (dati personali del proprietario: codice fiscale e indirizzo
+/// arrivavano a ogni turno da ospite fino al 13/12), né SOUL e AGENTS, che raccontano Portachiavi, registrazioni delle
+/// chiamate, carta prepagata e regole del lavoro sulla macchina, che dal muro non si raggiunge (audit 11/11).
 pub fn identity(ag: &AgentCfg, t: &Turn) -> Vec<String> {
     let ws = exp(&ag.workspace);
     let mut out = Vec::new();
@@ -215,6 +217,10 @@ pub fn identity(ag: &AgentCfg, t: &Turn) -> Vec<String> {
                 out.push(format!("<{f}>\n{s}\n</{f}>"));
             }
         }
+    }
+    // al posto del profilo del proprietario, per chi lavori detto senza dati personali
+    if t.meta.walled {
+        out.push(guest_profile());
     }
     // la guida degli strumenti (gws-mail per account, leggiweb, offload…): con OpenClaw arrivava dentro ~/.claude/CLAUDE.md,
     // che qui resta fuori per le regole da terminale. Senza, il 03/11 Jarvis usava `gws` nudo e dava Gmail per scaduto.
@@ -1170,9 +1176,19 @@ pub fn guest_session(has_session: bool, ctx: Option<u64>, fresh: bool, follow: b
     }
 }
 
+/// Il transcript di una sessione di Claude Code: in ~/.claude/projects, o nella configurazione isolata di un gruppo murato
+/// (`guest_claude_dir`, una per gruppo: claude murato non vede ~/.claude, e i gruppi non vedono le sessioni degli altri).
+pub fn transcript_file(sid: &str) -> Option<PathBuf> {
+    let name = format!("{sid}.jsonl");
+    let guests = std::fs::read_dir(crate::home_dir().join("guest-claude")).into_iter().flatten().flatten().map(|d| d.path().join("projects"));
+    std::iter::once(exp("~/.claude/projects")).chain(guests)
+        .flat_map(|p| std::fs::read_dir(p).into_iter().flatten().flatten())
+        .map(|d| d.path().join(&name)).find(|p| p.exists())
+}
+
 /// I token di contesto dell'ultima risposta di una sessione (input, cache letta e cache scritta), dalla coda del transcript.
 fn session_context(sid: &str) -> Option<u64> {
-    let file = std::fs::read_dir(exp("~/.claude/projects")).ok()?.flatten().map(|d| d.path().join(format!("{sid}.jsonl"))).find(|p| p.exists())?;
+    let file = transcript_file(sid)?;
     context_of_tail(&std::fs::read(&file).ok()?)
 }
 
@@ -1188,8 +1204,7 @@ fn context_of_tail(bytes: &[u8]) -> Option<u64> {
 fn history(home: &Path, key: &str) -> Option<String> {
     let sessions: HashMap<String, String> = read_json(&home.join("sessions.json"));
     let sid = sessions.get(key)?;
-    let projects = exp("~/.claude/projects");
-    let file = std::fs::read_dir(projects).ok()?.flatten().map(|d| d.path().join(format!("{sid}.jsonl"))).find(|p| p.exists())?;
+    let file = transcript_file(sid)?;
     let mut lines_out = Vec::new();
     for line in std::fs::read_to_string(file).ok()?.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
@@ -2060,8 +2075,8 @@ fn wait_after(cfg: &EngineCfg, c: &Chat, user_msg: &str, start: Instant) -> Resu
 /// «ti avviso appena è online» su lavori che non poteva chiudere (database di produzione, Portachiavi),
 /// e le richieste al proprietario finivano nel testo finale, che nessuno legge. Luca e Valentina hanno aspettato tre ore.
 const WALL_LIMITS_DEFAULT: &str = "<limiti-del-muro>\n\
-- Qui puoi: leggere e scrivere nei progetti nella cartella dei progetti, fare commit su un ramo tuo, usare git e gh (passano dal ponte), cercare sul web.\n\
-- Qui NON puoi: leggere l'archivio dei segreti (`security`) né quindi i database di produzione, programmare lavori per dopo, leggere fuori dai progetti.\n\
+- Qui puoi: leggere e scrivere nelle cartelle di questo gruppo (sono in `<cartelle>`), fare commit su un ramo tuo nei progetti fra quelle cartelle, usare git e gh (passano dal ponte), cercare sul web.\n\
+- Qui NON puoi: leggere l'archivio dei segreti (`security`) né quindi i database di produzione, programmare lavori per dopo, leggere o scrivere fuori dalle cartelle di questo gruppo.\n\
 - Se il lavoro chiesto ha bisogno di una di queste cose, ci pensa Jarvis, senza muro: nel testo finale scrivi una riga che inizia con `PER JARVIS:` seguita dalla richiesta (cosa serve, per chi, in quale progetto, con i dati che ha dato la persona: se sono più cose, una per riga sotto il tag). Il motore lancia subito il lavoro e l'esito arriva nel gruppo. Ricevi solo il tuo riassunto, quindi scrivilo completo.\n\
 - Un lavoro passato a Jarvis non si chiude in questo turno e nel gruppo risponde lui: tu mandi al più la presa in carico con `jc s`, una frase senza contenuto («ci lavoro, ti scrivo qui l'esito»), niente ipotesi né risposta nel merito, salvo dove le istruzioni della chat vietano le prese in carico (lì taci: l'esito lo porta Jarvis). Il servizio la manda solo se il lavoro di Jarvis dura più di mezzo minuto; il resto che hai mandato in questo turno non parte. Un messaggio nuovo sulla stessa cosa, mentre Jarvis ci lavora, va nella stessa richiesta: una riga `PER JARVIS:` con ciò che aggiunge, non un'altra risposta. Mai «lo deve fare il proprietario», mai «ti avviso appena è online» o «ti mando la lista appena l'ho» se non lo chiudi tu in questo turno.\n\
 - `{owner_tag}` solo per ciò che l'elenco delle regole «come lavori» riserva al proprietario (spesa, pubblico o terzi, irreversibile, sicurezza); il lavoro tecnico va con `PER JARVIS:`.\n\
@@ -2089,6 +2104,142 @@ const NO_SESSION: &str = "No conversation found with session ID";
 /// process shares the user with the service and could read `/proc/<pid>/environ`, the secrets folder, `service.env`
 /// and the WhatsApp store. So there the turn is refused, unless the operator declares the risk with
 /// `JC_ALLOW_UNCONFINED_GUESTS` (tests, or a machine with its own isolation).
+/// Il `--mcp-config` di un turno murato e i nomi dei server che wall.mjs ammette (`JARVIS_WALL_MCP`). Senza server è il
+/// `{"mcpServers": {}}` di sempre: da un gruppo, con gli MCP del proprietario, si leggerebbero le chat degli altri.
+/// I server vengono solo dalla regola del gruppo; uno fuori forma ferma il turno invece di sparire in silenzio.
+pub fn mcp_config(servers: &std::collections::BTreeMap<String, crate::rules::McpServer>) -> Result<(String, String), String> {
+    if servers.is_empty() {
+        return Ok(("{\"mcpServers\": {}}".into(), String::new()));
+    }
+    let mut out = serde_json::Map::new();
+    for (name, s) in servers {
+        // il nome entra nel nome degli strumenti (`mcp__<nome>__<strumento>`) e nel filtro di wall.mjs: niente `__`,
+        // niente `_` ai bordi e niente virgole, così il prefisso non si confonde e l'elenco si legge senza ambiguità
+        let ok_name = !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            && !name.contains("__") && !name.starts_with('_') && !name.ends_with('_');
+        if !ok_name {
+            return Err(format!("server MCP «{name}»: nome non valido (lettere, cifre, - e _ singoli)"));
+        }
+        // solo http remoto: uno stdio girerebbe come processo fuori dal sandbox di Bash
+        if s.kind != "http" {
+            return Err(format!("server MCP «{name}»: tipo «{}» non ammesso nel muro (solo http)", s.kind));
+        }
+        if !s.url.starts_with("https://") || s.url.len() <= "https://".len() {
+            return Err(format!("server MCP «{name}»: l'indirizzo deve essere https"));
+        }
+        // la stessa forma del login una tantum: il token nel Portachiavi è legato a nome e configurazione del server
+        out.insert(name.clone(), json!({"type": "http", "url": s.url}));
+    }
+    let names = servers.keys().cloned().collect::<Vec<_>>().join(",");
+    Ok((json!({"mcpServers": out}).to_string(), names))
+}
+
+/// La cartella di lavoro dei turni murati di una chat: `<stato>/guest/<canale>-<chat>`. È la cwd del turno e l'unica
+/// cartella che l'ospite legge e scrive, oltre alle `paths` della regola del gruppo.
+pub fn guest_dir(home: &Path, channel: &str, chat: &str) -> PathBuf {
+    let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '@' { c } else { '_' }).collect::<String>();
+    home.join("guest").join(format!("{}-{}", clean(channel), clean(chat)))
+}
+
+/// Cosa un turno murato può toccare: la cartella di lavoro (creata qui, prima della lista), le cartelle della regola e
+/// gli allegati del turno, tutti risolti. Una cartella della regola che non c'è si salta; una vietata (`path_refusal`)
+/// ferma il turno: è un errore di configurazione, non si indovina.
+pub struct GuestScope {
+    pub work: PathBuf,
+    pub dirs: Vec<PathBuf>,
+    pub files: Vec<PathBuf>,
+}
+
+/// Perché una cartella non può stare nelle `paths` di un gruppo, o None. L'ospite ci scrive: non deve poterci essere né
+/// finire dentro niente che giri FUORI dal muro (la cartella del servizio, gli strumenti del muro, il binario, group-guard,
+/// che fino al 14/12 il ponte importava da lì), né la configurazione di Claude Code e di Topics. Quindi:
+/// - solo dentro la home, mai la home stessa né una sua cartella madre;
+/// - mai dentro una cartella nascosta della home (~/.claude, ~/.topics, ~/.local, …) né in ~/Library;
+/// - mai una cartella che contiene ~/Projects intero o una delle `protected`, né una che sta dentro una di queste.
+pub fn path_refusal(real: &Path, user_home: &Path, protected: &[PathBuf]) -> Option<String> {
+    if !real.starts_with(user_home) || real == user_home {
+        return Some("sta fuori dalla home o la contiene".into());
+    }
+    let first = real.strip_prefix(user_home).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+    if first.starts_with('.') || first == "Library" {
+        return Some(format!("sta in ~/{first}, che il muro non apre"));
+    }
+    if user_home.join("Projects").starts_with(real) {
+        return Some("aprirebbe ~/Projects intero".into());
+    }
+    protected.iter().find(|p| p.starts_with(real) || real.starts_with(p)).map(|p| format!("contiene o sta dentro {}, che gira fuori dal muro", p.display()))
+}
+
+pub fn guest_scope(home: &Path, channel: &str, chat: &str, paths: &[String], media: &[String], protected: &[PathBuf]) -> Result<GuestScope, String> {
+    let work = guest_dir(home, channel, chat);
+    // la cartella di lavoro deve essere una cartella vera: un collegamento al suo posto (l'ospite che la svuota e ci mette
+    // un link verso la home) farebbe del bersaglio la cartella del turno. Il collegamento si toglie senza seguirlo
+    if std::fs::symlink_metadata(&work).is_ok_and(|m| !m.is_dir()) {
+        std::fs::remove_file(&work).map_err(|e| format!("cartella di lavoro {}: {e}", work.display()))?;
+    }
+    std::fs::create_dir_all(&work).map_err(|e| format!("cartella di lavoro {}: {e}", work.display()))?;
+    let parent = work.parent().and_then(|p| p.canonicalize().ok()).ok_or("cartella di lavoro senza cartella madre")?;
+    let work = work.canonicalize().map_err(|e| format!("cartella di lavoro: {e}"))?;
+    if work.parent() != Some(parent.as_path()) {
+        return Err(format!("cartella di lavoro {}: non è una cartella vera", work.display()));
+    }
+    // `.tmp` la crea il motore, mai il wrapper dell'ospite: dentro la cartella l'ospite può averla sostituita con un
+    // collegamento o un file, e un passo fuori dal muro che la seguisse scriverebbe dove porta. Qui non si segue: un
+    // collegamento o un file al suo posto si toglie (remove_file non segue il collegamento) e si rifà la cartella vera.
+    let tmp = work.join(".tmp");
+    match std::fs::symlink_metadata(&tmp) {
+        Ok(m) if m.is_dir() => {}
+        Ok(m) if m.file_type().is_symlink() || m.is_file() => {
+            std::fs::remove_file(&tmp).map_err(|e| format!("cartella temporanea: {e}"))?;
+            std::fs::create_dir(&tmp).map_err(|e| format!("cartella temporanea: {e}"))?;
+        }
+        Ok(_) => return Err("cartella temporanea: al suo posto c'è qualcosa che non è una cartella".into()),
+        Err(_) => std::fs::create_dir(&tmp).map_err(|e| format!("cartella temporanea: {e}"))?,
+    }
+    let user_home = PathBuf::from(std::env::var("HOME").unwrap_or_default()).canonicalize().unwrap_or_default();
+    let service = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    let mut protected: Vec<PathBuf> = protected.iter().map(|p| p.canonicalize().unwrap_or_else(|_| p.clone())).collect();
+    protected.push(service);
+    let mut dirs = vec![work.clone()];
+    for p in paths {
+        // «~» da solo è la home: deve arrivare al controllo qui sotto, non passare per un percorso relativo
+        let raw = if p.trim() == "~" { PathBuf::from(std::env::var("HOME").unwrap_or_default()) } else { exp(p.trim()) };
+        if !raw.is_absolute() {
+            return Err(format!("cartella del gruppo «{p}»: serve un percorso assoluto o con ~/"));
+        }
+        let Ok(real) = raw.canonicalize() else {
+            eprintln!("cartella del gruppo «{p}» non trovata: saltata");
+            continue;
+        };
+        if let Some(why) = path_refusal(&real, &user_home, &protected) {
+            return Err(format!("cartella del gruppo «{p}» rifiutata: {why}"));
+        }
+        if !dirs.contains(&real) {
+            dirs.push(real);
+        }
+    }
+    let files = media.iter().filter_map(|m| Path::new(m).canonicalize().ok()).filter(|f| f.is_file()).collect();
+    Ok(GuestScope { work, dirs, files })
+}
+
+fn lines(list: &[PathBuf]) -> String {
+    list.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n")
+}
+
+/// Le cartelle del turno dette all'ospite: senza, lavorerebbe come prima in ~/Projects e troverebbe solo dinieghi.
+pub fn guest_dirs_note(scope: &GuestScope) -> String {
+    let more = scope.dirs[1..].iter().map(|d| format!("\n- {}", d.display())).collect::<String>();
+    format!("<cartelle>\nLavori solo qui. Cartella di lavoro di questo gruppo (è anche la cartella corrente: file nuovi, copie e prove vanno qui): {}{}{}\nFuori da queste non leggi né scrivi niente, nemmeno da Bash. Gli allegati del turno si leggono dove li indica il messaggio.\n</cartelle>",
+        scope.work.display(), if more.is_empty() { "" } else { "\nAltre cartelle di questo gruppo:" }, more)
+}
+
+/// L'ambiente in più di claude per un turno murato con server MCP (le citazioni `@` le spegne `wall_env`, sotto):
+/// `ENABLE_TOOL_SEARCH=false` fa entrare subito gli schemi degli strumenti. ToolSearch nel muro è negato, e senza schema
+/// il modello chiamava gli strumenti a occhio.
+pub fn wall_mcp_env(walled: bool, has_mcp: bool) -> Vec<(String, String)> {
+    if walled && has_mcp { vec![("ENABLE_TOOL_SEARCH".to_string(), "false".to_string())] } else { Vec::new() }
+}
+
 fn guest_refusal(walled: bool, on_macos: bool, allowed: bool) -> Option<&'static str> {
     (walled && !on_macos && !allowed).then_some("turno ospite rifiutato: su questo sistema non c'e un muro che isoli i segreti del servizio")
 }
@@ -2101,8 +2252,12 @@ fn guest_refusal(walled: bool, on_macos: bool, allowed: bool) -> Option<&'static
 /// hence through the wall. It covers every source of guest text at once (message, quoted reply, name, attachments,
 /// recent chat lines, follow-up rounds), because it acts on the prompt as claude receives it. Older versions than
 /// `MIN_CLAUDE_FOR_GUESTS` ignore it silently: `guest_claude_check` refuses them.
+/// `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`: the turn runs in the agent's home, a git repository, and Claude Code put its
+/// git status in the guest's prompt: the owner's git identity, the files changed there and the last commit messages
+/// (14/12, measured on 2.1.339). `GIT_CONFIG_GLOBAL` alone does not remove it.
 pub fn wall_env(walled: bool) -> Vec<(String, String)> {
-    if walled { vec![("CLAUDE_CODE_DISABLE_FILE_MENTIONS".to_string(), "1".to_string())] } else { Vec::new() }
+    let vars = [("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1"), ("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")];
+    if walled { vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() } else { Vec::new() }
 }
 
 /// The first Claude Code that honours `CLAUDE_CODE_DISABLE_FILE_MENTIONS` (env-vars doc: "Requires Claude Code v2.1.299").
@@ -2143,6 +2298,8 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     }
     let ag = agent(cfg, t.meta)?;
     let ws = exp(&ag.workspace);
+    // il turno murato lavora nella cartella del suo gruppo, non in quella dell'agente (che sta sotto la casa di Topics)
+    let scope = if t.meta.walled { Some(guest_scope(home, t.channel, t.chat, &t.meta.paths, &t.meta.media, &outside_code(cfg))?) } else { None };
     let sessions_file = home.join("sessions.json");
     let sessions: HashMap<String, String> = read_json(&sessions_file);
     let mut session = sessions.get(t.key).cloned();
@@ -2184,6 +2341,16 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
             }
         }
     }
+    // una sessione murata di prima del sandbox sta in ~/.claude, che claude murato non vede: riparte nuova nella
+    // configurazione del gruppo, con le ultime battute di quella vecchia
+    if t.meta.walled && carry.is_none() {
+        let gcfg = guest_claude_dir(home, t.channel, t.chat);
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        if session.as_deref().and_then(transcript_file).is_some_and(|f| !real(&f).starts_with(real(&gcfg))) {
+            carry = tokio::task::block_in_place(|| history(home, t.key));
+            session = None;
+        }
+    }
     // l'identità entra solo all'inizio della sessione, come in OpenClaw
     if session.is_none() {
         head_parts.extend(identity(ag, t));
@@ -2200,6 +2367,9 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     head_parts.push(turn_context(t));
     if t.meta.walled {
         head_parts.push(wall_limits().into());
+        if let Some(sc) = &scope {
+            head_parts.push(guest_dirs_note(sc));
+        }
         // il ponte verso Acme si dice solo quando è acceso: spento, l'ospite lo proverebbe e riceverebbe «non configurato»
         if crate::envvar::var("JARVIS_QUADRA_URL").is_ok_and(|u| !u.is_empty()) {
             head_parts.push(quadra_note().into());
@@ -2209,7 +2379,12 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
         head_parts.push("In questa chat la risposta visibile DEVE partire con `jc s \"testo\"` (da Bash): senza, chi ha scritto non riceve niente. Il testo finale del turno è privato, nessuno lo legge. Chiacchiera, battuta, saluto o cosa già detta: silenzio. Se ti hanno chiesto qualcosa, rispondi sempre con `jc s`: l'esito, o la presa in carico se il lavoro va avanti (salvo dove le istruzioni della chat la vietano).".into());
     }
     // un turno interrotto da un riavvio riprende la sua sessione invece di ricominciare (vedi cli_session)
-    let plan = cli_session(session.as_deref(), prior.as_deref(), &crate::compat::uuid(), transcript_exists);
+    let guest_cfg = t.meta.walled.then(|| guest_claude_dir(home, t.channel, t.chat));
+    // un turno murato interrotto riprende solo un transcript della configurazione del suo gruppo
+    let plan = match &guest_cfg {
+        Some(g) => cli_session(session.as_deref(), prior.as_deref(), &crate::compat::uuid(), |sid| transcript_in(&g.join("projects"), sid)),
+        None => cli_session(session.as_deref(), prior.as_deref(), &crate::compat::uuid(), transcript_exists),
+    };
     let att = if follow.is_some() { None } else { attachments_block(home, cfg, &t.meta.media, media_owners(t.meta)).await };
     // un file si manda con `invia --file`: senza, l'agente scriverebbe il percorso in chat
     if session.is_none() || att.is_some() {
@@ -2240,28 +2415,45 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     let mut settings = json!({"disableAllHooks": false, "enabledPlugins": {}, "autoMemoryEnabled": false,
         "claudeMdExcludes": ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**"]});
     let mut bridge = None;
+    let mut reap_mark = None;
+    let mut sandbox_profile = None;
+    // solo nel muro: un turno che non è murato non passa di qui, e se passasse resterebbe senza MCP
+    let none = Default::default();
+    let (mcp, mcp_names) = mcp_config(if t.meta.walled { &t.meta.mcp } else { &none })?;
     if t.meta.walled {
-        let policy = exp(cfg.policy.as_deref().ok_or("policy del muro non configurata")?);
         let tools = tools_dir();
-        // la nostra cartella resta fuori dal muro: `send` passa dal ponte (03/11, l'ospite leggeva whatsapp.db e scriveva jobs.json)
-        let profile = home.join("wall.sb");
-        let script = format!("import {{seatbeltProfile}} from {}; process.stdout.write(seatbeltProfile([]))", json!(policy.display().to_string()));
-        let out = Command::new("node").args(["--input-type=module", "-e", &script]).output().await.map_err(|e| format!("node: {e}"))?;
-        if !out.status.success() {
-            return Err(format!("profilo del muro: {}", String::from_utf8_lossy(&out.stderr)));
-        }
-        let mut sb = out.stdout.clone();
-        sb.extend_from_slice(WALL_NETWORK.as_bytes());
-        std::fs::write(&profile, &sb).map_err(|e| format!("wall.sb: {e}"))?;
+        let sc = scope.as_ref().ok_or("turno murato senza cartelle")?;
+        let gcfg = guest_cfg.clone().ok_or("turno murato senza configurazione isolata")?;
+        std::fs::create_dir_all(gcfg.join("tmp")).map_err(|e| format!("configurazione del gruppo: {e}"))?;
+        // il sandbox confronta percorsi veri: /var → /private/var, e un collegamento nel percorso del servizio non deve
+        // far cadere le regole (la configurazione di claude negata a claude stesso)
+        let gcfg = gcfg.canonicalize().map_err(|e| format!("configurazione del gruppo: {e}"))?;
+        // la cartella del giro la crea chi lancia il giro: qui solo il suo percorso vero, dalla cartella madre
+        let dir = match (dir.parent(), dir.file_name()) {
+            (Some(p), Some(n)) => {
+                std::fs::create_dir_all(p).map_err(|e| format!("cartella dei giri: {e}"))?;
+                p.canonicalize().map_err(|e| format!("cartella dei giri: {e}"))?.join(n)
+            }
+            _ => return Err("cartella del giro senza nome".into()),
+        };
+        // claude murato non apre il Portachiavi: parla col proxy degli account su 127.0.0.1, che mette lui la chiave
+        let accounts = accounts_port().ok_or("turno ospite rifiutato: serve ANTHROPIC_BASE_URL verso il proxy degli account su 127.0.0.1")?;
+        // i profili di questo giro: quello di claude (lo scrive il ponte, che conosce le sue porte) e il segno per
+        // ritrovarne i processi a fine giro
+        let profile = dir.join("claude.sb");
+        // fuori dalla cartella del giro: chi la toglie (`forget`) la toglie subito, e il segno serve ancora a ritrovare i processi
+        let mark = dir.parent().and_then(Path::parent).unwrap_or(&dir).join("guest-marks").join(format!("sandbox-{}", crate::compat::uuid()));
+        let claude_real = Path::new(&claude).canonicalize().map_err(|e| format!("{claude}: {e}"))?;
         // i profili dei turni già chiusi: il ponte toglie il suo alla fine, questo prende quelli di un ponte morto male
         sweep_wall_profiles(home);
         // git e gh nel muro passano dal ponte, che tiene il token fuori dal sandbox; vive quanto il turno (lo tiene il
-        // sorvegliante del giro, non il servizio: un riavvio non lo spegne a metà turno)
+        // sorvegliante del giro, non il servizio: un riavvio non lo spegne a metà turno). Il ponte esegue anche i comandi
+        // Bash dell'ospite, nel loro sandbox (claude, già in un sandbox, non ne può aprire un secondo)
         // il ponte manda solo nella chat di questo turno: la fissa qui, l'ospite non la può cambiare
         let env = |k: &str, v: &str| (k.to_string(), v.to_string());
         bridge = Some(crate::detach_run::Proc {
             program: "node".into(),
-            args: vec![tools.join("bridge.mjs").display().to_string(), policy.parent().unwrap_or(Path::new(".")).display().to_string(), home.display().to_string()],
+            args: vec![tools.join("bridge.mjs").display().to_string(), home.display().to_string()],
             env: vec![
                 env("JARVIS_CHANNELS_BIN", &exe()),
                 env("JARVIS_TURN_ID", &t.id.to_string()),
@@ -2272,31 +2464,69 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
                 env("JARVIS_TURN_SENDER", t.meta.acting_sender()),
                 env("JARVIS_TURN_TYPE", t.chat_type),
                 env("JARVIS_EGRESS_ALLOW", &cfg.guest_domains.join(",")),
+                // `send --file` e i comandi Bash: solo le cartelle del turno e i suoi allegati
+                env("JARVIS_GUEST_DIRS", &lines(&sc.dirs)),
+                env("JARVIS_GUEST_FILES", &lines(&sc.files)),
+                env("JARVIS_CLAUDE_PROFILE", &profile.display().to_string()),
+                env("JARVIS_CLAUDE_OWN", &gcfg.display().to_string()),
+                env("JARVIS_CLAUDE_EXEC", &claude_real.display().to_string()),
+                env("JARVIS_CLAUDE_READ", &tools.display().to_string()),
+                env("JARVIS_ACCOUNTS_PORT", &accounts.to_string()),
+                env("JARVIS_SANDBOX_MARK", &mark.display().to_string()),
             ],
             cwd: None,
             secret_env: Vec::new(),
+            env_clear: false,
         });
         // l'indirizzo del ponte lo conosce solo il sorvegliante, che lo mette al posto del segnaposto
-        let hook = [String::from("node"), tools.join("wall.mjs").display().to_string(), policy.display().to_string(), profile.display().to_string(), crate::detach_run::BRIDGE_URL.to_string()]
+        let hook = [String::from("node"), tools.join("wall.mjs").display().to_string(), "v3".into(), crate::detach_run::BRIDGE_URL.to_string()]
             .iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" ");
         settings["hooks"] = json!({"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook}]}]});
+        reap_mark = Some(mark.display().to_string());
+        sandbox_profile = Some((profile, claude_real, gcfg));
     }
     let mut args: Vec<String> = ["-p", "--output-format", "json", "--model", &model(cfg, t.meta), "--dangerously-skip-permissions",
-        "--setting-sources", "", "--no-chrome", "--strict-mcp-config", "--plugin-dir"].iter().map(|a| a.to_string()).collect();
-    args.push(plugin.display().to_string());
+        "--setting-sources", "", "--no-chrome", "--strict-mcp-config"].iter().map(|a| a.to_string()).collect();
+    // le skill (plugin locale verso ~/.claude/skills) solo fuori dal muro: Skill lì è negato, e ~/.claude il sandbox non lo apre
+    if !t.meta.walled {
+        args.extend(["--plugin-dir".to_string(), plugin.display().to_string()]);
+    }
     args.extend(["--effort".into(), cfg.effort.clone()]);
     args.extend([if plan.resume { "--resume" } else { "--session-id" }.to_string(), plan.id.clone()]);
     if t.meta.walled {
         args.extend(["--max-budget-usd".into(), format!("{:.2}", cfg.guest_budget_usd)]);
     }
-    // nessun MCP: da un gruppo si leggerebbero le chat degli altri
-    args.extend(["--mcp-config".into(), "{\"mcpServers\": {}}".into(), "--settings".into(), settings.to_string()]);
+    // nessun MCP, salvo i server della regola del gruppo (`mcp_config`): da un gruppo si leggerebbero le chat degli altri
+    args.extend(["--mcp-config".into(), mcp, "--settings".into(), settings.to_string()]);
     // il Bash dell'agente eredita il turno: `send` sa a quale chat rispondere (03/11: senza, gli ospiti restavano senza risposta)
-    let mut env: Vec<(String, String)> = [("JARVIS_TURN_ID", t.id.to_string()), ("JARVIS_TURN_CHANNEL", t.channel.into()), ("JARVIS_TURN_CHAT", t.chat.into()), ("JARVIS_TURN_THREAD", t.thread.unwrap_or("").into()),
-        ("JARVIS_ORIGIN_TOPIC_ID", origin_topic_id(&home, t.key, t.meta.owner, t.chat_type))]
-        .into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-    env.extend(wall_env(t.meta.walled));
-    let spec = crate::detach_run::Spec { main: crate::detach_run::Proc { program: claude, args, env, cwd: Some(ws.display().to_string()), secret_env: Vec::new() }, bridge };
+    let env = [("JARVIS_TURN_ID", t.id.to_string()), ("JARVIS_TURN_CHANNEL", t.channel.into()), ("JARVIS_TURN_CHAT", t.chat.into()), ("JARVIS_TURN_THREAD", t.thread.unwrap_or("").into()),
+        ("JARVIS_ORIGIN_TOPIC_ID", origin_topic_id(&home, t.key, t.meta.owner, t.chat_type)),
+        // l'hook wall.mjs eredita l'ambiente di claude: ammette `mcp__<nome>__*` solo per questi nomi. Sempre impostata,
+        // anche vuota, così un valore rimasto nell'ambiente del servizio non apre niente
+        ("JARVIS_WALL_MCP", mcp_names.clone())]
+        .into_iter().map(|(k, v)| (k.to_string(), v)).collect::<Vec<_>>();
+    let mut env = [env, wall_env(t.meta.walled), wall_mcp_env(t.meta.walled, !mcp_names.is_empty())].concat();
+    // l'hook wall.mjs eredita l'ambiente di claude: le cartelle e gli allegati del turno li fissa il motore, non l'ospite
+    if let Some(sc) = &scope {
+        env.push(("JARVIS_GUEST_DIRS".into(), lines(&sc.dirs)));
+        env.push(("JARVIS_GUEST_FILES".into(), lines(&sc.files)));
+        // il percorso del binario (non un segreto): l'hook lo riporta allo shim se l'ospite lo cita
+        env.push(("JARVIS_CHANNELS_BIN".into(), exe()));
+    }
+    let cwd = scope.as_ref().map_or(ws.clone(), |sc| sc.work.clone());
+    // nel muro claude gira tutto in sandbox-exec, con un ambiente a elenco: vedi `walled_claude_env`
+    let (program, args, env, env_clear) = match (&sandbox_profile, &scope) {
+        (Some((profile, real, g)), Some(sc)) => {
+            let full = [vec!["-f".to_string(), profile.display().to_string(), real.display().to_string()], args].concat();
+            ("/usr/bin/sandbox-exec".to_string(), full, [walled_claude_env(&sc.work, g, profile.parent().unwrap_or(&dir)), env].concat(), true)
+        }
+        _ => (claude, args, env, false),
+    };
+    let spec = crate::detach_run::Spec {
+        main: crate::detach_run::Proc { program, args, env, cwd: Some(cwd.display().to_string()), secret_env: Vec::new(), env_clear },
+        bridge,
+        reap_mark,
+    };
     // il giro gira staccato dal servizio, con ingresso e uscita su file: un riavvio a metà non lo ferma, e il servizio
     // nuovo si riaggancia (sopra). La voce in inflight.json c'è prima che il giro parta
     // durante un ritorno a un binario di prima il turno non parte (resta in coda e lo prende chi riparte); un giro in più
@@ -2394,8 +2624,7 @@ fn close_cli(sessions_file: &Path, t: &Turn<'_>, inflight_file: &Path, key: &str
     // 993719: Marta ha dato l'ok, il muro gli ha scritto «procedo» e non è partito niente)
     match (t.meta.walled, res["session_id"].as_str(), since) {
         (true, Some(sid), Some(since)) => {
-            let file = std::fs::read_dir(exp("~/.claude/projects")).ok().into_iter().flatten().flatten()
-                .map(|d| d.path().join(format!("{sid}.jsonl"))).find(|p| p.exists());
+            let file = transcript_file(sid);
             let transcript = file.and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
             Ok(with_earlier_handoffs(&out, &transcript, since))
         }
@@ -2487,7 +2716,7 @@ pub fn cli_session(previous: Option<&str>, interrupted: Option<&str>, fresh: &st
 }
 
 fn transcript_exists(sid: &str) -> bool {
-    std::fs::read_dir(exp("~/.claude/projects")).into_iter().flatten().flatten().any(|d| d.path().join(format!("{sid}.jsonl")).exists())
+    transcript_file(sid).is_some()
 }
 
 /// Il messaggio per riprendere un turno interrotto: porta anche quello di partenza, se il riavvio è caduto prima che entrasse.
@@ -2525,8 +2754,14 @@ pub fn sweep_wall_profiles(home: &Path) -> usize {
     let mut gone = 0;
     for e in std::fs::read_dir(home).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(port) = name.strip_prefix("wall-").and_then(|r| r.split_once(".sb")).map(|(p, _)| p) else { continue };
-        if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || home.join("gh").join(format!("send-{port}.url")).exists() {
+        let Some((port, kind)) = name.strip_prefix("wall-").and_then(|r| r.split_once('.')) else { continue };
+        if !(kind == "mark" || kind.starts_with("sb")) || port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || home.join("gh").join(format!("send-{port}.url")).exists() {
+            continue;
+        }
+        // a turn whose bridge is gone without its own end (stopped at the deadline, killed): what it left running in its
+        // sandbox goes here (`wall_reap`), and the two files with it
+        if kind == "mark" {
+            crate::wall_reap::reap(home, port);
             continue;
         }
         if std::fs::remove_file(e.path()).is_ok() {
@@ -2534,6 +2769,75 @@ pub fn sweep_wall_profiles(home: &Path) -> usize {
         }
     }
     gone
+}
+
+/// La configurazione isolata di Claude Code per un gruppo murato (CLAUDE_CONFIG_DIR): sessioni, file temporanei e stato
+/// di claude, una per gruppo, fuori dalle cartelle che l'ospite raggiunge da Bash.
+pub fn guest_claude_dir(home: &Path, channel: &str, chat: &str) -> PathBuf {
+    let name = guest_dir(home, channel, chat).file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    home.join("guest-claude").join(name)
+}
+
+fn transcript_in(projects: &Path, sid: &str) -> bool {
+    std::fs::read_dir(projects).into_iter().flatten().flatten().any(|d| d.path().join(format!("{sid}.jsonl")).exists())
+}
+
+/// La porta del proxy degli account (ANTHROPIC_BASE_URL del servizio), se è su 127.0.0.1 o localhost.
+fn accounts_port() -> Option<u16> {
+    let raw = std::env::var("ANTHROPIC_BASE_URL").ok()?;
+    let rest = raw.strip_prefix("http://")?;
+    let hostport = rest.split('/').next()?;
+    let (host, port) = hostport.rsplit_once(':')?;
+    (host == "127.0.0.1" || host == "localhost").then_some(())?;
+    port.parse().ok()
+}
+
+/// L'ambiente intero del claude murato, a elenco: nessuna variabile del servizio (token, identità git, segreti) passa.
+/// - HOME è la configurazione del gruppo, ZDOTDIR una cartella vuota del giro: la shell di claude non legge file che
+///   l'ospite scrive (un .zshrc nella cartella di lavoro girerebbe nel sandbox di claude, più largo di quello del Bash);
+/// - GIT_DIR inesistente: claude non esegue git sulla cartella dell'ospite (un core.fsmonitor lì è un comando), e il
+///   prompt non porta più «Git user: <proprietario>»;
+/// - la rete di claude (WebFetch, server MCP) esce dal proxy del ponte, che apre solo indirizzi pubblici;
+/// - ANTHROPIC_API_KEY è un segnaposto, non un token: la chiave vera la mette il proxy degli account.
+pub fn walled_claude_env(work: &Path, cfg_dir: &Path, run: &Path) -> Vec<(String, String)> {
+    // non serve che esista: zsh non ci trova niente da leggere
+    let zdot = run.join("zdot");
+    let tmp = cfg_dir.join("tmp").display().to_string();
+    let base = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_default();
+    let proxy = crate::detach_run::BRIDGE_PROXY;
+    let _ = work;
+    [
+        ("HOME", cfg_dir.display().to_string()),
+        ("ZDOTDIR", zdot.display().to_string()),
+        ("SHELL", "/bin/zsh".into()),
+        ("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin".into()),
+        ("LANG", "en_US.UTF-8".into()),
+        ("TMPDIR", tmp.clone()),
+        ("CLAUDE_CODE_TMPDIR", tmp),
+        ("CLAUDE_CONFIG_DIR", cfg_dir.display().to_string()),
+        ("ANTHROPIC_BASE_URL", base),
+        ("ANTHROPIC_API_KEY", "jarvis-walled-turn".into()),
+        // il ponte del turno (lo conosce già l'hook): i comandi Bash passano da lì
+        ("JARVIS_BRIDGE_URL", crate::detach_run::BRIDGE_URL.into()),
+        ("HTTPS_PROXY", proxy.into()),
+        ("HTTP_PROXY", proxy.into()),
+        ("NO_PROXY", "127.0.0.1,localhost".into()),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+        ("GIT_DIR", "/nonexistent/jarvis-walled".into()),
+        ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
+        ("GIT_CONFIG_NOSYSTEM", "1".into()),
+        ("OPENSSL_CONF", "/private/etc/ssl/openssl.cnf".into()),
+        ("SSL_CERT_FILE", "/private/etc/ssl/cert.pem".into()),
+    ].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
+/// Dove sta il codice che gira fuori dal muro: gli strumenti del muro, il binario, group-guard (la policy configurata).
+/// Le `paths` di un gruppo non ci possono entrare (`path_refusal`); la cartella del servizio la aggiunge `guest_scope`.
+fn outside_code(cfg: &EngineCfg) -> Vec<PathBuf> {
+    let mut out = vec![tools_dir()];
+    out.extend(std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)));
+    out.extend(cfg.policy.as_deref().map(exp).and_then(|p| p.parent().map(Path::to_path_buf)));
+    out
 }
 
 /// wall.mjs e bridge.mjs stanno accanto al binario installato, o in tools/ del repo.
@@ -2562,10 +2866,54 @@ fn shell_quote(s: &str) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    /// Il `--mcp-config` del muro: vuoto come sempre senza server; con la regola solo server http su https, con nomi
+    /// che non confondono il prefisso `mcp__<nome>__` di wall.mjs.
+    #[test]
+    fn mcp_config_is_empty_by_default_and_takes_only_https_servers() {
+        use crate::rules::McpServer;
+        use std::collections::BTreeMap;
+        assert_eq!(mcp_config(&BTreeMap::new()).unwrap(), ("{\"mcpServers\": {}}".to_string(), String::new()));
+        let http = |url: &str| McpServer { kind: "http".into(), url: url.into() };
+        let two = BTreeMap::from([("crm".to_string(), http("https://a.example/mcp")), ("b-2".to_string(), http("https://b.example/mcp"))]);
+        let (cfg, names) = mcp_config(&two).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&cfg).unwrap(), json!({"mcpServers": {"crm": {"type": "http", "url": "https://a.example/mcp"}, "b-2": {"type": "http", "url": "https://b.example/mcp"}}}));
+        assert_eq!(names, "b-2,crm");
+        for (name, server) in [("a__b", http("https://x.example/")), ("_a", http("https://x.example/")), ("a,b", http("https://x.example/")), ("", http("https://x.example/")),
+            ("crm", http("http://x.example/")), ("crm", http("https://")), ("crm", McpServer { kind: "stdio".into(), url: "https://x.example/".into() })] {
+            assert!(mcp_config(&BTreeMap::from([(name.to_string(), server.clone())])).is_err(), "{name} {server:?}");
+        }
+    }
+
+    /// Le `paths` di un gruppo: mai dove gira codice fuori dal muro né dove stanno le configurazioni (14/12, il 904 di
+    /// prova apriva group-guard, che il ponte importava: l'ospite poteva riscriverlo e farlo girare fuori).
+    #[test]
+    fn group_paths_refuse_code_run_outside_the_wall_and_private_config() {
+        let h = Path::new("/Users/u");
+        let protected = [PathBuf::from("/Users/u/Projects/Jarvis/group-guard"), PathBuf::from("/Users/u/Library/Application Support/jc"), PathBuf::from("/Users/u/src/channels/tools")];
+        for bad in ["/Users/u", "/Users", "/", "/opt/homebrew", "/tmp/x", "/Users/u/.claude", "/Users/u/.claude/skills", "/Users/u/.topics/agents", "/Users/u/.local/share",
+            "/Users/u/Library/Preferences", "/Users/u/Projects", "/Users/u/Projects/Jarvis", "/Users/u/Projects/Jarvis/group-guard", "/Users/u/Projects/Jarvis/group-guard/bin",
+            "/Users/u/src", "/Users/u/src/channels/tools/x"] {
+            assert!(path_refusal(Path::new(bad), h, &protected).is_some(), "{bad} doveva essere rifiutata");
+        }
+        for ok in ["/Users/u/Projects/Clienti/gestionale", "/Users/u/Projects/Jarvis/viaggi", "/Users/u/Documents/condivisa"] {
+            assert_eq!(path_refusal(Path::new(ok), h, &protected), None, "{ok}");
+        }
+    }
+
+    /// La ricerca degli strumenti si spegne solo nei turni murati con server MCP.
+    #[test]
+    fn wall_mcp_env_only_for_walled_turns_with_servers() {
+        assert_eq!(wall_mcp_env(true, true), vec![("ENABLE_TOOL_SEARCH".to_string(), "false".to_string())]);
+        assert!(wall_mcp_env(true, false).is_empty());
+        assert!(wall_mcp_env(false, true).is_empty(), "il proprietario resta com'è");
+    }
 
     #[test]
     fn wall_env_only_for_walled_turns() {
-        assert_eq!(wall_env(true), vec![("CLAUDE_CODE_DISABLE_FILE_MENTIONS".to_string(), "1".to_string())]);
+        let env = wall_env(true);
+        assert!(env.contains(&("CLAUDE_CODE_DISABLE_FILE_MENTIONS".to_string(), "1".to_string())));
+        // without it the owner's git identity and the commits of the agent's home reached every guest prompt (14/12)
+        assert!(env.contains(&("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS".to_string(), "1".to_string())));
         assert!(wall_env(false).is_empty());
     }
 
@@ -3065,12 +3413,9 @@ pub(crate) mod tests {
         assert!(stdin2.contains("<ripresa>") && stdin2.contains("mandami il riepilogo"), "{stdin2}");
     }
 
-    /// Il sandbox degli ospiti parte con la rete chiusa (le porte del turno le apre wall.mjs), e l'elenco di base porta solo registri e GitHub.
+    /// L'elenco di base dei domini degli ospiti porta solo registri e GitHub (la rete chiusa del sandbox la prova wall.test.mjs).
     #[test]
     fn the_wall_lets_the_network_out_only_through_the_bridge() {
-        assert!(WALL_NETWORK.starts_with("(deny network-outbound)"));
-        assert!(!WALL_NETWORK.contains("localhost") && !WALL_NETWORK.contains("unix-socket") && !WALL_NETWORK.contains("(allow"));
-        assert!(WALL_NETWORK.contains("mDNSResponder"));
         let cfg: EngineCfg = serde_json::from_str(r#"{"agents": {}}"#).unwrap();
         assert!(cfg.guest_domains.contains(&"github.com".to_string()) && cfg.guest_domains.contains(&"npmjs.org".to_string()));
         let mine: EngineCfg = serde_json::from_str(r#"{"agents": {}, "guest_domains": ["quadra.example.org"]}"#).unwrap();

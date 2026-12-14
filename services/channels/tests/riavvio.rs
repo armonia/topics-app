@@ -196,8 +196,8 @@ struct Bench {
 // SIGTERM (2 s per l'invio a metà); con 6 s il turno finiva prima e la prova non provava niente
 const CLAUDE: &str = "#!/bin/sh\nmode=new; sid=''; prev=''\nfor a in \"$@\"; do case \"$prev\" in --resume) mode=resume; sid=$a;; --session-id) sid=$a;; esac; prev=$a; done\n\
      cat > /dev/null\necho \"start $$ $mode\" >> \"$CALLS\"\n\
-     mkdir -p \"$HOME/.claude/projects/p\"; echo '{\"type\":\"user\"}' >> \"$HOME/.claude/projects/p/$sid.jsonl\"\n\
-     \"$JC\" s \"PARTE1 dal muro\" >/dev/null\nsleep 25\n\"$JC\" s \"PARTE2 dal muro\" >/dev/null\necho \"end $$\" >> \"$CALLS\"\n\
+     mkdir -p \"$PROJ/p\"; echo '{\"type\":\"user\"}' >> \"$PROJ/p/$sid.jsonl\"\n\
+     jc s \"PARTE1 dal muro\" >/dev/null\nsleep 25\njc s \"PARTE2 dal muro\" >/dev/null\necho \"end $$\" >> \"$CALLS\"\n\
      printf '{\"subtype\":\"success\",\"is_error\":false,\"result\":\"testo finale privato\",\"session_id\":\"%s\"}' \"$sid\"\n";
 
 /// Un claude finto che lavora 12 s quando parte nella modalità `when` («new» o «resume») e risponde subito nell'altra,
@@ -206,7 +206,7 @@ fn claude_with(when: &str, result: &str) -> String {
     format!(
         "#!/bin/bash\nmode=new; sid=''; prev=''\nfor a in \"$@\"; do case \"$prev\" in --resume) mode=resume; sid=$a;; --session-id) sid=$a;; esac; prev=$a; done\n\
          cat > /dev/null\necho \"start $$ $mode\" >> \"$CALLS\"\n\
-         mkdir -p \"$HOME/.claude/projects/p\"; echo '{{\"type\":\"user\"}}' >> \"$HOME/.claude/projects/p/$sid.jsonl\"\n\
+         mkdir -p \"$PROJ/p\"; echo '{{\"type\":\"user\"}}' >> \"$PROJ/p/$sid.jsonl\"\n\
          [ \"$mode\" = {when} ] && sleep 12\necho \"end $$\" >> \"$CALLS\"\nprintf '{result}' \"$sid\"\n"
     )
 }
@@ -226,8 +226,15 @@ impl Bench {
         let calls = base.join("calls.log");
         std::fs::write(&calls, "").unwrap();
         let claude = base.join("claude");
-        // guest turns ask `claude --version` first (2.1.299 or later, see engine::guest_claude_check)
-        std::fs::write(&claude, script.replacen('\n', "\n[ \"$1\" = --version ] && { echo '2.1.339 (Claude Code)'; exit 0; }\n", 1)).unwrap();
+        // guest turns ask `claude --version` first (2.1.299 or later, see engine::guest_claude_check). Nel muro claude gira
+        // nel suo sandbox con l'ambiente del motore (niente CALLS né JC): registra nella sua configurazione isolata e
+        // manda con `jc s` passando dal ponte, come il Bash vero (run-client.mjs)
+        let tools_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools");
+        let prelude = format!("\n[ \"$1\" = --version ] && {{ echo '2.1.339 (Claude Code)'; exit 0; }}\n\
+            if [ -n \"$JARVIS_BRIDGE_URL\" ]; then CALLS=\"$CLAUDE_CONFIG_DIR/calls.log\"; PROJ=\"$CLAUDE_CONFIG_DIR/projects\"\n\
+              jc() {{ node '{client}' \"$JARVIS_BRIDGE_URL\" \"$(printf 'jc %s \"%s\"' \"$1\" \"$2\" | /usr/bin/base64)\" \"$(printf %s \"$PWD\" | /usr/bin/base64)\"; }}\n\
+            else PROJ=\"$HOME/.claude/projects\"; jc() {{ \"$JC\" \"$@\"; }}; fi\n", client = tools_dir.join("run-client.mjs").display());
+        std::fs::write(&claude, script.replacen('\n', &prelude, 1)).unwrap();
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
         let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools");
         let cfg = json!({"channels": {"finto": {"base": format!("http://127.0.0.1:{port}/botfinto")}},
@@ -251,12 +258,16 @@ impl Bench {
             ("JARVIS_QUADRA_URL".into(), String::new()),
             // the bench stands in for a confined machine: its guest turns are fake and read no secret
             ("JC_ALLOW_UNCONFINED_GUESTS".into(), "1".into()),
+            // claude murato parla col proxy degli account (qui nessuno: il claude è finto)
+            ("ANTHROPIC_BASE_URL".into(), "http://127.0.0.1:9".into()),
         ];
         Bench { home, env, child: None }
     }
 
+    /// Le partenze del claude finto: fuori dal muro nel file del banco, nel muro nella configurazione isolata del gruppo.
     fn calls(&self) -> String {
-        std::fs::read_to_string(self.home.parent().unwrap().join("calls.log")).unwrap_or_default()
+        let guests = std::fs::read_dir(self.home.join("guest-claude")).into_iter().flatten().flatten().map(|d| d.path().join("calls.log"));
+        std::iter::once(self.home.parent().unwrap().join("calls.log")).chain(guests).map(|f| std::fs::read_to_string(f).unwrap_or_default()).collect()
     }
 
     fn db(&self) -> rusqlite::Connection {
@@ -576,7 +587,8 @@ fn a_restart_during_the_fresh_round_after_the_budget_does_not_pay_a_third_round(
     let budget = r#"{\"subtype\":\"error_max_budget_usd\",\"is_error\":true,\"result\":\"\",\"session_id\":\"%s\"}"#;
     let mut b = Bench::with("tetto", port, json!([]), &claude_with("new", budget));
     std::fs::write(b.home.join("sessions.json"), r#"{"k-tetto": "sess-vecchia"}"#).unwrap();
-    let transcripts = b.home.parent().unwrap().join("userhome/.claude/projects/p");
+    // la sessione murata sta nella configurazione isolata del gruppo (una in ~/.claude riparte nuova)
+    let transcripts = jarvis_channels::engine::guest_claude_dir(&b.home, "finto", "g").join("projects/p");
     std::fs::create_dir_all(&transcripts).unwrap();
     std::fs::write(transcripts.join("sess-vecchia.jsonl"), "").unwrap();
     b.seed_turn("k-tetto", "-", json!({"agent": "main", "walled": true, "sender_id": "x", "sender_name": "Ospite"}));
@@ -695,8 +707,9 @@ async fn a_round_given_up_at_its_deadline_leaves_no_orphan_even_if_it_ignores_si
     let _ = std::fs::remove_dir_all(&dir);
     unsafe { std::env::set_var("JARVIS_CHANNELS_SELF", BIN) };
     let spec = jarvis_channels::detach_run::Spec {
-        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "trap '' TERM; echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![] },
+        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "trap '' TERM; echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![], ..Default::default() },
         bridge: None,
+        ..Default::default()
     };
     let mut run = jarvis_channels::detach_run::Run::start(&dir, &spec, None).unwrap();
     let waited = tokio::time::timeout(Duration::from_secs(2), run.wait()).await;
@@ -853,8 +866,9 @@ async fn a_finished_command_leaves_no_plain_background_child_but_keeps_a_nohup_o
     unsafe { std::env::set_var("JARVIS_CHANNELS_SELF", BIN) };
     let script = "sleep 301 & echo $! > \"$D/nudo\"; nohup sleep 302 >/dev/null 2>&1 & echo $! > \"$D/nohup\"; echo fatto";
     let spec = jarvis_channels::detach_run::Spec {
-        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![] },
+        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![], ..Default::default() },
         bridge: None,
+        ..Default::default()
     };
     let mut run = jarvis_channels::detach_run::Run::start(&dir, &spec, None).unwrap();
     let out = tokio::time::timeout(Duration::from_secs(10), run.wait()).await.unwrap();
@@ -1008,8 +1022,9 @@ async fn the_round_of_a_removed_job_is_stopped_at_its_limit() {
     let round = dir.join("giro");
     db.lock().unwrap().execute("INSERT INTO cron_runs (job, start, status, dir) VALUES ('tolto', 1, 'running', ?1)", [round.display().to_string()]).unwrap();
     let spec = jarvis_channels::detach_run::Spec {
-        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), round.display().to_string())], cwd: None, secret_env: vec![] },
+        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), round.display().to_string())], cwd: None, secret_env: vec![], ..Default::default() },
         bridge: None,
+        ..Default::default()
     };
     // il servizio di prima è morto: nessuno tiene il giro (niente Drop che lo fermi)
     std::mem::forget(jarvis_channels::detach_run::Run::start(&round, &spec, None).unwrap());
@@ -1087,7 +1102,7 @@ impl Cutover {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
         std::fs::write(root.join("repo/tools/cutover.sh"), script).unwrap();
-        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs"] {
+        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs", "guest-policy.mjs", "broker.mjs", "run-client.mjs"] {
             std::fs::copy(format!("{}/tools/{f}", env!("CARGO_MANIFEST_DIR")), root.join("repo/tools").join(f)).unwrap();
         }
         // un collegamento rigido (il binario dei test pesa 100 MB): `install` ne fa la sua copia, questo non si modifica

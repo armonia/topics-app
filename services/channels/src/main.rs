@@ -96,7 +96,7 @@ struct VoceConfig {
 
 fn usage() -> ! {
     eprintln!(
-        "uso: jarvis-channels run | thread chiudi|pausa|riprendi <id thread> [motivo] | send [testo] | send-to <canale> <chat> [--thread T] [--key K] [--fuori-turno] [testo] | revoke <canale> <chat> <id> | revoke <id in coda> | bg start|done|fail|ls | chats [nome] | health | resume < righe.jsonl | cron-list | cron-runs <id> [n] | cron-run <id> | job-fire < definizione.json | cron-pause-spent | migrate <openclaw-cron.json> <jobs.json> | import-whatsapp <cartella-baileys> <store.db> | echo <testo> | speak <testo> | fake-engine [prefisso] [secondi] [codice] | test-turn <chiave> dm|group [--walled] [--id N] testo | chiama [--prova] [chat|nome] [motivo]"
+        "uso: jarvis-channels run | thread chiudi|pausa|riprendi <id thread> [motivo] | send [testo] | send-to <canale> <chat> [--thread T] [--key K] [--fuori-turno] [testo] | revoke <canale> <chat> <id> | revoke <id in coda> | bg start|done|fail|ls | chats [nome] | health | resume < righe.jsonl | cron-list | cron-runs <id> [n] | cron-run <id> | job-fire < definizione.json | cron-pause-spent | migrate <openclaw-cron.json> <jobs.json> | import-whatsapp <cartella-baileys> <store.db> | echo <testo> | speak <testo> | fake-engine [prefisso] [secondi] [codice] | test-turn <chiave> dm|group [--walled] [--id N] [--config <file>] [--group-chat <canale>:<chat>] testo | chiama [--prova] [chat|nome] [motivo]"
     );
     std::process::exit(2)
 }
@@ -282,15 +282,39 @@ async fn main() {
                 }
             }
         }
-        // un turno vero sul motore, fuori dal servizio: `test-turn <chiave> dm|group [--walled] testo`
+        // un turno vero sul motore, fuori dal servizio e senza consegnare niente (canale «-»):
+        // `test-turn <chiave> dm|group [--walled] [--id N] [--config <file>] [--group-chat <canale>:<chat>] testo`
         Some("test-turn") if args.len() >= 4 => {
-            let walled = args.iter().any(|a| a == "--walled");
-            // --id N: lo stesso turno rilanciato, per provare la ripresa dopo un'interruzione
-            let id_at = args.iter().position(|a| a == "--id");
-            let id: Option<i64> = id_at.and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok());
-            let text = args[3..].iter().enumerate().filter(|(i, a)| *a != "--walled" && id_at.is_none_or(|p| i + 3 != p && i + 3 != p + 1)).map(|(_, a)| a.clone()).collect::<Vec<_>>().join(" ");
-            let meta = jarvis_channels::turn::Meta { agent: "main".into(), walled, owner: !walled, sender_id: "Prova".into(), ..Default::default() };
-            let t = jarvis_channels::engine::Turn { id: id.unwrap_or(-(store::now_ms())), key: &args[1], channel: "-", chat: "prova", thread: None, chat_type: &args[2], text: &text, meta: &meta };
+            let (mut walled, mut id, mut config, mut group_chat, mut words) = (false, None::<i64>, None::<String>, None::<String>, Vec::new());
+            let mut rest = args[3..].iter();
+            while let Some(a) = rest.next() {
+                match a.as_str() {
+                    "--walled" => walled = true,
+                    // --id N: lo stesso turno rilanciato, per provare la ripresa dopo un'interruzione
+                    "--id" => id = rest.next().and_then(|v| v.parse().ok()),
+                    "--config" => config = rest.next().cloned(),
+                    "--group-chat" => group_chat = rest.next().cloned(),
+                    _ => words.push(a.clone()),
+                }
+            }
+            let text = words.join(" ");
+            // con --group-chat il turno porta la chat del gruppo (la sua cartella di lavoro è quella), sul canale «-» che non consegna
+            let chat = group_chat.as_deref().and_then(|g| g.split_once(':')).map_or("prova".to_string(), |(_, c)| c.to_string());
+            let meta = match group_chat {
+                None => jarvis_channels::turn::Meta { agent: "main".into(), walled, owner: !walled, sender_id: "Prova".into(), ..Default::default() },
+                // la regola di quel gruppo, letta da --config (default config.json del servizio), passa per `admit` come un messaggio vero
+                Some(gc) => {
+                    let file = config.map(PathBuf::from).unwrap_or_else(|| home().join("config.json"));
+                    match test_turn_group_meta(&file, &gc, &args[2], &text) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            eprintln!("test-turn: {e}");
+                            std::process::exit(2)
+                        }
+                    }
+                }
+            };
+            let t = jarvis_channels::engine::Turn { id: id.unwrap_or(-(store::now_ms())), key: &args[1], channel: "-", chat: &chat, thread: None, chat_type: &args[2], text: &text, meta: &meta };
             match jarvis_channels::engine::run(&home(), &t).await {
                 Ok(out) => println!("{out}"),
                 Err(e) => {
@@ -312,6 +336,49 @@ async fn main() {
         }
         _ => usage(),
     }
+}
+
+/// Il turno di prova di un ospite in un gruppo della configurazione: le regole vengono da `file` (un config.json, basta
+/// la sua parte `rules`), il messaggio arriva da un mittente qualunque che menziona Jarvis. Il turno deve uscire murato:
+/// serve a provare ciò che il gruppo dà agli ospiti (sistema, strumenti tolti, server MCP) senza un canale vero.
+fn test_turn_group_meta(file: &Path, group_chat: &str, chat_type: &str, text: &str) -> Result<jarvis_channels::turn::Meta, String> {
+    if chat_type != "group" {
+        return Err("--group-chat vuole il tipo «group»".into());
+    }
+    let (channel, chat) = group_chat.split_once(':').filter(|(c, g)| !c.is_empty() && !g.is_empty()).ok_or("--group-chat vuole <canale>:<chat>")?;
+    let raw = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", file.display()))?;
+    let rules: Rules = serde_json::from_value(v.get("rules").or_else(|| v.get("regole")).cloned().unwrap_or_default()).map_err(|e| format!("{}: regole: {e}", file.display()))?;
+    // il server Discord della regola esatta, se ne ha uno: il messaggio di prova arriva da lì
+    let space = rules.groups.iter().find(|g| g.channel == channel && g.chat == chat).and_then(|g| g.space.clone());
+    let m = Inbound {
+        channel: channel.into(),
+        account: "default".into(),
+        space,
+        chat: chat.into(),
+        user: "prova-ospite".into(),
+        user_name: Some("Prova".into()),
+        chat_type: "group",
+        text: text.into(),
+        mentioned: true,
+        ..Default::default()
+    };
+    let a = rules.admit(&m).map_err(|why| format!("{group_chat}: messaggio non ammesso ({why})"))?;
+    if !a.walled {
+        return Err(format!("{group_chat}: il mittente di prova non risulta ospite (fiducia?), il turno non sarebbe murato"));
+    }
+    Ok(jarvis_channels::turn::Meta {
+        agent: a.agent,
+        model: a.model,
+        system: a.system,
+        denied: a.denied,
+        mcp: a.mcp,
+        paths: a.paths,
+        walled: true,
+        explicit_send_only: a.explicit_send_only,
+        sender_id: "Prova".into(),
+        ..Default::default()
+    })
 }
 
 fn db(home: &Path) -> store::Db {
@@ -806,11 +873,29 @@ async fn send_cmd(home: &Path, args: &[String]) {
     } else {
         args.join(" ")
     };
-    let (text, file) = jarvis_channels::media::take_media_lines(&text, file).unwrap_or_else(|why| {
-        println!("non mandato: {why}");
-        std::process::exit(2)
-    });
     let db = store::open(home.join("channels.sqlite").to_str().unwrap()).expect("channels.sqlite");
+    // dal muro una riga `MEDIA:` non allega mai: si toglie qui (la coda la allegherebbe), l'ospite lo legge e il registro
+    // lo annota. L'allegato degli ospiti è solo `--file`, che il ponte controlla e copia. Murato è il turno che la riga
+    // dice murato, o un invio con le cartelle del turno nell'ambiente (le mette il motore nel ponte): una delle due basta,
+    // così una riga del turno mancante non riapre gli allegati
+    let walled = jarvis_channels::turn::origin_walled(&db, &format!("invio:{id}")) || std::env::var_os("JARVIS_GUEST_DIRS").is_some();
+    let (text, file) = if walled {
+        let (text, dropped) = jarvis_channels::media::drop_media_lines(&text);
+        for p in &dropped {
+            store::note(&db, "allegato_dal_muro_tolto", &format!("turno:{id} MEDIA:{p}"));
+            println!("muro: allegato tolto, MEDIA:{p} (dal muro un file parte solo con --file)");
+        }
+        if text.trim().is_empty() && file.is_none() {
+            println!("non mandato: niente da mandare");
+            std::process::exit(2)
+        }
+        (text, file)
+    } else {
+        jarvis_channels::media::take_media_lines(&text, file).unwrap_or_else(|why| {
+            println!("non mandato: {why}");
+            std::process::exit(2)
+        })
+    };
     let thread = (!thread.is_empty()).then_some(thread.as_str());
     for line in jarvis_channels::turn::send_explicit(home, &db, &channel, &chat, thread, &id, &text, file.as_deref()).await {
         println!("{line}");

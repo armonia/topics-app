@@ -311,7 +311,7 @@ install|installa)
   # «installato» (16/11, fix dei gruppi Discord dato per installato e non lo era). Un sorgente più nuovo del binario ferma tutto
   fresh_check "$NEW" || exit 1
   # gli accessori si controllano prima del cambio: un cp che fallisce dopo il mv lasciava binario nuovo su disco e vecchio in memoria
-  for f in wall.mjs bridge.mjs quadra.mjs egress.mjs; do [ -r "$REPO/tools/$f" ] || { echo "manca $REPO/tools/$f: niente cambiato" >&2; exit 1; }; done
+  for f in wall.mjs bridge.mjs quadra.mjs egress.mjs guest-policy.mjs broker.mjs run-client.mjs; do [ -r "$REPO/tools/$f" ] || { echo "manca $REPO/tools/$f: niente cambiato" >&2; exit 1; }; done
   # on a machine that opens no channel on purpose (handed over, or `mac`) a binary that does not know roles would open
   # them all, whatever host-role says: refused before anything changes
   if no_channels_here && ! knows_roles "$NEW"; then
@@ -339,7 +339,7 @@ install|installa)
   [ -z "$START" ] || ensure_linger || { rm -f "$BIN.nuovo"; exit 1; }
   mv "$BIN.nuovo" "$BIN"
   # il muro dei gruppi (hook e ponte di Claude Code) sta accanto al binario
-  cp "$REPO/tools/wall.mjs" "$REPO/tools/bridge.mjs" "$REPO/tools/quadra.mjs" "$REPO/tools/egress.mjs" "$HOME_C/"
+  cp "$REPO/tools/wall.mjs" "$REPO/tools/bridge.mjs" "$REPO/tools/quadra.mjs" "$REPO/tools/egress.mjs" "$REPO/tools/guest-policy.mjs" "$REPO/tools/broker.mjs" "$REPO/tools/run-client.mjs" "$HOME_C/"
   # gli script chiamano `jarvis-channels …`
   mkdir -p "$BREW_BIN"
   ln -sfn "$BIN" "$BREW_BIN/jarvis-channels"

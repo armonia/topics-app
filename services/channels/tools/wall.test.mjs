@@ -1,94 +1,188 @@
 // nice -n 15 node --test tools/wall.test.mjs
-// Il muro degli ospiti: decisioni di wall.mjs su ingressi finti, e una prova viva con sandbox-exec.
+// Il muro degli ospiti: decisioni di wall.mjs su ingressi finti, e prove vive con sandbox-exec e il ponte vero.
+// Il muro è a elenco di cartelle permesse (guest-policy.mjs). Claude gira nel suo sandbox (claudeProfile); i comandi Bash
+// li esegue il ponte (bridge.mjs) nel sandbox del Bash (seatbeltProfile), con un ambiente a elenco.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as unixServer } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createInterface } from "node:readline";
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { claudeProfile, copyInside, ghProfile, guestRun } from "./guest-policy.mjs";
+import { explicitRepos, ghPlan, repoName } from "./broker.mjs";
 
-const WALL = path.join(path.dirname(fileURLToPath(import.meta.url)), "wall.mjs");
-const POLICY = path.join(process.env.HOME, "Projects/Jarvis/group-guard/policy.js");
-const { seatbeltProfile } = await import(POLICY);
-
-// le stesse righe di rete che il motore aggiunge: quelle nuove, e le vecchie che il servizio in esecuzione scrive ancora
-const NET_NEW = '(deny network-outbound)\n(deny network-outbound (literal "/private/var/run/mDNSResponder"))\n';
-const NET_OLD = '(deny network-outbound)\n(allow network-outbound (remote ip "localhost:*"))\n(allow network-outbound (remote unix-socket))\n(deny network-outbound (literal "/private/var/run/mDNSResponder"))\n';
-
-const BROKER_PORT = 41001;
+const TOOLS = path.dirname(fileURLToPath(import.meta.url));
+const WALL = path.join(TOOLS, "wall.mjs");
+const FAKE_BRIDGE = "http://127.0.0.1:41002/segreto";
 let root;
 
-// uno stato finto come quello di jarvis-channels: wall.sb e gh/send-N.url, gh/proxy-N.url
-function makeState(net = NET_OLD, { send = 41002, proxy = 41003 } = {}) {
+// uno stato finto come quello di jarvis-channels: guest-bin e la cartella di un gruppo
+function makeState() {
   const dir = mkdtempSync(path.join(root, "st-"));
   mkdirSync(path.join(dir, "gh"));
-  writeFileSync(path.join(dir, "wall.sb"), seatbeltProfile([]) + net);
-  if (send) writeFileSync(path.join(dir, "gh", `send-${BROKER_PORT}.url`), `http://127.0.0.1:${send}/segreto\n`);
-  if (proxy) writeFileSync(path.join(dir, "gh", `proxy-${BROKER_PORT}.url`), `http://127.0.0.1:${proxy}\n`);
-  return dir;
+  mkdirSync(path.join(dir, "guest-bin"));
+  const work = path.join(dir, "guest", "discord-1");
+  mkdirSync(path.join(work, ".tmp"), { recursive: true });
+  writeFileSync(path.join(work, "dentro.txt"), "contenuto di dentro\n");
+  return { dir, work: realpathSync(work) };
 }
 
-function hook(input, dir) {
-  const args = [WALL, POLICY, path.join(dir ?? root, "wall.sb"), `http://127.0.0.1:${BROKER_PORT}`];
+// `dirs` e `files` come li passa il motore (JARVIS_GUEST_DIRS, JARVIS_GUEST_FILES); sempre impostate, così l'ambiente
+// di chi lancia i test non conta
+function hook(input, st, { mcp = "", dirs, files = [], args, raw } = {}) {
+  const argv = args ?? [WALL, "v3", FAKE_BRIDGE];
+  const env = { ...process.env, JARVIS_WALL_MCP: mcp, JARVIS_GUEST_DIRS: (dirs ?? [st.work]).join("\n"), JARVIS_GUEST_FILES: files.join("\n") };
   return new Promise((ok) => {
-    const p = execFile("node", args, { timeout: 30_000 }, (err, stdout) => {
-      const o = stdout ? JSON.parse(stdout).hookSpecificOutput : null;
-      ok(o);
-    });
-    p.stdin.end(JSON.stringify({ cwd: "/Users/user/Projects", ...input }));
+    const p = execFile("node", argv, { timeout: 30_000, env }, (err, stdout) => ok(stdout ? JSON.parse(stdout).hookSpecificOutput : null));
+    p.stdin.end(raw ?? JSON.stringify({ cwd: st.work, ...input }));
   });
 }
-const bash = (command, dir) => hook({ tool_name: "Bash", tool_input: { command } }, dir);
-const fetchUrl = (url) => hook({ tool_name: "WebFetch", tool_input: { url, prompt: "x" } });
-const profileOf = (o) => o.updatedInput.command.match(/sandbox-exec -f '([^']+)'/)[1];
+const call = (tool, tool_input, st, opts) => hook({ tool_name: tool, tool_input }, st, opts);
+const denied = (o, re = /^muro: .* è fuori dalle cartelle di questo gruppo/) => {
+  assert.equal(o?.permissionDecision, "deny", JSON.stringify(o));
+  assert.match(o.permissionDecisionReason, re);
+};
 
-before(() => { root = mkdtempSync(path.join(tmpdir(), "wall-test-")); });
+let st, outside;
+before(() => {
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), "wall-test-")));
+  st = makeState();
+  outside = path.join(root, "fuori.txt");
+  writeFileSync(outside, "segreto di fuori\n");
+});
 after(() => rmSync(root, { recursive: true, force: true }));
 
-for (const [label, net] of [["profilo di base vecchio", NET_OLD], ["profilo di base nuovo", NET_NEW]]) {
-  test(`Bash: il profilo stretto ha esattamente le tre porte (${label})`, async () => {
-    const dir = makeState(net);
-    const o = await bash("ls", dir);
-    assert.equal(o.permissionDecision, "allow");
-    const file = profileOf(o);
-    assert.equal(file, path.join(dir, `wall-${BROKER_PORT}.sb`)); // stessa cartella: media/ e gh/ si ritrovano da lì
-    assert.equal(statSync(file).mode & 0o777, 0o600);
-    const sb = readFileSync(file, "utf8");
-    const allows = sb.split("\n").filter((l) => /^\(allow network/.test(l));
-    assert.deepEqual(allows, [41001, 41002, 41003].map((p) => `(allow network-outbound (remote ip "localhost:${p}"))`));
-    assert.ok(!sb.includes("localhost:*") && !sb.includes("unix-socket"));
-    assert.ok(sb.includes("(deny network-outbound)\n") && sb.includes("mDNSResponder"));
-    // il resto del profilo (i file negati) resta quello di policy.js
-    assert.ok(sb.includes("(deny file-read* file-write*"));
-    assert.match(o.updatedInput.command, /HTTPS_PROXY='http:\/\/127\.0\.0\.1:41003'/);
-    assert.match(o.updatedInput.command, /JC_SEND='http:\/\/127\.0\.0\.1:41002\/segreto'/);
-  });
-}
-
-test("Bash: senza il file del proxy, del ponte di invio o del profilo il turno è negato", async () => {
-  for (const [what, dir] of [["proxy", makeState(NET_OLD, { proxy: 0 })], ["invio", makeState(NET_OLD, { send: 0 })]]) {
-    const o = await bash("ls", dir);
-    assert.equal(o.permissionDecision, "deny", what);
-    assert.match(o.permissionDecisionReason, /^muro: Bash chiuso perché la rete del turno non è pronta/);
-    assert.ok(!existsSync(path.join(dir, `wall-${BROKER_PORT}.sb`)));
+test("file: Read e scritture solo nella cartella del gruppo", async () => {
+  assert.equal(await call("Read", { file_path: path.join(st.work, "dentro.txt") }, st), null); // nessuna decisione = via libera
+  assert.equal(await call("Write", { file_path: path.join(st.work, "nuovo.txt"), content: "x" }, st), null);
+  assert.equal(await call("Edit", { file_path: path.join(st.work, "dentro.txt"), old_string: "a", new_string: "b" }, st), null);
+  for (const p of [outside, "../../fuori.txt", path.join(homedir(), ".ssh/known_hosts"), path.join(homedir(), ".zsh_history"), path.join(homedir(), "Documents/x.txt"), "~/Desktop/x.txt", "/etc/hosts"]) {
+    denied(await call("Read", { file_path: p }, st));
   }
-  const vuoto = mkdtempSync(path.join(root, "vuoto-"));
-  assert.equal((await bash("ls", vuoto)).permissionDecision, "deny");
+  denied(await call("Write", { file_path: outside, content: "x" }, st));
+  denied(await call("Edit", { file_path: outside, old_string: "a", new_string: "b" }, st));
+  denied(await call("MultiEdit", { file_path: outside, edits: [] }, st));
+  denied(await call("NotebookEdit", { notebook_path: path.join(root, "n.ipynb"), new_source: "x" }, st));
 });
 
-test("Bash: una riga di rete inattesa nel profilo di base nega, non si indovina", async () => {
-  for (const extra of ["(allow network-outbound)\n", '(allow network* (remote tcp "*:443"))\n', '(allow network-outbound (literal "/var/run/agent.sock"))\n']) {
-    const dir = makeState(NET_OLD + extra);
-    const o = await bash("ls", dir);
-    assert.equal(o.permissionDecision, "deny", extra);
-    assert.match(o.permissionDecisionReason, /riga di rete inattesa/);
-  }
-  const dir = makeState("");
-  assert.match((await bash("ls", dir)).permissionDecisionReason, /non chiude la rete/);
+test("file: un collegamento nella cartella che porta fuori resta fuori", async () => {
+  symlinkSync(outside, path.join(st.work, "link.txt"));
+  symlinkSync(root, path.join(st.work, "link-dir"));
+  denied(await call("Read", { file_path: path.join(st.work, "link.txt") }, st));
+  denied(await call("Read", { file_path: path.join(st.work, "link-dir", "fuori.txt") }, st));
+  denied(await call("Write", { file_path: path.join(st.work, "link-dir", "nuovo.txt"), content: "x" }, st));
+  denied(await call("LS", { path: path.join(st.work, "link-dir") }, st));
+  denied(await call("Grep", { pattern: "segreto", path: path.join(st.work, "link-dir") }, st));
 });
+
+test("file: un collegamento verso un file che non c'è non si apre né si scrive", async () => {
+  symlinkSync(path.join(root, "non-ancora.txt"), path.join(st.work, "rotto.txt"));
+  symlinkSync(path.join(root, "cartella-che-non-c-e"), path.join(st.work, "rotto-dir"));
+  denied(await call("Write", { file_path: path.join(st.work, "rotto.txt"), content: "x" }, st), /collegamento che non porta da nessuna parte/);
+  denied(await call("Write", { file_path: path.join(st.work, "rotto-dir", "nuovo.txt"), content: "x" }, st), /collegamento che non porta da nessuna parte/);
+  denied(await call("Read", { file_path: path.join(st.work, "rotto.txt") }, st), /collegamento che non porta da nessuna parte/);
+  assert.ok(!existsSync(path.join(root, "non-ancora.txt")));
+  // un file nuovo in una sottocartella nuova resta dentro
+  assert.equal(await call("Write", { file_path: path.join(st.work, "nuova", "sotto", "f.txt"), content: "x" }, st), null);
+});
+
+test("Skill nel muro è negato: carica testi da ~/.claude/skills", async () => {
+  denied(await call("Skill", { skill: "solido" }, st), /lo strumento Skill non è disponibile/);
+});
+
+test("send --file: si copia proprio il file controllato, mai uno di fuori", async () => {
+  const out = path.join(root, "copie");
+  const ok = copyInside(path.join(st.work, "dentro.txt"), { dirs: [st.work] }, out);
+  assert.ok(ok.copy && readFileSync(ok.copy, "utf8") === "contenuto di dentro\n", JSON.stringify(ok));
+  assert.match(copyInside(outside, { dirs: [st.work] }, out).error, /fuori dalle cartelle/);
+  symlinkSync(outside, path.join(st.work, "manda-link.txt"));
+  assert.match(copyInside(path.join(st.work, "manda-link.txt"), { dirs: [st.work] }, out).error, /fuori dalle cartelle/);
+  const a = path.join(st.work, "manda-a.txt");
+  writeFileSync(a, "a");
+  linkSync(a, path.join(st.work, "manda-b.txt"));
+  assert.match(copyInside(a, { dirs: [st.work] }, out).error, /più nomi/);
+  assert.match(copyInside(path.join(st.work, "non-c-e.txt"), { dirs: [st.work] }, out).error, /non esiste/);
+});
+
+test("file: ricerche solo dentro, niente «..» negli schemi", async () => {
+  assert.equal(await call("Glob", { pattern: "**/*.txt" }, st), null);
+  assert.equal(await call("Grep", { pattern: "contenuto" }, st), null);
+  assert.equal(await call("LS", { path: st.work }, st), null);
+  denied(await call("Glob", { pattern: "../../*" }, st), /niente «\.\.»/);
+  denied(await call("Grep", { pattern: "x", glob: "../**/*.md" }, st), /niente «\.\.»/);
+  denied(await call("Glob", { pattern: path.join(root, "**/*") }, st));
+  denied(await call("Grep", { pattern: "segreto", path: root }, st));
+  denied(await call("LS", { path: "/" }, st));
+});
+
+test("file: gli allegati del turno si leggono uno per uno, gli altri no", async () => {
+  const media = path.join(root, "media", "in");
+  mkdirSync(media, { recursive: true });
+  const mine = path.join(media, "1-mio.jpg");
+  const other = path.join(media, "2-altro-gruppo.jpg");
+  writeFileSync(mine, "jpg");
+  writeFileSync(other, "jpg");
+  assert.equal(await call("Read", { file_path: mine }, st, { files: [mine] }), null);
+  denied(await call("Read", { file_path: other }, st, { files: [mine] }));
+  denied(await call("Write", { file_path: mine, content: "x" }, st, { files: [mine] }));
+  denied(await call("Glob", { pattern: path.join(media, "*") }, st, { files: [mine] }));
+});
+
+test("file: un file con più nomi (link fisico) non si apre", async () => {
+  const a = path.join(st.work, "uno.txt");
+  writeFileSync(a, "uno\n");
+  linkSync(a, path.join(st.work, "due.txt"));
+  denied(await call("Read", { file_path: path.join(st.work, "due.txt") }, st), /più nomi/);
+});
+
+test("muro: argomenti di prima, nessuna cartella o un errore negano", async () => {
+  for (const args of [[WALL, "/x/policy.js", path.join(st.dir, "wall.sb"), "http://127.0.0.1:1"], [WALL, "v2", st.dir, "http://127.0.0.1:1"], [WALL, "v3"]]) {
+    denied(await call("Read", { file_path: path.join(st.work, "dentro.txt") }, st, { args }), /versione precedente/);
+  }
+  denied(await call("Bash", { command: "ls" }, st, { args: [WALL, "v3", "http://10.0.0.1:41002/x"] }), /ponte del turno non è pronto/);
+  denied(await call("Read", { file_path: path.join(st.work, "dentro.txt") }, st, { dirs: [] }), /non ha una cartella di lavoro/);
+  denied(await call("Bash", { command: "ls" }, st, { dirs: [] }), /non ha una cartella di lavoro/);
+  // per Claude Code un hook che esce male lascia passare: qui ogni errore diventa un diniego
+  denied(await hook(null, st, { raw: "non è json" }), /controllo non riuscito/);
+  denied(await call("Monitor", { command: "cat /etc/passwd" }, st), /non è disponibile/);
+});
+
+// Il CRM solo nel suo canale: i suoi strumenti passano solo se il motore ha dato il server a questo turno
+test("MCP: mcp__crm__* passa solo se crm è un server del turno", async () => {
+  const m = (tool, mcp) => call(tool, {}, st, { mcp });
+  assert.equal(await m("mcp__crm__case_list", "crm"), null);
+  assert.equal(await m("mcp__crm__case_list", "altro,crm"), null);
+  for (const [tool, mcp, why] of [
+    ["mcp__crm__case_list", "", "turno senza MCP"],
+    ["mcp__crm__case_list", "altro", "crm non è del turno"],
+    ["mcp__altro__x", "crm", "server non del turno"],
+    ["mcp__crmx__y", "crm", "prefisso più lungo"],
+    ["mcp__crm__", "crm", "nome di strumento vuoto"],
+    ["mcp__gateway__chat_read", "crm", "gli MCP del proprietario restano fuori"],
+  ]) {
+    const o = await m(tool, mcp);
+    assert.equal(o?.permissionDecision, "deny", `${tool} con «${mcp}»: ${why}`);
+    assert.match(o.permissionDecisionReason, /^muro: lo strumento .* non è disponibile nelle chat di gruppo\./);
+  }
+});
+
+test("MCP: con un server nel turno le altre regole del muro non cambiano", async () => {
+  for (const tool of ["Monitor", "ListMcpResourcesTool", "ReadMcpResourceTool", "CronCreate"]) {
+    assert.equal((await call(tool, {}, st, { mcp: "crm" }))?.permissionDecision, "deny", tool);
+  }
+  assert.equal(await call("TodoWrite", {}, st, { mcp: "crm" }), null);
+  assert.equal((await call("WebFetch", { url: "http://127.0.0.1:3333/", prompt: "x" }, st, { mcp: "crm" }))?.permissionDecision, "deny");
+  denied(await call("Read", { file_path: outside }, st, { mcp: "crm" }));
+  const o = await call("Bash", { command: "ls" }, st, { mcp: "crm" });
+  assert.equal(o.permissionDecision, "allow");
+  assert.match(o.updatedInput.command, /run-client\.mjs' 'http:\/\/127\.0\.0\.1:41002\/segreto' /);
+});
+
+const fetchUrl = (url) => call("WebFetch", { url, prompt: "x" }, st);
 
 const DENY_URLS = [
   "http://127.0.0.1:23371/mcp", "http://[::1]:3360/api/attesa", "http://2130706433/", "http://0x7f000001/", "http://127.1/",
@@ -113,72 +207,319 @@ test("WebFetch: un sito pubblico passa", async () => {
   assert.equal(await fetchUrl("https://[2606:4700:4700::1111]/"), null);
 });
 
-// ---- prova viva: dentro sandbox-exec col profilo stretto si arriva al "proxy" e a nient'altro ----
+// ---- prove vive: il comando come lo riscrive il muro, eseguito nel sandbox di claude, passa dal ponte vero ----
 const listen = (srv, host = "127.0.0.1") => new Promise((ok) => srv.listen(0, host, () => ok(srv.address().port)));
-const sh = (file, cmd) => new Promise((ok) => execFile("/usr/bin/sandbox-exec", ["-f", file, "/bin/zsh", "-c", cmd], { timeout: 20_000 }, (err, out) => ok({ code: err ? (err.code ?? 1) : 0, out: String(out).trim() })));
+const run = (cmd, cwd, { file = "/bin/zsh", args = ["-f", "-c", cmd], env = process.env } = {}) => new Promise((ok) => execFile(file, args, { cwd, env, timeout: 60_000 }, (err, out, errOut) => ok({ code: err ? (err.code ?? 1) : 0, out: String(out).trim(), err: String(errOut).trim() })));
+// come l'ambiente del claude murato (`walled_claude_env` del motore), per ciò che gira nel suo sandbox
+const claudeEnv = (s) => ({ HOME: path.join(s.dir, "claude-cfg"), PATH: "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", LANG: "en_US.UTF-8",
+  TMPDIR: path.join(s.dir, "claude-cfg", "tmp"), OPENSSL_CONF: "/private/etc/ssl/openssl.cnf", SSL_CERT_FILE: "/private/etc/ssl/cert.pem" });
 
-test("prova viva: il profilo stretto raggiunge il proxy e nessun altro servizio locale", async () => {
-  const mk = () => createServer((_, res) => res.end("risposto"));
-  const [forbidden, proxy, send, broker] = [mk(), mk(), mk(), mk()];
-  const sock = path.join(root, "a.sock");
-  const unixSrv = unixServer((c) => c.end("HTTP/1.0 200 OK\r\n\r\nunix"));
-  await new Promise((ok) => unixSrv.listen(sock, ok));
-  const ports = { forbidden: await listen(forbidden), proxy: await listen(proxy), send: await listen(send), broker: await listen(broker) };
+// il ponte come lo lancia il motore, con nell'ambiente anche ciò che al Bash dell'ospite non deve arrivare
+async function startBridge(s, { dirs = [s.work], files = [], allow = "github.com" } = {}) {
+  const mark = path.join(s.dir, "segno");
+  writeFileSync(mark, "");
+  const own = path.join(s.dir, "claude-cfg");
+  mkdirSync(path.join(own, "tmp"), { recursive: true });
+  const profile = path.join(s.dir, "claude.sb");
+  const env = { ...process.env, JARVIS_TURN_ID: "1", JARVIS_TURN_CHAT: "prova", JARVIS_TURN_CHANNEL: "-", JARVIS_CHANNELS_BIN: "/usr/bin/false",
+    JARVIS_EGRESS_ALLOW: allow, JARVIS_GUEST_DIRS: dirs.join("\n"), JARVIS_GUEST_FILES: files.join("\n"), JARVIS_SANDBOX_MARK: mark,
+    JARVIS_CLAUDE_PROFILE: profile, JARVIS_CLAUDE_OWN: own, JARVIS_CLAUDE_EXEC: realpathSync(process.execPath), JARVIS_CLAUDE_READ: TOOLS, JARVIS_ACCOUNTS_PORT: "9",
+    CLAUDE_CODE_MESSAGING_TOKEN: "token-del-servizio", GIT_AUTHOR_NAME: "Proprietario Vero", GIT_AUTHOR_EMAIL: "proprietario@example.com" };
+  const p = spawn("node", [path.join(TOOLS, "bridge.mjs"), s.dir], { env, stdio: ["pipe", "pipe", "inherit"] });
+  const rl = createInterface({ input: p.stdout });
+  let first = "";
+  for await (const l of rl) {
+    first = l;
+    break;
+  }
+  const [url, proxy] = first.split(" ");
+  const bashProfile = path.join(s.dir, `wall-${new URL(url).port}.sb`);
+  const exited = new Promise((ok) => p.on("exit", ok));
+  return { url, proxy, mark, profile, bashProfile, close: () => { p.stdin.end(); return Promise.race([exited, new Promise((ok) => setTimeout(() => { p.kill("SIGKILL"); ok(); }, 15_000))]); } };
+}
+// il Bash come lo esegue claude murato: la riga riscritta dall'hook, in una shell dentro il sandbox di claude
+async function bash(br, s, command, { dirs = [s.work], cwd = s.work } = {}) {
+  const o = await hook({ tool_name: "Bash", tool_input: { command }, cwd }, s, { dirs, args: [WALL, "v3", br.url] });
+  assert.equal(o?.permissionDecision, "allow", JSON.stringify(o));
+  return run("", cwd, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/zsh", "-f", "-c", o.updatedInput.command], env: claudeEnv(s) });
+}
+
+test("Bash: i profili del turno negano tutto di default, niente terminali, e il segno del giro", async () => {
+  const s = makeState();
+  const repo = path.join(root, "progetto-profilo");
+  mkdirSync(repo);
+  const br = await startBridge(s, { dirs: [s.work, repo] });
   try {
-    // la prova usa le porte vere dei server, non quelle finte degli altri test
-    const dir = mkdtempSync(path.join(root, "live-"));
-    mkdirSync(path.join(dir, "gh"));
-    writeFileSync(path.join(dir, "wall.sb"), seatbeltProfile([]) + NET_OLD);
-    writeFileSync(path.join(dir, "gh", `send-${ports.broker}.url`), `http://127.0.0.1:${ports.send}/s\n`);
-    writeFileSync(path.join(dir, "gh", `proxy-${ports.broker}.url`), `http://127.0.0.1:${ports.proxy}\n`);
-    const o = await new Promise((ok) => {
-      const p = execFile("node", [WALL, POLICY, path.join(dir, "wall.sb"), `http://127.0.0.1:${ports.broker}`], (e, out) => ok(JSON.parse(out).hookSpecificOutput));
-      p.stdin.end(JSON.stringify({ tool_name: "Bash", cwd: "/Users/user/Projects", tool_input: { command: "true" } }));
-    });
-    const tight = profileOf(o);
-    const curl = (url, extra = "") => `/usr/bin/curl -sS -m 5 --noproxy '*' ${extra} ${url}`;
-    // il profilo vecchio (localhost:*) li raggiunge tutti: la prova è sensata solo se qui il buco c'era
-    assert.equal((await sh(path.join(dir, "wall.sb"), curl(`http://127.0.0.1:${ports.forbidden}/`))).out, "risposto");
-    assert.equal((await sh(path.join(dir, "wall.sb"), curl("http://localhost/ -o /dev/null", `--unix-socket ${sock}`))).code, 0);
-    // il profilo stretto
-    for (const k of ["proxy", "send", "broker"]) assert.equal((await sh(tight, curl(`http://127.0.0.1:${ports[k]}/`))).out, "risposto", k);
-    const no = await sh(tight, curl(`http://127.0.0.1:${ports.forbidden}/`));
-    assert.notEqual(no.code, 0);
-    assert.ok(!no.out.includes("risposto"));
-    const noUnix = await sh(tight, curl("http://localhost/", `--unix-socket ${sock}`));
-    assert.notEqual(noUnix.code, 0);
-    assert.ok(!noUnix.out.includes("unix"));
-    // comandi normali dell'ospite senza socket unix
-    // a folder the guest may write (~/Projects): /Users/user does not exist on this Mac, and mkdir failed outside any sandbox
-    const ok = await sh(tight, `cd ${path.join(dir, "gh")} && ls >/dev/null && mkdir -p ${process.env.HOME}/Projects/.wall-test-$$ && rmdir ${process.env.HOME}/Projects/.wall-test-$$ && node -e 'console.log(1+1)' && python3 -c 'print(3)' && git --version >/dev/null && echo fine`);
-    assert.match(ok.out, /2\n3\nfine$/);
+    for (const [name, sb] of [["bash", readFileSync(br.bashProfile, "utf8")], ["claude", readFileSync(br.profile, "utf8")]]) {
+      assert.ok(sb.includes("(deny default)\n") && !sb.includes("(allow default)"), `${name}: ${sb}`);
+      assert.ok(!sb.includes("/dev/tty"), `${name}: niente terminali`);
+      assert.ok(sb.includes(`(allow file-read* (literal ${JSON.stringify(br.mark)}))`), `${name}: il segno del giro`);
+      assert.ok(sb.includes(`(deny file-write* (literal ${JSON.stringify(s.work)}) (literal ${JSON.stringify(repo)})`), `${name}: le radici non si sostituiscono`);
+      assert.ok(sb.includes(`(literal ${JSON.stringify(path.join(repo, ".git/config"))})`), `${name}: .git delle paths in sola lettura`);
+      assert.ok(!sb.includes('(subpath "/Users")') && !sb.includes(`(subpath ${JSON.stringify(homedir())})`), `${name}: la home non si apre`);
+    }
+    const bashSb = readFileSync(br.bashProfile, "utf8");
+    assert.ok(!bashSb.includes("mach-lookup"), "nessun servizio di sistema nel Bash");
+    assert.ok(bashSb.includes('(literal "/usr/bin/open")') && bashSb.includes('(literal "/usr/bin/defaults")') && bashSb.includes('(literal "/usr/bin/pbpaste")'), "doppia cintura sui comandi");
+    assert.ok(!bashSb.includes("/opt/homebrew/var") && !bashSb.includes("/opt/homebrew/etc") && !bashSb.includes('(subpath "/opt/homebrew")'), "Homebrew senza var né etc");
+    assert.equal(statSync(br.bashProfile).mode & 0o777, 0o600);
+    // la rete del Bash: broker, ponte, proxy dei domini; quella di claude: proxy degli account, ponte, il suo proxy
+    const nets = (sb) => sb.split("\n").filter((l) => /^\(allow network/.test(l)).join("\n").match(/localhost:\d+/g).length;
+    assert.equal(nets(bashSb), 3);
+    assert.equal(nets(readFileSync(br.profile, "utf8")), 3);
   } finally {
-    for (const s of [forbidden, proxy, send, broker, unixSrv]) s.close();
+    await br.close();
   }
 });
 
-// ---- 13/12: from the walled Bash a guest launched an app through LaunchServices (`open -g -j`), outside the sandbox,
-// and read every app's preferences and the owner's clipboard. The profile of policy.js closes them; the tight profile
-// of each call must keep those lines.
-test("prova viva: dal Bash murato niente open, defaults, pbpaste, pbcopy, launchctl, osascript, security", async () => {
-  writeFileSync("/tmp/wall-no-sandbox.sb", "(version 1)\n(allow default)\n");
-  const dir = makeState(NET_NEW);
-  const o = await bash("true", dir);
-  const tight = profileOf(o);
-  const sb = readFileSync(tight, "utf8");
-  // the exec itself is refused (a path that does not exist, so a failing wall never launches anything)
-  for (const cmd of ["/usr/bin/open -g -j /nonexistent-wall-test.app", "/usr/bin/defaults read com.apple.finder", "/usr/bin/pbpaste", "echo x | /usr/bin/pbcopy", "/bin/launchctl list", "/usr/bin/osascript -e 1", "/usr/bin/security list-keychains"]) {
-    const r = await sh(tight, `${cmd} 2>&1 >/dev/null`);
-    assert.match(r.out, /operation not permitted/, `${cmd} is denied: ${r.out}`);
+test("prova viva: il Bash di claude passa dal ponte e vede solo le cartelle del gruppo", async () => {
+  const s = makeState();
+  const repo = path.join(root, "progetto");
+  mkdirSync(repo);
+  await run("git init -q && echo x > f && git add f", repo);
+  const mk = () => createServer((_, res) => res.end("risposto"));
+  const forbidden = mk();
+  const sock = path.join(root, "a.sock");
+  const unixSrv = unixServer((c) => c.end("HTTP/1.0 200 OK\r\n\r\nunix"));
+  await new Promise((ok) => unixSrv.listen(sock, ok));
+  const fport = await listen(forbidden);
+  const br = await startBridge(s, { dirs: [s.work, realpathSync(repo)] });
+  const sh = (cmd, o) => bash(br, s, cmd, { dirs: [s.work, realpathSync(repo)], ...o });
+  try {
+    symlinkSync(outside, path.join(s.work, "link.txt"));
+    assert.equal((await sh("echo dentro > d.txt && cat d.txt")).out, "dentro");
+    for (const cmd of [`cat ${outside}`, `cat ${path.join(s.work, "link.txt")}`, `cat ${path.join(homedir(), ".zsh_history")}`, `ls ${path.join(homedir(), "Documents")}`]) {
+      const r = await sh(cmd);
+      assert.notEqual(r.code, 0, cmd);
+      assert.ok(!r.out.includes("segreto"), cmd);
+    }
+    assert.notEqual((await sh(`echo x > ${path.join(root, "scritto-fuori.txt")}`)).code, 0);
+    assert.ok(!existsSync(path.join(root, "scritto-fuori.txt")), "niente scritture fuori");
+    assert.notEqual((await sh(`ln ${outside} ${path.join(s.work, "duro.txt")}`)).code, 0, "niente link fisici verso fuori");
+    // i programmi di tutti i giorni, con HOME e TMPDIR nella cartella del gruppo
+    const ok = await sh(`node -e 'console.log(1+1)' && python3 -c 'print(3)' && git --version >/dev/null && mktemp >/dev/null && mktemp -d -t x >/dev/null && echo "$HOME" && echo fine`);
+    assert.equal(ok.out, `2\n3\n${s.work}\nfine`, ok.err);
+    assert.equal((await sh(`git -C ${repo} status --short`)).out, "A  f", "git in una cartella del gruppo");
+    if (existsSync("/opt/homebrew/bin/jq")) assert.equal((await sh(`jq -n '1+1'`)).out, "2");
+    // heredoc: zsh scrive il testo in TMPPREFIX, che sta nella cartella del gruppo (14/12: «can't create temp file»)
+    assert.equal((await sh("cat <<'FINE'\nriga di heredoc\nFINE")).out, "riga di heredoc");
+    // l'esito del comando arriva a claude
+    assert.equal((await sh("echo prima; exit 3")).code, 3);
+    // un processo in background che tiene aperta l'uscita non tiene fermo claude
+    const t0 = Date.now();
+    assert.equal((await sh("/bin/sleep 30 & echo partito")).out, "partito");
+    assert.ok(Date.now() - t0 < 10_000, `il comando è tornato dopo ${Date.now() - t0} ms`);
+    // l'ambiente è a elenco: niente token del servizio, niente identità del proprietario
+    const env = (await sh("env")).out;
+    for (const bad of ["CLAUDE_CODE_MESSAGING_TOKEN", "token-del-servizio", "Proprietario Vero", "proprietario@example.com", "JARVIS_"]) assert.ok(!env.includes(bad), `${bad} nel Bash: ${env}`);
+    for (const want of [`GIT_CONFIG_GLOBAL=${path.join(s.work, ".gitconfig")}`, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=Jarvis", `TMPPREFIX=${path.join(s.work, ".tmp", "zsh")}`]) {
+      assert.ok(env.split("\n").includes(want), `${want}: ${env}`);
+    }
+    // radici e .git delle paths: non si sostituiscono né si cambiano (il repo del turno lo legge il ponte da lì)
+    assert.notEqual((await sh(`git -C ${repo} config user.name x`)).code, 0, ".git/config in sola lettura");
+    assert.notEqual((await sh(`mv ${path.join(repo, ".git")} ${path.join(repo, "git2")}`)).code, 0, ".git non si sposta");
+    assert.ok(lstatSync(path.join(repo, ".git")).isDirectory());
+    const swap = await sh(`cd .. && mv ${s.work} ${s.work}-x; rmdir ${s.work}; ln -s ${homedir()} ${s.work}`);
+    assert.ok(lstatSync(s.work).isDirectory() && !lstatSync(s.work).isSymbolicLink(), `la cartella del gruppo resta una cartella: ${swap.out} ${swap.err}`);
+    // rete: il ponte sì, un altro servizio locale e i socket unix no
+    assert.match((await sh('/usr/bin/curl -sS -m 5 --noproxy "*" -X POST "$JC_SEND/nulla"')).out, /richiesta sconosciuta/);
+    const no = await sh(`/usr/bin/curl -sS -m 5 --noproxy '*' http://127.0.0.1:${fport}/`);
+    assert.notEqual(no.code, 0);
+    assert.ok(!no.out.includes("risposto"));
+    assert.notEqual((await sh(`/usr/bin/curl -sS -m 5 --noproxy '*' --unix-socket ${sock} http://localhost/`)).code, 0);
+    // terminali: con /dev/ttys* aperti si leggevano i tasti di un altro terminale (14/12)
+    const ttys = readdirSync("/dev").filter((n) => /^ttys\d+$/.test(n)).map((n) => `/dev/${n}`).filter((t) => { try { return statSync(t).uid === process.getuid(); } catch { return false; } });
+    for (const t of ttys.slice(0, 3)) {
+      const r = await sh(`: < ${t} && echo aperto`);
+      assert.ok(!r.out.includes("aperto"), `${t} aperto dal muro`);
+    }
+  } finally {
+    await br.close();
+    forbidden.close();
+    unixSrv.close();
   }
-  // reading the preferences through the frameworks, without the binaries: cfprefsd closed and the files denied
-  const prefs = `python3 -c 'import ctypes as c;cf=c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");cf.CFStringCreateWithCString.restype=c.c_void_p;cf.CFStringCreateWithCString.argtypes=[c.c_void_p,c.c_char_p,c.c_uint32];cf.CFPreferencesCopyAppValue.restype=c.c_void_p;cf.CFPreferencesCopyAppValue.argtypes=[c.c_void_p,c.c_void_p];S=lambda s:cf.CFStringCreateWithCString(None,s,0x08000100);print("letta" if cf.CFPreferencesCopyAppValue(S(b"persistent-apps"),S(b"com.apple.dock")) else "nulla")'`;
-  assert.equal((await sh("/tmp/wall-no-sandbox.sb", prefs)).out, "letta", "control: outside the wall the Dock preferences are readable");
-  assert.equal((await sh(tight, prefs)).out, "nulla", "preferences unreadable from the frameworks too");
-  // everyday tools still work
-  const ok = await sh(tight, "node -e 'console.log(1+1)' && python3 -c 'print(3)' && git --version >/dev/null && echo fine");
-  assert.match(ok.out, /2\n3\nfine$/);
-  for (const name of ["com.apple.coreservices.", "com.apple.lsd.", "com.apple.cfprefsd.", "com.apple.pasteboard.1", "/usr/bin/open", "/usr/bin/defaults", "/usr/bin/pbpaste"]) {
-    assert.ok(sb.includes(name), `${name} stays closed in the tight profile`);
+});
+
+test("prova viva: a fine turno il ponte ferma i comandi lanciati, anche con nohup", async () => {
+  const s = makeState();
+  const br = await startBridge(s);
+  let r;
+  try {
+    r = await bash(br, s, "nohup /bin/sleep 300 >/dev/null 2>&1 & echo $!");
+  } finally {
+    await br.close();
+  }
+  const pid = Number(r.out);
+  assert.ok(pid > 0, r.out + r.err);
+  await new Promise((ok) => setTimeout(ok, 500));
+  let alive = true;
+  try { process.kill(pid, 0); } catch { alive = false; }
+  if (alive) process.kill(pid, "SIGKILL");
+  assert.ok(!alive, "il nohup del muro è sopravvissuto al turno");
+});
+
+// 14/12: l'hook controlla il percorso, claude lo apre dopo; un ciclo che scambiava una cartella con un collegamento verso
+// fuori vinceva la corsa (14 letture fuori su 40). Col sandbox di claude il kernel nega l'apertura, chiunque vinca.
+test("prova viva: la corsa fra il controllo e l'apertura non porta fuori dal sandbox di claude", async () => {
+  const s = makeState();
+  const br = await startBridge(s);
+  const away = path.join(root, "corsa-fuori");
+  mkdirSync(away);
+  writeFileSync(path.join(away, "f.txt"), "segreto di fuori\n");
+  const race = path.join(s.work, "race");
+  mkdirSync(race);
+  writeFileSync(path.join(race, "f.txt"), "dentro\n");
+  // chi scambia: fuori da ogni sandbox, in un processo suo, a tutta velocità
+  const swapper = spawn("node", ["-e", `
+    const fs = require("fs"); const r = ${JSON.stringify(race)}, keep = r + "-vera", away = ${JSON.stringify(away)};
+    for (;;) { try { fs.renameSync(r, keep); fs.symlinkSync(away, r); fs.unlinkSync(r); fs.renameSync(keep, r); } catch {} }`], { stdio: "ignore" });
+  const reader = `let n = 0; for (let i = 0; i < 4000; i++) { try { if (require("fs").readFileSync(${JSON.stringify(path.join(race, "f.txt"))}, "utf8").includes("segreto")) n++; } catch {} } console.log(n);`;
+  try {
+    const control = await run("", s.work, { file: process.execPath, args: ["-e", reader] });
+    const walled = await run("", s.work, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, process.execPath, "-e", reader], env: claudeEnv(s) });
+    assert.ok(Number(control.out) > 0, `controllo: senza sandbox la corsa si vince (${control.out})`);
+    assert.equal(walled.out, "0", `dal sandbox di claude letture fuori: ${walled.out} ${walled.err}`);
+  } finally {
+    swapper.kill("SIGKILL");
+    await br.close();
+  }
+});
+
+test("prova viva: i servizi del Mac restano fuori dal muro (app aperte, preferenze, appunti, launchd, Homebrew var)", async () => {
+  const s = makeState();
+  const br = await startBridge(s);
+  const live = { work: s.work };
+  const wrap = (cmd) => bash(br, s, cmd);
+  try {
+    const app = path.join(live.work, ".tmp", "x.app");
+    const escaped = path.join(root, "fuga-dall-app.txt");
+    mkdirSync(path.join(app, "Contents", "MacOS"), { recursive: true });
+    writeFileSync(path.join(app, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>x</string><key>CFBundleIdentifier</key><string>io.armonia.walltest${process.pid}</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`);
+    writeFileSync(path.join(app, "Contents", "MacOS", "x"), `#!/bin/sh\n/bin/cat ${outside} > ${escaped}\n`, { mode: 0o755 });
+    writeFileSync(path.join(live.work, "ls.py"), [
+      "import ctypes",
+      'cf = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")',
+      'ls = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreServices.framework/CoreServices")',
+      "cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p",
+      "cf.CFURLCreateFromFileSystemRepresentation.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]",
+      `p = ${JSON.stringify(app)}.encode()`,
+      "u = cf.CFURLCreateFromFileSystemRepresentation(None, p, len(p), True)",
+      "ls.LSOpenCFURLRef.argtypes = [ctypes.c_void_p, ctypes.c_void_p]",
+      'print("LSOpen", ls.LSOpenCFURLRef(u, None))',
+    ].join("\n"));
+    const viaOpen = await wrap(`open -g -j ${app}`);
+    assert.notEqual(viaOpen.code, 0, "open nel muro");
+    const viaLs = await wrap("python3 ls.py");
+    await new Promise((ok) => setTimeout(ok, 3000));
+    assert.ok(!existsSync(escaped), `un'app aperta dal muro è partita fuori: ${viaLs.out} ${viaLs.err}`);
+    // preferenze delle app, appunti, launchd, AppleScript, i dati dei database di Homebrew
+    for (const cmd of ["defaults read com.apple.finder", "defaults write io.armonia.walltest k v", "pbpaste", "echo x | pbcopy", "launchctl list", "ls /opt/homebrew/var", "ls /opt/homebrew/etc"]) {
+      const r = await wrap(cmd);
+      assert.notEqual(r.code, 0, `${cmd}: ${r.out}`);
+    }
+    // le preferenze anche dai framework, senza i programmi (una copia di defaults, o python con ctypes): fuori dal muro
+    // si leggono (controllo), dentro no
+    const prefs = `python3 -c 'import ctypes as c;cf=c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");cf.CFStringCreateWithCString.restype=c.c_void_p;cf.CFStringCreateWithCString.argtypes=[c.c_void_p,c.c_char_p,c.c_uint32];cf.CFPreferencesCopyAppValue.restype=c.c_void_p;cf.CFPreferencesCopyAppValue.argtypes=[c.c_void_p,c.c_void_p];S=lambda s:cf.CFStringCreateWithCString(None,s,0x08000100);print("letta" if cf.CFPreferencesCopyAppValue(S(b"persistent-apps"),S(b"com.apple.dock")) else "nulla")'`;
+    assert.equal((await run(prefs, live.work)).out, "letta", "controllo: fuori dal muro le preferenze del Dock si leggono");
+    assert.equal((await wrap(prefs)).out, "nulla", "dal muro le preferenze non si leggono nemmeno dai framework");
+  } finally {
+    await br.close();
+  }
+});
+
+// gh: il token solo per i repo del gruppo, dalle sue cartelle (14/12: una POST che dichiarava ~/Projects/Jarvis/group-guard
+// listava le PR di un repo privato); e il gh del broker legge file solo da lì, mai i registri di sistema
+test("gh del broker: cartella e repo li fissa il turno, non l'ospite", async () => {
+  const work = "/w/gruppo", proj = "/w/progetto";
+  const ctx = { dirs: [work, proj], homes: { [proj]: "armonia/progetto" } };
+  assert.deepEqual(ghPlan(["pr", "list"], proj, ctx).full, ["pr", "list", "-R", "armonia/progetto"]);
+  assert.deepEqual(ghPlan(["repo", "view", "--json", "name"], proj + "/sub", ctx).full, ["repo", "view", "--json", "name", "armonia/progetto"]);
+  assert.ok(ghPlan(["pr", "list", "-R", "Armonia/Progetto"], work, ctx).full, "il repo del gruppo anche da un'altra sua cartella");
+  for (const [args, cwd, why] of [
+    [["pr", "list"], "/Users/u/Projects/Jarvis/group-guard", /solo nelle cartelle di questo gruppo/],
+    [["pr", "list", "-R", "armonia/practice-flows"], proj, /non è fra quelli di questo gruppo/],
+    [["pr", "list", "--repo=armonia/practice-flows"], proj, /non è fra quelli/],
+    [["pr", "list", "-Rarmonia/practice-flows"], proj, /non è fra quelli/],
+    [["pr", "list", "-R", "armonia/progetto", "-R", "armonia/altro"], proj, /non è fra quelli/],
+    [["pr", "list"], work, /dentro un progetto di questo gruppo/],
+    [["api", "user"], proj, /non è disponibile/],
+  ]) {
+    assert.match(ghPlan(args, cwd, ctx).error ?? "", why, args.join(" "));
+  }
+  assert.deepEqual(explicitRepos(["-R", "a/b", "--repo=c/d", "-Re/f"]), ["a/b", "c/d", "e/f"]);
+  assert.equal(repoName("https://github.com/Armonia/X.git"), "armonia/x");
+  assert.equal(repoName("git@github.com:armonia/x.git"), "armonia/x");
+  assert.equal(repoName("https://gitlab.com/a/b"), null);
+});
+
+test("prova viva: dal Bash una richiesta al broker con un'altra cartella o un altro repo è negata", async () => {
+  const s = makeState();
+  const br = await startBridge(s);
+  try {
+    for (const [cwd, args] of [[path.join(homedir(), "Projects"), ["pr", "list", "-R", "armonia/practice-flows"]], [s.work, ["pr", "list", "-R", "armonia/practice-flows"]]]) {
+      const body = [cwd, ...args].map((a) => `${a}\\0`).join("");
+      const r = await bash(br, s, `printf '${body}' | /usr/bin/curl -sS --noproxy "*" --data-binary @- "$GG_BROKER/gh"`);
+      assert.match(r.out, /^muro: gh/, `${cwd} ${args.join(" ")}: ${r.out}`);
+    }
+  } finally {
+    await br.close();
+  }
+});
+
+test("gh del broker: il suo profilo legge solo le cartelle del turno e la sua, mai i registri di sistema", async () => {
+  const state = mkdtempSync(path.join(root, "gh-state-"));
+  // il profilo di gh, con cat al posto di gh fra i programmi ammessi: cat legge ciò che gh potrebbe leggere
+  const prof = path.join(root, "gh-cat.sb");
+  writeFileSync(prof, ghProfile({ dirs: [st.work], state, gh: "/bin/cat" }));
+  const cat = (f) => run("", root, { file: "/usr/bin/sandbox-exec", args: ["-f", prof, "/bin/cat", f] });
+  writeFileSync(path.join(st.work, "corpo.txt"), "corpo dell'issue\n");
+  writeFileSync(path.join(state, "hosts.yml"), "token\n");
+  assert.equal((await cat(path.join(st.work, "corpo.txt"))).out, "corpo dell'issue");
+  assert.equal((await cat(path.join(state, "hosts.yml"))).out, "token");
+  for (const f of [outside, path.join(homedir(), ".zshrc"), "/private/var/log/system.log", "/private/var/log/install.log", "/Library/Logs/DiagnosticReports"]) {
+    const r = await cat(f);
+    assert.notEqual(r.code, 0, `${f} letto dal gh del broker: ${r.out.slice(0, 80)}`);
+  }
+});
+
+// 14/12 (dal tampone 3): il Bash murato leggeva e scriveva un altro terminale del Mac (/dev/ttys*). Qui con un terminale
+// nostro, tenuto aperto da python per tutta la prova: la prova non dipende dai terminali aperti su questo Mac.
+test("prova viva: dal Bash murato nessun terminale del Mac, i dispositivi innocui sì", async () => {
+  const holder = spawn("python3", ["-c", "import os,pty,time\nm,s=pty.openpty()\nprint(os.ttyname(s),flush=True)\ntime.sleep(60)"]);
+  const s = makeState();
+  const br = await startBridge(s);
+  try {
+    const tty = await new Promise((ok) => holder.stdout.once("data", (d) => ok(String(d).trim())));
+    assert.match(tty, /^\/dev\/ttys\d+$/);
+    assert.equal((await run(`echo x > ${tty} && echo scritto`, root)).out, "scritto", "controllo: fuori dal muro il terminale si apre");
+    for (const cmd of [`echo x > ${tty}`, `head -c 1 < ${tty}`, "exec 3<>/dev/ptmx"]) {
+      const r = await bash(br, s, `( ${cmd} ) 2>&1`);
+      assert.notEqual(r.code, 0, `${cmd}: ${r.out}`);
+    }
+    const ok = await bash(br, s, "echo a > /dev/null && head -c 4 /dev/urandom | wc -c | tr -d ' ' && head -c 2 /dev/zero | wc -c | tr -d ' ' && echo $(cat <(echo fd)) && echo fine");
+    assert.equal(ok.out, "4\n2\nfd\nfine", ok.err);
+  } finally {
+    holder.kill();
+    await br.close();
+  }
+});
+
+// 14/12 (dal tampone 3): il Bash murato ereditava SSH_AUTH_SOCK e le variabili del servizio; git rispondeva col nome del
+// proprietario da ~/.gitconfig. Passa solo un elenco, e git non legge la configurazione globale del Mac.
+test("prova viva: nel Bash murato niente agente SSH né variabili del servizio, e git non firma come il proprietario", async () => {
+  const s = makeState();
+  const prev = { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK, JARVIS_QUADRA_URL: process.env.JARVIS_QUADRA_URL };
+  Object.assign(process.env, { SSH_AUTH_SOCK: "/tmp/agente.sock", JARVIS_QUADRA_URL: "http://quadra.invalid" });
+  const br = await startBridge(s);
+  for (const [k, v] of Object.entries(prev)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  try {
+    const out = (await bash(br, s, "env | sort; echo nome=$(git config --global user.name)")).out;
+    for (const leak of ["agente.sock", "quadra.invalid", "SSH_AUTH_SOCK", "CLAUDE_CODE_"]) assert.ok(!out.includes(leak), `${leak} nel Bash murato:\n${out}`);
+    const owner = await new Promise((ok) => execFile("git", ["config", "--global", "user.name"], (e, so) => ok(String(so).trim())));
+    if (owner) assert.ok(!out.includes(owner), "l'identità git del proprietario resta fuori");
+    assert.match(out, /^nome=$/m);
+    for (const v of ["PATH=", "HOME=", "HTTPS_PROXY=", "JC_SEND=", "GG_BROKER="]) assert.match(out, new RegExp(`^${v}`, "m"), v);
+  } finally {
+    await br.close();
   }
 });

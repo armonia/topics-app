@@ -448,7 +448,8 @@ fn a_walled_group_note_keeps_the_wall_and_the_group_key() {
     let tools = h.join("strumenti");
     std::fs::create_dir_all(&tools).unwrap();
     std::fs::write(tools.join("wall.mjs"), "// finto\n").unwrap();
-    std::fs::write(tools.join("bridge.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.REG + '.bridge', Object.entries(process.env).filter(([k]) => k.startsWith('JARVIS_TURN_')).map(([k, v]) => k + '=' + v).join('\\n'));\nconsole.log('http://127.0.0.1:9/');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n").unwrap();
+    // il ponte scrive il profilo di claude (qui tutto ammesso: il claude è finto) e stampa i suoi indirizzi
+    std::fs::write(tools.join("bridge.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.REG + '.bridge', Object.entries(process.env).filter(([k]) => k.startsWith('JARVIS_TURN_')).map(([k, v]) => k + '=' + v).join('\\n'));\nwriteFileSync(process.env.JARVIS_CLAUDE_PROFILE, '(version 1)\\n(allow default)\\n');\nconsole.log('http://127.0.0.1:9/ http://127.0.0.1:8');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n").unwrap();
     std::fs::write(h.join("engine.json"), json!({"agents": {"main": {"workspace": ws.display().to_string()}}, "policy": policy.display().to_string(), "model": "claude-opus-4-1"}).to_string()).unwrap();
     let fake = h.join("claude");
     std::fs::write(&fake, "#!/bin/sh\n[ \"$1\" = --version ] && { echo '2.1.339 (Claude Code)'; exit 0; }\ncat > /dev/null\nprintf '{\"session_id\":\"s1\",\"result\":\"nota murata\",\"is_error\":false}\\n'\n").unwrap();
@@ -469,6 +470,7 @@ fn a_walled_group_note_keeps_the_wall_and_the_group_key() {
         .env("JC_ALLOW_UNCONFINED_GUESTS", "1")
         .env("REG", &reg)
         .env("JARVIS_CHANNELS_TOOLS", &tools)
+        .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
         .output()
         .unwrap();
     assert_eq!(out(&o).trim(), "nota murata");

@@ -3,8 +3,19 @@
 Il servizio che tiene Jarvis su WhatsApp, Discord (Jarvis e Visione) e Telegram, e fa girare i suoi lavori programmati. Dal 03/11/2026 prende il posto di OpenClaw: un binario Rust, 12 MB di memoria.
 
 - Turni del proprietario: motore nativo di Topics (si vedono in Topics, sotto «Jarvis, canali»).
-- Turni degli ospiti: Claude Code dentro il muro (`wall.sb`, `tools/wall.mjs`, `tools/bridge.mjs`).
+- Turni degli ospiti: Claude Code dentro il muro (`tools/guest-policy.mjs`, `tools/wall.mjs`, `tools/bridge.mjs`). Dal 14/12 l'intero
+  processo claude gira in sandbox-exec (`claudeProfile`: legge solo sistema, il suo programma, gli strumenti del muro e le
+  cartelle del gruppo; la sua configurazione è isolata per gruppo in `<stato>/guest-claude/`, la chiave la mette il proxy
+  degli account di `ANTHROPIC_BASE_URL`, che deve stare su 127.0.0.1). Un secondo sandbox dentro il primo macOS non lo
+  apre: i comandi Bash li esegue il ponte (`/run`, `tools/run-client.mjs`) nel profilo del Bash. Ambiente a elenco per
+  entrambi (nessun token, identità git di Jarvis). A fine giro il sorvegliante ferma ogni processo rimasto nei profili del
+  giro (`detach_run::reap_sandboxed`, col segno in `<stato>/guest-marks/`), anche staccato con `nohup` o `setsid`.
+  Il broker di git e gh (`tools/broker.mjs`) dà il token solo per i repo del gruppo (l'origin delle sue `paths`).
+  Le righe `MEDIA:` dei turni murati non diventano mai allegati (in `send` si tolgono, nel testo finale restano testo): i file degli ospiti partono solo da `jc s --file`.
 - Acme bridge per conto di chi scrive: nel muro c'è `quadra catalogo` / `quadra <strumento> '{json}'`; il ponte (`tools/quadra.mjs`) firma col segreto del Portachiavi `quadra/agent-caller-jarvis`, agisce come il mittente del turno e solo in privato. Indirizzo in `JARVIS_QUADRA_URL`: senza, «non configurato».
+- Cartelle degli ospiti (13/12): il muro è a elenco di cartelle PERMESSE (`tools/guest-policy.mjs`). Un turno murato lavora in `<stato>/guest/<canale>-<chat>/` (creata al primo turno, è la sua cwd, con `.tmp` per i file temporanei) e nelle `rules.groups[].paths` del suo gruppo (`["~/Projects/<cartella>"]`); legge gli allegati del suo turno file per file. Vale per gli strumenti di file (wall.mjs, percorsi risolti) e per Bash (sandbox-exec: lettura e scrittura negate di default, aperti solo i percorsi di sistema per eseguire i programmi). `send --file` manda solo da lì. Una cartella fuori dalla home, nascosta (`~/.claude`, `~/.topics`, …), in `~/Library`, che apre `~/Projects` intero o contiene (o sta dentro) codice che gira fuori dal muro (servizio, strumenti, binario, group-guard) ferma il turno (`engine::path_refusal`).
+- MCP per gruppo, dentro il muro: `rules.groups[].mcp` (`{"crm": {"type": "http", "url": "https://…"}}`) dà ai turni murati di quella chat solo quei server (solo http su https); gli altri gruppi restano a `{"mcpServers": {}}`. wall.mjs ammette `mcp__<nome>__*` solo per i nomi del turno (`JARVIS_WALL_MCP`). Il login OAuth si fa una volta con la stessa configurazione (`claude --strict-mcp-config --mcp-config '<json>'`, poi `/mcp`); `tools/mcp-auth-check.sh <nome> <url>` dice se il token c'è (exit 0). Con server nel turno anche `ENABLE_TOOL_SEARCH=false` (ToolSearch nel muro è negato: gli schemi entrano subito). Prova senza canale: `test-turn <chiave> group --config <file> --group-chat discord:<chat> "testo"`.
+- Citazioni `@` nei turni murati: `claude -p` allegherebbe da solo i file citati con `@"percorso"` o `@percorso`, senza strumenti e quindi senza wall.mjs (13/12: un ospite leggeva così qualunque file). Il motore lancia ogni turno murato con `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` (Claude Code 2.1.299+): claude riceve solo il percorso, e Read passa dal muro.
 - Proxy degli account (Switchboard): `ANTHROPIC_BASE_URL=http://127.0.0.1:3336` sta nell'ambiente del plist `com.jarvis.channels`. I turni `claude -p` partono con `--setting-sources ""` e non leggono l'`env` di `~/.claude/settings.json`: senza la variabile nel plist andavano diretti ad Anthropic (17/11, spia 3 del giro consumi: 0 chiamate di Jarvis su 73 dal proxy).
 - Stato: `~/Library/Application Support/jarvis-channels` (`channels.sqlite`, `whatsapp.db`, `config.json`, `engine.json`, `jobs.json`). I token stanno nel Portachiavi: la configurazione ne porta solo il nome (`keychain:servizio/uso`).
 
@@ -53,7 +64,10 @@ vero fermato come lo ferma launchd, claude finto lento, SIGTERM e SIGKILL).
   morto a metà (ucciso da fuori) riprende la sessione con `--resume`, dalla sessione annotata in `inflight.json`.
   Alla scadenza il giro si ferma tutto: SIGTERM al gruppo, SIGKILL dopo 5 s. Finito il comando, il gruppo riceve un
   SIGHUP come da un terminale che si chiude: un figlio lasciato con `&` nudo se ne va, uno staccato con `nohup` o
-  `setsid` resta.
+  `setsid` resta. Non in un turno murato: lì il sorvegliante uccide ogni processo rimasto nei profili del giro, in
+  qualunque gruppo o sessione sia passato (`detach_run::reap_sandboxed`, col segno in `<stato>/guest-marks/`), e chi
+  toglie la cartella di un giro morto male (`forget`) fa lo stesso. I `wall-<porta>.mark` lasciati dal muro di prima
+  (tampone 3) li raccoglie `sweep_wall_profiles` con `wall_reap.rs`.
 - La risposta di un turno e l'uscita di un cron si accodano una volta per chiave (`outbox_once`, nella stessa
   transazione delle righe): un riavvio fra l'accodamento e la chiusura non la rimanda.
 - I passi dopo la chiusura di un turno (registrare i lavori lanciati, il giro in più per l'ospite rimasto senza
@@ -282,6 +296,11 @@ tools/cutover.sh unpack stato.tgz        # là, dopo cargo build --release: ~2 s
   il suo esito. Un sottoagente che chiude il turno con un avanzamento (⏳, turno non completato o tagliato) non è «finito»:
   il lavoro resta aperto finché arriva l'esito vero o l'agente sparisce (allora si dice con la sua ultima frase). Dove la
   chat tace, la riga di ripiego porta l'esito scritto dall'agente, non «finito».
+- Ospiti nel muro (14/12): una riga `MEDIA:` di `jc s` non allega mai niente, nemmeno un file delle cartelle del
+  turno: `send` la toglie, l'ospite lo legge e il registro ha `allegato_dal_muro_tolto` (murato: `turn::origin_walled`,
+  o le cartelle del turno nell'ambiente dell'invio); nel testo finale di un turno murato resta testo. I file degli ospiti
+  partono solo da `jc s --file`, che il ponte controlla e copia. Il prompt dell'ospite non porta lo stato git della
+  casa dell'agente (`CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS`, e `GIT_DIR` finto per claude).
 - Gruppi col muro: ciò che il muro manda con `jc s` mentre lavora resta trattenuto fino alla fine del suo turno (al più
   30 s). Se il turno passa la richiesta a Jarvis (`PER JARVIS:`) nel gruppo risponde solo il lavoro di Jarvis: del muro
   resta al più l'ultimo messaggio come presa in carico, che parte solo se Jarvis non dice niente in 30 s. Le richieste

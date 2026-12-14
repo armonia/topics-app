@@ -14,7 +14,7 @@
 //! chiama. Vivo lo dice il lucchetto, non il pid: dopo un riavvio del Mac lo stesso numero può essere il gruppo di un
 //! altro, e lo si sarebbe aspettato fino alla scadenza e poi fermato (09/11, revisione).
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader};
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,6 +34,10 @@ pub struct Proc {
     /// resolved (`secrets::resolve`) right before the spawn, so spec.json never holds a value.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secret_env: Vec<(String, String, String)>,
+    /// Solo l'ambiente di `env`, niente di quello del servizio: il claude murato e i suoi figli non devono ricevere token
+    /// né l'identità del proprietario (14/12, `CLAUDE_CODE_MESSAGING_TOKEN` e `GIT_AUTHOR_*` arrivavano nel Bash).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub env_clear: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -43,9 +47,16 @@ pub struct Spec {
     /// indirizzo) prende il posto di `BRIDGE_URL` negli argomenti del principale.
     #[serde(default)]
     pub bridge: Option<Proc>,
+    /// Un percorso che solo i profili di sandbox di questo giro ammettono: a giro finito si fermano tutti i processi che
+    /// girano in quei profili (`reap_sandboxed`), anche quelli staccati con `nohup` o `setsid`, che il SIGHUP al gruppo
+    /// non prende (14/12: un `nohup` del muro restava vivo, figlio di launchd).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reap_mark: Option<String>,
 }
 
 pub const BRIDGE_URL: &str = "@@BRIDGE_URL@@";
+/// La seconda parola della riga del ponte: l'indirizzo del proxy verso fuori per il processo principale.
+pub const BRIDGE_PROXY: &str = "@@BRIDGE_PROXY@@";
 
 // A servizio che si ferma un giro ancora in volo non si uccide: lo riprende il servizio nuovo. Fuori da lì (scadenza
 // del turno, del cron) il giro abbandonato va fermato, come faceva `kill_on_drop`.
@@ -212,9 +223,16 @@ impl Drop for Run {
     }
 }
 
-/// Toglie la cartella di un giro chiuso.
+/// Toglie la cartella di un giro chiuso. Prima ferma ciò che gira ancora nei profili del giro: se il sorvegliante è morto
+/// male (SIGKILL), la sua pulizia di fine giro non c'è stata, e un `nohup` dell'ospite resterebbe vivo.
 pub fn forget(dir: &Path) {
+    let mark = std::fs::read(dir.join("spec.json")).ok().and_then(|b| serde_json::from_slice::<Spec>(&b).ok()).and_then(|s| s.reap_mark);
     let _ = std::fs::remove_dir_all(dir);
+    // il segno sta fuori dalla cartella del giro: questa è già via, e la pulizia lo usa ancora
+    if let Some(mark) = mark {
+        reap_sandboxed(Path::new(&mark));
+        let _ = std::fs::remove_file(&mark);
+    }
 }
 
 /// Il sorvegliante: `jarvis-channels detach-run <cartella>`. Gira nel suo gruppo, staccato dal servizio.
@@ -236,6 +254,14 @@ pub fn supervise(dir: &Path) -> i32 {
         Some(s) => s,
         None => return finish(dir, 127),
     };
+    // il segno del giro deve esistere: il sandbox risponde sui percorsi che ci sono (vedi `sandboxed_with`)
+    if let Some(mark) = &spec.reap_mark {
+        let mark = Path::new(mark);
+        if let Some(p) = mark.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        let _ = std::fs::write(mark, "");
+    }
     let mut main = spec.main;
     let mut bridge = None;
     if let Some(b) = spec.bridge {
@@ -253,12 +279,14 @@ pub fn supervise(dir: &Path) -> i32 {
             return finish(dir, 126);
         };
         let mut url = String::new();
-        if let Some(so) = p.stdout.take() {
-            let _ = BufReader::new(so).read_line(&mut url);
+        if let Some(so) = p.stdout.as_mut() {
+            let _ = read_line_raw(so, &mut url);
         }
-        let url = url.trim().to_string();
-        for a in main.args.iter_mut() {
-            *a = a.replace(BRIDGE_URL, &url);
+        // «<indirizzo> [<proxy>]» su una riga: un ponte che stampa solo l'indirizzo lascia il proxy vuoto
+        let mut words = url.split_whitespace();
+        let (url, proxy) = (words.next().unwrap_or("").to_string(), words.next().unwrap_or("").to_string());
+        for a in main.args.iter_mut().chain(main.env.iter_mut().map(|(_, v)| v)) {
+            *a = a.replace(BRIDGE_URL, &url).replace(BRIDGE_PROXY, &proxy);
         }
         bridge = Some(p);
     }
@@ -266,6 +294,9 @@ pub fn supervise(dir: &Path) -> i32 {
     let stdin = std::fs::File::open(dir.join("in")).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
     let mut cmd = std::process::Command::new(&main.program);
     cmd.args(&main.args);
+    if main.env_clear {
+        cmd.env_clear();
+    }
     for k in crate::secrets::env_names() {
         cmd.env_remove(k);
     }
@@ -281,6 +312,10 @@ pub fn supervise(dir: &Path) -> i32 {
             127
         }
     };
+    // prima dell'esito: chi lo legge sa che del giro non gira più niente, nemmeno ciò che l'ospite ha staccato
+    if let Some(mark) = &spec.reap_mark {
+        reap_sandboxed(Path::new(mark));
+    }
     let code = finish(dir, code);
     // il ponte si chiude chiudendogli stdin; 10 s per finire, poi basta
     if let Some(mut p) = bridge {
@@ -296,8 +331,85 @@ pub fn supervise(dir: &Path) -> i32 {
             let _ = p.wait();
         }
     }
+    // di nuovo dopo il ponte: un comando partito dal ponte mentre si chiudeva. Poi il segno non serve più
+    if let Some(mark) = &spec.reap_mark {
+        reap_sandboxed(Path::new(mark));
+        let _ = std::fs::remove_file(mark);
+    }
     hang_up_group();
     code
+}
+
+/// Una riga dal ponte, un byte alla volta: un BufReader si porterebbe via anche la riga dopo.
+fn read_line_raw(r: &mut impl std::io::Read, out: &mut String) -> std::io::Result<()> {
+    let mut b = [0u8; 1];
+    let mut bytes = Vec::new();
+    while r.read(&mut b)? == 1 && b[0] != b'\n' {
+        bytes.push(b[0]);
+        if bytes.len() > 4096 {
+            break;
+        }
+    }
+    out.push_str(&String::from_utf8_lossy(&bytes));
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    // libsandbox (libSystem): 0 = l'operazione è ammessa per quel processo, 1 = negata
+    fn sandbox_check(pid: libc::pid_t, operation: *const libc::c_char, kind: libc::c_int, ...) -> libc::c_int;
+}
+
+/// I processi dell'utente che girano in un profilo di questo giro: quelli per cui il sandbox ammette la lettura di `mark`
+/// (che solo i profili del giro nominano, in una cartella che nessun'app nel suo sandbox legge) e nega quella di un file
+/// di sistema che fuori da un sandbox si legge sempre. Un processo
+/// non può uscire dal suo sandbox, né quindi nascondersi: `nohup`, `setsid`, un doppio fork non lo tolgono dall'elenco.
+#[cfg(target_os = "macos")]
+pub fn sandboxed_with(mark: &Path) -> Vec<i32> {
+    use std::ffi::CString;
+    const FILTER_PATH: libc::c_int = 1;
+    const NO_REPORT: libc::c_int = 0x4000_0000;
+    let (Ok(mark), Ok(probe), Ok(data)) = (CString::new(mark.as_os_str().as_encoded_bytes()), CString::new("/private/etc/shells"), CString::new("file-read-data"))
+    else { return Vec::new() };
+    let me = std::process::id() as i32;
+    let uid = unsafe { libc::getuid() };
+    let mut pids = vec![0i32; 8192];
+    let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), (pids.len() * std::mem::size_of::<i32>()) as libc::c_int) };
+    pids.truncate(n.max(0) as usize);
+    pids.into_iter().filter(|&pid| pid > 1 && pid != me).filter(|&pid| {
+        let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdshortinfo>() as libc::c_int;
+        let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDT_SHORTBSDINFO, 0, (&mut info as *mut libc::proc_bsdshortinfo).cast(), size) };
+        got == size && info.pbsi_uid == uid
+    }).filter(|&pid| unsafe {
+        sandbox_check(pid, data.as_ptr(), FILTER_PATH | NO_REPORT, mark.as_ptr()) == 0 && sandbox_check(pid, data.as_ptr(), FILTER_PATH | NO_REPORT, probe.as_ptr()) == 1
+    }).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn sandboxed_with(_mark: &Path) -> Vec<i32> {
+    Vec::new()
+}
+
+/// Ferma tutto ciò che gira nei profili del giro: prima li si ferma (SIGSTOP, così un ciclo di fork non ne fa altri), poi
+/// SIGKILL, finché ne resta qualcuno (al più 20 giri).
+pub fn reap_sandboxed(mark: &Path) -> usize {
+    let mut killed = 0;
+    for _ in 0..20 {
+        let pids = sandboxed_with(mark);
+        if pids.is_empty() {
+            break;
+        }
+        for &p in &pids {
+            unsafe { libc::kill(p, libc::SIGSTOP) };
+        }
+        for &p in &pids {
+            unsafe { libc::kill(p, libc::SIGKILL) };
+        }
+        killed += pids.len();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    killed
 }
 
 /// Finito il principale, SIGHUP al gruppo del giro, come fa un terminale che si chiude: ciò che il comando ha lasciato in
