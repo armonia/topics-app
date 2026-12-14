@@ -23,13 +23,13 @@ const PAGE_URL = "https://audio-tab.test/";
 /** One second of 8 kHz mono 8-bit silence-with-a-click WAV; looped, so it never ends by itself. */
 function wavBase64(): string {
   const samples = 8000;
-  const buf = Buffer.alloc(44 + samples);
-  buf.write("RIFF", 0); buf.writeUInt32LE(36 + samples, 4); buf.write("WAVEfmt ", 8);
-  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
-  buf.writeUInt32LE(8000, 24); buf.writeUInt32LE(8000, 28); buf.writeUInt16LE(1, 32); buf.writeUInt16LE(8, 34);
-  buf.write("data", 36); buf.writeUInt32LE(samples, 40);
-  for (let i = 0; i < samples; i++) buf[44 + i] = 128 + Math.round(60 * Math.sin((i / 8000) * 2 * Math.PI * 440));
-  return buf.toString("base64");
+  const bytes = Buffer.alloc(44 + samples);
+  bytes.write("RIFF", 0); bytes.writeUInt32LE(36 + samples, 4); bytes.write("WAVEfmt ", 8);
+  bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(8000, 24); bytes.writeUInt32LE(8000, 28); bytes.writeUInt16LE(1, 32); bytes.writeUInt16LE(8, 34);
+  bytes.write("data", 36); bytes.writeUInt32LE(samples, 40);
+  for (let i = 0; i < samples; i++) bytes[44 + i] = 128 + Math.round(60 * Math.sin((i / 8000) * 2 * Math.PI * 440));
+  return bytes.toString("base64");
 }
 
 test.describe("closing a browser tab silences its page", () => {
