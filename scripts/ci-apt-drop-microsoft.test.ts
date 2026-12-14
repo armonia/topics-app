@@ -1,3 +1,6 @@
+/**
+ * @covers GATE-40
+ */
 // The 403 of packages.microsoft.com (14/12, run 49200192995) failed jobs at `apt-get update`.
 // Every hosted `apt-get update` must drop that source first, and the script must not fail
 // when there is nothing to drop.
