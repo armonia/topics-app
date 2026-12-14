@@ -27,15 +27,32 @@ export const LEAN_MESSAGE_COLUMNS = `id, session_key, role, content, thinking, m
               cache_creation_tokens, cache_creation_1h_tokens, model, author_person_id,
               author_device_id, end_reason, client_message_id`;
 
+/**
+ * The column list of the topic scans: every column except `system_prompt`,
+ * plus a flag saying whether it is set. A prompt can be tens of KB and lives in
+ * overflow pages: reading it for ~11k rows on every scan blocked the event loop
+ * for seconds on a cold page cache (2.1 s against 0.1 s without it, measured on
+ * a copy of the production DB). `octet_length` reads only the record header, so
+ * the flag costs nothing; `rowToTopic` fetches the prompt by id when asked.
+ */
+export function topicScanColumns(db: Database): string {
+  const columns = (db.query(`PRAGMA table_info(topics)`).all() as { name: string }[])
+    .map((column) => column.name)
+    .filter((name) => name !== "system_prompt");
+  return [...columns.map((name) => `"${name}"`), `octet_length(system_prompt) > 0 AS has_system_prompt`].join(", ");
+}
+
 export function createAppStatements({ db }: { db: Database }) {
+  const topicColumns = topicScanColumns(db);
   // --- Prepared statements (created once for performance) ---
   const stmts = {
     // Topics
-    getAllTopics: db.prepare(`SELECT * FROM topics WHERE 1=1`),
+    getAllTopics: db.prepare(`SELECT ${topicColumns} FROM topics WHERE 1=1`),
     // The two halves of the list, each on `idx_topics_archived`. The boot
     // payload asks for the live half only: on this machine 19 of 1,554 topics.
-    getLiveTopics: db.prepare(`SELECT * FROM topics WHERE archived = 0`),
-    getArchivedTopics: db.prepare(`SELECT * FROM topics WHERE archived = 1`),
+    getLiveTopics: db.prepare(`SELECT ${topicColumns} FROM topics WHERE archived = 0`),
+    getArchivedTopics: db.prepare(`SELECT ${topicColumns} FROM topics WHERE archived = 1`),
+    getTopicSystemPrompt: db.prepare(`SELECT system_prompt FROM topics WHERE id = ?`),
     getTopicById: db.prepare(`SELECT * FROM topics WHERE id = ?`),
     getTopicLinks: db.prepare(`SELECT target_id FROM topic_links WHERE source_id = ?`),
     getTopicContextFiles: db.prepare(`SELECT file_path FROM topic_context_files WHERE topic_id = ?`),
