@@ -76,7 +76,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     }
     const outcome = await publishDeliveryBranch(
       ref.repoPath, ref.branch, ctx.projectStore.getByPath(ref.repoPath)?.publishMode ?? "github",
-      undefined, undefined, undefined, card.deliveryCommit ?? null,
+      undefined, undefined, undefined, card.deliveryCommit ?? null, taskId,
     );
     if (outcome.prUrl) {
       try {
