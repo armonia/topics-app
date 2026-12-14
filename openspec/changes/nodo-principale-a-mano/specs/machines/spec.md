@@ -283,14 +283,16 @@ all'ora oltre 2 s per 24 ore con la CI accesa (righe `[LAG]`).
 Chi è principale SHALL deciderlo un solo oggetto su R2, scritto solo con `If-Match` sull'ETag
 letto: `{epoch, machineId, state}`. La lease dura 5 minuti, con 15 s di margine, e nessuna
 macchina SHALL confrontare orari con un'altra. Il tempo trascorso dall'ultimo rinnovo riuscito
-SHALL essere il massimo fra due misure locali: un orologio che conta sospensione e pausa
-(`CLOCK_BOOTTIME` su Linux, `mach_continuous_time` su macOS, `QueryInterruptTime` su Windows) e
-l'orologio di sistema. Prima di ogni effetto (scrittura nel DB, invio, cron, scrittura su R2,
-chiamata a un nodo) SHALL rileggere quel conto, mai un valore in cache.
+SHALL essere il massimo fra due misure locali: un orologio che conta la sospensione
+(`CLOCK_BOOTTIME` su Linux, `mach_continuous_time` su macOS) e l'orologio di sistema. Il PC
+Windows non fa mai da principale né `claim`, e non legge né scrive la lease. Prima di ogni effetto
+(scrittura nel DB, invio, cron, scrittura su R2, chiamata a un nodo) SHALL rileggere quel conto,
+mai un valore in cache; prima di ogni invio e di ogni cron SHALL anche confermare ETag ed epoca
+con una lettura su R2 di pochi secondi prima.
 
 MISURA: `bun test server/lib/primary-lease.test.ts` verde (file nuovo, R2 e orologi finti), un
 caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT; contare il solo
-`CLOCK_MONOTONIC` fa rosso «VM in pausa»; togliere il tetto della fermata fa rosso «R2 lento».
+`CLOCK_MONOTONIC` fa rosso «VM in pausa»; togliere il tetto della fermata fa rosso «R2 lento»; togliere la ripresa dopo «dimesso» fa rosso «R2 lento, Mac spento, R2 torna»; togliere la lettura su R2 prima dell'invio fa rosso «pausa della VM dall'host».
 
 #### Scenario: riavvio del server con il Mac spento
 - **GIVEN** il principale sul server, con il Mac e il PC accoppiati e spenti, e R2 raggiungibile
@@ -302,10 +304,15 @@ caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT
 - **WHEN** il Mac fa `primary claim`
 - **THEN** SHALL aspettare lo stesso ETag fermo per lease più margine sul proprio tempo trascorso, e il server SHALL aver smesso di agire prima che il Mac inizi
 
-#### Scenario: VM in pausa o macchina sospesa oltre la lease
-- **GIVEN** il principale la cui VM resta in pausa (o il cui sistema resta sospeso) per 10 minuti, mentre `CLOCK_MONOTONIC` non avanza
+#### Scenario: sospensione del guest oltre la lease
+- **GIVEN** il sistema del principale sospeso per 10 minuti, mentre `CLOCK_MONOTONIC` non avanza
 - **WHEN** riprende
 - **THEN** il tempo trascorso SHALL risultare almeno 10 minuti, e se l'orologio di sistema e quello che conta la sospensione divergono di oltre 5 s la lease SHALL valere scaduta finché un rinnovo con `If-Match` non riesce; nessun effetto SHALL partire prima
+
+#### Scenario: pausa della VM dall'host
+- **GIVEN** l'host che mette in pausa la VM del principale oltre la lease, così nel guest non avanzano né `CLOCK_BOOTTIME` né l'orologio di sistema finché chrony non li corregge, e intanto un'altra macchina fa `claim`
+- **WHEN** la VM riprende
+- **THEN** il primo invio e il primo cron SHALL leggere R2, trovare un ETag o un'epoca diversi e non partire, e il server SHALL ritirarsi
 
 #### Scenario: il server fermato torna dopo un claim
 - **GIVEN** il server fermato con SIGSTOP oltre la lease, e il Mac che ha fatto `primary claim` all'epoca N+1
@@ -314,7 +321,11 @@ caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT
 
 #### Scenario: un effetto lento non sfora la lease
 - **GIVEN** il principale con la lease valida
-- **THEN** ogni effetto SHALL avere un timeout più corto del margine di 15 s, e un invio su WhatsApp o Discord SHALL partire solo con almeno 30 s di lease residua; un effetto che supera il timeout SHALL essere abbandonato e scritto nel log
+- **THEN** ogni effetto asincrono (invio, scrittura su R2, chiamata a un nodo) SHALL avere un timeout più corto del margine di 15 s, e le scritture nel DB, sincrone con `bun:sqlite`, SHALL essere transazioni corte senza timeout; un invio su WhatsApp o Discord SHALL partire solo con almeno 30 s di lease residua
+
+#### Scenario: un invio scaduto non parte due volte
+- **GIVEN** un invio che ha superato il timeout dopo che il messaggio è stato consegnato, e poi un cambio di principale
+- **THEN** l'invio SHALL essere stato scritto nel DB con il suo id e lo stato «in invio» prima di partire, SHALL restare «esito incerto» e non SHALL essere ripetuto da nessuno, nemmeno dal nuovo principale; SHALL comparire come avviso da rivedere, e dove il canale accetta una chiave di idempotenza (Discord `nonce` con `enforce_nonce`) SHALL usarla
 
 #### Scenario: R2 muto all'avvio
 - **GIVEN** R2 irraggiungibile all'avvio del server
@@ -322,7 +333,12 @@ caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT
 
 #### Scenario: R2 lento per il server
 - **GIVEN** il server i cui rinnovi a volte riescono e a volte no
-- **THEN** dopo 2 rinnovi falliti di fila SHALL partire un allarme; se in una finestra di lease più margine il server ha avuto la lease valida per meno della metà del tempo, SHALL smettere di rinnovare e scrivere `state: "dimesso"` se R2 risponde, così l'ETag resta fermo e un `claim` può partire dopo lease più margine. Uscita a mano scritta nell'allarme: fermare il servizio sul server, poi `bun run primary claim --force` su un'altra macchina
+- **THEN** dopo 2 rinnovi falliti di fila SHALL partire un allarme; se in una finestra di lease più margine il server ha avuto la lease valida per meno della metà del tempo, SHALL smettere di rinnovare e provare a scrivere `state: "dimesso"`, che è solo informativo: il `claim` dipende dall'ETag fermo, che resta fermo anche se quella scrittura fallisce. Uscita a mano scritta nell'allarme: fermare il servizio sul server, poi `bun run primary claim --force` su un'altra macchina
+
+#### Scenario: R2 lento, Mac spento, R2 torna
+- **GIVEN** il server dimesso per R2 lento, e nessuna macchina che fa `claim` perché il Mac è spento
+- **WHEN** R2 risponde bene di fila per lease più margine
+- **THEN** il server SHALL riprendere da solo scrivendo l'epoca N+1 con `If-Match` sull'ultimo ETag che ha visto, solo se nessuno l'ha cambiato nel frattempo; se l'ETag è cambiato SHALL restare ritirato. L'altalena la ferma `If-Match`
 
 #### Scenario: claim avvenuto mentre R2 era muto per il server
 - **GIVEN** il server isolato da R2 ma vivo, e il Mac che fa `primary claim` dopo lease più margine
