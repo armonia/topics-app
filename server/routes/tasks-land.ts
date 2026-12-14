@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { hostname } from "node:os";
 import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
@@ -847,7 +848,20 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       }
       // The pull request's checks are still running and GitHub merges it at the verdict: the next sweep asks the
       // automatic land again, which finds the PR merged and fast-forwards. Without this the commit stays "already offered".
+      // A land stopped on a stale base judged nothing: the next sweep offers the same commit again.
       if (res.status === "skipped" && res.code === "pull-request-waiting-ci") autoLander.forget(taskId);
+      // A land stopped on a stale base judged nothing: the next sweep offers the same commit again,
+      // up to a cap. A fetch that keeps failing is this machine's problem, so then a person is asked.
+      const stale = autoLander.staleBaseRound(taskId, res.status === "skipped" && res.code === "base-unrefreshed");
+      if (!stale.retry && res.status === "skipped") {
+        const since = new Date(stale.since).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+        const why = `la macchina ${hostname()} non riesce ad aggiornare main dalle ${since} (${stale.rounds} land di fila fermi): ${res.reason}`;
+        try {
+          svc.setLandIntent({ taskId, who: null });
+          const asked = svc.update({ taskId, actor: "human", by: "system", projectId, patch: { humanAsk: `Land fermo: ${why.slice(0, 220)}` } });
+          broadcastToAll({ type: "task:updated", projectId, task: asked });
+        } catch (err) { console.warn(`[land] ${taskId.slice(0, 8)} non restituita a una persona:`, err); }
+      }
       // Il ramo era vecchio e il land l'ha riportato al passo con main da sé: è
       // un commit che nessun umano ha fatto, quindi lo si dice — e per PRIMO,
       // perché è successo prima di tutto il resto.

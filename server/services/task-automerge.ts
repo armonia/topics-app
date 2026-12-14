@@ -40,7 +40,7 @@ import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type Git
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
-import { resolveLandingBase } from "./worktree-base-ref";
+import { resolveLandingBaseFresh } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
 import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
@@ -174,6 +174,8 @@ export type LandSkipCode =
   | "pull-request-waiting-ci"
   /** A commit of the branch credits an assistant, or has an author other than the repo identity (LAND-13). */
   | "attribution"
+  /** The fetch of `origin/<main>` failed: a stale copy cannot tell the branch's commits apart, so nothing is judged and the land is retried. */
+  | "base-unrefreshed"
   /** The land found nothing to bring over, or no branch, while the delivered commit is not on main: nothing landed, so the card is not accepted. */
   | "not-on-main"
   /** Eccezione durante il land. */
@@ -278,6 +280,9 @@ export function landFallout(
       return { status: "in_progress", reason: "il ramo porta anche commit di un'altra sessione", resume: REBASE_INSTRUCTION };
     case "attribution":
       return { status: "in_progress", reason: "un commit del ramo porta un'attribuzione non voluta", resume: ATTRIBUTION_INSTRUCTION };
+    // Not the branch's fault and nothing the agent can fix: no resume.
+    case "base-unrefreshed":
+      return { status: "review", reason: "base non aggiornata: il fetch di origin/main non è riuscito, il ramo non è stato giudicato e il land si riprova" };
     case "repo-unresolved":
       return { status: "review", reason: "non si trova il checkout del progetto su cui atterrare il ramo consegnato" };
     case "dirty-checkout":
@@ -626,16 +631,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   const repoQueue = makeSerialQueue();
   function chain<T>(key: string, fn: () => Promise<T>): Promise<T> {
     return repoQueue.enqueue(key, fn);
-  }
-
-  /**
-   * What the land compares and realigns the branch against: `origin/<main>`,
-   * just fetched. With no remote (or no such ref, or a remote with no history in
-   * common, see `resolveLandingBase`) it stays the local main. A failed fetch
-   * does not stop the land: the local copy of `origin` is used.
-   */
-  async function comparisonBase(repoPath: string, mainBranch: string): Promise<string> {
-    return resolveLandingBase(runGit, repoPath, mainBranch);
   }
 
   /**
@@ -1161,7 +1156,17 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return chain(target.repoPath, async () => {
       let note: string | null = null;
       let commit: string | undefined;
-      const base = await comparisonBase(target.repoPath, target.defaultBranch);
+      const fresh = await resolveLandingBaseFresh(runGit, target.repoPath, target.defaultBranch);
+      const base = fresh.ref;
+      // Same rule as the land: a merge of a stale trunk is not the tree that will
+      // land, and its gates would blame the agent for main's unseen commits.
+      // Not the agent's fault: the checks run on the branch as it is.
+      if (fresh.stale) {
+        return {
+          ok: false, unmeasured: true,
+          reason: `base non aggiornata: il fetch di '${base}' non è riuscito (${fresh.fetchError}), non riallineo il ramo su una copia vecchia di '${target.defaultBranch}'`,
+        };
+      }
       const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n, c) => { note = n; commit = c ?? undefined; }, staticGates, true).realignOnMain();
       if (!blocked) return { ok: true, note, commit };
       if (blocked.status === "skipped" && blocked.code === "realign-gates-red-kept") return { ok: false, reason: blocked.reason, kept: true };
@@ -1253,7 +1258,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     }
     const target = choice.target;
     const { repoPath, defaultBranch } = target;
-    /** What the branch is compared with: `origin/main` (see `comparisonBase`). `defaultBranch` is where the result lands. */
+    /** What the branch is compared with: `origin/main` (`resolveLandingBaseFresh`, refused when stale). `defaultBranch` is where the result lands. */
     let base = defaultBranch;
 
     // Riempiti da `resolveLanding` prima di qualunque merge: `branch` è il ramo
@@ -1501,7 +1506,19 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return chain(repoPath, async (): Promise<AutoMergeResult> => {
       try {
         // Inside the queue: the fetch touches the repo like any other land operation.
-        base = await comparisonBase(repoPath, defaultBranch);
+        const fresh = await resolveLandingBaseFresh(runGit, repoPath, defaultBranch);
+        base = fresh.ref;
+        // Fail closed: a branch measured against a stale trunk looks like it
+        // carries every trunk commit this checkout has not seen yet, and the
+        // range gates below (own commits, attribution) would blame the agent.
+        if (fresh.stale) {
+          return {
+            status: "skipped", code: "base-unrefreshed",
+            reason:
+              `base non aggiornata: il fetch di '${base}' non è riuscito (${fresh.fetchError}), e contro una copia vecchia ` +
+              `i commit di '${defaultBranch}' non ancora visti sembrerebbero di '${branch}'. Non giudico il ramo: riprovo al prossimo giro`,
+          };
+        }
         const head = await runGit(repoPath, ["symbolic-ref", "--short", "-q", "HEAD"]);
         const cur = head.stdout.trim();
 
