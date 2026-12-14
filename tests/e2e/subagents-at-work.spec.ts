@@ -119,7 +119,9 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     await expect(tab.getByTestId("pane-tab-agents")).toHaveText("1");
     // The sidebar row of the parent: the loader, not the wait movement, and the number in words.
     await expect(row.getByTestId("topic-waiting-on")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
-    await expect(row.getByTestId("topic-waiting-on")).toHaveText(/1 (sottoagente al lavoro|sub-agent at work)/);
+    // Work runs through the child, so the parent names both counts (13/12).
+    await expect(row.getByTestId("topic-waiting-on")).toHaveText(/1 (al lavoro tramite 1 sottoagente|at work through 1 sub-agent)/);
+    await row.screenshot({ path: test.info().outputPath("row-parent.png") });
     // The parent's row IS the accordion (25/11): its chevron, no header row under it.
     const toggle = row.getByTestId("subagents-accordion");
     await expect(toggle).toHaveAttribute("data-agents", "1");
@@ -128,6 +130,7 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("treeitem", { name: new RegExp(CHILD_NAME) }).first()).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("treeitem", { name: new RegExp(CHILD_NAME) }).first().screenshot({ path: test.info().outputPath("row-child.png") });
     await page.screenshot({ path: test.info().outputPath("at-work-1440.png") });
 
     // 3. The grandchild stops: nothing runs under the child any more, the clock is back, the number leaves.

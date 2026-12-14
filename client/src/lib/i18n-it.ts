@@ -286,6 +286,8 @@ const IT: Dict = {
   'topic.waitLine.job': 'Lavoro in background in corso',
   'topic.waitLine.agentsOne': '1 sottoagente al lavoro',
   'topic.waitLine.agentsMany': '{n} sottoagenti al lavoro',
+  'topic.waitLine.agentsViaOne': '{n} al lavoro tramite 1 sottoagente',
+  'topic.waitLine.agentsViaMany': '{n} al lavoro tramite {k} sottoagenti',
   'topic.waitLine.resuming': 'Sta per riprendere',
   'topic.finishedAgo': '{time} fa',
   'topic.waitingOnSubagent': 'Il turno è finito: aspetta un sottoagente. Si rimette a scrivere quando risponde. La chat è libera, puoi scrivere',
