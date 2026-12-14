@@ -56,7 +56,7 @@ async function checkout(key: string, prep?: (ws: string) => void): Promise<strin
 const sweep = (live: string[] = []) => sweepNativeChatCheckouts({ root, liveSessionKeys: () => live });
 
 describe("native-chat sweep", () => {
-  test("(1) clean, on remote, idle: removed and pruned", async () => {
+  test("(1) clean, on remote, idle: removed and unregistered", async () => {
     const ws = await checkout("topic:clean");
     const r = await sweep();
     expect(r.removed).toContain(ws);
@@ -113,6 +113,52 @@ describe("native-chat sweep", () => {
     const r = await sweepNativeChatCheckouts({ root, git: lying, liveSessionKeys: () => [] });
     expect(existsSync(join(ws, "late.md"))).toBe(true);
     expect(r.kept.find((k) => k.path === ws)?.reason).toBe("remove-refused");
+  });
+
+  test("race: a turn starting while the checkout is judged keeps it", async () => {
+    const ws = await checkout("topic:turn-mid-judge");
+    let turn: Promise<string | null> | null = null;
+    const g = async (cwd: string, args: string[]) => {
+      if (args[0] === "status" && cwd === ws && !turn) turn = ensureIsolatedWorkspace(prod, "topic:turn-mid-judge", prod, { root });
+      return defaultRunGit(cwd, args);
+    };
+    const r = await sweepNativeChatCheckouts({ root, git: g, liveSessionKeys: () => [] });
+    expect(await turn).toBe(ws);
+    expect(existsSync(join(ws, ".git"))).toBe(true);
+    expect(r.kept.find((k) => k.path === ws)?.reason).toBe("claimed");
+  });
+
+  test("race: a turn arriving during the removal waits, then finds the checkout made again", async () => {
+    const ws = await checkout("topic:turn-mid-remove");
+    let turn: Promise<boolean> | null = null;
+    const g = async (cwd: string, args: string[]) => {
+      if (args[0] === "worktree" && args[1] === "remove" && !turn) {
+        // The turn asks while git removes; its tools run only after ensure resolves.
+        turn = ensureIsolatedWorkspace(prod, "topic:turn-mid-remove", prod, { root }).then((p) => existsSync(join(p!, ".git")));
+      }
+      return defaultRunGit(cwd, args);
+    };
+    const r = await sweepNativeChatCheckouts({ root, git: g, liveSessionKeys: () => [] });
+    expect(r.removed).toContain(ws);
+    expect(await turn).toBe(true);
+  });
+
+  test("race: a session gone live mid-run is read again right before removal", async () => {
+    const ws = await checkout("topic:late-live");
+    let calls = 0;
+    const r = await sweepNativeChatCheckouts({ root, liveSessionKeys: () => (calls++ === 0 ? [] : ["topic:late-live"]) });
+    expect(existsSync(ws)).toBe(true);
+    expect(r.kept.find((k) => k.path === ws)?.reason).toBe("live");
+  });
+
+  test("other worktrees of the repo with a missing folder keep their registration", async () => {
+    const other = join(base, "elsewhere");
+    git(prod, "worktree", "add", "-q", "--detach", other, "main");
+    rmSync(other, { recursive: true, force: true });
+    const ws = await checkout("topic:no-prune");
+    expect((await sweep()).removed).toContain(ws);
+    expect(git(prod, "worktree", "list", "--porcelain")).toContain(other);
+    git(prod, "worktree", "prune");
   });
 
   test("cap per run and hourly throttle", async () => {

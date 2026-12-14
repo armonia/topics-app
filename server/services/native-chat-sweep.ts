@@ -11,7 +11,12 @@
  * - `git status --porcelain --ignored` is empty apart from `node_modules`
  *   (untracked and ignored files such as `.env` or a DB keep it),
  * - HEAD is contained in a remote branch (`git branch -r --contains HEAD`),
- * - `git worktree remove` WITHOUT `--force` accepts it, then `worktree prune`.
+ * - no turn claimed it since the run started and it is still not live, both
+ *   read again under the per-checkout lock (`native-chat-lock.ts`) right
+ *   before removal, so a turn starting mid-run is never left in a removed folder,
+ * - `git worktree remove` WITHOUT `--force` accepts it. No `worktree prune`:
+ *   remove drops its own registration, and a global prune on the production
+ *   repo would also drop other worktrees whose folder is merely missing.
  * A removed checkout is made again by `ensureIsolatedWorkspace` on the next turn.
  *
  * Runs off the GC timer, throttled to once per hour (`createNativeChatSweeper`), capped at
@@ -22,6 +27,7 @@ import { join } from "node:path";
 import { scratchDir, scratchId } from "./worktree-scratch";
 import { worktreeRepoOf } from "../lib/worktree-discard";
 import { defaultRunGit, type GitRunner } from "./own-commits";
+import { lastNativeChatClaim, withNativeChatLock } from "./native-chat-lock";
 
 export const NATIVE_CHAT_IDLE_MS = 3 * 24 * 60 * 60_000;
 export const NATIVE_CHAT_SWEEP_EVERY_MS = 60 * 60_000;
@@ -74,13 +80,14 @@ async function reasonToKeep(git: GitRunner, path: string, since: number): Promis
 
 export async function sweepNativeChatCheckouts(opts: NativeChatSweepOptions): Promise<NativeChatSweepResult> {
   const git = opts.git ?? defaultRunGit;
+  const runStart = Date.now();
   const now = (opts.now ?? Date.now)();
   const since = now - (opts.idleMs ?? NATIVE_CHAT_IDLE_MS);
   const max = opts.maxPerRun ?? NATIVE_CHAT_SWEEP_MAX;
   const dir = scratchDir("native-chat", opts.root);
   const live = new Set([...opts.liveSessionKeys()].map((k) => scratchId(k)));
   const result: NativeChatSweepResult = { removed: [], kept: [] };
-  const repos = new Set<string>();
+  const isLive = (name: string) => [...opts.liveSessionKeys()].some((k) => scratchId(k) === name);
   let names: string[];
   try { names = await readdir(dir); } catch { return result; }
   for (const name of names) {
@@ -91,13 +98,17 @@ export async function sweepNativeChatCheckouts(opts: NativeChatSweepOptions): Pr
     if (!repo) { result.kept.push({ path, reason: "not-a-worktree" }); continue; }
     const why = await reasonToKeep(git, path, since);
     if (why) { result.kept.push({ path, reason: why }); continue; }
-    // No --force: git itself refuses a tree that became dirty meanwhile.
-    const rm = await git(repo, ["worktree", "remove", path]);
-    if (rm.code !== 0) { result.kept.push({ path, reason: "remove-refused" }); continue; }
+    // The judgement above took seconds: a turn may have started since. Decide again under the lock.
+    const outcome = await withNativeChatLock(name, async () => {
+      if (lastNativeChatClaim(name) >= runStart) return "claimed";
+      if (isLive(name)) return "live";
+      // No --force: git itself refuses a tree that became dirty meanwhile.
+      const rm = await git(repo, ["worktree", "remove", path]);
+      return rm.code === 0 ? null : "remove-refused";
+    });
+    if (outcome) { result.kept.push({ path, reason: outcome }); continue; }
     result.removed.push(path);
-    repos.add(repo);
   }
-  for (const repo of repos) await git(repo, ["worktree", "prune"]);
   return result;
 }
 
