@@ -59,6 +59,31 @@ export function trivialSpawn(platform = process.platform, tmpDir = tmpdir()) {
 }
 
 /**
+ * Pids of node-pty spawn-helpers that were orphaned before they could exec.
+ *
+ * The helper opens the pty slave and only then execs the program, so while it
+ * is still named `spawn-helper` it has not become the shell yet. If the bridge
+ * that owns the pty dies in that window (SIGTERM during the start-up probe, a
+ * killed release smoke), the helper is left with ppid 1 and its open on the
+ * slave never returns: it lives forever and pins the release folder it runs
+ * from. A helper that did exec shows the program name, never `spawn-helper`,
+ * so matching on the name cannot hit a live session.
+ *
+ * `psOutput` is `ps -axww -o pid=,ppid=,command=`; `ptyDir` is the node-pty
+ * folder of THIS bridge, so a helper of another release is never touched.
+ */
+export function orphanSpawnHelperPids(psOutput, ptyDir) {
+  const out = [];
+  for (const line of String(psOutput).split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (!m || m[2] !== '1') continue;
+    const cmd = m[3];
+    if (cmd.startsWith(`${ptyDir}/`) && /\/spawn-helper(\s|$)/.test(cmd)) out.push(Number(m[1]));
+  }
+  return out;
+}
+
+/**
  * Where the pidfile of the bridge owning `socketPath` lives.
  *
  * On unix the socket is a file and the pidfile sits beside it. On Windows the
