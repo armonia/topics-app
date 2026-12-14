@@ -30,7 +30,7 @@ type OpenPullRequest = (repoPath: string, branch: string, taskId: string | null)
  * a pull request back to its card: the drafts this opened as plain
  * `board: <branch>` were invisible to every later round, and one card had 19 of
  * them open on 14/12/2026. A draft found without the tag (opened before this
- * fix) is retitled, and once the round's draft exists the card's drafts of
+ * fix) is titled, and once the round's draft exists the card's drafts of
  * earlier rounds are closed.
  */
 export async function openDraftPullRequest(
@@ -57,8 +57,8 @@ async function tagAndSupersede(port: GithubPort, cwd: string, repo: string, bran
     const tag = cardTag(taskId);
     const open = await port.openPullRequests(cwd, repo);
     const mine = open.ok ? open.value.find((p) => p.number === keep && p.headRefName === branch) : undefined;
-    if (mine && !mine.title.includes(tag) && port.retitlePullRequest) {
-      await port.retitlePullRequest(cwd, repo, keep, `${mine.title} ${tag}`);
+    if (mine && !mine.title.includes(tag) && port.setPullRequestTitle) {
+      await port.setPullRequestTitle(cwd, repo, keep, `${mine.title} ${tag}`);
     }
     const out = await closeOtherRounds(port, {
       cwd, repo, taskId, branch, baseBranch: CI_BASE_BRANCH, keep,

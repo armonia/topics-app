@@ -12,16 +12,16 @@ const pr = (number: number, headRefName: string, title: string): OpenPullRequest
 
 function harness(open: OpenPullRequest[], current = 20) {
   const titles: string[] = [];
-  const retitled: Array<{ n: number; title: string }> = [];
+  const titled: Array<{ n: number; title: string }> = [];
   const closed: number[] = [];
   const { port } = fakePort({
     draftPullRequest: async (_cwd, _repo, _branch, title) => { titles.push(title); return { ok: true, value: { number: current, url: `https://github.com/o/r/pull/${current}` } }; },
     openPullRequests: async () => ({ ok: true, value: open }),
-    retitlePullRequest: async (_cwd, _repo, n, title) => { retitled.push({ n, title }); return { ok: true, value: "retitled" }; },
+    setPullRequestTitle: async (_cwd, _repo, n, title) => { titled.push({ n, title }); return { ok: true, value: "titled" }; },
     closePullRequest: async (_cwd, _repo, n) => { closed.push(n); return { ok: true, value: "closed" }; },
     branchRuns: async () => ({ ok: true, value: [] }),
   });
-  return { port, titles, retitled, closed };
+  return { port, titles, titled, closed };
 }
 
 describe("openDraftPullRequest", () => {
@@ -30,7 +30,7 @@ describe("openDraftPullRequest", () => {
     const out = await openDraftPullRequest("/tmp", "topics/new", CARD, h.port);
     expect(out).toEqual({ ok: true, url: "https://github.com/o/r/pull/20" });
     expect(h.titles).toEqual([`board: topics/new ${cardTag(CARD)}`]);
-    expect(h.retitled).toEqual([]);
+    expect(h.titled).toEqual([]);
   });
 
   test("closes the card's earlier rounds only: never another card, an untagged PR, main or the current one", async () => {
@@ -46,10 +46,10 @@ describe("openDraftPullRequest", () => {
     expect(h.closed.sort()).toEqual([11, 12]);
   });
 
-  test("an existing draft of the branch without the tag is retitled so later rounds see it", async () => {
+  test("an existing draft of the branch without the tag is titled so later rounds see it", async () => {
     const h = harness([pr(20, "topics/new", "board: topics/new")]);
     await openDraftPullRequest("/tmp", "topics/new", CARD, h.port);
-    expect(h.retitled).toEqual([{ n: 20, title: `board: topics/new ${cardTag(CARD)}` }]);
+    expect(h.titled).toEqual([{ n: 20, title: `board: topics/new ${cardTag(CARD)}` }]);
     expect(h.closed).toEqual([]);
   });
 
