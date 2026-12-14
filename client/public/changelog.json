@@ -1,5 +1,27 @@
 [
   {
+    "version": "2.5.128",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la coda dei runner macOS non annulla più process-groups (#3607)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sweep idle native-chat checkouts (31 GB on 14/12) (#3613)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.127",
     "date": "2026-12-14",
     "sections": {
