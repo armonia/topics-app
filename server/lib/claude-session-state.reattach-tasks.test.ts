@@ -137,6 +137,8 @@ describe('a reattached terminal drops the tasks its transcript already reports f
         if (variant === 'rekeyed') after.ingestHook({ hook_event_name: 'PostToolUse', tool_use_id: 'toolu_n0', ...BASH_BG, session_id: sid } as never, (t += 200));
         const deadline = Date.now() + 3_000;
         while (getAttention(subject).background.some((x: { id: string }) => x.id === 'b76lzwo0d') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+        // The read frees the terminal only after its last chunk: wait for it, not for a lucky tick.
+        await after.catchUpsSettled();
         expect(getAttention(subject).background.map((x: { id: string }) => x.id)).toEqual(['b7kapz0ad']);
         if (variant !== 'start recomposition after its end') boot();
         expect(getAttention(subject).state).toBe('working');
