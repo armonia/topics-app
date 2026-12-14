@@ -34,7 +34,7 @@ if (!host || !user || !pass) fail("TOPICS_IMAP_HOST, TOPICS_IMAP_USER and a pass
 if (request.op === "watch") {
   const abort = new AbortController();
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => abort.abort());
-  // Measured on the real PEC provider: IDLE is renewed every 25 minutes, under the 29 the RFC allows.
+  // IDLE is renewed every 25 minutes, under the 29 the RFC allows.
   const connect = async (): Promise<ImapWatchConnection> => {
     const watcher = new ImapFlow({
       host, port: Number(env("TOPICS_IMAP_PORT") || 993), secure: true, auth: { user, pass },
