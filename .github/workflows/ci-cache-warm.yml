@@ -1,0 +1,50 @@
+name: Warm the shared CI caches
+
+# THE PLAYWRIGHT SET EVERY REF CAN READ. A cache entry is readable by the ref that saved it and by
+# refs whose base it is: one saved on main is read by every pull request and merge group, one saved
+# by a pull request by nobody else. CI's e2e and gates jobs only restore
+# (.github/actions/playwright-browsers, ci.yml e2e); this workflow writes the entries they read:
+# the browsers and the apt .deb + lists that scripts/playwright-install.sh installs offline.
+#
+# On every push to main, because the key holds the runner image and the lockfile: a new image
+# version or a Playwright bump makes a new key, and the next push to main fills it. When the key
+# already exists the job is a lookup of a few seconds (the action restores, finds a hit, saves
+# nothing; the install still runs, cheap on a hit).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cache-warm
+  cancel-in-progress: false
+
+jobs:
+  playwright:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The two sets CI reads: chromium (unit-shard) and chromium webkit (gates, gates-2,
+        # growth, e2e). Keep in step with the `browsers:` of ci.yml.
+        browsers: [chromium, chromium webkit]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      # `npx playwright` at the locked version, the way the CI jobs get it.
+      - name: Install dependencies (no scripts)
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Restore or fill the shared set
+        uses: ./.github/actions/playwright-browsers
+        with:
+          browsers: ${{ matrix.browsers }}
+          save: 'true'

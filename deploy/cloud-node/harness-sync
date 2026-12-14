@@ -392,6 +392,35 @@ def links_script(rels):
     return "set -e\n" + "\n".join(body) + "\n"
 
 
+def dropped_private(delivered, units):
+    """Private entries a target received that the config no longer lists: personal data that must leave it.
+    Narrowing `.claude/jarvis/private` to a few subfolders would otherwise leave the whole old copy behind."""
+    return sorted(k[4:] for k in delivered if k.startswith("prv:") and k not in units)
+
+
+def forget_dropped(delivered, units, gone, extra=None):
+    """After removing `gone` from a target: their keys go, and so do current entries under them (removed too)."""
+    for e in gone:
+        delivered.pop(f"prv:{e}", None)
+        for k in list(units):
+            if k.startswith(f"prv:{e}/"):
+                delivered.pop(k, None)
+                if extra is not None:
+                    extra.pop(k, None)
+        if extra is not None:
+            extra.pop(f"prv:{e}", None)
+    delivered.pop("_links", None)
+
+
+def drop_script(rels):
+    """Linux node: the link in the home and the copy in the volume. Never under a closed mount."""
+    body = [is_mounted_sh()]
+    for r in rels:
+        q = shlex.quote(r)
+        body.append(f'T={REMOTE_HOME}/{q}; if [ -L "$T" ]; then rm -f "$T"; fi; runuser -u {REMOTE_USER} -- rm -rf {REMOTE_MNT}/{q}')
+    return "set -e\n" + "\n".join(body) + "\n"
+
+
 def _rsync_base(t, private, extra, delete):
     """Opzioni comuni. Eseguito sul nodo come utente topics. Per il privato il comando remoto è la guardia: rifiuta di
     partire se il volume non è montato (scriverebbe in chiaro nella cartella vuota che sta sotto il mount)."""
@@ -497,6 +526,14 @@ def sync_linux(t, units, cfg, store, now, force, mount=True, pw_fn=keychain_pass
                         why = {20: "gocryptfs non installabile sul nodo", 21: "volume cifrato non inizializzato", 22: "mount di gocryptfs fallito"}
                         res["private_reason"] = why.get(m.returncode, "mount fallito: " + tail(m.stderr))
         if res["private"] == "open":
+            gone = dropped_private(delivered, units)
+            if gone:
+                d = _run(ssh_argv(t, f"bash -c {shlex.quote(drop_script(gone))}"), timeout=120)
+                if d.returncode == 0:
+                    forget_dropped(delivered, units, gone)
+                    log(f"{t['name']}: privato non più configurato tolto: {', '.join(gone)}")
+                else:
+                    res["error"] = "privato vecchio non tolto: " + tail(d.stderr)
             sig = hashlib.sha1(("\n".join(sorted(u["entry"] for u in prv)) + guard_script()).encode()).hexdigest()[:12]
             if delivered.get("_links") != sig or just_mounted:
                 lk = _run(ssh_argv(t, f"bash -c {shlex.quote(links_script([u['entry'] for u in prv]))}"), timeout=60)
@@ -628,7 +665,8 @@ def sync_windows(t, units, cfg, store, now, force):
     due = force or not delivered or now - last >= RETRY_S
     stale = [u for u in pub if delivered.get(f"pub:{u['entry']}") != u["fp"]]
     stale_prv = [u for u in prv if delivered.get(f"prv:{u['entry']}") != u["fp"]]
-    if not ((stale or stale_prv or (prv and not fresh_bl)) and due):
+    gone = dropped_private(delivered, units)
+    if not ((stale or stale_prv or gone or (prv and not fresh_bl)) and due):
         return res
     if t.get("state_cmd"):
         s = _run([os.path.expanduser(t["state_cmd"])], timeout=30)
@@ -652,6 +690,13 @@ def sync_windows(t, units, cfg, store, now, force):
         res["error"] = "PC non raggiungibile: " + (tail(probe.stderr) or f"ssh exit {probe.returncode}")
         return res
     res["reached"] = True
+    if gone:
+        # removing personal data needs no BitLocker check: it only makes the PC hold less
+        for e in gone:
+            w = e.replace("/", "\\")
+            pc_ssh(t, f'if exist "%USERPROFILE%\\{w}\\" (rmdir /s /q "%USERPROFILE%\\{w}") else (del /f /q "%USERPROFILE%\\{w}" 2>nul)', timeout=120)
+        forget_dropped(delivered, units, gone, store.setdefault("pc_files", {}).setdefault(tid, {}))
+        stale_prv = [u for u in prv if delivered.get(f"prv:{u['entry']}") != u["fp"]]
     todo = stale + (stale_prv if res["private"] == "open" else [])
     if not todo:
         return res

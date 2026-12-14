@@ -1,10 +1,11 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
-import { landFallout } from "../services/task-automerge";
+import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
 import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
 import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
@@ -28,6 +29,7 @@ import type { TasksCore, TasksLate } from "./tasks-scope";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
+import { settleIfAlreadyLanded } from "./tasks-land-proof";
 import { sightOkHoldOf } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -279,6 +281,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     integrationRepo: opts?.integrationRepo, mainCiPort: opts?.mainCiPort,
     integrationMeasure: opts?.integrationMeasure,
     integrationCollectMs: opts?.integrationCollectMs,
+    landedByPullRequest: opts?.autoMerge && "landedPullRequestProof" in opts.autoMerge
+      ? async (taskId, commit) => !!(await (opts.autoMerge as TaskAutoMerge).landedPullRequestProof(taskId, commit).catch(() => null))
+      : undefined,
     mergeQueueMode: opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined),
     filesBetween: opts?.integrationFilesBetween ?? (opts?.integrationRepo
       ? async (taskId, from, to) => {
@@ -293,10 +298,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
     bounceWithReason: ciPhase.bounceWithReason, reviewPrMergeable: opts?.reviewPrMergeable,
     reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
-    // Same cap the checks gate itself holds: a second serialization on top of
-    // it meant a long-running measure held every other review card still.
+    // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
     remeasureStore: sqliteRemeasureStore(db),
+    githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) || "", t.deliveryCommit),
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
   /**
@@ -733,6 +738,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // di board). Non è un esito da nascondere: `throw` lo porta sul ticket, che è
     // l'unico posto dove chi ha chiesto il land può ancora leggerlo.
     if (!task) throw new Error(`task ${taskId} non trovato su questa board: land annullato`);
+    // A card a land already WITNESSED on main has nothing left to land: a second approval or
+    // the land button answers that, and asks neither git nor GitHub again (9bffca9a loop, 13/12).
+    if (task.status === "done" && landedOnMain(db, task)) return { outcome: "landed", reason: "already landed: witnessed on main" };
     // The automatic land's verdict is asked again INSIDE `tryMerge` (`beforeMerge`), not here.
     // Backstop for every caller (auto-lander, board action, queue replay): a UI card with no person's
     // sight-ok never merges, whatever door asked.
@@ -765,45 +773,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // there is nothing left to measure either: card 1178675b, 26/11, stuck in
     // review re-offering a land every 10 minutes for a commit the PR had
     // already merged hours earlier.
-    if (toMerge && opts?.alreadyLandedProof) {
-      const repoPath = "resolveRepoPath" in autoMerge ? autoMerge.resolveRepoPath(taskId) : null;
-      const proof = repoPath ? await opts.alreadyLandedProof(repoPath, taskId, toMerge).catch(() => null) : null;
-      if (proof) {
-        try { await opts?.stampLanding?.(taskId, "landed"); } catch { /* la spia e' best-effort */ }
-        svc.addComment({
-          taskId, author: "system", kind: "service",
-          content: `Già su main: \`${proof.slice(0, 8)}\` lo prova. Chiusa senza rimisurare la barra.`,
-        });
-        const closed = svc.settleLanded({ taskId, by: "system", reason: `landed: already on main (${proof})` });
-        const fresh = svc.get(taskId, { projectId })?.task;
-        if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
-        if (closed && closed.status !== "done") {
-          const aperti = (svc.get(taskId, { projectId })?.children ?? [])
-            .filter((c) => c.status !== "done")
-            .map((c) => `«${c.text}»`);
-          if (aperti.length) {
-            svc.addComment({
-              taskId, author: "system",
-              content:
-                `Il lavoro è su main, ma la card NON si chiude: restano ${aperti.length} sottotask aperti (${aperti.join(", ")}). ` +
-                "Chiudili o archiviali, poi approva questa card.",
-            });
-          }
-        }
-        if (closed && closed.status === "done") {
-          requestCardProcessStop(opts, taskId);
-          dispatcher?.onBlockerDone(taskId);
-          if (cutLiveTurn(closed, "il lavoro di questa card è atterrato su main: il turno non serve più", "superseded")) {
-            svc.addComment({
-              taskId, author: "system",
-              content: "Fermato l'agente che stava ancora lavorando su questa card: il suo lavoro è appena atterrato su main.",
-            });
-          }
-        }
-        await reapAfterLand(taskId, "landed");
-        return { outcome: "landed", reason: `already on main: ${proof}` };
-      }
-    }
+    // A squashed pull request is the same proof by another witness: main holds none of the
+    // branch's commits, the branch may be gone, and without this the land answered "nothing to
+    // land, approve it yourself" and the approval asked the same land again (9bffca9a, 13/12).
+    const alreadyLanded = toMerge ? await settleIfAlreadyLanded(
+      { svc, opts, autoMerge, broadcastToAll, dispatcher, cutLiveTurn, reapAfterLand }, projectId, taskId, toMerge) : null;
+    if (alreadyLanded) return alreadyLanded;
     // Every path stops here, the manual land included: the hook below only runs for the automatic one.
     const unmeasured = unmeasuredStop(projectId, taskId, landOpts?.force === true);
     if (unmeasured) {

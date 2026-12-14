@@ -23,6 +23,11 @@ export interface VisualOkComment {
 }
 
 const SIGHT_OK_RE = /\bok a vista\b/i;
+
+/** A question that asks a person for the sight-ok. Once a person decided the land, it has no one left to ask. */
+export function asksSightOk(ask: string | null | undefined): boolean {
+  return SIGHT_OK_RE.test(ask ?? "");
+}
 const UI_PATH_RE = /^client\/src\//;
 
 /**
@@ -50,9 +55,20 @@ export function carriesAgentCredential(headers: Headers): boolean {
   return !!(headers.get("authorization")?.trim() || headers.get("x-daemon-token")?.trim() || headers.get("x-gateway-token")?.trim());
 }
 
+/**
+ * The brief asks for the sight-ok unless every mention of it is quoted. Quoted text is a citation of an
+ * earlier gate (2e686774, f7778c9f on 13/12); any bare mention still holds the card, because a word list
+ * of "request" verbs missed a real ask (3d2ede1d, a logo card) and a missed
+ * ask lands UI unseen, while a needless hold costs one plain "ok" from a person, which lands the card.
+ */
+const QUOTED_RE = /«[^»\n]*»|“[^”\n]*”|"[^"\n]*"/g;
+export function briefAsksSightOk(brief: string): boolean {
+  return SIGHT_OK_RE.test(brief.replace(QUOTED_RE, " "));
+}
+
 /** True when the card is one a person must look at before it lands. */
 export function needsSightOk(brief: string, files: readonly string[] | null): boolean {
-  if (SIGHT_OK_RE.test(brief)) return true;
+  if (briefAsksSightOk(brief)) return true;
   return (files ?? []).some((f) => UI_PATH_RE.test(f));
 }
 
