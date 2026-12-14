@@ -518,6 +518,8 @@ export interface DispatcherDeps {
   cloudCredit?: () => boolean;
   /** Is the cloud over its spending pace for this card (not urgent)? Absent = never. */
   cloudPaced?: (task: Task) => boolean;
+  /** The sentence that says why the cloud pace holds this card, or null. */
+  cloudPaceReason?: (task: Task) => string | null;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
   githubOriginOf?: (projectId: string) => Promise<boolean>;
   /** The cloud account is known to be refused access to this project's repository: the overflow does not pick the cloud for it. */

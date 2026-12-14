@@ -109,6 +109,8 @@ export function harness(opts: {
   runReport?: (originTaskId: string) => Partial<NodeRunReport>;
   /** The cloud's per-login block on a weekly limit (the real one is the account rotation). */
   blockCloudAccount?: (account: string, why: string, untilMs: number) => boolean;
+  /** The cloud spend pace holds the card: the sentence it gives. */
+  paceReason?: string;
   /** Leave `cloudCredit` to the real provider hold. */
   realCredit?: boolean;
   /** The Mac under its memory floor (default) or free. */
@@ -221,6 +223,7 @@ export function harness(opts: {
     ...(opts.localCaps ? { localCapabilities: () => opts.localCaps! } : {}),
     ...(opts.repoPath ? { repoPathOfTask: () => opts.repoPath! } : {}),
     githubOriginOf: async () => opts.github ?? true,
+    ...(opts.paceReason ? { cloudPaced: () => true, cloudPaceReason: () => opts.paceReason! } : {}),
     ...(opts.realCredit ? {} : { cloudCredit: () => opts.cloudCredit ?? true }),
     // The real policy, read from the real tables (`delegationTables`).
     delegatedPolicyForTask: (taskId) => delegatedPolicyForTask(db, taskId, now, LOCAL),

@@ -38,7 +38,7 @@ import { CloudSetupError } from "../providers/claude-cloud/api";
 import { NODE_DEAD_POLLS, NODE_SETUP_POLLS } from "./task-dispatcher-remote-node";
 import { overflowNoteImmediate } from "./dispatch-overflow";
 import { hangBreaker, wakeBreaker, wakeProbe } from "./wake-breaker";
-import { nodeWakingOf } from "./dispatch-block-signal";
+import { cloudPaceHoldOf, nodeWakingOf } from "./dispatch-block-signal";
 import type { LifecycleHookRunner } from "./lifecycle-hooks";
 import { BRANCH_NOWHERE_REASON } from "./branch-on-origin";
 import { delegatedPolicyForTask, putAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
@@ -526,6 +526,17 @@ describe("overflow: il modello predefinito della board", () => {
     h.seed(CARD);
     await settleTwoRounds(h);
     expect(h.task(CARD).machineId).toBe(CLOUD);
+  });
+});
+
+describe("overflow: cloud over its pace", () => {
+  it("a card kept in the local queue by the pace carries the reason", async () => {
+    const h = harness({ pcOnline: false, paceReason: "cloud over pace" });
+    h.seed(CARD);
+    await settleTwoRounds(h);
+    expect(h.task(CARD).machineId).toBeNull();
+    expect(h.created).toEqual([]);
+    expect(cloudPaceHoldOf(CARD)).toBe("cloud over pace");
   });
 });
 

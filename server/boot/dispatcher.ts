@@ -474,6 +474,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // memory floor can go. The cloud has no heartbeat: it is there while its
     // login is; a paired node only while its heartbeat says online.
     // Cloud Claude clones only from GitHub: the overflow asks before choosing it.
+    cloudPaceReason: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))),
     cloudPaced: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) !== null,
     githubOriginOf: async (projectId) => {
       const origin = await nodeBranchPlanter.originUrlOf(projectId);

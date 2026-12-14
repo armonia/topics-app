@@ -7,7 +7,7 @@
 import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
 import { nodeBlocked, wakeBreaker, wakeProbe } from "./wake-breaker";
-import { setNodeWaking } from "./dispatch-block-signal";
+import { setCloudPaceHold, setNodeWaking } from "./dispatch-block-signal";
 import { defaultLifecycleHooks } from "./lifecycle-hooks";
 import { homedir } from "node:os";
 import { createSentLedger, needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
@@ -348,11 +348,14 @@ export function createOverflow(ctx: DispatcherCtx) {
       wakeBlocked: nodeBlocked,
     });
     if (!target) {
+      // The most frequent pace case: the card stays in the local queue, and the strip says the cloud's pace is why.
+      try { setCloudPaceHold(t.id, safePaced(t) ? (deps.cloudPaceReason?.(t) ?? null) : null); } catch { /* no line, the card still waits */ }
       probeSleepingNode(t, machines, wantedModel);
       noteNodeWaking(t, machines);
       return false;
     }
     setNodeWaking(t.id, null);
+    setCloudPaceHold(t.id, null);
     let moved: Task | null = null;
     try { moved = deps.svc.overflowToMachine({ taskId: t.id, machineId: target.id, localMachineId: localId }); }
     catch (err) { log(`overflow: move of ${t.id} failed`, err); return false; }
