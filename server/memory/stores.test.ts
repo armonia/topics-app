@@ -1,6 +1,6 @@
 // @covers SYSTEM-PAGE-01
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -197,7 +197,6 @@ describe("readCard / writeCard / archiveCard", () => {
 
 describe("discoverStores - an unchanged card is not read again", () => {
   test("same mtime and size reuse the parsed card, a real edit is read", () => {
-    const { statSync, utimesSync } = require("fs") as typeof import("fs");
     const projects = tmp("memory-card-cache-");
     const dir = join(projects, "-p", "memory");
     card(dir, "a.md", { name: "first" });

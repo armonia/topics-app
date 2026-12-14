@@ -10,6 +10,7 @@
  * @covers HOLD-05
  */
 import { test, expect, describe } from "bun:test";
+import { Database } from "bun:sqlite";
 import { sessionsParkedOnQuestion, chatsParkedOnQuestion } from "./parked-asks";
 
 const NOW = 1_800_000_000_000;
@@ -193,7 +194,6 @@ describe("chatsParkedOnQuestion - il registro in memoria non riapre un archiviat
 describe("chatsParkedOnQuestion - between two full passes only what can change is read", () => {
   /** A real SQLite file in memory, wrapped to count the head rows each pass walks. */
   function realDb() {
-    const { Database } = require("bun:sqlite") as typeof import("bun:sqlite");
     const db = new Database(":memory:");
     db.run(`CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, tool_calls TEXT, blocks TEXT, partial INTEGER DEFAULT 0, timestamp TEXT)`);
     db.run(`CREATE TABLE topics (session_key TEXT, archived INTEGER)`);
