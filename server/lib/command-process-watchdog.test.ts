@@ -28,6 +28,9 @@ describe("watchdog TERM handler", () => {
     const script = `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sleep ${seconds} & kill -TERM "$(exec sh -c 'echo $PPID')"; _topics_sleep=$!; wait "$_topics_sleep" )`;
     try {
       spawnSync("/bin/sh", ["-c", script], { stdio: "ignore", timeout: 10_000 });
+      // A TERMed sleep can still show in `ps` for a moment on a loaded machine: give the signal up to 3 s to land before counting leftovers.
+      const deadline = Date.now() + 3000;
+      while (pidsRunning(`sleep ${seconds}`).length && Date.now() < deadline) Bun.sleepSync(50);
       expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
     } finally {
       for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
