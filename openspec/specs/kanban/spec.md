@@ -1268,6 +1268,14 @@ errore.
 - **THEN** il cancello SHALL essere spento, e la consegna SHALL procedere come
   su una board che non ne dichiara
 
+#### Scenario: con la merge queue accesa una riga CI non misurata entra in review
+- **GIVEN** la merge queue di GitHub accesa su main, e una consegna i cui comandi sono verdi e la cui riga `github-ci:e2e` è chiusa «non misurata» (nessun esito CI entro il tetto)
+- **WHEN** il cancello pre-review dà il verdetto
+- **THEN** la consegna SHALL entrare in review con lo stato `unknown` e una nota che dice che il verdetto lo dà il gruppo di merge, che rifà la suite su main più la card
+- **AND** il cancello NON SHALL riallineare la consegna su main prima dei check, perché lo fa il gruppo di merge
+- **AND** un rosso misurato, un comando locale scaduto o mai partito, o un elenco di esiti più corto SHALL rimandarla all'agente come oggi
+- **AND** se lo stato della queue non si legge (`unknown`, errore) il cancello SHALL riallineare e rimandare come oggi
+
 ### Requirement: KANBAN-16 — Un task pesante aspetta il carico NOSTRO, e non aspetta per sempre
 
 Un task dichiarato PESANTE SHALL partire solo quando la macchina è libera, e la
