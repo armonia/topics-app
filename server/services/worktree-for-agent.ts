@@ -51,7 +51,7 @@ export function worktreeReadyMs(): number {
 export interface AgentWorktreeDeps {
   /** Repo path of a project, for the base-ref probe (`null` ⇒ no git call). */
   projectPath: (projectStoreId: string) => string | null | undefined;
-  create: (input: { projectId: string; mode: "branch"; baseRef: string }) => Promise<{ id: string }>;
+  create: (input: { projectId: string; mode: "branch"; baseRef: string; name?: string; resumeBranch?: string }) => Promise<{ id: string; absPath?: string }>;
   awaitMaterialisation: (
     worktreeId: string,
     timeoutMs: number,
@@ -217,4 +217,36 @@ export function worktreeCargoEnv(
   } catch {
     return {};
   }
+}
+
+/**
+ * A new folder on a card's EXISTING branch, when the previous folder and its
+ * row are gone but the branch is alive and not landed (task-dispatcher-carryover.ts).
+ * The folder takes the branch's own name when free. Then origin/<base> is merged
+ * in, best-effort: the land is a squash, so the merge costs nothing there, and a
+ * conflict is aborted and left to the agent, who sees the branch as it was.
+ */
+export async function reviveAgentWorktree(
+  deps: AgentWorktreeDeps,
+  projectStoreId: string,
+  branch: string,
+  readyMs: number,
+  opts: { baseBranch: string },
+): Promise<string> {
+  const run = deps.runGit ?? defaultRunGit;
+  const baseRef = `origin/${opts.baseBranch}`;
+  const own = branch.replace(/^topics\//, "");
+  const input = { projectId: projectStoreId, mode: "branch" as const, baseRef, resumeBranch: branch };
+  let wt: { id: string; absPath?: string };
+  try { wt = await deps.create({ ...input, name: own }); }
+  catch { wt = await deps.create(input); } // name taken or invalid: a generated one
+  const ready = await deps.awaitMaterialisation(wt.id, readyMs);
+  if (ready.status !== "ready") {
+    throw new Error(`worktree ${wt.id}: ${ready.status}${ready.errorMessage ? " " + ready.errorMessage : ""}`);
+  }
+  const dir = (ready as { absPath?: string }).absPath ?? wt.absPath;
+  if (dir && (await run(dir, ["merge-base", "--is-ancestor", baseRef, "HEAD"])).code === 1) {
+    if ((await run(dir, ["merge", "--no-edit", baseRef])).code !== 0) await run(dir, ["merge", "--abort"]);
+  }
+  return ready.id;
 }

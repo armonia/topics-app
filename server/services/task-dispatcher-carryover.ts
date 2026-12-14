@@ -9,9 +9,12 @@
  *
  * Where the new attempt's worktree comes from:
  * 1. the previous attempt's worktree, when it still exists (same branch);
- * 2. else from scratch, as before. A folder that is gone is NOT reborn from its
- *    branch: the local branch may be ahead of origin, so the kickoff names it and
- *    the agent picks what is still needed (rare: folders go away once landed).
+ * 2. the previous attempt's BRANCH in a new folder, when the folder (and its
+ *    `worktrees` row) is gone but the branch is alive and not landed. Measured
+ *    on 2026-12-13: 63 of 111 worktree changes in 48 h had the old branch
+ *    alive, 46 with commits outside origin/main, and every one restarted from
+ *    main. A missing row is not an unknown base: the base is read from git;
+ * 3. else from scratch, as before.
  * Fail-closed: when in doubt, from scratch with the reason in the kickoff. An
  * interrupted rebase/merge/cherry-pick, a branch already in the base (checked
  * after a fetch), a different or unknown base, any git error.
@@ -27,6 +30,8 @@ export interface CarriedWorktree {
   carriedBranch: string | null;
   /** true = the previous attempt's directory, false = a new one. */
   reused: boolean;
+  /** A new directory on the previous attempt's branch (its folder was gone). */
+  revived?: boolean;
   /** Why a previous attempt was NOT resumed (said in the kickoff); null = nothing to resume or resumed. */
   freshReason?: string | null;
   /** `git status --short` of a reused worktree: uncommitted work the agent must see. */
@@ -41,6 +46,8 @@ export interface ResumeFacts {
   landed: boolean;
   /** The base the branch was born from, normalized (e.g. `main`); null = unknown, which blocks. */
   base: string | null;
+  /** The base was not recorded (row gone) and was read from git: the branch shares history with origin/<base>. */
+  baseDerived?: boolean;
   /** `git status --short` lines of the live worktree, when there is one. */
   uncommitted?: string[];
   /** The previous worktree's directory, as registered. */
@@ -103,8 +110,10 @@ export async function probeResumeGit(input: {
   const worktreeGone = !input.worktreePath || !existsSync(input.worktreePath);
   const facts: ResumeFacts = { pendingOp: null, landed: false, base, worktreePath: input.worktreePath, worktreeGone };
   const fail = (error: string): ResumeFacts => ({ ...facts, error });
-  // Unknown or different base: blocked already, no need to ask git anything else.
-  if (!base || base !== input.baseBranch) return facts;
+  // No recorded base at all = the `worktrees` row is gone: the base is read from git below.
+  const deriveBase = input.recordedBase == null;
+  // A recorded base that is unknown or different: blocked already, no need to ask git anything else.
+  if (!deriveBase && (!base || base !== input.baseBranch)) return facts;
   if (!worktreeGone) {
     const gd = (await git(input.worktreePath!, ["rev-parse", "--absolute-git-dir"]));
     if (gd.code !== 0) return fail("cannot read the previous worktree's git dir");
@@ -123,6 +132,13 @@ export async function probeResumeGit(input: {
   if (fetched.code !== 0) return fail(`git fetch origin ${input.baseBranch} failed`);
   const upstream = `origin/${input.baseBranch}`;
   if ((await git(input.repoPath, ["rev-parse", "--verify", "--quiet", upstream])).code !== 0) return fail(`${upstream} not found`);
+  if (deriveBase) {
+    // Born from the card's base = it shares history with it. No common ancestor leaves the base unknown (blocks).
+    const mb = await git(input.repoPath, ["merge-base", input.branch, upstream]);
+    if (mb.code !== 0 || !mb.out.trim()) return facts;
+    facts.base = input.baseBranch;
+    facts.baseDerived = true;
+  }
   const ancestor = (await git(input.repoPath, ["merge-base", "--is-ancestor", input.branch, upstream])).code;
   if (ancestor === 0) facts.landed = true;
   else if (ancestor !== 1) return fail("git merge-base failed");
@@ -155,6 +171,8 @@ export async function resolveCarriedWorktree(input: {
   worktreeBranch?: (worktreeId: string) => string | null;
   /** Absent = nothing is resumed (fail-closed). */
   resumeProbe?: ResumeProbe;
+  /** A new folder on the EXISTING branch (folder gone, branch alive). Absent or failing = from scratch. */
+  reviveWorktree?: (projectStoreId: string, branch: string, opts: { baseBranch: string }) => Promise<string>;
   log?: (msg: string, err?: unknown) => void;
 }): Promise<CarriedWorktree> {
   const { taskId, projectStoreId, attempts, createWorktree, worktreeBranch, resumeProbe, log } = input;
@@ -186,6 +204,15 @@ export async function resolveCarriedWorktree(input: {
   const reason = resumeBlockReason(facts, baseBranch);
   if (reason) return fresh(reason);
   if (facts.worktreeGone || !registeredBranch) {
+    // The branch is alive and not landed: a new folder on IT, never a restart from main.
+    if (input.reviveWorktree) {
+      try {
+        const worktreeId = await input.reviveWorktree(projectStoreId, branch, { baseBranch });
+        return { worktreeId, carriedBranch: branch, reused: false, revived: true, freshReason: null, uncommitted: [] };
+      } catch (err) {
+        log?.(`reviving branch ${branch} failed for ${taskId}`, err);
+      }
+    }
     return fresh(`the previous worktree folder is gone; its branch \`${branch}\` is still in the repo: ` +
       `inspect it with \`git log ${baseBranch}..${branch}\` and cherry-pick what is still needed`);
   }
@@ -198,7 +225,7 @@ export async function releaseDeferredWorktree(
   cleanup: (worktreeId: string) => Promise<unknown>,
 ): Promise<void> {
   // A reused worktree is the previous attempt's work: a deferral never touches it.
-  if (carried.reused) return;
+  if (carried.reused || carried.revived) return;
   await cleanup(carried.worktreeId);
 }
 

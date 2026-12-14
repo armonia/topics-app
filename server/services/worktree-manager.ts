@@ -89,6 +89,13 @@ export interface CreateWorktreeInput {
    * For mode `detached`: the ref to detach at.
    */
   baseRef: string;
+  /**
+   * Mode `branch` only: check out this EXISTING branch instead of creating
+   * `topics/<name>` from `baseRef`. A card that returns to its agent after its
+   * folder was freed gets its own branch back, with the row's lifecycle
+   * (land, GC, branch guard) unchanged; `baseRef` stays the recorded base.
+   */
+  resumeBranch?: string;
 }
 
 export interface DeleteWorktreeOptions {
@@ -404,7 +411,7 @@ export function createWorktreeManager(
     // - detached: branchName is null
     let branchName: string | null;
     if (input.mode === "branch") {
-      branchName = `topics/${name}`;
+      branchName = input.resumeBranch ?? `topics/${name}`;
     } else if (input.mode === "reuse") {
       branchName = input.baseRef;
     } else {
@@ -507,8 +514,8 @@ export function createWorktreeManager(
   ): Promise<WorktreeSetupResult> {
     const start = Date.now();
     if (input.mode === "branch") {
-      // git worktree add -b topics/<name> <abs_path> <base_ref>
-      await addWorktree(projectPath, absPath, ["-b", branchName!, absPath, input.baseRef]);
+      // git worktree add -b topics/<name> <abs_path> <base_ref>, or the existing branch as is.
+      await addWorktree(projectPath, absPath, input.resumeBranch ? [absPath, input.resumeBranch] : ["-b", branchName!, absPath, input.baseRef]);
     } else if (input.mode === "reuse") {
       // git worktree add <abs_path> <existing_branch>
       await addWorktree(projectPath, absPath, [absPath, input.baseRef]);

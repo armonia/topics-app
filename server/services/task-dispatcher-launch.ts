@@ -208,7 +208,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         const carried = await resolveCarriedWorktree({
           taskId, projectStoreId: resolved.projectStoreId, baseBranch: task.baseBranch, publishedOnly: isNodeMirror(task),
           attempts: attemptStore, createWorktree: deps.createWorktree, worktreeBranch: deps.worktreeBranch,
-          resumeProbe: deps.resumeProbe, log,
+          resumeProbe: deps.resumeProbe, reviveWorktree: deps.reviveWorktree, log,
         });
         worktreeId = carried.worktreeId;
         carriedBranch = carried.carriedBranch;
@@ -343,7 +343,8 @@ export function createLaunch(ctx: DispatcherCtx) {
       // Il vecchio ramo viene cercato nell'ultimo tentativo registrato: `release()`
       // azzera gia' `assigned_topic_id` prima che il nuovo dispatch cominci, quindi
       // il vecchio topic e' irraggiungibile da qui tranne che dallo storico.
-      if (!reuseTopicId && worktreeId) {
+      // A resumed or revived branch is the SAME work: announcing a «new worktree» there was false.
+      if (!reuseTopicId && worktreeId && !carriedBranch) {
         try {
           const newBranch = deps.worktreeBranch?.(worktreeId) ?? worktreeId;
           let note = `Nuovo worktree: \`${newBranch}\``;
