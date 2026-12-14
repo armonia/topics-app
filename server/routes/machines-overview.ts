@@ -20,6 +20,7 @@ import { readMachineAgents } from "../services/machine-agents";
 import { chatsParkedOnQuestion, PARKED_ASK_HOLD_MS } from "../lib/parked-asks";
 import { pendingAskKeys } from "../lib/ask-user-bridge";
 import { decodeCol } from "../../shared/message-blob";
+import { createStaleCache } from "../lib/stale-cache";
 import { createProviderRegistry, matchServer, writeProviderToken, type ProviderRegistry } from "../services/machine-providers";
 
 /** Global IPv4 addresses bound to this machine's interfaces: what a provider lists as the server's address. */
@@ -51,35 +52,42 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
   const fetchImpl = opts.fetchImpl ?? fetch;
   const registry = opts.registry ?? createProviderRegistry({ stateDir: ctx.STATE_DIR, fetchImpl });
   const history = new Map<string, MachineSample[]>();
-  const remoteCache = new Map<string, { at: number; value: Remote }>();
+  const baseUrls = new Map<string, string>();
+  // Each node is its own key: a slow or powered-off node keeps its last answer (with its age) and never delays the others.
+  const remotes = createStaleCache<string, Remote>({
+    ttlMs: REMOTE_TTL_MS,
+    timeoutMs: REMOTE_TIMEOUT_MS + 500,
+    // A node never read yet is waited for (its own fetch timeout, as before): a first answer must not paint a live node red.
+    firstWaitMs: REMOTE_TIMEOUT_MS,
+    now,
+    load: (id) => fetchRemote(id, baseUrls.get(id) ?? ""),
+  });
 
-  async function readRemote(id: string, baseUrl: string): Promise<Remote> {
-    const hit = remoteCache.get(id);
-    if (hit && now() - hit.at < REMOTE_TTL_MS) return hit.value;
+  async function fetchRemote(id: string, baseUrl: string): Promise<Remote> {
     const token = readNodeToken(ctx.STATE_DIR, id);
-    let value: Remote;
-    if (!token) value = { metrics: null, reason: "not_paired" };
-    else {
-      try {
-        const res = await fetchImpl(`${baseUrl}/api/system/machine-metrics`, {
-          headers: { Accept: "application/json", Cookie: `${NODE_SESSION_COOKIE}=${token}` },
-          signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS),
-        });
-        if (!res.ok) value = { metrics: null, reason: `http_${res.status}` };
-        else {
-          const body = (await res.json()) as { metrics?: MachineMetrics; hostname?: unknown; publicIps?: unknown };
-          const identity: Identity = {
-            hostname: typeof body.hostname === "string" ? body.hostname : "",
-            ips: Array.isArray(body.publicIps) ? body.publicIps.filter((x): x is string => typeof x === "string") : [],
-          };
-          value = body.metrics ? { metrics: body.metrics, reason: null, identity } : { metrics: null, reason: "empty" };
-        }
-      } catch {
-        value = { metrics: null, reason: "unreachable" };
-      }
+    if (!token) return { metrics: null, reason: "not_paired" };
+    try {
+      const res = await fetchImpl(`${baseUrl}/api/system/machine-metrics`, {
+        headers: { Accept: "application/json", Cookie: `${NODE_SESSION_COOKIE}=${token}` },
+        signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS),
+      });
+      if (!res.ok) return { metrics: null, reason: `http_${res.status}` };
+      const body = (await res.json()) as { metrics?: MachineMetrics; hostname?: unknown; publicIps?: unknown };
+      const identity: Identity = {
+        hostname: typeof body.hostname === "string" ? body.hostname : "",
+        ips: Array.isArray(body.publicIps) ? body.publicIps.filter((x): x is string => typeof x === "string") : [],
+      };
+      return body.metrics ? { metrics: body.metrics, reason: null, identity } : { metrics: null, reason: "empty" };
+    } catch {
+      return { metrics: null, reason: "unreachable" };
     }
-    remoteCache.set(id, { at: now(), value });
-    return value;
+  }
+
+  async function readRemote(id: string, baseUrl: string): Promise<Remote & { stale: boolean; ageMs: number | null }> {
+    if (baseUrls.get(id) !== baseUrl) { baseUrls.set(id, baseUrl); remotes.delete(id); }
+    // The load never throws (fetchRemote turns every failure into a reason); a load past the cache timeout still reads as unreachable.
+    const r = await remotes.get(id).catch(() => ({ value: { metrics: null, reason: "unreachable" } as Remote, stale: false, ageMs: null }));
+    return { ...r.value, stale: r.stale, ageMs: r.ageMs };
   }
 
   function record(id: string, m: MachineMetrics | null): MachineSample[] {
@@ -130,9 +138,14 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
       let metrics: MachineMetrics | null = null;
       let reason: string | null = null;
       let identity: Identity | undefined;
+      let freshness: { stale: boolean; ageMs: number | null } | null = null;
       if (isLocal) metrics = readLocalMetrics(now());
       else if (!m.baseUrl || isCloudBaseUrl(m.baseUrl)) reason = "not_a_node";
-      else ({ metrics, reason, identity } = await readRemote(m.id, m.baseUrl));
+      else {
+        const r = await readRemote(m.id, m.baseUrl);
+        ({ metrics, reason, identity } = r);
+        freshness = { stale: r.stale, ageMs: r.ageMs };
+      }
 
       const server = isLocal ? null : matchServer(servers, { ...m, reportedHostname: identity?.hostname, reportedIps: identity?.ips });
       // The provider's own word wins over a silent node: a machine it says is powered off is stopped, not broken.
@@ -151,6 +164,7 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
         ...(agents.get(m.id) ? { agents: agents.get(m.id) } : {}),
         providerError: !server && Object.keys(errors).length > 0 && !isLocal ? Object.values(errors)[0] : adapterId && errors[adapterId] ? errors[adapterId] : null,
         ...(identity?.hostname ? { reportedHostname: identity.hostname } : {}),
+        ...(freshness?.stale ? { stale: true, ageMs: freshness.ageMs } : {}),
         at: now(),
       };
     }));
