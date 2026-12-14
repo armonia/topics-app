@@ -6,6 +6,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { cargoTargetDir, cargoTargetEnv, createAgentWorktree, reviveAgentWorktree, resolveAgentProject, worktreeCargoEnv, type AgentWorktreeDeps } from "./worktree-for-agent";
 
@@ -139,9 +142,6 @@ describe("CARGO_TARGET_DIR: one Rust build directory per project", () => {
 
 describe("reviveAgentWorktree", () => {
   function repo() {
-    const { mkdtempSync, writeFileSync, rmSync } = require("node:fs") as typeof import("node:fs");
-    const { join } = require("node:path") as typeof import("node:path");
-    const { tmpdir } = require("node:os") as typeof import("node:os");
     const root = mkdtempSync(join(tmpdir(), "revive-"));
     const run = (cwd: string, ...args: string[]) => {
       const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: gitEnv(), stdout: "pipe", stderr: "pipe" });
