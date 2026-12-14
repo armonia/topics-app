@@ -113,7 +113,9 @@ Sul principale SHALL esserci un guardiano che controlla che il loop del server r
 le unità attese siano attive. L'elenco delle unità sta nella configurazione, non nel codice.
 Quando una cosa manca, SHALL avvisare sul canale del principale. Un commit scelto SHALL poter
 andare in produzione sul principale con il riavvio che aspetta i turni, lo stesso meccanismo del
-Mac (`restart-when-idle`). Mai un SIGKILL.
+Mac (`restart-when-idle`). Mai un SIGKILL. Il servizio del principale SHALL girare sotto systemd
+con `Restart=always` e `WatchdogSec`, e il segnale `WATCHDOG=1` SHALL partire da un timer
+dell'event loop: un loop fermo oltre la soglia viene riavviato, non solo segnalato.
 
 MISURA: `bun test server/lib/primary-watchdog.test.ts` verde. Un processo congelato produce un
 avviso, e un'unità attesa mancante fa uscire il controllo non-zero. Prova dal vivo: un
@@ -254,3 +256,53 @@ scripts/primary-working-set.ts` stampa la stessa lista usata dal pacchetto, per
 - **GIVEN** un'immagine di una chat vecchia che il passaggio non ha portato perché non citata e non recente
 - **WHEN** una chat la riapre dopo il passaggio
 - **THEN** la vista SHALL mostrare «sta su <macchina>» con il percorso, mai un'immagine rotta senza spiegazione (traccia T20, non per il passaggio di oggi)
+
+<!-- Aggiunti il 14/12 (studio-2026-12.md): il principale sta fisso sul server; il giro del governor non legge un'altra macchina; l'attesa al boot non aspetta nodi che dormono. -->
+
+### Requirement: MACHINE-25 — Il governor misura solo la macchina dove gira, e il carico degli altri arriva dai loro rapporti
+
+Il giro periodico del dispatcher (`boot/governor.ts`) SHALL leggere processi, memoria e CPU solo
+della macchina su cui gira il server principale. Il carico di ogni altra macchina, Mac compreso
+quando è un nodo, SHALL arrivare dal suo rapporto risorse (`resourceReport`, `cpuBusyPercent`,
+`freeMemoryMb`), come per i nodi di oggi. Nessuna lettura sincrona di quel giro SHALL tenere il
+loop oltre 100 ms.
+
+MISURA: `bun test server/boot/governor.test.ts` verde (file nuovo), con un caso che fallisce se il giro legge
+`ps` mentre il principale non è il Mac. Mutazione: rimettere la lettura di `ps` della macchina
+locale come carico del Mac fa diventare rosso il test. Dal vivo, sul server: sotto 1 blocco del
+loop all'ora oltre 2 s per 24 ore con la CI accesa (righe `[LAG]` del log).
+
+#### Scenario: il Mac è un nodo spento
+- **GIVEN** il principale sul server e il Mac spento
+- **WHEN** il giro del governor gira
+- **THEN** SHALL decidere sui posti del server e dei nodi vivi, senza aspettare letture del Mac
+
+#### Scenario: un nodo smette di mandare il rapporto
+- **GIVEN** un nodo il cui rapporto risorse è più vecchio della soglia
+- **THEN** il governor SHALL trattarlo come pieno, e non come libero
+
+### Requirement: MACHINE-26 — L'epoca del principale vive su R2, e un riavvio non aspetta i nodi che dormono
+
+L'epoca del principale SHALL stare in un oggetto su R2 scritto solo con scrittura condizionale
+(`If-Match` sull'ETag letto). `primary switch` e `primary claim` SHALL scriverla lì prima di
+agire, e chi perde la scrittura condizionale SHALL fermarsi senza toccare il DB. All'avvio il
+principale SHALL confrontare la sua epoca con quella su R2: uguale vuol dire che scrive subito,
+senza aspettare i nodi accoppiati; più alta altrove vuol dire che si ritira. Solo con R2
+irraggiungibile SHALL valere l'attesa di oggi su tutti i nodi, con il banner. jarvis-channels e
+i cron con `host: principale` SHALL leggere la stessa epoca e non partire dove non è la loro.
+
+MISURA: `bun test server/lib/primary-epoch-store.test.ts` verde (file nuovo, R2 finto). Casi:
+riavvio con tutti i nodi muti che scrive entro 5 s; epoca su R2 più alta che porta al ritiro;
+due `claim` concorrenti di cui ne vince uno solo. Mutazione: tornare all'attesa di tutti i nodi
+fa rosso il primo caso.
+
+#### Scenario: riavvio del server con il Mac spento
+- **GIVEN** il principale sul server all'epoca N, con il Mac e il PC accoppiati e spenti
+- **WHEN** il server riparte (watchdog, aggiornamento, OOM)
+- **THEN** SHALL leggere l'epoca N su R2 e scrivere subito, senza attesa al boot
+
+#### Scenario: il server morto torna dopo un claim
+- **GIVEN** il Mac ha fatto `primary claim` e su R2 c'è l'epoca N+1
+- **WHEN** il vecchio server riparte all'epoca N
+- **THEN** SHALL ritirarsi, e il suo jarvis-channels SHALL non aprire il dispositivo WhatsApp
+
