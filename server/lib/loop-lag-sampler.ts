@@ -55,6 +55,9 @@ export const LOOP_LAG_TICK_MS = 500;
  */
 export const LOOP_LAG_THRESHOLD_MS = 1000;
 
+/** Cap on `[LAG-PROFILE]` lines per hour; each line names at most 6+6 functions. */
+export const PROFILE_LINES_PER_HOUR = 60;
+
 /** What the process looks like at the instant the loop came back. */
 export interface LoopLagSample {
   /** `phys_footprint` in MB: what Activity Monitor calls "Memory". */
@@ -205,6 +208,8 @@ export function startLoopLagSampler(deps: {
   let previousDiskFaults: number | null = null;
   let previousCpuMs: number | null = null;
   let previousRunnableMs: number | null = null;
+  let profileHourStart: number | null = null;
+  let profileLines = 0;
   const timer = setInterval(() => {
     const at = now();
     const lagMs = at - due;
@@ -217,8 +222,11 @@ export function startLoopLagSampler(deps: {
     const traces = deps.profile ? deps.profile() : [];
     if (line !== null) {
       deps.log(line);
-      const where = stallProfileLine(traces);
-      if (where !== null) deps.log(`${new Date(at).toISOString()} ${where}`);
+      // At most PROFILE_LINES_PER_HOUR a hour: at 350 stalls an hour the first
+      // dozens already name the phase, the rest would only grow the log.
+      if (profileHourStart === null || at - profileHourStart >= 3_600_000) { profileHourStart = at; profileLines = 0; }
+      const where = profileLines < PROFILE_LINES_PER_HOUR ? stallProfileLine(traces) : null;
+      if (where !== null) { profileLines++; deps.log(`${new Date(at).toISOString()} ${where}`); }
     }
   }, tickMs);
   timer.unref?.();

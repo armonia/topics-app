@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import { stallProfileLine, startStallProfiler } from "./loop-lag-profile";
-import { startLoopLagSampler } from "./loop-lag-sampler";
+import { PROFILE_LINES_PER_HOUR, startLoopLagSampler } from "./loop-lag-sampler";
 
 const f = (name: string, line = 1) => ({ name, sourceURL: "/repo/server/x.ts", line });
 
@@ -47,5 +47,21 @@ describe("the sampler with the real profiler", () => {
     const where = lines.find((l) => l.includes("[LAG-PROFILE]"));
     expect(lines.some((l) => l.includes("[LAG] loop stopped"))).toBe(true);
     expect(where).toContain("heavyPhase@");
+  });
+});
+
+describe("the profile line cap", () => {
+  it("prints at most PROFILE_LINES_PER_HOUR profile lines an hour", () => {
+    let clock = 0; let tick: () => void = () => {};
+    const orig = globalThis.setInterval;
+    (globalThis as { setInterval: unknown }).setInterval = (fn: () => void) => { tick = fn; return { unref() {} }; };
+    const lines: string[] = [];
+    try {
+      startLoopLagSampler({ log: (l) => lines.push(l), tickMs: 10, thresholdMs: 100, now: () => clock, sample: () => ({ footprintMB: null, compressedMB: null, residentMB: null, diskFaults: null }), load1: () => 0, cpuMs: () => 0, profile: () => [{ frames: [f("x")] }] });
+      for (let i = 0; i < PROFILE_LINES_PER_HOUR + 20; i++) { clock += 1000; tick(); }
+      expect(lines.filter((l) => l.includes("[LAG-PROFILE]")).length).toBe(PROFILE_LINES_PER_HOUR);
+      clock += 3_600_000; tick();
+      expect(lines.filter((l) => l.includes("[LAG-PROFILE]")).length).toBe(PROFILE_LINES_PER_HOUR + 1);
+    } finally { globalThis.setInterval = orig; }
   });
 });
