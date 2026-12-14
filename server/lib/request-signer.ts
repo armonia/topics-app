@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { agentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID } from "../../shared/comment-author";
 import { carriesAgentCredential } from "../services/visual-ok-gate";
 import { topicsHome } from "../services/daemon-state";
-import { mintSessionToken, SESSION_TOKEN_HEADER } from "./session-token";
+import { claimedSessionKey, SESSION_TOKEN_HEADER, sessionProof } from "./session-token";
 
 /** The signature a person writes with: `by`, `author`, the status row. */
 export const PERSON_SIGNER = "user";
@@ -11,15 +11,13 @@ export type RequestSigner =
   | { kind: "human"; author: typeof PERSON_SIGNER }
   | { kind: "agent"; author: string };
 
-const TOKEN_RE = /^[0-9a-f]{64}$/i;
-
 /**
  * THE ONE PLACE that decides who signs a write on the board routes (status
  * moves, review approve/reject, comments, attachments, land). Permissions do
  * not come from here: `actor: "human"` stays the gate.
  *
  * - Interface mark and no credential: the person, `user`.
- * - A session token that belongs to a known session: `agent:<topic id>`, the
+ * - A session token with the session key it was minted for (two headers): `agent:<topic id>`, the
  *   id read off the credential, never off the body (a body can name anyone).
  * - Any other credential (daemon token, `x-agent-token`, a bearer, a foreign
  *   or stale session token): `agent:unidentified`. Those are shared by every
@@ -44,24 +42,17 @@ export function resolveRequestSigner(req: Request, db: Database | null | undefin
 }
 
 /**
- * Which topic the presented session token was minted for. The token is an HMAC
- * of the session key, so it cannot be read backwards: the known sessions are
- * minted and compared. A miss rescans once, a session born since the last scan.
+ * Which topic the presented session token speaks for. The request names its
+ * session key in a header; the server checks ONE HMAC against it and reads the
+ * topic with one indexed query. A token without its key, or with another
+ * session's key, identifies nobody: it falls to `agent:unidentified`.
+ * No scan of the topics and no cache, so an unknown token costs one HMAC.
  */
-const tokenToTopic = new Map<string, string>();
 function topicIdForSessionToken(req: Request, db: Database, home: string): string | null {
-  const token = req.headers.get(SESSION_TOKEN_HEADER)?.trim().toLowerCase() ?? "";
-  if (!TOKEN_RE.test(token)) return null;
-  const key = `${home}\0${token}`;
-  const cached = tokenToTopic.get(key);
-  if (cached) return cached;
-  let rows: Array<{ id: string; session_key: string | null }> = [];
-  try { rows = db.prepare("SELECT id, session_key FROM topics WHERE session_key IS NOT NULL").all() as typeof rows; }
-  catch { return null; }
-  for (const r of rows) {
-    if (!r.session_key) continue;
-    const minted = mintSessionToken(home, r.session_key);
-    tokenToTopic.set(`${home}\0${minted}`, r.id);
-  }
-  return tokenToTopic.get(key) ?? null;
+  const sessionKey = claimedSessionKey(req);
+  if (!sessionKey || sessionProof(req, home, sessionKey) !== "valid") return null;
+  try {
+    const row = db.prepare("SELECT id FROM topics WHERE session_key = ? LIMIT 1").get(sessionKey) as { id: string } | null;
+    return row?.id ?? null;
+  } catch { return null; }
 }

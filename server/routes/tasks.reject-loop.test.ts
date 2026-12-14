@@ -9,7 +9,7 @@ import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
-import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
+import { mintSessionToken, SESSION_TOKEN_HEADER, sessionHeaders } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { resolveRequestSigner } from "../lib/request-signer";
 
@@ -37,7 +37,7 @@ async function rejectAs(headers: Record<string, string>): Promise<{ id: string; 
 }
 
 test("the assigned agent rejecting its own card does not get it back after a restart", async () => {
-  const { id, author } = await rejectAs({ [SESSION_TOKEN_HEADER]: tokenOf("topic:tp1") });
+  const { id, author } = await rejectAs(sessionHeaders(tokenOf("topic:tp1"), "topic:tp1"));
   expect(author).toBe("agent:tp1");
   expect(createTaskService(db).pendingReopen({ taskId: id })).toBeNull();
 });
@@ -49,7 +49,7 @@ test("a person's reject reaches the assigned agent", async () => {
 });
 
 test("another agent's reject reaches the assigned agent, signed with the id from its token", async () => {
-  const { id, author } = await rejectAs({ [SESSION_TOKEN_HEADER]: tokenOf("topic:tp2") });
+  const { id, author } = await rejectAs(sessionHeaders(tokenOf("topic:tp2"), "topic:tp2"));
   expect(author).toBe("agent:tp2");
   expect(createTaskService(db).pendingReopen({ taskId: id })?.text).toBe("rifai");
 });
@@ -65,6 +65,29 @@ test("a credential that names no session is agent:unidentified, even with the in
   expect(resolveRequestSigner(req({ "X-Topics-Action-Origin": "interface", Authorization: "Bearer tok-of-tp1" }), db).author).toBe("agent:unidentified");
   expect(resolveRequestSigner(req({ "X-Topics-Action-Origin": "interface", [SESSION_TOKEN_HEADER]: "f".repeat(64) }), db).author).toBe("agent:unidentified");
   expect(resolveRequestSigner(req({ "X-Topics-Action-Origin": "interface" }), db)).toEqual({ kind: "human", author: "user" });
+});
+
+test("a session token speaks for its session only together with its own key", () => {
+  const req = (h: Record<string, string>) => new Request("http://x/", { headers: h });
+  expect(resolveRequestSigner(req(sessionHeaders(tokenOf("topic:tp1"), "topic:tp1")), db).author).toBe("agent:tp1");
+  expect(resolveRequestSigner(req(sessionHeaders(tokenOf("topic:tp1").toUpperCase(), "topic:tp1")), db).author).toBe("agent:tp1");
+  // tp1's token presented under tp2's key: one HMAC, no match.
+  expect(resolveRequestSigner(req(sessionHeaders(tokenOf("topic:tp1"), "topic:tp2")), db).author).toBe("agent:unidentified");
+  // The token alone, without its key, proves an agent and not which one.
+  expect(resolveRequestSigner(req({ [SESSION_TOKEN_HEADER]: tokenOf("topic:tp1") }), db).author).toBe("agent:unidentified");
+});
+
+test("an unknown token costs one HMAC and no query, however many topics exist", () => {
+  const insert = db.prepare("INSERT INTO topics (id, session_key) VALUES (?, ?)");
+  for (let i = 0; i < 2000; i++) insert.run(`bulk${i}`, `topic:bulk${i}`);
+  const queries: string[] = [];
+  const real = db.prepare.bind(db);
+  (db as { prepare: unknown }).prepare = (sql: string) => { queries.push(sql); return real(sql); };
+  const req = new Request("http://x/", { headers: sessionHeaders("e".repeat(64), "topic:tp1") });
+  expect(resolveRequestSigner(req, db).author).toBe("agent:unidentified");
+  expect(queries).toEqual([]);
+  resolveRequestSigner(new Request("http://x/", { headers: sessionHeaders(tokenOf("topic:tp1"), "topic:tp1") }), db);
+  expect(queries).toEqual(["SELECT id FROM topics WHERE session_key = ? LIMIT 1"]);
 });
 
 /**

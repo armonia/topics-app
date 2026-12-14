@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
-import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
+import { mintSessionToken, SESSION_TOKEN_HEADER, sessionHeaders } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 const REPO = "/repo"; const PID = projectIdForPath(REPO);
 let db: Database;
@@ -24,11 +24,11 @@ async function run(headers: Record<string,string>, body: any = {}) {
   return { author: row?.author, pending: !!p };
 }
 const sessionToken = (k: string) => mintSessionToken(topicsHome(), k);
-test("own session token", async () => { expect((await run({ [SESSION_TOKEN_HEADER]: sessionToken("topic:tp1") })).pending).toBe(false); });
-test("own session token + daemon", async () => { expect((await run({ [SESSION_TOKEN_HEADER]: sessionToken("topic:tp1"), "X-Daemon-Token": "x" })).pending).toBe(false); });
-test("own session token uppercase", async () => { expect((await run({ [SESSION_TOKEN_HEADER]: sessionToken("topic:tp1").toUpperCase() })).pending).toBe(false); });
-test("body spoof author/by", async () => { const r = await run({ [SESSION_TOKEN_HEADER]: sessionToken("topic:tp1") }, { author: "user", by: "agent:tp2" }); expect(r.pending).toBe(false); });
-test("tp2 token -> delivered", async () => { expect((await run({ [SESSION_TOKEN_HEADER]: sessionToken("topic:tp2") })).pending).toBe(true); });
+test("own session token", async () => { expect((await run({ ...sessionHeaders(sessionToken("topic:tp1"), "topic:tp1") })).pending).toBe(false); });
+test("own session token + daemon", async () => { expect((await run({ ...sessionHeaders(sessionToken("topic:tp1"), "topic:tp1"), "X-Daemon-Token": "x" })).pending).toBe(false); });
+test("own session token uppercase", async () => { expect((await run({ ...sessionHeaders(sessionToken("topic:tp1").toUpperCase(), "topic:tp1") })).pending).toBe(false); });
+test("body spoof author/by", async () => { const r = await run({ ...sessionHeaders(sessionToken("topic:tp1"), "topic:tp1") }, { author: "user", by: "agent:tp2" }); expect(r.pending).toBe(false); });
+test("tp2 token -> delivered", async () => { expect((await run({ ...sessionHeaders(sessionToken("topic:tp2"), "topic:tp2") })).pending).toBe(true); });
 test("x-agent-token only (same agent)", async () => { expect((await run({ "x-agent-token": "k" })).pending).toBe(false); });
 test("daemon only (same agent)", async () => { expect((await run({ "X-Daemon-Token": "k" })).pending).toBe(false); });
 test("interface + agent token", async () => { await run({ "X-Topics-Action-Origin": "interface", "x-agent-token": "k" }); });
