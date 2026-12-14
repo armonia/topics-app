@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.125",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Barra laterale: la chat che lavora tramite un sottoagente lo dice (#3493)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.124",
     "date": "2026-12-14",
     "sections": {
