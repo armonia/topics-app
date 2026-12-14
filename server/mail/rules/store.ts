@@ -1,6 +1,6 @@
 /** The tables of the rules (rule P9): the rules, the messages they still owe a look, and the history of the actions. */
 import type { Database } from "bun:sqlite";
-import type { Mailbox } from "../inbox/mailboxes";
+import { isWholeAddress, type Mailbox } from "../inbox/mailboxes";
 import type { StoredMessage } from "../inbox/store";
 import { ACTION_KINDS, RuleRefused, type ActionStatus, type MailRule, type RuleAction, type RuleActionRow, type RuleCondition } from "./types";
 
@@ -23,6 +23,9 @@ export function validateRule(input: unknown, boxes: Mailbox[]): { box: Mailbox; 
   const when = (raw.condition && typeof raw.condition === "object" ? raw.condition : {}) as Record<string, unknown>;
   const condition: RuleCondition = {};
   if (text(when.from)) condition.from = text(when.from).toLowerCase();
+  if (box.pec && condition.from && !isWholeAddress(condition.from)) {
+    throw new RuleRefused(`mailbox "${box.name}" is a PEC mailbox: its domains are shared, so the sender must be a whole address`);
+  }
   if (text(when.subjectContains)) condition.subjectContains = text(when.subjectContains);
   if (text(when.messageClass)) condition.messageClass = text(when.messageClass, 40).toLowerCase();
   if (!Object.keys(condition).length) throw new RuleRefused("the rule has no condition: it would act on every message");
