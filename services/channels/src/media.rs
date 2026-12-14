@@ -200,6 +200,125 @@ pub fn take_media_lines(text: &str, file: Option<String>) -> Result<(String, Opt
     check_media_path(&paths[0]).map(|abs| (kept.join("\n"), Some(abs)))
 }
 
+/// What a walled (guest) turn may attach: the folders of the turn and the files that arrived with it, both fixed by the
+/// engine, never by the guest. Paths are canonical, so the check compares real paths.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GuestScope {
+    pub dirs: Vec<PathBuf>,
+    pub files: Vec<PathBuf>,
+}
+
+/// Variables through which the engine hands the scope to the bridge, and the bridge to `send`: one path per line.
+pub const GUEST_DIRS_VAR: &str = "JARVIS_GUEST_DIRS";
+pub const GUEST_FILES_VAR: &str = "JARVIS_GUEST_FILES";
+
+impl GuestScope {
+    /// Canonical paths of what exists; a folder or file that does not resolve is left out (fails closed).
+    pub fn new<S: AsRef<str>>(dirs: &[S], files: &[S]) -> GuestScope {
+        let real = |list: &[S]| list.iter().filter_map(|p| std::fs::canonicalize(crate::engine::exp(p.as_ref().trim())).ok()).collect::<Vec<_>>();
+        GuestScope { dirs: real(dirs), files: real(files) }
+    }
+
+    /// The scope the engine put in the environment of the bridge; None when the variable is not there (not a walled turn).
+    pub fn from_env() -> Option<GuestScope> {
+        let dirs = crate::envvar::var(GUEST_DIRS_VAR).ok()?;
+        let files = crate::envvar::var(GUEST_FILES_VAR).unwrap_or_default();
+        let lines = |s: &str| s.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect::<Vec<_>>();
+        Some(GuestScope::new(&lines(&dirs), &lines(&files)))
+    }
+
+    /// The two variables for the environment of the bridge.
+    pub fn env(&self) -> Vec<(String, String)> {
+        let join = |l: &[PathBuf]| l.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
+        vec![(GUEST_DIRS_VAR.to_string(), join(&self.dirs)), (GUEST_FILES_VAR.to_string(), join(&self.files))]
+    }
+}
+
+/// The real path of a file a guest names, or why it cannot leave. The last component is never followed (a link is
+/// refused), the folders above it are resolved, and the result must sit in a folder of the turn or be one of its files.
+/// A file with more than one name (hard link) is refused: its path is inside, its content may come from outside.
+#[cfg(unix)]
+fn guest_file(raw: &str, scope: &GuestScope) -> Result<(PathBuf, std::fs::Metadata), String> {
+    use std::os::unix::fs::MetadataExt;
+    if raw.is_empty() || raw.contains("://") {
+        return Err(format!("MEDIA:{raw}: serve il percorso di un file locale"));
+    }
+    let p = crate::engine::exp(raw);
+    let (Some(parent), Some(name)) = (p.parent().filter(|_| p.is_absolute()), p.file_name()) else {
+        return Err(format!("MEDIA:{raw}: serve un percorso assoluto"));
+    };
+    let real = std::fs::canonicalize(parent).map_err(|e| format!("MEDIA:{raw}: {e}"))?.join(name);
+    let meta = std::fs::symlink_metadata(&real).map_err(|e| format!("MEDIA:{raw}: {e}"))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("MEDIA:{raw}: è un collegamento, non parte dal muro"));
+    }
+    if !meta.is_file() {
+        return Err(format!("MEDIA:{raw}: non è un file"));
+    }
+    if meta.nlink() > 1 {
+        return Err(format!("MEDIA:{raw}: ha più nomi sul disco (link fisico), non parte dal muro"));
+    }
+    if !(scope.dirs.iter().any(|d| real.starts_with(d)) || scope.files.contains(&real)) {
+        return Err(format!("MEDIA:{raw}: {} è fuori dalle cartelle di questo turno", real.display()));
+    }
+    Ok((real, meta))
+}
+
+/// A copy of the checked file, made now: the queue reads the file at delivery (Discord, WhatsApp), and by then the guest
+/// could have put a link to anything in its place. The file is opened without following a link and must be the same
+/// inode that was checked.
+#[cfg(unix)]
+fn copy_checked(real: &Path, checked: &std::fs::Metadata, out_dir: &Path) -> Result<PathBuf, String> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(real).map_err(|e| format!("{}: {e}", real.display()))?;
+    let now = f.metadata().map_err(|e| e.to_string())?;
+    if now.dev() != checked.dev() || now.ino() != checked.ino() || !now.is_file() {
+        return Err(format!("{} è cambiato durante l'invio", real.display()));
+    }
+    let mut bytes = Vec::new();
+    f.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let _ = std::fs::create_dir_all(out_dir);
+    let ext = real.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let copy = out_dir.join(format!("{}-{}-{}{ext}", crate::store::now_ms(), std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    std::fs::write(&copy, bytes).map_err(|e| format!("{}: {e}", copy.display()))?;
+    Ok(copy)
+}
+
+// Guest turns run only on macOS (`engine::guest_refusal`): elsewhere nothing a guest names leaves.
+#[cfg(not(unix))]
+fn guest_file(raw: &str, _scope: &GuestScope) -> Result<(PathBuf, std::fs::Metadata), String> {
+    Err(format!("MEDIA:{raw}: allegati degli ospiti non disponibili su questo sistema"))
+}
+#[cfg(not(unix))]
+fn copy_checked(real: &Path, _checked: &std::fs::Metadata, _out_dir: &Path) -> Result<PathBuf, String> {
+    Err(format!("{}: allegati degli ospiti non disponibili su questo sistema", real.display()))
+}
+
+/// The `MEDIA:` lines of a walled turn (its `jc s` and its final text). A line becomes the attachment only if its file
+/// passes `guest_file`; it leaves as a copy made now (`copy_checked`). Every other line is dropped and its reason
+/// returned, for the log: until 14/12 a guest's `MEDIA:~/.ssh/<file>` was attached with only a `canonicalize`, and the
+/// channel read the file at delivery. `has_file`: the message already carries a file (`--file`), so no line is taken.
+pub fn guest_media_lines(text: &str, scope: &GuestScope, has_file: bool, out_dir: &Path) -> (String, Option<String>, Vec<String>) {
+    let (kept, paths) = split_media_lines(text);
+    if paths.is_empty() {
+        return (text.to_string(), None, Vec::new());
+    }
+    let mut file = None;
+    let mut refused = Vec::new();
+    for raw in &paths {
+        if has_file || file.is_some() {
+            refused.push(format!("MEDIA:{raw}: un solo allegato per messaggio"));
+            continue;
+        }
+        match guest_file(raw, scope).and_then(|(real, meta)| copy_checked(&real, &meta, out_dir)) {
+            Ok(copy) => file = Some(copy.display().to_string()),
+            Err(why) => refused.push(why),
+        }
+    }
+    (kept.join("\n").trim_end().to_string(), file, refused)
+}
+
 /// Il testo ha almeno una riga `MEDIA:`.
 pub fn has_media_line(text: &str) -> bool {
     text.lines().any(|l| l.trim().starts_with("MEDIA:"))

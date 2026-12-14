@@ -697,6 +697,7 @@ async fn a_round_given_up_at_its_deadline_leaves_no_orphan_even_if_it_ignores_si
     let spec = jarvis_channels::detach_run::Spec {
         main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "trap '' TERM; echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![] },
         bridge: None,
+        wall: None,
     };
     let mut run = jarvis_channels::detach_run::Run::start(&dir, &spec, None).unwrap();
     let waited = tokio::time::timeout(Duration::from_secs(2), run.wait()).await;
@@ -855,6 +856,7 @@ async fn a_finished_command_leaves_no_plain_background_child_but_keeps_a_nohup_o
     let spec = jarvis_channels::detach_run::Spec {
         main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![] },
         bridge: None,
+        wall: None,
     };
     let mut run = jarvis_channels::detach_run::Run::start(&dir, &spec, None).unwrap();
     let out = tokio::time::timeout(Duration::from_secs(10), run.wait()).await.unwrap();
@@ -1010,6 +1012,7 @@ async fn the_round_of_a_removed_job_is_stopped_at_its_limit() {
     let spec = jarvis_channels::detach_run::Spec {
         main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), round.display().to_string())], cwd: None, secret_env: vec![] },
         bridge: None,
+        wall: None,
     };
     // il servizio di prima è morto: nessuno tiene il giro (niente Drop che lo fermi)
     std::mem::forget(jarvis_channels::detach_run::Run::start(&round, &spec, None).unwrap());

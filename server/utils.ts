@@ -232,6 +232,30 @@ export function createAppContext(baseDir: string): AppContext {
     };
   }
 
+  // The scans leave `system_prompt` out (see `topicScanColumns`): the prompt is
+  // read by id the first time someone asks, so a caller that reads or re-saves
+  // `systemPrompt` sees exactly what the row holds. Assigning replaces the value.
+  function defineLazySystemPrompt(topic: Topic): void {
+    let loaded = false;
+    let value: string | undefined;
+    Object.defineProperty(topic, "systemPrompt", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        if (!loaded) {
+          const row = stmts.getTopicSystemPrompt.get(topic.id) as { system_prompt: string | null } | null;
+          value = row?.system_prompt || undefined;
+          loaded = true;
+        }
+        return value;
+      },
+      set(next: string | undefined) {
+        value = next;
+        loaded = true;
+      },
+    });
+  }
+
   // --- Helper: Convert SQLite topic row to Topic object ---
   // `rels` (supplied by loadTopics) reads relations from pre-grouped maps;
   // without it each relation is a per-id sub-query (single-topic read path).
@@ -259,7 +283,11 @@ export function createAppContext(baseDir: string): AppContext {
       ? rels.subagentParents.get(row.session_key)
       : (attemptSubagentParents(`SELECT parent_session_key FROM subagents WHERE runtime = 'topics' AND session_key = ? LIMIT 1`, row.session_key)[0] as { parent_session_key?: string } | undefined)?.parent_session_key;
     if (subagentOf) topic.subagentOf = subagentOf;
-    if (row.system_prompt) topic.systemPrompt = row.system_prompt;
+    if ("system_prompt" in row) {
+      if (row.system_prompt) topic.systemPrompt = row.system_prompt;
+    } else if (row.has_system_prompt) {
+      defineLazySystemPrompt(topic);
+    }
     if (row.project_path) topic.projectPath = row.project_path;
     if (row.sort_order !== undefined) topic.sortOrder = row.sort_order;
     // `ask` NON si omette più. Veniva trattato come «il default», quindi non

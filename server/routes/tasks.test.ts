@@ -467,12 +467,12 @@ describe("board router (human, project-scoped)", () => {
     expect(broadcasts.find((b) => b.type === "task:deleted").taskIds).toEqual([t.id]);
   });
 
-  test("human comment is authored 'user'", async () => {
+  test("a comment from an unmarked API caller is authored 'agent:unknown', never the person", async () => {
     const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "x" }))!.json();
     const acknowledgement = await (await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "hi" }))!.json();
     expect(acknowledgement.delivery).toBe('note');
     const got = await (await call(router, "GET", `/api/boards/pX/tasks/${t.id}`))!.json();
-    expect(got.comments[0].author).toBe("user");
+    expect(got.comments[0].author).toBe("agent:unknown");
     expect(got.comments[0].origin).toBe("api");
   });
 
@@ -2016,7 +2016,7 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "lavoro" }))!.json();
     await call(router, "POST", `/api/sessions/s1/tasks/${t.id}/comments`, { content: "consegnato" });
     await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { status: "review", summary: "riassunto della consegna" });
-    const ok = (await call(router, "POST", `/api/boards/${t.projectId}/tasks/${t.id}/review`, { decision: "approve" }))!;
+    const ok = (await call(router, "POST", `/api/boards/${t.projectId}/tasks/${t.id}/review`, { decision: "approve" }, { "X-Topics-Action-Origin": "interface" }))!;
     expect((await ok.json()).status).toBe("done");
     return { id: t.id, pid: t.projectId };
   }

@@ -10,7 +10,8 @@
  * Everything is best-effort: a failed scan keeps the previous census rather
  * than blanking the board or (worse) telling the dispatcher "nobody's there".
  */
-import { isAbsolute } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { isInsideDir } from "../lib/path-containment";
 import { scanAllExternalSessions } from "../lib/external-sessions-registry";
 import {
@@ -86,35 +87,43 @@ export function createExternalSessionsService(deps: ExternalSessionsDeps): Exter
   const scan = deps.scan ?? ((opts) => scanAllExternalSessions({ ...opts, log }));
   const log = deps.log ?? ((m: string, e?: unknown) => (e ? console.error("[external-sessions] " + m, e) : undefined));
 
-  /** One cached census; `worktreeRoot: ""` turns off the "under the root is ours" filter. */
-  function cachedCensus(worktreeRoot: string | undefined) {
-    let cache: ExternalClaudeSession[] = [];
-    let cachedAt = 0;
-    return (opts?: { force?: boolean }): ExternalClaudeSession[] => {
-      const t = now();
-      if (!opts?.force && cachedAt !== 0 && t - cachedAt < ttlMs) return cache;
-      try {
-        cache = scan({
-          knownSessionIds: new Set(deps.knownSessionIds()),
-          candidatePaths: deps.candidatePaths(),
-          projectIdFor: deps.projectIdFor,
-          projectsDir: deps.projectsDir,
-          worktreeRoot,
-          windowMs: deps.windowMs ?? DEFAULT_WINDOW_MS,
-          activeMs: deps.activeMs ?? DEFAULT_ACTIVE_MS,
-          nowMs: t,
-        });
-        cachedAt = t;
-      } catch (err) {
-        // Keep the previous census: a transient fs error must never be read as
-        // "the repo is free" by the dispatcher guard.
-        log("scan failed, keeping previous census", err);
-      }
-      return cache;
-    };
+  // ONE disk scan feeds both views. The scan is synchronous (~5k transcripts
+  // under ~/.claude/projects and ~3k jcode sessions, a stat each) and the two
+  // views used to keep a cache each, so every TTL walked the disk twice on the
+  // main thread; on a loaded Mac that showed up as `[LAG] loop stopped` in
+  // stat/getdirentries. The scan runs with the worktree-root filter off, and
+  // `list` drops afterwards exactly what the Claude Code scanner would have
+  // dropped: its transcripts whose cwd is under the worktree root.
+  const worktreeRoot = deps.worktreeRoot ?? join(homedir(), ".topics", "worktrees");
+  const projectsDir = deps.projectsDir ?? join(homedir(), ".claude", "projects");
+  let census: ExternalClaudeSession[] = [];
+  let ownCensus: ExternalClaudeSession[] = [];
+  let cachedAt = 0;
+
+  function refresh(opts?: { force?: boolean }): void {
+    const t = now();
+    if (!opts?.force && cachedAt !== 0 && t - cachedAt < ttlMs) return;
+    try {
+      census = scan({
+        knownSessionIds: new Set(deps.knownSessionIds()),
+        candidatePaths: deps.candidatePaths(),
+        projectIdFor: deps.projectIdFor,
+        projectsDir: deps.projectsDir,
+        worktreeRoot: "",
+        windowMs: deps.windowMs ?? DEFAULT_WINDOW_MS,
+        activeMs: deps.activeMs ?? DEFAULT_ACTIVE_MS,
+        nowMs: t,
+      });
+      ownCensus = census.filter((s) => !(isInsideDir(s.transcriptPath, projectsDir) && isUnder(s.cwd, worktreeRoot)));
+      cachedAt = t;
+    } catch (err) {
+      // Keep the previous census: a transient fs error must never be read as
+      // "the repo is free" by the dispatcher guard.
+      log("scan failed, keeping previous census", err);
+    }
   }
-  const list = cachedCensus(deps.worktreeRoot);
-  const listWithRoot = cachedCensus("");
+  const list = (opts?: { force?: boolean }) => { refresh(opts); return ownCensus; };
+  const listWithRoot = () => { refresh(); return census; };
 
   function byProject(): ExternalSessionProjectSummary[] {
     const acc = new Map<string, ExternalSessionProjectSummary>();

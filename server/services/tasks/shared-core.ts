@@ -506,7 +506,7 @@ function getTaskRow(taskId: string): any {
     if (!humanAsk) { humanAsk = reviewAskFallback(row, fallback); askClass = humanAsk ? SYSTEM_ASK_CLASS : null; }
     if (humanAsk && row.land_intent === "human" && asksSightOk(humanAsk)) humanAsk = null;
     if (row.stage == null && row.human_ask == null && !humanAsk) return;
-    db.prepare("UPDATE tasks SET stage = NULL, human_ask = ?, human_ask_class = ? WHERE id = ?").run(humanAsk, humanAsk ? askClass : null, taskId);
+    db.prepare("UPDATE tasks SET stage = NULL, human_ask = ?, human_ask_class = ?, human_ask_by = NULL WHERE id = ?").run(humanAsk, humanAsk ? askClass : null, taskId);
   }
   return {
     agentAskOnThread,
