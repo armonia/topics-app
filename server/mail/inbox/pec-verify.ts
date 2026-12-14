@@ -23,7 +23,7 @@ async function opensslVerify(envelope: Uint8Array, caFile: string): Promise<{ ok
   let child: ReturnType<typeof Bun.spawn>;
   try {
     child = Bun.spawn(["openssl", "smime", "-verify", "-CAfile", caFile, "-partial_chain", "-purpose", "any"], {
-      stdin: new Blob([envelope]), stdout: "pipe", stderr: "pipe",
+      stdin: new Blob([envelope as BlobPart]), stdout: "pipe", stderr: "pipe",
     });
   } catch {
     return { ok: false, why: "openssl is not available to check the signature" };
