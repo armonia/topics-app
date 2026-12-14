@@ -762,9 +762,8 @@
     "tests/integration/auth-routes.test.ts": 1734,
 
     "tests/integration/nodes-routes.test.ts": {
-      "lines": 946,
+      "lines": 809,
       "why": [
-        "2026-12-14, PR #3560: 928 on main -> 946, +18 the GET of a run in progress answers `aliveAt`, the node's sign of life the stall rule reads so a silent build is not buried. Same bench booted in beforeAll.",
         "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 789 on main -> 809, +20 the GET of an archived run, plain and delegated, answers `archived` with the status still in_progress, which is what tells a restart on the origin side apart a run still going from a card archived over here. Its bench is one node checkout and one origin board booted in beforeAll, which a second file would boot again."
       ]
     },
@@ -775,6 +774,10 @@
   },
 
   "exceptions": {
+    "tests/integration/nodes-routes.test.ts": {
+      "why": "946 lines: +18 for PR #3560, the GET of a run in progress answers `aliveAt` (the node's sign of life the stall rule reads); the bench is one node checkout and one origin board booted in beforeAll, a second file would boot it again.",
+      "expires": "2027-01-31"
+    },
     "server/services/node-client.ts": {
       "why": "807 lines: aliveAt in the run report (PR #3560, the stall rule needs the node's sign of life) on a file already at the 800 limit; the run section moves out when it is next split.",
       "expires": "2027-01-31"
