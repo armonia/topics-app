@@ -851,6 +851,25 @@ export function checksVerdict(runs: CheckRun[], expected?: number): "pass" | "fa
 }
 
 /**
+ * Whether an `unknown` bar can still enter review because the merge queue judges it.
+ *
+ * With the GitHub merge queue on, the merge group reruns the whole CI on main plus
+ * the card (ci.yml `merge_group`), the same rule `integration-queue.ts` applies to
+ * the integration measure. A CI evidence row that got no CI result in time measured
+ * nothing about the code: bouncing it cost a median of hours (94 bounces in 48h).
+ * Only that case passes: a measured red, a local command that timed out or never
+ * started, a short list, or a queue we could not read keep today's behaviour.
+ */
+export const QUEUE_DELEGATED_NOTE = "**Entrata in review con la CI non misurata**: la merge queue è accesa su main, e il verdetto lo dà il gruppo di merge, che rifà la suite su main più questa card."; // allow-italian: board notes are written in Italian like every other service comment
+
+export function unmeasuredDelegatedToQueue(runs: CheckRun[], expected: number, queue: "on" | "off" | "unknown"): boolean {
+  if (queue !== "on") return false;
+  if (runs.length < expected) return false;
+  if (checksVerdict(runs, expected) !== "unknown") return false;
+  return runs.every((r) => r.ok || (isCiEvidenceCheck(r) && r.notMeasured === true && !r.spawnError));
+}
+
+/**
  * The line the CHAT shows inside the running `update_task` tool while the
  * checks grind. The card already says «2/5» (`checksProgress`); the chat did
  * not: the tool spun mute for the whole bar, and from the thread the topic
