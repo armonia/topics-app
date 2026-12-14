@@ -126,7 +126,7 @@ jobs:
             # mirror answers 404 for dependencies (libsoup3, 08/11) and the smoke fails
             # for a reason that is not ours.
             # No checkout in this job, so not scripts/ci-apt-drop-microsoft.sh: same line, same reason (403, 14/12).
-            sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
+            { sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ || [ $? -eq 1 ]; } | xargs -0 -r sudo rm -f
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends "$package" || { echo "::error title=Installazione::Installazione .deb $PREVIOUS_TAG fallita"; exit 1; }
           fi
