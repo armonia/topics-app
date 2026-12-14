@@ -2,6 +2,20 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.128 — 2026-12-14
+
+### Sotto il cofano
+- la coda dei runner macOS non annulla più process-groups (#3607)
+- Sweep idle native-chat checkouts (31 GB on 14/12) (#3613)
+
+## 2.5.127 — 2026-12-14
+
+### Sotto il cofano
+- il 403 di packages.microsoft.com non fa più cadere unit (#3597)
+- due test instabili della coda curati alla causa (#3598)
+- ogni [LAG] dice in quali funzioni JS si è fermato il loop (LOOPLAG-03) (#3604)
+- il principale sta fisso sul server, il Mac è un nodo (studio del 14/12) (#3606)
+
 ## 2.5.126 — 2026-12-14
 
 ### Correzioni
