@@ -62,6 +62,49 @@ async function read(r: ReturnType<typeof route>): Promise<MachineOverview> {
 }
 
 describe("machines overview", () => {
+  test("a node that hangs never holds the answer: cold start capped, then the last reading at once", async () => {
+    writeNodeToken(stateDir, "node-1", "a".repeat(32));
+    writeNodeToken(stateDir, "node-2", "b".repeat(32));
+    let t = 1_000_000;
+    let hang = true;
+    const fetchImpl = (async (url: string) => {
+      if (String(url).startsWith("http://node.invalid")) {
+        if (hang) await new Promise((r) => setTimeout(r, 3_000));
+        return Response.json({ metrics: { cpuPct: 1, memPct: 1, memUsedGB: 1, memTotalGB: 4, diskPct: 1, netInBps: 0, netOutBps: 0, uptimeSec: 1, rebootRequired: false, cores: 2 } });
+      }
+      throw new Error("refused");
+    }) as unknown as typeof fetch;
+    const ctx = {
+      STATE_DIR: stateDir,
+      json: (d: unknown, status = 200) => new Response(JSON.stringify(d), { status }),
+      machineStore: { upsertLocal: () => machines[0], list: () => machines },
+    } as unknown as AppContext;
+    const r = createMachinesOverviewRoute(ctx, { registry: createProviderRegistry({ stateDir, adapters: [], fetchImpl }), fetchImpl, now: () => t });
+    const timed = async () => { const s = performance.now(); const o = await read(r); return { o, ms: performance.now() - s }; };
+
+    // Cold: before this change the read waited the 3 s node; now it stops at the 1.5 s cap.
+    const cold = await timed();
+    expect(cold.ms).toBeLessThan(2_000);
+    const n1 = cold.o.machines.find((m) => m.id === "node-1")!;
+    expect(n1.reason).toBe("loading");
+    expect(cold.o.machines.find((m) => m.id === "node-2")!.reason).toBe("unreachable");
+
+    hang = false;
+    await new Promise((res) => setTimeout(res, 1_700));
+    expect((await read(r)).machines.find((m) => m.id === "node-1")!.state).toBe("live");
+
+    // Expired while the node hangs again: the last reading comes back at once, marked with its age.
+    hang = true;
+    t += 60_000;
+    const warm = await timed();
+    expect(warm.ms).toBeLessThan(100);
+    const w1 = warm.o.machines.find((m) => m.id === "node-1")!;
+    expect(w1.state).toBe("live");
+    expect(w1.stale).toBe(true);
+    expect(w1.ageMs).toBe(60_000);
+    console.log(`overview: cold ${Math.round(cold.ms)} ms (node hangs 3000 ms), expired ${warm.ms.toFixed(1)} ms`);
+  }, 10_000);
+
   test("a node behind a loopback tunnel is matched by the hostname or IP it reports itself", async () => {
     const viaTunnel = [
       machines[0],

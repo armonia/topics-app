@@ -110,6 +110,10 @@ export interface MachineOverviewRow {
   at: number;
   /** The hostname the node itself reported, when it answered. Absent when it did not. */
   reportedHostname?: string;
+  /** Set when the node's figures are the last ones read, older than the cache TTL, while a refresh runs behind. */
+  stale?: true;
+  /** Age of those figures in ms; null when the node has not answered yet (reason "loading"). */
+  ageMs?: number | null;
 }
 
 export interface MachineOverview {

@@ -33,7 +33,7 @@ export interface TrayMachine {
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
-const KNOWN_REASONS = new Set(['not_paired', 'unreachable', 'not_a_node', 'powered_off', 'empty']);
+const KNOWN_REASONS = new Set(['not_paired', 'unreachable', 'not_a_node', 'powered_off', 'empty', 'loading']);
 
 // Amber and red per band, the same readings at which the usage service colours this computer
 // and its own machines, so two cards side by side agree on what «full» means.
