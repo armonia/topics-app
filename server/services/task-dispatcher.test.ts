@@ -4722,7 +4722,7 @@ describe("l'envelope non parla italiano", () => {
    *
    * `reviewDecision reject` hands `resume` EVERY comment it is delivering, and
    * the live-turn buffer kept `commentIds[0]`. Those ids are what
-   * `pendingHumanReopen` reads to answer "has the agent ever seen these
+   * `pendingReopen` reads to answer "has the agent ever seen these
    * words": with two of three left out of the envelope, the second and third
    * objection stay "never delivered" forever and every later re-adoption of
    * the card starts by handing the agent text it has already read.
