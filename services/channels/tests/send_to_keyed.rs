@@ -61,3 +61,15 @@ fn outside_a_turn_the_message_does_not_belong_to_the_open_turn_of_the_owner() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(origin("fuori"), "manda:");
 }
+
+#[test]
+fn a_flag_in_the_place_of_the_chat_is_refused_at_once_with_the_right_syntax() {
+    let (home, db) = setup("flag-chat");
+    let (code, out, err) = jc(&home, &["send-to", "discord", "--thread", "1000000000000000001", "prova"]);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("--thread") && err.contains("jc send-to <canale> <chat>"), "{err}");
+    assert_eq!(count(&db), 0);
+    let (code, _, err) = jc(&home, &["send-to", "--thread", "discord", "1564", "prova"]);
+    assert_eq!(code, 2, "{err}");
+    assert_eq!(count(&db), 0);
+}
