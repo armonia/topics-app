@@ -7,8 +7,7 @@ import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { type Task } from "../services/tasks";
 import { type RealignOutcome } from "../services/task-automerge";
-import { githubMergeQueueMode, type MergeQueueMode } from "../services/land-merge-queue";
-import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
+import { readQueueMode } from "../services/land-merge-queue"; import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
@@ -437,13 +436,6 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     return localRowsAwaitingCi(taskId, commit, local) !== null;
   }
 
-  /** The merge queue mode for a card; any failure to read it is "unknown" (fail closed). */
-  async function mergeQueueModeFor(taskId: string): Promise<MergeQueueMode> {
-    const read = opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined);
-    if (!read) return "unknown";
-    return read(taskId).catch(() => "unknown" as const);
-  }
-
   async function runChecksGate(
     taskId: string,
     projectId: string,
@@ -520,10 +512,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // merge (card a9093b8e, 28/11: `checksCommit` stuck on the pre-realign
     // commit while `deliveryCommit` moved to the merge, forever mismatched).
     let realignedCommit: string | undefined;
-    // With the merge queue on, the merge group reruns the suite on main plus this
-    // card: realigning here only moves the measured commit and restarts the CI wait.
-    // Any doubt about the queue ("unknown", a throw) realigns as before.
-    const queueMode = await mergeQueueModeFor(taskId);
+    const queueMode = await readQueueMode(opts, taskId); // queue on: the merge group reruns the suite on main, a realign only restarts the CI wait
     if (opts.realignForChecks && !sameDelivery && !queueSkipsRealign(queueMode)) {
       const re = await opts.realignForChecks(taskId)
         .catch((err): RealignOutcome => ({ ok: false, reason: `riallineamento fallito: ${err instanceof Error ? err.message : String(err)}` })); // allow-italian: board notes are written in Italian like every other service comment
@@ -759,14 +748,12 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         }
       }
       let ok = runs.length === checks.length && runs.every((r) => r.ok);
-      // A CI row left without a result is judged by the merge group, not bounced.
-      const delegated = !ok && unmeasuredDelegatedToQueue(runs, checks.length, queueMode);
-      if (delegated) ok = true;
+      const delegated = !ok && unmeasuredDelegatedToQueue(runs, checks.length, queueMode); // judged by the merge group
+      ok ||= delegated;
       // A free model's delivery also needs a paid reader of its diff (free-gate.ts).
       if (ok && opts?.freeGateVerifier) ok = await gateFreeDelivery({ svc, taskId, projectId, cwd: ref.cwd, runs, verify: opts.freeGateVerifier });
       const comment = formatChecksComment(runs, { commit: ref.commit });
-      const threadSummary = formatChecksThreadSummary(runs, { commit: ref.commit })
-        + (delegated ? `\n\n${QUEUE_DELEGATED_NOTE}` : "");
+      const threadSummary = formatChecksThreadSummary(runs, { commit: ref.commit }) + (delegated ? `\n\n${QUEUE_DELEGATED_NOTE}` : "");
       try {
         // TRE ESITI, non due. `checksVerdict` e' lo stesso predicato che sceglie
         // la parola del commento: uno SCADUTO non ha misurato niente, e

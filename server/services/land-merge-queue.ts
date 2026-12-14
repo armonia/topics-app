@@ -16,3 +16,9 @@ export function githubMergeQueueMode(repoOf: (taskId: string) => Promise<string 
     return gh.mergeQueue(cwd, repo.value).catch(() => "unknown" as const);
   };
 }
+
+/** The queue mode the pre-review gate reads; no reader or any failure is "unknown" (fail closed). */
+export function readQueueMode(opts: { mergeQueueMode?: (taskId: string) => Promise<MergeQueueMode>; integrationRepo?: (taskId: string) => Promise<string | null> } | undefined, taskId: string): Promise<MergeQueueMode> {
+  const read = opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined);
+  return read ? read(taskId).catch(() => "unknown" as const) : Promise.resolve("unknown");
+}
