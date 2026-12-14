@@ -7,7 +7,7 @@
  * @covers GATE-12
  */
 import { test, expect, describe } from "bun:test";
-import { readFileSync, existsSync, statSync, mkdtempSync, mkdirSync, rmSync } from "fs";
+import { readFileSync, existsSync, statSync, mkdtempSync, mkdirSync, rmSync, symlinkSync } from "fs";
 import { tmpdir } from "os";
 import { resolve, join } from "path";
 import {
@@ -311,6 +311,17 @@ describe("isOtherUsersEntry", () => {
       const uid = process.getuid!();
       expect(isOtherUsersEntry(dir, uid)).toBe(false);
       expect(isOtherUsersEntry(dir, uid + 1)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a symlink this user left is judged even when it points to another user's file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "owner-link-"));
+    try {
+      const link = join(dir, "to-root");
+      symlinkSync("/", link);
+      expect(isOtherUsersEntry(link, process.getuid!())).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
