@@ -100,7 +100,10 @@ test.describe("Todo: Ready and Waiting", () => {
 
     await page.reload();
     // The pane layout survives a reload: reopen the board only when it is not already there.
-    if (!(await page.getByTestId("kanban-board").isVisible({ timeout: 5000 }).catch(() => false))) await openBoard(page);
+    // `isVisible` ignores its timeout and answers at once: right after the reload the restored
+    // board was not drawn yet, openBoard raced the restore and found no + menu (run 49195304996).
+    const restored = await page.getByTestId("kanban-board").waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+    if (!restored) await openBoard(page);
     await expect(page.getByTestId("kanban-column-todo").locator(`[data-task-card="${waiting.id}"]`)).toBeVisible({ timeout: 10000 });
     await page.getByTestId("kanban-todo-waiting-toggle").click();
     await expect(page.getByTestId("kanban-column-todo").locator(`[data-task-card="${waiting.id}"]`)).toHaveCount(0);
