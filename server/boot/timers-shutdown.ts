@@ -9,6 +9,7 @@ import { runIncrementalVacuum, INCREMENTAL_VACUUM_EVERY_MS } from "../lib/db-inc
 import { createKeepAwake } from "../services/keep-awake";
 import { resolveKeepAwakeEnabled } from "../services/app-settings";
 import { readSelfMemory, startLoopLagSampler } from "../lib/loop-lag-sampler";
+import { startStallProfiler } from "../lib/loop-lag-profile";
 import { startHeapCensus } from "../lib/heap-census";
 import { disconnectBridge } from "../routes/terminal";
 import { procFootprintKB } from "../lib/fleet-usage";
@@ -117,7 +118,7 @@ export function bootTimersShutdown(scope: AfterRelay) {
    * `/api/people`, which is four queries over ten rows. The rest of the reasoning
    * is in `server/lib/loop-lag-sampler.ts`.
    */
-  const loopLagTimer = startLoopLagSampler({ log: (line) => console.log(line) });
+  const loopLagTimer = startLoopLagSampler({ log: (line) => console.log(line), profile: startStallProfiler() });
 
   // What the footprint is made of, logged once per 2/4/8/16 GB crossed: the
   // reasoning is in `server/lib/heap-census.ts`.
