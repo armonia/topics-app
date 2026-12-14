@@ -325,20 +325,6 @@ fn jobs_rw(home: &Path, change: impl FnOnce(&mut Vec<Value>) -> Result<(), Strin
     std::fs::rename(&tmp, &f).map_err(|e| e.to_string())
 }
 
-fn find_job(jobs: &[Value], r: &str) -> Result<usize, String> {
-    let m: Vec<usize> = jobs
-        .iter()
-        .enumerate()
-        .filter(|(_, j)| j["id"].as_str().is_some_and(|id| id == r || id.starts_with(r)) || j["name"] == r)
-        .map(|(i, _)| i)
-        .collect();
-    match m.as_slice() {
-        [i] => Ok(*i),
-        [] => Err(format!("job {r}: non trovato")),
-        _ => Err(format!("job {r}: ambiguo")),
-    }
-}
-
 /// --at ISO (senza fuso = ora locale del dispositivo) o una durata come 20m, 2h, 1d.
 fn when_at(at: &str, tz: Option<&str>) -> Result<String, String> {
     let z = crate::fuso::zone(tz).ok_or_else(|| format!("fuso {tz:?}"))?;
@@ -425,12 +411,13 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
         }
     };
     let file: Vec<Value> = std::fs::read_to_string(home.join("jobs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    let file_id = find_job(&file, r).ok().and_then(|i| file[i]["id"].as_str().map(str::to_string));
+    let file_id = crate::cron::find_job(&file, r).ok().and_then(|i| file[i]["id"].as_str().map(str::to_string));
     let hits = tc::matching(&topics, r);
     let clock = hits.iter().find(|t| file_id.as_deref() == t["id"].as_str()).copied();
     // the same reference pointing at two different jobs, one per engine, is never guessed
     if clock.is_none() && file_id.is_some() && !hits.is_empty() || clock.is_none() && hits.len() > 1 {
-        eprintln!("job {r}: ambiguo (c'è nel file e in Topics)");
+        let ids: Vec<&str> = file_id.as_deref().into_iter().chain(hits.iter().filter_map(|t| t["id"].as_str())).collect();
+        eprintln!("id ambiguo: {r} (candidati: {})", ids.join(", "));
         return Some(1);
     }
     let fail = |e: String| {
@@ -447,7 +434,7 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
             }
             if clock.is_some() {
                 let _ = jobs_rw(home, |js| {
-                    let i = find_job(js, &id)?;
+                    let i = crate::cron::find_job(js, &id)?;
                     js.remove(i);
                     Ok(())
                 });
@@ -549,33 +536,35 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
         }
         "runs" => {
             let lim = o.get("limit").cloned().unwrap_or_else(|| "20".into());
-            let (code, out) = sub_out(home, &["cron-runs", &r#ref, &lim]);
-            print!("{out}");
-            return code;
+            // `cron-runs` resolves the id and says why it refuses one: its stderr must reach the caller
+            return Command::new(exe()).env("JARVIS_CHANNELS_HOME", home).args(["cron-runs", &r#ref, &lim]).status().map_or(1, |s| s.code().unwrap_or(1));
         }
         "run" => {
             // un job che non c'è non parte: il 03/11 «ok» su un id inesistente ha nascosto per giorni la riflessione persa
             let jobs: Vec<Value> = std::fs::read_to_string(home.join("jobs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            let found = jobs.iter().find(|j| j["id"].as_str().is_some_and(|id| !r#ref.is_empty() && id.starts_with(r#ref.as_str())));
-            // a job of the other machine is refused here, before answering "started": it must not run on this one
-            if let Some(j) = found {
-                let state = crate::host_role::read_dir_state(home);
-                if !state.lists(j["host"].as_str()) {
-                    eprintln!("job {} non gira su questa macchina (host {}, ruolo {})", r#ref, j["host"].as_str().unwrap_or("principale"), state.role.as_str());
+            // the same resolution as runs/edit/rm: on an ambiguous prefix the first match used to start
+            let j = match crate::cron::find_job(&jobs, &r#ref) {
+                Ok(i) => &jobs[i],
+                Err(e) => {
+                    if rest.iter().any(|a| a == "--json") {
+                        let reason = if e.starts_with("id ambiguo") { "ambiguous" } else { "not-found" };
+                        println!("{}", serde_json::json!({"ok": false, "reason": reason, "jobId": r#ref}));
+                    }
+                    eprintln!("{e}");
                     return 1;
                 }
-            }
-            if found.is_none() {
-                if rest.iter().any(|a| a == "--json") {
-                    println!("{}", serde_json::json!({"ok": false, "reason": "not-found", "jobId": r#ref}));
-                }
-                eprintln!("job {} non trovato", r#ref);
+            };
+            let id = j["id"].as_str().unwrap_or_default();
+            // a job of the other machine is refused here, before answering "started": it must not run on this one
+            let state = crate::host_role::read_dir_state(home);
+            if !state.lists(j["host"].as_str()) {
+                eprintln!("job {} non gira su questa macchina (host {}, ruolo {})", r#ref, j["host"].as_str().unwrap_or("principale"), state.role.as_str());
                 return 1;
             }
             // come OpenClaw: parte e si torna subito, il giro finisce nel registro
             let log = std::fs::OpenOptions::new().create(true).append(true).open(home.join("cron-run.log"));
             let mut c = Command::new(exe());
-            c.env("JARVIS_CHANNELS_HOME", home).args(["cron-run", &r#ref]).stdin(Stdio::null());
+            c.env("JARVIS_CHANNELS_HOME", home).args(["cron-run", id]).stdin(Stdio::null());
             if let Ok(l) = log {
                 c.stdout(l.try_clone().map(Stdio::from).unwrap_or(Stdio::null())).stderr(Stdio::from(l));
             }
@@ -588,7 +577,7 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
                 Ok(_) => {
                     // con --json la risposta di OpenClaw: la riflessione notturna la legge, «avviato» la faceva fallire ogni notte
                     if rest.iter().any(|a| a == "--json") {
-                        println!("{}", serde_json::json!({"ok": true, "enqueued": true, "jobId": r#ref}));
+                        println!("{}", serde_json::json!({"ok": true, "enqueued": true, "jobId": id}));
                     } else {
                         println!("avviato");
                     }
@@ -602,7 +591,7 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
         }
         "get" | "show" => {
             let jobs: Vec<Value> = std::fs::read_to_string(home.join("jobs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            return match find_job(&jobs, &r#ref) {
+            return match crate::cron::find_job(&jobs, &r#ref) {
                 Ok(i) => {
                     println!("{}", serde_json::to_string_pretty(&jobs[i]).unwrap());
                     0
@@ -614,17 +603,17 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
             };
         }
         "rm" | "remove" | "delete" => jobs_rw(home, |js| {
-            js.remove(find_job(js, &r#ref)?);
+            js.remove(crate::cron::find_job(js, &r#ref)?);
             println!("rimosso");
             Ok(())
         }),
         "enable" | "disable" => jobs_rw(home, |js| {
-            let i = find_job(js, &r#ref)?;
+            let i = crate::cron::find_job(js, &r#ref)?;
             js[i]["paused"] = json!(sub == "disable");
             Ok(())
         }),
         "edit" => jobs_rw(home, |js| {
-            let i = find_job(js, &r#ref)?;
+            let i = crate::cron::find_job(js, &r#ref)?;
             let j = &mut js[i];
             if let Some(s) = schedule(&o)? {
                 guard_recurring(&j["schedule"], &s, flag_on(&o, "force"), j["name"].as_str().unwrap_or(""))?;

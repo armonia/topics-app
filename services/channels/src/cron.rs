@@ -541,6 +541,36 @@ pub fn listing(db: &Db, jobs: &[Job], now: DateTime<Utc>) -> serde_json::Value {
     serde_json::json!({ "jobs": list })
 }
 
+/// The one way a reference typed by a person becomes a job: the full id, a unique id prefix (the 8 characters
+/// `cron list` shows) or the exact name. Nothing matching and more than one matching are errors, never a guess:
+/// on 14/12 `cron runs 6bd671c6` looked for the literal prefix and answered an empty list, read as "never ran".
+pub fn find_job(jobs: &[serde_json::Value], r: &str) -> Result<usize, String> {
+    if r.is_empty() {
+        return Err("id mancante".into());
+    }
+    // a full id wins even when it is also the start of a longer one
+    if let Some(i) = jobs.iter().position(|j| j["id"] == r) {
+        return Ok(i);
+    }
+    let m: Vec<usize> = jobs
+        .iter()
+        .enumerate()
+        .filter(|(_, j)| j["id"].as_str().is_some_and(|id| id.starts_with(r)) || j["name"] == r)
+        .map(|(i, _)| i)
+        .collect();
+    match m.as_slice() {
+        [i] => Ok(*i),
+        [] => Err(format!("id non trovato: {r}")),
+        _ => Err(format!("id ambiguo: {r} (candidati: {})", m.iter().map(|&i| jobs[i]["id"].as_str().unwrap_or("?")).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// Every job that has a run in the registry, removed ones included: their history outlives their definition.
+pub fn run_job_ids(db: &Db) -> Vec<String> {
+    let c = db.lock().unwrap();
+    c.prepare("SELECT DISTINCT job FROM cron_runs").and_then(|mut q| q.query_map([], |r| r.get(0))?.collect()).unwrap_or_default()
+}
+
 /// I giri di un job nel formato di `openclaw cron runs --json`, dal più recente.
 pub fn runs_json(db: &Db, job: &str, limit: usize) -> serde_json::Value {
     let c = db.lock().unwrap();
