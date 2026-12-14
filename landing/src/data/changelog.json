@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.126",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "un'azione automatica non firma più come persona (#3596)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.122",
     "date": "2026-12-14",
     "sections": {
