@@ -2,6 +2,7 @@
  * Who rejected a card, read off the credential (`resolveRequestSigner`), and
  * who gets the rejection back after a restart (`pendingReopen`, KANBAN-113).
  * The assigned session's own reject must never come back to it: that was a loop.
+ * @covers KANBAN-113
  */
 import { test, expect, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
