@@ -7,8 +7,9 @@
  *   warning as its last argument).
  * - `post_tool_feedback` (stdout is appended to the next tool result the model sees): prints the pending
  *   warning once, so the model corrects the claim on its next step.
- * The same pair also enforces "decide yourself": a report that ends with a question that touches no money,
- * public audience, irreversible step, real people or login is fed back as "decide and say so".
+ * The same `turn_end` also enforces "decide yourself": a report that ends with a question that touches no
+ * money, public audience, irreversible step, real people or login is answered with a new message injected
+ * into the same session ("decide and say so"), once per question, so the turn goes back to the agent.
  * Wire both in `~/.jcode/config.toml`: `[hooks]` `turn_end` and `post_tool_feedback` running
  * `bun scripts/close-claim-guard-hook.ts`. Anything that goes wrong exits 0 silently.
  */
@@ -50,11 +51,30 @@ function warningFor(items: string[]): string {
   );
 }
 
-function decideWarning(question: string): string {
+function decideMessage(question: string): string {
   return (
     `[decide-yourself] Your last report ends by asking the person: "${question}". It touches no spend, public ` +
     `audience, irreversible step, real people or login, so it is your call: decide, do it, and say what you chose.`
   );
+}
+
+/**
+ * Sends the message to the same session as its next turn: jcode cannot block a turn end, so the
+ * report is answered by a new message injected right after it (the same way the retrospective is
+ * requested). Detached and delayed: the session must have left the turn before it receives it.
+ * `DECIDE_YOURSELF_SEND_COMMAND` overrides the command; the session id and the message are appended.
+ */
+function sendToSession(env: Env, session: string, message: string): void {
+  const base = env.DECIDE_YOURSELF_SEND_COMMAND
+    ? env.DECIDE_YOURSELF_SEND_COMMAND.split(/\s+/)
+    : ["jcode", "transcript", "--mode", "send", "-S"];
+  const delay = env.DECIDE_YOURSELF_SEND_DELAY ?? "3";
+  const proc = Bun.spawn(["sh", "-c", 'sleep "$0"; exec "$@"', delay, ...base, session, message], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  proc.unref();
 }
 
 /** Pure entry used by the tests and by `main`: returns what to print on stdout. */
@@ -70,15 +90,20 @@ export function runHook(env: Env): string {
   if (env.JCODE_HOOK_EVENT !== "turn_end") return "";
   const text = finalTextFromEnv(env);
   const items = closeClaimConflicts(text);
-  const question = decideYourselfQuestion(text);
-  if (!items.length && !question) {
+  const question = env.JCODE_HOOK_STATUS && env.JCODE_HOOK_STATUS !== "ok" ? null : decideYourselfQuestion(text);
+  // One resend per question: when the agent answers with another question, it reaches the person.
+  const resent = file.replace(/\.txt$/, ".decided");
+  if (question && !existsSync(resent)) {
+    writeFileSync(resent, "");
+    sendToSession(env, env.JCODE_HOOK_SESSION_ID ?? "", decideMessage(question));
+  } else if (!question) {
+    rmSync(resent, { force: true });
+  }
+  if (!items.length) {
     rmSync(file, { force: true });
     return "";
   }
-  const warning = [items.length ? warningFor(items) : "", question ? decideWarning(question) : ""]
-    .filter(Boolean)
-    .join("\n");
-  if (!items.length) items.push("question to the person");
+  const warning = warningFor(items);
   writeFileSync(file, warning);
   if (env.CLOSE_CLAIM_LOG) appendFileSync(env.CLOSE_CLAIM_LOG, `${new Date().toISOString()} ${items.join(", ")}\n`);
   if (env.CLOSE_CLAIM_NOTIFY_COMMAND) {

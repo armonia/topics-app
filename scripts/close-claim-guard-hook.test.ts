@@ -4,7 +4,7 @@
  * The warning reaches the model through `post_tool_feedback` stdout on the step after the bad report.
  */
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -54,12 +54,25 @@ describe("close-claim-guard-hook", () => {
     expect(hook(base("post_tool_feedback", "s6")).out).toBe("");
     expect(hook(base("post_tool_feedback", "s5")).out).toContain("[close-claim]");
   });
-  test("a technical question at the end is sent back, a spend question passes", () => {
-    hook({ ...base("turn_end", "s7"), JCODE_HOOK_LAST_ASSISTANT_TEXT: "Ho trovato due strade.\nVuoi che lo faccia io?" });
-    hook({ ...base("turn_end", "s8"), JCODE_HOOK_LAST_ASSISTANT_TEXT: "Il piano costa 20 euro al mese.\nLo attivo?" });
-    hook({ ...base("turn_end", "s9"), JCODE_HOOK_LAST_ASSISTANT_TEXT: "Fatto, test exit 0." });
-    expect(hook(base("post_tool_feedback", "s7")).out).toContain("[decide-yourself]");
-    expect(hook(base("post_tool_feedback", "s8")).out).toBe("");
-    expect(hook(base("post_tool_feedback", "s9")).out).toBe("");
+  test("a technical question at the end sends a new turn to the same session; spend and allowed questions do not", async () => {
+    const log = join(dir, "sent.log");
+    const sender = join(dir, "send.sh");
+    writeFileSync(sender, `#!/bin/sh\nprintf '%s|%s\\n' "$1" "$2" >> ${log}\n`);
+    chmodSync(sender, 0o755);
+    const send = { DECIDE_YOURSELF_SEND_COMMAND: sender, DECIDE_YOURSELF_SEND_DELAY: "0" };
+    const end = (session: string, text: string) =>
+      hook({ ...base("turn_end", session), ...send, JCODE_HOOK_LAST_ASSISTANT_TEXT: text });
+    end("s7", "Ho trovato due strade.\nVuoi che lo faccia io?");
+    end("s7", "Ancora due strade.\nPreferisci la prima?");
+    end("s8", "Il piano costa 20 euro al mese.\nLo attivo?");
+    end("s9", "Fatto, test exit 0.");
+    end("s10", "Ho cambiato il nome.\nLa 2 l'ho intesa come X: giusto?");
+    end("s11", "Da decidere\n1. Tenere la cache? consigliata sì");
+    await Bun.sleep(1500);
+    const sent = existsSync(log) ? readFileSync(log, "utf8") : "";
+    expect(sent).toContain("s7|[decide-yourself]");
+    expect(sent.match(/s7\|/g)?.length).toBe(1);
+    expect(sent).not.toMatch(/s(8|9|10|11)\|/);
+    expect(hook(base("post_tool_feedback", "s7")).out).toBe("");
   });
 });
