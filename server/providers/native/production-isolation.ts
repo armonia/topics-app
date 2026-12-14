@@ -8,8 +8,9 @@
  * never sits in production in the first place.
  *
  * The checkout is detached at origin/main under `_scratch/native-chat`, one per
- * session, reused across turns and restarts (never swept at boot: a chat's work
- * may be in it).
+ * session, reused across turns and restarts. Never swept at boot (a chat's work
+ * may be in it): only `native-chat-sweep.ts` removes one, idle, clean and on a
+ * remote branch, and the next turn makes it again here.
  */
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
