@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.124 — 2026-12-14
+
+### Sotto il cofano
+- Il nodo non pubblica i rami delle card specchiate; una corsa nodo ferma da ore torna in coda (#3560)
+
 ## 2.5.123 — 2026-12-14
 
 ### Sotto il cofano
