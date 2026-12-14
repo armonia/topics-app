@@ -686,7 +686,11 @@ jobs:
   # Skipped when nothing the four test files import has changed (a client-only
   # or docs-only change). The board does not read this job by name.
   process-groups:
-    timeout-minutes: 15
+    # THE JOB TIMEOUT ALSO COUNTS THE WAIT FOR A macOS RUNNER. 100 runs since 07/12: the
+    # macOS leg ran 0.7-1.3 min (p50 0.9) once it had a runner, but run 49291379970 waited
+    # 15 min for none and was cancelled, dropping a merge group. 45 like `tauri` tolerates
+    # the queue; every step keeps a 5 min ceiling, so a hung test still fails fast.
+    timeout-minutes: 45
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.process_groups != 'false' }}
     strategy:
@@ -702,36 +706,46 @@ jobs:
     runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 5
 
       - name: Setup Bun
+        timeout-minutes: 5
         uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
 
       - name: Setup Node (node-pty native bridge used by route imports)
+        timeout-minutes: 5
         uses: actions/setup-node@v5
         with:
           node-version: 20
 
       - name: Install server deps
+        timeout-minutes: 5
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Rebuild node-pty
+        timeout-minutes: 5
         run: npm rebuild node-pty
 
       - name: Restore executable bit on node-pty helpers
+        timeout-minutes: 5
         run: bun run scripts/fix-node-pty-exec-bit.ts
 
       - name: Process group registry tests
+        timeout-minutes: 5
         run: bun test server/lib/command-process-groups.test.ts --timeout 500000
 
       - name: Command process tests
+        timeout-minutes: 5
         run: bun test server/lib/command-process.test.ts --timeout 500000
 
       - name: Card command route tests
+        timeout-minutes: 5
         run: bun test server/routes/processes.command.test.ts --timeout 500000
 
       - name: Card status process cleanup tests
+        timeout-minutes: 5
         run: bun test server/routes/tasks.process-groups.test.ts --timeout 500000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
