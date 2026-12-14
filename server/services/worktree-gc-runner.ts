@@ -24,7 +24,7 @@ import { taskOfWorktree } from "./worktree-task-of";
 import { existsSync } from "node:fs";
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
-import { sweepWorktrees, type TaskStatus as GcTaskStatus, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
+import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
 import { worktreeDirtProbe } from "./task-automerge";
 import { branchExistsInRepo, branchStatusFromRepo } from "./branch-status";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
