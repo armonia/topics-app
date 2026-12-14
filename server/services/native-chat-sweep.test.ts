@@ -117,7 +117,7 @@ describe("native-chat sweep", () => {
 
   test("race: a turn starting while the checkout is judged keeps it", async () => {
     const ws = await checkout("topic:turn-mid-judge");
-    let turn: Promise<string | null> | null = null;
+    let turn = null as Promise<string | null> | null;
     const g = async (cwd: string, args: string[]) => {
       if (args[0] === "status" && cwd === ws && !turn) turn = ensureIsolatedWorkspace(prod, "topic:turn-mid-judge", prod, { root });
       return defaultRunGit(cwd, args);
@@ -130,7 +130,7 @@ describe("native-chat sweep", () => {
 
   test("race: a turn arriving during the removal waits, then finds the checkout made again", async () => {
     const ws = await checkout("topic:turn-mid-remove");
-    let turn: Promise<boolean> | null = null;
+    let turn = null as Promise<boolean> | null;
     const g = async (cwd: string, args: string[]) => {
       if (args[0] === "worktree" && args[1] === "remove" && !turn) {
         // The turn asks while git removes; its tools run only after ensure resolves.
