@@ -23,7 +23,7 @@ async function run(headers: Record<string,string>, body: any = {}) {
   const p = createTaskService(db).pendingReopen({ taskId: t.id });
   return { author: row?.author, pending: !!p };
 }
-const tok = (k: string) => mintSessionToken(topicsHome(), k);
+const sessionToken = (k: string) => mintSessionToken(topicsHome(), k);
 test("own session token", async () => { expect((await run({ [SESSION_TOKEN_HEADER]: tok("topic:tp1") })).pending).toBe(false); });
 test("own session token + daemon", async () => { expect((await run({ [SESSION_TOKEN_HEADER]: tok("topic:tp1"), "X-Daemon-Token": "x" })).pending).toBe(false); });
 test("own session token uppercase", async () => { expect((await run({ [SESSION_TOKEN_HEADER]: tok("topic:tp1").toUpperCase() })).pending).toBe(false); });
