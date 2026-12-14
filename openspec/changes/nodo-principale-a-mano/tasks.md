@@ -1,6 +1,6 @@
 # Tracce
 
-Ore = stime ±30%, non misurate, prova inclusa. Stato **vero** su origin/main al 14/12 (`studio-2026-12.md` sez. 2): lo dà il codice o il test, non la casella. Ogni traccia chiude con la sua barra; ciò che è verde resta verde (`primary-role-two-servers-*`, `primary-switch*.test.ts`, `task-dispatcher-remote-node.test.ts`, `test_node_pool.py`). Totale aperto ≈ 197 h (F0 10, F1 46, F2 47, F3 78, F4 16).
+Ore = stime ±30%, non misurate, prova inclusa. Stato **vero** su origin/main al 14/12 (`studio-2026-12.md` sez. 2): lo dà il codice o il test, non la casella. Ogni traccia chiude con la sua barra; ciò che è verde resta verde (`primary-role-two-servers-*`, `primary-switch*.test.ts`, `task-dispatcher-remote-node.test.ts`, `test_node_pool.py`). Totale aperto ≈ 204 h (F0 11, F1 52, F2 47, F3 78, F4 16).
 
 Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (proposal). Le tracce T0-T20 restano con il loro numero, ordinate in fasi. Ogni fase si chiude con un controllo che può fermare tutto (go/no-go).
 
@@ -13,14 +13,14 @@ Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (prop
 - [x] T9 `primary claim` e attesa al boot (`primary-claim.ts`, `primary-boot-hold.ts`). Due cose cambiano col disegno nuovo: l'attesa al boot non può aspettare nodi che dormono (T22, MACHINE-26), e il `claim` d'emergenza deve portare anche jarvis-channels dall'ultimo `pack` (T6). La prova vera è in F4.
 - [x] T20 Insieme di lavoro del principale (`primary-switch-files.ts`).
 
-## F0 Fattibilità, go/no-go (≈ 10 h)
+## F0 Fattibilità, go/no-go (≈ 11 h)
 
 - [ ] F0.1 **Turno vero da IP di datacenter** (parte iniziale di T2, 2 h). Si fa dal server con **un account a token da un anno (`auto-2` o `auto-3`), mai `auto-4` o `auto-5`**: un refresh fatto dal server ruoterebbe il loro token e scollegherebbe il Mac. Mai una chiave API. Barra, con l'uscita di tre controlli su quell'account: (1) `utilization5h`, letta dall'hub (`sb/acct.rs:50`, header `anthropic-ratelimit-unified-5h-utilization`), sale fra prima e dopo; (2) `api-spend.json` e il registro del ripiego a chiave non cambiano; (3) la risposta porta gli header `unified-*` dell'abbonamento e nessuna intestazione di chiave. **No-go:** se l'account viene rifiutato o segnalato, ci si ferma e si torna da Attilio.
 - [ ] F0.2 **Prova a secco del principale sul server** (3 h). Una copia vera del DB (`VACUUM INTO`) va sul server e parte come principale su una porta di prova, con dispatcher, canali e cron spenti e la sua epoca isolata. Barra: avvio sotto 60 s, `integrity_check` ok, righe di `tasks`, `messages` e `topics` uguali alla sorgente, le API della board rispondono dal Mac in meno di 150 ms al 95° percentile.
 - [ ] F0.3 **Replica anche su R2** (parte iniziale di T13, 3 h, **dopo la card 4c9304b3**, che chiude il ripristino corrotto: tutto il disegno poggia sul ripristino). Litestream del Mac scrive su iCloud **e** su R2, in un percorso suo e non in quello che il Litestream del nodo usa già (attivo dal 13/12, non abilitato al boot). Cifrata age. Barra: un ripristino da R2 sul server con il tempo misurato e i secondi di scritture persi scritti nell'esito.
-- [ ] F0.4 **Capacità** (2 h, chiude la scelta 1). Si misurano 24 h di carico del nodo con `sar`: quanto lasciano libero la CI e le card. Barra: il numero scritto, e la scelta fra un server suo e il nodo permanente con un tetto alla CI.
+- [ ] F0.4 **Capacità e forma dei server** (3 h, chiude la scelta 1). 24 h di `sar` sul nodo permanente: ore-core di CI e di card per fascia oraria, e quanto resta a Topics. Con quei numeri, il costo mensile delle due forme della scelta 1 (tutto sul cx53 con la CI sotto tetto; principale piccolo fisso più nodi a richiesta con `node-pool`), e il tempo di avvio a freddo di un nodo da snapshot. Barra: i numeri scritti e la scelta motivata.
 
-## F1 Il server sta in piedi da solo (≈ 46 h)
+## F1 Il server sta in piedi da solo (≈ 52 h)
 
 - [ ] T14 **Guardiano e aggiornamento sul server** (MACHINE-18, 10 h).
   - Unità systemd con `Restart=always`, `WatchdogSec=30` e notifica `WATCHDOG=1` da un timer dell'event loop: un loop fermo oltre 30 s viene riavviato.
@@ -30,9 +30,24 @@ Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (prop
   - Barra: `primary-watchdog.test.ts`; dal vivo, `kill -STOP` del server, riavvio entro 60 s e avviso sul canale.
 - [ ] T13 **Replica fuori dal Mac** (MACHINE-17, 6 h, dopo 4c9304b3). Il principale replica solo su R2, con il servizio abilitato al boot (oggi `litestream-topics` sul nodo è `active` ma `disabled`). Ogni settimana un ripristino di prova su una copia, misurato, con esito sul canale. Barra: il test della MISURA di MACHINE-17 e due esiti settimanali verdi.
 - [ ] T3b **Segreti sul server** (4 h). Si fa solo dopo la decisione nel Punto (card b9021874). Si popola l'elenco ammesso e nessun valore finisce nei log. Barra: `secret-read` legge tutto l'elenco e rifiuta un nome che non c'è.
-- [ ] T21 **Il governor misura la macchina dove gira** (MACHINE-25, 6 h, insieme a snake/#3604, che ha la causa). Il giro ogni 10 s (`governor.ts:332` legge `ps`) non legge un'altra macchina. Il carico del Mac arriva come `resourceReport`, come per ogni nodo. Barra: il test nuovo `server/boot/governor.test.ts` della MISURA di MACHINE-25. Dal vivo, sotto 1 blocco del loop all'ora oltre 2 s, con la CI accesa.
-- [ ] T22 **L'epoca vive fuori dalle macchine, e il riavvio non aspetta chi dorme** (MACHINE-26, 10 h). Oggi `primary-boot-hold.ts` tiene ferma ogni scrittura finché **tutti** i nodi accoppiati confermano, senza timer: con Mac e PC che dormono, ogni riavvio del server (watchdog, aggiornamento, OOM) bloccherebbe la board. L'epoca diventa un oggetto su R2 scritto solo con scrittura condizionale (`If-Match`, il testimone di `studio-2026-12.md` sez. 4). All'avvio il principale confronta la sua epoca con quella su R2: uguale = scrive subito, più alta altrove = si ritira. `primary switch` e `primary claim` scrivono l'epoca su R2 **prima** di agire, e un `claim` che perde la scrittura condizionale si ferma. Con R2 irraggiungibile resta l'attesa di oggi, con il banner. Barra: test con R2 finto: riavvio con Mac e PC muti = scrive entro 5 s; epoca su R2 più alta = ritiro; due `claim` insieme = ne vince uno. Mutazione: tornare all'attesa di tutti i nodi fa rosso il primo caso.
-- [ ] T23 **Canali e cron seguono l'epoca** (6 h, dopo T22). jarvis-channels e il motore dei cron, all'avvio e ogni minuto, leggono l'epoca su R2: chi non è principale non apre il dispositivo WhatsApp, non risponde su Discord e non esegue cron con `host: principale`. Il caso da evitare: il server morto torna dopo un `claim` del Mac, e ci sono due dispositivi WhatsApp e cron doppi. Barra: test con due istanze e R2 finto: solo quella all'epoca giusta invia; la seconda logga «non principale» ed esce dal giro.
+- [ ] T21 **Il governor misura la macchina dove gira** (MACHINE-25, 6 h). **Bloccata finché non sono su main #3604 e la cura del dispatcher di snake**, che hanno la causa: si parte dal loro esito, non in parallelo. Il giro ogni 10 s (`governor.ts:332` legge `ps`) non legge un'altra macchina. Il carico del Mac arriva come `resourceReport`, come per ogni nodo. Barra: il test nuovo `server/boot/governor.test.ts` della MISURA di MACHINE-25. Dal vivo, sotto 1 blocco del loop all'ora oltre 2 s, con la CI accesa.
+- [ ] T22 **Lease del principale su R2, e il riavvio non aspetta chi dorme** (MACHINE-26, 14 h). Oggi `primary-boot-hold.ts` (righe 6, 18, 120) tiene ferma ogni scrittura finché **tutti** i nodi accoppiati confermano, senza timer: con Mac e PC che dormono, ogni riavvio del server bloccherebbe la board. Diventa un oggetto su R2 `{epoch, machineId, state, leaseUntil}` scritto solo con `If-Match` (il testimone di `studio-2026-12.md` sez. 4):
+  - **lease:** il principale la rinnova ogni 10 s per 60 s. `isPrimary()` è vero solo con la lease valida, e un rinnovo condizionale perso porta al ritiro. Così un server fermato con SIGSTOP o isolato, che torna dopo un `claim`, non scrive né invia nulla;
+  - **passaggio e claim:** scrivono `{epoch: N+1, state: "in_corso"}` prima di agire e `"fatto"` alla fine. Un `in_corso` scaduto lascia riprendere il principale dell'epoca N con `If-Match`, così nessuno resta senza principale;
+  - **R2 muto al boot:** ritenta con backoff per 5 minuti. Poi, se l'epoca in cache locale è l'ultima che questo server ha scritto su R2, riparte con un allarme sul canale, altrimenti resta fermo con il banner;
+  - Barra: `server/lib/primary-lease.test.ts` (nuovo, R2 finto), un caso per scenario di MACHINE-26: riavvio a nodi muti che scrive entro 5 s, SIGSTOP/SIGCONT dopo un claim senza nessuna scrittura, R2 e nodi muti che ripartono entro 6 minuti, `in_corso` scaduto ripreso, due claim con un vincitore. Mutazione: togliere la lease da `isPrimary()` fa rosso SIGSTOP/SIGCONT.
+- [ ] T23 **Una sola fonte di verità: `getPrimaryRole().isPrimary()` alimentato dalla lease** (8 h, dopo T22). Ogni punto che oggi decide «sono il principale» passa da lì, e nessuno tiene una sua copia:
+  - `server/boot/core.ts:52` e `:64` (attesa al boot, dispatcher, card programmate, hub);
+  - `server/boot/dispatcher.ts:593` (card programmate);
+  - `server/boot/digest-wiring.ts:40` (riassunti);
+  - `server/boot/routers-first.ts:199` (client WebSocket);
+  - `server/boot/listen.ts:102`, `:186`, `:216`, `:241` (`rejectStale`);
+  - `server/routes/nodes-primary.ts:57`, `:75`, `:121`;
+  - `server/routes/machines.ts:412`, `server/routes/auth.ts:403` e `:660`;
+  - `server/services/media-cleanup-service.ts:135` e `server/services/temp-hygiene-service.ts:137` (pulizie);
+  - `server/services/node-client.ts`, `server/services/primary-switch-run.ts`, `server/routes/primary-claim-trigger.ts`, `server/routes/primary-switch-trigger.ts`, `server/lib/primary-{claim,fence,replaced,boot-hold}.ts`;
+  - fuori repo: jarvis-channels (dispositivo WhatsApp, Discord) e il motore dei cron, che leggono la stessa lease all'avvio e ogni 10 s.
+  - Barra: un test che con la lease scaduta ogni punto dell'elenco non agisce, più un controllo statico che fallisce se compare una nuova lettura di ruolo fuori da `getPrimaryRole()`. Con due istanze di jarvis-channels e R2 finto invia solo quella con la lease.
 - [ ] T15 **Browser e lavori pesanti** (MACHINE-19, 4 h aperte; assorbe 3996520c e 0bf25a71): un tetto di memoria separato dalla CI, i pesanti a un nodo.
 
 **Go/no-go F1:** il server di prova di F0.2, con T14 e T22 attivi e il dispatcher acceso su una board di prova, regge 7 giorni con riavvii provocati (`kill -STOP`, un aggiornamento, un OOM in un cgroup piccolo) senza mai restare fermo in attesa, e con il ripristino settimanale verde.
@@ -64,8 +79,8 @@ Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (prop
 
 ## Ordine
 
-F0 (tutto insieme, F0.3 dopo 4c9304b3; poi go/no-go) → F1 (T14, T13, T21, T22 in parallelo; T23 dopo T22; T3b dopo il Punto) → F2 (T2 prima di T6 e T7; T5 indipendente) → F3 (T11 e T16 prima di T19; T8+T12 indipendenti) → F4 → F5. Stessa area, un worker solo: T21 va con chi ha #3604.
+F0 (tutto insieme, F0.3 dopo 4c9304b3; poi go/no-go) → F1 (T14, T13, T22 in parallelo; T23 dopo T22; T21 solo dopo il merge di #3604 e della cura di snake; T3b dopo il Punto) → F2 (T2 prima di T6 e T7; T5 indipendente) → F3 (T11 e T16 prima di T19; T8+T12 indipendenti) → F4 → F5.
 
 ## Spesa
 
-Server suo per il principale: cx43 a 15,99 €/mese (scelta 1). Altrimenti 0 € sul nodo permanente. R2: dentro i 10 GB gratis (il DB pesa 2,2 GB).
+Scelta 1, decisa con i numeri di F0.4: 0 € in più sul cx53 di oggi (29,49 €/mese) con la CI sotto tetto, oppure un principale piccolo fisso (cx33, 8,49 €/mese) più nodi a richiesta pagati a ore. R2: dentro i 10 GB gratis (il DB pesa 2,2 GB).

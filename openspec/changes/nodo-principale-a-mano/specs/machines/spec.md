@@ -262,47 +262,56 @@ scripts/primary-working-set.ts` stampa la stessa lista usata dal pacchetto, per
 ### Requirement: MACHINE-25 — Il governor misura solo la macchina dove gira, e il carico degli altri arriva dai loro rapporti
 
 Il giro periodico del dispatcher (`boot/governor.ts`) SHALL leggere processi, memoria e CPU solo
-della macchina su cui gira il server principale. Il carico di ogni altra macchina, Mac compreso
-quando è un nodo, SHALL arrivare dal suo rapporto risorse (`resourceReport`, `cpuBusyPercent`,
-`freeMemoryMb`), come per i nodi di oggi. Nessuna lettura sincrona di quel giro SHALL tenere il
-loop oltre 100 ms.
+della macchina su cui gira il principale. Il carico di ogni altra macchina, Mac compreso, SHALL
+arrivare dal suo rapporto risorse (`resourceReport`), come per i nodi di oggi.
 
-MISURA: `bun test server/boot/governor.test.ts` verde (file nuovo), con un caso che fallisce se il giro legge
-`ps` mentre il principale non è il Mac. Mutazione: rimettere la lettura di `ps` della macchina
-locale come carico del Mac fa diventare rosso il test. Dal vivo, sul server: sotto 1 blocco del
-loop all'ora oltre 2 s per 24 ore con la CI accesa (righe `[LAG]` del log).
+MISURA: `bun test server/boot/governor.test.ts` verde (file nuovo). Mutazione: rimettere la lettura
+di `ps` locale come carico del Mac fa rosso il test. Dal vivo sul server: sotto 1 blocco del loop
+all'ora oltre 2 s per 24 ore con la CI accesa (righe `[LAG]`).
 
 #### Scenario: il Mac è un nodo spento
 - **GIVEN** il principale sul server e il Mac spento
 - **WHEN** il giro del governor gira
-- **THEN** SHALL decidere sui posti del server e dei nodi vivi, senza aspettare letture del Mac
+- **THEN** SHALL decidere sui posti del server e dei nodi vivi, senza aspettare letture del Mac, e nessuna lettura sincrona del giro SHALL tenere il loop oltre 100 ms
 
 #### Scenario: un nodo smette di mandare il rapporto
 - **GIVEN** un nodo il cui rapporto risorse è più vecchio della soglia
 - **THEN** il governor SHALL trattarlo come pieno, e non come libero
 
-### Requirement: MACHINE-26 — L'epoca del principale vive su R2, e un riavvio non aspetta i nodi che dormono
+### Requirement: MACHINE-26 — Il principale tiene una lease su R2, e un riavvio non aspetta i nodi che dormono
 
-L'epoca del principale SHALL stare in un oggetto su R2 scritto solo con scrittura condizionale
-(`If-Match` sull'ETag letto). `primary switch` e `primary claim` SHALL scriverla lì prima di
-agire, e chi perde la scrittura condizionale SHALL fermarsi senza toccare il DB. All'avvio il
-principale SHALL confrontare la sua epoca con quella su R2: uguale vuol dire che scrive subito,
-senza aspettare i nodi accoppiati; più alta altrove vuol dire che si ritira. Solo con R2
-irraggiungibile SHALL valere l'attesa di oggi su tutti i nodi, con il banner. jarvis-channels e
-i cron con `host: principale` SHALL leggere la stessa epoca e non partire dove non è la loro.
+Chi è principale SHALL deciderlo un solo oggetto su R2, scritto solo con `If-Match` sull'ETag
+letto: `{epoch, machineId, state, leaseUntil}`. Il principale SHALL rinnovare la lease ogni 10 s
+per 60 s. Ogni punto che decide «sono il principale» SHALL leggere `getPrimaryRole().isPrimary()`,
+vero solo con la lease valida su questo orologio. Chi perde un rinnovo condizionale SHALL ritirarsi.
 
-MISURA: `bun test server/lib/primary-epoch-store.test.ts` verde (file nuovo, R2 finto). Casi:
-riavvio con tutti i nodi muti che scrive entro 5 s; epoca su R2 più alta che porta al ritiro;
-due `claim` concorrenti di cui ne vince uno solo. Mutazione: tornare all'attesa di tutti i nodi
-fa rosso il primo caso.
+MISURA: `bun test server/lib/primary-lease.test.ts` verde (file nuovo, R2 finto). Un caso per
+scenario. Mutazione: togliere il controllo della lease da `isPrimary()` fa rosso SIGSTOP/SIGCONT.
 
 #### Scenario: riavvio del server con il Mac spento
-- **GIVEN** il principale sul server all'epoca N, con il Mac e il PC accoppiati e spenti
+- **GIVEN** il principale sul server, con il Mac e il PC accoppiati e spenti
 - **WHEN** il server riparte (watchdog, aggiornamento, OOM)
-- **THEN** SHALL leggere l'epoca N su R2 e scrivere subito, senza attesa al boot
+- **THEN** SHALL rinnovare la lease su R2 e scrivere entro 5 s, senza aspettare i nodi
 
-#### Scenario: il server morto torna dopo un claim
-- **GIVEN** il Mac ha fatto `primary claim` e su R2 c'è l'epoca N+1
-- **WHEN** il vecchio server riparte all'epoca N
-- **THEN** SHALL ritirarsi, e il suo jarvis-channels SHALL non aprire il dispositivo WhatsApp
+#### Scenario: il server fermato torna dopo un claim
+- **GIVEN** il server fermato con SIGSTOP oltre la scadenza della lease, e il Mac che ha fatto `primary claim` all'epoca N+1
+- **WHEN** il server riceve SIGCONT
+- **THEN** `isPrimary()` SHALL essere falso da subito (lease scaduta), nessuna scrittura né invio SHALL partire, e al primo rinnovo fallito il server SHALL ritirarsi
 
+#### Scenario: R2 muto e nodi muti al boot
+- **GIVEN** R2 irraggiungibile all'avvio e nessun nodo che risponde
+- **WHEN** i tentativi con backoff durano più di 5 minuti
+- **THEN** se l'epoca in cache locale è l'ultima che questo server ha scritto su R2, SHALL ripartire come principale entro 6 minuti con un allarme sul canale; altrimenti SHALL restare fermo con il banner
+
+#### Scenario: passaggio o claim che si interrompe a metà
+- **GIVEN** `primary switch` o `primary claim` ha scritto `{epoch: N+1, state: "in_corso"}` e poi è fallito
+- **WHEN** la lease di quello stato scade senza `state: "fatto"`
+- **THEN** il principale dell'epoca N SHALL poter riprendere con un `If-Match` sullo stato scaduto, così non resta un sistema senza principale
+
+#### Scenario: due claim insieme
+- **WHEN** due macchine fanno `primary claim` sullo stesso ETag
+- **THEN** SHALL vincerne una sola, e l'altra SHALL fermarsi senza toccare il DB
+
+#### Scenario: canali e cron
+- **GIVEN** jarvis-channels e il motore dei cron su una macchina che non ha la lease
+- **THEN** SHALL non aprire il dispositivo WhatsApp, non rispondere su Discord e non eseguire cron con `host: principale`

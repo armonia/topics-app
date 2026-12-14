@@ -25,7 +25,8 @@ Nelle 24 ore a Mac spento:
 - brief e Punto arrivano su WhatsApp dal server;
 - `jc cron-list` sul server mostra i suoi cron eseguiti;
 - sotto 1 blocco del loop all'ora oltre 2 s (MACHINE-25);
-- un `kill -STOP` del server viene riavviato entro 60 s (MACHINE-18) e riprende a scrivere senza attesa al boot (MACHINE-26).
+- un `kill -STOP` del server viene riavviato entro 60 s (MACHINE-18) e riprende a scrivere senza attesa al boot (MACHINE-26);
+- su una copia, un server fermato con SIGSTOP mentre il Mac fa `claim` non scrive né invia nulla dopo SIGCONT (MACHINE-26).
 
 Al ritorno del Mac:
 - il Mac risulta un nodo e riceve una card con capacità `mac` (MACHINE-20);

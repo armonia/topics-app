@@ -2,7 +2,7 @@
 
 ## Da decidere
 
-1. **Dove sta il principale: un server suo, cx43 a Helsinki (8 vCPU, 16 GB, 15,99 €/mese lordi, listino Hetzner letto il 14/12).** Il motivo: il nodo permanente oggi ha 0 core liberi per colpa della CI, e il blocco del loop che stiamo curando (#3604, circa 350 all'ora) peggiora proprio col carico. Topics oggi usa circa 0,9 GB di RAM e un DB di 2,2 GB, ma le chat e i turni del principale gli girano accanto. Alternativa a 0 €: il nodo permanente, con la CI chiusa in un tetto di CPU (`CPUQuota`) e Topics davanti (`CPUWeight`), da misurare in F0.4 prima di decidere.
+1. **Dove sta il principale: un server piccolo suo, sempre acceso (cx33, 4 vCPU, 8 GB, 8,49 €/mese), e CI e card su nodi Hetzner accesi a richiesta da `node-pool` e pagati a ore.** Così niente CI può rallentare il principale, che è la causa dei blocchi di oggi. Topics usa circa 0,9 GB e un DB di 2,2 GB. Va rivista la decisione del 10/11 «niente server a richiesta». Il costo va confrontato con le ore di CI misurate in F0.4. Alternativa: tutto sul cx53 di oggi (29,49 €/mese, 0 € in più) con Topics davanti alla CI (`CPUWeight`) e la CI sotto tetto (`CPUQuota`). Niente ridimensionamento su e giù dello stesso server: per cambiare taglia Hetzner lo vuole spento, che è proprio il fermo da evitare.
 2. **Segreti sul server:** la decisione è già nel Punto (card b9021874), e questa change la segue senza anticiparla. Senza i segreti sul server, a Mac spento canali e cron restano fermi.
 3. **Account Claude:** convertire `auto-4` e `auto-5` in token da un anno (`switchboard-token`, un login nel tuo browser per account). Così non c'è nessun refresh conteso fra Mac e server.
 
@@ -19,11 +19,12 @@
 - **Scartato LiteFS.** È mantenuto ma ancora in beta, il suo servizio cloud è chiuso da ottobre 2024 e su macOS vuole FUSE.
 
 **Cosa cambia.**
+- **Il Claude cloud non sostituisce il server:** esegue sessioni, non ospita un servizio sempre acceso. Il credito bonus è scaduto il 05/11 e da allora consuma la stessa quota settimanale del piano, quindi non fa risparmiare.
 - **Principale fisso sul server** (scelta 1), raggiunto dalla app del Mac e dal telefono (MACHINE-16). Spegnere, aggiornare o portare via il Mac non cambia niente per board, Jarvis, cron e card.
 - **Il Mac è un nodo con capacità sue** (MACHINE-20): Promemoria, iMessage, Beeper, iPhone via cavo, cartelle non git, profili browser, schermo. Un lavoro che le chiede aspetta il Mac con il motivo scritto, e riparte quando torna. Questo vale anche per i 25 cron del Mac per natura e i 13 fissati a `host: mac`.
 - **Segue il server:** Topics, hub-service e account (un solo titolare dei refresh), jarvis-channels (canali, voce, cron), node-pool, gateway MCP e memoria, il clone della cartella degli script di Jarvis e `~/.topics/agents` con git-crypt, e il tunnel del PC, che lo apre il PC stesso verso il server.
 - **Replica fuori dal Mac** (MACHINE-17). Litestream va su R2 o su Hetzner Object Storage, non su iCloud, con una prova di ripristino misurata ogni settimana. La perdita dichiarata è di circa 1 s di scritture.
-- **L'epoca vive su R2**, scritta solo con scrittura condizionale (T22, MACHINE-26). Un riavvio del server confronta la sua epoca con quella e riparte subito, senza aspettare Mac e PC che dormono: oggi resterebbe fermo finché tutti i nodi rispondono. Anche jarvis-channels e i cron la leggono (T23), così un server che torna dopo un `claim` non apre un secondo WhatsApp.
+- **Il principale tiene una lease su R2** (T22, MACHINE-26): un oggetto scritto solo con scrittura condizionale, rinnovato ogni 10 s per 60 s. Un riavvio riparte subito, senza aspettare Mac e PC che dormono: oggi resterebbe fermo finché tutti i nodi rispondono. Un server fermato o isolato perde la lease e smette di scrivere da solo. Tutti i punti che decidono «sono il principale», jarvis-channels e i cron compresi, leggono solo quella (T23), così non si aprono mai due WhatsApp.
 - **Se muore il server:** `primary claim` sul Mac dall'ultima replica e dall'ultimo `pack` di jarvis-channels, a mano. È il passaggio del 17/11, che resta come procedura d'emergenza con epoca e fencing già costruiti. Non c'è un subentro automatico: senza un terzo votante sempre acceso sarebbe split brain.
 - **Non crasha:**
   - systemd con `Restart=always`;
@@ -45,7 +46,7 @@
 - Il PC come principale, perché dorme.
 - Nomi, IP e account scritti nel codice.
 
-**Costo.** Circa 195 ore (tracce in `tasks.md`, ±30%, non misurate). Spesa: 15,99 €/mese col server suo, 0 € sul nodo permanente. Le repliche su R2 stanno nei 10 GB gratis, oltre costano 0,015 $/GB.
+**Costo.** Circa 205 ore (tracce in `tasks.md`, ±30%, non misurate). Spesa: 8,49 €/mese per il principale piccolo più le ore dei nodi a richiesta, oppure 0 € in più sul cx53 di oggi (scelta 1, con i numeri di F0.4). Le repliche su R2 stanno nei 10 GB gratis, oltre costano 0,015 $/GB.
 
 ## Non ancora specificato
 
