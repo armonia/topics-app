@@ -1,7 +1,6 @@
 /**
  * Browser wiring: presence, the per-context WebSocket fan-out, the DOM host mirror, the UI-state repairs, the AI provider and the browser service.
  */
-import { resolveTopicForBrowserContext } from "../lib/topic-for-browser-context";
 import { configureApiCredentialRoot, readApiProviderKey } from "../services/api-provider-credentials";
 import type { ServerWebSocket } from "bun";
 import type { WSData } from "../types";
@@ -10,6 +9,7 @@ import { repairCanonicalPaneState } from "../services/ui-state-canonical-repair"
 import { sweepArchivedTaskBrowserState } from "../services/task-tab-teardown";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createBrowserService } from "../browser-service";
+import { createNavigatePersister, resolveContextTopic } from "./resolve-context-topic";
 import { agentOwnerTest } from "../providers/agent-cli-priority";
 import { clearBrowserCaches } from "../browser-tools-handler";
 import { resetMoondreamCounter } from "../integrations/moondream-client";
@@ -317,9 +317,8 @@ export async function bootBrowser(scope: AfterCore) {
     if (!known) {
       known = {};
       try {
-        // Same resolution chain as onNavigate below: the indexed session-key
-        // lookup first, the scan only when it misses.
-        const topic = resolveTopicForBrowserContext(contextId, ctx);
+        // Same resolution chain as onNavigate below (no full-table scan).
+        const topic = resolveContextTopic({ db, getTopicById: ctx.getTopicById, getTopicBySessionKey: ctx.getTopicBySessionKey }, contextId);
         if (topic) known = { sessionKey: topic.sessionKey, workspace: topic.projectPath };
       } catch { /* an owner we cannot read is an owner we do not claim */ }
       // Only a resolved owner is remembered: a context created before its topic
@@ -336,35 +335,9 @@ export async function bootBrowser(scope: AfterCore) {
     // processo è davvero un server che sta partendo, e non un test che costruisce
     // un servizio. Vedi il commento sull'opzione in server/browser-service.ts.
     sweepOrphansAtBoot: true,
-    onNavigate: (contextId, url, viewport) => {
-      // By id or session key first (`resolveTopicForBrowserContext`): this
-      // fires on every navigation and must not scan the topics table.
-      try {
-        const topic = resolveTopicForBrowserContext(contextId, ctx);
-        if (!topic) return;  // contextId may be temp/standalone — ignore
-        // Scrittura MIRATA sulla sola colonna `browser_state` (migration 075).
-        //
-        // Non `saveSingleTopic`: questo hook scatta a OGNI navigazione, e un
-        // upsert dell'intera riga a quel ritmo riscrive venti colonne più le
-        // relazioni per aggiornarne una — e corre con qualunque altra scrittura
-        // sullo stesso topic (rinomina, archiviazione, cambio modello), che è il
-        // lost-update per cui questo file preferisce le scritture per colonna.
-        //
-        // Fino alla 075 la colonna non c'era: `saveSingleTopic` salvava tutto
-        // TRANNE questo campo, e la lettura successiva lo ritrovava `undefined`.
-        // È il motivo per cui `browserState` sembrava scritto e non arrivava mai a
-        // nessun client — e per cui `restoreAllContexts`, che lo cercava, ha
-        // riportato «0 restored» per 962 boot.
-        ctx.setTopicBrowserState(topic.id, {
-          url,
-          contextId,
-          lastActiveAt: Date.now(),
-          viewport,
-        });
-      } catch (err: any) {
-        console.warn(`[server] onNavigate persist failed for ${contextId}:`, err.message);
-      }
-    },
+    // Runs on every navigation: indexed and narrow-column lookups only, never
+    // the full topics scan (see persistNavigation).
+    onNavigate: createNavigatePersister({ db, ctx }),
     // Flush the per-context browser caches (observe elements + ref snapshot) and
     // the vision budget counter when a context is torn down, so a recreated
     // same-id context can't act on stale refs/bboxes and per-context maps don't
