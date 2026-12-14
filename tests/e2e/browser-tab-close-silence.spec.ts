@@ -51,7 +51,7 @@ test.describe("closing a browser tab silences its page", () => {
     const res = await request.put(`${E2E_BASE}/api/ui-state/topic-browser:${topicId}`, {
       ignoreHTTPSErrors: true,
       data: {
-        mode: "expanded", minPos: { right: 24, bottom: 24 }, expandedWidth: null,
+        mode: "min", minPos: { right: 24, bottom: 24 }, expandedWidth: null,
         tabs: [{ contextId: ctx, url: PAGE_URL, title: "Audio", openedBy: "agent" }],
         activeContextId: ctx, promoted: [],
       },
