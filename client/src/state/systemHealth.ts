@@ -27,6 +27,7 @@ export function highestSeverity(problems: HealthProblem[]): HealthSeverity | nul
 // show the same list, and a reload from one updates the other at once.
 let current: HealthProblem[] | null = null;
 let inFlight: Promise<void> | null = null;
+let inFlightFresh = false;
 let readers = 0;
 let stopPolling: (() => void) | null = null;
 const listeners = new Set<() => void>();
@@ -37,8 +38,9 @@ function emit(): void {
 
 /** Read the list now; calls made while a fetch is in flight share it. `fresh` skips the server's 30 s cache. */
 export function reloadSystemHealth(fresh = false): Promise<void> {
-  // A fresh read must not ride on a cached one already in flight.
-  if (fresh && inFlight) return inFlight.then(() => reloadSystemHealth(true));
+  // A fresh read must not ride on a cached one already in flight; it may share a fresh one.
+  if (fresh && inFlight && !inFlightFresh) return inFlight.then(() => reloadSystemHealth(true));
+  if (!inFlight) inFlightFresh = fresh;
   inFlight ??= (async () => {
     try {
       const next = parseHealth(await readJson(`/api/system/agents-health${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' }));
@@ -77,8 +79,8 @@ export function useSystemHealth() {
       if (--readers === 0) { stopPolling?.(); stopPolling = null; }
     };
   }, []);
-  // The Health section reads fresh: opening it or pressing «Aggiorna» comes
-  // after a fix more often than not, and the server cache is 30 s.
+  // The Health section reads fresh: it is opened, or its refresh button pressed,
+  // mostly right after a fix, and the server cache is 30 s.
   return { problems, reload: reloadFresh };
 }
 
