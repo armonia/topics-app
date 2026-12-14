@@ -4,11 +4,11 @@
 A mailbox declared `pec` serves senders of providers whose domains are shared by unrelated people. A wait or a rule on it SHALL be refused at save time when its sender criterion is only a domain.
 
 #### Scenario: A shared domain is refused
-- **WHEN** an agent waits on a PEC mailbox for the sender `pec-shared.test`
+- **WHEN** an agent waits on a PEC mailbox for the sender `example.test`
 - **THEN** the wait is refused and nothing is written
 
 #### Scenario: A whole address is accepted
-- **WHEN** the criterion is `studio@pec-shared.test`
+- **WHEN** the criterion is `studio@example.test`
 - **THEN** the wait is created
 
 ### Requirement: MAIL-12 — A certified envelope is vouched for only when its signature and its daticert agree
