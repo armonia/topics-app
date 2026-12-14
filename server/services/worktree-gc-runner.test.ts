@@ -667,3 +667,60 @@ describe("l'inattivita' di un task si misura sul lavoro, non sul chip", () => {
     expect(days).toBeLessThan(4.1);
   });
 });
+
+/**
+ * A card sent back to `todo` loses `assigned_topic_id` (release()), and the
+ * sweep read its worktree as an orphan: folder and row freed between two
+ * turns, so the next attempt restarted from main (110 of 111 worktree changes
+ * in 48 h, 2026-12-13). The attempt row still names the card.
+ */
+describe("a live card's worktree is not an orphan once its topic is unbound", () => {
+  function repoWithWork() {
+    const root = mkdtempSync(join(tmpdir(), "gc-runner-live-"));
+    const repo = join(root, "repo");
+    const wt = join(root, "wt");
+    mkdirSync(repo);
+    const git = (cwd: string, ...args: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: gitEnv(), stdout: "pipe", stderr: "pipe" });
+      if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
+    git(repo, "init", "-q", "-b", "main");
+    writeFileSync(join(repo, "f.txt"), "base\n");
+    git(repo, "add", "."); git(repo, "commit", "-qm", "base");
+    git(repo, "worktree", "add", "-q", "-b", "topics/live", wt);
+    writeFileSync(join(wt, "f.txt"), "work\n");
+    git(wt, "commit", "-qam", "work");
+    return { root, repo, wt, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  }
+
+  async function sweep(withAttempt: boolean) {
+    const g = repoWithWork();
+    try {
+      const { deps, toccati, db } = fakeDeps({
+        worktreeStore: { list: () => [{ id: "w-live", projectId: "p", absPath: g.wt, branchName: "topics/live", mode: "branch", createdAt: "2026-01-01T00:00:00.000Z" }] },
+        projectStore: { get: () => ({ path: g.repo }) },
+      });
+      // The topic still points at the worktree, the card no longer points at the topic.
+      db.run("INSERT INTO topics (id, session_key, worktree_id) VALUES ('topic-1', 'topic:1', 'w-live')");
+      db.run("INSERT INTO tasks (id, status, archived, updated_at, assigned_topic_id) VALUES ('t-live', 'todo', 0, ?, NULL)", [new Date().toISOString()]);
+      if (withAttempt) {
+        db.run("CREATE TABLE task_attempts (id TEXT PRIMARY KEY, task_id TEXT, worktree_id TEXT, state TEXT, created_at TEXT)");
+        db.run("INSERT INTO task_attempts VALUES ('a1', 't-live', 'w-live', 'delivered', '2026-12-13T00:00:00.000Z')");
+      }
+      const esito = await createWorktreeGcRunner(deps).runWorktreeGc();
+      return { esito, toccati, stillThere: existsSync(g.wt) };
+    } finally { g.cleanup(); }
+  }
+
+  it("a 'todo' card with commits keeps its worktree row and folder", async () => {
+    const { esito, toccati, stillThere } = await sweep(true);
+    expect(toccati.filter((t) => t.startsWith("delete:"))).toEqual([]);
+    expect(esito!.kept).toBe(1);
+    expect(stillThere).toBe(true);
+  });
+
+  it("control: without the attempt row the same worktree reads as an orphan and is freed", async () => {
+    const { toccati } = await sweep(false);
+    expect(toccati).toContain("delete:w-live");
+  });
+});
