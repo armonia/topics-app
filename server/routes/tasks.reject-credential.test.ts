@@ -18,7 +18,7 @@ async function run(headers: Record<string,string>, body: any = {}) {
   db.run("INSERT OR IGNORE INTO topics (id, session_key) VALUES ('tp1', 'topic:tp1')");
   db.run("INSERT OR IGNORE INTO topics (id, session_key) VALUES ('tp2', 'topic:tp2')");
   db.run("UPDATE tasks SET status = 'review', assigned_topic_id = 'tp1' WHERE id = ?", [t.id]);
-  const res = await call(router, "POST", `/api/boards/${PID}/tasks/${t.id}/review`, { decision: "reject", comment: "rifiuto", ...body }, headers);
+  await call(router, "POST", `/api/boards/${PID}/tasks/${t.id}/review`, { decision: "reject", comment: "rifiuto", ...body }, headers);
   const row = db.prepare("SELECT author FROM task_comments WHERE task_id = ? AND content = 'rifiuto'").get(t.id) as any;
   const p = createTaskService(db).pendingReopen({ taskId: t.id });
   return { author: row?.author, pending: !!p };
