@@ -40,7 +40,7 @@ import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
-import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
+import { isInterfaceRequest, knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
@@ -244,6 +244,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     // Presentation metadata only. A caller cannot claim MCP/system through
     // this header, and it never participates in the human permission gates.
     const actionOrigin = req.headers.get("X-Topics-Action-Origin") === "interface" ? "interface" : "api";
+    // Who SIGNS a status move made on this route. `actor: "human"` stays the
+    // permission axis, but only the interface without an agent credential may
+    // sign as the person: on 2026-12-14 a scheduled check reopened three done
+    // cards in 166 ms over loopback and they read «reopened by you».
+    const statusSigner = isInterfaceRequest(req) && !carriesAgentCredential(req.headers) ? HUMAN : AGENT_AUTHOR;
 
     /**
      * The REQUEUE half of an unbound reject: no live session to resume, so
@@ -1378,8 +1383,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const body = (await readJSON(req)) as any;
       try {
         let delivery: import('../../shared/task-comment-ack').TaskCommentAcknowledgement['delivery'] = 'note';
-        // An agent's credential on the person's route writes an agent's row: it never reads as a person's ok.
-        const commentAuthor = carriesAgentCredential(req.headers) ? AGENT_AUTHOR : HUMAN;
+        // Only the interface writes a person's row: an agent credential or an unmarked caller never reads as a person's ok.
+        const commentAuthor = statusSigner;
         // Read BEFORE the comment is saved: the yes below has to know whether this card was still waiting for one.
         let sightOkWanted: string | null = null;
         if (commentAuthor === HUMAN && body?.quiet !== true && isSightOkYes(body?.content)) {
@@ -1707,7 +1712,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && deps.holdDoneForSilentCi(projectId, taskId);
           if (heldForCi) delete parsed.patch.status;
           let task = Object.keys(parsed.patch).length
-            ? svc.update({ taskId, actor: "human", by: HUMAN, projectId, origin: actionOrigin, patch: parsed.patch })
+            ? svc.update({ taskId, actor: "human", by: statusSigner, projectId, origin: actionOrigin, patch: parsed.patch })
             : svc.get(taskId, { projectId })!.task;
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);

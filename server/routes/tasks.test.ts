@@ -467,12 +467,12 @@ describe("board router (human, project-scoped)", () => {
     expect(broadcasts.find((b) => b.type === "task:deleted").taskIds).toEqual([t.id]);
   });
 
-  test("human comment is authored 'user'", async () => {
+  test("a comment from an unmarked API caller is authored 'agent', never the person", async () => {
     const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "x" }))!.json();
     const acknowledgement = await (await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "hi" }))!.json();
     expect(acknowledgement.delivery).toBe('note');
     const got = await (await call(router, "GET", `/api/boards/pX/tasks/${t.id}`))!.json();
-    expect(got.comments[0].author).toBe("user");
+    expect(got.comments[0].author).toBe("agent");
     expect(got.comments[0].origin).toBe("api");
   });
 

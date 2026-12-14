@@ -696,7 +696,8 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
           // «riaperta da te» di un ritiro che l'umano non ha deciso — cioè la
           // stessa bugia che questa card esiste per togliere, un livello più giù.
           const signature = by || "system";
-          const reopenedActor = signature === "system" || signature === "dispatcher" ? "system" : actor;
+          // An agent's signature is an agent's reopen, whatever the permission axis says.
+          const reopenedActor = signature === "system" || signature === "dispatcher" ? "system" : signature === "agent" ? "agent" : actor;
           // Il marchio dell'umano non lo cancella la macchina passandoci sopra.
           // Da quando anche `review` è una partenza, una card già segnata «riaperta
           // da Attilio» può riconsegnare e poi rientrare in coda per mano del
