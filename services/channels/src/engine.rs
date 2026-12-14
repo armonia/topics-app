@@ -2514,11 +2514,18 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
         env.push(("JARVIS_CHANNELS_BIN".into(), exe()));
     }
     let cwd = scope.as_ref().map_or(ws.clone(), |sc| sc.work.clone());
-    // nel muro claude gira tutto in sandbox-exec, con un ambiente a elenco: vedi `walled_claude_env`
+    // nel muro claude gira tutto in sandbox-exec, con un ambiente a elenco: vedi `walled_claude_env`. sandbox-exec c'è
+    // solo su macOS: altrove un turno murato arriva qui solo con JC_ALLOW_UNCONFINED_GUESTS (`guest_refusal`), e lì
+    // claude parte diretto, con lo stesso ambiente a elenco (CI su Linux: «sandbox-exec: No such file»)
     let (program, args, env, env_clear) = match (&sandbox_profile, &scope) {
         (Some((profile, real, g)), Some(sc)) => {
-            let full = [vec!["-f".to_string(), profile.display().to_string(), real.display().to_string()], args].concat();
-            ("/usr/bin/sandbox-exec".to_string(), full, [walled_claude_env(&sc.work, g, profile.parent().unwrap_or(&dir)), env].concat(), true)
+            let env = [walled_claude_env(&sc.work, g, profile.parent().unwrap_or(&dir)), env].concat();
+            if cfg!(target_os = "macos") {
+                let full = [vec!["-f".to_string(), profile.display().to_string(), real.display().to_string()], args].concat();
+                ("/usr/bin/sandbox-exec".to_string(), full, env, true)
+            } else {
+                (real.display().to_string(), args, env, true)
+            }
         }
         _ => (claude, args, env, false),
     };
