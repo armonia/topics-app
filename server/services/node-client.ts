@@ -235,6 +235,12 @@ export interface NodeRunReport {
    * counters). An older node does not send it: absent reads as "unknown".
    */
   usage?: { tokens: number; cacheReadTokens: number; costCents: number } | null;
+  /**
+   * When the run last showed life on the node (ms): a process in its worktree, or the
+   * worktree's newest change (see `node-run-liveness.ts`). Absent from an older node and
+   * the Claude cloud: the stall rule then reads the report alone.
+   */
+  aliveAt?: number | null;
 }
 
 export type BundleResult = { empty: true } | { empty: false; bytes: Uint8Array };
@@ -669,6 +675,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         reason: typeof out.reason === "string" ? out.reason : null,
         archived: out.archived === true,
         usage: parseRunUsage(out.usage),
+        aliveAt: typeof out.aliveAt === "number" && Number.isFinite(out.aliveAt) ? out.aliveAt : null,
       };
     },
 

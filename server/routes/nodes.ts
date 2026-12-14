@@ -13,6 +13,7 @@
  * Legacy mirrored runs remain owner-only. Delegated runs use a separate, capability-bound
  * credential minted by the execution computer after its installation owner approves the checkout and policy.
  */
+import { runAliveAt } from "../services/node-run-liveness";
 import { existsSync, statSync } from "node:fs";
 import type { AppContext, RouteHandler } from "../types";
 import type { ProvidersSnapshot } from "../../shared/types";
@@ -843,6 +844,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // is still going from one nobody will ever move again.
           archived: task.archived,
           usage: { tokens: task.agentTokens ?? 0, cacheReadTokens: task.agentCacheReadTokens ?? 0, costCents: task.agentCostCents ?? 0 },
+          aliveAt: task.status === "in_progress" ? await runAliveAt(opts.worktreeOfTask?.(task.id)?.absPath) : null,
         });
       }
       if (method === "DELETE") {
@@ -886,6 +888,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // Same bit as the paired GET above: archived does not show up in the status.
           archived: task.archived,
           usage: { tokens: task.agentTokens ?? 0, cacheReadTokens: task.agentCacheReadTokens ?? 0, costCents: task.agentCostCents ?? 0 },
+          aliveAt: task.status === "in_progress" ? await runAliveAt(opts.worktreeOfTask?.(task.id)?.absPath) : null,
         });
       }
       if (method === "DELETE") {

@@ -7,7 +7,9 @@
  * Claude cloud since 11/12, one mirrored onto a Linux node that never starts a card
  * requiring macOS, reported `todo` at every poll). The heartbeat here is the report
  * itself: any change in status, chip, comments, delivery or usage counts as a beat,
- * and the newest comment the node wrote counts too. Past `NODE_STALL_MS` without one,
+ * and the newest comment the node wrote counts too. A long build prints nothing and
+ * moves none of that, so the node's `aliveAt` (a process alive in the run's worktree,
+ * or its newest change, see `node-run-liveness.ts`) is a beat as well. Past `NODE_STALL_MS` without one,
  * the run is closed and the card goes back to the queue, off that node.
  */
 import type { NodeRunReport } from "./node-client";
@@ -63,7 +65,9 @@ export function observeRun(
   const next: StallWatch = !watch
     ? { fingerprint, since: now, moved: false }
     : watch.fingerprint !== fingerprint ? { fingerprint, since: now, moved: true } : watch;
-  const lastBeat = next.moved ? next.since : Math.max(input.launchedAt ?? now, newestCommentAt(report));
+  const reportBeat = next.moved ? next.since : Math.max(input.launchedAt ?? now, newestCommentAt(report));
+  // The node's own sign of life (a process in the worktree, or its newest change): a silent build is not a stall.
+  const lastBeat = Math.max(reportBeat, report.aliveAt ?? 0);
   const stalled = report.status !== "review" && now - next.since >= NODE_STALL_OBSERVE_MS && now - lastBeat >= stallMs;
   return { watch: next, stalled };
 }

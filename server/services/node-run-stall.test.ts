@@ -56,3 +56,25 @@ describe("observeRun", () => {
     expect(observeRun(first.watch, report({ status: "review" }), { now: launchedAt + 41 * H, launchedAt }).stalled).toBe(false);
   });
 });
+
+describe("observeRun with the node's sign of life", () => {
+  const launchedAt = Date.parse("2026-12-13T22:39:16Z");
+
+  test("a 3h+ build that prints nothing but keeps a process alive is not stalled", () => {
+    const t0 = launchedAt + 4 * H;
+    let { watch } = observeRun(undefined, report({ status: "in_progress", aliveAt: t0 }), { now: t0, launchedAt });
+    for (let now = t0 + 30 * 60_000; now <= t0 + 6 * H; now += 30 * 60_000) {
+      const r = observeRun(watch, report({ status: "in_progress", aliveAt: now }), { now, launchedAt });
+      expect(r.stalled).toBe(false);
+      watch = r.watch;
+    }
+  });
+
+  test("a run whose report and sign of life are both still for 3h+ is stalled", () => {
+    const t0 = launchedAt + 4 * H;
+    const deadAt = launchedAt + 10 * 60_000;
+    const first = observeRun(undefined, report({ status: "in_progress", aliveAt: deadAt }), { now: t0, launchedAt });
+    const later = observeRun(first.watch, report({ status: "in_progress", aliveAt: deadAt }), { now: t0 + NODE_STALL_OBSERVE_MS, launchedAt });
+    expect(later.stalled).toBe(true);
+  });
+});

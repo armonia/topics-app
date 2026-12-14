@@ -1,7 +1,7 @@
 /**
  * The tasks router and the process detection and presence that start with it.
  */
-import { publishDeliveryBranch, publishedByOrigin } from "../services/publish-delivery-branch";
+import { createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { basename } from "path";
 import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
@@ -63,31 +63,13 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
 
   // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
-  const publishCardBranch = async (taskId: string): Promise<string | null> => {
-    const ref = await resolveDeliveryBranch(deliveryBranchDeps(), taskId);
-    const card = dispatcherSvc.get(taskId)?.task;
-    if (!card || publishedByOrigin(card)) return null;
+  const publishCardBranch = createPublishCardBranch({
+    resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
+    card: (taskId) => dispatcherSvc.get(taskId)?.task,
     // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
-    if (!ref) {
-      // A delivery recorded on the card whose branch cannot be found anywhere is not "nothing to publish".
-      return card.deliveryCommit || card.deliveryBranch
-        ? "the branch of this delivery cannot be found in any checkout: publish the work under the card's own branch name, THEN set status='review'"
-        : null;
-    }
-    const outcome = await publishDeliveryBranch(
-      ref.repoPath, ref.branch, ctx.projectStore.getByPath(ref.repoPath)?.publishMode ?? "github",
-      undefined, undefined, undefined, card.deliveryCommit ?? null, taskId,
-    );
-    if (outcome.prUrl) {
-      try {
-        dispatcherSvc.addComment({
-          taskId, author: "system", kind: "service", replaces: "Pull request:",
-          content: `Pull request: ${outcome.prUrl}`,
-        });
-      } catch { /* the link is a courtesy: the branch is published */ }
-    }
-    return outcome.refusal;
-  };
+    publishModeOf: (repoPath) => ctx.projectStore.getByPath(repoPath)?.publishMode,
+    addComment: (input) => { dispatcherSvc.addComment(input); },
+  });
   // The throwaway checkouts node deliveries are measured on. No measure is in
   // flight at boot, so whatever the previous process left (cut mid-measure by a
   // restart, or killed) goes now: nothing else would ever remove it.
