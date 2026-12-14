@@ -1,6 +1,8 @@
 /**
  * One sweep reads the group registry once and asks the kernel about each pid
  * at most once, however many runs are open.
+ *
+ * @covers SCHED-04
  */
 import { describe, expect, test } from "bun:test";
 import type { CommandProcessGroup } from "../lib/command-process-groups";

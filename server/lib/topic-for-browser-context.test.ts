@@ -1,3 +1,4 @@
+/** @covers BROWSER-CHAT-01 */
 import { describe, expect, test } from "bun:test";
 import type { Topic } from "../types";
 import { resolveTopicForBrowserContext } from "./topic-for-browser-context";
