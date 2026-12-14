@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.128 — 2026-12-14
+
+### Sotto il cofano
+- la coda dei runner macOS non annulla più process-groups (#3607)
+- Sweep idle native-chat checkouts (31 GB on 14/12) (#3613)
+
 ## 2.5.127 — 2026-12-14
 
 ### Sotto il cofano
