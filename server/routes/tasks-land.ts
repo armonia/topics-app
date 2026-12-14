@@ -38,7 +38,8 @@ import { commentAuthorLabel, isAgentAuthor } from "../../shared/comment-author";
 import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
-import { classifyAsk, isServerAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
+import { parseAskClass, SYSTEM_ASK_CLASS } from "../../shared/ask-class";
+import { classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
@@ -524,8 +525,9 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const lastAgent = [...got.comments].reverse().find((c) => isAgentAuthor(c.author) && c.kind === "comment");
     const question = openQuestionOf(t.humanAsk, lastAgent?.content);
     if (!question || sortedAsks.get(t.id) === question) return false;
-    // The server's own notes are never the agent's question: sending them back would restart the agent on a PR still queued.
-    if (isServerAsk(question)) return false;
+    // The server's own questions carry the `system` class and are never the agent's: sending them back would restart
+    // the agent on a card that waits for a person (sight-ok hold, CI phase). Decided by origin, not by the words.
+    if (parseAskClass(t.humanAskClass) === SYSTEM_ASK_CLASS) return false;
     // A person who wrote after the question is answering it, whatever its kind.
     if (personSpokeSinceReview(got.task.reviewAt ?? null, got.comments)) return false;
     sortedAsks.set(t.id, question);

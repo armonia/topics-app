@@ -13,7 +13,7 @@
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { CHEAP_MODEL } from "./backlog-triage";
-import { askClassNeedsPerson, parseAskClass } from "../../shared/ask-class";
+import { askClassNeedsPerson, parseAskClass, SYSTEM_ASK_CLASS } from "../../shared/ask-class";
 
 export type AskOwner = "agent" | "person";
 
@@ -21,14 +21,6 @@ export type AskOwner = "agent" | "person";
 export const TECHNICAL_ASK_NOTE = "Decidi tu, con la consigliata"; // allow-italian: the agent-facing wording is the data
 
 /** How many times a card is sent back for the same kind of question before a person gets it. */
-/** Openings of the questions the server itself writes into `human_ask` (CI phase): they are notes, not an agent's technical choice. */
-export const SERVER_ASK_PREFIXES = ["Fase CI ferma:", "Tre giri nella fase CI"] as const; // allow-italian: the wording is the data
-
-export function isServerAsk(question: string): boolean {
-  const q = question.trim();
-  return SERVER_ASK_PREFIXES.some((p) => q.startsWith(p));
-}
-
 export const MAX_TECHNICAL_BOUNCES = 2;
 
 export interface AskClassifierDeps {
@@ -65,11 +57,16 @@ export function makeClassifierAsk(getProvider: typeof tryGetProvider = tryGetPro
   };
 }
 
-/** Who answers this question. A class the agent declared decides without a model call, except `system` and none. */
+/**
+ * Who answers this question. A declared class decides without a model call; only a question with no class is read.
+ * A `system` question was written by the server itself (automatic review, sight-ok hold, CI phase, land): it is
+ * never an agent's technical choice, so it stays with a person whatever its words say.
+ */
 export async function classifyAsk(question: string, askClass: string | null | undefined, deps: AskClassifierDeps = {}): Promise<AskOwner> {
   const q = question.trim();
   if (!q) return "person";
   const cls = parseAskClass(askClass);
+  if (cls === SYSTEM_ASK_CLASS) return "person";
   const byClass = cls ? askClassNeedsPerson(cls) : null;
   if (byClass !== null) return byClass ? "person" : "agent";
   try {
