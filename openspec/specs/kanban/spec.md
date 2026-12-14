@@ -5515,7 +5515,7 @@ When the redelivered commit is bit-identical to the head of one of the card's ow
 #### Scenario: the draft opened when the card goes to review
 - **GIVEN** a card whose earlier rounds left draft pull requests tagged with its card tag on other branches
 - **WHEN** the board publishes the card's branch and opens (or finds) its draft
-- **THEN** the draft title SHALL carry the card tag (an existing draft of that branch without it SHALL be retitled), the card's drafts of earlier rounds SHALL be closed with a «superseded by» comment, and pull requests of other cards, untagged ones, `main` and the current branch SHALL NOT be touched
+- **THEN** the draft title SHALL carry the card tag (an existing draft of that branch without it SHALL be retitled), the card's drafts of earlier rounds SHALL be closed with a «superseded by» comment, and pull requests of other cards, untagged ones, ones marked ready or in the merge queue, `main` and the current branch SHALL NOT be touched; the cleanup SHALL run in the background and SHALL NOT delay the review answer
 
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 

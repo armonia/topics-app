@@ -47,7 +47,11 @@ export async function openDraftPullRequest(
   // GitHub refuses a pull request with no diff: the commits are already on the base, nothing to open.
   if (!pr.ok && /no commits between/i.test(pr.error)) return { ok: true, url: "" };
   if (!pr.ok) return { ok: false, error: pr.error };
-  if (taskId && branch !== CI_BASE_BRANCH) await tagAndSupersede(port, repoPath, repo.value, branch, taskId, pr.value.number);
+  // Fire and forget: the review answer never waits on the cleanup of earlier rounds.
+  if (taskId && branch !== CI_BASE_BRANCH) {
+    void tagAndSupersede(port, repoPath, repo.value, branch, taskId, pr.value.number)
+      .catch((err) => console.warn("[publish-delivery] cleanup of earlier rounds failed", err));
+  }
   return { ok: true, url: pr.value.url };
 }
 
