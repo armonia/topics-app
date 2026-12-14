@@ -289,6 +289,10 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
     }
   }
 
+  /** The node's sign of life for a live run, shared by both report routes (`node-run-liveness.ts`). */
+  async function aliveAtOf(task: Task): Promise<number | null> {
+    return task.status === "in_progress" ? runAliveAt(opts.worktreeOfTask?.(task.id)?.absPath) : null;
+  }
   async function confinedRun(req: Request, runId: string): Promise<Task | null> {
     const binding = storedDelegatedBinding(runId);
     if (!binding) return null;
@@ -844,7 +848,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // is still going from one nobody will ever move again.
           archived: task.archived,
           usage: { tokens: task.agentTokens ?? 0, cacheReadTokens: task.agentCacheReadTokens ?? 0, costCents: task.agentCostCents ?? 0 },
-          aliveAt: task.status === "in_progress" ? await runAliveAt(opts.worktreeOfTask?.(task.id)?.absPath) : null,
+          aliveAt: await aliveAtOf(task),
         });
       }
       if (method === "DELETE") {
@@ -888,7 +892,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // Same bit as the paired GET above: archived does not show up in the status.
           archived: task.archived,
           usage: { tokens: task.agentTokens ?? 0, cacheReadTokens: task.agentCacheReadTokens ?? 0, costCents: task.agentCostCents ?? 0 },
-          aliveAt: task.status === "in_progress" ? await runAliveAt(opts.worktreeOfTask?.(task.id)?.absPath) : null,
+          aliveAt: await aliveAtOf(task),
         });
       }
       if (method === "DELETE") {

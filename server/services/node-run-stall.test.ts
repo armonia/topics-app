@@ -89,4 +89,13 @@ describe("observeRun with the node's sign of life", () => {
     }
     expect(stalledAt).toBe(launchedAt + NODE_ALIVE_ONLY_MAX_MS);
   });
+
+  test("a run whose report keeps moving is never closed by the ceiling, however long it lasts", () => {
+    let { watch } = observeRun(undefined, report({ status: "in_progress", aliveAt: launchedAt }), { now: launchedAt, launchedAt });
+    for (let now = launchedAt + H, i = 1; now <= launchedAt + 48 * H; now += H, i++) {
+      const r = observeRun(watch, report({ status: "in_progress", aliveAt: now, usage: { tokens: i, cacheReadTokens: 0, costCents: 0 } }), { now, launchedAt });
+      watch = r.watch;
+      expect(r.stalled).toBe(false);
+    }
+  });
 });
