@@ -29,7 +29,7 @@ for (const c of [
   const t = await (await call(router, "POST", `/api/boards/${PID}/tasks`, { text: "feature" }))!.json();
   db.run("INSERT INTO topics (id, session_key) VALUES ('tp1', 'topic:tp1')");
   db.run("UPDATE tasks SET status = 'review', assigned_topic_id = 'tp1' WHERE id = ?", [t.id]);
-  const res = await call(router, "POST", `/api/boards/${PID}/tasks/${t.id}/review`, { decision: "reject", comment: "rifai la parte due" }, c.headers);
+  const res = await call(router, "POST", `/api/boards/${PID}/tasks/${t.id}/review`, { decision: "reject", comment: "rifai la parte due" }, c.headers as Record<string, string>);
   expect(res!.status).toBe(200);
   const row = db.prepare("SELECT author, origin FROM task_comments WHERE task_id = ? AND content = ?").get(t.id, "rifai la parte due") as { author: string; origin: string };
   expect(row.origin).toBe(c.origin);
