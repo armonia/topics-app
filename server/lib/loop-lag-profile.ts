@@ -47,7 +47,7 @@ export function stallProfileLine(traces: readonly StallTrace[], opts: { root?: s
   const root = opts.root ?? process.cwd();
   const n = opts.topN ?? 6;
   const self = new Map<string, number>();
-  const incl = new Map<string, number>();
+  const inclusive = new Map<string, number>();
   for (const t of withFrames) {
     const head = frameLabel(t.frames[0]!, root);
     self.set(head, (self.get(head) ?? 0) + 1);
@@ -56,11 +56,11 @@ export function stallProfileLine(traces: readonly StallTrace[], opts: { root?: s
       const label = frameLabel(f, root);
       if (seen.has(label)) continue;
       seen.add(label);
-      incl.set(label, (incl.get(label) ?? 0) + 1);
+      inclusive.set(label, (inclusive.get(label) ?? 0) + 1);
     }
   }
   const total = withFrames.length;
-  return `[LAG-PROFILE] samples=${total} self: ${top(self, total, n)} | under: ${top(incl, total, n)}`;
+  return `[LAG-PROFILE] samples=${total} self: ${top(self, total, n)} | under: ${top(inclusive, total, n)}`;
 }
 
 /** Drains JSC's sampling profiler, or `null` when it is off or missing. */
@@ -68,10 +68,10 @@ export function startStallProfiler(env: Record<string, string | undefined> = pro
   if (env.TOPICS_LAG_PROFILE === "0") return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- bun:jsc inside the try: a runtime without it runs with no profile instead of failing the boot
-    const jsc = require("bun:jsc") as { startSamplingProfiler?: () => void; samplingProfilerStackTraces?: () => unknown };
-    if (!jsc.startSamplingProfiler || !jsc.samplingProfilerStackTraces) return null;
-    jsc.startSamplingProfiler();
-    const read = jsc.samplingProfilerStackTraces;
+    const profiler = require("bun:jsc") as { startSamplingProfiler?: () => void; samplingProfilerStackTraces?: () => unknown };
+    if (!profiler.startSamplingProfiler || !profiler.samplingProfilerStackTraces) return null;
+    profiler.startSamplingProfiler();
+    const read = profiler.samplingProfilerStackTraces;
     return () => {
       try {
         const out = read() as { traces?: StallTrace[] } | undefined;
