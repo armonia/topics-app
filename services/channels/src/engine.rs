@@ -2541,7 +2541,7 @@ pub fn sweep_wall_profiles(home: &Path) -> usize {
     for e in std::fs::read_dir(home).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some((port, kind)) = name.strip_prefix("wall-").and_then(|r| r.split_once('.')) else { continue };
-        if !matches!(kind, "sb" | "mark") || port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || home.join("gh").join(format!("send-{port}.url")).exists() {
+        if !(kind == "mark" || kind.starts_with("sb")) || port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || home.join("gh").join(format!("send-{port}.url")).exists() {
             continue;
         }
         // a turn whose bridge is gone without its own end (stopped at the deadline, killed): what it left running in its

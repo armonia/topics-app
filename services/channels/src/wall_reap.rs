@@ -17,10 +17,8 @@ pub fn mark_paths(home: &Path, port: &str) -> (PathBuf, PathBuf) {
 /// the round, then SIGKILL), repeats until a round finds none, removes the two files, and says how many it killed.
 pub fn reap(home: &Path, port: &str) -> usize {
     let (mark, decoy) = mark_paths(home, port);
-    if !(mark.exists() && decoy.exists()) {
-        return 0;
-    }
-    let killed = kill_in_sandbox(&mark, &decoy);
+    // with one of the two missing nothing can be told apart (a missing path reads as denied): only the files go
+    let killed = if mark.exists() && decoy.exists() { kill_in_sandbox(&mark, &decoy) } else { 0 };
     let _ = std::fs::remove_file(&mark);
     let _ = std::fs::remove_file(&decoy);
     if killed > 0 {
