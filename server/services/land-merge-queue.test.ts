@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test 
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { readQueueMode } from "./land-merge-queue";
 import { FRESH_MAX_AGE_MS, freshMergeQueueOn, mergeQueueOn, resetMergeQueueCache, setMergeQueueStore } from "./merge-queue";
 
@@ -67,8 +68,8 @@ describe("readQueueMode with the real reader", () => {
   beforeEach(() => {
     setMergeQueueStore(memory()); resetMergeQueueCache();
     dir = mkdtempSync(join(tmpdir(), "queue-mode-"));
-    Bun.spawnSync(["git", "init", "-q", dir]);
-    Bun.spawnSync(["git", "-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+    Bun.spawnSync(["git", "init", "-q", dir], { env: gitEnv() });
+    Bun.spawnSync(["git", "-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"], { env: gitEnv() });
     // GitHub does not answer: the real `gh` is shadowed by one that fails.
     const bin = join(dir, "bin");
     Bun.spawnSync(["mkdir", "-p", bin]);
