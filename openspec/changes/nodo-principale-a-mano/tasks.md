@@ -1,6 +1,6 @@
 # Tracce
 
-Ore = stime ±30%, non misurate, prova inclusa. Stato **vero** su origin/main al 14/12 (`studio-2026-12.md` sez. 2): lo dà il codice o il test, non la casella. Ogni traccia chiude con la sua barra; ciò che è verde resta verde (`primary-role-two-servers-*`, `primary-switch*.test.ts`, `task-dispatcher-remote-node.test.ts`, `test_node_pool.py`). Totale aperto ≈ 204 h (F0 11, F1 52, F2 47, F3 78, F4 16).
+Ore = stime ±30%, non misurate, prova inclusa. Stato **vero** su origin/main al 14/12 (`studio-2026-12.md` sez. 2): lo dà il codice o il test, non la casella. Ogni traccia chiude con la sua barra; ciò che è verde resta verde (`primary-role-two-servers-*`, `primary-switch*.test.ts`, `task-dispatcher-remote-node.test.ts`, `test_node_pool.py`). Totale aperto ≈ 206 h (F0 11, F1 54, F2 47, F3 78, F4 16).
 
 Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (proposal). Le tracce T0-T20 restano con il loro numero, ordinate in fasi. Ogni fase si chiude con un controllo che può fermare tutto (go/no-go).
 
@@ -20,7 +20,7 @@ Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (prop
 - [ ] F0.3 **Replica anche su R2** (parte iniziale di T13, 3 h, **dopo la card 4c9304b3**, che chiude il ripristino corrotto: tutto il disegno poggia sul ripristino). Litestream del Mac scrive su iCloud **e** su R2, in un percorso suo e non in quello che il Litestream del nodo usa già (attivo dal 13/12, non abilitato al boot). Cifrata age. Barra: un ripristino da R2 sul server con il tempo misurato e i secondi di scritture persi scritti nell'esito.
 - [ ] F0.4 **Capacità e forma dei server** (3 h, chiude la scelta 1). 24 h di `sar` sul nodo permanente: ore-core di CI e di card per fascia oraria, e quanto resta a Topics. Con quei numeri, il costo mensile delle due forme della scelta 1 (tutto sul cx53 con la CI sotto tetto; principale piccolo fisso più nodi a richiesta con `node-pool`), e il tempo di avvio a freddo di un nodo da snapshot. Barra: i numeri scritti e la scelta motivata.
 
-## F1 Il server sta in piedi da solo (≈ 52 h)
+## F1 Il server sta in piedi da solo (≈ 54 h)
 
 - [ ] T14 **Guardiano e aggiornamento sul server** (MACHINE-18, 10 h).
   - Unità systemd con `Restart=always`, `WatchdogSec=30` e notifica `WATCHDOG=1` da un timer dell'event loop: un loop fermo oltre 30 s viene riavviato.
@@ -31,11 +31,12 @@ Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (prop
 - [ ] T13 **Replica fuori dal Mac** (MACHINE-17, 6 h, dopo 4c9304b3). Il principale replica solo su R2, con il servizio abilitato al boot (oggi `litestream-topics` sul nodo è `active` ma `disabled`). Ogni settimana un ripristino di prova su una copia, misurato, con esito sul canale. Barra: il test della MISURA di MACHINE-17 e due esiti settimanali verdi.
 - [ ] T3b **Segreti sul server** (4 h). Si fa solo dopo la decisione nel Punto (card b9021874). Si popola l'elenco ammesso e nessun valore finisce nei log. Barra: `secret-read` legge tutto l'elenco e rifiuta un nome che non c'è.
 - [ ] T21 **Il governor misura la macchina dove gira** (MACHINE-25, 6 h). **Bloccata finché non sono su main #3604 e la cura del dispatcher di snake**, che hanno la causa: si parte dal loro esito, non in parallelo. Il giro ogni 10 s (`governor.ts:332` legge `ps`) non legge un'altra macchina. Il carico del Mac arriva come `resourceReport`, come per ogni nodo. Barra: il test nuovo `server/boot/governor.test.ts` della MISURA di MACHINE-25. Dal vivo, sotto 1 blocco del loop all'ora oltre 2 s, con la CI accesa.
-- [ ] T22 **Lease del principale su R2, e il riavvio non aspetta chi dorme** (MACHINE-26, 14 h). Oggi `primary-boot-hold.ts` (righe 6, 18, 120) tiene ferma ogni scrittura finché **tutti** i nodi accoppiati confermano, senza timer: con Mac e PC che dormono, ogni riavvio del server bloccherebbe la board. Diventa un oggetto su R2 `{epoch, machineId, state, leaseUntil}` scritto solo con `If-Match` (il testimone di `studio-2026-12.md` sez. 4):
-  - **lease:** il principale la rinnova ogni 10 s per 60 s. `isPrimary()` è vero solo con la lease valida, e un rinnovo condizionale perso porta al ritiro. Così un server fermato con SIGSTOP o isolato, che torna dopo un `claim`, non scrive né invia nulla;
-  - **passaggio e claim:** scrivono `{epoch: N+1, state: "in_corso"}` prima di agire e `"fatto"` alla fine. Un `in_corso` scaduto lascia riprendere il principale dell'epoca N con `If-Match`, così nessuno resta senza principale;
-  - **R2 muto al boot:** ritenta con backoff per 5 minuti. Poi, se l'epoca in cache locale è l'ultima che questo server ha scritto su R2, riparte con un allarme sul canale, altrimenti resta fermo con il banner;
-  - Barra: `server/lib/primary-lease.test.ts` (nuovo, R2 finto), un caso per scenario di MACHINE-26: riavvio a nodi muti che scrive entro 5 s, SIGSTOP/SIGCONT dopo un claim senza nessuna scrittura, R2 e nodi muti che ripartono entro 6 minuti, `in_corso` scaduto ripreso, due claim con un vincitore. Mutazione: togliere la lease da `isPrimary()` fa rosso SIGSTOP/SIGCONT.
+- [ ] T22 **Lease del principale su R2, contata sul monotonico, e il riavvio non aspetta chi dorme** (MACHINE-26, 16 h). Oggi `primary-boot-hold.ts` (righe 6, 18, 120) tiene ferma ogni scrittura finché **tutti** i nodi accoppiati confermano, senza timer: con Mac e PC che dormono, ogni riavvio del server bloccherebbe la board. Diventa un oggetto su R2 `{epoch, machineId, state}` scritto solo con `If-Match` (il testimone di `studio-2026-12.md` sez. 4):
+  - **lease di 5 minuti, mai confrontando orari fra macchine:** il principale la conta sul proprio monotonico dall'invio dell'ultimo rinnovo riuscito, meno 15 s di margine. Chi fa `claim` aspetta di vedere lo stesso ETag fermo per lease più margine sul suo monotonico (salvo `--force` a mano);
+  - **controllo a ogni effetto:** prima di ogni scrittura nel DB, invio, cron, scrittura su R2 e chiamata a un nodo si rilegge il monotonico, non un valore in cache. Le scritture verso R2 e verso i nodi portano l'epoca;
+  - **passaggio e claim:** scrivono `{epoch: N+1, state: "in_corso"}` prima di agire e `"fatto"` alla fine. Il nuovo principale non scrive nulla nel DB prima di `"fatto"`. Un `in_corso` scaduto lascia riprendere il principale dell'epoca N con `If-Match`, con un solo DB valido;
+  - **R2 muto all'avvio:** il server non scrive da solo (decisione di turtle, 14/12). Ritenta con backoff, manda un allarme e mostra «Scrivi comunque», che avvisa del rischio e si usa solo a mano;
+  - Barra: `server/lib/primary-lease.test.ts` (nuovo, R2 e orologi finti), un caso per scenario di MACHINE-26: riavvio a nodi muti che scrive entro 5 s, skew di 10 s, SIGSTOP/SIGCONT dopo un claim senza nessun effetto, R2 muto all'avvio senza scritture, claim con R2 muto per il server, `in_corso` scaduto ripreso senza DB divergenti, due claim con un vincitore. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT; la lease su `Date.now()` fa rosso lo skew.
 - [ ] T23 **Una sola fonte di verità: `getPrimaryRole().isPrimary()` alimentato dalla lease** (8 h, dopo T22). Ogni punto che oggi decide «sono il principale» passa da lì, e nessuno tiene una sua copia:
   - `server/boot/core.ts:52` e `:64` (attesa al boot, dispatcher, card programmate, hub);
   - `server/boot/dispatcher.ts:593` (card programmate);
@@ -45,6 +46,7 @@ Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (prop
   - `server/routes/nodes-primary.ts:57`, `:75`, `:121`;
   - `server/routes/machines.ts:412`, `server/routes/auth.ts:403` e `:660`;
   - `server/services/media-cleanup-service.ts:135` e `server/services/temp-hygiene-service.ts:137` (pulizie);
+  - `server/lib/primary-switch.ts:763` (scrive `primaryMachineId` ed `epoch`) e `:825` (ritiro);
   - `server/services/node-client.ts`, `server/services/primary-switch-run.ts`, `server/routes/primary-claim-trigger.ts`, `server/routes/primary-switch-trigger.ts`, `server/lib/primary-{claim,fence,replaced,boot-hold}.ts`;
   - fuori repo: jarvis-channels (dispositivo WhatsApp, Discord) e il motore dei cron, che leggono la stessa lease all'avvio e ogni 10 s.
   - Barra: un test che con la lease scaduta ogni punto dell'elenco non agisce, più un controllo statico che fallisce se compare una nuova lettura di ruolo fuori da `getPrimaryRole()`. Con due istanze di jarvis-channels e R2 finto invia solo quella con la lease.
