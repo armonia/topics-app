@@ -119,6 +119,20 @@ export function runBootPartialSweep(
 }
 
 /**
+ * A partial row the boot sweep KEPT (its child looked alive, or the broker list
+ * was unconfirmed) is closed as `cut-by-restart` once the chat accepts a new
+ * turn: whoever wrote it is gone, and left open it kept answering `partial`
+ * to every reader (the channels service polled one for an hour on 2026-12-11).
+ * No notice is written: the new turn is the reply. Returns the rows closed.
+ */
+export function closeKeptPartials(db: Pick<PartialSweepDb, "run">, sessionKey: string): number {
+  return db.run(
+    "UPDATE messages SET partial = 0, streamed_at = NULL, end_reason = 'cut-by-restart' WHERE session_key = ? AND partial = 1",
+    [sessionKey],
+  ).changes;
+}
+
+/**
  * Inserisce un messaggio di notifica nella sessione `sessionKey` dopo che il
  * partial sweep ha resettato i suoi messaggi parziali.
  *

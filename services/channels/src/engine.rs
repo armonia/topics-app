@@ -1930,6 +1930,11 @@ fn cut_by_restart(m: &Value) -> bool {
 fn continuation_of(messages: &[Value], cut_id: &str) -> Option<String> {
     let i = messages.iter().position(|m| m["id"] == cut_id)?;
     let u = i + 1 + messages[i + 1..].iter().position(|m| m["role"] == "user")?;
+    // Without the restart notice between the cut and that user message, the message is a NEW turn (Topics closes a kept
+    // partial when the chat accepts one), not a resend: its answer is its own and is delivered by its own turn.
+    if !messages[i + 1..u].iter().any(|m| m["role"] == "assistant") {
+        return None;
+    }
     messages[u + 1..].iter().find(|m| m["role"] == "assistant").and_then(|m| m["id"].as_str()).map(str::to_string)
 }
 
@@ -2759,6 +2764,8 @@ pub(crate) mod tests {
         assert_eq!(continuation_of(&[u("u1"), a("cut"), a("avviso")], "cut"), None);
         // la domanda è rimandata ma la risposta non è ancora comparsa
         assert_eq!(continuation_of(&[u("u1"), a("cut"), a("avviso"), u("u2")], "cut"), None);
+        // taglio chiuso da un turno nuovo, senza avviso: la risposta dopo è del messaggio nuovo, non va mandata due volte
+        assert_eq!(continuation_of(&[u("u1"), a("cut"), u("u2"), a("risposta")], "cut"), None);
         // il taglio non è fra gli ultimi messaggi
         assert_eq!(continuation_of(&[u("u1"), a("altro")], "cut"), None);
     }
