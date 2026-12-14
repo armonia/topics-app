@@ -54,49 +54,43 @@ const CLASSES: Record<string, RegExp> = {
 type Counts = Record<string, number>;
 type Baseline = { files: Record<string, Counts>; openspec: Counts };
 
-function trackedFiles(): string[] {
-  return execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: gitEnv() })
-    .split("\0")
-    .filter((f) => f && TEXT_EXT.test(f) && !TEST_FILE.test(f));
-}
-
-function countFile(text: string, extra: RegExp | null): Counts {
-  const out: Counts = {};
-  for (const [name, re] of Object.entries(CLASSES)) {
-    const n = text.match(re)?.length ?? 0;
-    if (n) out[name] = n;
-  }
-  if (extra) {
-    const n = text.match(extra)?.length ?? 0;
-    if (n) out.agentId = n;
-  }
-  return out;
-}
-
-function agentIdRegex(): RegExp | null {
+function agentIdPattern(): string | null {
   const ids = (process.env.TOPICS_INSTANCE_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  return ids.length ? new RegExp(ids.map((i) => i.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g") : null;
+  return ids.length ? ids.map((i) => i.replace(/\W/g, "\\$&")).join("|") : null;
+}
+
+/** Match count per file for one pattern: `git grep` reads the tree far faster than node does on Windows. */
+function countMatchesPerFile(pattern: string, ignoreCase: boolean): Record<string, number> {
+  const pathspecs = ["server", "shared", "client/src", "scripts", "cli", "relay", "deploy", "services", "harness", "openspec"];
+  const args = ["grep", "-I", "-o", "-P", "--null", ...(ignoreCase ? ["-i"] : []), "-e", pattern, "--", ...pathspecs];
+  let out = "";
+  try {
+    out = execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, env: gitEnv() });
+  } catch (err) {
+    // git grep exits 1 when nothing matches
+    if ((err as { status?: number }).status !== 1) throw err;
+  }
+  const counts: Record<string, number> = {};
+  for (const line of out.split("\n")) {
+    const sep = line.indexOf("\0");
+    if (sep < 0) continue;
+    const f = line.slice(0, sep);
+    if (TEXT_EXT.test(f) && !TEST_FILE.test(f)) counts[f] = (counts[f] ?? 0) + 1;
+  }
+  return counts;
 }
 
 function measure(): { files: Record<string, Counts>; openspec: Counts } {
-  const extra = agentIdRegex();
+  const patterns: Record<string, [string, boolean]> = {};
+  for (const [name, re] of Object.entries(CLASSES)) patterns[name] = [re.source, re.flags.includes("i")];
+  const extra = agentIdPattern();
+  if (extra) patterns.agentId = [extra, false];
   const files: Record<string, Counts> = {};
   const openspec: Counts = {};
-  for (const f of trackedFiles()) {
-    const inCode = CODE_DIRS.test(f);
-    const inSpec = OPENSPEC.test(f);
-    if (!inCode && !inSpec) continue;
-    let text: string;
-    try {
-      text = readFileSync(join(ROOT, f), "utf8");
-    } catch {
-      continue;
-    }
-    const counts = countFile(text, extra);
-    if (inSpec) {
-      for (const [k, v] of Object.entries(counts)) openspec[k] = (openspec[k] ?? 0) + v;
-    } else if (Object.keys(counts).length) {
-      files[f] = counts;
+  for (const [name, [source, ignoreCase]] of Object.entries(patterns)) {
+    for (const [f, n] of Object.entries(countMatchesPerFile(source, ignoreCase))) {
+      if (OPENSPEC.test(f)) openspec[name] = (openspec[name] ?? 0) + n;
+      else if (CODE_DIRS.test(f)) (files[f] ??= {})[name] = n;
     }
   }
   return { files, openspec };
@@ -144,7 +138,10 @@ describe("check:instance-strings", () => {
   });
 
   test("the ratchet turns red on an invented IP, phone and home path", () => {
-    const fake = { files: { "services/x.ts": countFile("host 8.8.4.4 tel +393331234567 /Users/zed/p", null) }, openspec: {} };
+    const sample = "host 8.8.4.4 tel +393331234567 /Users/zed/p";
+    const counts: Counts = {};
+    for (const name of ["ip", "phone", "home"]) counts[name] = sample.match(CLASSES[name])?.length ?? 0;
+    const fake = { files: { "services/x.ts": counts }, openspec: {} };
     const bad = compare(fake, { files: {}, openspec: {} });
     expect(bad.length).toBe(3);
   });
@@ -152,8 +149,8 @@ describe("check:instance-strings", () => {
   test("systemd unit names are not accounts, a real address still is", () => {
     const at = "@";
     const units = ["ci-runner" + at + "l1.service", "quadra-runner" + at + "2.service", "x" + at + "y.timer"].join(" ");
-    expect(countFile(units, null).account).toBeUndefined();
-    expect(countFile("mario" + at + "azienda.it", null).account).toBe(1);
+    expect(units.match(CLASSES.account)).toBeNull();
+    expect("mario" + at + "azienda.it").toMatch(CLASSES.account);
   });
 
 });
