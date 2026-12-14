@@ -152,21 +152,10 @@ async function mainStillRed(deps: EmptyRunDeps, repoPath: string): Promise<boole
 export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, nodeName: string): Promise<boolean> {
   // A second empty run with the very same block: relaunching would repeat it. It becomes a question for a person.
   const block = emptyRunBlock(deps.svc.get(task.id)?.comments ?? []);
+  let repeated = false;
   if (block && deps.lastBlock) {
-    const repeated = deps.lastBlock.get(task.id) === block;
+    repeated = deps.lastBlock.get(task.id) === block;
     deps.lastBlock.set(task.id, block);
-    if (repeated) {
-      try {
-        deps.releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });
-        deps.emit(deps.svc.update({ taskId: task.id, actor: "human", by: "dispatcher", patch: { status: "review" } }));
-        deps.svc.addComment({
-          taskId: task.id, author: "system", kind: "service",
-          content: `La corsa su «${nodeName}» è tornata senza commit e con lo stesso blocco della volta prima. Non la rilancio da sola: serve una decisione (cambiare la card, toglierle il blocco o chiuderla).`,
-        });
-        deps.lastBlock.delete(task.id);
-        return true;
-      } catch (err) { deps.log(`nodo: la card ${task.id} con lo stesso blocco non è andata in review`, err); }
-    }
   }
   // The card's last recorded delivery, already inside OUR main: nothing to redo, whatever the node thought.
   const priorCommit = task.deliveryCommit ?? task.priorCommit ?? null;
@@ -211,6 +200,19 @@ export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, n
         } catch (err) { deps.log(`nodo: la card rimandata ${task.id} non è tornata in review`, err); }
       }
     }
+  }
+  // Checked only after the "already in main" verdict above: a card whose work landed is closed, not asked about.
+  if (repeated && deps.lastBlock) {
+    try {
+      deps.releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });
+      deps.emit(deps.svc.update({ taskId: task.id, actor: "human", by: "dispatcher", patch: { status: "review" } }));
+      deps.svc.addComment({
+        taskId: task.id, author: "system", kind: "service",
+        content: `La corsa su «${nodeName}» è tornata senza commit e con lo stesso blocco della volta prima. Non la rilancio da sola: serve una decisione (cambiare la card, toglierle il blocco o chiuderla).`,
+      });
+      deps.lastBlock.delete(task.id);
+      return true;
+    } catch (err) { deps.log(`nodo: la card ${task.id} con lo stesso blocco non è andata in review`, err); }
   }
   // The agent itself said the card needs the Mac (no browser, no screen): declare it, so the overflow
   // never fixes it to a node again, and take the node's pin off. Any node, also one a person chose.

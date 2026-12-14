@@ -315,8 +315,6 @@ export interface RemoteNodeHost {
   publishDelivery?: (taskId: string) => Promise<string | null>;
   /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
-  /** Why a card must wait before going to this cloud node (spending pace); null or absent = it may go. */
-  cloudPaceHold?: (task: Task, baseUrl: string) => string | null;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
    * back the local path. `null` = could not be saved (fetch failed, nowhere to
@@ -515,8 +513,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * in `dispatch_error`, because `deriveQueueReason` matches a word and not the
    * prose the deferral leaves there.
    */
-  function deferForSilentNode(task: Task, why: string, untilMs?: number | null): void {
-    if (untilMs && task.overflowedAt && requeueOffMachine(task.id,
+  function deferForSilentNode(task: Task, why: string, untilMs?: number | null, chipError: string = NODE_UNREACHABLE_ERROR): void {
+    if (untilMs && task.overflowedAt && chipError === NODE_UNREACHABLE_ERROR && requeueOffMachine(task.id,
       `${NODE_LEFT_NOTE}: ${why}; fino alle ${hourLabel(untilMs)} non riceve card. Torna in coda e parte dove c'è posto.`,
       NODE_LEFT_NOTE)) return;
     try {
@@ -532,7 +530,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         emit(svc.setDispatchState({
           taskId: task.id,
           state: after.dispatchState ?? CHIP_WAITING,
-          error: NODE_UNREACHABLE_ERROR,
+          error: chipError,
         }));
       }
     } catch (err) { log(`nodo: rinvio della card ${task.id} non riuscito`, err); }
@@ -642,9 +640,10 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       return;
     }
     // Over the cloud's pace: the card waits in the queue, the reason on its chip. Urgent cards never get here.
-    const paceReason = host.cloudPaceHold?.(task, baseUrl) ?? null;
+    const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
     if (paceReason) {
-      deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000);
+      // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
+      deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000, paceReason);
       return;
     }
     // THE BREAKER IS READ BEFORE THE HOOK. An open breaker means recent runs could not start
