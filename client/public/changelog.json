@@ -1,5 +1,29 @@
 [
   {
+    "version": "2.5.126",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "un'azione automatica non firma più come persona (#3596)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "l'archivio delle chat finite non blocca più il loop (query quadratica) (#3599)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.125",
     "date": "2026-12-14",
     "sections": {

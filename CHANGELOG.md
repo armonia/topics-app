@@ -2,6 +2,14 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.126 — 2026-12-14
+
+### Correzioni
+- **board** · un'azione automatica non firma più come persona (#3596)
+
+### Sotto il cofano
+- l'archivio delle chat finite non blocca più il loop (query quadratica) (#3599)
+
 ## 2.5.125 — 2026-12-14
 
 ### Sotto il cofano
