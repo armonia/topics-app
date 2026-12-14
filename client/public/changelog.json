@@ -1,5 +1,40 @@
 [
   {
+    "version": "2.5.127",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il 403 di packages.microsoft.com non fa più cadere unit (#3597)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "due test instabili della coda curati alla causa (#3598)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ogni [LAG] dice in quali funzioni JS si è fermato il loop (LOOPLAG-03) (#3604)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il principale sta fisso sul server, il Mac è un nodo (studio del 14/12) (#3606)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.126",
     "date": "2026-12-14",
     "sections": {
