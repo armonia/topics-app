@@ -103,6 +103,20 @@ export async function mergeQueueOn(cwd: string, repo: string, query: QueueQuery 
   return on ? "on" : "off";
 }
 
+/** Ten minutes: two cache lifetimes, so one cached answer counts but a fallback from an outage does not. */
+export const FRESH_MAX_AGE_MS = 10 * 60_000;
+
+/**
+ * For decisions that only a queue known to be on may unlock (the pre-review gate):
+ * the stale fallback `mergeQueueOn` keeps for the land is "unknown" here, so an
+ * outage brings back the behaviour without the queue. Other callers are untouched.
+ */
+export async function freshMergeQueueOn(cwd: string, repo: string, query: QueueQuery = ghMergeQueueQuery, now: () => number = Date.now, maxAgeMs = FRESH_MAX_AGE_MS): Promise<QueueMode> {
+  const mode = await mergeQueueOn(cwd, repo, query, now);
+  const known = cache.get(repo);
+  return known && now() - known.at <= maxAgeMs ? mode : "unknown";
+}
+
 /** Reason shown on the card when nothing was ever read about the queue. */
 export const QUEUE_UNKNOWN_REASON = "stato della merge queue di main sconosciuto (GitHub non risponde): niente merge locale né push di main, il land riprova al giro successivo";
 
