@@ -74,7 +74,7 @@ export const SOFT_EDGE_CLASS = 'scroll-edge-fade';
  * scrollable area of a flex scroller on the engines measured
  * (tests/e2e/board-columns-scroll-edges.spec.ts, KANBAN-122).
  */
-const COLUMNS_ROW_ROOM = `${SOFT_EDGE_CLASS} px-2 pb-4 scroll-px-2 [--edge-room:0.5rem] sm:px-3 sm:scroll-px-3 sm:[--edge-room:0.75rem]`;
+const COLUMNS_ROW_ROOM = `${SOFT_EDGE_CLASS} px-2 pb-6 sm:pb-4 scroll-px-2 [--edge-room:0.5rem] sm:px-3 sm:scroll-px-3 sm:[--edge-room:0.75rem]`;
 
 /** The columns row in the kanban grid (snap classes are added by the board). */
 export const COLUMNS_ROW_GRID = `flex h-full min-w-0 gap-2 overflow-x-auto pt-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;

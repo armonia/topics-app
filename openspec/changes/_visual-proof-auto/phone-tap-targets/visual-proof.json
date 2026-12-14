@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Chat/ChatEmptyState.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Only coarse: (touch) classes and a focus-visible ring on text fields: the min height or width goes to 44 px on a phone, desktop pixels are unchanged. Same layout at every width, drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/MessageContent.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Only coarse: (touch) classes and a focus-visible ring on text fields: the min height or width goes to 44 px on a phone, desktop pixels are unchanged. Same layout at every width, drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Settings/CalendarSection.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Only coarse: (touch) classes and a focus-visible ring on text fields: the min height or width goes to 44 px on a phone, desktop pixels are unchanged. Same layout at every width, drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Settings/NodesSection.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Only coarse: (touch) classes and a focus-visible ring on text fields: the min height or width goes to 44 px on a phone, desktop pixels are unchanged. Same layout at every width, drawn in proof.svg."
+  },
+  {
+    "component": "client/src/components/Settings/PlanSection.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Only coarse: (touch) classes and a focus-visible ring on text fields: the min height or width goes to 44 px on a phone, desktop pixels are unchanged. Same layout at every width, drawn in proof.svg."
+  }
+]
