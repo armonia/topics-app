@@ -193,6 +193,9 @@ describe("external sessions service - an expired census is refreshed off the loo
 });
 
 describe("external sessions service - a broken or hung worker never freezes the census", () => {
+  // Lets the whole background-scan promise chain settle, however many links it has.
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
   test("a failed background scan falls back to one inline scan", async () => {
     let n = 0;
     const h = make(() => [session({ sessionId: `s${++n}` })], {
@@ -201,8 +204,30 @@ describe("external sessions service - a broken or hung worker never freezes the 
     expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s1"]);
     h.tick(11_000);
     h.svc.list();
-    await Promise.resolve(); await Promise.resolve();
+    await flush();
     expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s2"]);
+  });
+
+  test("a throw while building the background request never leaves the census stuck", async () => {
+    let n = 0;
+    let failKnown = false;
+    let asyncScans = 0;
+    const h = make(() => [session({ sessionId: `s${++n}` })], {
+      knownSessionIds: () => { if (failKnown) { failKnown = false; throw new Error("SQLITE_BUSY"); } return []; },
+      scanAsync: async () => { asyncScans++; return [session({ sessionId: `a${asyncScans}` })]; },
+    });
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s1"]);
+    h.tick(11_000);
+    failKnown = true;
+    expect(() => h.svc.list()).not.toThrow();
+    await flush();
+    // The inline fallback ran, and the next expiry starts a background scan again.
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s2"]);
+    h.tick(11_000);
+    h.svc.list();
+    await flush();
+    expect(asyncScans).toBe(1);
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["a1"]);
   });
 
   const scanOpts = (dir: string) => ({ knownSessionIds: new Set<string>(), candidatePaths: [], projectIdFor: () => "", projectsDir: dir, worktreeRoot: "", nowMs: NOW });

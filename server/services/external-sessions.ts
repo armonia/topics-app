@@ -230,7 +230,12 @@ export function createExternalSessionsService(deps: ExternalSessionsDeps): Exter
     if (scanAsync && !opts?.force && cachedAt !== 0) {
       if (inFlight) return;
       inFlight = true;
-      scanAsync(scanOpts(t))
+      // A throw while building the request (a SQLITE_BUSY in candidatePaths, a
+      // Worker constructor error) must become a rejection, or `inFlight` stays
+      // true and the census freezes until a restart.
+      let pending: Promise<ExternalClaudeSession[]>;
+      try { pending = scanAsync(scanOpts(t)); } catch (err) { pending = Promise.reject(err); }
+      pending
         .then((found) => accept(found.map((s) => ({ ...s, projectId: s.projectPath ? deps.projectIdFor(s.projectPath) : null })), t))
         // The worker is gone (not found, crashed, hung): one synchronous scan
         // keeps the census moving instead of freezing it at the last good one.
