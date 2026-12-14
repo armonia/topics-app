@@ -565,10 +565,10 @@ export function isSystemTempEntry(name: string): boolean {
  * An entry that cannot be read stays judged (false): it may be a test's. The entry itself is asked
  * (`lstat`), never what a symlink points to: a test's link to a root-owned file is still the test's.
  */
-export function isOtherUsersEntry(path: string, uid: number | undefined = process.getuid?.()): boolean {
-  if (uid === undefined) return false;
+export function isOtherUsersEntry(path: string, userId: number | undefined = process.getuid?.()): boolean {
+  if (userId === undefined) return false;
   try {
-    return lstatSync(path).uid !== uid;
+    return lstatSync(path).uid !== userId;
   } catch {
     return false;
   }

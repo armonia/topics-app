@@ -308,9 +308,9 @@ describe("isOtherUsersEntry", () => {
   test("an entry of this user is judged, one owned by another uid is another tenant's", () => {
     const dir = mkdtempSync(join(tmpdir(), "owner-"));
     try {
-      const uid = process.getuid!();
-      expect(isOtherUsersEntry(dir, uid)).toBe(false);
-      expect(isOtherUsersEntry(dir, uid + 1)).toBe(true);
+      const userId = process.getuid!();
+      expect(isOtherUsersEntry(dir, userId)).toBe(false);
+      expect(isOtherUsersEntry(dir, userId + 1)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
