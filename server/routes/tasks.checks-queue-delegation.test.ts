@@ -64,7 +64,7 @@ describe("a delivery with the e2e CI row unmeasured", () => {
   }, 30_000);
 
   test.skipIf(process.platform === "win32")("queue on but the CI reader never started: bounces", async () => {
-    const r = await deliver(async () => "on", { ...ciNotMeasured(E2E_CI_CHECK, "gh missing"), spawnError: true });
+    const r = await deliver(async () => "on", { ...ciNotMeasured(E2E_CI_CHECK, "gh missing"), spawnError: "ENOENT: gh" });
     expect(r.code).toBe(409);
   }, 30_000);
 });

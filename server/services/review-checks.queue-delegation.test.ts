@@ -40,7 +40,7 @@ describe("unmeasured CI row with the merge queue on", () => {
   });
 
   test("a CI row whose reader never started still bounces", () => {
-    expect(unmeasuredDelegatedToQueue([ok("typecheck"), { ...e2eUnmeasured, spawnError: true }], 2, "on")).toBe(false);
+    expect(unmeasuredDelegatedToQueue([ok("typecheck"), { ...e2eUnmeasured, spawnError: "ENOENT: gh" }], 2, "on")).toBe(false);
   });
 
   test("an all-green bar is not a delegation", () => {
