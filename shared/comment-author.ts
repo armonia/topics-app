@@ -69,6 +69,35 @@ export function recordedActor<A extends string>(actor: A, by: string | null | un
   return signer === AGENT_AUTHOR || signer.startsWith(AGENT_AUTHOR_PREFIX) ? 'agent' : actor;
 }
 
+/**
+ * The id an agent signs with when no credential names it: no session token,
+ * or one that belongs to no known session. Never a topic id (those are
+ * generated, never this word), so it can never equal the assigned session.
+ */
+export const UNKNOWN_AGENT_ID = 'unknown';
+
+/**
+ * THE ONE SHAPE of an agent signature: `agent:<id>`, lowercase prefix, the id
+ * with every whitespace removed and its case kept (topic ids are opaque).
+ * Every writer goes through it and `pendingReopen` compares only this shape,
+ * so `agent: tp1` and `agent:tp1` can never be two different speakers again.
+ */
+export function agentAuthor(id: string | null | undefined): string {
+  const clean = (id ?? '').replace(/\s+/g, '');
+  return `${AGENT_AUTHOR_PREFIX}${clean || UNKNOWN_AGENT_ID}`;
+}
+
+/**
+ * The canonical form of a stored or incoming author when it is an agent
+ * signature (`agent:<id>` in any spacing or prefix case), else null. A bare
+ * `agent` is NOT a signature: it names nobody, so it returns null and the
+ * caller decides (see `pendingReopen`).
+ */
+export function canonicalAgentAuthor(author: string | null | undefined): string | null {
+  const m = /^\s*agent\s*:(.*)$/is.exec(author ?? '');
+  return m ? agentAuthor(m[1]) : null;
+}
+
 export const AGENT_ID_SHORT_CHARS = 8;
 
 /**

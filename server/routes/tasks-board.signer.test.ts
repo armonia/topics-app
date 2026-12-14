@@ -41,13 +41,13 @@ test("the interface (Attilio's app) reopens as the person", async () => {
 
 test("an unmarked loopback caller reopens as an agent", async () => {
   const { row, statusAuthor } = await reopenDone({});
-  expect(row).toEqual({ reopened_by: "agent", reopened_actor: "agent" });
-  expect(statusAuthor).toBe("agent");
+  expect(row).toEqual({ reopened_by: "agent:unknown", reopened_actor: "agent" });
+  expect(statusAuthor).toBe("agent:unknown");
 });
 
 test("the interface marker with an agent token is still an agent", async () => {
   const { row } = await reopenDone({ ...INTERFACE, "x-agent-token": "abc" });
-  expect(row).toEqual({ reopened_by: "agent", reopened_actor: "agent" });
+  expect(row).toEqual({ reopened_by: "agent:unknown", reopened_actor: "agent" });
 });
 
 test("comments: interface writes the person's row, an unmarked caller an agent's", async () => {
@@ -56,14 +56,14 @@ test("comments: interface writes the person's row, an unmarked caller an agent's
   await call(router, "POST", `/api/boards/${PID}/tasks/${id}/comments`, { content: "da uno script" }, {});
   const author = (content: string) => (db.prepare("SELECT author FROM task_comments WHERE task_id = ? AND content = ?").get(id, content) as { author: string }).author;
   expect(author("dal Mac")).toBe("user");
-  expect(author("da uno script")).toBe("agent");
+  expect(author("da uno script")).toBe("agent:unknown");
 });
 
 // Every write that records a person, on every path, three callers each.
 const CALLERS = [
   { name: "interface", headers: INTERFACE, signer: "user", actor: "human" },
-  { name: "unmarked loopback", headers: {}, signer: "agent", actor: "agent" },
-  { name: "marker + agent credential", headers: { ...INTERFACE, "x-daemon-token": "abc" }, signer: "agent", actor: "agent" },
+  { name: "unmarked loopback", headers: {}, signer: "agent:unknown", actor: "agent" },
+  { name: "marker + agent credential", headers: { ...INTERFACE, "x-daemon-token": "abc" }, signer: "agent:unknown", actor: "agent" },
 ] as const;
 
 async function cardIn(status: string) {

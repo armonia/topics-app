@@ -6,7 +6,7 @@ import { INTERRUPT_CLAIM_MS, TaskServiceError, REOPEN_COMMENT_SLACK_MS } from ".
 import { NUDGE_CLAIM_MS, gateNudge } from "../nudge-gate";
 import { type TaskComment, hasPlanApproveOption, HUMAN_AUTHOR } from "../../../shared/board";
 import { restartAskRefusal } from "../../../shared/ask-class";
-import { AGENT_AUTHOR, isAgentAuthor } from "../../../shared/comment-author";
+import { agentAuthor, canonicalAgentAuthor, isAgentAuthor } from "../../../shared/comment-author";
 
 export function createCommentsMethods(db: Database, opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "recheckRecentDeliveries" | "addComment" | "claimInterruption" | "pendingReopen" | "claimNudge" | "markInterrupted" | "noteStranded"> {
   const {
@@ -81,7 +81,7 @@ recheckRecentDeliveries(sinceIso: string): number {
       return rows.length;
     },
 
-addComment({ taskId, author, content, mentions, media, projectId, questionOptions, kind, once, replaces, messageId, origin, quiet }): TaskComment {
+addComment({ taskId, author: rawAuthor, content, mentions, media, projectId, questionOptions, kind, once, replaces, messageId, origin, quiet }): TaskComment {
       // The kind is whitelisted, never passed through: an unknown value reads
       // as a plain comment, so a typo at a call site costs a visible row rather
       // than a hidden one. 'service' = the dispatcher's own bookkeeping, marked
@@ -91,6 +91,9 @@ addComment({ taskId, author, content, mentions, media, projectId, questionOption
           : kind === "service" ? "service"
             : kind === "delivery" ? "delivery"
               : "comment";
+      // Every agent signature is stored in its one shape (`agentAuthor`), so
+      // `pendingReopen` compares ids by equality and never by spelling.
+      const author = canonicalAgentAuthor(rawAuthor) ?? rawAuthor;
       let body = (content ?? "").trim();
       // Attachments-only comments are legal (a screenshot IS the message).
       if (!body && (!media || media.length === 0)) throw new TaskServiceError("invalid_input", "comment content is required");
@@ -266,26 +269,35 @@ pendingReopen({ taskId }): { text: string; commentIds: string[] } | null {
                JOIN topics tp ON tp.session_key = m.session_key
               WHERE tp.id = ? AND m.blocks LIKE '%' || c.id || '%')`
         : "";
-      // The assigned session never rejects itself: its own words are not a rejection.
-      const self = `agent:${row.assigned_topic_id ?? ""}`;
-      const args: unknown[] = [taskId, HUMAN_AUTHOR, AGENT_AUTHOR, self, da];
+      // The assigned session never rejects itself: its own words are not a
+      // rejection. Equality on the canonical id only (`canonicalAgentAuthor`),
+      // so a legacy `agent: tp1` row is the same speaker as `agent:tp1`.
+      // A legacy bare `agent` names nobody: it may be the assigned session
+      // itself, so it is NOT delivered (a missed note beats a reject loop).
+      // `agent:unknown`, what a credential-less script signs now, is delivered.
+      const self = row.assigned_topic_id ? agentAuthor(row.assigned_topic_id) : null;
+      const args: unknown[] = [taskId, HUMAN_AUTHOR, da];
       if (supportsMessages()) args.push(row.assigned_topic_id ?? "");
-      let rows: Array<{ id: string; content: string }> = [];
+      let rows: Array<{ id: string; content: string; author: string }> = [];
       try {
         rows = db.prepare(
-          `SELECT c.id AS id, c.content AS content
+          `SELECT c.id AS id, c.content AS content, c.author AS author
              FROM task_comments c
             WHERE c.task_id = ?
-              AND (c.author = ? OR c.author = ? OR c.author LIKE 'agent:%')
-              AND c.author <> ?
+              AND (c.author = ? OR LTRIM(c.author) LIKE 'agent%:%')
               AND c.kind = 'comment'
               ${notQuiet}
               AND TRIM(c.content) <> ''
               AND c.created_at >= ?
               ${alreadyDelivered}
             ORDER BY c.created_at, c.rowid`,
-        ).all(...(args as [])) as Array<{ id: string; content: string }>;
+        ).all(...(args as [])) as typeof rows;
       } catch { return null; }
+      rows = rows.filter((r) => {
+        if (r.author === HUMAN_AUTHOR) return true;
+        const signer = canonicalAgentAuthor(r.author);
+        return signer !== null && signer !== self;
+      });
       if (rows.length === 0) return null;
       return {
         text: rows.map((r) => r.content.trim()).join("\n\n"),

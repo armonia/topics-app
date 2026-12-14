@@ -59,7 +59,7 @@ export interface LandRunOpts {
    * repo's queue, just before the merge), told the full sha; a string = stop for that reason.
    */
   recheck?: (commit: string | null) => Promise<string | null>;
-  signer?: string; // who asked (`requestSigner`): an empty branch closes signed by them
+  signer?: string; // who asked (`resolveRequestSigner`): an empty branch closes signed by them
 }
 
 export function createTasksLand(core: TasksCore, late: TasksLate) {

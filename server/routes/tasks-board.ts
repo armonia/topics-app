@@ -39,7 +39,8 @@ import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
-import { PERSON_SIGNER, requestSigner, knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
+import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
+import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
@@ -243,7 +244,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     // this header, and it never participates in the human permission gates.
     const actionOrigin = req.headers.get("X-Topics-Action-Origin") === "interface" ? "interface" : "api";
     // Who signs every write on this route; `actor: "human"` stays the permission axis.
-    const signer = requestSigner(req);
+    const signer = resolveRequestSigner(req, ctx.db).author;
 
     /**
      * The REQUEUE half of an unbound reject: no live session to resume, so
@@ -1272,7 +1273,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       return json({ landing: ticket, pending: landings.pending(bLand.projectId) });
     }
 
-    // POST /api/boards/:projectId/tasks/:taskId/deploy — the signer CLICK that
+    // POST /api/boards/:projectId/tasks/:taskId/deploy — the HUMAN CLICK that
     // confirms a proposed deploy. This is the only door that runs a deploy
     // command: `proposeDeployIfConfigured` (post-approve) only ever writes the
     // proposal, never gets here on its own. 409 when there is nothing pending

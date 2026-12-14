@@ -1,6 +1,6 @@
 /**
  * A land that finds nothing to merge closes the card with an approval, and that
- * approval is signed by whoever asked for the land (`requestSigner`), never a
+ * approval is signed by whoever asked for the land (`resolveRequestSigner`), never a
  * hard-coded «user»: an unmarked script must not close a card as the person.
  *
  * @covers KANBAN-05
@@ -15,7 +15,7 @@ const PID = projectIdForPath("/repo");
 for (const c of [
   // The board route turns the three callers into these signers (see tasks-board.signer.test.ts).
   { name: "interface", signer: "user", actor: "human" },
-  { name: "unmarked loopback", signer: "agent", actor: "agent" },
+  { name: "unmarked loopback", signer: "agent:unknown", actor: "agent" },
   { name: "agent session", signer: "agent:abc", actor: "agent" },
 ] as const) {
   test(`empty land, ${c.name}: closes with done_actor=${c.actor}`, () => {

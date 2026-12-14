@@ -2,7 +2,7 @@
  * A person's rejection (the interface) writes the human author, so
  * `pendingReopen` finds it after a restart. Since 2026-12-14 a rejection
  * WITHOUT the interface marker (an MCP tool, a script) is signed by an agent
- * (`requestSigner`): it must not read as Attilio's decision.
+ * (`resolveRequestSigner`): it must not read as Attilio's decision.
  *
  * @covers KANBAN-113
  */
@@ -23,7 +23,7 @@ beforeEach(() => {
 
 for (const c of [
   { name: "the interface", headers: { "X-Topics-Action-Origin": "interface" }, author: "user", origin: "interface", pending: true },
-  { name: "an unmarked caller", headers: {}, author: "agent", origin: "api", pending: true },
+  { name: "an unmarked caller", headers: {}, author: "agent:unknown", origin: "api", pending: true },
 ] as const) test(`a reject from ${c.name} is signed ${c.author}`, async () => {
   const router = createTasksRouter(makeCtx(db, []), undefined, { listProjectDirs: () => [REPO] });
   const t = await (await call(router, "POST", `/api/boards/${PID}/tasks`, { text: "feature" }))!.json();
@@ -50,7 +50,7 @@ test("the assigned session's own words never read as a rejection", () => {
 
 for (const c of [
   { name: "the interface", headers: { "X-Topics-Action-Origin": "interface" }, by: "user" },
-  { name: "an unmarked caller", headers: {}, by: "agent" },
+  { name: "an unmarked caller", headers: {}, by: "agent:unknown" },
 ] as const) test(`a step added by ${c.name} under a card in review reopens it signed ${c.by}`, async () => {
   const fake = { onEnterTodo() {}, onLeaveTodo() {}, resume: async () => {} } as never;
   const router = createTasksRouter(makeCtx(db, []), fake, { listProjectDirs: () => [REPO] });
