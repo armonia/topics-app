@@ -7,7 +7,7 @@
  * @covers GATE-12
  */
 import { test, expect, describe } from "bun:test";
-import { readFileSync, existsSync, statSync, mkdtempSync, mkdirSync, rmSync } from "fs";
+import { readFileSync, existsSync, statSync, mkdtempSync, mkdirSync, rmSync, symlinkSync } from "fs";
 import { tmpdir } from "os";
 import { resolve, join } from "path";
 import {
@@ -27,6 +27,7 @@ import {
   mergeJUnit,
   snapshotEntries,
   newEntries,
+  isOtherUsersEntry,
 } from "./test-unit-shards.ts";
 
 describe("planUnderLoad", () => {
@@ -300,6 +301,35 @@ describe("newEntries", () => {
 
   test("a folder that cannot be read is empty, not an error", () => {
     expect([...snapshotEntries(join(tmpdir(), "does-not-exist-" + process.pid))]).toEqual([]);
+  });
+});
+
+describe("isOtherUsersEntry", () => {
+  test("an entry of this user is judged, one owned by another uid is another tenant's", () => {
+    const dir = mkdtempSync(join(tmpdir(), "owner-"));
+    try {
+      const userId = process.getuid!();
+      expect(isOtherUsersEntry(dir, userId)).toBe(false);
+      expect(isOtherUsersEntry(dir, userId + 1)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a symlink this user left is judged even when it points to another user's file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "owner-link-"));
+    try {
+      const link = join(dir, "to-root");
+      symlinkSync("/", link);
+      expect(isOtherUsersEntry(link, process.getuid!())).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an entry that cannot be read, or a platform with no uid, stays judged", () => {
+    expect(isOtherUsersEntry(join(tmpdir(), "gone-" + process.pid), 0)).toBe(false);
+    expect(isOtherUsersEntry(tmpdir(), undefined)).toBe(false);
   });
 });
 
