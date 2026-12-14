@@ -366,7 +366,8 @@ function probeBridge(timeoutMs = 1500) {
       });
     });
     conn.on('error', () => finish({ ok: false, reason: 'connect-error' }));
-    setTimeout(() => finish(cleanupSent ? { ok: true } : { ok: false, reason: 'timeout' }), timeoutMs);
+    // Once the kill is sent, its own 1.5 s ack fallback owns the deadline.
+    setTimeout(() => { if (!cleanupSent) finish({ ok: false, reason: 'timeout' }); }, timeoutMs);
   });
 }
 
