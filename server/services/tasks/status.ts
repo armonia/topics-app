@@ -1,4 +1,5 @@
 import { asksSightOk } from "../visual-ok-gate";
+import { recordedActor } from "../../../shared/comment-author";
 import { readThreadMedia, runZoneCheck } from "../visual-zone-check";
 import { collectFeedback, formatFeedbackList, unansweredFeedback } from "../delivery-feedback";
 import type { Database } from "bun:sqlite";
@@ -670,7 +671,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // Chi chiude, e chi riapre — i due fatti che la board deve poter dire da
         // sé (il thread non basta: chi guarda la colonna vede solo il buco).
         if (patch.status === "done") {
-          put("done_actor", systemClose ? "system" : actor);
+          put("done_actor", systemClose ? "system" : recordedActor(actor, by));
           // Ciclo chiuso: la card è di nuovo fatta, non è più «riaperta».
           put("reopened_at", null); put("reopened_by", null); put("reopened_actor", null);
         } else if (current === "done" || (current === "review" && patch.status !== "review")) {
@@ -696,7 +697,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
           // «riaperta da te» di un ritiro che l'umano non ha deciso — cioè la
           // stessa bugia che questa card esiste per togliere, un livello più giù.
           const signature = by || "system";
-          const reopenedActor = signature === "system" || signature === "dispatcher" ? "system" : actor;
+          const reopenedActor = signature === "system" || signature === "dispatcher" ? "system" : recordedActor(actor, signature);
           // Il marchio dell'umano non lo cancella la macchina passandoci sopra.
           // Da quando anche `review` è una partenza, una card già segnata «riaperta
           // da Attilio» può riconsegnare e poi rientrare in coda per mano del

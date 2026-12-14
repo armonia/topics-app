@@ -209,7 +209,7 @@ export interface TaskService {
    *     get these words". A turn that ran after the reopen with the WRONG text
    *     did not deliver them; re-asking the clock would call that delivered.
    */
-  pendingHumanReopen(args: { taskId: string }): { text: string; commentIds: string[] } | null;
+  pendingReopen(args: { taskId: string }): { text: string; commentIds: string[] } | null;
   /**
    * Una interruzione, un SOLLECITO.
    *

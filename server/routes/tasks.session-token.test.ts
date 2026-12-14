@@ -24,7 +24,7 @@ import { statSync } from "node:fs";
 import { createTasksRouter } from "./tasks";
 import { call, freshDb, makeCtx, rawCall } from "./tasks-test-support";
 import {
-  mintSessionToken, readSessionToken, resetSessionSigningCache, SESSION_TOKEN_HEADER, sessionTokenPath,
+  mintSessionToken, readSessionToken, resetSessionSigningCache, SESSION_KEY_HEADER, SESSION_TOKEN_HEADER, sessionHeaders, sessionTokenPath,
 } from "../lib/session-token";
 import { topicsHome, writeState } from "../services/daemon-state";
 import { bridgeAuthHeaders } from "../mcp/topics-http";
@@ -33,7 +33,7 @@ import { AGENT_AUTHOR } from "../../shared/comment-author";
 
 /** What the bridge of `sessionKey` would send: its own token. */
 function asSession(sessionKey: string): Record<string, string> {
-  return { [SESSION_TOKEN_HEADER]: mintSessionToken(topicsHome(), sessionKey) };
+  return sessionHeaders(mintSessionToken(topicsHome(), sessionKey), sessionKey);
 }
 
 describe("session routes bind the caller to its session", () => {
@@ -144,6 +144,7 @@ describe("how the token reaches the bridge", () => {
     topicsMcpBridgeSpec(sessionKey);
     const headers = bridgeAuthHeaders({ topicsHome: topicsHome(), sessionKey });
     expect(headers[SESSION_TOKEN_HEADER]).toBe(mintSessionToken(topicsHome(), sessionKey));
+    expect(decodeURIComponent(headers[SESSION_KEY_HEADER]!)).toBe(sessionKey);
     expect(bridgeAuthHeaders({ topicsHome: topicsHome(), sessionKey: "topic:never-launched" })[SESSION_TOKEN_HEADER]).toBeUndefined();
   });
 });

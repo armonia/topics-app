@@ -15,7 +15,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
+import { readSessionToken, sessionHeaders } from "../lib/session-token";
 
 /** The argv contract of the bridge process, parsed once at startup. */
 export interface ParsedArgs {
@@ -74,7 +74,7 @@ export function bridgeAuthHeaders(args: Pick<ParsedArgs, "topicsHome"> & { sessi
   const daemon = args.topicsHome ? readDaemonToken(args.topicsHome) : undefined;
   if (daemon) headers["X-Daemon-Token"] = daemon;
   const session = args.topicsHome && args.sessionKey ? readSessionToken(args.topicsHome, args.sessionKey) : undefined;
-  if (session) headers[SESSION_TOKEN_HEADER] = session;
+  if (session && args.sessionKey) Object.assign(headers, sessionHeaders(session, args.sessionKey));
   return headers;
 }
 
