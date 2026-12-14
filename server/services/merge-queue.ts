@@ -114,7 +114,9 @@ export const FRESH_MAX_AGE_MS = 10 * 60_000;
 export async function freshMergeQueueOn(cwd: string, repo: string, query: QueueQuery = ghMergeQueueQuery, now: () => number = Date.now, maxAgeMs = FRESH_MAX_AGE_MS): Promise<QueueMode> {
   const mode = await mergeQueueOn(cwd, repo, query, now);
   const known = cache.get(repo);
-  return known && now() - known.at <= maxAgeMs ? mode : "unknown";
+  const age = known ? now() - known.at : Number.NaN;
+  // A clock that went back gives a negative age: that answer is not fresh either.
+  return age >= 0 && age <= maxAgeMs ? mode : "unknown";
 }
 
 /** Reason shown on the card when nothing was ever read about the queue. */

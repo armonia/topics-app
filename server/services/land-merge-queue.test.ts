@@ -3,7 +3,10 @@
  *
  * @covers KANBAN-15
  */
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readQueueMode } from "./land-merge-queue";
 import { FRESH_MAX_AGE_MS, freshMergeQueueOn, mergeQueueOn, resetMergeQueueCache, setMergeQueueStore } from "./merge-queue";
 
@@ -54,5 +57,48 @@ describe("freshMergeQueueOn", () => {
     await mergeQueueOn("/x", "o/r", on, () => 0);
     resetMergeQueueCache();
     expect(await freshMergeQueueOn("/x", "o/r", down, () => 1)).toBe("unknown");
+  });
+});
+
+describe("readQueueMode with the real reader", () => {
+  const ten = 10 * 60_000;
+  let dir = "";
+  let path = "";
+  beforeEach(() => {
+    setMergeQueueStore(memory()); resetMergeQueueCache();
+    dir = mkdtempSync(join(tmpdir(), "queue-mode-"));
+    Bun.spawnSync(["git", "init", "-q", dir]);
+    Bun.spawnSync(["git", "-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+    // GitHub does not answer: the real `gh` is shadowed by one that fails.
+    const bin = join(dir, "bin");
+    Bun.spawnSync(["mkdir", "-p", bin]);
+    writeFileSync(join(bin, "gh"), "#!/bin/sh\necho 'HTTP 502' >&2\nexit 1\n");
+    chmodSync(join(bin, "gh"), 0o755);
+    path = process.env.PATH ?? "";
+    process.env.PATH = `${bin}:${path}`;
+  });
+  afterEach(() => { process.env.PATH = path; setSystemTime(); resetMergeQueueCache(); rmSync(dir, { recursive: true, force: true }); });
+
+  test("an 'on' read more than ten minutes ago with gh failing is unknown", async () => {
+    setSystemTime(new Date(0));
+    await mergeQueueOn(dir, "o/r", async () => true);
+    setSystemTime(new Date(ten + 1));
+    expect(await readQueueMode({ integrationRepo: async () => dir }, "t1")).toBe("unknown");
+  });
+});
+
+describe("freshMergeQueueOn age cap", () => {
+  beforeEach(() => { setMergeQueueStore(memory()); resetMergeQueueCache(); });
+  const down = async () => null;
+
+  test("an 'on' five minutes old counts, ten minutes and one millisecond does not", async () => {
+    await mergeQueueOn("/x", "o/r", async () => true, () => 0);
+    expect(await freshMergeQueueOn("/x", "o/r", down, () => 5 * 60_000)).toBe("on");
+    expect(await freshMergeQueueOn("/x", "o/r", down, () => 10 * 60_000 + 1)).toBe("unknown");
+  });
+
+  test("a clock that went back (negative age) is not fresh", async () => {
+    await mergeQueueOn("/x", "o/r", async () => true, () => 1_000_000);
+    expect(await freshMergeQueueOn("/x", "o/r", down, () => 0)).toBe("unknown");
   });
 });
