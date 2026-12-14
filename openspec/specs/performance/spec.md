@@ -1155,6 +1155,25 @@ reading only in a file where a healthy minute leaves no line at all.
 - **THEN** the line SHALL say unknown, and SHALL NOT print zero megabytes
 
 
+### Requirement: LOOPLAG-03 - A stall line SHALL name the JS functions that held the loop
+
+When the server writes a `[LAG]` line it SHALL follow it with ONE
+`[LAG-PROFILE]` line from the JS sampling profiler, summarizing only the
+samples taken since the previous sampler tick: the top frames where the samples
+were (self) and the functions they were under (inclusive, counted once per
+sample), each with its share. A tick without a stall SHALL discard its samples
+and print nothing. `TOPICS_LAG_PROFILE=0` SHALL turn the profiler off, and a
+runtime without it SHALL boot with no profile line rather than fail.
+
+#### Scenario: a stall inside one function
+- **GIVEN** a stall whose samples sit under `heavyPhase`
+- **THEN** the `[LAG-PROFILE]` line SHALL name `heavyPhase` with the largest share
+
+#### Scenario: no stall
+- **GIVEN** a tick on schedule
+- **THEN** the drained samples SHALL be dropped and no profile line written
+
+
 ### Requirement: LOOPLAG-02 - A server whose loop stays stopped SHALL be sampled and restarted from outside
 
 A watchdog running OUTSIDE the server process SHALL ask `/__daemon/healthz` on a
