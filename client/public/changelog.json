@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.124",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Il nodo non pubblica i rami delle card specchiate; una corsa nodo ferma da ore torna in coda (#3560)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.123",
     "date": "2026-12-14",
     "sections": {
