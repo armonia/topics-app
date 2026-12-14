@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
-import { publishDeliveryBranch } from "./publish-delivery-branch";
+import { publishDeliveryBranch, publishedByOrigin } from "./publish-delivery-branch";
 
 const sh = (cwd: string, ...args: string[]) => {
   const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: gitEnv() });
@@ -104,5 +104,15 @@ describe("publishDeliveryBranch against a real origin", () => {
     const noPush = async () => ({ ok: true as const });
     const out = await publishDeliveryBranch(repo, "topics/card-g", "github", undefined, noPush, ok, late);
     expect(out.refusal).toContain("is not on origin");
+  });
+});
+
+describe("publishedByOrigin", () => {
+  test("a node mirror is published by its origin, never by the node", () => {
+    expect(publishedByOrigin({ claudeTaskId: "node-run:e2855f66" })).toBe(true);
+  });
+  test("a board card of this server is published here", () => {
+    expect(publishedByOrigin({ claudeTaskId: null })).toBe(false);
+    expect(publishedByOrigin({ claudeTaskId: "other:1" })).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * The tasks router and the process detection and presence that start with it.
  */
-import { publishDeliveryBranch } from "../services/publish-delivery-branch";
+import { publishDeliveryBranch, publishedByOrigin } from "../services/publish-delivery-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { basename } from "path";
 import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
@@ -66,7 +66,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   const publishCardBranch = async (taskId: string): Promise<string | null> => {
     const ref = await resolveDeliveryBranch(deliveryBranchDeps(), taskId);
     const card = dispatcherSvc.get(taskId)?.task;
-    if (!card) return null;
+    if (!card || publishedByOrigin(card)) return null;
     // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
     if (!ref) {
       // A delivery recorded on the card whose branch cannot be found anywhere is not "nothing to publish".
