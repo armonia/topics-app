@@ -59,6 +59,22 @@ describe("resolveInheritedMcp", () => {
     expect(Object.keys(resolveInheritedMcp().servers ?? {})).toEqual(["ricerca"]);
   });
 
+  test("il gateway esterno resta finché quello interno non ha niente da montare", () => {
+    const prev = process.env.APP_DATA_DIR;
+    process.env.APP_DATA_DIR = dir;
+    try {
+      writeConfig({ gateway: { type: "http", url: "http://127.0.0.1:23371/mcp" }, "topics-board": { type: "http", url: "https://esempio/b" } });
+      rmSync(join(dir, "mcp-gateway.json"), { force: true });
+      expect(Object.keys(resolveInheritedMcp().servers ?? {})).toEqual(["gateway"]);
+      writeFileSync(join(dir, "mcp-gateway.json"), JSON.stringify({ children: [{ name: "ricerca", url: "https://esempio/mcp" }] }));
+      expect(Object.keys(resolveInheritedMcp().servers ?? {})).toEqual([]);
+    } finally {
+      rmSync(join(dir, "mcp-gateway.json"), { force: true });
+      if (prev === undefined) delete process.env.APP_DATA_DIR;
+      else process.env.APP_DATA_DIR = prev;
+    }
+  });
+
   test("ogni esclusione porta il suo motivo, non sparisce e basta", () => {
     writeConfig({
       "chrome-devtools": { type: "stdio", command: "node", args: ["x.js"] },
