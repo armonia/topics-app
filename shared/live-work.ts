@@ -138,17 +138,21 @@ export function agentsAtWorkBreakdown(agents: readonly ChildAgentRow[], topicId:
   const direct = byParent.get(topicId) ?? [];
   let atWork = 0;
   let nested = false;
+  // Only direct children that carry live work count: an idle child with no
+  // working descendants is not a path the work goes through.
+  const carriers = new Set<string>();
   const seen = new Set<string>([topicId]);
-  const stack = direct.map((a) => ({ a, depth: 1 }));
+  const stack = direct.map((a) => ({ a, depth: 1, root: a.id }));
   while (stack.length) {
-    const { a, depth } = stack.pop()!;
+    const { a, depth, root } = stack.pop()!;
     if (seen.has(a.id)) continue;
     seen.add(a.id);
     if (a.state === "working") {
       atWork += 1;
+      carriers.add(root);
       if (depth > 1) nested = true;
     }
-    for (const c of byParent.get(a.id) ?? []) stack.push({ a: c, depth: depth + 1 });
+    for (const c of byParent.get(a.id) ?? []) stack.push({ a: c, depth: depth + 1, root });
   }
-  return { atWork, viaChildren: nested ? new Set(direct.map((a) => a.id)).size : 0 };
+  return { atWork, viaChildren: nested ? carriers.size : 0 };
 }

@@ -89,6 +89,22 @@ describe('agentsAtWorkBreakdown', () => {
     expect(b).toEqual({ atWork: 5, viaChildren: 2 });
     expect(agentsAtWorkText(tr, b)).toBe('5 al lavoro tramite 2 sottoagenti');
   });
+  test('an idle direct child with no work below it is not a path the work goes through', () => {
+    const b = agentsAtWorkBreakdown([...tree, kid('idle', 'root', 'waiting'), kid('idle2', 'root', 'awaiting')], 'root');
+    expect(b).toEqual({ atWork: 4, viaChildren: 1 });
+  });
+  test('mixed: two direct children at work plus three under another child goes through three children', () => {
+    const mixed = [
+      kid('d1', 'root', 'working'),
+      kid('d2', 'root', 'working'),
+      kid('hub', 'root', 'awaiting'),
+      kid('n1', 'hub', 'working'),
+      kid('n2', 'hub', 'working'),
+      kid('n3', 'hub', 'working'),
+      kid('idle', 'root', 'waiting'),
+    ];
+    expect(agentsAtWorkBreakdown(mixed, 'root')).toEqual({ atWork: 5, viaChildren: 3 });
+  });
   test('the count is the same as agentsAtWorkUnder', () => {
     expect(agentsAtWorkBreakdown(tree, 'root').atWork).toBe(agentsAtWorkUnder(tree, 'root'));
   });
