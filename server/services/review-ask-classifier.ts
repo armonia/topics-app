@@ -79,6 +79,17 @@ export function technicalAskNote(question: string): string {
   return `${TECHNICAL_ASK_NOTE}: la tua domanda è una scelta tecnica, non serve una persona. Scegli l'opzione che consigli, applicala, scrivi nel thread cosa hai deciso e perché, poi rimetti in review senza domande. La domanda era: ${question.trim().slice(0, 400)}`; // allow-italian: the agent-facing wording is the data
 }
 
+/**
+ * May the sweep judge this question at all? Only when the server proved an agent wrote it: the `human_ask` written
+ * through an agent's door (`human_ask_by = agent`), or, with no `human_ask`, the question block of the agent's own
+ * comment. Anything else (the description line the automatic review writes, a person, the server, a row older than
+ * the origin column) stays with a person, whatever its words or its class say.
+ */
+export function askIsAgentsOwn(humanAsk: string | null | undefined, humanAskBy: string | null | undefined): boolean {
+  if (!(humanAsk ?? "").trim()) return true;
+  return humanAskBy === "agent";
+}
+
 /** The question a review card waits on: its own field, else the block of the agent's last word. */
 export function openQuestionOf(humanAsk: string | null | undefined, lastAgentComment: string | null | undefined): string {
   const field = (humanAsk ?? "").trim();

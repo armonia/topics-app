@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 /**
  * @covers KANBAN-REVIEW-ASK-01
  */
-import { classifyAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
+import { askIsAgentsOwn, classifyAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
 
 /** Questions agents really left in review (paraphrased from the board). */
 const TECHNICAL = [
@@ -75,5 +75,16 @@ describe("server-written questions", () => {
     expect(await classifyAsk(held, "system", { ask })).toBe("person");
     expect(await classifyAsk("Fase CI ferma: il land non è andato", "system", { ask })).toBe("person"); // allow-italian: server wording
     expect(called).toBe(0);
+  });
+});
+
+describe("askIsAgentsOwn", () => {
+  it("a human_ask is judged only when the server proved an agent wrote it", () => {
+    expect(askIsAgentsOwn("Quale libreria uso?", "agent")).toBe(true);
+    expect(askIsAgentsOwn("Quale libreria uso?", null)).toBe(false);
+    expect(askIsAgentsOwn("Quale libreria uso?", "system")).toBe(false);
+  });
+  it("with no human_ask the question is the agent's own comment block", () => {
+    expect(askIsAgentsOwn("", null)).toBe(true);
   });
 });

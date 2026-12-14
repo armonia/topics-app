@@ -38,8 +38,7 @@ import { commentAuthorLabel, isAgentAuthor } from "../../shared/comment-author";
 import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
-import { parseAskClass, SYSTEM_ASK_CLASS } from "../../shared/ask-class";
-import { classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
+import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
@@ -525,9 +524,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const lastAgent = [...got.comments].reverse().find((c) => isAgentAuthor(c.author) && c.kind === "comment");
     const question = openQuestionOf(t.humanAsk, lastAgent?.content);
     if (!question || sortedAsks.get(t.id) === question) return false;
-    // The server's own questions carry the `system` class and are never the agent's: sending them back would restart
-    // the agent on a card that waits for a person (sight-ok hold, CI phase). Decided by origin, not by the words.
-    if (parseAskClass(t.humanAskClass) === SYSTEM_ASK_CLASS) return false;
+    // Only a question the server saw an agent write is judged: the automatic review's line, the server's notes and
+    // old rows without an origin wait for a person (14/12: a sight-ok hold bounced back to the agent). By origin, not words.
+    const by = (db.prepare("SELECT human_ask_by FROM tasks WHERE id = ?").get(t.id) as { human_ask_by: string | null } | null)?.human_ask_by;
+    if (!askIsAgentsOwn(t.humanAsk, by)) return false;
     // A person who wrote after the question is answering it, whatever its kind.
     if (personSpokeSinceReview(got.task.reviewAt ?? null, got.comments)) return false;
     sortedAsks.set(t.id, question);
