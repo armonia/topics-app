@@ -299,6 +299,7 @@ function probeBridge(timeoutMs = 1500) {
     const conn = net.connect(socketPath);
     let buffer = '';
     let resolved = false;
+    let cleanupSent = false;
     const finish = (result) => {
       if (resolved) return;
       resolved = true;
@@ -336,6 +337,12 @@ function probeBridge(timeoutMs = 1500) {
           const msg = parseProbeFrame(line);
           if (!msg) continue;
           if (msg.id !== probeId) continue;
+          if (cleanupSent) {
+            // The old bridge acknowledged the kill (or the pty already exited):
+            // only now is it safe to drop the socket without orphaning the helper.
+            if (msg.type === 'killed' || msg.type === 'exit') finish({ ok: true });
+            continue;
+          }
           if (msg.type === 'created') {
             // Probe succeeded — clean up the throwaway PTY. If the write fails
             // (e.g. the socket is already closed), report that as the real
@@ -347,7 +354,11 @@ function probeBridge(timeoutMs = 1500) {
               finish({ ok: false, reason: 'write-error', detail: err instanceof Error ? err.message : String(err) });
               return;
             }
-            finish({ ok: true });
+            cleanupSent = true;
+            // Closing the socket right after the write can drop the kill before
+            // the old bridge reads it, leaving the spawn-helper parentless.
+            // Wait for its ack, with a short fallback so the probe never hangs.
+            setTimeout(() => finish({ ok: true }), 1500);
             return;
           }
           if (msg.type === 'error') { finish({ ok: false, reason: 'spawn-error', detail: msg.error }); return; }
@@ -355,7 +366,7 @@ function probeBridge(timeoutMs = 1500) {
       });
     });
     conn.on('error', () => finish({ ok: false, reason: 'connect-error' }));
-    setTimeout(() => finish({ ok: false, reason: 'timeout' }), timeoutMs);
+    setTimeout(() => finish(cleanupSent ? { ok: true } : { ok: false, reason: 'timeout' }), timeoutMs);
   });
 }
 
