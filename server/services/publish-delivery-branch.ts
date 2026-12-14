@@ -17,6 +17,19 @@ import { branchGit, ensureBranchOnOrigin, isPlainBranchName } from "./branch-on-
 import { CI_BASE_BRANCH, githubPort, type GithubPort } from "./ci-evidence";
 import { cardTag, closeOtherRounds } from "./ci-supersede";
 import type { GitRunner } from "./own-commits";
+import { isNodeMirror } from "./node-child-run";
+import type { Task } from "./task-shapes";
+
+/**
+ * A node's mirror of an origin card is never published from the node. The node runs
+ * agent code and holds no GitHub credential by design, so its push always fails and
+ * the review was refused forever (cards e2855f66, e36720a5 on 14/12/2026, retried every
+ * hour). The delivery travels back to the origin as a bundle, and the origin runs this
+ * same publish check on it before review (`publishNodeDelivery`).
+ */
+export function publishedByOrigin(card: Pick<Task, "claudeTaskId">): boolean {
+  return isNodeMirror(card);
+}
 
 /** `refusal` = null when nothing is to be refused; `prUrl` when a pull request exists for the branch. */
 export type PublishOutcome = { refusal: string | null; prUrl?: string };
