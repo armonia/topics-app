@@ -44,6 +44,12 @@ export interface CommandRunner {
   tails(processId: string): { stdout: string; stderr: string };
   /** The live groups that belong to scheduled jobs, whether or not the registry knows their row. */
   jobGroups(): { processId: string; jobId: string }[];
+  /**
+   * Runs one sweep as a single read of the world: the group registry is read
+   * once and each pid is asked to the kernel at most once. Optional: a runner
+   * without it answers every call afresh.
+   */
+  round?<T>(work: () => T): T;
 }
 
 export interface CommandActionOptions {
@@ -125,24 +131,29 @@ export function createCommandAction(db: Database, door: CommandEngineDoor, optio
       if (run.processRef) runner.stop(run.processRef);
     },
     sweep(instant) {
-      for (const run of openCommandRuns()) {
-        if (!run.processRef) continue;
-        const report = runner.report(run.processRef);
-        if (report) { closeFromReport(run.id, run.processRef, report); continue; }
-        if (runner.life(run.processRef) === "dead") {
-          // The code may have been written between the first read and the probe: a command that ended well is not lost.
-          const late = runner.report(run.processRef);
-          if (late) closeFromReport(run.id, run.processRef, late); else interrupt(run, job(run.jobId));
-          continue;
-        }
-        // Alive, or the probe did not answer: it is left running, and never started a second time.
-        applyTimeLimit(run, job(run.jobId), instant);
-      }
-      // A group of a scheduled job that no open run owns must not go on (run cancelled, `scripts.json` lost).
-      const owned = new Set(openCommandRuns().map(run => run.processRef));
-      for (const group of runner.jobGroups()) if (!owned.has(group.processId)) runner.stop(group.processId);
+      if (runner.round) runner.round(() => sweepRound(instant));
+      else sweepRound(instant);
     },
   };
+
+  function sweepRound(instant: Date) {
+    for (const run of openCommandRuns()) {
+      if (!run.processRef) continue;
+      const report = runner.report(run.processRef);
+      if (report) { closeFromReport(run.id, run.processRef, report); continue; }
+      if (runner.life(run.processRef) === "dead") {
+        // The code may have been written between the first read and the probe: a command that ended well is not lost.
+        const late = runner.report(run.processRef);
+        if (late) closeFromReport(run.id, run.processRef, late); else interrupt(run, job(run.jobId));
+        continue;
+      }
+      // Alive, or the probe did not answer: it is left running, and never started a second time.
+      applyTimeLimit(run, job(run.jobId), instant);
+    }
+    // A group of a scheduled job that no open run owns must not go on (run cancelled, `scripts.json` lost).
+    const owned = new Set(openCommandRuns().map(run => run.processRef));
+    for (const group of runner.jobGroups()) if (!owned.has(group.processId)) runner.stop(group.processId);
+  }
 
   return {
     executor,
