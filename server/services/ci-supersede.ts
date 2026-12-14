@@ -69,7 +69,7 @@ async function cancelLive(port: GithubPort, repo: string, head: string, keep: (r
 }
 
 /** The card's open pull requests on a head other than `branch` (never `main`, never `keep`): closed with `comment`, their live runs cancelled. */
-async function closeOtherRounds(
+export async function closeOtherRounds(
   port: GithubPort,
   input: { cwd: string; repo: string; taskId: string; branch: string; baseBranch: string; keep?: number; comment: string },
 ): Promise<SupersedeOutcome> {

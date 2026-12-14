@@ -5512,6 +5512,11 @@ When the redelivered commit is bit-identical to the head of one of the card's ow
 - **WHEN** the card is redelivered with the same commit X on a new branch
 - **THEN** that pull request SHALL be reused as-is and the verdict SHALL come from its CI run, with no push, no new pull request and no close
 
+#### Scenario: the draft opened when the card goes to review
+- **GIVEN** a card whose earlier rounds left draft pull requests tagged with its card tag on other branches
+- **WHEN** the board publishes the card's branch and opens (or finds) its draft
+- **THEN** the draft title SHALL carry the card tag (an existing draft of that branch without it SHALL be retitled), the card's drafts of earlier rounds SHALL be closed with a «superseded by» comment, and pull requests of other cards, untagged ones, `main` and the current branch SHALL NOT be touched
+
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 
 A card in `done` SHALL NOT go back to the queue: `release` with `requeue` SHALL leave its status as it is, and a system delivery or a deferral SHALL NOT move it. A remote run still alive when the card is closed SHALL be cancelled on the node and its `dispatchState` cleared, and a report or a bundle that arrives afterwards SHALL NOT reopen the card.
