@@ -202,6 +202,8 @@ test.describe("agents and jobs", () => {
     await expect(level).not.toContainText("Sessione che Topics conta già");
     await expect(level.getByTestId("agents-jobs-section-subagents")).toContainText("Sottoagente su acme-web");
     await expect(level.getByTestId("agents-jobs-section-queue")).toContainText("Rigenera gli screenshot della landing di acme-web");
+    // Where a delegated job runs is the hub's own word, said once: «sul cloud», never «Cloud · sul cloud».
+    await expect(level.getByTestId("agents-jobs-section-queue")).toContainText("sul cloud · acme-web");
     const flow = level.getByTestId("agents-jobs-section-workflows");
     await expect(flow).toContainText("Revisione di acme-web");
     // A live workflow the hub sees: one row, its agents counted and its tokens summed.
