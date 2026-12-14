@@ -132,7 +132,10 @@ describe("native-chat sweep", () => {
     const ws = await checkout("topic:turn-mid-remove");
     let turn = null as Promise<boolean> | null;
     const g = async (cwd: string, args: string[]) => {
-      if (args[0] === "worktree" && args[1] === "remove" && !turn) {
+      // Only the removal of THIS checkout: earlier tests leave idle checkouts in the same root,
+      // and readdir order is filesystem-dependent (ext4 on CI hashes it), so a leftover can be
+      // removed first. Firing on that one made the turn claim `ws` before it was judged.
+      if (args[0] === "worktree" && args[1] === "remove" && args[2] === ws && !turn) {
         // The turn asks while git removes; its tools run only after ensure resolves.
         turn = ensureIsolatedWorkspace(prod, "topic:turn-mid-remove", prod, { root }).then((p) => existsSync(join(p!, ".git")));
       }
