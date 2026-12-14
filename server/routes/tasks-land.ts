@@ -2,6 +2,7 @@
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
 import { hostname } from "node:os";
+import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
 import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
@@ -214,6 +215,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const settings = svc.getBoardSettings(projectId);
     return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: scheduledMinutes(projectId) > 0 };
   };
+  const waitStall = createLandStall({ maxMs: opts?.landWaitCapMs ?? 3 * 60 * 60_000 });
+  const handToPerson = landHandToPerson(svc, broadcastToAll);
   const autoLander = createAutoLander({
     read: (taskId, projectId) => {
       const got = svc.get(taskId, { projectId });
@@ -543,7 +546,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     let asked = 0;
     await ciPhase.sweepAfterLand(); // the `after` queue lives in memory (marks back in) and main's own CI is looked at
     const rows = svc.list({ scope: "all", status: "review", rootsOnly: true });
-    autoLander.forgetExcept(new Set(rows.map((t) => t.id)));
+    const inReview = new Set(rows.map((t) => t.id));
+    autoLander.forgetExcept(inReview);
+    // Same as the stale-base streak: a card back in review after hours starts a fresh wait, not one past the cap.
+    waitStall.keepOnly(inReview);
     // Arrival order, not `svc.list`'s own `updated_at DESC` (reviewer
     // feedback 27/11): a person who already said "land it" still goes first
     // within that stable order, ahead of cards nobody has looked at yet.
@@ -793,10 +799,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // again and asks the zero-job runs of this commit to run again), and the decision is kept.
       const noCiVerdict = unmeasured === CHECKS_NO_CI_VERDICT_STOP;
       const neverMeasured = unmeasured === CHECKS_NEVER_MEASURED_STOP;
-      const queuedTask = neverMeasured ? svc.get(taskId, { projectId })?.task : undefined;
+      const neverTask = neverMeasured ? svc.get(taskId, { projectId })?.task : undefined;
       // A delivery that reached review with no bar is not refused: the bar is queued on its commit
       // and the decision to land is kept, so the card lands by itself once the bar answers green.
-      if (queuedTask && unmeasuredInReview(queuedTask)) {
+      // Only a really queued bar waits: a card with a question for a person or no branch queues nothing (#3540).
+      const queuedTask = neverTask && unmeasuredInReview(neverTask) ? neverTask : undefined;
+      const notQueuedWhy = neverTask && !queuedTask ? barNotQueuedWhy(neverTask) : null;
+      if (queuedTask) {
         try { svc.setLandIntent({ taskId, who: "human" }); } catch { /* the measure is what matters */ }
         void remeasureInReview(queuedTask).catch((err) => console.warn(`[land] misura accodata fallita per ${taskId}:`, err));
       }
@@ -816,13 +825,22 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
               ? `CI senza verdetto su ${commit}: il land aspetta che risponda. ` +
                 "Una CI guasta non vale come verde, quindi niente è stato fuso; la decisione di atterrare è tenuta e la card " +
                 "atterra da sola appena la CI dà un esito verde. Per fondere comunque, usa «Landa comunque» sulla card."
-              : `Land rifiutato prima del merge su ${commit}: ${unmeasured}. La card resta in review.`,
+              : `Land rifiutato prima del merge su ${commit}: ${unmeasured}${notQueuedWhy ? ` (${notQueuedWhy})` : ""}. La card resta in review.`,
         });
         const fresh = svc.get(taskId, { projectId })?.task;
         if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
       } catch (err) { console.warn(`[land] nota di rifiuto non scritta per ${taskId}:`, err); }
-      return { outcome: "skipped", reason: unmeasured };
+      // A wait is not a refusal: a "skipped" here cleared card 654356a5's land intent (13/12), its PR sat a draft.
+      const waits = stillMeasuring || noCiVerdict || (neverMeasured && !!queuedTask);
+      // ...but not forever: after `landWaitCapMs` (3 hours) with no verdict, a person (`land-stall.ts`).
+      const wait = waitStall.round(taskId, waits);
+      if (!wait.retry) {
+        handToPerson(projectId, taskId, `il land aspetta un verdetto della barra dalle ${clock(wait.since)} (${wait.rounds} giri) e non arriva: ${unmeasured}`);
+        return { outcome: "skipped", reason: unmeasured };
+      }
+      return { outcome: waits ? "waiting" : "skipped", reason: notQueuedWhy ? `${unmeasured}: ${notQueuedWhy}` : unmeasured };
     }
+    waitStall.round(taskId, false);
     try {
       const recheck = landOpts?.recheck;
       const res = await autoMerge.tryMerge(taskId, task.text, {
@@ -850,19 +868,11 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       }
       // The pull request's checks are still running and GitHub merges it at the verdict: the next sweep asks the
       // automatic land again, which finds the PR merged and fast-forwards. Without this the commit stays "already offered".
-      // A land stopped on a stale base judged nothing: the next sweep offers the same commit again.
       if (res.status === "skipped" && res.code === "pull-request-waiting-ci") autoLander.forget(taskId);
-      // A land stopped on a stale base judged nothing: the next sweep offers the same commit again,
-      // up to a cap. A fetch that keeps failing is this machine's problem, so then a person is asked.
+      // A land stopped on a stale base judged nothing: retried, up to a cap, then a person (`land-stall.ts`).
       const stale = autoLander.staleBaseRound(taskId, res.status === "skipped" && res.code === "base-unrefreshed");
       if (!stale.retry && res.status === "skipped") {
-        const since = new Date(stale.since).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-        const why = `la macchina ${hostname()} non riesce ad aggiornare main dalle ${since} (${stale.rounds} land di fila fermi): ${res.reason}`;
-        try {
-          svc.setLandIntent({ taskId, who: null });
-          const asked = svc.update({ taskId, actor: "human", by: "system", projectId, patch: { humanAsk: `Land fermo: ${why.slice(0, 220)}` } });
-          broadcastToAll({ type: "task:updated", projectId, task: asked });
-        } catch (err) { console.warn(`[land] ${taskId.slice(0, 8)} non restituita a una persona:`, err); }
+        handToPerson(projectId, taskId, `la macchina ${hostname()} non riesce ad aggiornare main dalle ${clock(stale.since)} (${stale.rounds} land di fila fermi): ${res.reason}`);
       }
       // Il ramo era vecchio e il land l'ha riportato al passo con main da sé: è
       // un commit che nessun umano ha fatto, quindi lo si dice — e per PRIMO,
