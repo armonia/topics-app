@@ -89,12 +89,7 @@ export interface CreateWorktreeInput {
    * For mode `detached`: the ref to detach at.
    */
   baseRef: string;
-  /**
-   * Mode `branch` only: check out this EXISTING branch instead of creating
-   * `topics/<name>` from `baseRef`. A card that returns to its agent after its
-   * folder was freed gets its own branch back, with the row's lifecycle
-   * (land, GC, branch guard) unchanged; `baseRef` stays the recorded base.
-   */
+  /** Mode `branch`: check out this EXISTING branch (a card's own, revived) instead of a new `topics/<name>`. */
   resumeBranch?: string;
 }
 
