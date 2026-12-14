@@ -112,7 +112,7 @@ describe("publishedByOrigin", () => {
     expect(publishedByOrigin({ claudeTaskId: "node-run:e2855f66" })).toBe(true);
   });
   test("a board card of this server is published here", () => {
-    expect(publishedByOrigin({ claudeTaskId: null })).toBe(false);
+    expect(publishedByOrigin({ claudeTaskId: undefined })).toBe(false);
     expect(publishedByOrigin({ claudeTaskId: "other:1" })).toBe(false);
   });
 });

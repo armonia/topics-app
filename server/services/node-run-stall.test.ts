@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-77
+ */
 import { describe, expect, test } from "bun:test";
 import type { NodeRunReport } from "./node-client";
 import { NODE_STALL_MS, NODE_STALL_OBSERVE_MS, observeRun } from "./node-run-stall";
