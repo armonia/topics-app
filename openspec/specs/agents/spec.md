@@ -1102,6 +1102,19 @@ coordinator chat is excluded: it never puts a question on screen. The decision l
 - **WHEN** a woken turn asks
 - **THEN** no panel is broadcast, as in SUBAGENT-33
 
+### Requirement: SUBAGENT-36 — A spawn aimed at a folder that does not exist is refused with a 4xx
+
+`spawn_agent` SHALL answer 400 with the missing folder in the message when the working
+directory it would start in does not exist, before any git probe or process is paid for.
+`runGit` SHALL answer a failed git (code 127, with the reason) for a missing cwd instead of
+throwing: Bun words that case as `ENOENT posix_spawn 'git'`, which reads like a PATH problem
+and used to end as HTTP 500.
+
+#### Scenario: The cwd vanished
+- **GIVEN** a chat and a `cwd` that no longer exists
+- **WHEN** the chat calls `spawn_agent`
+- **THEN** the answer is a 4xx naming the folder, not a 500
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.
