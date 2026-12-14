@@ -86,7 +86,9 @@ describe("machines overview", () => {
     const cold = await timed();
     expect(cold.ms).toBeLessThan(2_000);
     const n1 = cold.o.machines.find((m) => m.id === "node-1")!;
-    expect(n1.reason).toBe("loading");
+    expect(n1.reason).toBeNull();
+    expect(n1.stale).toBe(true);
+    expect(n1.ageMs).toBeNull();
     expect(cold.o.machines.find((m) => m.id === "node-2")!.reason).toBe("unreachable");
 
     hang = false;

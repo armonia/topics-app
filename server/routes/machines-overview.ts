@@ -42,7 +42,7 @@ const SAMPLE_GAP_MS = 30_000;
 const MAX_SAMPLES = 720;
 /** A node's answer is reused this long so several windows polling do not become several calls to the node. */
 const REMOTE_TTL_MS = 10_000;
-/** A machine never read yet holds the first answer at most this long; past it the row says "loading" and fills in on the next poll. */
+/** A machine never read yet holds the first answer at most this long; past it the row is stale with no age and fills in on the next poll. */
 const REMOTE_FIRST_WAIT_MS = 1_500;
 
 type Identity = { hostname: string; ips: string[] };
@@ -60,7 +60,8 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
     ttlMs: REMOTE_TTL_MS,
     timeoutMs: REMOTE_TIMEOUT_MS + 500,
     firstWaitMs: REMOTE_FIRST_WAIT_MS,
-    fallback: () => ({ metrics: null, reason: "loading" }),
+    // No new reason the client would have to word: the row reads "stale" with a null age until the node answers.
+    fallback: () => ({ metrics: null, reason: null }),
     now,
     load: (id) => fetchRemote(id, baseUrls.get(id) ?? ""),
   });

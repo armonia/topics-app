@@ -109,7 +109,6 @@ const PROCESSES_IT: Dict = {
   'processes.remote.r.not_a_node': 'Nessun server Topics da interrogare',
   'processes.remote.r.powered_off': 'Il fornitore dice che è spento',
   'processes.remote.r.empty': 'Ha risposto senza una lettura',
-  'processes.remote.r.loading': 'Prima lettura in arrivo',
   'processes.remote.r.other': 'Ha risposto con un errore ({why})',
   'processes.remote.cost': 'Costo',
   'processes.remote.month': '/ mese',
