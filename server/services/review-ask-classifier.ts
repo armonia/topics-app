@@ -13,7 +13,7 @@
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { CHEAP_MODEL } from "./backlog-triage";
-import { askClassNeedsPerson, parseAskClass } from "../../shared/ask-class";
+import { askClassNeedsPerson, parseAskClass, SYSTEM_ASK_CLASS } from "../../shared/ask-class";
 
 export type AskOwner = "agent" | "person";
 
@@ -21,14 +21,6 @@ export type AskOwner = "agent" | "person";
 export const TECHNICAL_ASK_NOTE = "Decidi tu, con la consigliata"; // allow-italian: the agent-facing wording is the data
 
 /** How many times a card is sent back for the same kind of question before a person gets it. */
-/** Openings of the questions the server itself writes into `human_ask` (CI phase): they are notes, not an agent's technical choice. */
-export const SERVER_ASK_PREFIXES = ["Fase CI ferma:", "Tre giri nella fase CI"] as const; // allow-italian: the wording is the data
-
-export function isServerAsk(question: string): boolean {
-  const q = question.trim();
-  return SERVER_ASK_PREFIXES.some((p) => q.startsWith(p));
-}
-
 export const MAX_TECHNICAL_BOUNCES = 2;
 
 export interface AskClassifierDeps {
@@ -65,11 +57,16 @@ export function makeClassifierAsk(getProvider: typeof tryGetProvider = tryGetPro
   };
 }
 
-/** Who answers this question. A class the agent declared decides without a model call, except `system` and none. */
+/**
+ * Who answers this question. A declared class decides without a model call; only a question with no class is read.
+ * A `system` question was written by the server itself (automatic review, sight-ok hold, CI phase, land): it is
+ * never an agent's technical choice, so it stays with a person whatever its words say.
+ */
 export async function classifyAsk(question: string, askClass: string | null | undefined, deps: AskClassifierDeps = {}): Promise<AskOwner> {
   const q = question.trim();
   if (!q) return "person";
   const cls = parseAskClass(askClass);
+  if (cls === SYSTEM_ASK_CLASS) return "person";
   const byClass = cls ? askClassNeedsPerson(cls) : null;
   if (byClass !== null) return byClass ? "person" : "agent";
   try {
@@ -80,6 +77,17 @@ export async function classifyAsk(question: string, askClass: string | null | un
 /** The note that sends a technical question back to the agent that asked it. */
 export function technicalAskNote(question: string): string {
   return `${TECHNICAL_ASK_NOTE}: la tua domanda è una scelta tecnica, non serve una persona. Scegli l'opzione che consigli, applicala, scrivi nel thread cosa hai deciso e perché, poi rimetti in review senza domande. La domanda era: ${question.trim().slice(0, 400)}`; // allow-italian: the agent-facing wording is the data
+}
+
+/**
+ * May the sweep judge this question at all? Only when the server proved an agent wrote it: the `human_ask` written
+ * through an agent's door (`human_ask_by = agent`), or, with no `human_ask`, the question block of the agent's own
+ * comment. Anything else (the description line the automatic review writes, a person, the server, a row older than
+ * the origin column) stays with a person, whatever its words or its class say.
+ */
+export function askIsAgentsOwn(humanAsk: string | null | undefined, humanAskBy: string | null | undefined): boolean {
+  if (!(humanAsk ?? "").trim()) return true;
+  return humanAskBy === "agent";
 }
 
 /** The question a review card waits on: its own field, else the block of the agent's last word. */

@@ -1,0 +1,11 @@
+-- Who wrote the question for the person (`human_ask`), as the server proved it.
+--
+-- `agent` only when the server saw it come from an agent: a `human_ask` written
+-- through an agent's door, or the question block of an agent's comment. NULL for
+-- everything else: a person, the server's own notes, the «aspetta:» line of the
+-- description (the automatic review script writes it), and every row older than
+-- this column. Only an `agent` question may be judged technical and sent back to
+-- the agent: anything else stays with a person (fail closed).
+--
+-- Never read from a request body: the server derives it from the caller.
+ALTER TABLE tasks ADD COLUMN human_ask_by TEXT;
