@@ -89,6 +89,7 @@ export const PROJECT_WORDS = new Set([
   // boottime: Linux CLOCK_BOOTTIME, the clock that counts suspend, which the primary lease measures on (`server/lib/primary-lease-clocks.ts`, MACHINE-26).
   "boottime",
   // daticert: the provider's statement file inside a PEC envelope (`daticert.xml`), named in `server/mail/inbox/pec-verify.ts`.
+  // daticert: the provider's statement file inside a PEC envelope (`daticert.xml`), named in `scripts/mail-adapters/pec-verify.ts`.
   "daticert",
   // etag: the HTTP entity tag header, cached for conditional GitHub reads (`server/services/ci-evidence.ts`).
   "etag",
