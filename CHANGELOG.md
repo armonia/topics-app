@@ -2,6 +2,15 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.123 — 2026-12-14
+
+### Sotto il cofano
+- Pannelli macchine istantanei: si risponde con l'ultimo dato e si rinfresca dietro (#3569)
+- chi aspetta la barra risponde waiting, tetto unico in land-stall.ts, test che cadono se si toglie una condizione (#3540, su main dopo #3535 e #3552) (#3540)
+- Il browser non scansiona più tutta la tabella topics a ogni navigazione (#3575)
+- topics/novel-dogwood (#3472)
+- con la merge queue accesa un e2e-ci non misurato entra in review (#3574)
+
 ## 2.5.122 — 2026-12-14
 
 ### Correzioni
