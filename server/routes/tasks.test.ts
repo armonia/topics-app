@@ -2016,7 +2016,7 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "lavoro" }))!.json();
     await call(router, "POST", `/api/sessions/s1/tasks/${t.id}/comments`, { content: "consegnato" });
     await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { status: "review", summary: "riassunto della consegna" });
-    const ok = (await call(router, "POST", `/api/boards/${t.projectId}/tasks/${t.id}/review`, { decision: "approve" }))!;
+    const ok = (await call(router, "POST", `/api/boards/${t.projectId}/tasks/${t.id}/review`, { decision: "approve" }, { "X-Topics-Action-Origin": "interface" }))!;
     expect((await ok.json()).status).toBe("done");
     return { id: t.id, pid: t.projectId };
   }

@@ -1,9 +1,8 @@
 /**
- * A rejection sent through the board route WITHOUT the interface marker (an
- * MCP tool, a script) must still reach the agent as a rejection. The row it
- * writes has to carry the human author, or `pendingHumanReopen` cannot find it
- * after a restart. Goes through the route so it turns red if the author ever
- * starts to vary with the caller.
+ * A person's rejection (the interface) writes the human author, so
+ * `pendingHumanReopen` finds it after a restart. Since 2026-12-14 a rejection
+ * WITHOUT the interface marker (an MCP tool, a script) is signed by an agent
+ * (`requestSigner`): it must not read as Attilio's decision.
  *
  * @covers KANBAN-113
  */
@@ -22,16 +21,19 @@ beforeEach(() => {
   db.run("CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, role TEXT, content TEXT, timestamp TEXT, blocks TEXT)");
 });
 
-test("a reject with no interface header is still the human's rejection", async () => {
+for (const c of [
+  { name: "the interface", headers: { "X-Topics-Action-Origin": "interface" }, author: "user", origin: "interface", pending: true },
+  { name: "an unmarked caller", headers: {}, author: "agent", origin: "api", pending: false },
+] as const) test(`a reject from ${c.name} is signed ${c.author}`, async () => {
   const router = createTasksRouter(makeCtx(db, []), undefined, { listProjectDirs: () => [REPO] });
   const t = await (await call(router, "POST", `/api/boards/${PID}/tasks`, { text: "feature" }))!.json();
   db.run("INSERT INTO topics (id, session_key) VALUES ('tp1', 'topic:tp1')");
   db.run("UPDATE tasks SET status = 'review', assigned_topic_id = 'tp1' WHERE id = ?", [t.id]);
-  const res = await call(router, "POST", `/api/boards/${PID}/tasks/${t.id}/review`, { decision: "reject", comment: "rifai la parte due" }, {});
+  const res = await call(router, "POST", `/api/boards/${PID}/tasks/${t.id}/review`, { decision: "reject", comment: "rifai la parte due" }, c.headers);
   expect(res!.status).toBe(200);
   const row = db.prepare("SELECT author, origin FROM task_comments WHERE task_id = ? AND content = ?").get(t.id, "rifai la parte due") as { author: string; origin: string };
-  expect(row.origin).toBe("api");
-  expect(row.author).toBe("user");
+  expect(row.origin).toBe(c.origin);
+  expect(row.author).toBe(c.author);
   const pending = createTaskService(db).pendingHumanReopen({ taskId: t.id });
-  expect(pending?.text).toBe("rifai la parte due");
+  expect(pending?.text ?? null).toBe(c.pending ? "rifai la parte due" : null);
 });

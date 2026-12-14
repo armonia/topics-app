@@ -36,7 +36,7 @@ export function resolveCreatedBy(req: Request, body: { createdBy?: unknown } | n
  * still an agent (see `resolveCreatedBy` above).
  */
 export function isInterfaceRequest(req: Request): boolean {
-  return !agentAuthOk(req) && !carriesAgentCredential(req.headers) && req.headers.get("X-Topics-Action-Origin") === "interface";
+  return !agentAuthOk(req) && req.headers.get("X-Topics-Action-Origin") === "interface";
 }
 
 /** The signature a person writes with: `by`, `author`, the status row. */
@@ -51,7 +51,9 @@ export const PERSON_SIGNER = "user";
  * loopback and they read «reopened by you».
  */
 export function requestSigner(req: Request): string {
-  return isInterfaceRequest(req) ? PERSON_SIGNER : AGENT_AUTHOR;
+  // Stricter than `isInterfaceRequest`: any credential header, valid or not, signs as an agent
+  // (the interface never sends one), while `created_by` keeps reading only valid tokens.
+  return isInterfaceRequest(req) && !carriesAgentCredential(req.headers) ? PERSON_SIGNER : AGENT_AUTHOR;
 }
 
 /**
