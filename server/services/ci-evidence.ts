@@ -566,7 +566,7 @@ export type PullRequestState = {
   checksGreen?: boolean;
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
-export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean };
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string };
 
 type Spawned = { code: number; out: string; err: string };
@@ -786,16 +786,16 @@ export function githubPort(): GithubPort {
     queueState: (cwd, repo, branch) => {
       const [owner, name] = repo.split("/");
       return call(["gh", "api", "graphql",
-        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
+        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state baseRefName headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
         "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
-        type Node = { number: number; state: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
-        const parsed = JSON.parse(o) as { data?: { repository?: { pullRequests?: { nodes?: Node[] } } | null } };
+        type Node = { number: number; state: string; baseRefName?: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
+        const parsed = JSON.parse(o) as { data?: { repository?: { defaultBranchRef?: { name?: string } | null; pullRequests?: { nodes?: Node[] } } | null } };
         const nodes = parsed.data?.repository?.pullRequests?.nodes;
         if (!nodes) throw new Error("no pull requests in the answer");
         const p = nodes[0]; if (!p) return null;
         const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
         const last = p.timelineItems?.nodes?.at(-1)?.__typename;
-        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent" };
+        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name };
       });
     },
     disableAutoMerge: (cwd, repo, pr) => call(

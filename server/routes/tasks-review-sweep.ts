@@ -29,6 +29,8 @@ export interface ReviewSweepDeps {
   maxConcurrent?: number;
   /** Where the measure count lives, so it outlives a restart. Required: a silent in-memory fallback would lose it. */
   remeasureStore: RemeasureStore;
+  /** Does GitHub already hold a finished, fully green CI run for this card's delivered commit? Read fresh, never cached. */
+  githubCiGreen?: (t: Task) => Promise<boolean>;
 }
 
 export interface RemeasureRecord { commit: string; at: number; tries: number }
@@ -124,6 +126,8 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
   // second serialization `reviewMeasuring: string | null` used to add on top
   // of the checks gate's own `maxConcurrent` semaphore.
   const reviewMeasuring = new Set<string>();
+  /** Commits whose green CI on GitHub already earned one more measure (in memory: a restart may grant it again). */
+  const reread = new Set<string>();
 
   async function remeasureInReview(t: Task): Promise<void> {
     const now = Date.now();
@@ -133,6 +137,14 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
     const same = prev?.commit === t.deliveryCommit;
     const tries = same ? prev!.tries + 1 : 1;
     if (tries > REVIEW_REMEASURE_TRIES) {
+      // The verdict the board kept may be stale (a reader fixed after those measures): GitHub is asked again
+      // before the card is sent back or a person is asked. One more round per commit, never a loop.
+      if (t.deliveryCommit && !reread.has(`${t.id}:${t.deliveryCommit}`) && (await deps.githubCiGreen?.(t).catch(() => false))) {
+        reread.add(`${t.id}:${t.deliveryCommit}`);
+        reviewRemeasures.set(t.id, { commit: t.deliveryCommit, at: now, tries: 0 });
+        lastAttemptAt.delete(t.id);
+        return;
+      }
       if (!(t.humanAsk ?? "").trim() && deps.reviewerCovers?.(t.projectId)) {
         // Send back once per commit: the count stays above the cap, so the next sweep lands here again and must not repeat it.
         if (t.deliveryCommit && prev && prev.tries <= REVIEW_REMEASURE_TRIES + 1) {

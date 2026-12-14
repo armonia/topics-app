@@ -4,3 +4,11 @@
 # gate changes on purpose. Only lines added against origin/main count: old lines declare nothing, prune at will.
 merge_group: gates-2 step Wait for an empty merge queue before the release bump (bot-push-main) runs differently
 push: gates-2 step Wait for an empty merge queue before the release bump (bot-push-main) runs differently
+merge_group: e2e step Restore the apt packages of the Playwright browsers runs differently
+merge_group: e2e step pw-version runs differently
+merge_group: e2e step Restore the Playwright browsers changed
+merge_group: e2e step Build client, and install Playwright browsers (Chromium + WebKit) meanwhile changed
+push: e2e step Restore the apt packages of the Playwright browsers runs differently
+push: e2e step pw-version runs differently
+push: e2e step Restore the Playwright browsers changed
+push: e2e step Build client, and install Playwright browsers (Chromium + WebKit) meanwhile changed

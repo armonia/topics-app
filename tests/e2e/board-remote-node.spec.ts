@@ -99,6 +99,13 @@ async function silenceNode(request: any, taskId: string): Promise<void> {
  * change language finds the kanban pane already seeded, and adding a second one
  * would put two copies of every card in the DOM.
  */
+// A card queued behind another waits, so Todo folds it under the waiting group: open it.
+async function openWaitingGroup(page: Page) {
+  const toggle = page.getByTestId("kanban-todo-waiting-toggle");
+  await expect(toggle).toBeVisible({ timeout: 10000 });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function openProjectBoard(page: Page) {
   const section = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await section.count()) > 0 && (await section.getAttribute("aria-expanded")) === "false") {
@@ -244,6 +251,7 @@ test.describe.serial("Una card che gira su un nodo", () => {
 
     await page.goto("/");
     await openProjectBoard(page);
+    await openWaitingGroup(page);
     const cardEl = page.locator(`[data-task-card="${card.id}"]`);
     await expect(cardEl).toBeVisible({ timeout: 10000 });
 

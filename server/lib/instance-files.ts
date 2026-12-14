@@ -77,11 +77,11 @@ export const TOPIC_MEMORY: InstanceEntry = {
   kind: "state", prefix: "state", root: "state", base: "", path: "memory", type: "folder", accept: [`memory/${TOPIC_ID}\\.md`],
 };
 export const CLAUDE_CLOUD_RUNS: InstanceEntry = {
-  kind: "state", prefix: "state", root: "state", base: "", path: "claude-cloud-runs.json", type: "file", accept: ["claude-cloud-runs\\.json"],
+  kind: "state", prefix: "state", root: "state", base: "", path: ".state/claude-cloud-runs.json", type: "file", accept: ["\\.state/claude-cloud-runs\\.json"],
 };
 /** The messages the saving phase is holding back until the quota frees up: lost on the new primary, nobody would send them. */
 export const SAVING_HOLDS: InstanceEntry = {
-  kind: "state", prefix: "state", root: "state", base: "", path: "saving-holds.json", type: "file", accept: ["saving-holds\\.json"],
+  kind: "state", prefix: "state", root: "state", base: "", path: ".state/saving-holds.json", type: "file", accept: ["\\.state/saving-holds\\.json"],
 };
 /**
  * The key pair that signs every web push. The subscriptions travel in the DB,
@@ -89,7 +89,7 @@ export const SAVING_HOLDS: InstanceEntry = {
  * A secret: it lands owner-only like the node tokens.
  */
 export const VAPID_KEYS: InstanceEntry = {
-  kind: "state", prefix: "state", root: "state", base: "", path: "vapid-keys.json", type: "file", accept: ["vapid-keys\\.json"],
+  kind: "state", prefix: "state", root: "state", base: "", path: ".state/vapid-keys.json", type: "file", accept: ["\\.state/vapid-keys\\.json"],
 };
 /** The person's per-agent engine tuning. */
 export const AGENT_ENGINE: InstanceEntry = {

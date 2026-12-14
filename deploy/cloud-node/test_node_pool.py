@@ -26,6 +26,12 @@ class Realign(unittest.TestCase):
             self.cmds.append(cmd)
             if "healthz" in cmd:
                 return R(0, '{"losslessRestart":%s}' % ("true" if self.lossless else "false"))
+            if "merge-base --is-ancestor" in cmd:
+                return R(0)   # the Mac commit is on origin/main
+            if "git checkout -q" in cmd and "git checkout -q -B main " not in cmd:
+                # the node's production checkout stays on main: the post-checkout guard refuses a detached
+                # HEAD (10/12), and an escape past it leaves start-prod on its isolated fallback (13/12)
+                return R(1, "", "REFUSED: /home/topics/topics-app is the production checkout of Topics and stays on main.")
             return R(self.ssh_rc)
         np.ssh = fake_ssh
         np.mac = lambda method, path, body=None, timeout=30: self.patches.append(body["slots"])
@@ -145,8 +151,8 @@ class FakeNode:
         self.killmode = "control-group"   # as the loaded unit says
         self.reloads = self.restarts = 0
         self.checkouts = []               # (commit, exit code)
-        self.bundle_from = None           # what a bundle on the node would bring
-        self.refuse_bundle = False
+        self.origin = set()               # what origin/main holds after a fetch
+        self.broken = set()               # commits on origin whose checkout fails on the node
         self.dropin_unwritable = False
 
     def dropin(self):
@@ -188,19 +194,14 @@ class FakeNode:
                 self.reloads += 1
                 self.killmode = "process" if "KillMode=process" in (self.dropin() or "") else "control-group"
             return R(p.returncode, p.stdout, p.stderr)
-        if ".bundle" in cmd and "git fetch" in cmd:
-            if self.refuse_bundle:
-                return R(1, "", "fatal: bad bundle")
-            self.commits.add(self.bundle_from)
-            return R(0)
-        m = re.search(r"cat-file -e (\w+)", cmd)
+        m = re.search(r"git merge-base --is-ancestor (\w+) origin/main", cmd)
         if m:
-            # origin brings nothing the node does not already have
+            self.commits |= self.origin   # the fetch before it; everything the node has came from origin
             return R(0 if m.group(1) in self.commits else 1)
-        m = re.search(r"git checkout -q (\w+)", cmd)
+        m = re.search(r"git checkout -q -B main (\w+)", cmd)
         if m:
             c = m.group(1)
-            rc = 0 if c in self.commits else 128
+            rc = 0 if c in self.commits and c not in self.broken else 128
             self.checkouts.append((c, rc))
             if rc:
                 return R(rc, "", "fatal: unable to read tree")
@@ -217,15 +218,16 @@ class FakeNode:
 class LosslessRealign(unittest.TestCase):
     """@covers LOSSLESS-03
 
-    The pool makes the node's restart lossless before trusting it, carries the Mac commit to the node
-    even when it is only on the Mac, and realigns at full seats once the node is lossless."""
+    The pool makes the node's restart lossless before trusting it, moves the node's main to the Mac commit
+    once that commit is on origin/main (before, the node waits untouched), and realigns at full seats once
+    the node is lossless."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="np-", dir="/tmp")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.node = FakeNode(self.tmp)
         self.mac_commit, self.running = "mac1", 0
-        self.patches, self.scp, self.logs, self.bundles_made = [], [], [], []
+        self.patches, self.scp, self.logs = [], [], []
         self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "commit_of_mac", "tunnel_alive", "save_state", "log", "ST", "APP_DIR")}
         self.saved_run = np.subprocess.run
         np.ssh = self.node.ssh
@@ -250,10 +252,7 @@ class LosslessRealign(unittest.TestCase):
 
     def fake_run(self, args, **kwargs):
         out = ""
-        if args[0] == "git" and "bundle" in args and "create" in args:
-            open(args[args.index("create") + 1], "wb").close()
-            self.bundles_made.append(args[-1])
-        elif args[0] == "git" and "rev-parse" in args:
+        if args[0] == "git" and "rev-parse" in args:
             out = self.mac_commit + "\n"
         elif args[0] == "scp":
             self.scp.append(args)
@@ -263,10 +262,10 @@ class LosslessRealign(unittest.TestCase):
         np.ensure_permanent(self.state, self.fx)
         return self.state["slots"]["1"]
 
-    def test_todays_node_catches_up_to_a_commit_only_the_mac_has_and_then_never_loses_seats(self):
-        """No bridge in the server, control-group unit, 2 turns, the Mac commit not on origin: the 13-hour case."""
+    def test_todays_node_catches_up_to_the_mac_commit_and_then_never_loses_seats(self):
+        """No bridge in the server, control-group unit, 2 turns: the 13-hour case."""
         n, self.running = self.node, 2
-        n.bundle_from = "mac1"
+        n.origin.add("mac1")
         self.lap()
         self.assertEqual(n.head, "old", "turns in flight on a node that is not lossless yet: no restart")
         self.assertEqual(self.patches, [0], "no new cards: seats closed, the turns in flight finish")
@@ -276,12 +275,13 @@ class LosslessRealign(unittest.TestCase):
         self.running = 0
         sl = self.lap()
         self.assertEqual(n.head, "mac1", "reaches the Mac commit as soon as the turns of that moment are over")
-        self.assertEqual([rc for _, rc in n.checkouts], [0], "no exit 128: the commit came in a bundle")
+        self.assertEqual([rc for _, rc in n.checkouts], [0], "no exit 128")
         self.assertEqual(sl["aligned"], "mac1")
         self.assertEqual(self.patches, [0, self.slots], "closed while waiting, full seats back right after the restart")
         seats_moves = len(self.patches)
         # from here the node is lossless: a second commit, 2 turns in flight, realigns at once
-        self.mac_commit, n.bundle_from, self.running = "mac2", "mac2", 2
+        self.mac_commit, self.running = "mac2", 2
+        n.origin.add("mac2")
         self.lap()
         self.assertEqual(n.head, "mac2")
         self.assertEqual(len(self.patches), seats_moves, "seats do not move: lossless realign with turns in flight")
@@ -289,7 +289,8 @@ class LosslessRealign(unittest.TestCase):
         self.assertEqual(n.reloads, 1, "the drop-in was written once")
 
     def test_dropin_that_is_already_right_is_not_reloaded(self):
-        self.node.server_has_bridge, self.node.bundle_from = True, "mac1"
+        self.node.server_has_bridge = True
+        self.node.origin.add("mac1")
         self.lap()
         self.assertIn("KillMode=process", self.node.dropin())
         self.assertIn("Environment=TOPICS_AI_BRIDGE=1", self.node.dropin())
@@ -298,28 +299,37 @@ class LosslessRealign(unittest.TestCase):
         self.lap()
         self.assertEqual(self.node.reloads, 1, "no daemon-reload while the file is unchanged")
 
-    def test_commit_missing_on_origin_comes_in_a_bundle_and_the_bundle_goes(self):
-        self.node.bundle_from = "mac1"
-        self.node.server_has_bridge, self.node.killmode = True, "process"
-        self.lap()
-        self.assertEqual(self.node.head, "mac1")
-        self.assertEqual([rc for _, rc in self.node.checkouts], [0])
-        self.assertEqual(len(self.scp), 1)
-        self.assertEqual([f for f in os.listdir(self.tmp) if f.endswith(np.BUNDLE_SUFFIX)], [], "the local bundle is removed")
+    def test_a_mac_commit_not_on_origin_waits_without_touching_the_node(self):
+        """A land of the Mac not pushed yet: start-prod on the node would refuse it (13/12, restart every minute)."""
+        n = self.node
+        n.server_has_bridge, n.killmode = True, "process"
+        sl = self.lap()
+        sl = self.lap()
+        self.assertEqual((n.head, n.checkouts, n.restarts), ("old", [], 0), "no checkout, no restart")
+        self.assertEqual(self.patches, [], "seats untouched")
+        self.assertNotIn("align_failed", sl, "waiting is not a failure")
+        self.assertNotIn("behind_since", sl, "the clock behind does not run on a commit the node cannot serve")
+        self.assertEqual(sum("origin/main" in m for m in self.logs), 1, "said once, not every lap")
+        n.origin.add("mac1")   # the push after the land
+        sl = self.lap()
+        self.assertEqual((n.head, sl["aligned"]), ("mac1", "mac1"))
+        self.assertNotIn("waiting_origin", sl)
 
-    def test_commit_already_on_the_node_ships_nothing(self):
-        self.node.commits.add("mac1")
+    def test_commit_on_origin_ships_nothing(self):
+        self.node.origin.add("mac1")
         self.node.server_has_bridge, self.node.killmode = True, "process"
         self.lap()
         self.assertEqual(self.node.head, "mac1")
         self.assertEqual(self.scp, [])
 
     def test_a_failure_keeps_the_last_stderr_and_the_time_behind(self):
-        self.node.server_has_bridge, self.node.refuse_bundle = True, True
+        self.node.server_has_bridge = True
+        self.node.origin.add("mac1")
+        self.node.broken.add("mac1")
         self.state["slots"]["1"]["behind_since"] = 500
         sl = self.lap()
         self.assertEqual(sl["align_failed"], "mac1")
-        self.assertIn("bad bundle", sl["align_error"])
+        self.assertIn("unable to read tree", sl["align_error"])
         self.assertEqual(sl["behind_since"], 500, "the node is still behind: the clock is not reset")
         self.lap()
         self.assertEqual(self.state["slots"]["1"]["behind_since"], 500)
@@ -386,6 +396,7 @@ class LosslessRealign(unittest.TestCase):
     def test_a_drop_in_on_disk_but_never_loaded_is_reloaded_and_marks_the_node_pending(self):
         """#9: the file is already right, systemd never read it: no `written`, yet the node is not lossless."""
         n, self.running = self.node, 2
+        n.origin.add("mac1")
         os.makedirs(n.dir)
         with open(os.path.join(n.dir, "lossless.conf"), "w") as f:
             f.write(np.lossless_dropin())
@@ -446,6 +457,7 @@ class LosslessRealign(unittest.TestCase):
         order = []
         np.save_state = lambda s: order.append(("saved", bool(s["slots"]["1"].get("capped"))))
         np.mac = lambda method, path, body=None, timeout=30: order.append(("seats", body["slots"]))
+        self.node.origin.add("mac1")
         self.running = 2
         self.lap()
         self.assertEqual(order[:2], [("saved", True), ("seats", 0)])
@@ -1032,6 +1044,85 @@ class FakePrimary:
     def close(self):
         self.srv.shutdown()
         self.srv.server_close()
+
+
+class RealCheckout(unittest.TestCase):
+    """@covers LOSSLESS-03
+
+    The checkout the pool sends, run in a real production checkout with the real post-checkout guard and
+    the real live-checkout-check: HEAD stays on main and start-prod would serve it, also behind origin/main."""
+
+    REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+
+    IDENT = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+    def git(self, *args, cwd=None, env=None):
+        return subprocess.run(["git", "-C", cwd or self.app, *args], capture_output=True, text=True,
+                              env={**os.environ, **self.IDENT, **(env or {})})
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="np-real-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        origin, self.app = os.path.join(self.tmp, "origin.git"), os.path.join(self.tmp, "topics-app")
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin], check=True)
+        subprocess.run(["git", "clone", "-q", origin, self.app], check=True, capture_output=True)
+        self.shas = []
+        for i in range(3):
+            self.git("commit", "-q", "--allow-empty", "-m", f"c{i}")
+            self.shas.append(self.git("rev-parse", "HEAD").stdout.strip())
+        self.git("push", "-q", "origin", "main")
+        self.git("config", "topics.production", "true")
+        hook = os.path.join(self.app, ".git", "hooks", "post-checkout")
+        shutil.copy(os.path.join(self.REPO, "scripts", "git-hooks", "live-checkout-post-checkout"), hook)
+        os.chmod(hook, 0o755)
+
+    def sent_checkout(self, c):
+        """The git part of the command the pool sends to the node for commit `c`."""
+        cmds = []
+        saved = {k: getattr(np, k) for k in ("ssh", "slot_busy", "mac", "log")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in saved.items()])
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: (cmds.append(cmd), R(0, '{"losslessRestart":true}'))[1]
+        np.slot_busy = lambda m, running_only=False: 0
+        np.mac, np.log = (lambda *a, **k: None), (lambda m: None)
+        np.align_permanent({"machine_id": "m1", "aligned": "old", "slots": 3}, "1.2.3.4", "1", c, 0, now=1000)
+        sent = [x for x in cmds if "git checkout" in x]
+        self.assertEqual(len(sent), 1, cmds)
+        return re.search(r"cd topics-app && (git checkout [^&]+?) &&", sent[0]).group(1)
+
+    def check(self):
+        env = {**os.environ, "TOPICS_PRODUCTION_CHECK": "1", "TOPICS_GATE_NO_NOTIFY": "1", "HOME": self.tmp}
+        return subprocess.run(["bash", os.path.join(self.REPO, "scripts", "live-checkout-check.sh"), self.app],
+                              capture_output=True, text=True, env=env)
+
+    def test_realign_to_an_older_origin_commit_stays_servable(self):
+        cmd = self.sent_checkout(self.shas[1])
+        r = subprocess.run(cmd, shell=True, cwd=self.app, capture_output=True, text=True,
+                           env={k: v for k, v in os.environ.items() if k != "TOPICS_LIVE_CHECKOUT_OK"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.git("symbolic-ref", "--short", "HEAD").stdout.strip(), "main")
+        self.assertEqual(self.git("rev-parse", "HEAD").stdout.strip(), self.shas[1])
+        c = self.check()
+        self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
+
+    def test_the_old_detached_checkout_is_what_start_prod_refused(self):
+        """The bench above is not vacuous: the 13/12 command leaves a checkout the check refuses."""
+        self.git("checkout", "-q", self.shas[1], env={"TOPICS_LIVE_CHECKOUT_OK": "1"})
+        c = self.check()
+        self.assertEqual(c.returncode, 1)
+        self.assertIn("HEAD staccato", c.stdout)
+
+
+class SnapshotAlign(unittest.TestCase):
+    """A node born from a snapshot aligns with main on the Mac commit, never a detached HEAD: start-prod
+    would serve an isolated fallback with no daemon state and the pool would restart it every minute."""
+
+    def test_snapshot_node_moves_main_to_the_mac_commit(self):
+        saved = np.commit_of_mac
+        self.addCleanup(setattr, np, "commit_of_mac", saved)
+        np.commit_of_mac = lambda: "abc123"
+        script = np.from_snapshot_user_data()
+        self.assertIn("git checkout -q -B main abc123 ", script)
+        self.assertNotIn("TOPICS_LIVE_CHECKOUT_OK", script)
 
 
 class Uplink(unittest.TestCase):

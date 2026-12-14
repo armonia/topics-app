@@ -347,6 +347,17 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **THEN** la decisione SHALL richiedere un numero minimo di righe distintive
   cercate, sotto il quale la risposta è «non decidibile» e non «fuori»
 
+#### Scenario: PR della board unita con squash, ramo pari a main o cancellato
+- **GIVEN** una card in review la cui PR della board è unita con squash, con il
+  ramo poi pari a `main` oppure cancellato
+- **WHEN** una persona la approva o chiede «Landa su main»
+- **THEN** la card SHALL chiudersi `done` con verdetto `landed` solo se GitHub dice
+  MERGED e la testa della PR è il commit consegnato o discende da lui, senza misura
+  di integrazione e senza la nota «Niente da atterrare»
+- **AND** una seconda approvazione NON SHALL rilanciare il land
+- **AND** con GitHub muto, una PR aperta o una testa estranea la card SHALL restare
+  in review, mai `landed`
+
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
 Il land SHALL essere serializzato per repository: tutte le fusioni toccano lo
@@ -654,6 +665,12 @@ consegnato non c'è in questo checkout (un impianto dal nodo fallito).
 #### Scenario: impianto fallito
 - **GIVEN** una card rimandata indietro il cui giro sul nodo torna senza impianto
 - **THEN** il land NON SHALL atterrare il ramo del giro precedente
+
+#### Scenario: PR del ramo già unita con squash, main locale indietro
+- **GIVEN** una consegna che è un merge di riallineamento, la PR di quel ramo unita con squash su GitHub e il main del checkout non ancora aggiornato
+- **WHEN** il land non trova niente da portare
+- **THEN** il commit SHALL contare come su main solo se GitHub dice MERGED e la testa della PR è il commit consegnato o discende da lui
+- **AND** se GitHub non risponde, la PR è aperta o la sua testa non porta il commit, il land SHALL rifiutare con `not-on-main`
 
 ### Requirement: LAND-19 — Un worktree usa-e-getta tagliato a metà non blocca il land
 

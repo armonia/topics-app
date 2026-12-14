@@ -36,7 +36,21 @@ export async function landingFiles(
     const commit = await run(repoPath, ["rev-parse", "--verify", "--quiet", `${target}^{commit}`]);
     if (commit.code === 0 && commit.stdout.trim()) end = commit.stdout.trim();
   }
-  const res = await run(repoPath, ["diff", "--name-only", "--no-renames", "-z", `refs/heads/${mainRef}...${end}`, "--"]);
+  // The base is the newer of the local main and origin's main. When the land goes
+  // through a remote merge queue nobody advances the local main: on 12/12 it was
+  // 203 commits behind, so every card carried those commits (158 files, 27 under
+  // client/src) and the sight-ok gate held server-only cards in review for hours.
+  // If the remote ref exists and the local main is its ancestor, the remote is the
+  // base; a local main that is ahead or diverged (a machine landing locally) stays.
+  // No fetch here: other watchers already keep origin/<mainRef> fresh.
+  let base = `refs/heads/${mainRef}`;
+  const remoteRef = `refs/remotes/origin/${mainRef}`;
+  const remote = await run(repoPath, ["rev-parse", "--verify", "--quiet", `${remoteRef}^{commit}`]);
+  if (remote.code === 0 && remote.stdout.trim()) {
+    const behind = await run(repoPath, ["merge-base", "--is-ancestor", base, remoteRef]);
+    if (behind.code === 0) base = remoteRef;
+  }
+  const res = await run(repoPath, ["diff", "--name-only", "--no-renames", "-z", `${base}...${end}`, "--"]);
   if (res.code !== 0) return null;
   return res.stdout.split("\0").filter((p) => p.length > 0);
 }

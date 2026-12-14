@@ -23,7 +23,7 @@ fn test_turn_prompt_uses_the_configured_owner_name() {
     // fake claude: saves its arguments and stdin, then fails so no model is ever reached
     let shim = dir.join("claude");
     let cap = dir.join("captured.txt");
-    std::fs::write(&shim, format!("#!/bin/bash\n{{ printf '%s\\n' \"$@\"; cat; }} >> '{}'\nexit 1\n", cap.display())).unwrap();
+    std::fs::write(&shim, format!("#!/bin/bash\n[ \"$1\" = --version ] && {{ echo '2.1.339 (Claude Code)'; exit 0; }}\n{{ printf '%s\\n' \"$@\"; cat; }} >> '{}'\nexit 1\n", cap.display())).unwrap();
     std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
     let o = Command::new(BIN)
         .args(["test-turn", "whatsapp:guest", "group", "--walled", "ciao"])

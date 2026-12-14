@@ -491,6 +491,142 @@ describe("land vs consegna — su git vero", () => {
     }
   }, 30_000);
 
+  /**
+   * Cards f7778c9f, bff04b52, 9bffca9a (13/12): the pull request of the branch
+   * was squash-merged on GitHub, but the checkout's main had not caught up yet,
+   * and the delivery is a realign merge. Only GitHub can say it landed.
+   */
+  describe("squash already merged on GitHub, local main behind", () => {
+    type Pr = Awaited<ReturnType<NonNullable<Parameters<typeof createTaskAutoMerge>[0]["pullRequestFor"]>>>;
+    function staleSquash(variant: "plain" | "extra-commit" | "pushed-after-merge" = "plain") {
+      const { root, repo, clone } = remoteCardRepo();
+      git(clone, "switch", "-q", "-c", "topics/meadow-reed");
+      commit(clone, "card.txt", "card work\n", "the card's own work");
+      commit(repo, "main.txt", "main moved\n", "main moves while the card is in review");
+      git(repo, "push", "-q", "origin", "main");
+      git(clone, "fetch", "-q", "origin");
+      git(clone, "merge", "-q", "--no-edit", "-m", "Riporta origin/main nel ramo prima del land", "origin/main");
+      let delivered = git(clone, "rev-parse", "HEAD");
+      // One more commit lands on the branch after the delivery, before the squash.
+      if (variant === "extra-commit") commit(clone, "late.txt", "follow-up\n", "a follow-up after the delivery");
+      git(clone, "push", "-q", "origin", "topics/meadow-reed");
+      // Local branch known here, as on the server, at the PR head.
+      git(repo, "fetch", "-q", "origin", "topics/meadow-reed:topics/meadow-reed");
+      const head = git(clone, "rev-parse", "HEAD");
+      // GitHub squashes the PR onto main; this checkout's local main never catches up.
+      git(clone, "switch", "-q", "main");
+      git(clone, "merge", "-q", "--squash", "topics/meadow-reed");
+      git(clone, "commit", "-q", "-m", "board: topics/meadow-reed (#3395)");
+      git(clone, "push", "-q", "origin", "main");
+      // The delivered commit is pushed to the branch only after the PR merged:
+      // the merged head cannot carry it.
+      if (variant === "pushed-after-merge") {
+        git(clone, "switch", "-q", "topics/meadow-reed");
+        delivered = commit(clone, "after.txt", "too late\n", "pushed after the merge");
+        git(clone, "push", "-q", "origin", "topics/meadow-reed");
+        git(repo, "fetch", "-q", "origin", "+topics/meadow-reed:topics/meadow-reed");
+      }
+      // GitHub deletes the merged head branch; the checkout drops its copy.
+      git(repo, "branch", "-q", "-D", "topics/meadow-reed");
+      return { root, repo, delivered, head };
+    }
+    const land = (repo: string, delivered: string, pr: () => Promise<Pr>) => createTaskAutoMerge({
+      resolveTaskMerge: () => null,
+      declaredDelivery: () => ({ repoPath: repo, branch: null }),
+      pullRequestFor: pr,
+    }).tryMerge("f7778c9f", "squash card", { branch: "topics/meadow-reed", commit: delivered });
+
+    test("MERGED pull request whose head carries the delivery: on main, not refused", async () => {
+      const { root, repo, delivered, head } = staleSquash();
+      try {
+        const res = await land(repo, delivered, async () => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault: true } }));
+        expect(res.status === "skipped" && res.code).toBe("no-branch");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("MERGED pull request whose head descends from the delivery (one more commit before the squash): on main", async () => {
+      const { root, repo, delivered, head } = staleSquash("extra-commit");
+      try {
+        expect(head).not.toBe(delivered);
+        const res = await land(repo, delivered, async () => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault: true } }));
+        expect(res.status === "skipped" && res.code).toBe("no-branch");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("delivery pushed after the PR merged, so not an ancestor of the merged head: refused, never on main", async () => {
+      const { root, repo, delivered, head } = staleSquash("pushed-after-merge");
+      try {
+        expect(head).not.toBe(delivered);
+        const res = await land(repo, delivered, async () => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "e3e4056", headRefOid: head, armed: false, dequeued: false, intoDefault: true } }));
+        expect(res.status === "skipped" && res.code).toBe("not-on-main");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("GitHub silent, PR still open, PR head unrelated, or merged into another branch: refused, never on main", async () => {
+      const { root, repo, delivered } = staleSquash();
+      try {
+        const other = git(repo, "rev-parse", "main~1");
+        for (const pr of [
+          async (): Promise<Pr> => ({ ok: false, error: "gh: network down" }),
+          async (): Promise<Pr> => { throw new Error("gh crashed"); },
+          async (): Promise<Pr> => ({ ok: true, value: null }),
+          async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "OPEN", mergeCommit: null, headRefOid: delivered, armed: true, dequeued: false } }),
+          async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "x", headRefOid: other, armed: false, dequeued: false, intoDefault: true } }),
+          async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "x", headRefOid: delivered, armed: false, dequeued: false, intoDefault: false } }),
+          async (): Promise<Pr> => ({ ok: true, value: { number: 3395, state: "MERGED", mergeCommit: "x", headRefOid: delivered, armed: false, dequeued: false } }),
+        ]) {
+          const res = await land(repo, delivered, pr);
+          expect(res.status === "skipped" && res.code).toBe("not-on-main");
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 60_000);
+  });
+
+  /**
+   * Card ee39c6ef: the card edits the top of a file, main edits its bottom, the
+   * realign merge brings that in, and the head is squashed onto main. The
+   * recorded delivery A holds the file without main's edit, so it no longer
+   * matches main by content, while the branch head does.
+   */
+  test("delivered commit predates a realign that was squashed: the branch head proves it landed", async () => {
+    const { root, repo, clone } = remoteCardRepo();
+    try {
+      const lines = (top: string, bottom: string) => `${top}\n${Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n")}\n${bottom}\n`;
+      commit(repo, "shared.txt", lines("top", "bottom"), "shared file");
+      git(repo, "push", "-q", "origin", "main");
+      git(clone, "fetch", "-q", "origin");
+      git(clone, "switch", "-q", "-c", "topics/realigned-squashed", "origin/main");
+      const delivered = commit(clone, "shared.txt", lines("top by card", "bottom"), "the card's own work");
+      git(clone, "push", "-q", "origin", "topics/realigned-squashed");
+
+      commit(repo, "shared.txt", lines("top", "bottom by main"), "main moves while the card is in review");
+      git(repo, "push", "-q", "origin", "main");
+      git(clone, "fetch", "-q", "origin");
+      git(clone, "merge", "-q", "--no-edit", "-m", "Riporta origin/main nel ramo prima del land", "origin/main");
+      git(clone, "push", "-q", "origin", "topics/realigned-squashed");
+
+      // The merge queue squashes the head onto main.
+      git(repo, "fetch", "-q", "origin");
+      git(repo, "merge", "-q", "--squash", "origin/topics/realigned-squashed");
+      git(repo, "commit", "-q", "-m", "squash of the card");
+      git(repo, "push", "-q", "origin", "main");
+
+      const res = await landRemoteCard(repo, { deliveryBranch: "topics/realigned-squashed", priorBranch: null }, delivered);
+
+      expect(res.status).toBe("nothing");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   test("no branch and the delivered commit already on main: still no-branch", async () => {
     const { root, repo } = remoteCardRepo();
     try {

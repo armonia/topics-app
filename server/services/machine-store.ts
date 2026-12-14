@@ -6,6 +6,7 @@
  * just refreshes `last_heartbeat_at` / `last_seen_at` / `status` on
  * subsequent calls.
  */
+import { cpuGateClosed } from "./dispatch-overflow";
 import type { Database } from "bun:sqlite";
 import { hostname, arch, platform } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -73,7 +74,7 @@ export interface MachineStore {
    * What a node said about itself on the last probe: its real version (written to the row) and the
    * coding models it can run (kept in memory, re-read every probe). `null` when the row is gone.
    */
-  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; freeDiskGb?: number | null; capabilities?: MachineCapabilities | null }): Machine | null;
+  recordReported(id: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; freeDiskGb?: number | null; cpuBusyPercent?: number | null; resourceReport?: boolean; capabilities?: MachineCapabilities | null }): Machine | null;
   /**
    * Say a node is offline NOW, whatever its last heartbeat: the cloud row has
    * no heartbeat of its own, and an account without an active cloud environment
@@ -182,15 +183,30 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
     if (Date.now() - r.at > 3 * 60_000) { reportedFreeDisk.delete(id); return undefined; }
     return r.gb;
   };
-  const reportedFreeMemory = new Map<string, { mb: number; at: number }>();
+  const reportedFreeMemory = new Map<string, { value: number; at: number }>();
+  /** CPU busy % each node last reported, with the same freshness rule as the RAM (MACHINE-35). */
+  const reportedCpu = new Map<string, { value: number; at: number }>();
+  /** The CPU gate of each node after hysteresis: closes at 60%, reopens under 50% (`cpuGateClosed`). */
+  const cpuClosedById = new Map<string, boolean>();
+  /** Nodes whose daemon declared `resourceReport: 1` on its last probe (MACHINE-35). */
+  const declaresReport = new Set<string>();
+  /** When the older of a node's fresh RAM and CPU readings arrived; absent when either is missing. */
+  const resourcesAt = (id: string): number | undefined => {
+    const mem = freshFreeMemory(id) !== undefined ? reportedFreeMemory.get(id)?.at : undefined;
+    const cpu = freshCpu(id) !== undefined ? reportedCpu.get(id)?.at : undefined;
+    return mem !== undefined && cpu !== undefined ? Math.min(mem, cpu) : undefined;
+  };
   /** A RAM reading older than this is dropped: declared slots apply again. */
   const FREE_MEMORY_TTL_MS = 3 * 60_000;
-  const freshFreeMemory = (id: string): number | undefined => {
-    const r = reportedFreeMemory.get(id);
+  /** A node reading still fresh, or undefined (and forgotten) once older than the TTL. */
+  const freshReading = (readings: Map<string, { value: number; at: number }>, id: string): number | undefined => {
+    const r = readings.get(id);
     if (!r) return undefined;
-    if (Date.now() - r.at > FREE_MEMORY_TTL_MS) { reportedFreeMemory.delete(id); return undefined; }
-    return r.mb;
+    if (Date.now() - r.at > FREE_MEMORY_TTL_MS) { readings.delete(id); return undefined; }
+    return r.value;
   };
+  const freshFreeMemory = (id: string) => freshReading(reportedFreeMemory, id);
+  const freshCpu = (id: string) => freshReading(reportedCpu, id);
 
   // Prepared on first use: a database older than the column answers null instead of failing the store.
   let reportStatements: { get: ReturnType<Database["prepare"]>; set: ReturnType<Database["prepare"]> } | null = null;
@@ -232,6 +248,9 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       ...(reportedCapabilities.has(row.id) ? { capabilities: reportedCapabilities.get(row.id)! } : {}),
       ...(freshFreeMemory(row.id) !== undefined ? { freeMemoryMb: freshFreeMemory(row.id)! } : {}),
       ...(freshFreeDisk(row.id) !== undefined ? { freeDiskGb: freshFreeDisk(row.id)! } : {}),
+      ...(freshCpu(row.id) !== undefined ? { cpuBusyPercent: freshCpu(row.id)!, cpuClosed: cpuClosedById.get(row.id) ?? true } : {}),
+      ...(resourcesAt(row.id) !== undefined ? { resourcesAtMs: resourcesAt(row.id)! } : {}),
+      ...(declaresReport.has(row.id) ? { resourceReport: true } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -334,8 +353,14 @@ export function createMachineStore(db: Database, baseDir: string): MachineStore 
       if (input.version) stmts.setVersion.run(input.version, id);
       if (input.models) reportedModels.set(id, [...input.models]);
       if (input.capabilities) reportedCapabilities.set(id, input.capabilities);
-      if (input.freeMemoryMb != null) reportedFreeMemory.set(id, { mb: input.freeMemoryMb, at: Date.now() });
+      if (input.freeMemoryMb != null) reportedFreeMemory.set(id, { value: input.freeMemoryMb, at: Date.now() });
       else if (input.freeMemoryMb === null) reportedFreeMemory.delete(id);
+      if (input.resourceReport === true) declaresReport.add(id);
+      else if (input.resourceReport === false) declaresReport.delete(id);
+      if (input.cpuBusyPercent != null) {
+        reportedCpu.set(id, { value: input.cpuBusyPercent, at: Date.now() });
+        cpuClosedById.set(id, cpuGateClosed(input.cpuBusyPercent, cpuClosedById.get(id) ?? true));
+      } else if (input.cpuBusyPercent === null) { reportedCpu.delete(id); cpuClosedById.delete(id); }
       if (input.freeDiskGb != null) reportedFreeDisk.set(id, { gb: input.freeDiskGb, at: Date.now() });
       else if (input.freeDiskGb === null) reportedFreeDisk.delete(id);
       const row = stmts.getById.get(id);

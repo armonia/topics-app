@@ -2,6 +2,7 @@
  * Clock, ids, row lookups, comment mapping and the small guards every other task-service module leans on.
  */
 
+import { asksSightOk } from "../visual-ok-gate";
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts } from "../tasks";
 import type { TaskService } from "../tasks";
@@ -503,6 +504,7 @@ function getTaskRow(taskId: string): any {
     // A card that reaches the person says what it asks (10/11, `solido`: three cards in review with no question)
     // A question the server composes itself (the fallback) is `system`; the agent's own stays as it was declared.
     if (!humanAsk) { humanAsk = reviewAskFallback(row, fallback); askClass = humanAsk ? SYSTEM_ASK_CLASS : null; }
+    if (humanAsk && row.land_intent === "human" && asksSightOk(humanAsk)) humanAsk = null;
     if (row.stage == null && row.human_ask == null && !humanAsk) return;
     db.prepare("UPDATE tasks SET stage = NULL, human_ask = ?, human_ask_class = ? WHERE id = ?").run(humanAsk, humanAsk ? askClass : null, taskId);
   }
