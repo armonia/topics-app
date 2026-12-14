@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { CLOCK_BOOTTIME, CLOCK_MONOTONIC, clocksFor, systemClocks, type ElapsedClocks } from "./primary-lease-clocks";
+import { CLOCK_BOOTTIME, clocksFor, systemClocks, type ElapsedClocks } from "./primary-lease-clocks";
 import {
   createS3LeaseStore, leaseConfigFromEnv, parseLeaseObject, signS3Request,
   type LeaseObject, type LeaseRead, type LeaseStore, type LeaseWrite, type WriteCondition,
@@ -24,6 +24,9 @@ import {
 import { isBootHoldActive } from "./primary-role";
 
 // --- Fakes -------------------------------------------------------------------
+
+/** Linux `clock_gettime` id of the clock that stops during a suspend. */
+const CLOCK_MONOTONIC = 1;
 
 /** One machine's kernel clocks. `run` is time passing with the system awake. */
 class FakeMachine {
@@ -441,7 +444,7 @@ describe("MACHINE-26 R2 lento per il server", () => {
     const resigned = s.alarms.find((a) => a.kind === "resigned");
     expect(resigned?.message).toContain("bun run primary claim --force");
     expect(s.view.writes.some((w) => w.lease.state === "dimesso")).toBe(true);
-    // The 'dimesso' write failed, and the ETag did not move: a claim goes through.
+    // The the resigned state write failed, and the ETag did not move: a claim goes through.
     const etag = bucket.object!.etag;
     const claim = await claimPrimaryLease({ store: bucket.view(mac), clocks: mac.clocks, machineId: "mac", sleep: async (ms) => mac.run(ms) });
     expect(claim.ok).toBe(true);

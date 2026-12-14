@@ -22,7 +22,7 @@
  *
  * Slow store: an alarm after 2 failed renewals in a row; when, over a window
  * of lease + margin, the lease was valid less than half of the time, the
- * holder stops renewing and writes `dimesso` (informative only). Nobody
+ * holder stops renewing and writes the resigned state (informative only). Nobody
  * claiming, it resumes by itself after the store answered well for a whole
  * window, with the next epoch and `If-Match` on the last ETag it saw.
  *
@@ -31,8 +31,7 @@
  */
 import { systemClocks, type ElapsedClocks } from "./primary-lease-clocks";
 import {
-  createS3LeaseStore, leaseConfigFromEnv, parseCredentials,
-  type LeaseObject, type LeaseRead, type LeaseStore, type LeaseWrite, type WriteCondition,
+  createS3LeaseStore, leaseConfigFromEnv, parseCredentials, type LeaseObject, type LeaseStore, type LeaseWrite,
 } from "./primary-lease-store";
 
 export const LEASE_MS = 5 * 60_000;
@@ -141,6 +140,7 @@ export type LeaseSendOutcome =
  * After a change of primary: the sends whose row says "sending" or
  * "uncertain" are NOT sent again, by the new primary either. They become
  * warnings for a person.
+ * @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease.
  */
 export function sendsToReview<T extends { id: string; state: string }>(rows: T[]): T[] {
   return rows.filter((r) => r.state === "sending" || r.state === "uncertain");
@@ -307,7 +307,7 @@ export class PrimaryLease {
 
   /**
    * A planned switch from the holder: the object names the receiving machine at
-   * the next epoch, `in_corso`. From that write on this server is not the
+   * the next epoch, the in-progress state. From that write on this server is not the
    * primary; it resumes only if the transfer stalls (`tick`).
    */
   async handOver(toMachineId: string): Promise<{ ok: true; epoch: number } | { ok: false; reason: string }> {
@@ -606,8 +606,9 @@ export type ClaimOutcome =
 /**
  * `primary claim`: wait until the same ETag stayed still for lease + margin on
  * this machine's own elapsed time (unless `force`, by hand), then write the
- * next epoch `in_corso` with `If-Match` on it. Of two claims on the same ETag
+ * next epoch the in-progress state with `If-Match` on it. Of two claims on the same ETag
  * only one write lands; the other stops before touching anything.
+ * @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease.
  */
 export async function claimPrimaryLease(deps: ClaimDeps, opts: { force?: boolean } = {}): Promise<ClaimOutcome> {
   const { store, clocks } = deps;
@@ -638,7 +639,7 @@ export async function claimPrimaryLease(deps: ClaimDeps, opts: { force?: boolean
   return beginTransfer(deps, prior.etag, next);
 }
 
-/** The receiver of a planned switch picks up the `in_corso` the holder wrote for it, renewing it at once. */
+/** The receiver of a planned switch picks up the the in-progress state the holder wrote for it, renewing it at once. @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease. */
 export async function adoptTransfer(deps: Omit<ClaimDeps, "sleep">): Promise<ClaimOutcome> {
   const { store, clocks } = deps;
   if (!clocks) return { ok: false, reason: "no_clock" };
@@ -660,9 +661,9 @@ async function beginTransfer(deps: Omit<ClaimDeps, "sleep">, ifMatch: string, ne
 }
 
 /**
- * A transfer under way on the receiving machine: `in_corso`, renewed with
+ * A transfer under way on the receiving machine: the in-progress state, renewed with
  * `If-Match` while the DB is restored. Nothing is written in the DB before
- * `finish` landed `fatto`.
+ * `finish` landed the done state.
  */
 export class LeaseTransfer {
   constructor(
@@ -677,7 +678,7 @@ export class LeaseTransfer {
   /** Never: the DB is written only by the holder `finish` returns. */
   mayWriteDb(): false { return false; }
 
-  /** The `in_corso` is still ours and fresh: renewed less than a lease ago, clocks in agreement. */
+  /** The the in-progress state is still ours and fresh: renewed less than a lease ago, clocks in agreement. */
   isAlive(): boolean {
     const clocks = this.deps.clocks;
     if (!clocks) return false;
@@ -689,7 +690,7 @@ export class LeaseTransfer {
     return (await this.write({ ...this.lease, seq: this.lease.seq + 1 })) !== null;
   }
 
-  /** Writes `fatto`; on success the returned holder is the primary. Null when the ETag moved (the old primary resumed). */
+  /** Writes the done state; on success the returned holder is the primary. Null when the ETag moved (the old primary resumed). */
   async finish(holderDeps: Omit<PrimaryLeaseDeps, "store" | "clocks" | "machineId">): Promise<PrimaryLease | null> {
     const done = await this.write({ epoch: this.lease.epoch, machineId: this.deps.machineId, state: "fatto", seq: this.lease.seq + 1 });
     if (!done) return null;
@@ -712,12 +713,11 @@ export class LeaseTransfer {
   }
 }
 
-/** The very first object, by hand only: `If-None-Match: *`, so it never overwrites one that exists. */
+/** The very first object, by hand only: `If-None-Match: *`, so it never overwrites one that exists. @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease. */
 export async function initializeLease(store: LeaseStore, machineId: string, epoch: number, signal: AbortSignal = AbortSignal.timeout(STORE_TIMEOUT_MS)): Promise<LeaseWrite> {
   return store.write({ epoch, machineId, state: "fatto", seq: 0 }, { ifNoneMatch: "*" }, signal);
 }
 
-export type { LeaseObject, LeaseRead, LeaseStore, LeaseWrite, WriteCondition };
 
 // --- From the settings, and the one instance of the process --------------------
 
@@ -754,7 +754,7 @@ export function setActivePrimaryLease(lease: PrimaryLease | null): void {
   active = lease;
 }
 
-/** The lease of this process, or null when it is off. The call sites that decide "I am the primary" read it (track T23). */
+/** The lease of this process, or null when it is off. The call sites that decide "I am the primary" read it (track T23). @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease. */
 export function getPrimaryLease(): PrimaryLease | null {
   return active;
 }

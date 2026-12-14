@@ -16,8 +16,7 @@
  * it, and a lease built without clocks is never valid.
  */
 
-/** `clock_gettime` ids on Linux (`<linux/time.h>`). */
-export const CLOCK_MONOTONIC = 1;
+/** `clock_gettime` id of the clock that counts suspend on Linux (`<linux/time.h>`); CLOCK_MONOTONIC (1) does not. */
 export const CLOCK_BOOTTIME = 7;
 
 /** What the lease reads: milliseconds from an arbitrary origin, local to this machine. */
