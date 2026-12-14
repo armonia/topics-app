@@ -20,10 +20,11 @@
  * che il file usa gia' per `previewManager` (un `let` assegnato piu' tardi,
  * letto solo quando un turno arriva davvero in review).
  */
+import { taskOfWorktree } from "./worktree-task-of";
 import { existsSync } from "node:fs";
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
-import { sweepWorktrees, type TaskStatus as GcTaskStatus, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
+import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
 import { worktreeDirtProbe } from "./task-automerge";
 import { branchExistsInRepo, branchStatusFromRepo } from "./branch-status";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
@@ -415,14 +416,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       return res.ok;
     };
 
-  /** The task bound to a worktree row: worktree -> topic -> task. */
-  const resolveTaskOf = (worktreeId: string): { taskId: string; status: GcTaskStatus; archived: boolean } | { taskId: null } => {
-    const topic = deps.db.prepare("SELECT id FROM topics WHERE worktree_id = ? LIMIT 1").get(worktreeId) as { id?: string } | undefined;
-    if (!topic?.id) return { taskId: null };
-    const t = deps.db.prepare("SELECT id, status, archived FROM tasks WHERE assigned_topic_id = ? LIMIT 1").get(topic.id) as { id?: string; status?: string; archived?: number } | undefined;
-    if (!t?.id) return { taskId: null };
-    return { taskId: t.id, status: (t.status ?? "todo") as GcTaskStatus, archived: !!t.archived };
-  };
+  /** The task bound to a worktree row (worktree-task-of.ts). */
+  const resolveTaskOf = (worktreeId: string) => taskOfWorktree(deps.db, worktreeId);
 
   /** The roots this runner may look at: what the wiring names, else the manager's current root alone. */
   const rootsOf = (): { root: string; extraRoots: string[] } | null => {
