@@ -166,7 +166,7 @@ export function forgiveStarved(needs: Record<string, Need>, jobs: RunJob[], star
 
 async function runJobs(repo: string, runId: string, token: string, fetcher: Fetcher): Promise<{ jobs: RunJob[]; notes: Map<number, string[]> }> {
   const res = await fetcher(`${API}/repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`, { headers: headers(token) });
-  if (!res.ok) throw new Error(`jobs ${res.status}`);
+  if (!res.ok) throw new Error("jobs of the run unreadable");
   const jobs = ((await res.json()) as { jobs?: RunJob[] }).jobs ?? [];
   const notes = new Map<number, string[]>();
   for (const j of jobs.filter((j) => j.conclusion === "cancelled" && /\(macos-/.test(j.name))) {
