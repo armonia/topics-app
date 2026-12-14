@@ -9,8 +9,11 @@
  * what it collected since the last read, so the lag sampler drains it every
  * tick: a quiet tick throws the traces away, a stalled one summarizes them.
  *
- * COST: JSC samples the JS thread about once per millisecond while JS runs
- * (measured +5% on a tight loop), nothing while the loop sleeps. Off with
+ * COST (measured on the Hetzner node, 14/12/2026): +9% on a tight JS loop,
+ * and about 250 ms of CPU every 10 s at rest against 17 ms without it,
+ * because JSC samples every millisecond even while the loop sleeps: about
+ * 2.5% of a core, always. Meant to be temporary. Residual risk: very deep
+ * stacks make each trace's frames grow without a cap (bun #48102). Off with
  * `TOPICS_LAG_PROFILE=0`.
  */
 
