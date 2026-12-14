@@ -54,3 +54,24 @@ describe("a macOS leg GitHub never placed is not a red of the merge group", () =
     expect(eventVerdict(forgiveStarved({ ...needs, tauri: { result: "failure" } }, jobs, starvedMacosJobs(jobs, () => [NOTE])), "merge_group").state).toBe("failure");
   });
 });
+
+import { main } from "./ci-supersede.ts";
+
+describe("a starved leg forgives nothing else", () => {
+  it("a starved macOS leg next to a real timeout of another leg (cancelled with a runner and steps): red", () => {
+    const timedOut: RunJob = { id: 4, name: "tauri (windows-latest)", conclusion: "cancelled", runner_name: "X", steps: [{}] };
+    const jobs = [starvedLeg(), others[0], timedOut];
+    expect(eventVerdict(forgiveStarved(needs, jobs, starvedMacosJobs(jobs, () => [NOTE])), "merge_group").state).toBe("failure");
+  });
+  it("main(): the run's jobs answer 403, the verdict is red (fail closed)", async () => {
+    const env = { ...process.env };
+    Object.assign(process.env, { GITHUB_REPOSITORY: "armonia/topics-app", GITHUB_TOKEN: "t", GITHUB_RUN_ID: "49310332852" });
+    try {
+      const forbidden = async () => ({ ok: false, status: 403, json: async () => ({}) });
+      const code = await main(["verdict", "--needs", JSON.stringify(needs), "--event", "merge_group"], forbidden as never);
+      expect(code).not.toBe(0);
+    } finally {
+      process.env = env;
+    }
+  });
+});
