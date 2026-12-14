@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.125 — 2026-12-14
+
+### Sotto il cofano
+- Barra laterale: la chat che lavora tramite un sottoagente lo dice (#3493)
+
 ## 2.5.124 — 2026-12-14
 
 ### Sotto il cofano
