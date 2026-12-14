@@ -133,3 +133,16 @@ describe("external sessions service", () => {
     }
   });
 });
+
+describe("one disk scan for both views", () => {
+  test("list and activeInside share a single scan per TTL", () => {
+    const root = "/wt";
+    const inRoot = session({ sessionId: "claude-in-root", cwd: "/wt/p/x", transcriptPath: "/cp/a/claude-in-root.jsonl" });
+    const jcodeInRoot = session({ sessionId: "jcode-in-root", cwd: "/wt/p/y", transcriptPath: "/home/.jcode/sessions/j.json" });
+    const outside = session({ sessionId: "out" });
+    const h = make(() => [inRoot, jcodeInRoot, outside], { worktreeRoot: root, projectsDir: "/cp" });
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["jcode-in-root", "out"]);
+    expect(h.svc.activeInside("/wt/p").map((s) => s.sessionId)).toEqual(["claude-in-root", "jcode-in-root"]);
+    expect(h.scans()).toBe(1);
+  });
+});

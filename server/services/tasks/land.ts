@@ -8,6 +8,7 @@ import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { type MergeOutcome } from "../tasks-service-types";
 import { recordPathEvent } from "../landing-path";
 import { STAGE_CI } from "../../../shared/workflow";
+import { recordedActor } from "../../../shared/comment-author";
 import { listLandingAuditCandidates as listLandingAuditCandidatesQuery } from "../landing-candidates";
 
 export function createLandMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "reviewDecision" | "merge" | "setLandIntent" | "listLandingAuditCandidates" | "recordLandingState" | "settleLanded" | "countUnlanded" | "proposeDeploy" | "beginDeploy" | "finishDeploy"> {
@@ -95,7 +96,7 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
             DELIVERY_SNAPSHOT_COLUMNS.map((c) => `${c} = NULL`).join(", ") + ", " +
             "landing_state = NULL, landing_checked_at = NULL, landing_witnessed = 0, updated_at = ? WHERE id = ?",
         ).run(target, ts, taskId);
-        markReopened(taskId, "review", target, "human", by);
+        markReopened(taskId, "review", target, recordedActor("human", by), by);
         // A PERSON's reject takes back the decision to land: the next delivery is theirs to look at again.
         // The system's own bounces (a red, a conflict in the CI phase) keep it.
         if (by !== "system") db.prepare("UPDATE tasks SET land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL WHERE id = ?").run(taskId);
@@ -104,11 +105,11 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
         // cancello di riapertura legge (un agente non la ribalta). Il segno di
         // «riaperta» si azzera: il ciclo si è chiuso qui.
         db.prepare(
-          "UPDATE tasks SET status = ?, completed_at = ?, dispatch_state = NULL, done_actor = 'human', " +
+          "UPDATE tasks SET status = ?, completed_at = ?, dispatch_state = NULL, done_actor = ?, " +
             "reopened_at = NULL, reopened_by = NULL, reopened_actor = NULL, " +
             // A closed card has no land pending: the CI phase's decision ends with it.
             "land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL, updated_at = ? WHERE id = ?",
-        ).run(target, ts, ts, taskId);
+        ).run(target, ts, recordedActor("human", by), ts, taskId);
       }
       // The human decision ends the review round and its column: a stage left
       // behind would decide where the NEXT delivery lands (even a system one).

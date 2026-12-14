@@ -327,7 +327,7 @@ export function createDispatcherCore(deps: DispatcherDeps) {
   //
   // ALL OF THEM, NOT THE FIRST. A review rejection hands `resume` every comment
   // it is delivering, and the buffer used to keep `commentIds[0]`. The ids are
-  // what `pendingHumanReopen` reads to answer "has the agent ever seen these
+  // what `pendingReopen` reads to answer "has the agent ever seen these
   // words": with only the first one recorded, objections two and three stayed
   // "never delivered" forever, so every later re-adoption of the card started
   // by re-delivering text the agent had already read.

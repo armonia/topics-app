@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 /**
  * @covers KANBAN-REVIEW-ASK-01
  */
-import { classifyAsk, isServerAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
+import { askIsAgentsOwn, classifyAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
 
 /** Questions agents really left in review (paraphrased from the board). */
 const TECHNICAL = [
@@ -66,9 +66,25 @@ describe("review ask classifier", () => {
   });
 });
 
-describe("isServerAsk", () => {
-  it("the CI phase's own questions are not an agent's technical choice", () => {
-    expect(isServerAsk("Fase CI ferma: il land dopo la CI verde non è andato")).toBe(true); // allow-italian: server wording
-    expect(isServerAsk("Which library should I use?")).toBe(false);
+describe("server-written questions", () => {
+  // 14/12: the sight-ok hold of the automatic review went to the model, came back "agent", and the card bounced.
+  it("a `system` question stays with a person and never reaches the model", async () => {
+    let called = 0;
+    const ask = async () => { called++; return "AGENT"; };
+    const held = "la revisione dice di unire, ma il server la tiene finché una persona non la guarda (tocca l'interfaccia)"; // allow-italian: server wording
+    expect(await classifyAsk(held, "system", { ask })).toBe("person");
+    expect(await classifyAsk("Fase CI ferma: il land non è andato", "system", { ask })).toBe("person"); // allow-italian: server wording
+    expect(called).toBe(0);
+  });
+});
+
+describe("askIsAgentsOwn", () => {
+  it("a human_ask is judged only when the server proved an agent wrote it", () => {
+    expect(askIsAgentsOwn("Quale libreria uso?", "agent")).toBe(true);
+    expect(askIsAgentsOwn("Quale libreria uso?", null)).toBe(false);
+    expect(askIsAgentsOwn("Quale libreria uso?", "system")).toBe(false);
+  });
+  it("with no human_ask the question is the agent's own comment block", () => {
+    expect(askIsAgentsOwn("", null)).toBe(true);
   });
 });

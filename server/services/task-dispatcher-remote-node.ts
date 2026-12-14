@@ -39,6 +39,7 @@ import { createLateCommentGate } from "./node-late-comment";
 import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
+import { NODE_STALL_MS, observeRun, type StallWatch } from "./node-run-stall";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
@@ -167,6 +168,8 @@ export interface NodeSlot {
   setupFails?: number;
   /** Consecutive EXCEPTION failures of a comment's attachment fetch, by comment id (see `NODE_MEDIA_RETRY_POLLS`). */
   mediaRetries?: Map<string, number>;
+  /** The run's heartbeat as seen by the polls (see `node-run-stall.ts`). */
+  stall?: StallWatch;
 }
 
 /**
@@ -1835,6 +1838,24 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         // leaves it (no attempt spent, nothing parked) and the node is skipped for it.
         if (isModelUnavailable(why) && requeueOffMachine(taskId, `Il nodo «${nodeName(node.machineId)}» non ha il modello di questa card. La rimetto in coda: parte su un'altra macchina.`, undefined, node.machineId)) continue;
         parkNodeCard(task, `Il nodo «${nodeName(node.machineId)}» ha parcheggiato la corsa: ${why}`);
+        continue;
+      }
+      // A run that answers every poll and never moves (see `node-run-stall.ts`): close it and requeue off that node.
+      const observed = observeRun(node.stall, report, {
+        now: (host.now ?? Date.now)(),
+        launchedAt: task?.inProgressAt ? Date.parse(task.inProgressAt) : null,
+      });
+      node.stall = observed.watch;
+      if (observed.stalled && task && task.status === "in_progress" && !svc.isArchived?.(taskId)) {
+        inFlight.delete(taskId);
+        try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
+        catch (err) { log(`nodo: la corsa ferma ${node.runId} di ${taskId} non si è cancellata, la cancella il prossimo avvio`, err); }
+        try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
+        log(`nodo: la corsa ${node.runId} di ${taskId} non si muove da oltre ${NODE_STALL_MS / 3_600_000} h, la rimetto in coda`);
+        requeueOffMachine(taskId,
+          `La corsa sul nodo «${nodeName(node.machineId)}» risponde ma non si muove da oltre ${NODE_STALL_MS / 3_600_000} ore (stato «${report.status}»). ` +
+            "La chiudo e rimetto la card in coda col tentativo rimborsato: riparte su un'altra macchina.",
+          undefined, node.machineId);
         continue;
       }
       if (report.status !== "review") continue;

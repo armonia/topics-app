@@ -34,6 +34,25 @@ import { join } from "node:path";
 /** The request header that carries the proof. */
 export const SESSION_TOKEN_HEADER = "X-Topics-Session-Token";
 
+/**
+ * The header that names the session the token was minted for, URI-encoded
+ * (a key may hold any character). With it the server checks ONE HMAC instead
+ * of minting a token for every known session to find the match.
+ */
+export const SESSION_KEY_HEADER = "X-Topics-Session-Key";
+
+/** The headers a caller sends to speak as `sessionKey`: its token and its key. */
+export function sessionHeaders(token: string, sessionKey: string): Record<string, string> {
+  return { [SESSION_TOKEN_HEADER]: token, [SESSION_KEY_HEADER]: encodeURIComponent(sessionKey) };
+}
+
+/** The session key a request claims in its header, decoded, or null. */
+export function claimedSessionKey(req: Request): string | null {
+  const raw = req.headers.get(SESSION_KEY_HEADER)?.trim() ?? "";
+  if (!raw) return null;
+  try { return decodeURIComponent(raw); } catch { return null; }
+}
+
 const SIGNING_KEY_FILE = "session-signing.key";
 const TOKEN_DIR = "session-tokens";
 const TOKEN_RE = /^[0-9a-f]{64}$/;
@@ -114,7 +133,7 @@ export function readSessionToken(home: string, sessionKey: string): string | und
 export type SessionProof = "valid" | "invalid" | "absent";
 
 export function sessionProof(req: Request, home: string, sessionKey: string): SessionProof {
-  const presented = req.headers.get(SESSION_TOKEN_HEADER)?.trim() ?? "";
+  const presented = req.headers.get(SESSION_TOKEN_HEADER)?.trim().toLowerCase() ?? "";
   if (!presented) return "absent";
   if (!TOKEN_RE.test(presented)) return "invalid";
   const expected = Buffer.from(mintSessionToken(home, sessionKey), "hex");
