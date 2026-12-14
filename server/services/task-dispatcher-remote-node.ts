@@ -25,7 +25,7 @@ import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, NODE_PRE_REVIEW_RED_NOTE } from "./red-bounce";
-import { returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
+import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
@@ -107,6 +107,11 @@ export interface NodeDeps {
    * lane needs the identity.
    */
   skipsGitIdentity?: (baseUrl: string) => boolean;
+  /**
+   * Cloud spending pace: a reason (words a person reads) while the cloud account burns faster than its
+   * pace and this card is not urgent, else null. Asked only for a launch on the cloud's address.
+   */
+  cloudPaceHold?: (task: Task, baseUrl: string) => string | null;
   plantBranch: (input: PlantBranchInput) => Promise<PlantBranchResult>;
   /**
    * Makes sure a card's own branch is on origin, pushing it when this checkout
@@ -487,6 +492,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return typeof r === "string" ? r : null;
   }
 
+  /** The block of the last empty run per card (`returnEmptyNodeRunToTodo`). */
+
   /**
    * The node did not answer: the card waits HERE, in the queue, and says why.
    * It NEVER falls back to a local turn - that is the whole point of choosing a
@@ -506,8 +513,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * in `dispatch_error`, because `deriveQueueReason` matches a word and not the
    * prose the deferral leaves there.
    */
-  function deferForSilentNode(task: Task, why: string, untilMs?: number | null): void {
-    if (untilMs && task.overflowedAt && requeueOffMachine(task.id,
+  function deferForSilentNode(task: Task, why: string, untilMs?: number | null, chipError: string = NODE_UNREACHABLE_ERROR): void {
+    if (untilMs && task.overflowedAt && chipError === NODE_UNREACHABLE_ERROR && requeueOffMachine(task.id,
       `${NODE_LEFT_NOTE}: ${why}; fino alle ${hourLabel(untilMs)} non riceve card. Torna in coda e parte dove c'è posto.`,
       NODE_LEFT_NOTE)) return;
     try {
@@ -523,7 +530,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         emit(svc.setDispatchState({
           taskId: task.id,
           state: after.dispatchState ?? CHIP_WAITING,
-          error: NODE_UNREACHABLE_ERROR,
+          error: chipError,
         }));
       }
     } catch (err) { log(`nodo: rinvio della card ${task.id} non riuscito`, err); }
@@ -630,6 +637,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         task,
         `il nodo «${name}» non risponde` + (baseUrl ? " (nessun accoppiamento valido)" : " (nessun indirizzo noto)"),
       );
+      return;
+    }
+    // Over the cloud's pace: the card waits in the queue, the reason on its chip. Urgent cards never get here.
+    const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
+    if (paceReason) {
+      // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
+      deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000, paceReason);
       return;
     }
     // THE BREAKER IS READ BEFORE THE HOOK. An open breaker means recent runs could not start
@@ -1433,8 +1447,10 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const producedNothing = planted.planted
       ? !!fresh && planted.commitCount === 0
       : !branch && !report.reason && !report.dispatchError;
+    // A run that produced commits ends the streak: the next empty one is a first, not a repeat.
+    if (!producedNothing) emptyRunBlocks.delete(taskId);
     if (fresh && producedNothing && await returnEmptyNodeRunToTodo(
-      { svc, releaseAndEmit, emit, log, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
+      { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
       fresh, name,
     )) return;
     // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
