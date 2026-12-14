@@ -13,7 +13,7 @@
 //     `daticert.xml` names the same sender; otherwise only the provider's header counts.
 import { readFileSync } from "node:fs";
 import { ImapFlow } from "imapflow";
-import { verifyPecEnvelope } from "../../server/mail/inbox/pec-verify";
+import { verifyPecEnvelope } from "./pec-verify";
 import { createImapList, IMAP_HEADER_FIELDS, type ImapSession } from "../../server/mail/inbox/imap-adapter";
 
 const env = (name: string) => process.env[name]?.trim() ?? "";
