@@ -221,11 +221,11 @@ export function boardAnswer(now: number, state: BoardState = { archived: [], key
  */
 export function projectsReport(now: number): Record<string, unknown> {
   const project = (name: string, weekPct: number, requests: number, tokens: number, extra: Record<string, number> = {}) =>
-    ({ name, weekPct, requests, tokens, subRequests: 0, subWeekPct: 0, jarvisRequests: 0, jarvisWeekPct: 0, jcodeRequests: 0, jcodeWeekPct: 0, lastAt: now - HOUR, ...extra });
+    ({ name, weekPct, requests, tokens, subRequests: 0, subWeekPct: 0, jcodeRequests: 0, jcodeWeekPct: 0, lastAt: now - HOUR, ...extra });
   const muse = (name: string, weekPct: number, requests: number, tokens: number) => ({ name, weekPct, requests, tokens, lastAt: now - 2 * HOUR });
   return {
     projects: [
-      project("acme-web", 30, 9_231, 256_833_791, { subRequests: 7_522, subWeekPct: 15.3, jcodeRequests: 75, jcodeWeekPct: 0.1, jarvisRequests: 12, jarvisWeekPct: 0.4 }),
+      project("acme-web", 30, 9_231, 256_833_791, { subRequests: 7_522, subWeekPct: 15.3, jcodeRequests: 75, jcodeWeekPct: 0.1 }),
       project("studio-x", 25, 4_100, 120_000_000),
     ],
     muse: {
