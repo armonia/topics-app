@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { createNodeBranchPlanter } from "./node-branch-plant";
 import { createPublishCardBranch } from "./publish-card-branch";
+import { publishDeliveryBranch } from "./publish-delivery-branch";
 
 const sh = (cwd: string, ...args: string[]) => {
   const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: gitEnv() });
@@ -57,7 +58,7 @@ describe("publishing a card's branch: node mirror vs origin", () => {
       publishModeOf: () => "github",
       addComment: () => {},
       publish: (repo, branch, mode, run, push, _openPr, commit) =>
-        import("./publish-delivery-branch").then((m) => m.publishDeliveryBranch(repo, branch, mode, run, push, async () => ({ ok: true, url: "" }), commit)),
+        publishDeliveryBranch(repo, branch, mode, run, push, async () => ({ ok: true, url: "" }), commit),
     })("t-origin");
     expect(refusal).toBeNull();
     expect(sh(origin, "rev-parse", "topics/card-x")).toBe(tip);
