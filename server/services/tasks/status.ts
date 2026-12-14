@@ -891,10 +891,18 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // The class goes with the question: declared by the asker, `system` when the server wrote it
         // (a system caller, or the fallback line of the description), none for the agent's own thread question.
         const serverWrote = askFromFallback || (patch.humanAsk !== undefined && (!!systemAction || by === "system"));
-        put("human_ask_class", humanAsk ? (parseAskClass(patch.humanAskClass) ?? (serverWrote ? SYSTEM_ASK_CLASS : null)) : null);
+        // Who wrote it, as the server saw the caller (never the body): an agent's own door, or its thread question.
+        // The description line, a person, a system caller and a script on the board door are not an agent.
+        const agentWrote = !!humanAsk && !serverWrote && actor === "agent" && by !== "system";
+        // `system` is the server's word only: an agent declaring it would hide its own question from the sweep.
+        const declared = parseAskClass(patch.humanAskClass);
+        const cls = declared === SYSTEM_ASK_CLASS && agentWrote ? null : declared;
+        put("human_ask_class", humanAsk ? (cls ?? (serverWrote ? SYSTEM_ASK_CLASS : null)) : null);
+        put("human_ask_by", agentWrote ? "agent" : null);
       } else if (row.human_ask != null && patch.status !== undefined && patch.status !== "review" && patch.status !== "done") {
         put("human_ask", null);
         put("human_ask_class", null);
+        put("human_ask_by", null);
       }
       // A card moved to another machine (or pinned to this Mac) no longer waits for the old node: the series named a
       // machine it will not go to, and kept counting hours (10/11: 1dc60129 «cloud claude non risponde» for 7 h after
