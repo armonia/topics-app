@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_FINISHED_PHRASES, hasOpenTodos, parsePhrases, pickFinished, saysFinished, sessionIsLive, sweepFinishedSessions, type LiveProbes } from "./finished-session-archive";
+import { DEFAULT_FINISHED_PHRASES, hasOpenTodos, parsePhrases, lastAssistantMessages, pickFinished, saysFinished, sessionIsLive, sweepFinishedSessions, type LiveProbes } from "./finished-session-archive";
 import { resolveFinishedSessionPhrases } from "./attention-settings";
 
 const P = parsePhrases("you can close it, all done here");
@@ -98,6 +98,55 @@ describe("hasOpenTodos on a real db", () => {
     expect(hasOpenTodos(db, "pending")).toBe(true);
     expect(hasOpenTodos(db, "closed")).toBe(false);
     expect(hasOpenTodos(db, "none")).toBe(false);
+  });
+});
+
+/* The query this replaced, kept verbatim to prove the new one returns the same rows. */
+const OLD_LAST_ASSISTANT = `SELECT t.id AS topicId, t.session_key AS sessionKey, m.content AS lastText, m.timestamp AS lastAt
+       FROM topics t JOIN messages m ON m.session_key = t.session_key
+      WHERE t.archived = 0 AND m.role = 'assistant'
+        AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.session_key = m.session_key
+              AND (n.sort_order > m.sort_order OR (n.sort_order = m.sort_order AND n.rowid <> m.rowid
+                AND (n.timestamp IS NULL OR n.timestamp > m.timestamp OR (n.timestamp = m.timestamp AND n.rowid > m.rowid)))))`;
+
+describe("lastAssistantMessages matches the old NOT EXISTS query", () => {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER)");
+  db.exec("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
+  db.exec("CREATE INDEX idx_messages_session_order ON messages(session_key, sort_order)");
+  const topic = (id: string, archived = 0) => db.run("INSERT INTO topics VALUES (?, ?, ?)", [id, `k-${id}`, archived]);
+  const msg = (id: string, role: string, order: number, ts: string | null, text = `${id}-${order}`) =>
+    db.run("INSERT INTO messages VALUES (?, ?, ?, ?, ?)", [`k-${id}`, role, text, ts, order]);
+  topic("plain"); msg("plain", "user", 0, "2026-12-06T10:00:00Z"); msg("plain", "assistant", 1, "2026-12-06T10:01:00Z", "done");
+  topic("userLast"); msg("userLast", "assistant", 0, "2026-12-06T10:00:00Z"); msg("userLast", "user", 1, "2026-12-06T10:01:00Z");
+  topic("empty");
+  topic("archived", 1); msg("archived", "assistant", 0, "2026-12-06T10:00:00Z");
+  // Equal sort_order: the later timestamp wins, whatever the insert order.
+  topic("tieTs"); msg("tieTs", "assistant", 2, "2026-12-06T10:05:00Z", "later"); msg("tieTs", "user", 2, "2026-12-06T10:01:00Z");
+  topic("tieTsUser"); msg("tieTsUser", "user", 2, "2026-12-06T10:05:00Z"); msg("tieTsUser", "assistant", 2, "2026-12-06T10:01:00Z");
+  // Equal sort_order and timestamp: the later rowid wins.
+  topic("tieRow"); msg("tieRow", "user", 3, "2026-12-06T10:00:00Z"); msg("tieRow", "assistant", 3, "2026-12-06T10:00:00Z", "row");
+  // A NULL timestamp beats a dated one at equal sort_order.
+  topic("tieNull"); msg("tieNull", "assistant", 1, null, "nullts"); msg("tieNull", "user", 1, "2026-12-06T10:00:00Z");
+  const sorted = <T extends { topicId: string }>(r: T[]) => [...r].sort((a, b) => a.topicId.localeCompare(b.topicId));
+
+  test("same rows as the old query on the edge cases", () => {
+    const old = (db.query(OLD_LAST_ASSISTANT).all() as Array<{ topicId: string; sessionKey: string; lastText: string | null; lastAt: string | null }>)
+      .map((r) => ({ topicId: r.topicId, sessionKey: r.sessionKey, lastText: r.lastText ?? "", lastAt: r.lastAt ?? "" }));
+    const now = lastAssistantMessages(db);
+    expect(sorted(now)).toEqual(sorted(old));
+    expect(sorted(now).map((r) => `${r.topicId}:${r.lastText}`)).toEqual(["plain:done", "tieNull:nullts", "tieRow:row", "tieTs:later"]);
+  });
+
+  test("probes the (session_key, sort_order) index, no full scan of messages", () => {
+    const plan = (db.query(`EXPLAIN QUERY PLAN SELECT t.id FROM topics t JOIN messages m ON m.rowid = (
+        SELECT n.rowid FROM messages n WHERE n.session_key = t.session_key
+           AND n.sort_order = (SELECT MAX(x.sort_order) FROM messages x WHERE x.session_key = t.session_key)
+         ORDER BY n.timestamp IS NULL DESC, n.timestamp DESC, n.rowid DESC LIMIT 1)
+      WHERE t.archived = 0 AND m.role = 'assistant'`).all() as Array<{ detail: string }>).map((r) => r.detail);
+    expect(plan.some((d) => d.includes("idx_messages_session_order"))).toBe(true);
+    expect(plan.some((d) => /^SCAN (n|m|x)\b/.test(d))).toBe(false);
+    expect(plan.some((d) => d.includes("COVERING INDEX idx_messages_session_order"))).toBe(true);
   });
 });
 

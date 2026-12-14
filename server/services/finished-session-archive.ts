@@ -113,15 +113,21 @@ export function pickFinished(
   return out;
 }
 
-/** Open topics whose last message (by sort order, then time) is an assistant one. */
+/** Open topics whose last message (by sort order, then time) is an assistant one.
+ * One indexed lookup per open topic on `idx_messages_session_order`: the old
+ * NOT EXISTS rescanned the whole session for every assistant message
+ * (quadratic, up to 2.4 s on the main thread). MAX(sort_order) reads the
+ * covering index, then only the rows at that sort_order are sorted. Ties break the
+ * same way: a NULL timestamp counts as latest, then later timestamp, then
+ * higher rowid. */
 export function lastAssistantMessages(db: Database): FinishedCandidate[] {
   const rows = db.query(
     `SELECT t.id AS topicId, t.session_key AS sessionKey, m.content AS lastText, m.timestamp AS lastAt
-       FROM topics t JOIN messages m ON m.session_key = t.session_key
-      WHERE t.archived = 0 AND m.role = 'assistant'
-        AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.session_key = m.session_key
-              AND (n.sort_order > m.sort_order OR (n.sort_order = m.sort_order AND n.rowid <> m.rowid
-                AND (n.timestamp IS NULL OR n.timestamp > m.timestamp OR (n.timestamp = m.timestamp AND n.rowid > m.rowid)))))`,
+       FROM topics t JOIN messages m ON m.rowid = (
+              SELECT n.rowid FROM messages n WHERE n.session_key = t.session_key
+                 AND n.sort_order = (SELECT MAX(x.sort_order) FROM messages x WHERE x.session_key = t.session_key)
+               ORDER BY n.timestamp IS NULL DESC, n.timestamp DESC, n.rowid DESC LIMIT 1)
+      WHERE t.archived = 0 AND m.role = 'assistant'`,
   ).all() as Array<{ topicId: string; sessionKey: string; lastText: string | null; lastAt: string | null }>;
   return rows.map((r) => ({ topicId: r.topicId, sessionKey: r.sessionKey, lastText: r.lastText ?? "", lastAt: r.lastAt ?? "" }));
 }
