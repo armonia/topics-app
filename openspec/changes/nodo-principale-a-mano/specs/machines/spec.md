@@ -287,8 +287,11 @@ SHALL essere il massimo fra due misure locali: un orologio che conta la sospensi
 (`CLOCK_BOOTTIME` su Linux, `mach_continuous_time` su macOS) e l'orologio di sistema. Il PC
 Windows non fa mai da principale né `claim`, e non legge né scrive la lease. Prima di ogni effetto
 (scrittura nel DB, invio, cron, scrittura su R2, chiamata a un nodo) SHALL rileggere quel conto,
-mai un valore in cache; prima di ogni invio e di ogni cron SHALL anche confermare ETag ed epoca
-con una lettura su R2 di pochi secondi prima.
+mai un valore in cache. Un invio SHALL seguire quest'ordine: riga «in invio» nel DB, poi lettura
+su R2 che conferma ETag ed epoca, poi invio subito; un cron SHALL confermare ETag ed epoca su R2
+subito prima di partire. Rischio accettato: una pausa della VM decisa dall'host fra la lettura su
+R2 e l'invio, se la replica non ha ancora spedito la riga «in invio» e un'altra macchina fa
+`claim` da quella replica, può produrre un doppione; su Discord lo deduplica il `nonce`.
 
 MISURA: `bun test server/lib/primary-lease.test.ts` verde (file nuovo, R2 e orologi finti), un
 caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT; contare il solo
@@ -337,7 +340,7 @@ caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT
 
 #### Scenario: R2 lento, Mac spento, R2 torna
 - **GIVEN** il server dimesso per R2 lento, e nessuna macchina che fa `claim` perché il Mac è spento
-- **WHEN** R2 risponde bene di fila per lease più margine
+- **WHEN** R2 risponde bene di fila per lease più margine, cioè ogni lettura e ogni scrittura condizionale in quella finestra completa sotto il timeout, senza eccezioni
 - **THEN** il server SHALL riprendere da solo scrivendo l'epoca N+1 con `If-Match` sull'ultimo ETag che ha visto, solo se nessuno l'ha cambiato nel frattempo; se l'ETag è cambiato SHALL restare ritirato. L'altalena la ferma `If-Match`
 
 #### Scenario: claim avvenuto mentre R2 era muto per il server
