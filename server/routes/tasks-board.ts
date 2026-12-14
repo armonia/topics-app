@@ -749,7 +749,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             if (dispatcher && task.parentTaskId) {
               const root = svc.boundRootOf(task.id);
               if (root && root.status === "review" && root.assignedTopicId) {
-                const rejected = svc.reviewDecision({ taskId: root.id, by: "user", decision: "reject", projectId, origin: actionOrigin });
+                const rejected = svc.reviewDecision({ taskId: root.id, by: signer, decision: "reject", projectId, origin: actionOrigin });
                 broadcastToAll({ type: "task:updated", projectId, task: rejected });
                 dispatcher.resume(root.id, `L'umano ha aggiunto un nuovo step al tuo task: "${task.text.slice(0, 80)}" (id=${task.id}). Lavoralo e marcalo done prima della consegna.`, { origin: PERSON })
                   .catch((err) => console.warn(`[Tasks] resume after add-step failed for ${root.id}:`, err));

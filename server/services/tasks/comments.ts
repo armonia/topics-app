@@ -6,9 +6,9 @@ import { INTERRUPT_CLAIM_MS, TaskServiceError, REOPEN_COMMENT_SLACK_MS } from ".
 import { NUDGE_CLAIM_MS, gateNudge } from "../nudge-gate";
 import { type TaskComment, hasPlanApproveOption, HUMAN_AUTHOR } from "../../../shared/board";
 import { restartAskRefusal } from "../../../shared/ask-class";
-import { isAgentAuthor } from "../../../shared/comment-author";
+import { AGENT_AUTHOR, isAgentAuthor } from "../../../shared/comment-author";
 
-export function createCommentsMethods(db: Database, opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "recheckRecentDeliveries" | "addComment" | "claimInterruption" | "pendingHumanReopen" | "claimNudge" | "markInterrupted" | "noteStranded"> {
+export function createCommentsMethods(db: Database, opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "recheckRecentDeliveries" | "addComment" | "claimInterruption" | "pendingReopen" | "claimNudge" | "markInterrupted" | "noteStranded"> {
   const {
     DELIVERY_CLAIM_SLOT,
     annotateDeliveryClaims,
@@ -242,10 +242,12 @@ claimInterruption({ taskId, note, by, slot }): TaskComment | null {
       return written;
     },
 
-pendingHumanReopen({ taskId }): { text: string; commentIds: string[] } | null {
+pendingReopen({ taskId }): { text: string; commentIds: string[] } | null {
       const row = getTaskRow(taskId);
       if (!row) return null;
-      if (row.reopened_actor !== "human") return null;
+      // A rejection reaches the agent whoever signed it: a person from the
+      // interface, or a coordinator, verifier or MCP tool (KANBAN-113).
+      if (row.reopened_actor !== "human" && row.reopened_actor !== "agent") return null;
       const at = typeof row.reopened_at === "string" ? Date.parse(row.reopened_at) : NaN;
       if (!Number.isFinite(at)) return null;
       const da = new Date(at - REOPEN_COMMENT_SLACK_MS).toISOString();
@@ -264,7 +266,9 @@ pendingHumanReopen({ taskId }): { text: string; commentIds: string[] } | null {
                JOIN topics tp ON tp.session_key = m.session_key
               WHERE tp.id = ? AND m.blocks LIKE '%' || c.id || '%')`
         : "";
-      const args: unknown[] = [taskId, HUMAN_AUTHOR, da];
+      // The assigned session never rejects itself: its own words are not a rejection.
+      const self = `agent:${row.assigned_topic_id ?? ""}`;
+      const args: unknown[] = [taskId, HUMAN_AUTHOR, AGENT_AUTHOR, self, da];
       if (supportsMessages()) args.push(row.assigned_topic_id ?? "");
       let rows: Array<{ id: string; content: string }> = [];
       try {
@@ -272,7 +276,8 @@ pendingHumanReopen({ taskId }): { text: string; commentIds: string[] } | null {
           `SELECT c.id AS id, c.content AS content
              FROM task_comments c
             WHERE c.task_id = ?
-              AND c.author = ?
+              AND (c.author = ? OR c.author = ? OR c.author LIKE 'agent:%')
+              AND c.author <> ?
               AND c.kind = 'comment'
               ${notQuiet}
               AND TRIM(c.content) <> ''
