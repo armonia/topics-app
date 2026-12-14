@@ -24,7 +24,7 @@
 - **Il Mac è un nodo con capacità sue** (MACHINE-20): Promemoria, iMessage, Beeper, iPhone via cavo, cartelle non git, profili browser, schermo. Un lavoro che le chiede aspetta il Mac con il motivo scritto, e riparte quando torna. Questo vale anche per i 25 cron del Mac per natura e i 13 fissati a `host: mac`.
 - **Segue il server:** Topics, hub-service e account (un solo titolare dei refresh), jarvis-channels (canali, voce, cron), node-pool, gateway MCP e memoria, il clone della cartella degli script di Jarvis e `~/.topics/agents` con git-crypt, e il tunnel del PC, che lo apre il PC stesso verso il server.
 - **Replica fuori dal Mac** (MACHINE-17). Litestream va su R2 o su Hetzner Object Storage, non su iCloud, con una prova di ripristino misurata ogni settimana. La perdita dichiarata è di circa 1 s di scritture.
-- **Il principale tiene una lease su R2** (T22, MACHINE-26): un oggetto scritto solo con scrittura condizionale, lease di 5 minuti contata sull'orologio monotonico di ciascuno, così gli orologi sfasati non contano. Un riavvio riparte subito, senza aspettare Mac e PC che dormono: oggi resterebbe fermo finché tutti i nodi rispondono. Un server fermato o isolato perde la lease e smette di scrivere da solo. Con R2 muto all'avvio il server non scrive da solo: allarme e «Scrivi comunque» a mano. Tutti i punti che decidono «sono il principale», jarvis-channels e i cron compresi, leggono solo quella (T23), così non si aprono mai due WhatsApp.
+- **Il principale tiene una lease su R2** (T22, MACHINE-26): un oggetto scritto solo con scrittura condizionale, lease di 5 minuti contata sul tempo trascorso di ciascuna macchina, con un orologio che conta anche sonno e pausa della VM, così gli orologi sfasati non contano. Un riavvio riparte subito, senza aspettare Mac e PC che dormono: oggi resterebbe fermo finché tutti i nodi rispondono. Un server fermato o isolato perde la lease e smette di scrivere da solo. Con R2 muto all'avvio il server non scrive da solo: allarme e «Scrivi comunque» a mano. Tutti i punti che decidono «sono il principale», jarvis-channels e i cron compresi, leggono solo quella (T23), così non si aprono mai due WhatsApp.
 - **Se muore il server:** `primary claim` sul Mac dall'ultima replica e dall'ultimo `pack` di jarvis-channels, a mano. È il passaggio del 17/11, che resta come procedura d'emergenza con epoca e fencing già costruiti. Non c'è un subentro automatico: senza un terzo votante sempre acceso sarebbe split brain.
 - **Non crasha:**
   - systemd con `Restart=always`;
@@ -46,7 +46,7 @@
 - Il PC come principale, perché dorme.
 - Nomi, IP e account scritti nel codice.
 
-**Costo.** Circa 205 ore (tracce in `tasks.md`, ±30%, non misurate). Spesa: 8,49 €/mese per il principale piccolo più le ore dei nodi a richiesta, oppure 0 € in più sul cx53 di oggi (scelta 1, con i numeri di F0.4). Le repliche su R2 stanno nei 10 GB gratis, oltre costano 0,015 $/GB.
+**Costo.** Circa 210 ore (tracce in `tasks.md`, ±30%, non misurate). Spesa: 8,49 €/mese per il principale piccolo più le ore dei nodi a richiesta, oppure 0 € in più sul cx53 di oggi (scelta 1, con i numeri di F0.4). Le repliche su R2 stanno nei 10 GB gratis, oltre costano 0,015 $/GB.
 
 ## Non ancora specificato
 
