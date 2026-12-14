@@ -455,7 +455,7 @@ export interface DispatcherDeps {
   /** Git facts about a previous attempt's branch before resuming it (task-dispatcher-carryover.ts). */
   resumeProbe?: import("./task-dispatcher-carryover").ResumeProbe;
   /** A new folder on an existing, unlanded branch whose folder is gone (task-dispatcher-carryover.ts). */
-  reviveWorktree?: (projectStoreId: string, branch: string, opts: { baseBranch: string }) => Promise<string>;
+  reviveWorktree?: (projectStoreId: string, branch: string, opts: { baseBranch: string }) => Promise<import("./task-dispatcher-carryover").RevivedWorktree>;
   /** Setup script outcome retained by WorktreeManager until the next restart. */
   worktreeSetupResult?: (worktreeId: string) => { status: "not-configured" | "succeeded" | "failed" | "timed-out"; exitCode: number | null; output: string[] } | null;
   /** Archivia il topic di un tentativo scartato (la sua chat esce dalle tab). */

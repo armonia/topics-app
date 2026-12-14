@@ -223,8 +223,8 @@ export function worktreeCargoEnv(
  * A new folder on a card's EXISTING branch, when the previous folder and its
  * row are gone but the branch is alive and not landed (task-dispatcher-carryover.ts).
  * The folder takes the branch's own name when free. Then origin/<base> is merged
- * in, best-effort: the land is a squash, so the merge costs nothing there, and a
- * conflict is aborted and left to the agent, who sees the branch as it was.
+ * in: the land is a squash, so the merge costs nothing there. A conflict is
+ * aborted, and the abort is checked: the files are returned so the agent is told.
  */
 export async function reviveAgentWorktree(
   deps: AgentWorktreeDeps,
@@ -232,7 +232,7 @@ export async function reviveAgentWorktree(
   branch: string,
   readyMs: number,
   opts: { baseBranch: string },
-): Promise<string> {
+): Promise<{ worktreeId: string; mergeConflict: string[] }> {
   const run = deps.runGit ?? defaultRunGit;
   const baseRef = `origin/${opts.baseBranch}`;
   const own = branch.replace(/^topics\//, "");
@@ -245,8 +245,16 @@ export async function reviveAgentWorktree(
     throw new Error(`worktree ${wt.id}: ${ready.status}${ready.errorMessage ? " " + ready.errorMessage : ""}`);
   }
   const dir = (ready as { absPath?: string }).absPath ?? wt.absPath;
-  if (dir && (await run(dir, ["merge-base", "--is-ancestor", baseRef, "HEAD"])).code === 1) {
-    if ((await run(dir, ["merge", "--no-edit", baseRef])).code !== 0) await run(dir, ["merge", "--abort"]);
+  const result = { worktreeId: ready.id, mergeConflict: [] as string[] };
+  if (!dir || (await run(dir, ["merge-base", "--is-ancestor", baseRef, "HEAD"])).code !== 1) return result;
+  if ((await run(dir, ["merge", "--no-edit", baseRef])).code === 0) return result;
+  const unmerged = await run(dir, ["diff", "--name-only", "--diff-filter=U"]);
+  result.mergeConflict = unmerged.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (!result.mergeConflict.length) result.mergeConflict = ["(merge non riuscito, file non leggibili)"];
+  // A merge left half-done would block every later check (pendingOp): abort, then verify it is gone.
+  if ((await run(dir, ["merge", "--abort"])).code !== 0) await run(dir, ["reset", "--merge"]);
+  if ((await run(dir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).code === 0) {
+    throw new Error(`merge of ${baseRef} into ${branch} could not be aborted in ${dir}`);
   }
-  return ready.id;
+  return result;
 }

@@ -1,7 +1,7 @@
 /**
  * task-dispatcher-launch.ts: turning a claimed card into a running turn.
  */
-import { carryOverKickoffNote, freshStartKickoffNote, releaseDeferredWorktree, liveAttemptSession, resolveCarriedWorktree } from "./task-dispatcher-carryover";
+import { carryOverKickoffNote, freshStartKickoffNote, mergeConflictNote, releaseDeferredWorktree, liveAttemptSession, resolveCarriedWorktree } from "./task-dispatcher-carryover";
 import { reusedSessionRouteConflict, reusedSessionRouting, taskModelMatchesSession, taskModelSelection, taskModelValue } from "../../shared/task-coding-models";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { effectiveDelegatedSettings, runWithDelegatedDeadline } from "./task-dispatcher-delegated";
@@ -71,6 +71,7 @@ export function createLaunch(ctx: DispatcherCtx) {
     let worktreeId: string | undefined;
     let carriedBranch: string | null = null;
     let carriedUncommitted: string[] = [];
+    let carriedConflict: string[] = [];
     let freshReason: string | null = null;
     // LO STORICO DEL TENTATIVO. `task_attempts` esisteva con diciannove colonne
     // e ZERO righe: la scriveva solo il fan-out, e il dispatch normale — cioe'
@@ -209,10 +210,12 @@ export function createLaunch(ctx: DispatcherCtx) {
           taskId, projectStoreId: resolved.projectStoreId, baseBranch: task.baseBranch, publishedOnly: isNodeMirror(task),
           attempts: attemptStore, createWorktree: deps.createWorktree, worktreeBranch: deps.worktreeBranch,
           resumeProbe: deps.resumeProbe, reviveWorktree: deps.reviveWorktree, log,
+          landing: { landingState: task.landingState, landIntent: task.landIntent },
         });
         worktreeId = carried.worktreeId;
         carriedBranch = carried.carriedBranch;
         carriedUncommitted = carried.uncommitted ?? [];
+        carriedConflict = carried.mergeConflict ?? [];
         freshReason = carried.freshReason ?? null;
         if (ctx.hold.deferHeldLaunch(task, chosenModel)) {
           await releaseDeferredWorktree(carried, (id) => ctx.fanout.cleanupWorktree(id, { preserveWork: true }));
@@ -222,6 +225,7 @@ export function createLaunch(ctx: DispatcherCtx) {
 
       let kickoff = ctx.kickoff.buildKickoff(task);
       if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch, carriedUncommitted) + kickoff;
+      if (carriedBranch && carriedConflict.length) kickoff = mergeConflictNote(carriedBranch, task.baseBranch || "main", carriedConflict) + "\n\n" + kickoff;
       else if (freshReason) kickoff = freshStartKickoffNote(freshReason) + kickoff;
       if (reuseTopicId) {
         kickoff =
@@ -344,6 +348,10 @@ export function createLaunch(ctx: DispatcherCtx) {
       // azzera gia' `assigned_topic_id` prima che il nuovo dispatch cominci, quindi
       // il vecchio topic e' irraggiungibile da qui tranne che dallo storico.
       // A resumed or revived branch is the SAME work: announcing a «new worktree» there was false.
+      if (carriedBranch && carriedConflict.length) {
+        try { deps.svc.addComment({ taskId, author: "system", content: mergeConflictNote(carriedBranch, task.baseBranch || "main", carriedConflict) }); }
+        catch { /* best-effort */ }
+      }
       if (!reuseTopicId && worktreeId && !carriedBranch) {
         try {
           const newBranch = deps.worktreeBranch?.(worktreeId) ?? worktreeId;
