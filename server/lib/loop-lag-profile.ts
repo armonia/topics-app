@@ -12,9 +12,9 @@
  * COST (measured on the Hetzner node, 14/12/2026): +9% on a tight JS loop,
  * and about 250 ms of CPU every 10 s at rest against 17 ms without it,
  * because JSC samples every millisecond even while the loop sleeps: about
- * 2.5% of a core, always. Meant to be temporary. Residual risk: very deep
- * stacks make each trace's frames grow without a cap (bun #48102). Off with
- * `TOPICS_LAG_PROFILE=0`.
+ * 2.5% of a core, always. So it is OFF by default: turn it on with
+ * `TOPICS_LAG_PROFILE=1` while hunting a stall. Residual risk: very deep
+ * stacks make each trace's frames grow without a cap (bun #48102).
  */
 
 export interface StallFrame { name?: string; sourceURL?: string; line?: number }
@@ -68,7 +68,7 @@ export function stallProfileLine(traces: readonly StallTrace[], opts: { root?: s
 
 /** Drains JSC's sampling profiler, or `null` when it is off or missing. */
 export function startStallProfiler(env: Record<string, string | undefined> = process.env): (() => StallTrace[]) | null {
-  if (env.TOPICS_LAG_PROFILE === "0") return null;
+  if (env.TOPICS_LAG_PROFILE !== "1") return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- bun:jsc inside the try: a runtime without it runs with no profile instead of failing the boot
     const profiler = require("bun:jsc") as { startSamplingProfiler?: () => void; samplingProfilerStackTraces?: () => unknown };

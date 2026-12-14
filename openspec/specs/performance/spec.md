@@ -1162,7 +1162,7 @@ When the server writes a `[LAG]` line it SHALL follow it with ONE
 samples taken since the previous sampler tick: the top frames where the samples
 were (self) and the functions they were under (inclusive, counted once per
 sample), each with its share. A tick without a stall SHALL discard its samples
-and print nothing. At most 60 profile lines SHALL be written per hour, each naming at most six functions per list. `TOPICS_LAG_PROFILE=0` SHALL turn the profiler off, and a
+and print nothing. At most 60 profile lines SHALL be written per hour, each naming at most six functions per list. The profiler SHALL be off by default and on only with `TOPICS_LAG_PROFILE=1` (it costs about 2.5% of a core at rest), and a
 runtime without it SHALL boot with no profile line rather than fail.
 
 #### Scenario: a stall inside one function

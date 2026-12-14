@@ -127,12 +127,27 @@ function readCards(storePath: string): MemoryCard[] {
     return [];
   }
   return names.sort().map((file) => {
-    const text = readSafe(join(storePath, file));
+    const path = join(storePath, file);
+    let st: { mtimeMs: number; size: number } | null = null;
+    try { st = statSync(path); } catch { /* read below as before: an empty card */ }
+    const hit = st ? cardCache.get(path) : undefined;
+    if (hit && st && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.card;
+    const text = readSafe(path);
     const fm = parseFrontMatter(text) ?? {};
     const type = /^\s*type:\s*(\S+)/m.exec(frontMatterBlock(text))?.[1] ?? "";
-    return { file, name: fm.name || file.slice(0, -".md".length), description: fm.description ?? "", type };
+    const card = { file, name: fm.name || file.slice(0, -".md".length), description: fm.description ?? "", type };
+    if (st) cardCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, card });
+    return card;
   });
 }
+
+/**
+ * Parsed cards, valid while the file's mtime and size stay the same. The
+ * health route reads every store on each refresh (~3.1k cards on 2026-12-14)
+ * and reading and parsing them all was the top frame of the loop stalls
+ * under `readHealth`. A stat is much cheaper than a read plus a parse.
+ */
+const cardCache = new Map<string, { mtimeMs: number; size: number; card: MemoryCard }>();
 
 function findProjectMemoryDirs(root: string): string[] {
   let names: string[];
