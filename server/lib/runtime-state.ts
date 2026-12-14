@@ -24,8 +24,13 @@ export const ROOT_STATE_FILES = [
   "vapid-keys.json",
 ] as const;
 
-/** Files a rolled-back release must still find where it looked: copied, not moved. */
-const COPIED_FILES: ReadonlySet<string> = new Set(["vapid-keys.json"]);
+/**
+ * Files a rolled-back release must still find where it looked: copied, not moved.
+ * The push keys sign every subscription; the direct endpoints are the owner's own
+ * configuration, which a rollback would otherwise silently drop to an empty list.
+ * The rest is runtime bookkeeping a rollback rebuilds on its own.
+ */
+const COPIED_FILES: ReadonlySet<string> = new Set(["vapid-keys.json", "direct-endpoints.json"]);
 
 export function runtimeStatePath(stateDir: string, name: string): string {
   return join(stateDir, RUNTIME_STATE_FOLDER, name);
@@ -34,8 +39,9 @@ export function runtimeStatePath(stateDir: string, name: string): string {
 /**
  * Moves every old root file under `.state/`. A file already there wins (the
  * new place is the live one) and the old one is left alone. The push keys are
- * copied, never moved: a subscription is bound to its key, and a release
- * reverted to the old layout must sign with the same one.
+ * copied, never moved (and so are the direct endpoints): a subscription is
+ * bound to its key, and a release reverted to the old layout must sign with
+ * the same one.
  */
 export function migrateRootStateFiles(stateDir: string, log: (line: string) => void = console.log): string[] {
   const moved: string[] = [];
