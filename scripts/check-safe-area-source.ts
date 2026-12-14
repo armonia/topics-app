@@ -60,7 +60,7 @@ if (import.meta.main) {
   const files: string[] = [];
   if (args.length) files.push(...args.map((a) => resolve(a)));
   else for (const r of SCAN_ROOTS) walk(join(ROOT, r), files);
-  const hits = files.flatMap((f) => scanText(relative(ROOT, f), readFileSync(f, "utf8")));
+  const hits = files.flatMap((f) => scanText(relative(ROOT, f).replaceAll("\\", "/"), readFileSync(f, "utf8")));
   if (hits.length) {
     console.error(`check:safe-area-source: ${hits.length} direct env(safe-area-inset-*) read(s); only the --sat/--sab/--sal/--sar definitions in ${SOURCE_FILE} may call env().`);
     for (const h of hits) console.error(`  ${h.file}:${h.line}  ${h.text.slice(0, 160)}`);
