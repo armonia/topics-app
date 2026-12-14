@@ -203,8 +203,6 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // `tests/unit/release-level.test.ts` imports its three functions. Its surface
   // is those three plus one type, all covered there.
   { file: "scripts/release-level.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
-  // Loaded by URL as a Worker (`new Worker(new URL(...))`), never imported: an entry for knip.
-  { file: "server/lib/external-sessions-worker.ts", reason: "entry point: caricato come Worker per URL, knip da' per usati gli export di un entry" },
   // Same shape: the `inherit-verdict` job runs `bun run scripts/ci-supersede.ts`,
   // and `scripts/ci-supersede.test.ts` imports what it tests.
   { file: "scripts/ci-supersede.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
