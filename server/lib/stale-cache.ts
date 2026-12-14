@@ -15,7 +15,7 @@
  * waiting for the load when there is nothing sensible to answer without it.
  */
 
-export interface SwrRead<V> {
+export interface StaleRead<V> {
   value: V;
   /** True when the value is older than the TTL (a refresh is under way) or is the cold-start fallback. */
   stale: boolean;
@@ -23,7 +23,7 @@ export interface SwrRead<V> {
   ageMs: number | null;
 }
 
-export interface SwrOptions<K, V> {
+export interface StaleOptions<K, V> {
   load: (key: K) => Promise<V> | V;
   ttlMs: number;
   /** Upper bound for one load; past it the load is abandoned and the old value kept. */
@@ -34,8 +34,8 @@ export interface SwrOptions<K, V> {
   now?: () => number;
 }
 
-export interface SwrCache<K, V> {
-  get(key: K): Promise<SwrRead<V>>;
+export interface StaleCache<K, V> {
+  get(key: K): Promise<StaleRead<V>>;
   /** Drops a key (e.g. a machine was unpaired). */
   delete(key: K): void;
 }
@@ -48,7 +48,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> 
   return Promise.race([p, t]).finally(() => clearTimeout(timer));
 }
 
-export function createSwrCache<K, V>(opts: SwrOptions<K, V>): SwrCache<K, V> {
+export function createStaleCache<K, V>(opts: StaleOptions<K, V>): StaleCache<K, V> {
   const now = opts.now ?? Date.now;
   const entries = new Map<K, { at: number; value: V }>();
   const inFlight = new Map<K, Promise<void>>();
@@ -57,7 +57,7 @@ export function createSwrCache<K, V>(opts: SwrOptions<K, V>): SwrCache<K, V> {
     const running = inFlight.get(key);
     if (running) return running;
     const run = (async () => {
-      // With a value to serve, yield first so a synchronous load cannot delay the response being sent.
+      // When a value exists, defer the load by one tick: a blocking load then runs after the reply is sent.
       if (deferred) await new Promise((r) => setTimeout(r, 0));
       try {
         const v = await withTimeout(Promise.resolve().then(() => opts.load(key)), opts.timeoutMs);
@@ -72,7 +72,7 @@ export function createSwrCache<K, V>(opts: SwrOptions<K, V>): SwrCache<K, V> {
     return run;
   }
 
-  async function get(key: K): Promise<SwrRead<V>> {
+  async function get(key: K): Promise<StaleRead<V>> {
     const hit = entries.get(key);
     if (hit) {
       const ageMs = Math.max(0, now() - hit.at);
@@ -87,7 +87,7 @@ export function createSwrCache<K, V>(opts: SwrOptions<K, V>): SwrCache<K, V> {
     if (fresh) return { value: fresh.value, stale: false, ageMs: Math.max(0, now() - fresh.at) };
     if (opts.fallback) return { value: opts.fallback(key), stale: true, ageMs: null };
     // No fallback and the load failed or timed out: one more attempt is the caller's next request.
-    throw new Error("swr: no value");
+    throw new Error("stale-cache: no value");
   }
 
   return { get, delete: (key) => { entries.delete(key); } };

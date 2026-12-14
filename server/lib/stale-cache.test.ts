@@ -1,13 +1,17 @@
+/**
+ * Stale-while-revalidate behind the machine panels: instant answers, one refresh, a hung source never blocks.
+ * @covers HUBBR-08
+ */
 import { describe, expect, test } from "bun:test";
-import { createSwrCache } from "./swr-cache";
+import { createStaleCache } from "./stale-cache";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe("createSwrCache", () => {
+describe("createStaleCache", () => {
   test("an expired key answers at once with the old value marked stale, then refreshes behind", async () => {
     let t = 0;
     let n = 0;
-    const c = createSwrCache({ ttlMs: 10, timeoutMs: 5_000, firstWaitMs: 100, now: () => t, load: async () => { n++; await sleep(300); return n; } });
+    const c = createStaleCache({ ttlMs: 10, timeoutMs: 5_000, firstWaitMs: 100, now: () => t, load: async () => { n++; await sleep(300); return n; } });
     expect((await c.get("k")).value).toBe(1);
     t = 50;
     const start = performance.now();
@@ -23,7 +27,7 @@ describe("createSwrCache", () => {
   test("N concurrent readers on an expired key start one refresh", async () => {
     let t = 0;
     let loads = 0;
-    const c = createSwrCache({ ttlMs: 10, timeoutMs: 5_000, firstWaitMs: 100, now: () => t, load: async () => { loads++; await sleep(30); return loads; } });
+    const c = createStaleCache({ ttlMs: 10, timeoutMs: 5_000, firstWaitMs: 100, now: () => t, load: async () => { loads++; await sleep(30); return loads; } });
     await c.get("k");
     t = 100;
     const reads = await Promise.all(Array.from({ length: 50 }, () => c.get("k")));
@@ -35,7 +39,7 @@ describe("createSwrCache", () => {
   test("a hung key keeps its old value and does not slow the others", async () => {
     let t = 0;
     let hang = false;
-    const c = createSwrCache<string, string>({
+    const c = createStaleCache<string, string>({
       ttlMs: 10, timeoutMs: 80, firstWaitMs: 100, now: () => t,
       load: (k) => (k === "slow" && hang ? new Promise<string>(() => {}) : Promise.resolve(`${k}@${t}`)),
     });
@@ -56,7 +60,7 @@ describe("createSwrCache", () => {
   });
 
   test("cold start waits at most firstWaitMs, then answers with the fallback and fills in later", async () => {
-    const c = createSwrCache({ ttlMs: 1_000, timeoutMs: 5_000, firstWaitMs: 50, fallback: () => "loading", load: async () => { await sleep(200); return "ready"; } });
+    const c = createStaleCache({ ttlMs: 1_000, timeoutMs: 5_000, firstWaitMs: 50, fallback: () => "loading", load: async () => { await sleep(200); return "ready"; } });
     const start = performance.now();
     const r = await c.get("k");
     const took = performance.now() - start;
@@ -68,14 +72,14 @@ describe("createSwrCache", () => {
   });
 
   test("cold start without fallback waits for the load", async () => {
-    const c = createSwrCache({ ttlMs: 1_000, timeoutMs: 5_000, firstWaitMs: 10, load: async () => { await sleep(40); return 7; } });
+    const c = createStaleCache({ ttlMs: 1_000, timeoutMs: 5_000, firstWaitMs: 10, load: async () => { await sleep(40); return 7; } });
     expect(await c.get("k")).toMatchObject({ value: 7, stale: false });
   });
 
   test("a failed refresh keeps the previous value", async () => {
     let t = 0;
     let fail = false;
-    const c = createSwrCache({ ttlMs: 10, timeoutMs: 1_000, firstWaitMs: 10, now: () => t, load: async () => { if (fail) throw new Error("x"); return "ok"; } });
+    const c = createStaleCache({ ttlMs: 10, timeoutMs: 1_000, firstWaitMs: 10, now: () => t, load: async () => { if (fail) throw new Error("x"); return "ok"; } });
     await c.get("k");
     fail = true;
     t = 50;

@@ -4,7 +4,7 @@
  * The one list behind the number next to "System" in the sidebar and in the
  * Agents overview. The full read touches many files and databases (it took a
  * median 729 ms), so the last answer is served at once and refreshed behind
- * (`lib/swr-cache.ts`): a problem that was fixed is absent from the answer
+ * (`lib/stale-cache.ts`): a problem that was fixed is absent from the answer
  * after the refresh, a few seconds later.
  */
 import { existsSync, readFileSync } from "fs";
@@ -21,7 +21,7 @@ import { LOG_LEVELS, readEngineLog, type LogLevel } from "../system/engine-log";
 import { readConsistency } from "../system/consistency-read";
 import { collectHealth, HEALTH_PROBLEM_TYPES, type HealthAgentInput, type HealthInput } from "../system/health";
 import type { AppContext, RouteHandler } from "../types";
-import { createSwrCache } from "../lib/swr-cache";
+import { createStaleCache } from "../lib/stale-cache";
 
 const BASE_SOUL = join(import.meta.dir, "..", "agents", "base", "SOUL.md");
 
@@ -85,7 +85,7 @@ function readHealth(db: AppContext["db"]) {
 }
 
 export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): RouteHandler {
-  const health = createSwrCache({ ttlMs: 5_000, timeoutMs: 30_000, firstWaitMs: 1_500, load: () => readHealth(ctx.db) });
+  const health = createStaleCache({ ttlMs: 5_000, timeoutMs: 30_000, firstWaitMs: 1_500, load: () => readHealth(ctx.db) });
   return async function systemHealthRouter(_req, url, pathname, method) {
     if (method !== "GET") return null;
     // The channel engine's log tail, for System > Log.

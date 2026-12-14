@@ -26,7 +26,7 @@ import { createMachineReadoutRoute } from "./machine-readout";
 import { createScreenDataRoute, createScreenSessionsRoute } from "./screen";
 import { SCREEN_DATA_PATH, SCREEN_SESSIONS_PATH } from "../lib/screen-scope";
 import { createCpuBusyReader } from "../lib/cpu-busy";
-import { createSwrCache } from "../lib/swr-cache";
+import { createStaleCache } from "../lib/stale-cache";
 
 /** One reader per process: its delta spans the primary's heartbeat probes. */
 const readNodeCpuBusy = createCpuBusyReader();
@@ -127,7 +127,7 @@ interface SessionsStatus {
 export function createStatusRouter(ctx: AppContext): RouteHandler {
   const { json, wsClients, activeStreams, db } = ctx;
   // The summary is polled every few seconds: a 2 s old count is still the present.
-  const presence = createSwrCache({
+  const presence = createStaleCache({
     ttlMs: 2_000, timeoutMs: 10_000, firstWaitMs: 1_500,
     load: () => computePresenceCounts(
       db,

@@ -14,7 +14,7 @@ import { formatMoney, formatUptime, sampleSeries } from '../../lib/machineOvervi
 import { FAINT, SECTION, SECTION_HEAD } from './processesStyles';
 import { Gauge } from './Gauge';
 
-const KNOWN_REASONS = new Set(['not_paired', 'unreachable', 'not_a_node', 'powered_off', 'empty', 'loading']);
+const KNOWN_REASONS = new Set(['not_paired', 'unreachable', 'not_a_node', 'powered_off', 'empty']);
 
 export function RemoteMachineSection({ machine: m }: { machine: MachineOverviewRow }) {
   const tr = useT();

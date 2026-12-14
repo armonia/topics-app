@@ -20,7 +20,7 @@ import { readMachineAgents } from "../services/machine-agents";
 import { chatsParkedOnQuestion, PARKED_ASK_HOLD_MS } from "../lib/parked-asks";
 import { pendingAskKeys } from "../lib/ask-user-bridge";
 import { decodeCol } from "../../shared/message-blob";
-import { createSwrCache } from "../lib/swr-cache";
+import { createStaleCache } from "../lib/stale-cache";
 import { createProviderRegistry, matchServer, writeProviderToken, type ProviderRegistry } from "../services/machine-providers";
 
 /** Global IPv4 addresses bound to this machine's interfaces: what a provider lists as the server's address. */
@@ -56,7 +56,7 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
   const history = new Map<string, MachineSample[]>();
   const baseUrls = new Map<string, string>();
   // Each node is its own key: a slow or powered-off node keeps its last answer (with its age) and never delays the others.
-  const remotes = createSwrCache<string, Remote>({
+  const remotes = createStaleCache<string, Remote>({
     ttlMs: REMOTE_TTL_MS,
     timeoutMs: REMOTE_TIMEOUT_MS + 500,
     firstWaitMs: REMOTE_FIRST_WAIT_MS,

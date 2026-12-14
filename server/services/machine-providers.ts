@@ -11,7 +11,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MachineMoney, ProviderFacts } from "../../shared/machine-overview";
-import { createSwrCache } from "../lib/swr-cache";
+import { createStaleCache } from "../lib/stale-cache";
 
 /** A server as a provider lists it, before it is matched to a machine. */
 export interface ProviderServer {
@@ -165,7 +165,7 @@ export function createProviderRegistry(opts: {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const now = opts.now ?? Date.now;
   // Served from the last listing and refreshed behind: a slow provider API never holds the overview.
-  const cache = createSwrCache<string, { servers?: ProviderServer[]; error?: string }>({
+  const cache = createStaleCache<string, { servers?: ProviderServer[]; error?: string }>({
     ttlMs: CACHE_MS, timeoutMs: 10_000, firstWaitMs: 1_500, now,
     fallback: () => ({ servers: [] }),
     load: async (key) => {
