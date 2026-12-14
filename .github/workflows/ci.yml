@@ -686,11 +686,10 @@ jobs:
   # Skipped when nothing the four test files import has changed (a client-only
   # or docs-only change). The board does not read this job by name.
   process-groups:
-    # THE JOB TIMEOUT ALSO COUNTS THE WAIT FOR A macOS RUNNER. 100 runs since 07/12: the
-    # macOS leg ran 0.7-1.3 min (p50 0.9) once it had a runner, but run 49291379970 waited
-    # 15 min for none and was cancelled, dropping a merge group. 45 like `tauri` tolerates
-    # the queue; every step keeps a 5 min ceiling, so a hung test still fails fast.
-    timeout-minutes: 45
+    # Every step keeps a 5 min ceiling (the job ran 0.7-1.3 min in 97 runs): a hung test fails fast.
+    # A macOS leg GitHub never placed is cancelled by GitHub at ~15 min whatever this says
+    # (run 49310332852, tauri at 45): the merge group verdict sets it aside (ci-supersede.ts).
+    timeout-minutes: 15
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.process_groups != 'false' }}
     strategy:
@@ -2924,6 +2923,10 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -2940,4 +2943,6 @@ jobs:
       - name: Red when a blocking job failed or was cancelled
         env:
           NEEDS: ${{ toJSON(needs) }}
+          # Reads the run's jobs and their annotations: a macOS leg GitHub never placed is not a red (ci-supersede.ts).
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS" --event "${{ github.event_name }}"

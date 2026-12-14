@@ -9,19 +9,48 @@ type Job = { "timeout-minutes"?: number; "runs-on"?: string; strategy?: unknown;
 const TEXT = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const parse = (t: string) => (Bun as unknown as { YAML: { parse(t: string): { jobs: Record<string, Job> } } }).YAML.parse(t);
 
-// A GitHub job timeout also counts the wait for a runner: process-groups (macos-latest) waited
-// 15 min for one and was cancelled, dropping merge group 49291379970 (14/12).
-describe("a macOS job tolerates the runner queue, and a hung test still fails fast", () => {
+// The job timeout is not what cancels a macOS leg without a runner (GitHub does, run
+// 49310332852): what is kept here is the 5 min ceiling of every step.
+describe("a hung macOS test fails fast", () => {
   const jobs = parse(TEXT).jobs;
   const macos = Object.entries(jobs).filter(([, j]) => /macos/.test(JSON.stringify([j["runs-on"], j.strategy])));
   it("the macOS jobs are found", () => expect(macos.map(([n]) => n)).toContain("process-groups"));
-  for (const [name, job] of macos) {
-    it(`${name}: job timeout of 30 min or more`, () => expect(job["timeout-minutes"] ?? 360).toBeGreaterThanOrEqual(30));
-  }
   it("process-groups: every step has its own ceiling of 5 min or less", () => {
     const steps = jobs["process-groups"].steps ?? [];
     expect(steps.length).toBeGreaterThan(0);
     for (const s of steps) expect([s.name ?? s.uses, s["timeout-minutes"]]).toEqual([s.name ?? s.uses, expect.any(Number)]);
     for (const s of steps) expect(s["timeout-minutes"]!).toBeLessThanOrEqual(5);
+  });
+});
+
+// GitHub's own cancel of a macOS leg it never placed (run 49310332852, tauri, 14/12): every
+// signal together, or the leg stays red.
+import { forgiveStarved, eventVerdict, starvedMacosJobs, type RunJob } from "./ci-supersede.ts";
+
+const NOTE = "The job was not acquired by Runner of type hosted even after multiple attempts";
+const starvedLeg = (): RunJob => ({ id: 1, name: "tauri (macos-latest)", conclusion: "cancelled", runner_name: "", steps: [] });
+const others: RunJob[] = [
+  { id: 2, name: "tauri (ubuntu-latest)", conclusion: "success", runner_name: "GitHub Actions 1", steps: [{}] },
+  { id: 3, name: "tauri (windows-latest)", conclusion: "success", runner_name: "GitHub Actions 2", steps: [{}] },
+];
+const needs = { changes: { result: "success" }, tauri: { result: "cancelled" } };
+const judge = (leg: RunJob, notes = [NOTE], event = "merge_group") => {
+  const jobs = [leg, ...others];
+  const starved = event === "merge_group" ? starvedMacosJobs(jobs, () => notes) : [];
+  return eventVerdict(forgiveStarved(needs, jobs, starved), event).state;
+};
+
+describe("a macOS leg GitHub never placed is not a red of the merge group", () => {
+  it("run 49310332852: all four signals, green with the leg set aside", () => expect(judge(starvedLeg())).toBe("success"));
+  it("mutation: a runner name (it started), red", () => expect(judge({ ...starvedLeg(), runner_name: "GitHub Actions 9" })).toBe("failure"));
+  it("mutation: a step ran, red", () => expect(judge({ ...starvedLeg(), steps: [{}] })).toBe("failure"));
+  it("mutation: failure instead of cancelled, red", () => expect(judge({ ...starvedLeg(), conclusion: "failure" })).toBe("failure"));
+  it("mutation: no annotation (a human cancel), red", () => expect(judge(starvedLeg(), [])).toBe("failure"));
+  it("mutation: another annotation, red", () => expect(judge(starvedLeg(), ["The operation was canceled."])).toBe("failure"));
+  it("mutation: a linux leg with the same signals, red", () => expect(judge({ ...starvedLeg(), name: "tauri (ubuntu-latest)" })).toBe("failure"));
+  it("mutation: on a pull request, red", () => expect(judge(starvedLeg(), [NOTE], "pull_request")).toBe("failure"));
+  it("a starved macOS leg next to a real red leg of the same job: red", () => {
+    const jobs = [starvedLeg(), { ...others[0], conclusion: "failure" }, others[1]];
+    expect(eventVerdict(forgiveStarved({ ...needs, tauri: { result: "failure" } }, jobs, starvedMacosJobs(jobs, () => [NOTE])), "merge_group").state).toBe("failure");
   });
 });
