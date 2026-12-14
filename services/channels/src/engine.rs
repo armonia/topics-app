@@ -50,6 +50,13 @@ pub struct EngineCfg {
     // the agent that answers when a chat names none (`main` unless the instance says otherwise)
     #[serde(default = "default_agent_id", alias = "agente_predefinito")]
     pub default_agent: String,
+    // the folders a guest works in (the wall lets it read and write there): the only ones a `MEDIA:` line of a guest
+    // turn may attach from, besides the files that came with the turn
+    #[serde(default = "default_guest_dirs")]
+    pub guest_dirs: Vec<String>,
+}
+fn default_guest_dirs() -> Vec<String> {
+    vec!["~/Projects".into()]
 }
 fn default_agent_id() -> String {
     "main".into()
@@ -2101,8 +2108,12 @@ fn guest_refusal(walled: bool, on_macos: bool, allowed: bool) -> Option<&'static
 /// hence through the wall. It covers every source of guest text at once (message, quoted reply, name, attachments,
 /// recent chat lines, follow-up rounds), because it acts on the prompt as claude receives it. Older versions than
 /// `MIN_CLAUDE_FOR_GUESTS` ignore it silently: `guest_claude_check` refuses them.
+/// `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`: the turn runs in the agent's home, a git repository, and Claude Code put its
+/// git status in the guest's prompt: the owner's git identity, the files changed there and the last commit messages
+/// (14/12, measured on 2.1.339). `GIT_CONFIG_GLOBAL` alone does not remove it.
 pub fn wall_env(walled: bool) -> Vec<(String, String)> {
-    if walled { vec![("CLAUDE_CODE_DISABLE_FILE_MENTIONS".to_string(), "1".to_string())] } else { Vec::new() }
+    let vars = [("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1"), ("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")];
+    if walled { vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() } else { Vec::new() }
 }
 
 /// The first Claude Code that honours `CLAUDE_CODE_DISABLE_FILE_MENTIONS` (env-vars doc: "Requires Claude Code v2.1.299").
@@ -2272,7 +2283,11 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
                 env("JARVIS_TURN_SENDER", t.meta.acting_sender()),
                 env("JARVIS_TURN_TYPE", t.chat_type),
                 env("JARVIS_EGRESS_ALLOW", &cfg.guest_domains.join(",")),
-            ],
+            ]
+            .into_iter()
+            // the folders and files of the turn: `send` attaches only from there, and the git broker works only there
+            .chain(guest_scope(cfg, &t.meta.media).env())
+            .collect(),
             cwd: None,
             secret_env: Vec::new(),
         });
@@ -2296,7 +2311,7 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
         ("JARVIS_ORIGIN_TOPIC_ID", origin_topic_id(&home, t.key, t.meta.owner, t.chat_type))]
         .into_iter().map(|(k, v)| (k.to_string(), v)).collect();
     env.extend(wall_env(t.meta.walled));
-    let spec = crate::detach_run::Spec { main: crate::detach_run::Proc { program: claude, args, env, cwd: Some(ws.display().to_string()), secret_env: Vec::new() }, bridge };
+    let spec = crate::detach_run::Spec { main: crate::detach_run::Proc { program: claude, args, env, cwd: Some(ws.display().to_string()), secret_env: Vec::new() }, wall: bridge.as_ref().map(|_| home.display().to_string()), bridge };
     // il giro gira staccato dal servizio, con ingresso e uscita su file: un riavvio a metà non lo ferma, e il servizio
     // nuovo si riaggancia (sopra). La voce in inflight.json c'è prima che il giro parta
     // durante un ritorno a un binario di prima il turno non parte (resta in coda e lo prende chi riparte); un giro in più
@@ -2525,8 +2540,14 @@ pub fn sweep_wall_profiles(home: &Path) -> usize {
     let mut gone = 0;
     for e in std::fs::read_dir(home).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(port) = name.strip_prefix("wall-").and_then(|r| r.split_once(".sb")).map(|(p, _)| p) else { continue };
-        if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || home.join("gh").join(format!("send-{port}.url")).exists() {
+        let Some((port, kind)) = name.strip_prefix("wall-").and_then(|r| r.split_once('.')) else { continue };
+        if !matches!(kind, "sb" | "mark") || port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) || home.join("gh").join(format!("send-{port}.url")).exists() {
+            continue;
+        }
+        // a turn whose bridge is gone without its own end (stopped at the deadline, killed): what it left running in its
+        // sandbox goes here (`wall_reap`), and the two files with it
+        if kind == "mark" {
+            crate::wall_reap::reap(home, port);
             continue;
         }
         if std::fs::remove_file(e.path()).is_ok() {
@@ -2534,6 +2555,11 @@ pub fn sweep_wall_profiles(home: &Path) -> usize {
         }
     }
     gone
+}
+
+/// What a walled turn may attach: the folders of `guest_dirs` and the files that came with the turn.
+pub fn guest_scope(cfg: &EngineCfg, media: &[String]) -> crate::media::GuestScope {
+    crate::media::GuestScope::new(&cfg.guest_dirs, media)
 }
 
 /// wall.mjs e bridge.mjs stanno accanto al binario installato, o in tools/ del repo.
@@ -2565,7 +2591,10 @@ pub(crate) mod tests {
 
     #[test]
     fn wall_env_only_for_walled_turns() {
-        assert_eq!(wall_env(true), vec![("CLAUDE_CODE_DISABLE_FILE_MENTIONS".to_string(), "1".to_string())]);
+        let env = wall_env(true);
+        assert!(env.contains(&("CLAUDE_CODE_DISABLE_FILE_MENTIONS".to_string(), "1".to_string())));
+        // without it the owner's git identity and the commits of the agent's home reached every guest prompt (14/12)
+        assert!(env.contains(&("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS".to_string(), "1".to_string())));
         assert!(wall_env(false).is_empty());
     }
 
@@ -3195,7 +3224,7 @@ pub(crate) mod tests {
                 let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
-        let cfg = EngineCfg { agents: HashMap::new(), policy: None, model: "m".into(), topics: format!("http://127.0.0.1:{port}"), effort: "low".into(), whisper: None, guest_budget_usd: 1.0, guest_domains: vec![], guest_context_max: 100_000, default_agent: "main".into() };
+        let cfg = EngineCfg { agents: HashMap::new(), policy: None, model: "m".into(), topics: format!("http://127.0.0.1:{port}"), effort: "low".into(), whisper: None, guest_budget_usd: 1.0, guest_domains: vec![], guest_context_max: 100_000, default_agent: "main".into(), guest_dirs: vec![] };
         let c = Chat { id: "T2".into(), session_key: "topic:T2".into(), prompt: String::new(), name: String::new() };
         set_max_secs(2);
         let r = chat_turn(&cfg, &c, "ciao", 2, "ciao", None, None);
@@ -3235,7 +3264,7 @@ pub(crate) mod tests {
                 let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
-        let cfg = EngineCfg { agents: HashMap::new(), policy: None, model: "m".into(), topics: format!("http://127.0.0.1:{port}"), effort: "low".into(), whisper: None, guest_budget_usd: 1.0, guest_domains: vec![], guest_context_max: 100_000, default_agent: "main".into() };
+        let cfg = EngineCfg { agents: HashMap::new(), policy: None, model: "m".into(), topics: format!("http://127.0.0.1:{port}"), effort: "low".into(), whisper: None, guest_budget_usd: 1.0, guest_domains: vec![], guest_context_max: 100_000, default_agent: "main".into(), guest_dirs: vec![] };
         let c = Chat { id: "T".into(), session_key: "topic:T".into(), prompt: String::new(), name: String::new() };
         let t0 = Instant::now();
         // ripreso dopo un riavvio il messaggio composto cambia (porta l'ora), la chiave no: Topics lo riconosce
@@ -3270,7 +3299,7 @@ pub(crate) mod tests {
                 let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
-        let cfg = EngineCfg { agents: HashMap::new(), policy: None, model: "m".into(), topics: format!("http://127.0.0.1:{port}"), effort: "low".into(), whisper: None, guest_budget_usd: 1.0, guest_domains: vec![], guest_context_max: 100_000, default_agent: "main".into() };
+        let cfg = EngineCfg { agents: HashMap::new(), policy: None, model: "m".into(), topics: format!("http://127.0.0.1:{port}"), effort: "low".into(), whisper: None, guest_budget_usd: 1.0, guest_domains: vec![], guest_context_max: 100_000, default_agent: "main".into(), guest_dirs: vec![] };
         let c = Chat { id: "S".into(), session_key: "topic:S".into(), prompt: String::new(), name: String::new() };
         let meta = crate::turn::Meta { owner: true, sender_id: "7".into(), ..Default::default() };
         let t = Turn { id: 5, key: "whatsapp:7", channel: "whatsapp", chat: "7", thread: None, chat_type: "dm", text: "usa la porta 2222", meta: &meta };

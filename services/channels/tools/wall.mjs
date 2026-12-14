@@ -89,8 +89,9 @@ function tightProfile(base, ports, brokerPort) {
   }
   const text = lines.join("\n").replace(/\n*$/, "\n");
   if (!text.includes("(deny network-outbound)\n")) throw new Error("il profilo non chiude la rete");
-  const out = text + ports.map((p) => `(allow network-outbound (remote ip "localhost:${p}"))\n`).join("");
-  const file = path.join(path.dirname(base), `wall-${brokerPort}.sb`);
+  const home = path.dirname(base);
+  const out = text + ports.map((p) => `(allow network-outbound (remote ip "localhost:${p}"))\n`).join("") + deviceRules() + reapRules(home, brokerPort);
+  const file = path.join(home, `wall-${brokerPort}.sb`);
   // già scritto identico da una chiamata precedente dello stesso turno: niente da fare
   if (!(existsSync(file) && readFileSync(file, "utf8") === out)) {
     const tmp = `${file}.${process.pid}.tmp`;
@@ -99,6 +100,45 @@ function tightProfile(base, ports, brokerPort) {
   }
   return file;
 }
+// Devices: the base profile allows them all, and on 14/12 a guest read and wrote another terminal of the Mac
+// (/dev/ttys*), where the owner's shells and agents run. Only the harmless ones stay open; /dev/fd/* are descriptors the
+// command already holds. In seatbelt the last matching rule wins, so these lines go at the end.
+const DEVICES_OPEN = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/dtracehelper", "/dev/autofs_nowait"];
+function deviceRules() {
+  const lit = DEVICES_OPEN.map((d) => `(literal "${d}")`).join(" ");
+  return [
+    '(deny file-read* file-write* file-ioctl (subpath "/dev"))',
+    '(allow file-read-metadata (subpath "/dev"))',
+    `(allow file-read* file-write* ${lit} (regex #"^/dev/fd/"))`,
+    '(allow file-ioctl (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))',
+  ].join("\n") + "\n";
+}
+
+// The two files by which the service finds, at the end of the turn, the processes still running in this sandbox
+// (wall_reap.rs): this profile alone reads the mark and not the decoy. They must exist, and live in the state folder,
+// which the guest can neither read nor write.
+function reapRules(home, port) {
+  const mark = path.join(home, `wall-${port}.mark`);
+  const decoy = path.join(home, `wall-${port}.decoy`);
+  for (const f of [mark, decoy]) if (!existsSync(f)) writeFileSync(f, "", { mode: 0o600 });
+  return `(allow file-read-data (literal ${JSON.stringify(mark)}))\n(deny file-read-data (literal ${JSON.stringify(decoy)}))\n`;
+}
+
+// The environment of the walled Bash: only these variables cross into the sandbox (`env -i`), the rest of what claude
+// has stays out. On 14/12 the guest's Bash had CLAUDE_CODE_MESSAGING_TOKEN, SSH_AUTH_SOCK and every variable of the
+// service. Bridge, broker and proxy variables are exported inside the command itself, after this.
+// git gets an empty global configuration and a neutral identity: a guest's commit is not the owner's, and
+// `git config user.name` does not answer with the owner's name.
+const ENV_KEEP = ['PATH="$PATH"', 'HOME="$HOME"', 'USER="$USER"', 'LOGNAME="$LOGNAME"', 'SHELL="$SHELL"',
+  '${LANG+"LANG=$LANG"}', '${LC_ALL+"LC_ALL=$LC_ALL"}', '${LC_CTYPE+"LC_CTYPE=$LC_CTYPE"}',
+  "GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Guest", "GIT_AUTHOR_EMAIL=guest@localhost", "GIT_COMMITTER_NAME=Guest", "GIT_COMMITTER_EMAIL=guest@localhost"];
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec -f ";
+// null if the command does not have exactly one sandbox-exec to put the clean environment in front of
+function withCleanEnv(command) {
+  const parts = command.split(SANDBOX_EXEC);
+  return parts.length === 2 ? `${parts[0]}/usr/bin/env -i ${ENV_KEEP.join(" ")} ${SANDBOX_EXEC}${parts[1]}` : null;
+}
+
 const portOf = (f) => {
   const u = new URL(readFileSync(f, "utf8").trim());
   if (u.hostname !== "127.0.0.1" || !/^\d+$/.test(u.port)) throw new Error("indirizzo non locale");
@@ -140,5 +180,17 @@ if (tool === "Bash" && typeof params?.command === "string") {
 
 const d = decide(name, params, { cwd: input.cwd, profilePath: sandboxProfile, broker: broker || undefined });
 if (!d) process.exit(0);
-if (d.block) deny(d.reason);
-else out({ permissionDecision: "allow", updatedInput: d.params });
+if (d.block) {
+  deny(d.reason);
+  process.exit(0);
+}
+let updated = d.params;
+if (tool === "Bash") {
+  const command = typeof updated?.command === "string" ? withCleanEnv(updated.command) : null;
+  if (!command) {
+    deny("muro: Bash chiuso perché il comando murato non ha la forma attesa.");
+    process.exit(0);
+  }
+  updated = { ...updated, command };
+}
+out({ permissionDecision: "allow", updatedInput: updated });

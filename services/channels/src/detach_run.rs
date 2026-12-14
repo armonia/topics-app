@@ -43,6 +43,10 @@ pub struct Spec {
     /// indirizzo) prende il posto di `BRIDGE_URL` negli argomenti del principale.
     #[serde(default)]
     pub bridge: Option<Proc>,
+    /// The state folder of a walled turn: at the end, the processes left in the turn's sandbox are killed
+    /// (`wall_reap::reap`, with the port of the bridge). None for every other run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall: Option<String>,
 }
 
 pub const BRIDGE_URL: &str = "@@BRIDGE_URL@@";
@@ -238,6 +242,7 @@ pub fn supervise(dir: &Path) -> i32 {
     };
     let mut main = spec.main;
     let mut bridge = None;
+    let mut bridge_url = String::new();
     if let Some(b) = spec.bridge {
         let mut cmd = std::process::Command::new(&b.program);
         cmd.args(&b.args);
@@ -260,6 +265,7 @@ pub fn supervise(dir: &Path) -> i32 {
         for a in main.args.iter_mut() {
             *a = a.replace(BRIDGE_URL, &url);
         }
+        bridge_url = url;
         bridge = Some(p);
     }
     let file = |n: &str| std::fs::File::create(dir.join(n)).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
@@ -296,8 +302,18 @@ pub fn supervise(dir: &Path) -> i32 {
             let _ = p.wait();
         }
     }
+    // a guest turn: what it left running in its sandbox goes, `setsid` and `nohup` included (the SIGHUP below misses them)
+    if let (Some(home), Some(port)) = (&spec.wall, bridge_port(&bridge_url)) {
+        crate::wall_reap::reap(Path::new(home), &port);
+    }
     hang_up_group();
     code
+}
+
+/// The port of the bridge's address (`http://127.0.0.1:<port>/<key>`), the number that names the turn's profile.
+pub fn bridge_port(url: &str) -> Option<String> {
+    let port = url.strip_prefix("http://127.0.0.1:")?.split('/').next()?;
+    (!port.is_empty() && port.chars().all(|c| c.is_ascii_digit())).then(|| port.to_string())
 }
 
 /// Finito il principale, SIGHUP al gruppo del giro, come fa un terminale che si chiude: ciò che il comando ha lasciato in
