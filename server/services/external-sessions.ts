@@ -170,7 +170,7 @@ export function createExternalSessionsService(deps: ExternalSessionsDeps): Exter
   /**
    * An expired census is served as it is while the next one is read off the
    * loop: the guard reads at most one TTL plus one scan late, never "nobody".
-   * Only the very first read (nothing to serve yet) and `force` scan inline.
+   * The first read (no census yet) and a forced read wait for a synchronous scan.
    */
   function refresh(opts?: { force?: boolean }): void {
     const t = now();
