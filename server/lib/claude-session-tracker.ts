@@ -251,6 +251,8 @@ export interface ClaudeSessionTracker {
    * phase-machine changes (rev bump). Returns the number of sessions advanced.
    */
   tailOnce(now?: number): Promise<number>;
+  /** Resolves once every reattach catch-up read has finished, its held lines let in and its terminal settled. */
+  catchUpsSettled(): Promise<void>;
   /**
    * Start the recurring live JSONL tail. Returns a stop fn. This is what keeps
    * the phase honest for turns no hook announces — a Monitor task-notification,
@@ -356,6 +358,7 @@ export function createClaudeSessionTracker(opts: ClaudeSessionTrackerOptions): C
   // The task ends the live tail reads while a reattach's catch-up still reads the history before them, per
   // subject: they wait for it, so the task map takes the file's order. An end the catch-up reads late then
   // stays of before the restart even when the CLI's delivery row of it is read live first (ATTN-03).
+  const catchUpsRunning = new Set<Promise<void>>();
   const heldForCatchUp = new Map<string, { lines: string[]; readers: number }>();
   // The task ends each subject's transcript reports: the notices the CLI queued and has not settled yet, and whether
   // a parked turn lost its last counting task since it parked (`createTranscriptEnds`).
@@ -678,7 +681,10 @@ export function createClaudeSessionTracker(opts: ClaudeSessionTrackerOptions): C
     scheduleBroadcast(state);
     // A reattach replays no phase, but the tasks its history reports finished still leave the map.
     if (jsonlPath && state.jsonlOffset) {
-      void catchUpTasks(state, jsonlPath, state.jsonlOffset).catch((err) => console.warn('[claude-session-tracker] task catch-up failed', err));
+      const reading = catchUpTasks(state, jsonlPath, state.jsonlOffset)
+        .catch((err) => console.warn('[claude-session-tracker] task catch-up failed', err))
+        .finally(() => catchUpsRunning.delete(reading));
+      catchUpsRunning.add(reading);
     }
   }
 
@@ -1185,6 +1191,9 @@ export function createClaudeSessionTracker(opts: ClaudeSessionTrackerOptions): C
     getSessionByKey,
     recoverFromJsonl,
     tailOnce,
+    catchUpsSettled: async () => {
+      while (catchUpsRunning.size > 0) await Promise.all([...catchUpsRunning]);
+    },
     startJsonlTail,
     importOnce,
     startImportSweep,
