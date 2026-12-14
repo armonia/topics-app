@@ -41,28 +41,33 @@ function scriptArgs(script: string): string[] {
   return script === "lint:design-system" ? [script, "--changed", ","] : [script];
 }
 
+/** What an install of the worktree's dependencies reports. */
+type InstallOutcome = { timedOut?: boolean; ok?: number; attempted?: number };
+
 /**
- * First gate that is not green, or `null` when all are. A temporary realign worktree is
- * born without `node_modules`: the dependencies are installed there first, and when they
- * are not there the answer is `unmeasured`, never green.
+ * First gate that is not green, or `null` when all are. The dependencies are aligned to
+ * the MERGED manifest before any gate runs, even when `node_modules` already exists: a
+ * live agent worktree has the branch's install, and main may have added a gate tool
+ * (jscpd for `check:dup`) that it lacks, a false red the card would bounce on. An install
+ * that is already in sync is a no-op of a second or two. When the install cannot finish,
+ * the answer is `unmeasured`, never green and never the branch's fault.
  */
 export async function runStaticGates(
   cwd: string,
   runScript: (cwd: string, args: string[]) => Promise<ScriptResult>,
-  install: (cwd: string) => Promise<{ timedOut?: boolean } | void> = installWorktreeDeps,
+  install: (cwd: string) => Promise<InstallOutcome | void> = installWorktreeDeps,
 ): Promise<StaticGateVerdict | null> {
   let declared: Record<string, string> = {};
   try { declared = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).scripts ?? {}; } catch { return null; }
   const scripts = STATIC_GATE_SCRIPTS.filter((s) => declared[s]);
   if (scripts.length === 0) return null;
-  if (!existsSync(join(cwd, "node_modules"))) {
-    const installed = await install(cwd).catch(() => undefined);
-    if (installed && installed.timedOut) {
-      return { kind: "unmeasured", detail: "l'installazione delle dipendenze nel worktree della fusione è scaduta: nessun cancello ha misurato niente" };
-    }
-    if (!existsSync(join(cwd, "node_modules"))) {
-      return { kind: "unmeasured", detail: "le dipendenze non si sono potute installare nel worktree della fusione: nessun cancello ha misurato niente" };
-    }
+  const installed = await install(cwd).catch((): InstallOutcome => ({ ok: 0, attempted: 1 }));
+  if (installed && installed.timedOut) {
+    return { kind: "unmeasured", detail: "l'installazione delle dipendenze nel worktree della fusione è scaduta: nessun cancello ha misurato niente" };
+  }
+  const failed = installed && typeof installed.ok === "number" && typeof installed.attempted === "number" && installed.ok < installed.attempted;
+  if (failed || !existsSync(join(cwd, "node_modules"))) {
+    return { kind: "unmeasured", detail: "le dipendenze della fusione non si sono potute installare nel worktree: nessun cancello ha misurato niente" };
   }
   for (const script of scripts) {
     const r = await runScript(cwd, scriptArgs(script));

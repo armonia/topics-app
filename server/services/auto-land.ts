@@ -41,6 +41,7 @@
  *      owner's rule of 09/11 turned it: technical cards close themselves, with
  *      the whole bar green on the commit that lands.
  */
+import { createLandStall, type StallRound } from "./land-stall";
 import { agentAskInThread, askNeedsPerson, type PersonPath } from "../../shared/workflow";
 import { whoCloses } from "../../shared/task-labels";
 import { commentAuthorLabel } from "../../shared/comment-author";
@@ -328,6 +329,8 @@ interface AutoLanderDeps {
   pollMs?: number;
   maxWaitMs?: number;
   log?: (line: string) => void;
+  /** Lands in a row stopped on an unrefreshable base before the card goes to a person. Default 3. */
+  maxStaleBase?: number;
 }
 
 type AutoLandOutcome = "queued" | "waiting" | "refused";
@@ -513,10 +516,21 @@ export function createAutoLander(deps: AutoLanderDeps) {
   /** Cards no longer in review start clean: a card sent back and delivered again at the same commit is asked again. */
   function forgetExcept(inReview: ReadonlySet<string>): void {
     for (const id of [...attempted.keys()]) if (!inReview.has(id)) attempted.delete(id);
+    staleBase.keepOnly(inReview);
+  }
+
+  /** Lands in a row stopped because this machine could not fetch `origin/<main>` (`base-unrefreshed`): see `land-stall.ts`. */
+  const staleBase = createLandStall({ maxRounds: deps.maxStaleBase ?? 3 });
+
+  /** A stale-base round: on retry the offer is forgotten so the next sweep asks again; on give-up it stays. */
+  function staleBaseRound(taskId: string, stale: boolean, now = Date.now()): StallRound {
+    const r = staleBase.round(taskId, stale, now);
+    if (stale && r.retry) forget(taskId);
+    return r;
   }
 
   /** A land that is waiting on GitHub's own verdict is not a refusal: the commit may be offered again. */
   function forget(taskId: string): void { attempted.delete(taskId); }
 
-  return { tryLand, forgetExcept, forget, isWaiting: (taskId: string) => waiting.has(taskId) };
+  return { tryLand, forgetExcept, forget, staleBaseRound, isWaiting: (taskId: string) => waiting.has(taskId) };
 }

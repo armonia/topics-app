@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { AppContext, RouteHandler } from "../types";
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, ROSTER_RECONCILED_HEADER, TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT, TERMINAL_WS_CLOSE_REPLAY_UNANSWERED } from "../../shared/terminal-messages";
@@ -741,6 +742,9 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // `$HOME` for every chat: 55 children out of 55 spawned without `cwd`
         // landed there, projects and card worktrees included.
         let cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : (parent?.cwd || topicCwd || process.env.HOME || "/");
+        // SUBAGENT-36: a folder that vanished (moved project, removed worktree) is a caller error with
+        // its own name, not a 500 from deep inside a git probe.
+        if (!existsSync(cwd)) return errorResponse(400, `working directory does not exist: ${cwd}`);
         // PROJECT QUOTA BRAKE (limiti-consumo-progetto, USAGE-32), before any // allow-italian: openspec change name
         // worktree or process is paid for. The project is the one of whoever
         // LAUNCHES (the parent chat or tab), never the folder the child is
