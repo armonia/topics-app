@@ -495,6 +495,12 @@ fn send_to(home: &Path, channel: &str, chat: &str, rest: &[String]) {
         println!("battito del Mac registrato");
         return;
     }
+    // a flag where channel or chat belongs (`send-to discord --thread T`) used to be queued as chat "--thread" and fail at
+    // delivery with "invalid channel id": refuse at once and show the right order (card edcb28c6)
+    if let Some(bad) = [channel, chat].into_iter().find(|w| w.starts_with("--")) {
+        eprintln!("non mandato: «{bad}» è un'opzione, non un canale o una chat. Sintassi: jc send-to <canale> <chat> [--thread <id>] [testo], per esempio `jc send-to discord <chat-id> --thread <thread-id> \"testo\"`");
+        std::process::exit(2);
+    }
     let (file, rest) = take_file(rest);
     // `--title "…"` apre un thread nuovo col titolo dato (in parole del proprietario), `--card <id>` lo lega a una card di Topics
     let (title, rest) = take_opt(&rest, "--title");

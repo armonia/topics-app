@@ -76,6 +76,14 @@ export async function ensureBranchOnOrigin(
     const remote = await run(repoPath, ["ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${branch}`]);
     return remote.code === 0 ? { ok: true } : { ok: false, reason: BRANCH_NOWHERE_REASON };
   }
+  // Already there at this exact tip: no push, so no pre-push hook. A retry after a
+  // publish that ran past its deadline (409) then answers at once instead of
+  // paying the hook again and sending the agent back to the start.
+  const sha = local.stdout.trim();
+  if (sha) {
+    const remote = await run(repoPath, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]);
+    if (remote.code === 0 && remote.stdout.split("\n").some((l) => l.split(/\s+/)[0] === sha)) return { ok: true };
+  }
   const push = await run(repoPath, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
   if (push.code === 0) return { ok: true };
   if (await originContains(repoPath, branch, run)) return { ok: true };

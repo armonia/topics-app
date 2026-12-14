@@ -542,7 +542,6 @@ describe("nodes routes: ingress of a mirrored card", () => {
     git(wtPath, "checkout", "-q", "-b", actual);
     appendFileSync(join(wtPath, "README.md"), "committed on a branch the task never registered\n");
     git(wtPath, "commit", "-q", "-am", "actual node work");
-
     const { body } = await mirror("origin-task-head-mismatch");
     worktreeByTask.set(body.runId, { absPath: wtPath, branchName: registered, mode: "branch" });
     try {
@@ -554,7 +553,9 @@ describe("nodes routes: ingress of a mirrored card", () => {
       expect(run.deliveryCommit).toBeNull();
       expect(run.reason).toContain(actual);
       expect(run.reason).toContain(registered);
-
+      expect(run.aliveAt).toBeNull(); // not started: the node has no sign of life to give
+      ctx.db.query("UPDATE tasks SET status = 'in_progress' WHERE id = ?").run(body.runId);
+      expect((await (await call("GET", `/api/nodes/runs/${body.runId}`)).json()).aliveAt).toBeGreaterThan(Date.now() - 600_000);
       const bundle = await call("GET", `/api/nodes/runs/${body.runId}/bundle`);
       expect(await bundle.json()).toEqual({ empty: true, baseSha: mainSha });
     } finally {
@@ -625,9 +626,9 @@ describe("nodes routes: ingress of a mirrored card", () => {
       const { runId } = await created.json() as { runId: string };
 
       expect((await call("GET", `/api/nodes/delegated-runs/${runId}`, undefined, DELEGATED_HEADERS)).status).toBe(200);
-      ctx.db.run("UPDATE tasks SET status = 'in_progress', archived = 1 WHERE id = ?", [runId]);
-      const archived = await (await call("GET", `/api/nodes/delegated-runs/${runId}`, undefined, DELEGATED_HEADERS)).json() as { status: string; archived: boolean };
-      expect(archived).toMatchObject({ status: "in_progress", archived: true });
+      ctx.db.run("UPDATE tasks SET status = 'in_progress', archived = 1 WHERE id = ?", [runId]); worktreeByTask.set(runId, { absPath: ROOT, branchName: null, mode: "detached" });
+      const archived = await (await call("GET", `/api/nodes/delegated-runs/${runId}`, undefined, DELEGATED_HEADERS)).json() as { status: string; archived: boolean; aliveAt: number };
+      expect(archived).toMatchObject({ status: "in_progress", archived: true, aliveAt: expect.any(Number) }); // aliveAt feeds the primary's stall check
       expect((await call("GET", "/api/nodes/delegated-runs/not-this-run", undefined, DELEGATED_HEADERS)).status).toBe(404);
       expect((await call("DELETE", "/api/nodes/delegated-runs/not-this-run", undefined, DELEGATED_HEADERS)).status).toBe(404);
       expect((await call("GET", "/api/nodes/delegated-runs/not-this-run/bundle", undefined, DELEGATED_HEADERS)).status).toBe(404);

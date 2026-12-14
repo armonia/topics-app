@@ -126,6 +126,33 @@ describe("il ramo della card su origin", () => {
   });
 });
 
+describe("un ramo che origin ha già allo stesso sha non si rispinge", () => {
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const fake = (originSha: string): { run: GitRunner; calls: string[][] } => {
+    const calls: string[][] = [];
+    const run: GitRunner = async (_cwd, args) => {
+      calls.push(args);
+      if (args[0] === "rev-parse") return { code: 0, stdout: `${A}\n`, stderr: "" };
+      if (args[0] === "ls-remote") return { code: 0, stdout: `${originSha}\trefs/heads/topics/x\n`, stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    return { run, calls };
+  };
+
+  test("stesso sha: nessun push", async () => {
+    const { run, calls } = fake(A);
+    expect(await ensureBranchOnOrigin("/repo", "topics/x", run)).toEqual({ ok: true });
+    expect(calls.some((a) => a[0] === "push")).toBe(false);
+  });
+
+  test("sha diverso: push", async () => {
+    const { run, calls } = fake(B);
+    expect(await ensureBranchOnOrigin("/repo", "topics/x", run)).toEqual({ ok: true });
+    expect(calls.some((a) => a[0] === "push")).toBe(true);
+  });
+});
+
 describe("il ramo della card verso un nodo che non vede origin", () => {
   test("un ramo che c'è solo su origin parte lo stesso come bundle, e qui non resta niente", async () => {
     // Born on the other machine and pushed: this checkout never had it (or pruned it after a land).

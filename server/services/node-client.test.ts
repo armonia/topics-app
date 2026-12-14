@@ -316,6 +316,13 @@ describe("node-client · corse", () => {
     expect((await c.readRun({ baseUrl: BASE, token: TOKEN, runId: "run-9" })).archived).toBe(false);
   });
 
+  test("readRun carries the node's aliveAt, and a node that omits it reads as unknown", async () => {
+    const { fetch } = fakeFetch([jsonResponse({ status: "in_progress", comments: [], aliveAt: 1234 }), jsonResponse({ status: "in_progress", comments: [], aliveAt: "x" })]);
+    const c = client(fetch);
+    expect((await c.readRun({ baseUrl: BASE, token: TOKEN, runId: "run-9" })).aliveAt).toBe(1234);
+    expect((await c.readRun({ baseUrl: BASE, token: TOKEN, runId: "run-9" })).aliveAt).toBeNull();
+  });
+
   test("readRun senza cursore non manda nessuna query", async () => {
     const { fetch, calls } = fakeFetch([jsonResponse({ status: "working", comments: [] })]);
     await client(fetch).readRun({ baseUrl: BASE, token: TOKEN, runId: "run-9" });

@@ -1,3 +1,5 @@
+> **14/12:** la mappa della sez. 2 è superata da `studio-2026-12.md` (sez. 3: 172 cron, 95 LaunchAgent, 40 nati dopo il 17/11). Le sez. 1, 3 e 4 restano valide; T0 della sez. 1 punto 3 è risolta (riattacco su main).
+
 # Analisi
 
 Sezioni: 1 Cosa succede oggi quando il Mac sparisce · 2 Mappa di ciò che gira solo sul Mac · 3 Account Claude sul server · 4 Il ritorno del Mac.
