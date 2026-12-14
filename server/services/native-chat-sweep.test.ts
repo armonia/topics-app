@@ -1,6 +1,8 @@
 /**
  * The native-chat sweep removes a checkout only when nothing in it can be lost,
  * and a removed checkout is made again by the next turn.
+ *
+ * @covers RGATE-14
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
