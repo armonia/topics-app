@@ -1,5 +1,180 @@
 [
   {
+    "version": "2.5.129",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "gli ospiti non allegano file del Mac, non leggono i terminali, non lasciano processi né vedono i segreti dell'ambiente (#3565)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mild-cocoon (#3539)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.128",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la coda dei runner macOS non annulla più process-groups (#3607)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sweep idle native-chat checkouts (31 GB on 14/12) (#3613)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.127",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il 403 di packages.microsoft.com non fa più cadere unit (#3597)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "due test instabili della coda curati alla causa (#3598)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ogni [LAG] dice in quali funzioni JS si è fermato il loop (LOOPLAG-03) (#3604)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il principale sta fisso sul server, il Mac è un nodo (studio del 14/12) (#3606)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.126",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "un'azione automatica non firma più come persona (#3596)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "l'archivio delle chat finite non blocca più il loop (query quadratica) (#3599)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.125",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Barra laterale: la chat che lavora tramite un sottoagente lo dice (#3493)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.124",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Il nodo non pubblica i rami delle card specchiate; una corsa nodo ferma da ore torna in coda (#3560)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.123",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Pannelli macchine istantanei: si risponde con l'ultimo dato e si rinfresca dietro (#3569)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "chi aspetta la barra risponde waiting, tetto unico in land-stall.ts, test che cadono se si toglie una condizione (#3540, su main dopo #3535 e #3552) (#3540)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il browser non scansiona più tutta la tabella topics a ogni navigazione (#3575)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/novel-dogwood (#3472)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "con la merge queue accesa un e2e-ci non misurato entra in review (#3574)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.122",
     "date": "2026-12-14",
     "sections": {

@@ -686,6 +686,9 @@ export const PROJECT_WORDS = new Set([
   // as its service (`gws gmail ...`): the list of its methods that SEND mail
   // has no other honest name than the service it belongs to.
   "gmail",
+  // `imap`: the mail protocol the IMAP mailbox adapter speaks (`server/mail/inbox/imap-adapter.ts`); `uid` and `uids`
+  // are its message identifiers (RFC 3501 UID), the word every IMAP client and library uses.
+  "imap", "uid", "uids",
   // `pubsub`: the product name of Google Pub/Sub, the transport of the Gmail `watch` (a pull subscription);
   // its REST resource is literally `pubsub.googleapis.com`.
   "pubsub",

@@ -89,8 +89,9 @@ function tightProfile(base, ports, brokerPort) {
   }
   const text = lines.join("\n").replace(/\n*$/, "\n");
   if (!text.includes("(deny network-outbound)\n")) throw new Error("il profilo non chiude la rete");
-  const out = text + ports.map((p) => `(allow network-outbound (remote ip "localhost:${p}"))\n`).join("");
-  const file = path.join(path.dirname(base), `wall-${brokerPort}.sb`);
+  const home = path.dirname(base);
+  const out = text + ports.map((p) => `(allow network-outbound (remote ip "localhost:${p}"))\n`).join("") + deviceRules() + reapRules(home, brokerPort);
+  const file = path.join(home, `wall-${brokerPort}.sb`);
   // già scritto identico da una chiamata precedente dello stesso turno: niente da fare
   if (!(existsSync(file) && readFileSync(file, "utf8") === out)) {
     const tmp = `${file}.${process.pid}.tmp`;
@@ -99,6 +100,44 @@ function tightProfile(base, ports, brokerPort) {
   }
   return file;
 }
+// Devices: the base profile allows them all, and on 14/12 a guest read and wrote another terminal of the Mac
+// (/dev/ttys*), where the owner's shells and agents run. Only the harmless ones stay open; /dev/fd/* are descriptors the
+// command already holds. In seatbelt the last matching rule wins, so these lines go at the end.
+const DEVICES_OPEN = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/dtracehelper", "/dev/autofs_nowait"];
+function deviceRules() {
+  const lit = DEVICES_OPEN.map((d) => `(literal "${d}")`).join(" ");
+  return [
+    '(deny file-read* file-write* file-ioctl (subpath "/dev"))',
+    '(allow file-read-metadata (subpath "/dev"))',
+    `(allow file-read* file-write* ${lit} (regex #"^/dev/fd/"))`,
+    '(allow file-ioctl (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))',
+  ].join("\n") + "\n";
+}
+
+// The two files by which the service finds, at the end of the turn, the processes still running in this sandbox
+// (wall_reap.rs): this profile alone reads the mark and not the decoy. They must exist, and live in the state folder,
+// which the guest can neither read nor write.
+function reapRules(home, port) {
+  const mark = path.join(home, `wall-${port}.mark`);
+  const decoy = path.join(home, `wall-${port}.decoy`);
+  for (const f of [mark, decoy]) if (!existsSync(f)) writeFileSync(f, "", { mode: 0o600 });
+  return `(allow file-read-data (literal ${JSON.stringify(mark)}))\n(deny file-read-data (literal ${JSON.stringify(decoy)}))\n`;
+}
+
+// The environment of the walled Bash: only these variables survive (14/12: the guest's Bash had
+// CLAUDE_CODE_MESSAGING_TOKEN, SSH_AUTH_SOCK and every variable of the service). The cleaning runs inside the sandbox,
+// first thing in the walled shell (zsh, from policy.js), so nothing the guest runs inherits the rest; the bridge, broker
+// and proxy variables are exported after it, or kept by name. `env -i` in the command line was not an option: Claude
+// Code read it as a wrapper around a `zsh -c` script it could not check and asked to approve every walled Bash.
+// Another process's environment is not readable on macOS (KERN_PROCARGS2 returns it only to root), so what is unset
+// here stays out of reach. git gets an empty global configuration and a neutral identity: a guest's commit is not the
+// owner's, and `git config user.name` does not answer with the owner's name.
+const ENV_KEEP = "PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_*|TMPDIR|PWD|OLDPWD|SHLVL|GG_BROKER|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*|GIT_TERMINAL_PROMPT";
+const ENV_CLEAN = [
+  `for __v in \${(k)parameters[(R)*export*]}; do case $__v in ${ENV_KEEP}) ;; *) unset $__v 2>/dev/null ;; esac; done; unset __v`,
+  "export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Guest GIT_AUTHOR_EMAIL=guest@localhost GIT_COMMITTER_NAME=Guest GIT_COMMITTER_EMAIL=guest@localhost",
+].join("\n");
+
 const portOf = (f) => {
   const u = new URL(readFileSync(f, "utf8").trim());
   if (u.hostname !== "127.0.0.1" || !/^\d+$/.test(u.port)) throw new Error("indirizzo non locale");
@@ -135,7 +174,7 @@ if (tool === "Bash" && typeof params?.command === "string") {
   // la rete del sandbox esce solo dal proxy del ponte (egress.mjs); 127.0.0.1 resta diretto per broker e ponte
   const u = readFileSync(proxyFile, "utf8").trim();
   const env = `export HTTPS_PROXY='${u}' HTTP_PROXY='${u}' https_proxy='${u}' http_proxy='${u}' ALL_PROXY='${u}' NO_PROXY='127.0.0.1,localhost' no_proxy='127.0.0.1,localhost' NODE_USE_ENV_PROXY=1`;
-  params = { ...params, command: `${env}\n${params.command}` };
+  params = { ...params, command: `${ENV_CLEAN}\n${env}\n${params.command}` };
 }
 
 const d = decide(name, params, { cwd: input.cwd, profilePath: sandboxProfile, broker: broker || undefined });

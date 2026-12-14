@@ -235,6 +235,7 @@ export interface NodeRunReport {
    * counters). An older node does not send it: absent reads as "unknown".
    */
   usage?: { tokens: number; cacheReadTokens: number; costCents: number } | null;
+  aliveAt?: number | null; // last sign of life on the node, ms (`node-run-liveness.ts`); absent from an older node and the Claude cloud
 }
 
 export type BundleResult = { empty: true } | { empty: false; bytes: Uint8Array };
@@ -657,9 +658,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         comments: Array.isArray(out.comments)
           ? out.comments.map((c) => ({
               ...c,
-              media: Array.isArray((c as { media?: unknown }).media)
-                ? (c as { media: unknown[] }).media.filter((p): p is string => typeof p === "string")
-                : undefined,
+              media: Array.isArray((c as { media?: unknown }).media) ? (c as { media: unknown[] }).media.filter((p): p is string => typeof p === "string") : undefined,
             }))
           : [],
         deliveryBranch: typeof out.deliveryBranch === "string" ? out.deliveryBranch : null,
@@ -669,6 +668,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         reason: typeof out.reason === "string" ? out.reason : null,
         archived: out.archived === true,
         usage: parseRunUsage(out.usage),
+        aliveAt: typeof out.aliveAt === "number" && Number.isFinite(out.aliveAt) ? out.aliveAt : null,
       };
     },
 

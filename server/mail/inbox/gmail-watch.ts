@@ -26,7 +26,20 @@ export interface GmailWatchOptions {
   signal: AbortSignal;
   now?: () => number;
   renewMs?: number;
+  /** Pause after an empty answer, so a subscription that answers at once never makes a tight loop. */
+  idleMs?: number;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
+
+export const IDLE_MS = 1000;
+
+const abortableSleep = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); }
+    signal.addEventListener("abort", done);
+  });
 
 /**
  * Runs until the signal aborts. A failed call ends it with the error: the supervisor of the core starts the
@@ -46,7 +59,10 @@ export async function runGmailWatch(options: GmailWatchOptions): Promise<void> {
       if (options.signal.aborted) return;
       throw error;
     }
-    if (ackIds.length === 0) continue;
+    if (ackIds.length === 0) {
+      await (options.sleep ?? abortableSleep)(options.idleMs ?? IDLE_MS, options.signal);
+      continue;
+    }
     // Ring first: the bell is what matters, and an ack that fails only brings the same notification again.
     options.onBell();
     await options.pubsub.ack(ackIds);

@@ -24,6 +24,15 @@ describe("runGmailWatch", () => {
     expect(pubsub.acked).toEqual([["a"], ["b", "c"]]);
   });
 
+  test("pauses after an empty answer instead of pulling again at once", async () => {
+    const stop = new AbortController();
+    const sleeps: number[] = [];
+    let pulls = 0;
+    const pubsub: PubsubPull = { pull: async () => { pulls += 1; if (pulls === 3) stop.abort(); return []; }, ack: async () => {} };
+    await runGmailWatch({ startWatch: async () => {}, pubsub, onBell: () => {}, signal: stop.signal, idleMs: 750, sleep: async (ms) => { sleeps.push(ms); } });
+    expect(sleeps).toEqual([750, 750, 750]);
+  });
+
   test("renews again once a day has passed, not before", async () => {
     const stop = new AbortController();
     let clockMs = 0;
