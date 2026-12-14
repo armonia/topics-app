@@ -58,6 +58,56 @@ export const AGENT_AUTHOR = 'agent';
  * already uses to make a task id recognisable (`shortId` in `board.ts`), so an
  * agent and a card are read at the same glance width.
  */
+/**
+ * The actor a write is RECORDED under (`done_actor`, `reopened_actor`), given
+ * the permission axis and the signature. `actor: "human"` only opens the
+ * person's gates; a move signed by an agent (`agent` or `agent:<id>`) is an
+ * agent's, so it never reads «closed by you» or «reopened by you».
+ */
+export function recordedActor<A extends string>(actor: A, by: string | null | undefined): A | 'agent' {
+  const signer = (by ?? '').trim();
+  return signer === AGENT_AUTHOR || signer.startsWith(AGENT_AUTHOR_PREFIX) ? 'agent' : actor;
+}
+
+/**
+ * The id an agent signs with when no credential names it: no session token,
+ * or one that belongs to no known session. Never a topic id (those are
+ * generated, never this word), so it can never equal the assigned session.
+ */
+export const UNKNOWN_AGENT_ID = 'unknown';
+
+/**
+ * The id an agent signs with when it presents a credential that names no
+ * session: `x-agent-token`, the shared daemon token, a bearer. Every agent
+ * holds those, the assigned session included, so this signature may be the
+ * assigned session itself and `pendingReopen` never delivers it (a missed
+ * note beats a reject loop). A caller with no credential at all (a
+ * coordinator's curl, a script) signs `agent:unknown` and is delivered.
+ */
+export const UNIDENTIFIED_AGENT_ID = 'unidentified';
+
+/**
+ * THE ONE SHAPE of an agent signature: `agent:<id>`, lowercase prefix, the id
+ * with every whitespace removed and its case kept (topic ids are opaque).
+ * Every writer goes through it and `pendingReopen` compares only this shape,
+ * so `agent: tp1` and `agent:tp1` can never be two different speakers again.
+ */
+export function agentAuthor(id: string | null | undefined): string {
+  const clean = (id ?? '').replace(/\s+/g, '');
+  return `${AGENT_AUTHOR_PREFIX}${clean || UNKNOWN_AGENT_ID}`;
+}
+
+/**
+ * The canonical form of a stored or incoming author when it is an agent
+ * signature (`agent:<id>` in any spacing or prefix case), else null. A bare
+ * `agent` is NOT a signature: it names nobody, so it returns null and the
+ * caller decides (see `pendingReopen`).
+ */
+export function canonicalAgentAuthor(author: string | null | undefined): string | null {
+  const m = /^\s*agent\s*:(.*)$/is.exec(author ?? '');
+  return m ? agentAuthor(m[1]) : null;
+}
+
 export const AGENT_ID_SHORT_CHARS = 8;
 
 /**
