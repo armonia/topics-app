@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
-import { mintSessionToken, SESSION_TOKEN_HEADER, sessionHeaders } from "../lib/session-token";
+import { mintSessionToken, sessionHeaders } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 const REPO = "/repo"; const PID = projectIdForPath(REPO);
 let db: Database;
