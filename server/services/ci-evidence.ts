@@ -523,6 +523,7 @@ export interface GithubPort {
   openPullRequest(cwd: string, repo: string, branch: string): Promise<Got<PullRequestRef | null>>;
   draftPullRequest(cwd: string, repo: string, branch: string, title: string, body: string): Promise<Got<PullRequestRef>>;
   closePullRequest(cwd: string, repo: string, pr: number, comment: string): Promise<Got<"closed">>;
+  setPullRequestTitle?(cwd: string, repo: string, pr: number, title: string): Promise<Got<"titled">>; // optional: older fakes keep compiling
   /** Takes a draft pull request out of draft, so GitHub will actually merge it. */
   markReady(cwd: string, repo: string, pr: number): Promise<Got<"ready">>;
   /**
@@ -567,7 +568,7 @@ export type PullRequestState = {
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
 export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean };
-export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string };
+export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };
 
 type Spawned = { code: number; out: string; err: string };
 
@@ -769,8 +770,8 @@ export function githubPort(): GithubPort {
       if (r.code === 1) return { ok: true, value: false };
       return failed(argv, r);
     },
-    closePullRequest: (cwd, repo, pr, comment) => call(
-      ["gh", "pr", "close", String(pr), "--repo", repo, "--comment", comment], cwd, () => "closed" as const),
+    closePullRequest: (cwd, repo, pr, comment) => call(["gh", "pr", "close", String(pr), "--repo", repo, "--comment", comment], cwd, () => "closed" as const),
+    setPullRequestTitle: (cwd, repo, pr, title) => call(["gh", "pr", "edit", String(pr), "--repo", repo, "--title", title], cwd, () => "titled" as const),
     markReady: (cwd, repo, pr) => call(["gh", "pr", "ready", String(pr), "--repo", repo], cwd, () => "ready" as const),
     // Behind a merge queue the method and the message are the queue's (a squash per the ruleset): passing
     // --merge or --subject would contradict it, so `--auto` alone puts the pull request in line.
@@ -838,7 +839,7 @@ export function githubPort(): GithubPort {
       (o) => String((JSON.parse(o) as Record<string, unknown>).mergeable ?? "")),
     rerun: (repo, runId) => call(["gh", "run", "rerun", String(runId), "--repo", repo], process.cwd(), () => undefined),
     openPullRequests: (cwd, repo) => call(
-      ["gh", "pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,headRefOid,title", "--limit", "200"], cwd,
+      ["gh", "pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,headRefOid,title,isDraft", "--limit", "200"], cwd,
       (o) => JSON.parse(o) as OpenPullRequest[]),
     branchRuns: (repo, branch) => conditionalCall(`repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
