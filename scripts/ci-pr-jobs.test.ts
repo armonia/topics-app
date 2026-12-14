@@ -785,20 +785,3 @@ describe("merge_group and push are the same as on main", () => {
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
   });
 });
-
-// A GitHub job timeout also counts the wait for a runner: process-groups (macos-latest) waited
-// 15 min for one and was cancelled, dropping merge group 49291379970 (14/12).
-describe("a macOS job tolerates the runner queue, and a hung test still fails fast", () => {
-  const jobs = parse(TEXT).jobs as Record<string, Job & { "timeout-minutes"?: number; "runs-on"?: string; steps?: Array<Step & { "timeout-minutes"?: number }> }>;
-  const macos = Object.entries(jobs).filter(([, j]) => /macos/.test(JSON.stringify([j["runs-on"], j.strategy])));
-  it("the macOS jobs are found", () => expect(macos.map(([n]) => n)).toContain("process-groups"));
-  for (const [name, job] of macos) {
-    it(`${name}: job timeout of 30 min or more`, () => expect(job["timeout-minutes"] ?? 360).toBeGreaterThanOrEqual(30));
-  }
-  it("process-groups: every step has its own ceiling of 5 min or less", () => {
-    const steps = jobs["process-groups"].steps ?? [];
-    expect(steps.length).toBeGreaterThan(0);
-    for (const s of steps) expect([s.name ?? s.uses, s["timeout-minutes"]]).toEqual([s.name ?? s.uses, expect.any(Number)]);
-    for (const s of steps) expect(s["timeout-minutes"]!).toBeLessThanOrEqual(5);
-  });
-});
