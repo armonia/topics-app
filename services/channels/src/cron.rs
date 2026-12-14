@@ -862,7 +862,7 @@ impl Scheduler {
                 vars.push(("JARVIS_CRON_JOB".into(), j.id.clone()));
                 // the secrets of this machine's job-secrets reach the command as variables, resolved by the supervisor at spawn
                 let secret_env = crate::secrets::job_secret_refs();
-                let spec = crate::detach_run::Spec { main: crate::detach_run::Proc { program: expand_home(bin), args: args.iter().map(|a| expand_home(a)).collect(), env: vars, cwd: cwd.as_deref().map(expand_home), secret_env }, bridge: None };
+                let spec = crate::detach_run::Spec { main: crate::detach_run::Proc { program: expand_home(bin), args: args.iter().map(|a| expand_home(a)).collect(), env: vars, cwd: cwd.as_deref().map(expand_home), secret_env }, bridge: None, wall: None };
                 // il comando gira staccato, con l'uscita su file: un riavvio del servizio non lo uccide né lo fa ripartire
                 // da capo (mail e chiamate doppie), lo adotta il servizio nuovo (`adopt_interrupted`)
                 let path = self.db.lock().unwrap().path().map(str::to_string);
