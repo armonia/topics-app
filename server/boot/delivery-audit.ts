@@ -19,9 +19,10 @@ import { defaultRunGit } from "../services/own-commits";
 import { readBranchLives, sweepFinishedBranchesOnOrigin } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import type { AfterReattach } from "./scope";
+import { createNativeChatSweeper } from "../services/native-chat-sweep";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
-  const { HOLD_RECHECK_MS, auditWiring, broadcastToAll, ctx, dispatcherSvc, listSelectableProjectDirs, worktreeGc } = scope;
+  const { HOLD_RECHECK_MS, activeStreams, auditWiring, broadcastToAll, ctx, dispatcherSvc, listSelectableProjectDirs, turnLedger, worktreeGc } = scope;
   function scheduleHoldRecheck(): void {
     const t = setTimeout(() => {
       void (async () => {
@@ -75,9 +76,14 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // il primo giro dopo il boot e la scopa periodica. Il runner si costruisce piu'
   // in alto, prima dei tre punti che lo usano, cosi' non si regge piu'
   // sull'hoisting di una `function` dichiarata in fondo al file.
-  const worktreeGcBoot = setTimeout(() => { void worktreeGc.runWorktreeGc(); }, worktreeGc.bootDelayMs);
+  // Native-chat checkouts ride the same timer, throttled to hourly inside (see native-chat-sweep.ts).
+  const nativeChatSweep = createNativeChatSweeper({
+    liveSessionKeys: () => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)],
+  });
+  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); };
+  const worktreeGcBoot = setTimeout(gcRound, worktreeGc.bootDelayMs);
 
-  const worktreeGcTimer = setInterval(() => { void worktreeGc.runWorktreeGc(); }, worktreeGc.intervalMs);
+  const worktreeGcTimer = setInterval(gcRound, worktreeGc.intervalMs);
 
 
   const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;
