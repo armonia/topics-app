@@ -140,7 +140,10 @@ describe("lastAssistantMessages matches the old NOT EXISTS query", () => {
 
   test("probes the (session_key, sort_order) index, never scans messages", () => {
     const plan = (db.query(`EXPLAIN QUERY PLAN ${LAST_ASSISTANT_SQL}`).all() as Array<{ detail: string }>).map((r) => r.detail);
-    expect(plan.some((d) => d.includes("SEARCH n USING INDEX idx_messages_session_order"))).toBe(true);
+    expect(plan.some((d) => d.includes("SEARCH n USING INDEX idx_messages_session_order (session_key=? AND sort_order=?)"))).toBe(true);
+    expect(plan.some((d) => d.includes("SEARCH x USING COVERING INDEX idx_messages_session_order (session_key=?)"))).toBe(true);
+    // Sorting a whole session per topic is what made the first fix 63 ms.
+    expect(plan.some((d) => d.includes("LAST 3 TERMS"))).toBe(false);
     expect(plan.some((d) => /^SCAN (n|m)\b/.test(d))).toBe(false);
   });
 });

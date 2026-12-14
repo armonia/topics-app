@@ -114,7 +114,9 @@ export function pickFinished(
 }
 
 /** Open topics whose last message (by sort order, then time) is an assistant one.
- * One indexed probe per open topic on `idx_messages_session_order`: the old
+ * MAX(sort_order) from the covering `idx_messages_session_order`, then the
+ * tie-break sorts only the rows at that sort_order (sorting the whole session
+ * per topic cost 63 ms on SQLite 3.54). The old
  * NOT EXISTS rescanned the whole session for every assistant message
  * (quadratic, up to 2.4 s on the main thread). Ties on sort_order break the
  * same way: a NULL timestamp counts as latest, then later timestamp, then
@@ -122,7 +124,8 @@ export function pickFinished(
 export const LAST_ASSISTANT_SQL = `SELECT t.id AS topicId, t.session_key AS sessionKey, m.content AS lastText, m.timestamp AS lastAt
        FROM topics t JOIN messages m ON m.rowid = (
               SELECT n.rowid FROM messages n WHERE n.session_key = t.session_key
-               ORDER BY n.sort_order DESC, n.timestamp IS NULL DESC, n.timestamp DESC, n.rowid DESC LIMIT 1)
+                 AND n.sort_order = (SELECT MAX(x.sort_order) FROM messages x WHERE x.session_key = t.session_key)
+               ORDER BY n.timestamp IS NULL DESC, n.timestamp DESC, n.rowid DESC LIMIT 1)
       WHERE t.archived = 0 AND m.role = 'assistant'`;
 
 export function lastAssistantMessages(db: Database): FinishedCandidate[] {
