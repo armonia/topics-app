@@ -860,6 +860,11 @@ export function checksVerdict(runs: CheckRun[], expected?: number): "pass" | "fa
  * Only that case passes: a measured red, a local command that timed out or never
  * started, a short list, or a queue we could not read keep today's behaviour.
  */
+/** The merge group reruns the suite on main plus the card: only a queue known to be on skips the pre-check realign. */
+export function queueSkipsRealign(queue: "on" | "off" | "unknown"): boolean {
+  return queue === "on";
+}
+
 export const QUEUE_DELEGATED_NOTE = "**Entrata in review con la CI non misurata**: la merge queue è accesa su main, e il verdetto lo dà il gruppo di merge, che rifà la suite su main più questa card."; // allow-italian: board notes are written in Italian like every other service comment
 
 export function unmeasuredDelegatedToQueue(runs: CheckRun[], expected: number, queue: "on" | "off" | "unknown"): boolean {
