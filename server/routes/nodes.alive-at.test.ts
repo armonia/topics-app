@@ -1,4 +1,6 @@
 /**
+ * @covers KANBAN-77
+ *
  * The node's `aliveAt` must reach the primary through the real report route: the
  * stall rule on the primary reads it, and a route that drops it would bury a silent build.
  */
