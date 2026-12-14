@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures/browser-v2.fixture";
-import { goToApp } from "./helpers";
-import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, waitForTopicVisible } from "./helpers/api-fixtures";
+import { goToApp, openTopic } from "./helpers";
+import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
@@ -34,10 +34,12 @@ function wavBase64(): string {
 
 test.describe("closing a browser tab silences its page", () => {
   let topicId = "";
+  let topicName = "";
   const ctx = `tabsilence-${Date.now()}`;
 
   test.beforeAll(async ({ request }) => {
-    topicId = (await createTopic(request, `tab-silence-${Date.now()}`)).id;
+    topicName = `tab-silence-${Date.now()}`;
+    topicId = (await createTopic(request, topicName)).id;
   });
   test.afterAll(async ({ request }) => {
     await closeAllBrowserContexts(request).catch(() => {});
@@ -73,7 +75,8 @@ test.describe("closing a browser tab silences its page", () => {
     });
 
     await goToApp(page);
-    await waitForTopicVisible(page, topicId);
+    await page.keyboard.press("Escape");
+    await openTopic(page, new RegExp(topicName));
 
     const iframe = page.locator('[data-testid="browser-iframe"]');
     await expect(iframe).toBeVisible({ timeout: 15_000 });
