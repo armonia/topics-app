@@ -124,20 +124,19 @@ function reapRules(home, port) {
   return `(allow file-read-data (literal ${JSON.stringify(mark)}))\n(deny file-read-data (literal ${JSON.stringify(decoy)}))\n`;
 }
 
-// The environment of the walled Bash: only these variables cross into the sandbox (`env -i`), the rest of what claude
-// has stays out. On 14/12 the guest's Bash had CLAUDE_CODE_MESSAGING_TOKEN, SSH_AUTH_SOCK and every variable of the
-// service. Bridge, broker and proxy variables are exported inside the command itself, after this.
-// git gets an empty global configuration and a neutral identity: a guest's commit is not the owner's, and
-// `git config user.name` does not answer with the owner's name.
-const ENV_KEEP = ['PATH="$PATH"', 'HOME="$HOME"', 'USER="$USER"', 'LOGNAME="$LOGNAME"', 'SHELL="$SHELL"',
-  '${LANG+"LANG=$LANG"}', '${LC_ALL+"LC_ALL=$LC_ALL"}', '${LC_CTYPE+"LC_CTYPE=$LC_CTYPE"}',
-  "GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Guest", "GIT_AUTHOR_EMAIL=guest@localhost", "GIT_COMMITTER_NAME=Guest", "GIT_COMMITTER_EMAIL=guest@localhost"];
-const SANDBOX_EXEC = "/usr/bin/sandbox-exec -f ";
-// null if the command does not have exactly one sandbox-exec to put the clean environment in front of
-function withCleanEnv(command) {
-  const parts = command.split(SANDBOX_EXEC);
-  return parts.length === 2 ? `${parts[0]}/usr/bin/env -i ${ENV_KEEP.join(" ")} ${SANDBOX_EXEC}${parts[1]}` : null;
-}
+// The environment of the walled Bash: only these variables survive (14/12: the guest's Bash had
+// CLAUDE_CODE_MESSAGING_TOKEN, SSH_AUTH_SOCK and every variable of the service). The cleaning runs inside the sandbox,
+// first thing in the walled shell (zsh, from policy.js), so nothing the guest runs inherits the rest; the bridge, broker
+// and proxy variables are exported after it, or kept by name. `env -i` in the command line was not an option: Claude
+// Code read it as a wrapper around a `zsh -c` script it could not check and asked to approve every walled Bash.
+// Another process's environment is not readable on macOS (KERN_PROCARGS2 returns it only to root), so what is unset
+// here stays out of reach. git gets an empty global configuration and a neutral identity: a guest's commit is not the
+// owner's, and `git config user.name` does not answer with the owner's name.
+const ENV_KEEP = "PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_*|TMPDIR|PWD|OLDPWD|SHLVL|GG_BROKER|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*|GIT_TERMINAL_PROMPT";
+const ENV_CLEAN = [
+  `for __v in \${(k)parameters[(R)*export*]}; do case $__v in ${ENV_KEEP}) ;; *) unset $__v 2>/dev/null ;; esac; done; unset __v`,
+  "export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Guest GIT_AUTHOR_EMAIL=guest@localhost GIT_COMMITTER_NAME=Guest GIT_COMMITTER_EMAIL=guest@localhost",
+].join("\n");
 
 const portOf = (f) => {
   const u = new URL(readFileSync(f, "utf8").trim());
@@ -175,22 +174,10 @@ if (tool === "Bash" && typeof params?.command === "string") {
   // la rete del sandbox esce solo dal proxy del ponte (egress.mjs); 127.0.0.1 resta diretto per broker e ponte
   const u = readFileSync(proxyFile, "utf8").trim();
   const env = `export HTTPS_PROXY='${u}' HTTP_PROXY='${u}' https_proxy='${u}' http_proxy='${u}' ALL_PROXY='${u}' NO_PROXY='127.0.0.1,localhost' no_proxy='127.0.0.1,localhost' NODE_USE_ENV_PROXY=1`;
-  params = { ...params, command: `${env}\n${params.command}` };
+  params = { ...params, command: `${ENV_CLEAN}\n${env}\n${params.command}` };
 }
 
 const d = decide(name, params, { cwd: input.cwd, profilePath: sandboxProfile, broker: broker || undefined });
 if (!d) process.exit(0);
-if (d.block) {
-  deny(d.reason);
-  process.exit(0);
-}
-let updated = d.params;
-if (tool === "Bash") {
-  const command = typeof updated?.command === "string" ? withCleanEnv(updated.command) : null;
-  if (!command) {
-    deny("muro: Bash chiuso perché il comando murato non ha la forma attesa.");
-    process.exit(0);
-  }
-  updated = { ...updated, command };
-}
-out({ permissionDecision: "allow", updatedInput: updated });
+if (d.block) deny(d.reason);
+else out({ permissionDecision: "allow", updatedInput: d.params });
