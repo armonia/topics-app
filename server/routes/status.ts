@@ -26,6 +26,7 @@ import { createMachineReadoutRoute } from "./machine-readout";
 import { createScreenDataRoute, createScreenSessionsRoute } from "./screen";
 import { SCREEN_DATA_PATH, SCREEN_SESSIONS_PATH } from "../lib/screen-scope";
 import { createCpuBusyReader } from "../lib/cpu-busy";
+import { createStaleCache } from "../lib/stale-cache";
 
 /** One reader per process: its delta spans the primary's heartbeat probes. */
 const readNodeCpuBusy = createCpuBusyReader();
@@ -125,6 +126,16 @@ interface SessionsStatus {
 
 export function createStatusRouter(ctx: AppContext): RouteHandler {
   const { json, wsClients, activeStreams, db } = ctx;
+  // The summary is polled every few seconds: a 2 s old count is still the present.
+  const presence = createStaleCache({
+    ttlMs: 2_000, timeoutMs: 10_000, firstWaitMs: 1_500,
+    load: () => computePresenceCounts(
+      db,
+      activeStreams.size + countBusyAgentTerminals(),
+      ctx.externalSessionsCount?.() ?? 0,
+      ctx.externalSessionsWorking?.() ?? 0,
+    ),
+  });
   const machineReadout = createMachineReadoutRoute(ctx);
   const screenData = createScreenDataRoute(machineReadout);
   const screenSessions = createScreenSessionsRoute(ctx, machineReadout);
@@ -263,12 +274,9 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
      * background work out by construction.
      */
     if (method === "GET" && pathname === "/api/system/presence") {
-      return json(computePresenceCounts(
-        db,
-        activeStreams.size + countBusyAgentTerminals(),
-        ctx.externalSessionsCount?.() ?? 0,
-        ctx.externalSessionsWorking?.() ?? 0,
-      ));
+      // Served from the last count and refreshed behind (median 940 ms measured when computed inline).
+      const r = await presence.get("all");
+      return json({ ...r.value, ...(r.stale ? { stale: true, ageMs: r.ageMs } : {}) });
     }
 
     // The load screen's process list and sleep countdown, of this machine or of a paired node.
