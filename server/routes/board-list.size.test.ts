@@ -271,7 +271,7 @@ function plan(db: Database, sql: string, params: unknown[]): string[] {
 describe("project board list query plans", () => {
   const input: ListTasksInput = {
     scope: "project", projectId: BIG, rootsOnly: true, includeOrphanSubtasks: true,
-    includeChildBoards: true, archived: false, doneLimit: DONE_LIMIT,
+    includeChildBoards: true, archived: false, doneLimit: DONE_LIMIT, keepReadDone: true,
   };
   const queries = () => createListQueries(built.db, (ids) => JSON.stringify([...new Set(ids)]));
   /** Steps that read the `tasks` table itself (alias `tasks` or `t`), not a parent lookup or json_each. */

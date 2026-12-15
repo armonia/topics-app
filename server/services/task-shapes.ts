@@ -774,6 +774,13 @@ export interface ListTasksInput {
    */
   doneLimit?: number;
   /**
+   * With `doneLimit`: also keep the closed cards a project board reads with
+   * Done hidden (undelivered, parent of an open step, estimate history), see
+   * `list-filter.ts`. Only the project board list asks; the global feed keeps
+   * its plain cap.
+   */
+  keepReadDone?: boolean;
+  /**
    * WITH the whole `description`. Off by default: the list carries
    * `descriptionPreview` and nothing else, because that is what the card draws
    * (the box clips it to two lines) — it was 470 KB out of the feed's 1.4 MB.
