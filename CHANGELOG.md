@@ -2,6 +2,17 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.137 — 2026-12-15
+
+### Sotto il cofano
+- topics/vexing-sapling (card 87663958) (#3687)
+- muro degli ospiti a negazione di default, Claude chiuso nel sandbox, cartelle per gruppo (#3621)
+
+## 2.5.136 — 2026-12-15
+
+### Sotto il cofano
+- topics/mysterious-thimble (card 2049556e) (#3501)
+
 ## 2.5.135 — 2026-12-15
 
 ### Sotto il cofano
