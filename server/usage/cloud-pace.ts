@@ -9,7 +9,7 @@
  * the one that gates new cards. A card of high priority passes anyway.
  */
 import { latestReadings } from "./quota-readings";
-import { accountsFromHistory, MAX_READING_AGE_MS } from "./day-quota";
+import { accountsFromHistory, MAX_READING_AGE_MS } from "./account-weeks";
 import { readHistory, usageHistoryFile, type QuotaHistorySample } from "./person-usage";
 
 const HOUR_MS = 3_600_000;
