@@ -485,9 +485,20 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
 /// `MEDIA:<percorso>` di questi testi non diventano allegati: il percorso lo scrive l'ospite, e la coda lo allegava senza
 /// guardare le cartelle del turno (13/12, `jc s "MEDIA:~/.ssh/…"` in coda come allegato). I file degli ospiti passano
 /// solo da `send --file`, che il ponte controlla e copia.
+/// The number after the prefix is a turn only for the origins that a turn writes; `bg:<id>` carries the id of a
+/// background job, whose turn is `bg_jobs.turn_id` (until 16/12 the job id was read as a turn id: job 7 looked at turn
+/// 7, whatever turn had started it).
 pub fn origin_walled(db: &Db, origin: &str) -> bool {
-    let Some(id) = origin.split(':').find_map(|p| p.parse::<i64>().ok()) else { return false };
-    let meta: Option<Option<String>> = db.lock().unwrap().query_row("SELECT meta FROM turns WHERE id = ?1", [id], |r| r.get(0)).ok();
+    let mut parts = origin.split(':');
+    let (Some(prefix), Some(Ok(id))) = (parts.next(), parts.next().map(str::parse::<i64>)) else { return false };
+    let c = db.lock().unwrap();
+    let turn = match prefix {
+        "turno" | "invio" | "ripresa" | "segue" | "rimando" | "manda" | "conferma" => Some(id),
+        "bg" => c.query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).ok(),
+        _ => None,
+    };
+    let Some(turn) = turn else { return false };
+    let meta: Option<Option<String>> = c.query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok();
     meta.flatten().and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
 }
 
@@ -3939,6 +3950,28 @@ mod voice_send_tests {
             }
         }
         assert!(origin_walled(&db, "turno:7") && !origin_walled(&db, "turno:8") && !origin_walled(&db, "cron:x") && !origin_walled(&db, "turno:99"));
+    }
+
+    /// `bg:<id>` is a background job: walled or not is the turn that started it, never the turn with the job's number.
+    #[test]
+    fn a_background_job_origin_follows_the_turn_that_started_the_job() {
+        let db = crate::store::open(":memory:").unwrap();
+        let walled = serde_json::to_string(&Meta { walled: true, ..Default::default() }).unwrap();
+        let owner = serde_json::to_string(&Meta { owner: true, ..Default::default() }).unwrap();
+        let c = db.lock().unwrap();
+        for (id, meta) in [(3, &walled), (4, &owner)] {
+            c.execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, meta) VALUES (?1, 'k', 'discord', '1', 'group', 'ciao', 'pending', 0, ?2)", (id, meta)).unwrap();
+        }
+        // job 4 started by the walled turn 3, job 3 by the owner's turn 4: the numbers cross on purpose
+        for (job, turn) in [(4, 3), (3, 4)] {
+            c.execute("INSERT INTO bg_jobs (id, turn_id, key, channel, chat, chat_type, kind, ref, label, meta, started) VALUES (?1, ?2, 'k', 'discord', '1', 'group', 'cmd', ?3, 'l', '{}', 0)", (job, turn, format!("r{job}"))).unwrap();
+        }
+        drop(c);
+        assert!(origin_walled(&db, "bg:4:esito"), "job 4 comes from the walled turn 3");
+        assert!(!origin_walled(&db, "bg:3:esito"), "job 3 comes from the owner's turn 4, not from turn 3");
+        assert!(!origin_walled(&db, "bg:99:esito"), "an unknown job is not a walled turn");
+        assert!(origin_walled(&db, "invio:3") && origin_walled(&db, "segue:3") && !origin_walled(&db, "manda:4"));
+        assert!(!origin_walled(&db, "cron:3") && !origin_walled(&db, "lavoro:3"), "other origins carry no turn");
     }
 
     /// Quando un `invia` si legge a voce: solo un privato nato da un vocale, con un testo che le regole d'uscita non toccano.
