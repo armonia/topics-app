@@ -13,6 +13,9 @@
 process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
+// The caps are scaled down to 300 ms: so is the forgiveness for our own stalls (a loaded runner blocks this
+// process for longer than that), or the stall reads as a daemon gone mute and the tail fetch takes the socket down.
+process.env.TOPICS_AI_BRIDGE_STALL_FORGIVE_MS ??= "100";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, existsSync, chmodSync, writeFileSync, readFileSync, statSync } from "fs";
 import { join } from "path";
@@ -92,7 +95,7 @@ const nums = (text: string) => text.split(",").map((s) => s.trim()).filter((s) =
 
 describe(`a re-adoption past the ack cap (${CASE})`, () => {
   test("the turn arrives whole into its own row", async () => {
-    const { setupTestDataDir, createTestAppContext, testTmpDir } = await import("./helpers");
+    const { setupTestDataDir, createTestAppContext, testTmpDir, endRoutesOfDeadServer } = await import("./helpers");
     dataRoot = testTmpDir("late-scan-phase2");
     setupTestDataDir(dataRoot);
     const { createTopicsRouter } = await import("../../server/routes/topics");
@@ -124,6 +127,8 @@ describe(`a re-adoption past the ack cap (${CASE})`, () => {
     removeProvider("claude-code");
     __resetAiBridgeClientForTests();
     ctx.activeStreams.delete(sk);
+    // The first route dies with its server: its row writer goes too (`endRoutesOfDeadServer`).
+    endRoutesOfDeadServer(rows().map((r) => r.id));
     // Nobody attached: the turn ends in the store alone, and the re-adoption finds it complete.
     if (CASE === "completed") await waitFor("the turn to end while detached", () => readFileSync(storePath, "utf8").includes("FINAL-RESULT"), 30_000);
 

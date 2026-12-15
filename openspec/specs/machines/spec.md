@@ -269,14 +269,24 @@ MISURA: `bun test server/lib/offload-orphans.test.ts` green.
 - **GIVEN** a round older than the declared minutes and no process naming its path
 - **THEN** the sweep SHALL remove it and leave young rounds, rounds in use and helper folders
 
-### Requirement: MACHINE-33 - A card leaving the Mac takes a free node before the cloud
+### Requirement: MACHINE-33 - A card leaving the Mac takes the cloud first while its weekly quota allows, otherwise a free node before the cloud
 
-`pickOverflowMachine` SHALL choose an online node with free room and no open breaker before the cloud. The cloud SHALL be chosen only when no node can take the card (full, offline, blocked, or excluded by the caller's narrowing, e.g. a card that needs the Mac bridge) and the cloud can run it (credit, GitHub origin, Claude model). Who may go where SHALL NOT change.
+When the weekly verdict of Jarvis' placement (`placement --cloud-quota`: an account under 90% of its week, read less than 2 h ago; read by `server/services/cloud-quota.ts`, threshold not duplicated) is `ok` and no provider hold applies, `pickOverflowMachine` SHALL choose the cloud first when it has room, a GitHub origin and a Claude model (decision of 14/12/2026, saving). A verdict `over` (over the threshold or a stale reading) SHALL keep the cloud out entirely. With no verdict (command missing or failed, unreadable output, cached answer older than 5 minutes) the order below SHALL hold unchanged, so a failed read never strands a card. «This Mac only» cards and boards, delegated cards, mirror cards and cards with uncommitted work SHALL stay where they are, whatever the verdict.
 
-MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
+Without an `ok` verdict, `pickOverflowMachine` SHALL choose an online node with free room and no open breaker before the cloud. The cloud SHALL be chosen only when no node can take the card (full, offline, blocked, or excluded by the caller's narrowing, e.g. a card that needs the Mac bridge) and the cloud can run it (credit, GitHub origin, Claude model). Who may go where SHALL NOT change.
 
-#### Scenario: free node and free cloud
-- **GIVEN** an online node and the cloud, both with room
+MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts server/services/task-dispatcher-overflow-cloud-first.test.ts` green.
+
+#### Scenario: cloud first with a fresh quota under the threshold
+- **GIVEN** a normal card, the cloud with room and credit, the weekly verdict `ok`, and a free node
+- **THEN** the card SHALL go to the cloud
+
+#### Scenario: weekly quota over the threshold or stale
+- **GIVEN** the weekly verdict `over`
+- **THEN** the cloud SHALL NOT be chosen; a free node takes the card, otherwise it stays on the Mac
+
+#### Scenario: free node and free cloud without a verdict
+- **GIVEN** an online node and the cloud, both with room, and no weekly verdict
 - **THEN** the card SHALL go to the node
 
 #### Scenario: node full
