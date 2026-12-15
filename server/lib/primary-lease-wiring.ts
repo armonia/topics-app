@@ -5,7 +5,7 @@
  *
  * With the lease configured it is created on EVERY server, chosen or not: the
  * role's choice can lag behind the lease. A server whose role file already
- * names the machine that started a take-over (it saw the `in_corso` object
+ * names the machine that started a take-over (it saw the in-progress object
  * and followed it) must still be able to resume when that take-over stalls;
  * gating the lease on "chosen at boot" would leave the fleet with no primary.
  * The lease itself decides who holds it, and `isPrimary()` stays "chosen AND
