@@ -59,6 +59,32 @@ export function trivialSpawn(platform = process.platform, tmpDir = tmpdir()) {
 }
 
 /**
+ * Pids of node-pty spawn-helpers that were orphaned before they could exec.
+ *
+ * The helper opens the pty slave and only then execs the program, so while it
+ * is still named `spawn-helper` it has not become the shell yet. If the bridge
+ * that owns the pty dies in that window (SIGTERM during the start-up probe, a
+ * killed release smoke), the helper is left with ppid 1 and its open on the
+ * slave never returns: it lives forever and pins the release folder it runs
+ * from. A helper that did exec shows the program name, never `spawn-helper`,
+ * so matching on the name cannot hit a live session.
+ *
+ * `psOutput` is `ps -axww -o pid=,ppid=,command=`. Any node-pty install matches
+ * (`<releases>/<release>/node_modules/node-pty/**\/spawn-helper`, prebuilds/ or
+ * build/Release/): the orphan that pins an OLD release belongs to a bridge of that
+ * release, never to the one running the reaper.
+ */
+export function orphanSpawnHelperPids(psOutput) {
+  const out = [];
+  for (const line of String(psOutput).split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (!m || m[2] !== '1') continue;
+    if (/\/node_modules\/node-pty\/(?:.*\/)?spawn-helper(\s|$)/.test(m[3])) out.push(Number(m[1]));
+  }
+  return out;
+}
+
+/**
  * Where the pidfile of the bridge owning `socketPath` lives.
  *
  * On unix the socket is a file and the pidfile sits beside it. On Windows the
