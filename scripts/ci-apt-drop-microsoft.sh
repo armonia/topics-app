@@ -7,8 +7,9 @@ set -euo pipefail
 apt_dir=${APT_DIR:-/etc/apt}
 sudo=${SUDO-sudo}
 if [ -d "$apt_dir/sources.list.d" ]; then
-  # grep exits 1 when no file matches (fine) and 2 on a real error (still fatal).
-  { $sudo grep -rlZ 'packages.microsoft.com' "$apt_dir/sources.list.d/" || [ $? -eq 1 ]; } | xargs -0 -r $sudo rm -f
+  # grep exits 1 when no file matches (fine) and 2 on a real error (still fatal). --null, not -Z: on
+  # BSD grep (macOS) -Z means decompress, the names came out newline-separated and nothing was removed.
+  { $sudo grep -rl --null 'packages.microsoft.com' "$apt_dir/sources.list.d/" || [ $? -eq 1 ]; } | xargs -0 -r $sudo rm -f
 fi
 if grep -rqs 'packages.microsoft.com' "$apt_dir/sources.list" "$apt_dir/sources.list.d/"; then
   echo "::error::packages.microsoft.com is still an apt source"; exit 1
