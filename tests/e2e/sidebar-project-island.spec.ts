@@ -6,6 +6,8 @@
  * the same component), the accordion arrow sits to the RIGHT of the title, and
  * a «Board» sub-tab, only on a project with open tasks, opens the board
  * filtered on it; Automazioni, Agenti and Board sit on one row of tiles.
+ * The open cards a chat opened nest under that chat's row (owner, 15/12: they
+ * come back after the redesign had dropped them), closed ones never.
  *
  * @covers STATUSLINE-02
  * The Board tile's counts stay inside the tile at every width measured (the project chips it once fitted are gone with the old row).
@@ -39,6 +41,8 @@ const OPEN = "sito-armonia";
 const CLOSED = "crm-clienti";
 const OPEN_CHATS = ["Rifinire la landing", "Form contatti", "Prezzi in pagina", "Foto del team"];
 const CLOSED_CHATS = ["Import dei contatti", "Report mensile", "Errori di login"];
+/** The chat that opened two open cards and a closed one: its nest holds the two. */
+const OPENER_CHAT = OPEN_CHATS[0]!;
 /** Open, with chats but no task on the board: it must show no Board sub-tab. */
 const NO_TASKS = "note-interne";
 const NO_TASKS_CHATS = ["Verbale riunione", "Idee per il blog", "Lista fornitori"];
@@ -70,7 +74,7 @@ async function readIsland(page: Page, name: string): Promise<IslandRead> {
     let children = 0;
     if (island) {
       const box = island.getBoundingClientRect();
-      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"]'))) {
+      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-cards-toggle"], [data-testid="topic-card-row"]'))) {
         const r = row.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
         children++;
@@ -121,8 +125,10 @@ test.describe("sidebar: an open project is one card", () => {
     const board = boardIdForPath(paths[OPEN]!);
     // STATUSLINE-02: one card in progress, two queued and one closed. Only the
     // open work is counted on the Board tile: one in-progress count, nothing else.
-    for (const [text, status] of [["Sistemare il footer", "in_progress"], ["Testi della home", "todo"], ["SEO delle pagine", "todo"], ["Logo nuovo", "done"]] as const) {
-      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status } });
+    // The first chat opened the in-progress card, a queued one and the closed one.
+    const opener = ids[OPEN]![0]!;
+    for (const [text, status, originTopicId] of [["Sistemare il footer", "in_progress", opener], ["Testi della home", "todo", opener], ["SEO delle pagine", "todo", undefined], ["Logo nuovo", "done", opener]] as const) {
+      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
   });
@@ -168,6 +174,24 @@ test.describe("sidebar: an open project is one card", () => {
       // The nav tiles and the Board sub-tab come with live data: wait for them, not for time.
       await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible({ timeout: 20_000 });
+      // The chat that opened cards carries their nest right under its row,
+      // closed until opened: one nest in the whole tree, with two open cards.
+      const nest = page.getByTestId("topic-cards-nest");
+      await expect(nest).toHaveCount(1, { timeout: 20_000 });
+      const under = await nest.evaluate((el) => {
+        const row = el.parentElement?.querySelector<HTMLElement>(':scope > [role="treeitem"], :scope > * [role="treeitem"]');
+        const rowBox = row?.getBoundingClientRect();
+        return { row: (row?.textContent ?? "").trim(), below: rowBox ? el.getBoundingClientRect().top >= rowBox.bottom - 0.5 : false };
+      });
+      expect(under.row, "the nest sits under the chat that opened the cards").toContain(OPENER_CHAT);
+      expect(under.below, "the nest is drawn below that chat's row").toBe(true);
+      await expect(nest.getByTestId("topic-cards-toggle")).toContainText("2");
+      await expect(nest.getByTestId("topic-card-row")).toHaveCount(0);
+      await nest.getByTestId("topic-cards-toggle").click();
+      const cardRows = nest.getByTestId("topic-card-row");
+      await expect(cardRows).toHaveText([/Sistemare il footer/, /Testi della home/]);
+      expect(await cardRows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.phase)), "open phases only").toEqual(["working", "todo"]);
+      await expect(page.getByText("Logo nuovo")).toHaveCount(0);
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
 
       if (SHOTS) {
@@ -241,9 +265,9 @@ test.describe("sidebar: an open project is one card", () => {
         expect(c.out, `${c.id} sticks out of the Board tile`).toBeLessThanOrEqual(0.5);
       }
 
-      // The old Kanban row and the cards under each chat are gone everywhere.
+      // The old Kanban row stays gone; the cards nest only under the chat that opened them.
       await expect(page.getByText(/Kanban del progetto|Project Kanban/)).toHaveCount(0);
-      await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
+      await expect(page.getByTestId("topic-cards-nest")).toHaveCount(1);
 
       const closed = await readIsland(page, CLOSED);
       expect(closed.island, "a closed project is a plain row, not a card").toBe(false);
