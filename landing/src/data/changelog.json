@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.130",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "late-scan-past-cap scales the bridge stall forgiveness with the shrunk ack windows (#3592)",
+          "scope": "ci"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.126",
     "date": "2026-12-14",
     "sections": {
