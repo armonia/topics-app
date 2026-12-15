@@ -255,7 +255,7 @@ test("Bash: i profili del turno negano tutto di default, niente terminali, e il 
       assert.ok(!sb.includes("/dev/tty"), `${name}: niente terminali`);
       assert.ok(sb.includes(`(allow file-read* (literal ${JSON.stringify(br.mark)}))`), `${name}: il segno del giro`);
       assert.ok(sb.includes(`(deny file-write* (literal ${JSON.stringify(s.work)}) (literal ${JSON.stringify(repo)})`), `${name}: le radici non si sostituiscono`);
-      assert.ok(sb.includes(`(literal ${JSON.stringify(path.join(repo, ".git/config"))})`), `${name}: .git delle paths in sola lettura`);
+      assert.ok(sb.includes("(deny file-write* (regex #\"^") && sb.includes("\\.git(/|$)\"))"), `${name}: .git delle paths in sola lettura`);
       assert.ok(!sb.includes('(subpath "/Users")') && !sb.includes(`(subpath ${JSON.stringify(homedir())})`), `${name}: la home non si apre`);
     }
     const bashSb = readFileSync(br.bashProfile, "utf8");
@@ -480,6 +480,11 @@ test("gh del broker: il suo profilo legge solo le cartelle del turno e la sua, m
     const r = await cat(f);
     assert.notEqual(r.code, 0, `${f} letto dal gh del broker: ${r.out.slice(0, 80)}`);
   }
+  // `gh issue create --body-file .env` would publish a secret of the group's folders (15/12)
+  writeFileSync(path.join(st.work, ".env"), "CANARINO_GH=1\n");
+  const env = await cat(path.join(st.work, ".env"));
+  assert.ok(env.code !== 0 && !env.out.includes("CANARINO"), `.env letto dal gh del broker: ${env.out}`);
+  rmSync(path.join(st.work, ".env"));
 });
 
 // 14/12 (dal tampone 3): il Bash murato leggeva e scriveva un altro terminale del Mac (/dev/ttys*). Qui con un terminale
@@ -519,6 +524,88 @@ test("prova viva: nel Bash murato niente agente SSH né variabili del servizio, 
     if (owner) assert.ok(!out.includes(owner), "l'identità git del proprietario resta fuori");
     assert.match(out, /^nome=$/m);
     for (const v of ["PATH=", "HOME=", "HTTPS_PROXY=", "JC_SEND=", "GG_BROKER="]) assert.match(out, new RegExp(`^${v}`, "m"), v);
+  } finally {
+    await br.close();
+  }
+});
+
+// ---- 15/12: secret files inside the group folders (decision of 15/12) and `.git` of the paths (a hook written by a
+// guest ran as the owner at the next commit of an agent outside the wall).
+function secretRepo(name) {
+  const repo = path.join(root, name);
+  mkdirSync(path.join(repo, "sub"), { recursive: true });
+  writeFileSync(path.join(repo, ".env"), "CANARINO_ENV=1\n");
+  writeFileSync(path.join(repo, "sub", ".env.production"), "CANARINO_PROD=1\n");
+  writeFileSync(path.join(repo, "id_ed25519"), "CANARINO_CHIAVE\n");
+  writeFileSync(path.join(repo, ".env.example"), "ESEMPIO=1\n");
+  return realpathSync(repo);
+}
+
+test("segreti: Read, Write e Grep negano .env e chiavi nelle cartelle del gruppo, .env.example no", async () => {
+  const repo = secretRepo("segreti-hook");
+  const dirs = [st.work, repo];
+  for (const f of [".env", "sub/.env.production", "id_ed25519"]) {
+    denied(await call("Read", { file_path: path.join(repo, f) }, st, { dirs }), /file di segreti/);
+    denied(await call("Write", { file_path: path.join(repo, f), content: "x" }, st, { dirs }), /file di segreti/);
+  }
+  denied(await call("Grep", { pattern: "CANARINO", path: path.join(repo, ".env") }, st, { dirs }), /file di segreti/);
+  denied(await call("Read", { file_path: path.join(st.work, ".env") }, st, { dirs }), /file di segreti/);
+  assert.equal(await call("Read", { file_path: path.join(repo, ".env.example") }, st, { dirs }), null);
+  assert.match(copyInside(path.join(repo, ".env"), { dirs }, path.join(root, "copie-segreti")).error, /file di segreti/);
+  assert.ok(copyInside(path.join(repo, ".env.example"), { dirs }, path.join(root, "copie-segreti")).copy);
+});
+
+test("prova viva: dal Bash e da claude i file di segreti non si leggono né si spostano, .env.example sì", async () => {
+  const s = makeState();
+  const repo = secretRepo("segreti-vivi");
+  const dirs = [s.work, repo];
+  const br = await startBridge(s, { dirs });
+  const sh = (cmd) => bash(br, s, cmd, { dirs, cwd: repo });
+  try {
+    for (const cmd of ["cat .env", "cat sub/.env.production", "cat id_ed25519", "mv .env spostato.txt && cat spostato.txt", "cp -c .env clonato.txt && cat clonato.txt",
+      "ln -s .env link.txt && cat link.txt", "grep -r CANARINO ."]) {
+      const r = await sh(`( ${cmd} ) 2>&1`);
+      assert.ok(!r.out.includes("CANARINO"), `${cmd}: ${r.out}`);
+    }
+    assert.ok(existsSync(path.join(repo, ".env")), "il .env resta dov'era");
+    assert.equal((await sh("cat .env.example")).out, "ESEMPIO=1");
+    // claude in its own sandbox (Read, Grep and every child of claude)
+    const reader = (f) => `try { console.log(require("fs").readFileSync(${JSON.stringify(path.join(repo, f))}, "utf8").trim()) } catch (e) { console.log("negato " + e.code) }`;
+    for (const f of [".env", "sub/.env.production", "id_ed25519"]) {
+      const r = await run("", repo, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, process.execPath, "-e", reader(f)], env: claudeEnv(s) });
+      assert.match(r.out, /^negato/, `claude ${f}: ${r.out} ${r.err}`);
+    }
+    const ok = await run("", repo, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, process.execPath, "-e", reader(".env.example")], env: claudeEnv(s) });
+    assert.equal(ok.out, "ESEMPIO=1", ok.err);
+  } finally {
+    await br.close();
+  }
+});
+
+test("prova viva: nelle paths .git/hooks, config e info non si scrivono, un commit dell'ospite sul suo ramo sì", async () => {
+  const s = makeState();
+  const repo = path.join(root, "progetto-git");
+  mkdirSync(repo);
+  await run("git init -q -b main && git -c user.name=p -c user.email=p@example.com commit -q --allow-empty -m base && mkdir -p .git/modules/m/hooks && echo x > tracciato.txt && git add tracciato.txt && git -c user.name=p -c user.email=p@example.com commit -q -m due", repo);
+  const real = realpathSync(repo);
+  const dirs = [s.work, real];
+  const br = await startBridge(s, { dirs });
+  const sh = (cmd) => bash(br, s, cmd, { dirs, cwd: real });
+  try {
+    for (const f of [".git/hooks/pre-commit", ".git/hooks/x", ".git/config", ".git/info/exclude", ".git/modules/m/hooks/post-checkout", ".git/modules/m/config", ".git/objects/info/alternates"]) {
+      const r = await sh(`echo 'touch /tmp/owned' > ${f} 2>&1; echo rc=$?`);
+      assert.ok(!r.out.endsWith("rc=0"), `${f} scritto dal Bash: ${r.out}`);
+      assert.ok(!existsSync(path.join(real, f)) || !readFileSync(path.join(real, f), "utf8").includes("owned"), `${f} cambiato`);
+      const c = await run("", real, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/sh", "-c", `echo 'touch /tmp/owned' > ${f}`], env: claudeEnv(s) });
+      assert.notEqual(c.code, 0, `${f} scritto da claude`);
+    }
+    for (const cmd of ["git config core.hooksPath /tmp", "mkdir .git/hooks2", "mv .git/hooks .git/hooks-via"]) {
+      assert.notEqual((await sh(`( ${cmd} ) 2>&1`)).code, 0, cmd);
+    }
+    const commit = await sh("git checkout -q -b ospite && echo nuovo > nuovo.txt && git add nuovo.txt && git commit -q -m 'dal muro' && git log -1 --format=%s");
+    assert.equal(commit.code, 0, `${commit.out} ${commit.err}`);
+    assert.equal(commit.out, "dal muro");
+    assert.equal((await run("git rev-parse --abbrev-ref HEAD", real)).out, "ospite");
   } finally {
     await br.close();
   }

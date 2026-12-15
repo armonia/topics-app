@@ -81,6 +81,7 @@ export function copyInside(file, { dirs, files = [] }, outDir) {
   try {
     const real = realpathSync(file);
     if (!inside(real, dirs) && !files.includes(real)) return { error: `muro: ${real} è fuori dalle cartelle di questo gruppo.` };
+    if (isSecretFile(real) && !files.includes(real)) return { error: `muro: ${real} è un file di segreti (.env, chiavi, credenziali): non parte dal muro.` };
     fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW);
     const st = fstatSync(fd);
     const again = realpathSync(file);
@@ -106,6 +107,7 @@ export const FILE_TOOLS = new Set([...READ_TOOLS, ...WRITE_TOOLS, ...SEARCH_TOOL
 const PATH_KEYS = ["file_path", "path", "notebook_path"];
 
 const out = (real) => ({ block: true, reason: `muro: ${real} è fuori dalle cartelle di questo gruppo. Lavora nella cartella di lavoro del gruppo.` });
+const secret = (real) => ({ block: true, reason: `muro: ${real} è un file di segreti (.env, chiavi, credenziali): dal muro non si apre.` });
 
 // null = si può; altrimenti {block, reason}. Ogni percorso dello strumento si risolve e deve stare in una cartella del
 // turno; Read ammette anche gli allegati del turno, file per file. Un file con più nomi (link fisico) si nega: il suo
@@ -128,6 +130,7 @@ export function fileDecision(tool, params, { cwd, dirs, files = [] }) {
     if (real === null) return { block: true, reason: `muro: ${p} è un collegamento che non porta da nessuna parte: non si apre dal muro.` };
     const ok = inside(real, dirs) || (READ_TOOLS.has(tool) && files.includes(real));
     if (!ok) return out(real);
+    if (isSecretFile(real) && !files.includes(real)) return secret(real);
     if (READ_TOOLS.has(tool) || WRITE_TOOLS.has(tool)) {
       try {
         const st = statSync(real);
@@ -162,6 +165,37 @@ exec /usr/bin/mktemp -p "\${TMPDIR:-/tmp}" "$@"
 const q = (s) => JSON.stringify(s);
 const sub = (list) => list.map((p) => `(subpath ${q(p)})`).join(" ");
 const lit = (list) => list.map((p) => `(literal ${q(p)})`).join(" ");
+// a regex anchored on folder `d`: the folder escaped, then `tail` (already a regex)
+const rx = (d, tail) => {
+  if (/["\n]/.test(d)) throw new Error(`cartella non adatta a un profilo: ${d}`);
+  return `(regex #"^${d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/${tail}")`;
+};
+
+// Secret files inside the group folders (decision of 15/12): `.env*` of quadra and of client projects sat in `paths`
+// of six groups. Neither claude, nor the Bash, nor `send --file`, nor gh of the broker opens them. The kernel rule
+// matches the last component anywhere below a folder; the examples of a `.env` stay readable.
+const SECRET_NAME = /^(\.env(\.[^/]+)?|\.dev\.vars|[^/]+\.pem|[^/]+\.key|id_rsa[^/]*|id_ed25519[^/]*|\.npmrc|\.netrc|secrets\.[^/]+|[^/]+\.p12)$/;
+const SECRET_OK = /^\.env\.(example|sample|template)$/;
+export const isSecretFile = (p) => SECRET_NAME.test(path.basename(p)) && !SECRET_OK.test(path.basename(p));
+const SECRET_RX = SECRET_NAME.source.slice(1, -1);
+// read and write: a rename (`mv .env x.txt`) is a write on the secret's path, and would hand it over under another name
+const secretRules = (dirs) => [
+  `(deny file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${SECRET_RX}$`)).join(" ")})`,
+  `(allow file-read* file-write* ${dirs.map((d) => rx(d, "(.*/)?\\.env\\.(example|sample|template)$")).join(" ")})`,
+];
+
+// `.git` of the `paths` (and of any repository below them): a hook (`hooks/`), `config` (core.hooksPath, aliases,
+// fsmonitor), `info/` or a submodule's hooks written by a guest run as the owner at the next commit of an agent outside
+// the wall (15/12). Writing stays open only on what git needs to commit on the guest's branch: objects (not
+// objects/info, whose `alternates` points git elsewhere), refs, logs, the index, HEAD and the commit message.
+const GIT_DIR = "(.*/)?\\.git";
+const GIT_MOD = "(modules/[^/]+/)*";
+const gitRules = (repos) => repos.length ? [
+  `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}(/|$)`)).join(" ")})`,
+  `(allow file-write* ${repos.map((d) => [rx(d, `${GIT_DIR}/${GIT_MOD}(objects|refs|logs)(/|$)`),
+    rx(d, `${GIT_DIR}/${GIT_MOD}(index|HEAD|ORIG_HEAD|packed-refs|COMMIT_EDITMSG|FETCH_HEAD|AUTO_MERGE|MERGE_HEAD|MERGE_MSG|MERGE_MODE)(\\.lock)?$`)].join(" ")).join(" ")})`,
+  `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}/${GIT_MOD}objects/info(/|$)`)).join(" ")})`,
+] : [];
 
 // Gli antenati di un percorso: la loro sola metadata serve a risolverlo (realpath, getcwd), senza elencarli né leggerli.
 function ancestors(list) {
@@ -206,7 +240,9 @@ export function seatbeltProfile({ dirs, files = [], bin, ports = [], mark }) {
     `(allow file-read* file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))`,
     `(allow file-ioctl (literal "/dev/dtracehelper"))`,
     `(allow file-read* file-write* ${sub(dirs)})`,
-    `(deny file-write* ${lit(dirs)} ${lit(gitLocked(dirs.slice(1)))})`,
+    ...gitRules(dirs.slice(1)),
+    ...secretRules(dirs),
+    `(deny file-write* ${lit(dirs)})`,
     // un link fisico verso un file di fuori, creato dentro la cartella, darebbe il contenuto col percorso di dentro
     "(deny file-link)",
   ];
@@ -227,7 +263,6 @@ export function seatbeltProfile({ dirs, files = [], bin, ports = [], mark }) {
 // configurazione isolata (CLAUDE_CONFIG_DIR, TMPDIR). Rete: solo le porte di 127.0.0.1 del turno (proxy degli account,
 // ponte, proxy verso fuori) e il risolutore DNS per il controllo di WebFetch.
 // `mark`: un percorso che solo i profili di questo turno ammettono, per ritrovare a fine turno ogni processo rimasto.
-const gitLocked = (repos) => repos.flatMap((d) => [".git", ".git/config", ".git/config.lock"].map((x) => path.join(d, x)));
 
 // `run`: la cartella del giro, da cui claude riceve il testo (in) e dove scrive uscita ed errori (out, err): i suoi figli
 // che ereditano quei descrittori (node all'avvio li controlla e senza abortisce) li devono poter usare, nient'altro di lì.
@@ -249,7 +284,9 @@ export function claudeProfile({ dirs, files = [], own, read = [], exec = [], por
     `(allow file-read* file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))`,
     `(allow file-ioctl (literal "/dev/dtracehelper"))`,
     `(allow file-read* file-write* ${sub([...dirs, ...own])})`,
-    `(deny file-write* ${lit([...dirs, ...own])} ${lit(gitLocked(dirs.slice(1)))})`,
+    ...gitRules(dirs.slice(1)),
+    ...secretRules(dirs),
+    `(deny file-write* ${lit([...dirs, ...own])})`,
     "(deny file-link)",
   ];
   if (files.length) lines.push(`(allow file-read* ${lit(files)})`);
@@ -284,6 +321,8 @@ export function ghProfile({ dirs, state, gh = "/opt/homebrew/bin/gh" }) {
     `(allow file-read* (literal "/") ${sub(SYSTEM_READ)} ${lit(SYSTEM_READ_FILES)} (literal "/private/etc/resolv.conf") (literal "/private/var/run/resolv.conf") ${sub(dirs)})`,
     `(allow file-map-executable ${sub(SYSTEM_READ)})`,
     `(allow file-read* file-write* ${sub([state])} (literal "/dev/null") (literal "/dev/dtracehelper"))`,
+    // `gh issue create --body-file .env` would publish a secret of the group's folders
+    ...secretRules(dirs),
     `(allow mach-lookup ${GH_MACH.map((n) => `(global-name ${q(n)})`).join(" ")})`,
     "(allow system-socket)",
     '(allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder"))',
