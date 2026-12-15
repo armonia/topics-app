@@ -34,6 +34,16 @@ test('no visible projectPause or projectQuota string says points', () => {
   }
 });
 
+// The base of a limit is one account's week: a text that still calls it today's share (the sidebar meter's tooltip did) tells the person the wrong number.
+test("no projectPause, projectQuota or quotaDefault string names today's share", () => {
+  for (const [lang, dict, word] of [['it', it, /\boggi\b/i], ['en', en, /\btoday\b/i]] as const) {
+    for (const [key, value] of Object.entries(dict as Record<string, string>)) {
+      if (!/^(projectPause|projectQuota|quotaDefault)\./.test(key)) continue;
+      expect(`${lang} ${key}: ${value.replace(/\{\w+\}/g, "")}`).not.toMatch(word);
+    }
+  }
+});
+
 test('the rendered strip shows the usage, the cap and the day quota, with no points wording', () => {
   const path = '/tmp/some-project';
   resetProjectPauses();

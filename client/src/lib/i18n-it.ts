@@ -4244,7 +4244,7 @@ const IT: Dict = {
   'projectQuota.unit.currency': 'Valuta',
   'projectQuota.default': 'applicato di base',
   'projectQuota.defaultTitle': 'Vale finché non scegli un limite tuo: scegli «Nessuno» per toglierlo',
-  'projectQuota.meterShare': '{used}% della parte di oggi di Claude ({points}% su {limit}%)',
+  'projectQuota.meterShare': '{used}% del limite: {points}% su {limit}% di una settimana di account Claude nelle ultime 24 ore',
   'projectQuota.limit.none': 'Nessuno',
   'projectQuota.limit.unknown': 'Limite non disponibile: lettura fallita',
   'projectQuota.failed': 'Non salvato: {why}',

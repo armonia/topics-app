@@ -3899,7 +3899,7 @@ const EN = {
   'projectQuota.unit.currency': 'Money',
   'projectQuota.default': 'applied by default',
   'projectQuota.defaultTitle': 'Applies until you pick a limit of your own; choose None to remove it',
-  'projectQuota.meterShare': '{used}% of the Claude share of today ({points}% of {limit}%)',
+  'projectQuota.meterShare': '{used}% of the limit: {points}% of {limit}% of one Claude account-week in the last 24 hours',
   'projectQuota.limit.none': 'None',
   'projectQuota.limit.unknown': 'Limit not available: could not be read',
   'projectQuota.failed': 'Not saved: {why}',
