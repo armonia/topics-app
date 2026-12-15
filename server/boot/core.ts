@@ -9,13 +9,16 @@ import { setUploadRootsProvider } from "../browser-tool-dispatcher";
 import { uploadAllowedRoots, parseExtraRoots } from "../lib/upload-allowlist";
 import { homedir } from "os";
 import { initPrimaryRole, writeLocalMachineId } from "../lib/primary-role";
-import { pairedNodesForHold, startBootHold } from "../lib/primary-boot-hold";
+import { pairedNodesForHold, releaseBootHoldForLease, startBootHold, startLeaseBootHold } from "../lib/primary-boot-hold";
+import { createPrimaryLeaseFromEnv, setActivePrimaryLease } from "../lib/primary-lease";
+import { createSecretStore } from "../lib/secret-store";
 import { bootPrimaryChange, holdRetiredRole, restartThisServerSoon } from "../lib/primary-fence";
 import { nodeForUrl, wireReplacedPrimary } from "../lib/primary-replaced";
 import { replicaCommandsFromEnv, runReplicaCommand } from "../lib/primary-replica";
 import { readNodeToken } from "../services/node-client";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import type { BaseScope } from "./scope";
+import type { PrimaryHoldStatus } from "../../shared/primary-hold";
 
 export function bootCore(scope: BaseScope) {
   const { rootDir } = scope;
@@ -49,15 +52,31 @@ export function bootCore(scope: BaseScope) {
     },
     restart: restartThisServerSoon,
   });
-  if (primaryRole.isPrimary() && primaryRole.epoch() > 0 && pairedNodes().length > 0) {
+  const broadcastHold = (hold: PrimaryHoldStatus) => {
+    // At boot no socket is open yet: the interface reads the state with a GET when it connects.
+    try { ctx.broadcastToAll({ type: "primary:hold", hold, payload_version: 1 }); } catch { /* no socket yet */ }
+  };
+  // With the primary lease configured (track T22) the boot waits for the lease, never for the nodes,
+  // which may sleep. Without it, nothing below changes. Wiring the role to the lease is track T23.
+  const primaryLease = primaryRole.isPrimary()
+    ? createPrimaryLeaseFromEnv({
+      machineId: ctx.machineStore.upsertLocal().id,
+      readSecret: (name) => createSecretStore({ stateDir: ctx.STATE_DIR }).read(name),
+      onAlarm: (alarm) => console.warn(`[primary-lease] ${alarm.message}`),
+      onAcquired: () => releaseBootHoldForLease(),
+    })
+    : null;
+  if (primaryLease) {
+    setActivePrimaryLease(primaryLease);
+    startLeaseBootHold({ role: primaryRole, onChange: broadcastHold, onReleasedByHand: () => primaryLease.writeAnyway() });
+    primaryLease.start();
+    console.log("[primary] waiting for the lease on the store before writing (the banner, POST /api/machines/primary-hold/release or bun run primary release end the wait by hand)");
+  } else if (primaryRole.isPrimary() && primaryRole.epoch() > 0 && pairedNodes().length > 0) {
     startBootHold({
       role: primaryRole,
       pairedNodes,
       nodeFor: (url) => nodeForUrl(pairedNodes(), url),
-      onChange: (hold) => {
-        // At boot no socket is open yet: the interface reads the state with a GET when it connects.
-        try { ctx.broadcastToAll({ type: "primary:hold", hold, payload_version: 1 }); } catch { /* no socket yet */ }
-      },
+      onChange: broadcastHold,
     });
     console.log("[primary] waiting for every paired node to confirm this epoch before writing (the banner, POST /api/machines/primary-hold/release or bun run primary release end the wait by hand)");
   }

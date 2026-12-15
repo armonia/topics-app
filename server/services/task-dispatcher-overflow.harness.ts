@@ -96,7 +96,7 @@ const ADDRESS: Record<string, string> = { [CLOUD]: "claude-cloud://", [PC]: "htt
 const NAME: Record<string, string> = { [CLOUD]: "Cloud Claude", [PC]: "PC Windows" };
 
 export function harness(opts: {
-  cloudOnline?: boolean; pcOnline?: boolean; cloudCredit?: boolean; github?: boolean;
+  cloudOnline?: boolean; pcOnline?: boolean; cloudCredit?: boolean; cloudQuota?: "ok" | "over" | "unknown" | (() => "ok" | "over" | "unknown"); github?: boolean;
   /** The PC is offline but a `node-run` hook can wake it. */
   pcWakeable?: boolean;
   /** The PC's declared slots (0 = being drained). */
@@ -225,6 +225,8 @@ export function harness(opts: {
     githubOriginOf: async () => opts.github ?? true,
     ...(opts.paceReason ? { cloudPaced: () => true, cloudPaceReason: () => opts.paceReason! } : {}),
     ...(opts.realCredit ? {} : { cloudCredit: () => opts.cloudCredit ?? true }),
+    // Default `unknown`: the previous order, so a test asks for cloud-first explicitly.
+    cloudQuota: typeof opts.cloudQuota === "function" ? opts.cloudQuota : () => (opts.cloudQuota as "ok" | "over" | "unknown" | undefined) ?? "unknown",
     // The real policy, read from the real tables (`delegationTables`).
     delegatedPolicyForTask: (taskId) => delegatedPolicyForTask(db, taskId, now, LOCAL),
     now: () => now,

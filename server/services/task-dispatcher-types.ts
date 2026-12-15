@@ -522,6 +522,8 @@ export interface DispatcherDeps {
   cloudPaced?: (task: Task) => boolean;
   /** The sentence that says why the cloud pace holds this card, or null. */
   cloudPaceReason?: (task: Task) => string | null;
+  /** The weekly cloud verdict (`cloud-quota.ts`); absent = the real `placement --cloud-quota` reader. */
+  cloudQuota?: () => import("./cloud-quota").CloudQuota;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
   githubOriginOf?: (projectId: string) => Promise<boolean>;
   /** The cloud account is known to be refused access to this project's repository: the overflow does not pick the cloud for it. */

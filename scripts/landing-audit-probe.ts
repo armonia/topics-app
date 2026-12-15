@@ -59,6 +59,7 @@ await runLandingAudit({
     get: (id) => { const t = byId.get(id); return t ? { task: t } : null; },
     recordLandingState: (a) => { verdicts.set(a.taskId, a.state); return null; },
     listLandingAuditCandidates: () => candidates,
+    reopenDoneOffMain: () => false,
   },
   broadcast: () => {},
   backfill: async () => {},

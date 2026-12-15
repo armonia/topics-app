@@ -32,6 +32,10 @@ EXTERNALS=(--external playwright-core --external chromium-bidi --external electr
 # `--ai-bridge-daemon`. Without it the installed app has no runtime to run the
 # daemon script with, and the old argv started a second server instead.
 ENTRY="./server/sidecar-entry.ts"
+# Modules started as a Worker are separate entrypoints of the compile, or the
+# binary cannot find them at runtime (`server/services/external-sessions.ts`,
+# censusWorkerSpec). They resolve relative to the entrypoints' common root, server/.
+WORKERS=(./server/lib/external-sessions-worker.ts)
 
 # Keep the embedded migrations manifest current before compiling — a stale manifest
 # would ship an out-of-date schema into the sidecar.
@@ -60,7 +64,7 @@ compile() {
   fi
   # `${a[@]+"${a[@]}"}`: an empty array under `set -u` is an error in the
   # bash 3.2 that macOS ships (and the CI runner uses).
-  bun build --compile --target="$1" "${EXTERNALS[@]}" ${assets[@]+"${assets[@]}"} ${runtime[@]+"${runtime[@]}"} "$ENTRY" --outfile "$2"
+  bun build --compile --target="$1" "${EXTERNALS[@]}" ${assets[@]+"${assets[@]}"} ${runtime[@]+"${runtime[@]}"} "$ENTRY" "${WORKERS[@]}" --outfile "$2"
 }
 
 # ── smoke: build a HOST binary and run it in FULL isolation, then verify + clean up.
@@ -88,7 +92,10 @@ if [ "$OS" = "smoke" ]; then
   echo "[smoke] compiling host binary ($HOST_TARGET) -> $BIN"
   ASSETS=()
   if [ -f native/topics_native.node ]; then ASSETS+=(--asset ./native/topics_native.node); fi
-  bun build --compile --target="$HOST_TARGET" "${EXTERNALS[@]}" ${ASSETS[@]+"${ASSETS[@]}"} "$ENTRY" --outfile "$BIN"
+  bun build --compile --target="$HOST_TARGET" "${EXTERNALS[@]}" ${ASSETS[@]+"${ASSETS[@]}"} "$ENTRY" "${WORKERS[@]}" --outfile "$BIN"
+  # Worker entrypoints load only when spawned: prove it on the binary itself.
+  echo "[smoke] census worker selftest"
+  if ! HOME="$WORK/fakehome" "$BIN" --census-worker-selftest; then echo "[smoke] FAIL: the census worker does not run in the binary"; exit 1; fi
   echo "[smoke] launching ISOLATED: port=$PORT socket=$SOCK data=$WORK/data home=$WORK/home (bridge DISABLED)"
   NO_TLS=1 BUN_PORT="$PORT" SERVER_HOST=127.0.0.1 \
     TOPICS_DATA_DIR="$WORK/data" DATA_DIR="$WORK/data/data" TOPICS_HOME="$WORK/home" \
