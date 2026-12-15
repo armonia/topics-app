@@ -22,8 +22,8 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
-import { isSightOkYes, sightOkHoldOf } from "../services/visual-ok-gate";
-import { listDelegatedSightOks, sightOkDelegation } from "../services/sight-ok-delegation";
+import { isSightOkYes } from "../services/visual-ok-gate";
+import { listDelegatedSightOks, sightOkDelegation, sightOkHoldOf } from "../services/sight-ok-delegation";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -348,14 +348,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (!has("preset") && !has("ciPhase") && !has("personPaths") && !has("scheduledReviewMinutes") && !has("reviewerModels") && !has("reviewerCovers") && !has("delegatedSightOk")) {
           return json({ error: "nothing to write: send ciPhase or personPaths", code: "invalid_input" }, 400);
         }
-        // Who may hand a person's sight-ok to a reviewer is a person, never an agent: the same signer
-        // that keeps an agent's comment from counting as the ok (`resolveRequestSigner`).
-        if (has("delegatedSightOk") && signer !== PERSON_SIGNER) {
-          return json({ error: "only a person may switch the reviewer's sight-ok, from the board settings", code: "person_only" }, 403);
-        }
-        if (has("delegatedSightOk") && body.delegatedSightOk !== null && typeof body.delegatedSightOk !== "boolean") {
-          return json({ error: "delegatedSightOk must be true, false or null", code: "invalid_input" }, 400);
-        }
+        // Only a person hands their sight-ok to a reviewer: the signer that keeps an agent's comment from being the ok.
+        if (has("delegatedSightOk") && signer !== PERSON_SIGNER) return json({ error: "only a person may switch the reviewer's sight-ok, from the board settings", code: "person_only" }, 403);
+        if (has("delegatedSightOk") && body.delegatedSightOk !== null && typeof body.delegatedSightOk !== "boolean") return json({ error: "delegatedSightOk must be true, false or null", code: "invalid_input" }, 400);
         if (has("ciPhase") && body.ciPhase !== null && parseCiPhase(body.ciPhase) === null) {
           return json({ error: `ciPhase must be one of ${CI_PHASE_MODES.join(", ")}, true, false or null`, code: "invalid_input" }, 400);
         }
@@ -388,13 +383,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
     }
 
-    // The cards the independent reviewer closed in a person's place (`delegatedSightOk`), newest first:
-    // what the person rereads. `/api/boards/*/delegated-sight-oks` = every board.
+    // The cards the independent reviewer closed in a person's place, newest first (`*` = every board).
     const bDelegated = matchRoute(pathname, "/api/boards/:projectId/delegated-sight-oks");
-    if (bDelegated && method === "GET") {
-      try { return json({ entries: listDelegatedSightOks(ctx.db, bDelegated.projectId) }); }
-      catch (e) { return fail(e); }
-    }
+    if (bDelegated && method === "GET") { try { return json({ entries: listDelegatedSightOks(ctx.db, bDelegated.projectId) }); } catch (e) { return fail(e); } }
 
     const bSettings = matchRoute(pathname, "/api/boards/:projectId/settings");
     if (bSettings) {
