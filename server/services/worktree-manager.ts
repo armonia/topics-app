@@ -367,7 +367,7 @@ export function createWorktreeManager(
     }
   }
 
-  function pickName(projectId: string, requested: string | undefined): string {
+  async function pickName(projectId: string, requested: string | undefined): Promise<string> {
     if (requested !== undefined) {
       if (!isValidWorktreeName(requested)) {
         throw new WorktreeRefusalError(
@@ -387,7 +387,7 @@ export function createWorktreeManager(
     }
     assertNotAlreadyAWorktree(project.path);
 
-    const name = pickName(input.projectId, input.name);
+    const name = await pickName(input.projectId, input.name);
     const targetDir = join(currentRoot(), project.slug);
     ensureDirSync(targetDir);
     const absPath = join(targetDir, name);

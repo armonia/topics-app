@@ -13,7 +13,7 @@ import { generateWorktreeName } from "../utils/worktree-naming";
 import { freshDb } from "./tasks-test-db";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
-test("name of a finished card's branch or an existing local branch is taken", () => {
+test("name of a finished card's branch or an existing local branch is taken", async () => {
   const dir = mkdtempSync(join(tmpdir(), "wnt-"));
   try {
     const g = (...a: string[]) => spawnSync("git", ["-C", dir, ...a], { env: gitEnv() });
@@ -22,12 +22,12 @@ test("name of a finished card's branch or an existing local branch is taken", ()
     g("branch", "topics/local-one");
     const db = freshDb();
     db.prepare("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, delivery_branch) VALUES ('c1','p','t','done','2026-11-22','2026-11-22','topics/harmonic-hammer')").run();
-    const taken = makeNameTaken(db as never, dir);
+    const taken = await makeNameTaken(db as never, dir);
     expect(taken("harmonic-hammer")).toBe(true);
     expect(taken("local-one")).toBe(true);
     expect(taken("free-name")).toBe(false);
     // the project's own worktree names stay taken too
-    expect(freeWorktreeName(db as never, dir, { has: () => true })).toMatch(/-[0-9a-f]{4}$/);
+    expect(await freeWorktreeName(db as never, dir, { has: () => true })).toMatch(/-[0-9a-f]{4}$/);
     // every plain pair is "taken": the generator must fall back to the hex suffix
     expect(generateWorktreeName({ has: (x) => /^[a-z]+-[a-z]+$/.test(x) })).toMatch(/^[a-z]+-[a-z]+-[0-9a-f]{4}$/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
