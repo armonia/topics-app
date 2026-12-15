@@ -56,18 +56,24 @@ beforeEach(() => {
 afterEach(() => { db.close(); });
 
 describe("GET /api/projects/quota-limit", () => {
-  test("a project never configured reads the default share, with no points to price it without a quota history", async () => {
+  test("a project never configured reads the default share as points: a fixed base, no quota history needed", async () => {
     const res = await get("/proj/a");
-    // 10 percent of a day quota nobody could read is no limit yet: the brake fails open.
-    expect(await res!.json()).toEqual({ limit: null, unit: "pct", value: 10, chosen: false });
+    expect(await res!.json()).toEqual({ limit: 10, unit: "pct", value: 10, chosen: false });
   });
 });
 
 describe("POST /api/projects/quota-limit", () => {
   test("writes the choice in its unit and reads it back", async () => {
     const res = await post({ path: "/proj/a", limit: 20, unit: "points" });
-    expect(await res!.json()).toEqual({ limit: 20, unit: "points", value: 20, chosen: true });
-    expect(await (await get("/proj/a"))!.json()).toEqual({ limit: 20, unit: "points", value: 20, chosen: true });
+    // `points` is still accepted in, but it is the same number as `pct`, so it reads back as `pct`.
+    expect(await res!.json()).toEqual({ limit: 20, unit: "pct", value: 20, chosen: true });
+    expect(await (await get("/proj/a"))!.json()).toEqual({ limit: 20, unit: "pct", value: 20, chosen: true });
+  });
+
+  test("a row saved with `points` before this change reads as `pct`", async () => {
+    await post({ path: "/proj/a", limit: 20, unit: "pct" });
+    db.run(`UPDATE project_quota SET limit_unit = 'points'`);
+    expect(await (await get("/proj/a"))!.json()).toEqual({ limit: 20, unit: "pct", value: 20, chosen: true });
   });
 
   test("a percentage is stored as written and the unit sticks until it is changed", async () => {
