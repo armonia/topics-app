@@ -2,6 +2,7 @@ import type { AppContext, RouteHandler } from "../types";
 import { listNotifications, unseenSnapshot } from "../db/notification-log";
 import { recordHistoryRow } from "../attention/store";
 import { parseNotificationInput } from "../../shared/notification-log";
+import { sendPushToAll } from "../push-service";
 import { createAttentionRouter } from "./attention";
 
 /**
@@ -37,7 +38,17 @@ export function createNotificationsRouter(ctx: AppContext): RouteHandler {
       const body = await readJSON(req);
       const input = parseNotificationInput(body);
       if (!input) return json({ error: "Invalid notification" }, 400);
+      // A push reaches every device, so only the owner (loopback counts as owner) may ask for one.
+      const wantsPush = (body as { push?: unknown } | null)?.push === true;
+      if (wantsPush) {
+        const who = ctx.requestIdentity?.(req) ?? null;
+        if (!who || who.role !== "owner") return json({ error: "owner required", code: "owner_required" }, 403);
+      }
       const row = recordHistoryRow(input);
+      // `push: true` also reaches the devices: the door for alarms that must find a person (dead man's switch).
+      if (row && wantsPush) {
+        sendPushToAll({ title: input.title ?? "", body: input.body ?? "", tag: input.dedupeKey ?? undefined, url: "/" }).catch((err) => console.warn("[notifications] push failed:", err?.message || err));
+      }
       return json({ ok: true, recorded: !!row, row, ...unseenSnapshot() });
     }
 

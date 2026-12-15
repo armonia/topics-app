@@ -60,4 +60,14 @@ describe("POST /api/notifications", () => {
     const live = frames.filter((f) => f.type === "attention:history");
     expect(live.map((f) => [f.row.id, f.row.kind, f.row.groupKey])).toEqual([[first.row!.id, "task-review", "task:t-1"]]);
   });
+
+  it("refuses push:true from a guest or an unidentified request and records nothing", async () => {
+    for (const who of [{ role: "guest", deviceId: "d1" }, null]) {
+      const guarded = { ...ctx, requestIdentity: () => who } as unknown as AppContext;
+      const req = new Request("http://localhost/api/notifications", { method: "POST", body: JSON.stringify({ kind: "system", title: "Alarm", dedupeKey: "k-push", push: true }) });
+      const res = await createNotificationsRouter(guarded)(req, new URL(req.url), "/api/notifications", "POST");
+      expect(res?.status).toBe(403);
+    }
+    expect(getDatabase().query("SELECT COUNT(*) AS n FROM notification_log").get()).toEqual({ n: 0 });
+  });
 });
