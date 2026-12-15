@@ -676,11 +676,6 @@ export function createTopicsRouter(
         }
         (topic as any).projectPath = canonicalProjectPath(body.projectPath);
       }
-      // Created for the person (a hand-off from another agent, a topic opened
-      // with its first message): it is listed under its project as a closed
-      // row even if nobody ever opens its tab. Board card sessions and
-      // sub-agents are created elsewhere and stay unlisted.
-      if (topic.projectPath) topic.listed = true;
       // Optional binding to a Worktree (Phase A · TOPIC-WT-01).
       // Validate the FK before persistence — the DB-level FK would also
       // reject the insert, but a friendly 400 is nicer than a 500.
@@ -700,6 +695,12 @@ export function createTopicsRouter(
         if (cleaned.length > 0) initialMessage = cleaned;
       }
 
+      // Created for the person (a hand-off from another agent arrives with its
+      // first message, or asks for it with `listed: true`): it is listed under
+      // its project as a closed row even if nobody ever opens its tab. A bare
+      // chat created in a project stays tab-driven (TOPIC-09), and board card
+      // sessions and sub-agents are created elsewhere and stay unlisted.
+      if (topic.projectPath && (initialMessage || body.listed === true)) topic.listed = true;
       data.topics[id] = topic;
       topic.sessionKey = "topic:" + id.slice(0, 8);
       saveSingleTopic(topic);

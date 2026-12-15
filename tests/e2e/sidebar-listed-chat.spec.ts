@@ -1,7 +1,7 @@
 /**
  * E2E: a chat another agent creates for the person (POST /api/topics inside a
  * project, with its first message) shows under its project in the column as a
- * closed row, with no tab ever opened (card 25abd7b7).
+ * closed row, with no tab ever opened.
  *
  * @covers TOPIC-LISTED-01
  */
@@ -15,15 +15,18 @@ import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
 
-const row = (page: Page, id: string) => page.locator(`[data-order-id="${id}"] [role="treeitem"]`).first();
+/** The chat's row in the column, wherever its project nests it. */
+const row = (page: Page, name: string) => page.getByRole("treeitem", { name: new RegExp(name) }).first();
 
 test("a chat created by an agent inside a project is a closed row under it, never opened", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "TOPIC-LISTED-01" });
   const projectPath = canonicalTmpDir("e2e-listed-chat");
   mkdirSync(projectPath, { recursive: true });
   // Raw POST, as a hand-off does: no pane is seeded, nobody opens the tab.
+  // `listed: true` instead of a first message keeps a real turn out of the run;
+  // the first-message path is covered by tests/integration/topic-listed.test.ts.
   const res = await request.post(`${E2E_BASE}/api/topics`, {
-    data: { name: `Handed over ${Date.now()}`, projectPath, provider: "topics" },
+    data: { name: `Handed over ${Date.now()}`, projectPath, provider: "topics", listed: true },
     ignoreHTTPSErrors: true,
   });
   expect(res.status()).toBe(201);
@@ -32,7 +35,13 @@ test("a chat created by an agent inside a project is a closed row under it, neve
   try {
     await resetPaneStore(request, []);
     await goToApp(page);
-    const chatRow = row(page, chat.id);
+    // The project row shows because the listed chat holds it; open its
+    // accordion if it starts collapsed, the gesture a person would make.
+    const projectName = projectPath.split("/").pop()!;
+    await expect(page.getByTestId(`project-toggle-${projectName}`)).toBeVisible({ timeout: 15_000 });
+    const expand = page.getByRole("button", { name: `Expand ${projectName}` });
+    if (await expand.isVisible()) await expand.click();
+    const chatRow = row(page, chat.name);
     await expect(chatRow).toBeVisible({ timeout: 15_000 });
     await expect(chatRow).toHaveAttribute("data-tab-state", "closed");
     await expect(chatRow).toContainText(chat.name);

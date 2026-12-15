@@ -1016,7 +1016,7 @@ When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults b
 
 ### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
 
-A chat created through `POST /api/topics` inside a project (a hand-off from another agent, a chat opened with its first message) SHALL be marked `listed`, and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`; a bare project chat created without either SHALL NOT, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
 
 #### Scenario: A handed-over chat is visible with no tab
 - **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
