@@ -1,3 +1,6 @@
+/**
+ * @covers HUBBR-03
+ */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Gauge } from './Gauge';
