@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.131 — 2026-12-15
+
+### Sotto il cofano
+- topics/limpid-hedge (card 8366b92b) (#3641)
+
 ## 2.5.130 — 2026-12-15
 
 ### Correzioni
