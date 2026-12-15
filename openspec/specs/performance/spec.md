@@ -1353,9 +1353,12 @@ same order with the same values.
 
 `GET /api/boards/:projectId/tasks?doneLimit=N` SHALL send every open card of
 the board (merged child boards included) and only the N most recently closed
-ones, with `doneTotal` counting every closed card, so the board can say how many
-it left out and load them on request. The board asks for 120; without
-`doneLimit` the route answers every closed card, as before.
+ones, with `doneTotal` counting every closed card. The board asks for 120 and
+SHALL read the same as with every closed card loaded: the flat Done column adds
+the ones left out to its count and to its "show more", and fetches them when a
+page reaches past the loaded ones; a filter that can hide a closed card, project
+lanes, the merged column, the table, the cards view and the workflow view fetch
+them at once. Without `doneLimit` the route answers every closed card, as before.
 Its rows SHALL drop the fields listed in `shared/board-feed.ts`, like the global
 feed. Measured on 2026-12-15 against the real database: the topics-app board
 answered 5.19 MB for 2,102 rows, 2,041 of them closed, and its compressed

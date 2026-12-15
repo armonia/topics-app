@@ -4,8 +4,8 @@
  *
  * Only the flat Done column can stand in for them: its header and its "show
  * more" add the number, and a page that reaches past the rows on hand fetches
- * the rest (`nextColumnPage`). Everywhere else the number cannot be placed
- * (which lane, which owner, which search match?), and a wrong number is worse
+ * the rest. Everywhere else the number cannot be placed (which lane, which
+ * search match, which stage of the workflow view?), and a wrong number is worse
  * than a slower read: those views load every closed card instead.
  */
 import { useEffect } from 'react';
@@ -23,7 +23,7 @@ export interface UnloadedDoneView {
   olderDone: number;
   /** Closed cards are on screen at all (the Done toggle, or the archive). */
   doneShown: boolean;
-  /** The view: 'grid' / 'list' have status columns, 'workflow' counts every column, the rest list cards. */
+  /** The view: 'grid' / 'list' have status columns, 'workflow' counts every card, the rest list cards. */
   detail: string;
   /** The board is split in lanes, or drawn as one merged column. */
   grouped: boolean;
@@ -33,15 +33,15 @@ export interface UnloadedDoneView {
   doneColumns: number;
 }
 
-/** `column`: the number the flat Done column adds · `workflow`: the same for the workflow counts · `loadAll`: fetch them. */
-export function routeUnloadedDone(v: UnloadedDoneView): { column: number; workflow: number; loadAll: boolean } {
-  if (v.olderDone === 0) return { column: 0, workflow: 0, loadAll: false };
-  // The workflow view counts the whole flow before any filter: the total is enough.
-  if (v.detail === 'workflow') return { column: 0, workflow: v.olderDone, loadAll: false };
-  if (!v.doneShown) return { column: 0, workflow: 0, loadAll: false };
+/** `column`: the number the flat Done column adds · `loadAll`: fetch them instead. */
+export function routeUnloadedDone(v: UnloadedDoneView): { column: number; loadAll: boolean } {
+  if (v.olderDone === 0) return { column: 0, loadAll: false };
+  // The workflow view counts every card of every step, Done toggle or not.
+  if (v.detail === 'workflow') return { column: 0, loadAll: true };
+  if (!v.doneShown) return { column: 0, loadAll: false };
   const flatColumns = (v.detail === 'grid' || v.detail === 'list') && !v.grouped && !v.single;
-  if (!flatColumns || v.filtersNarrow || v.doneColumns !== 1) return { column: 0, workflow: 0, loadAll: true };
-  return { column: v.olderDone, workflow: 0, loadAll: false };
+  if (!flatColumns || v.filtersNarrow || v.doneColumns !== 1) return { column: 0, loadAll: true };
+  return { column: v.olderDone, loadAll: false };
 }
 
 /** Fetches every closed card when the view cannot place the missing ones. `showAllDone` asks once per board. */
