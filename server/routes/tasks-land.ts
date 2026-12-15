@@ -32,8 +32,7 @@ import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { sightOkHoldOf } from "../services/visual-ok-gate";
-import { sightOkDelegation } from "../services/sight-ok-delegation";
+import { sightOkDelegation, sightOkHoldOf } from "../services/sight-ok-delegation";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

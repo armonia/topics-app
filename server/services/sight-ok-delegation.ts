@@ -13,6 +13,9 @@ import { GLOBAL_WORKFLOW_SCOPE } from "../../shared/workflow";
 import { readWorkflowRules } from "./board-workflow";
 import type { DelegatedSightOk, SightOkDelegation } from "./visual-ok-gate";
 
+/** The gate itself, so a route that lands a card takes the gate and its delegation from one place. */
+export { sightOkHoldOf } from "./visual-ok-gate";
+
 /** How every delegated-close note opens: the list reads them back by it. */
 export const DELEGATED_SIGHT_OK_NOTE = "Ok a vista delegato al revisore indipendente:"; // allow-italian: a note the person reads on the card
 
