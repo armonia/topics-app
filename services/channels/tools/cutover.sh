@@ -110,7 +110,10 @@ sum_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d
 # machine, JARVIS_HOST_ROLE would win over host-role. An archive also leaves out JARVIS_RELAY_CMD: it names the main
 # node as seen from this machine, and on the main node it would forward every message to itself
 NO_CARRY="PATH JARVIS_CHANNELS_HOME HOME JARVIS_HOST_ROLE"
-NO_TRAVEL="$NO_CARRY JARVIS_RELAY_CMD"
+# and TOPICS_PRIMARY_LEASE_MACHINE_ID: it names THIS machine in the primary lease (src/primary_lease.rs). Carried over,
+# the other machine would read the lease as this one, and two services with the same id both send. Unpack keeps the id
+# the target already had
+NO_TRAVEL="$NO_CARRY JARVIS_RELAY_CMD TOPICS_PRIMARY_LEASE_MACHINE_ID"
 # The previous launchd definition: the live plist, else the one `pack --stop` (or rollback) moved aside
 prev_plist() { for p in "$PLIST" "$PLIST.disabled"; do [ -f "$p" ] && { echo "$p"; return 0; }; done; return 0; }
 write_service_def() { # [force [relay]]: force rewrites an existing definition; relay (validated JSON) sets JARVIS_RELAY_CMD
@@ -725,6 +728,9 @@ unpack|spacchetta)
     done
     echo "ritorno ($JC_UNPACK_OVER): lo stato di prima è in $PRIMA" >&2
   fi
+  # the lease id of THIS machine, kept across the service.env the archive brings (it never carries one: NO_TRAVEL)
+  # (a way back has just moved it into $PRIMA); written back after the fingerprints are checked
+  OWN_LEASE_ID=$(cat "$HOME_C/service.env" ${PRIMA:+"$PRIMA/service.env"} 2>/dev/null | grep '^TOPICS_PRIMARY_LEASE_MACHINE_ID=' | tail -n 1 | cut -d= -f2- || true)
   mkdir -p "$HOME_C" && tar -xzf "$ARC" -C "$HOME_C" --strip-components 1 --no-same-owner
   # ogni file dell'archivio uguale a com'è partito, o niente parte
   bad=0
@@ -796,6 +802,7 @@ PY
   [ ! -f "$HOME_C/service.env" ] || { sed "s|@HOME@|$HOME|g" "$HOME_C/service.env" > "$HOME_C/service.env.tmp" && mv "$HOME_C/service.env.tmp" "$HOME_C/service.env"; chmod 600 "$HOME_C/service.env"; }
   # il ritorno: un archivio senza service.env non toglie quello di qui (spostato in prima-<epoca>/ con il resto)
   [ -z "$OVER" ] || [ -f "$HOME_C/service.env" ] || [ ! -f "$PRIMA/service.env" ] || cp -p "$PRIMA/service.env" "$HOME_C/service.env"
+  [ -z "$OWN_LEASE_ID" ] || set_service_env TOPICS_PRIMARY_LEASE_MACHINE_ID "$OWN_LEASE_ID"
   # il ritorno: l'inoltro dei messaggi al nodo era di quando questa macchina era `mac`; ora i canali sono qui. Sul Mac anche
   # l'interruttore di gws «la chiave da file» (lo mette il nodo): qui gws resta sul suo Portachiavi
   if [ -n "$OVER" ] && [ -f "$HOME_C/service.env" ]; then
