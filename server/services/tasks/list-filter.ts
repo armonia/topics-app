@@ -8,6 +8,7 @@ import { mergedBoardIds } from "../../../shared/project-family";
 import { loadFamilyRows } from "../project-family-rows";
 import type { ListTasksInput } from "../task-shapes";
 import { STATUSES, TaskServiceError } from "./shared";
+import { HISTORY_CAP } from "../../../shared/task-countdown";
 
 export interface ListFilter { clauses: string[]; params: any[] }
 
@@ -134,13 +135,29 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
       const { clauses, params } = filter;
       if (input.doneLimit !== undefined && input.doneLimit >= 0) {
         const { clauses: doneClauses, params: doneParams } = listFilter(input, "json")!;
+        // The steps' subselect binds the family as a list: with json_each the planner scans the table.
+        const { clauses: openClauses, params: openParams } = listFilter(input)!;
         const doneWhere = [...doneClauses, "status = 'done'"].join(" AND ");
+        const stepsWhere = [...openClauses, "status != 'done'", "parent_task_id IS NOT NULL"].join(" AND ");
+        // Besides the N most recent, a closed card rides whatever its age when the board reads it
+        // with Done hidden, so the board shows what it showed with every closed card loaded:
+        //  - its delivery never reached main: the Delivery control lists it. Same test as the
+        //    client's `showsLandingDebt` (shared/board-questions.ts); a JS `!!''` is false.
+        //  - it is the parent of an open step on the list: the step's card names it.
+        //  - it is one of its project's last HISTORY_CAP closed cards with agent time: the
+        //    countdown of a working card estimates from those (`estimatesByProject`, same order).
         clauses.push(
           `(status != 'done' OR id IN (
               SELECT id FROM tasks WHERE ${doneWhere}
-               ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?))`,
+               ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?)
+            OR (landing_state = 'unlanded' AND delivery_commit IS NOT NULL AND delivery_commit != '')
+            OR id IN (SELECT parent_task_id FROM tasks WHERE ${stepsWhere})
+            OR id IN (SELECT id FROM (
+              SELECT id, ROW_NUMBER() OVER (
+                PARTITION BY project_id ORDER BY completed_at IS NULL, completed_at DESC, kanban_order ASC) AS nth
+                FROM tasks WHERE ${doneWhere} AND agent_ms > 0) WHERE nth <= ?))`,
         );
-        params.push(...doneParams, input.doneLimit);
+        params.push(...doneParams, input.doneLimit, ...openParams, ...doneParams, HISTORY_CAP);
       }
       // project scope -> board order (status then kanban_order); global feed -> recency.
       const order = input.scope === "all" ? "updated_at DESC" : "kanban_order ASC";
