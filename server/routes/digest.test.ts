@@ -79,8 +79,8 @@ describe("digest routes", () => {
     const preview = await hit("GET", "/api/digest/preview");
     expect(preview.body.text).toStartWith("Punto (nuovo, da Topics) 09/12 09:10\nDecisioni per te: rispondi col numero (1). In coda: 1.");
     expect(preview.body.text).toMatch(/^1\.1 Release the build: .*Release now\?$/m);
-    expect(preview.body.text).toContain("(recommended: Release)");
-    expect(preview.body.text).toContain("Automations failing: 1");
+    expect(preview.body.text).toContain("(consigliata: Release)");
+    expect(preview.body.text).toContain("Automazioni in errore: 1");
     expect(sent).toHaveLength(0);
 
     const send = await hit("POST", "/api/digest/send");
