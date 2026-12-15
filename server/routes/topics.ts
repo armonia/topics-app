@@ -676,6 +676,11 @@ export function createTopicsRouter(
         }
         (topic as any).projectPath = canonicalProjectPath(body.projectPath);
       }
+      // Created for the person (a hand-off from another agent, a topic opened
+      // with its first message): it is listed under its project as a closed
+      // row even if nobody ever opens its tab. Board card sessions and
+      // sub-agents are created elsewhere and stay unlisted.
+      if (topic.projectPath) topic.listed = true;
       // Optional binding to a Worktree (Phase A · TOPIC-WT-01).
       // Validate the FK before persistence — the DB-level FK would also
       // reject the insert, but a friendly 400 is nicer than a 500.

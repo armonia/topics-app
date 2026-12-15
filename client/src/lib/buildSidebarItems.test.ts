@@ -1088,3 +1088,45 @@ describe("buildSidebarItems worktree grouping", () => {
     expect(JSON.stringify(items)).not.toContain(wt);
   });
 });
+
+describe("buildSidebarItems — a chat created for the person (card 25abd7b7)", () => {
+  // @covers TOPIC-LISTED-01
+  // A hand-off from another agent creates the chat through POST /api/topics and
+  // starts its turn there: no tab was ever opened, nothing lights it while the
+  // turn runs, and once the turn is read elsewhere nothing lights it either.
+  const handedOver = topic("h1", "Handed over", { projectPath: PP, listed: true });
+  const cardSession = topic("c1", "Board card session", { projectPath: PP });
+
+  test("never opened, its turn running or done and read: a closed row under its project", () => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { h1: handedOver, c1: cardSession },
+      terminalSessions: [],
+      openPanels: [],
+      projectOpenPanes: {},
+    });
+    expect(items.filter((i) => i.type === "project").map((i) => i.id)).toEqual([`project:${PP}`]);
+    // The board card session next to it was not created for the person: hidden.
+    expect(projectChildren(items).map((c) => [c.id, c.closed])).toEqual([["h1", true]]);
+  });
+
+  test("open, it is a plain child; archived, it leaves the column", () => {
+    const open = buildSidebarItems({
+      ...base,
+      topics: { h1: handedOver },
+      terminalSessions: [],
+      openPanels: [projectPaneId],
+      projectOpenPanes: { [PP]: ["chat:h1"] },
+    });
+    expect(projectChildren(open).map((c) => [c.id, c.closed])).toEqual([["h1", undefined]]);
+
+    const archived = buildSidebarItems({
+      ...base,
+      topics: { h1: { ...handedOver, archived: true } },
+      terminalSessions: [],
+      openPanels: [],
+      projectOpenPanes: {},
+    });
+    expect(archived.find((i) => i.type === "project")).toBeUndefined();
+  });
+});

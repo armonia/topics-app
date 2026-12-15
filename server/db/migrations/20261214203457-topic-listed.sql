@@ -1,0 +1,12 @@
+-- 20261214203457-topic-listed.sql: a topic created for the person is listed.
+--
+-- A chat created through POST /api/topics (a hand-off from another agent, a
+-- topic opened with its first message) never had a tab, so the sidebar, which
+-- lists a project chat only while something holds it (open tab, notification,
+-- pin, detached window, live sub-agent), never showed it: the work ran where
+-- nobody could see it. `listed = 1` keeps such a chat under its project as a
+-- closed row until it is archived. Board card sessions and sub-agents are
+-- created by other paths and stay 0. Existing rows stay 0: which of them were
+-- handed over is not recorded anywhere, so they are marked one by one through
+-- PATCH /api/topics/:id { listed: true }.
+ALTER TABLE topics ADD COLUMN listed INTEGER NOT NULL DEFAULT 0;

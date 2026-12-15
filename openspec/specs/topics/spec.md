@@ -1013,3 +1013,12 @@ When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults b
 - **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago
 - **WHEN** the sweep runs
 - **THEN** only the first SHALL be archived
+
+### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
+
+A chat created through `POST /api/topics` inside a project (a hand-off from another agent, a chat opened with its first message) SHALL be marked `listed`, and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+
+#### Scenario: A handed-over chat is visible with no tab
+- **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
+- **WHEN** the sidebar is built
+- **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session
