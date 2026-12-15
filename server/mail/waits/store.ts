@@ -10,7 +10,7 @@
  * completes the wait and is delivered later with the wait id as its key.
  */
 import type { Database } from "bun:sqlite";
-import type { Mailbox } from "../inbox/mailboxes";
+import { isWholeAddress, type Mailbox } from "../inbox/mailboxes";
 import type { StoredMessage } from "../inbox/store";
 import { domainOf, senderAddressOf } from "../address";
 import { wakeText } from "./wake-text";
@@ -204,6 +204,7 @@ export function validateNewWait(input: NewWait, boxes: Mailbox[], now: Date): { 
   const box = boxes.find((b) => b.name === input.mailbox);
   if (!box) throw new WaitRefused(`the mailbox "${input.mailbox.slice(0, 80)}" is not declared`);
   if (!box.agentsMayWait) throw new WaitRefused(`the mailbox "${box.name}" does not let agents wait for mail`);
+  if (box.pec && !isWholeAddress(from)) throw new WaitRefused(`the mailbox "${box.name}" is a PEC mailbox: its domains are shared, so the sender must be a whole address`);
   let since = new Date(now.getTime() - DEFAULT_LOOKBACK_MS).toISOString();
   if (input.since) {
     if (Number.isNaN(Date.parse(input.since))) throw new WaitRefused("'since' is not a date");

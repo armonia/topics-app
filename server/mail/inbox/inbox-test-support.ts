@@ -44,7 +44,7 @@ export const clock = (start = "2026-11-28T10:00:00.000Z") => {
 
 export const mailbox = (patch: Partial<Mailbox> = {}): Mailbox => ({
   name: "box", addresses: ["me@example.test"], adapter: { argv: ["/bin/adapter"], env: {} }, trustedAuthserv: "mx.example.test",
-  agentsMayWait: true, rulesEnabled: false, classifier: null, windowHours: 72, fromEnv: false, ...patch,
+  agentsMayWait: true, rulesEnabled: false, pec: false, classifier: null, windowHours: 72, fromEnv: false, ...patch,
 });
 
 export const message = (id: string, receivedAt: string, patch: Partial<ContractMessage> = {}): ContractMessage => ({
