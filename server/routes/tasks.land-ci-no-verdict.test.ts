@@ -18,6 +18,7 @@ import type { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
+import { createTaskService } from "../services/tasks";
 
 /** The three rows the board declares: one local command plus two CI evidence rows. */
 const CHECKS = [{ name: "gates", cmd: "true" }, { name: "unit-ci", cmd: "github-ci:unit" }, { name: "gates-ci", cmd: "github-ci:gates" }];
@@ -123,8 +124,7 @@ describe("the land with the CI without a verdict", () => {
   });
 
   test("the hold points at «Landa comunque», the gesture that merges, never at «Approva comunque»", async () => {
-    // «Approva comunque» is an approve with `force`: it skips the CI wait without merging. The note on a
-    // held card must not send the person there to merge, or the card closes with the code off main.
+    // The note on a held card names «Landa comunque»: the gesture whose whole meaning is the merge.
     const id = await card({ state: "unknown", rows: NO_VERDICT });
     await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await settle();
@@ -134,11 +134,12 @@ describe("the land with the CI without a verdict", () => {
     await call(router, "POST", `/api/boards/pX/tasks/${held}/land`, {});
     await settle();
     expect(thread(held)).toContain("«Landa comunque»");
-    // The approve with `force` does not merge, so no note may promise that it does.
+    // The approve with `force` starts the land (it never closes the card with the code off main).
     const approved = await card({ state: "unknown", rows: NO_VERDICT });
     await call(router, "POST", `/api/boards/pX/tasks/${approved}/review`, { decision: "approve", force: true });
     await settle();
-    expect(merges).not.toContain(approved);
+    expect(merges).toContain(approved);
+    expect(createTaskService(db).get(approved)!.task.status).toBe("review");
     expect(thread(approved)).not.toMatch(/fondere comunque, usa «Approva comunque»/);
     // The gesture the note names does merge.
     await call(router, "POST", `/api/boards/pX/tasks/${held}/land`, { force: true });

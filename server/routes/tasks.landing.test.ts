@@ -18,8 +18,6 @@
  * `tasks.delivery-sweep.test.ts`. Il banco di prova sta in
  * `tasks-test-support.ts`, condiviso coi test delle altre rotte.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test, expect, describe, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
@@ -137,23 +135,57 @@ describe("approve decoupled from landing", () => {
     expect(r?.status).toBe(200);
   });
 
-  test("the reopen migration leaves no done card with an unlanded branch and code to lose", async () => {
+  test("unpushed counts as on main at every door, as for the land button", async () => {
+    const id = await reviewTask();
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_files_changed = 3, landing_state = 'unpushed' WHERE id = ?").run(id);
+    const svc = createTaskService(db);
+    const drag = (await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" }))!;
+    expect(drag.status).toBe(200);
+    expect(svc.get(id)!.task.status).toBe("done");
+  });
+
+  test("unpushed: approving closes the card too", async () => {
+    const id = await reviewTask();
+    db.prepare("UPDATE tasks SET delivery_commit = 'abc1234', delivery_branch = 'topics/x', delivery_files_changed = 3, landing_state = 'unpushed' WHERE id = ?").run(id);
+    const approve = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }))!;
+    expect(approve.status).toBe(200);
+    expect(createTaskService(db).get(id)!.task.status).toBe("done");
+  });
+
+  test("approving with the service directly is refused too, except for a superseded branch", async () => {
+    const id = await reviewTask();
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_files_changed = 3, landing_state = 'unlanded' WHERE id = ?").run(id);
+    const svc = createTaskService(db);
+    expect(() => svc.reviewDecision({ taskId: id, by: "system", decision: "approve" })).toThrow(/not on main/);
+    expect(svc.get(id)!.task.status).toBe("review");
+    db.prepare("UPDATE tasks SET landing_state = 'superseded' WHERE id = ?").run(id);
+    expect(svc.reviewDecision({ taskId: id, by: "system", decision: "approve" }).status).toBe("done");
+  });
+
+  test("auto-merge ON: «Approva comunque» (force) starts the land and leaves the card in review", async () => {
+    const id = await reviewTask();
+    await autoMergeOn();
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc1234', landing_state = 'unlanded', delivery_files_changed = 3, delivery_uncommitted_files = 0, checks_state = 'fail' WHERE id = ?").run(id);
+    const resp = (await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve", force: true }))!;
+    await flushLand();
+    expect(resp.status).toBe(202);
+    expect(merges).toContain(id);
+    expect(createTaskService(db).get(id)!.task.status).toBe("review");
+  });
+
+  test("reopenDoneOffMain puts a done card with a branch off main back in review, and leaves the others", async () => {
     const mk = async (files: number | null, state: string) => {
       const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "feature" }))!.json();
-      const id: string = t.id;
-      db.prepare("UPDATE tasks SET status = 'done', done_actor = 'human', delivery_branch = 'topics/x', landing_state = ?, delivery_files_changed = ? WHERE id = ?").run(state, files, id);
-      return id;
+      db.prepare("UPDATE tasks SET status = 'done', done_actor = 'human', delivery_branch = 'topics/x', landing_state = ?, delivery_files_changed = ? WHERE id = ?").run(state, files, t.id);
+      return t.id as string;
     };
-    const lost = [await mk(3, "unlanded"), await mk(3, "unpushed"), await mk(null, "unpushed")];
-    const kept = [await mk(0, "unpushed"), await mk(3, "landed"), await mk(3, "superseded")];
-    const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261210121924-reopen-done-cards-off-main.sql"), "utf8");
-    const stranded = () => (db.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE status = 'done' AND archived = 0
-      AND delivery_branch <> '' AND landing_state IN ('unlanded', 'unpushed') AND COALESCE(delivery_files_changed, 1) <> 0`).get() as { n: number }).n;
-    expect(stranded()).toBe(3);
-    db.exec(sql);
-    expect(stranded()).toBe(0);
     const svc = createTaskService(db);
-    for (const id of lost) expect(svc.get(id)!.task.status).toBe("review");
+    const lost = await mk(3, "unlanded");
+    const kept = [await mk(0, "unlanded"), await mk(3, "landed"), await mk(3, "unpushed")];
+    expect(svc.reopenDoneOffMain({ taskId: lost, reason: "motivo" })).toBe(true);
+    for (const id of kept) expect(svc.reopenDoneOffMain({ taskId: id, reason: "motivo" })).toBe(false);
+    expect(svc.get(lost)!.task.status).toBe("review");
+    expect(svc.get(lost)!.comments.some((c) => c.author === "system" && c.content === "motivo")).toBe(true);
     for (const id of kept) expect(svc.get(id)!.task.status).toBe("done");
   });
 
@@ -212,10 +244,9 @@ describe("approve decoupled from landing", () => {
     // Each case is a way `hasCodeToLand` is false; the same function decides the client's button.
     const base = { delivery_branch: "topics/x", delivery_commit: "abc1234", landing_state: null, delivery_files_changed: 3, delivery_uncommitted_files: 0, assigned_topic_id: "top-1" };
     const cases: Array<Partial<typeof base>> = [
-      { assigned_topic_id: null as any },
       { landing_state: "superseded" as any },
       { delivery_files_changed: 0 },
-      { delivery_uncommitted_files: 2 },
+      { landing_state: "unpushed" as any },
     ];
     const id = await reviewTask();
     for (const patch of cases) {

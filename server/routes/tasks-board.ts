@@ -994,6 +994,13 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           && body?.superseded !== true && !isPublishActionLabel(said)) {
           const held = holdForLand(cur);
           if (held) return held;
+          // Merge switch on: "approve anyway" overrides a red, not the land. The card stays in review and the
+          // land closes it once main confirms it.
+          if (hasCodeToLand(cur) && !isLandActionLabel(said)) {
+            enqueueLand(bReview.projectId, bReview.taskId, { force: true, signer });
+            const fresh = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
+            return json(fresh, 202);
+          }
         }
         if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
           && !isPublishActionLabel(said) && body?.force !== true
@@ -1129,6 +1136,15 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             }).id;
           } catch { rejectCommentId = null; }
         }
+        // The verdict goes in BEFORE the decision: the service refuses to close a branch that is not on main
+        // unless the person said it never will be.
+        if (decision === "approve" && body?.superseded === true) {
+          try {
+            svc.recordLandingState({
+              taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString(),
+            });
+          } catch { /* la decisione conta piu' del suo timbro */ }
+        }
         const prevStatus = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task.status;
         const task = svc.reviewDecision({
           taskId: bReview.taskId, by: signer, decision, comment,
@@ -1180,11 +1196,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // deduzione: nessuno puo' sapere dal repo se un ramo fuori da main sia
         // stato scartato o dimenticato. L'audit poi non lo tocca piu'.
         if (decision === "approve" && body?.superseded === true) {
-          try {
-            svc.recordLandingState({
-              taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString(),
-            });
-          } catch { /* la decisione conta piu' del suo timbro */ }
           // The one review door that says out loud "these branches will never
           // land": the drafts they opened and the branches they pushed go with
           // them, all of them, with no `landed` to spare.

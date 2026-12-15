@@ -481,6 +481,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         if (!verdict.ok) return false;
         try {
           svc.addComment({ taskId: c.id, author: "system", kind: "service", content: `Chiusa dal ripasso a orario senza land: ${proof}.` });
+          // The proof is git's: the premise is on main, so the verdict the service reads says so too.
+          svc.recordLandingState({ taskId: c.id, state: "landed", checkedAt: new Date().toISOString() });
           const done = svc.reviewDecision({ taskId: c.id, by: "system", decision: "approve", projectId: c.projectId });
           broadcastToAll({ type: "task:updated", projectId: c.projectId, task: done });
           return true;

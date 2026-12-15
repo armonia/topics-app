@@ -47,13 +47,13 @@ export interface CodeToLandEvidence {
 
 /**
  * Would closing this card as `done` park or lose its work? True for a branch that is not on main
- * (on the local main only counts as landed). A branch verified empty (`deliveryFilesChanged === 0`)
+ * (on the local main only counts as landed; `unpushed` is that case, as in `hasCodeToLand`). A branch verified empty (`deliveryFilesChanged === 0`)
  * has no code to lose. Enforced in the service for every actor; with the merge switch on, the PATCH
  * holds the card in review and lands it instead of reaching this refusal.
  */
 export function doneBlockedByBranch(task: CodeToLandEvidence): boolean {
   if (!task.deliveryBranch) return false;
-  if (task.landingState === "landed" || task.landingState === "superseded") return false;
+  if (task.landingState === "landed" || task.landingState === "superseded" || task.landingState === "unpushed") return false;
   return task.deliveryFilesChanged !== 0;
 }
 

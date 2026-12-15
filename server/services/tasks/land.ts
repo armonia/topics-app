@@ -3,7 +3,7 @@ import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
 import { DELIVERY_SNAPSHOT_COLUMNS, TaskServiceError } from "./shared";
 import { type Task } from "../task-shapes";
-import { type TaskStatus, isAgentWorking, DEPLOY_ACTION_LABEL } from "../../../shared/board";
+import { type TaskStatus, isAgentWorking, DEPLOY_ACTION_LABEL, doneBlockedByBranch } from "../../../shared/board";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { type MergeOutcome } from "../tasks-service-types";
 import { recordPathEvent } from "../landing-path";
@@ -11,7 +11,7 @@ import { STAGE_CI } from "../../../shared/workflow";
 import { recordedActor } from "../../../shared/comment-author";
 import { listLandingAuditCandidates as listLandingAuditCandidatesQuery } from "../landing-candidates";
 
-export function createLandMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "reviewDecision" | "merge" | "setLandIntent" | "listLandingAuditCandidates" | "recordLandingState" | "settleLanded" | "countUnlanded" | "proposeDeploy" | "beginDeploy" | "finishDeploy"> {
+export function createLandMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "reviewDecision" | "reopenDoneOffMain" | "merge" | "setLandIntent" | "listLandingAuditCandidates" | "recordLandingState" | "settleLanded" | "countUnlanded" | "proposeDeploy" | "beginDeploy" | "finishDeploy"> {
   const {
     archiveSubtree,
     childLeftFlight,
@@ -54,6 +54,17 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
         throw new TaskServiceError(
           "open_subtasks",
           "task has open subtasks. Complete or archive them before approving it to done.",
+        );
+      }
+      // The same refusal as update(): an approval never closes a branch that is not on main. Superseded
+      // (the route writes that verdict before this call) and the land itself (settleLanded) are the exceptions.
+      if (decision === "approve" && doneBlockedByBranch({
+        deliveryBranch: row.delivery_branch as string | null, landingState: row.landing_state as string | null,
+        deliveryFilesChanged: row.delivery_files_changed as number | null,
+      })) {
+        throw new TaskServiceError(
+          "done_branch_not_on_main",
+          `the branch ${row.delivery_branch} is not on main: land it first (the card closes by itself once main confirms it)`,
         );
       }
       const ts = now();
@@ -286,6 +297,21 @@ setLandIntent({ taskId, who, inCi }): Task {
         if (inCi && row.status === "review") db.prepare("UPDATE tasks SET stage = ?, human_ask = NULL WHERE id = ?").run(STAGE_CI, taskId);
       }
       return rowToTask(getTaskRow(taskId));
+    },
+
+reopenDoneOffMain(this: TaskService, { taskId, reason }): boolean {
+      const row = getTaskRow(taskId);
+      if (!row || row.status !== "done" || row.archived) return false;
+      // Same predicate as the refusal at the doors: only a branch the audit measured outside main.
+      if (!doneBlockedByBranch({
+        deliveryBranch: row.delivery_branch as string | null, landingState: row.landing_state as string | null,
+        deliveryFilesChanged: row.delivery_files_changed as number | null,
+      })) return false;
+      const ts = now();
+      db.prepare("UPDATE tasks SET status = 'review', done_actor = NULL, completed_at = NULL, updated_at = ? WHERE id = ? AND status = 'done'").run(ts, taskId);
+      this.addComment({ taskId, author: "system", kind: "service", content: reason });
+      logStatus(taskId, "done", "review", "system", "branch not on main", undefined);
+      return true;
     },
 
 listLandingAuditCandidates() {

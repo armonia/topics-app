@@ -91,6 +91,8 @@ interface Banco {
   /** Ogni frame passato a `broadcast`, in ordine. */
   annunci: Array<{ type?: string; projectId?: string; task?: FakeCard }>;
   commenti: string[];
+  /** Reasons written by `reopenDoneOffMain`, one per reopened card. */
+  reopened: string[];
 }
 
 function banco(card: Partial<FakeCard> & { id: string }): Banco {
@@ -103,6 +105,7 @@ function banco(card: Partial<FakeCard> & { id: string }): Banco {
   };
   const annunci: Banco["annunci"] = [];
   const commenti: string[] = [];
+  const reopened: string[] = [];
   const wiring: AuditWiring = {
     // Nessun progetto registrato: il checkout arriva da `extraPaths`, che e'
     // l'unione con cui il server risolve i progetti aperti a mano.
@@ -114,11 +117,12 @@ function banco(card: Partial<FakeCard> & { id: string }): Banco {
       get: (id) => (id === piena.id ? { task: piena } : null),
       recordLandingState: (a) => { piena.landingState = a.state; return null; },
       listLandingAuditCandidates: () => [piena],
+      reopenDoneOffMain: (a) => { reopened.push(a.reason); piena.status = "review"; return true; },
     },
     broadcast: (msg) => { annunci.push(msg as Banco["annunci"][number]); },
     backfill: async () => {},
   };
-  return { wiring, card: piena, annunci, commenti };
+  return { wiring, card: piena, annunci, commenti, reopened };
 }
 
 describe("l'audit annuncia i verdetti che cambiano", () => {
@@ -169,6 +173,24 @@ describe("l'audit annuncia i verdetti che cambiano", () => {
     expect(b.annunci).toHaveLength(2);
     expect(b.annunci.every((a) => a.type === "task:updated" && a.projectId === boardId)).toBe(true);
     expect(b.annunci[0]!.task?.landingState).toBe("unlanded");
+  });
+
+  test("a DONE card measured outside main with its branch alive goes back to review, with the reason", async () => {
+    const b = banco({ id: "done-fuori", status: "done", deliveryBranch: "topics/fuori", deliveryCommit: commitOutside, landingState: "unlanded" });
+    await runLandingAudit(b.wiring);
+    expect(b.card.status).toBe("review");
+    expect(b.reopened).toHaveLength(1);
+    expect(b.reopened[0]).toContain("topics/fuori");
+  });
+
+  test("a DONE card whose branch is gone, or that landed, stays closed", async () => {
+    const gone = banco({ id: "done-potata", status: "done", deliveryBranch: "topics/potata", deliveryCommit: commitOutside, landingState: "unlanded" });
+    await runLandingAudit(gone.wiring);
+    expect(gone.reopened).toEqual([]);
+    const landed = banco({ id: "done-atterrata", status: "done", deliveryBranch: "topics/atterrata", deliveryCommit: commitAtterrato, landingState: "unlanded" });
+    await runLandingAudit(landed.wiring);
+    expect(landed.reopened).toEqual([]);
+    expect(landed.card.status).toBe("done");
   });
 
   test("in REVIEW the note is not written: there, off-main IS the column", async () => {
