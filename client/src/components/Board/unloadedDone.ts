@@ -2,11 +2,13 @@
  * Where the closed cards the capped read left on the server (`useBoardFeed`,
  * `olderDone`) go, so the board reads the same as when every one was loaded.
  *
- * Only the flat Done column can stand in for them: its header and its "show
- * more" add the number, and a page that reaches past the rows on hand fetches
- * the rest. Everywhere else the number cannot be placed (which lane, which
- * search match, which stage of the workflow view?), and a wrong number is worse
- * than a slower read: those views load every closed card instead.
+ * With closed cards on screen the origin chips count every one of them by
+ * owner and channel (`OriginFilterBar`), which no total can stand in for: the
+ * board then loads them all, and so does the workflow view, which counts every
+ * step. Until that answer lands the flat Done column adds the number to its
+ * header and its "show more", and a page past the rows on hand asks for them
+ * too. Where the number cannot be placed (a lane, a search match, the merged
+ * column) the column adds nothing: a wrong number is worse than a short wait.
  */
 import { useEffect } from 'react';
 import type { BoardFilters } from './constants';
@@ -33,15 +35,16 @@ export interface UnloadedDoneView {
   doneColumns: number;
 }
 
-/** `column`: the number the flat Done column adds · `loadAll`: fetch them instead. */
+/** `column`: the number the flat Done column adds while they travel · `loadAll`: fetch them. */
 export function routeUnloadedDone(v: UnloadedDoneView): { column: number; loadAll: boolean } {
   if (v.olderDone === 0) return { column: 0, loadAll: false };
   // The workflow view counts every card of every step, Done toggle or not.
   if (v.detail === 'workflow') return { column: 0, loadAll: true };
+  // Done hidden: no view draws a closed card and the chips leave them out.
   if (!v.doneShown) return { column: 0, loadAll: false };
   const flatColumns = (v.detail === 'grid' || v.detail === 'list') && !v.grouped && !v.single;
-  if (!flatColumns || v.filtersNarrow || v.doneColumns !== 1) return { column: 0, loadAll: true };
-  return { column: v.olderDone, loadAll: false };
+  const placed = flatColumns && !v.filtersNarrow && v.doneColumns === 1;
+  return { column: placed ? v.olderDone : 0, loadAll: true };
 }
 
 /** Fetches every closed card when the view cannot place the missing ones. `showAllDone` asks once per board. */

@@ -401,4 +401,47 @@ test.describe("Kanban — il volume di una colonna", () => {
     await afterFrames(page, 10);
     expect(await cardsIn(page, "done").count(), "one page per reach, not a chain").toBe(COLUMN_PAGE * 2);
   });
+
+  test("COLVOL-09: scrolling past the closed cards the capped read brought shows the rest", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "FEEDCOST-02" });
+    // The board reads the 120 most recent closed cards (`BOARD_DONE_LIMIT`), the server keeps the other 180.
+    await page.goto("/");
+    await openProjectBoard(page);
+    await expect(cardsIn(page, "done").first()).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("kanban-column-count-done")).toHaveText(String(DONE_SEEDED));
+
+    // One reach, one page: six of them go past the 120.
+    const more = page.getByTestId("kanban-column-more-done");
+    const target = COLUMN_PAGE * 6;
+    for (let i = 0; i < 40 && (await cardsIn(page, "done").count()) < target; i++) {
+      await more.scrollIntoViewIfNeeded();
+      await afterFrames(page, 4);
+    }
+    await expect.poll(() => cardsIn(page, "done").count(), { timeout: 10000, message: "the cards past the 120 loaded arrive" }).toBe(target);
+    await expect(more).toContainText(String(DONE_SEEDED - target));
+    await expect(page.getByTestId("kanban-column-count-done")).toHaveText(String(DONE_SEEDED));
+  });
+
+  test("COLVOL-10: a search finds the OLDEST closed card, which the capped read left on the server", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "FEEDCOST-02" });
+    // The oldest by the board's own order (`compareDone`): completion time, else the last update.
+    const all = await page.request.get(`${BASE}/api/boards/${PROJECT_ID}/tasks`);
+    expect(all.ok()).toBe(true);
+    type Row = { id: string; text: string; status: string; completedAt?: string | null; updatedAt: string };
+    const closed = ((await all.json()) as { tasks: Row[] }).tasks
+      .filter((t) => t.status === "done")
+      .sort((a, b) => (a.completedAt ?? a.updatedAt).localeCompare(b.completedAt ?? b.updatedAt));
+    expect(closed.length).toBeGreaterThanOrEqual(DONE_SEEDED);
+    const oldest = closed[0]!;
+
+    await page.goto("/");
+    await openProjectBoard(page);
+    await expect(cardsIn(page, "done").first()).toBeVisible({ timeout: 20000 });
+    await page.getByTestId("filter-token-input").fill(oldest.text);
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByTestId("kanban-column-body-done").locator(`[data-task-card="${oldest.id}"]`),
+      "the search reaches the oldest closed card",
+    ).toBeVisible({ timeout: 15000 });
+  });
 });

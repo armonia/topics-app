@@ -6,12 +6,13 @@ import { filtersNarrowDone, routeUnloadedDone, type UnloadedDoneView } from './u
 const flat: UnloadedDoneView = { olderDone: 180, doneShown: true, detail: 'grid', grouped: false, single: false, filtersNarrow: false, doneColumns: 1 };
 
 describe('routeUnloadedDone', () => {
-  test('the flat Done column carries the closed cards left on the server', () => {
-    expect(routeUnloadedDone(flat)).toEqual({ column: 180, loadAll: false });
-    expect(routeUnloadedDone({ ...flat, detail: 'list' })).toEqual({ column: 180, loadAll: false });
+  test('with Done on screen they are all loaded, and the flat Done column counts them until they land', () => {
+    // The origin chips count closed cards by owner and channel: no total stands in for that.
+    expect(routeUnloadedDone(flat)).toEqual({ column: 180, loadAll: true });
+    expect(routeUnloadedDone({ ...flat, detail: 'list' })).toEqual({ column: 180, loadAll: true });
   });
 
-  test('a view that cannot place them loads them instead of showing a wrong number', () => {
+  test('a view that cannot place them adds nothing while they travel', () => {
     for (const v of [
       { ...flat, filtersNarrow: true },
       { ...flat, grouped: true },
