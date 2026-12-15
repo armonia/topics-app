@@ -2,7 +2,7 @@
 /**
  * Fills in a `scripts/launchd/com.armonia.topics-<job>.plist.in` template with
  * the paths of THIS machine and loads it. The job is the DB snapshot unless
- * `--job` names another template (`worktree-sweep`, `server-watchdog`, `replica`).
+ * `--job` names another template (`worktree-sweep`, `server-watchdog`, `replica`, `offload-tunnel`, `offload-dms`).
  *
  * The template is tracked and the filled-in plist is not, because this repo is
  * public and a concrete plist carries the home directory and the username of
@@ -64,6 +64,16 @@ function replicaCommand(): string {
   return cmd.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/** Per-machine values of the offload jobs: they come from the environment, never from the repo. */
+function jobValue(job: string, name: string, fallback?: string): string {
+  const v = process.env[name] ?? fallback;
+  if (JOB === job && !v) {
+    console.error(`the ${job} job needs ${name} in the environment`);
+    process.exit(1);
+  }
+  return (v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
 const home = homedir();
 const log = process.env.TOPICS_DB_SNAPSHOT_LOG ?? join(home, "Library", "Logs", `${LABEL}.log`);
 const filled = readFileSync(TEMPLATE, "utf8")
@@ -71,7 +81,10 @@ const filled = readFileSync(TEMPLATE, "utf8")
   .replaceAll("__REPO__", REPO)
   .replaceAll("__HOME__", home)
   .replaceAll("__LOG__", log)
-  .replaceAll("__REPLICA_COMMAND__", replicaCommand());
+  .replaceAll("__REPLICA_COMMAND__", replicaCommand())
+  .replaceAll("__MACHINE_ID__", jobValue("offload-tunnel", "TOPICS_OFFLOAD_MACHINE_ID"))
+  .replaceAll("__BEAT_FILE__", jobValue("offload-dms", "TOPICS_DMS_BEAT_FILE"))
+  .replaceAll("__MAX_MINUTES__", jobValue("offload-dms", "TOPICS_DMS_MAX_MINUTES", "30"));
 
 const left = filled.match(/__[A-Z]+__/g);
 if (left) {
