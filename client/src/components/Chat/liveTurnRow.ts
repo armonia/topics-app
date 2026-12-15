@@ -1,7 +1,7 @@
 import type { ChatMessage } from '../../types';
 
 /** Room the dock takes above the composer, for what floats at the same edge (the scroll-to-bottom button). */
-export const LIVE_TURN_DOCK_CLEARANCE_PX = 34;
+export const LIVE_TURN_DOCK_CLEARANCE_PX = 44;
 /**
  * The live assistant row of the running turn: the last `partial` assistant
  * row among the trailing ones, the one whose numbers the turn writes.

@@ -41,7 +41,7 @@ describe('the live turn dock', () => {
       <LiveTurnDock messages={[row('u', 'user'), row('a', 'assistant', true)]} streaming containerRef={{ current: null }} bottomInset={0} sessionKey="s" topicId="t" />,
     );
     expect(html).toMatch(/data-testid="live-turn-dock"[^>]*class="[^"]*\bleft-0 right-0\b[^"]*chat-measure/);
-    expect(html).toMatch(/data-testid="live-turn-dock-band"[^>]*class="[^"]*\bbg-app-bg\b/);
+    expect(html).toMatch(/data-testid="live-turn-dock-band"[^>]*class="[^"]*\bbg-surface\b/);
   });
 
   test("the dock's loader is not a second transcript loader", () => {
