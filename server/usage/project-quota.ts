@@ -18,7 +18,7 @@
  * quota the account really lost.
  */
 import type { Database } from "bun:sqlite";
-import { QUOTA_SURFACES, type ProjectQuotaResult, type ProjectQuotaRow, type QuotaChatRow, type QuotaPoints, type QuotaSurface } from "../../shared/usage-shapes";
+import { QUOTA_SURFACES, USAGE_FAMILIES, type UsageFamily, type ProjectQuotaResult, type ProjectQuotaRow, type QuotaChatRow, type QuotaPoints, type QuotaSurface } from "../../shared/usage-shapes";
 import { HOUR_MS, pointsPerHour, readHistory, splitPoints, usageHistoryFile } from "./person-usage";
 import { collectProjectCalls, type TranscriptFile } from "./project-calls";
 import { buildFolderResolver } from "./project-folders";
@@ -45,6 +45,7 @@ function add(b: Bucket, weight: number, points: number, in24h: boolean): void {
 interface ProjectTotals extends Bucket {
   projectPath: string | null;
   surfaces: Map<QuotaSurface, Bucket>;
+  families: Map<UsageFamily, Bucket>;
   chats: Map<string, Bucket & { surface: "card" | "chat" }>;
 }
 
@@ -63,7 +64,7 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
   const byProject = new Map<string, ProjectTotals>();
   const totalsOf = (key: string, path: string | null): ProjectTotals => {
     let e = byProject.get(key);
-    if (!e) byProject.set(key, (e = { ...emptyBucket(), projectPath: path, surfaces: new Map(), chats: new Map() }));
+    if (!e) byProject.set(key, (e = { ...emptyBucket(), projectPath: path, surfaces: new Map(), families: new Map(), chats: new Map() }));
     return e;
   };
   // Registered projects with no calls still get their row: the meter needs their limit.
@@ -80,6 +81,9 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
     let s = e.surfaces.get(c.surface);
     if (!s) e.surfaces.set(c.surface, (s = emptyBucket()));
     add(s, c.weight, points, in24h);
+    let f = e.families.get(c.family);
+    if (!f) e.families.set(c.family, (f = emptyBucket()));
+    add(f, c.weight, points, in24h);
     if (c.chatId && c.projectId) {
       let ch = e.chats.get(c.chatId);
       if (!ch) e.chats.set(c.chatId, (ch = { ...emptyBucket(), surface: c.surface === "card" || c.surface === "cardSubagent" ? "card" : "chat" }));
@@ -100,6 +104,7 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
       brakeCents24h: Math.round(Math.max(0, e.w24 - (e.surfaces.get("outside")?.w24 ?? 0)) / 10_000),
       brakePoints24h: quotaHistory ? round1(Math.max(0, e.p24 - (e.surfaces.get("outside")?.p24 ?? 0))) : null,
       surfaces: Object.fromEntries(QUOTA_SURFACES.map((s) => [s, pointsOf(e.surfaces.get(s) ?? emptyBucket())])) as Record<QuotaSurface, QuotaPoints>,
+      families: Object.fromEntries(USAGE_FAMILIES.map((f) => [f, pointsOf(e.families.get(f) ?? emptyBucket())])) as Record<UsageFamily, QuotaPoints>,
       topChats,
     };
   }).sort((a, b) => (b.points7d ?? b.weighted7d) - (a.points7d ?? a.weighted7d));
