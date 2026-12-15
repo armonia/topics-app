@@ -69,16 +69,17 @@ export function trivialSpawn(platform = process.platform, tmpDir = tmpdir()) {
  * from. A helper that did exec shows the program name, never `spawn-helper`,
  * so matching on the name cannot hit a live session.
  *
- * `psOutput` is `ps -axww -o pid=,ppid=,command=`; `ptyDir` is the node-pty
- * folder of THIS bridge, so a helper of another release is never touched.
+ * `psOutput` is `ps -axww -o pid=,ppid=,command=`. Any node-pty install matches
+ * (`<releases>/<release>/node_modules/node-pty/**\/spawn-helper`, prebuilds/ or
+ * build/Release/): the orphan that pins an OLD release belongs to a bridge of that
+ * release, never to the one running the reaper.
  */
-export function orphanSpawnHelperPids(psOutput, ptyDir) {
+export function orphanSpawnHelperPids(psOutput) {
   const out = [];
   for (const line of String(psOutput).split('\n')) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (!m || m[2] !== '1') continue;
-    const cmd = m[3];
-    if (cmd.startsWith(`${ptyDir}/`) && /\/spawn-helper(\s|$)/.test(cmd)) out.push(Number(m[1]));
+    if (/\/node_modules\/node-pty\/(?:.*\/)?spawn-helper(\s|$)/.test(m[3])) out.push(Number(m[1]));
   }
   return out;
 }

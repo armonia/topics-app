@@ -8,8 +8,6 @@ import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
 import { userInfo } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 // runtime-dep-ok: a sibling ESM import, not a spawn. Whatever runtime is
 // already executing this daemon resolves it, and the installed app does not run
 // this file at all (it ships the compiled Rust bridge).
@@ -414,14 +412,13 @@ function killProbePty() {
   probePty = null;
 }
 
-// Kill spawn-helpers of THIS node-pty that an earlier bridge left behind with
+// Kill spawn-helpers of ANY release's node-pty that an earlier bridge left behind with
 // ppid 1 (see orphanSpawnHelperPids). Best effort: ps missing or failing is fine.
 function reapOrphanSpawnHelpers() {
   if (process.platform === 'win32') return;
   try {
-    const ptyDir = path.dirname(path.dirname(fileURLToPath(import.meta.resolve('node-pty'))));
     const ps = execFileSync('ps', ['-axww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8', timeout: 3000 });
-    for (const pid of orphanSpawnHelperPids(ps, `${ptyDir}/prebuilds`)) {
+    for (const pid of orphanSpawnHelperPids(ps)) {
       try { process.kill(pid, 'SIGKILL'); console.error(`[PTY Bridge] reaped orphan spawn-helper ${pid}`); } catch { /* gone already */ }
     }
   } catch { /* best effort */ }

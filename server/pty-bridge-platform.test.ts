@@ -155,7 +155,8 @@ describe("orphan spawn-helper reaper", () => {
     `  104     1 /bin/zsh -l`,
   ].join("\n");
 
-  test("picks only ppid-1 helpers of this node-pty", () => {
-    expect(orphanSpawnHelperPids(ps, DIR)).toEqual([101]);
+  test("picks every ppid-1 helper of any release, prebuilds or build/Release", () => {
+    const more = `${ps}\n  105     1 /rel/ccc/node_modules/node-pty/build/Release/spawn-helper /tmp /bin/sh -c :`;
+    expect(orphanSpawnHelperPids(more)).toEqual([101, 102, 105]);
   });
 });
