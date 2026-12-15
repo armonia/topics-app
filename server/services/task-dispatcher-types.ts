@@ -454,6 +454,8 @@ export interface DispatcherDeps {
   worktreeBranch?: (worktreeId: string) => string | null;
   /** Git facts about a previous attempt's branch before resuming it (task-dispatcher-carryover.ts). */
   resumeProbe?: import("./task-dispatcher-carryover").ResumeProbe;
+  /** A new folder on an existing, unlanded branch whose folder is gone (task-dispatcher-carryover.ts). */
+  reviveWorktree?: (projectStoreId: string, branch: string, opts: { baseBranch: string }) => Promise<import("./task-dispatcher-carryover").RevivedWorktree>;
   /** Setup script outcome retained by WorktreeManager until the next restart. */
   worktreeSetupResult?: (worktreeId: string) => { status: "not-configured" | "succeeded" | "failed" | "timed-out"; exitCode: number | null; output: string[] } | null;
   /** Archivia il topic di un tentativo scartato (la sua chat esce dalle tab). */
@@ -516,6 +518,8 @@ export interface DispatcherDeps {
   classifyLocalFiles?: (task: { text: string; description?: string | null }) => Promise<boolean | null>;
   /** Does the Claude plan have credit for a cloud run? Absent = no Claude provider hold. */
   cloudCredit?: () => boolean;
+  /** The weekly cloud verdict (`cloud-quota.ts`); absent = the real `placement --cloud-quota` reader. */
+  cloudQuota?: () => import("./cloud-quota").CloudQuota;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
   githubOriginOf?: (projectId: string) => Promise<boolean>;
   /** The cloud account is known to be refused access to this project's repository: the overflow does not pick the cloud for it. */

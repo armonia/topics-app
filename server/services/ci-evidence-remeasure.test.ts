@@ -80,7 +80,7 @@ describe("the verdict a card is sent back with names the real red", () => {
 
 describe("supersedeEarlierRounds", () => {
   const pr = (number: number, headRefName: string, card: string): OpenPullRequest => ({
-    number, url: `https://github.com/o/r/pull/${number}`, headRefName, title: `board: ${headRefName} ${cardTag(card)}`,
+    number, url: `https://github.com/o/r/pull/${number}`, headRefName, title: `board: ${headRefName} ${cardTag(card)}`, isDraft: true,
   });
 
   test("a round on a new branch closes the card's pull requests on other branches, and nothing else", async () => {

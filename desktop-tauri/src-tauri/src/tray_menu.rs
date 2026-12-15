@@ -738,6 +738,7 @@ pub fn build_menu(snap: &Snapshot, prefs: Prefs, now: i64, ever_answered: bool) 
         m.extend(crate::tray_menu_primary::primary_nodes(&snap.primary_machines, now));
         m.push(sub("Processi", procs_nodes(&snap.procs)));
         m.push(sub("Progetti", project_nodes(&snap.live)));
+        m.extend(crate::tray_menu_delegated::delegated_nodes(&snap.board, now));
         m.push(Node::Sep);
         let mut more = brake_nodes(&snap.gates, false);
         more.push(Node::Sep);

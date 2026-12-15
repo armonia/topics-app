@@ -42,14 +42,14 @@ export function createNothingToLand(deps: NothingToLandDeps) {
    */
   function settle(
     projectId: string, taskId: string, reason: string,
-    o: { recheck?: unknown; verifiedEmpty: boolean },
+    o: { recheck?: unknown; verifiedEmpty: boolean; signer?: string },
   ): void {
     try { svc.setLandIntent({ taskId, who: null }); } catch (err) { console.warn(`[land] land decision not cleared for ${taskId}:`, err); }
     const cur = svc.get(taskId, { projectId })?.task;
     if (!cur || cur.status !== "review" || o.recheck || !o.verifiedEmpty) return explain(projectId, taskId, reason);
     try {
       svc.addComment({ taskId, author: "system", content: `Niente da fondere (${reason}): approvata da una persona, la card si chiude senza land.` });
-      const done = svc.reviewDecision({ taskId, by: "user", decision: "approve", projectId });
+      const done = svc.reviewDecision({ taskId, by: o.signer ?? "user", decision: "approve", projectId });
       broadcastToAll({ type: "task:updated", projectId, task: svc.get(taskId, { projectId })?.task ?? done });
     } catch (err) {
       console.warn(`[land] approval without commits failed for ${taskId}:`, err);
