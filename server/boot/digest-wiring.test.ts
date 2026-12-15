@@ -1,3 +1,4 @@
+/** @covers HOLD-41 */
 import { describe, expect, test } from "bun:test";
 import { projectLabel } from "./digest-wiring";
 
