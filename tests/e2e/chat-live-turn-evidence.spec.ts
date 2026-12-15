@@ -58,7 +58,8 @@ async function agentTopic(request: APIRequestContext, name: string) {
   await row({ role: "assistant", content: "Noted, the dock is the next step." });
   await row({
     role: "user",
-    content: "",
+    // What the wake sends the model; the row draws the card, not this text. An empty row is never drawn.
+    content: "Sub-agent Scout finished.",
     blocks: [{ kind: "subagent-result", results: [{ agentId: "scout-1", name: "Scout", turn: 1, status: "completed", partial: false, text: AGENT_MD }] }],
   });
   await row({ role: "assistant", content: "The scout agrees." });
