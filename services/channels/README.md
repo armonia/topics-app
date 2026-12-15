@@ -273,6 +273,20 @@ tools/cutover.sh unpack stato.tgz        # là, dopo cargo build --release: ~2 s
 
 `unpack` dice quali token mancano nel Portachiavi. Le chat del proprietario restano in Topics, che si sposta a parte.
 
+## La lease del principale
+
+Con la lease del principale di Topics configurata (`src/primary_lease.rs`, traccia T23 di `nodo-principale-a-mano`), il
+servizio apre WhatsApp e Discord, manda messaggi e fa girare i lavori con `host: principale` solo mentre la sua macchina
+tiene una lease valida. La legge, non la scrive mai: all'avvio, ogni 10 s, e di nuovo subito prima di ogni invio e di ogni
+lavoro. Senza lease aspetta prima di aprire i canali; se la perde (scaduta, presa da un'altra macchina, R2 muto oltre i 5
+minuti) chiude come con un SIGTERM ed esce 75, e launchd lo rilancia in attesa.
+
+Variabili, le stesse del server di Topics più l'id della macchina: `TOPICS_PRIMARY_LEASE_ENDPOINT` (https),
+`TOPICS_PRIMARY_LEASE_BUCKET`, `TOPICS_PRIMARY_LEASE_KEY` (default `primary-lease.json`), `TOPICS_PRIMARY_LEASE_REGION`
+(default `auto`), `TOPICS_PRIMARY_LEASE_CREDENTIALS_SECRET` (nome `servizio/uso` di un segreto con
+`{"accessKeyId","secretAccessKey"}`) e `TOPICS_PRIMARY_LEASE_MACHINE_ID`. Nessuna impostata: tutto come prima. Alcune sì e
+altre no: la macchina non è mai principale. Barra: `cargo test --release --test primary_lease`.
+
 ## Tornare a OpenClaw
 
 `tools/cutover.sh rollback`

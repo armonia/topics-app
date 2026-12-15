@@ -326,6 +326,11 @@ pub struct Outbox {
     pub line: Box<dyn Fn() -> (bool, i64) + Send + Sync>,
     /// The owner's private chat (channel, chat): superseded messages of a group go there in one line.
     pub owner_dm: std::sync::Mutex<Option<(String, String)>>,
+    /// The primary lease (primary_lease.rs), set only when it is configured and this machine opens the channels:
+    /// a row leaves only after a read of the lease confirms that this machine holds it.
+    pub lease: std::sync::OnceLock<Arc<crate::primary_lease::Reader>>,
+    // the refusal last written in the notes: one line per change, not one per row and tick
+    lease_refused: std::sync::Mutex<Option<String>>,
 }
 
 /// L'id di consegna di una riga della coda: lo stesso a ogni tentativo, anche dopo un crash. Il canale che lo sa usare
@@ -356,7 +361,7 @@ impl Outbox {
 
     fn writer_with(db: Db, channels: HashMap<String, Arc<dyn Channel>>, now: Clock) -> Self {
         let line = Box::new(|| (crate::voice::line_busy(), crate::voice::line_free_at()));
-        Self { db, channels, now, busy: AsyncMutex::new(()), wake: Notify::new(), shadow: AtomicBool::new(false), stopping: AtomicBool::new(false), line, owner_dm: Default::default() }
+        Self { db, channels, now, busy: AsyncMutex::new(()), wake: Notify::new(), shadow: AtomicBool::new(false), stopping: AtomicBool::new(false), line, owner_dm: Default::default(), lease: Default::default(), lease_refused: Default::default() }
     }
 
     /// Passa dalle regole d'uscita e scrive su disco. Ritorna l'id, o None se il messaggio è annullato.
@@ -944,6 +949,25 @@ impl Outbox {
         let claimed = self.db.lock().unwrap().execute("UPDATE outbox SET status = 'sending', attempts = attempts + 1 WHERE id = ?1 AND status = 'pending'", [r.id]).unwrap();
         if claimed == 0 {
             return true;
+        }
+        // the spec's order: the row is "sending" in the DB, then a read of the lease confirms it, then the send
+        if let Some(lease) = self.lease.get() {
+            let verdict = lease.confirm(crate::primary_lease::Effect::Send).await;
+            let why = verdict.as_ref().err().map(|e| e.to_string());
+            {
+                let mut last = self.lease_refused.lock().unwrap();
+                if *last != why {
+                    match &why {
+                        Some(w) => note(&self.db, "invio_senza_lease", w),
+                        None => note(&self.db, "invio_con_lease", "lease confermata, gli invii ripartono"),
+                    }
+                    *last = why.clone();
+                }
+            }
+            if let Some(w) = why {
+                self.exec("UPDATE outbox SET status = 'pending', attempts = attempts - 1, next_at = ?1, error = ?2 WHERE id = ?3", ((self.now)() + 10_000, &w, r.id));
+                return false;
+            }
         }
         // una cancellazione per tutti (`jarvis-channels revoke`): il testo è l'id del messaggio da togliere
         if r.origin == "revoca" {
