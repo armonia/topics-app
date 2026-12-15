@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.134 — 2026-12-15
+
+### Sotto il cofano
+- Limiti dei progetti in %: base fissa sulla settimana di un account (#3682)
+
 ## 2.5.133 — 2026-12-15
 
 ### Sotto il cofano
