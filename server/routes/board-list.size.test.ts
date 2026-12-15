@@ -1,4 +1,6 @@
 /**
+ * @covers FEEDCOST-02
+ *
  * The size and latency bar of the project board list.
  *
  * Real database, 2026-12-15: 8,964 tasks, and one project answered 5,188,823
