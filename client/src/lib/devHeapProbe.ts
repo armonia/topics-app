@@ -197,7 +197,7 @@ export function samplingPlan(minutes: unknown, everySeconds?: unknown): { everyM
   if (m <= 15) return { everyMs: SAMPLE_EVERY_MS, samples: SAMPLES };
   // `everySeconds: 60` asks for a one-minute series on a long run (path census, card 1e158148).
   const every = typeof everySeconds === 'number' && Number.isFinite(everySeconds)
-    ? Math.min(Math.max(everySeconds, 30), 300) * 1000
+    ? Math.min(Math.max(everySeconds, 60), 300) * 1000
     : LONG_SAMPLE_EVERY_MS;
   return { everyMs: every, samples: Math.floor((m * 60_000) / every) + 1 };
 }

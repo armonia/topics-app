@@ -6,7 +6,7 @@
  * @covers LEAK-01
  */
 import { describe, test, expect } from 'bun:test';
-import { pathCensus, samplingPlan } from './devHeapProbe';
+import { pathCensus, planRun, samplingPlan } from './devHeapProbe';
 
 function path(testid: string | null, svgClass: string): Element {
   return {
@@ -39,5 +39,16 @@ describe('samplingPlan everySeconds', () => {
   });
   test('ignored on a short run', () => {
     expect(samplingPlan(10, 60)).toEqual({ everyMs: 30_000, samples: 31 });
+  });
+});
+
+describe('planRun with everySeconds', () => {
+  test('a 30 s ask on a long run stays a long run, not the one-shot branch', () => {
+    const plan = planRun({ armed: true, minutes: 180, everySeconds: 30 }, undefined, 'w1', 1_000);
+    expect(plan.action).toBe('run');
+    if (plan.action === 'run') {
+      expect(plan.flag).toMatchObject({ armed: true, owner: 'w1' });
+      expect(plan.everyMs).toBe(60_000);
+    }
   });
 });
