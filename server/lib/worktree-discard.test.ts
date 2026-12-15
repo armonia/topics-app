@@ -1,5 +1,7 @@
 /**
  * Discarding one worktree must not drop the registration of any other.
+ *
+ * @covers RGATE-14
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
