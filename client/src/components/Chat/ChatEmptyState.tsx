@@ -145,7 +145,7 @@ export function ChatEmptyState({
               key={q.labelKey}
               type="button"
               onClick={() => onPick(t(q.msgKey))}
-              className="px-3 py-1.5 text-compact rounded-full border border-app-border-light text-app-text-secondary hover:bg-app-hover hover:border-primary hover:text-primary transition-all hover-lift flex items-center gap-1.5"
+              className="px-3 py-1.5 coarse:min-h-11 text-compact rounded-full border border-app-border-light text-app-text-secondary hover:bg-app-hover hover:border-primary hover:text-primary transition-all hover-lift flex items-center gap-1.5"
             >
               <q.icon className="w-4 h-4 shrink-0" aria-hidden="true" />
               {t(q.labelKey)}

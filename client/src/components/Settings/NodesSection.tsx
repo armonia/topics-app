@@ -165,7 +165,7 @@ export function NodesSection() {
                 onChange={(e) => setNodeAddress(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') void startPairing(); }}
                 placeholder={t('settings.machines.pair.addressPlaceholder')}
-                className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-2 py-1 text-prose text-app-text outline-none focus:border-primary coarse:min-h-11"
+                className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-2 py-1 text-prose text-app-text outline-none focus:border-primary focus-visible:ring-1 focus-visible:ring-primary coarse:min-h-11"
               />
               <button
                 onClick={() => void startPairing()}

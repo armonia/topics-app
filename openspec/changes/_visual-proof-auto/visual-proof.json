@@ -1,6 +1,6 @@
 [
   {
-    "component": "client/src/App.tsx",
+    "component": "client/src/components/Board/FloatingTaskComposer.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -10,7 +10,7 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Chat/CloseChatButton.tsx",
+    "component": "client/src/components/Chat/ChatEmptyState.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -20,7 +20,47 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Chat/MessageList.tsx",
+    "component": "client/src/components/Chat/MessageBubble.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/MessageContent.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/CalendarSection.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/NodesSection.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/PlanSection.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
