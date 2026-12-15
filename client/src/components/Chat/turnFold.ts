@@ -10,8 +10,11 @@
  *
  * The rule, on the timeline of ONE finished message:
  *  - the ANSWER is the last text of the turn: it stays in plain sight;
- *  - everything BEFORE it (tools, reasoning, the running commentary between
- *    them) folds into one closed row that says how much happened;
+ *  - everything BEFORE it (tools and the running commentary between them)
+ *    folds into one closed row that says how much happened;
+ *  - the REASONING stays out of the fold (THINK-07): what the model thought is
+ *    read like the transcript of a terminal agent, during and after the turn,
+ *    so it is lifted out in order and drawn above the answer;
  *  - nothing that needs a person folds: a question, a permission, a plan
  *    waiting for approval, a tool still running. If any is there, the turn is
  *    shown as it always was;
@@ -93,7 +96,7 @@ export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], 
   const work: G[] = [];
   const kept: G[] = [];
   for (const g of before) {
-    if (g.kind === 'media' || g.kind === 'browser' || g.kind === 'view') { kept.push(g); continue; }
+    if (g.kind === 'media' || g.kind === 'browser' || g.kind === 'view' || g.kind === 'thinking') { kept.push(g); continue; }
     if (g.kind !== 'tools' || !g.tools.some(isAnswered)) { work.push(g); continue; }
     let run: ToolCall[] = [];
     let runStart = 0;

@@ -4,6 +4,7 @@
  * above the answer, so the end of the turn inserts nothing over the text.
  *
  * @covers USAGE-20
+ * @covers THINK-07
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -80,16 +81,19 @@ describe('ReasoningRow across partial and final', () => {
     expect([...final].sort((a, b) => a - b)).toEqual(final);
   });
 
-  test('open while the model is thinking, closed once the thinking is over', () => {
+  test('open while the model is thinking, and still open once the thinking is over', () => {
     const only = (partial: boolean) =>
       renderToStaticMarkup(
         <MessageContent role="assistant" content="" partial={partial} blocks={[{ kind: 'thinking', text: 'pondering' }]} messageId="m3" />,
       );
     expect(only(true)).toContain('data-testid="reasoning-body"');
     expect(only(true)).toContain('pondering');
-    // The answer has started: the reasoning is no longer the live block.
-    expect(render(true, 'abc')).not.toContain('reasoning-body');
-    expect(render(false, 'abc')).not.toContain('reasoning-body');
+    // The answer has started, and the turn has ended: the reasoning stays on screen.
+    expect(render(true, 'abc')).toContain('data-testid="reasoning-body"');
+    expect(render(false, 'abc')).toContain('data-testid="reasoning-body"');
+    // Same box live and settled: one height cap, nothing grows when it ends.
+    expect(only(true)).toContain('max-h-96');
+    expect(only(true)).not.toContain('max-h-32');
   });
 });
 

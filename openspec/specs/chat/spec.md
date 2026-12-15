@@ -2227,6 +2227,55 @@ stream.
 - **THEN** a reasoning row SHALL be visible inside that message's content
 - **AND** it SHALL be labelled as reasoning
 
+### Requirement: THINK-07 — The reasoning stays on screen, during and after the turn
+
+A reasoning row SHALL be open while the model thinks AND after the thinking is
+over: when the next block starts, when the turn ends, and when a finished turn
+is read again from history. A finished turn that folds its work into one row
+SHALL leave the reasoning out of the fold, in sight above the answer. The body
+SHALL keep the same height cap live and settled, so the end of the thinking
+grows nothing. Only a press by the person closes it.
+
+#### Scenario: The reasoning is still open once the answer has started
+- **GIVEN** an assistant message whose reasoning block is followed by the answer
+- **WHEN** it renders, live or finished
+- **THEN** the reasoning body SHALL be drawn
+
+#### Scenario: A folded finished turn keeps its reasoning in sight
+- **GIVEN** a finished turn with tools, reasoning and a final answer
+- **WHEN** the turn folds its work
+- **THEN** the reasoning SHALL be among the groups shown, not among the folded ones
+
+### Requirement: CHAT-AGENTMSG-01 — A message written by an agent is drawn with its markdown
+
+A `user` row written by an agent (`send_chat_message`, `send_to_agent`, an agent
+credential) SHALL be persisted with an `agent-message` mark, and the chat SHALL
+draw its text as markdown, like an answer, not as the person's raw text. The
+text a sub-agent reports at the end of its turn SHALL be drawn as markdown too.
+
+#### Scenario: An agent's message is stored with its mark
+- **GIVEN** a chat message posted with `fromAgent: true`
+- **WHEN** the row is written
+- **THEN** it SHALL carry an `agent-message` block
+
+#### Scenario: An agent's message renders its markdown
+- **GIVEN** a `user` row with an `agent-message` block and a markdown list
+- **WHEN** the chat draws it
+- **THEN** the list SHALL be rendered as a list, not as raw text
+
+### Requirement: CHAT-LIVEBAR-01 — The status of a running turn is always in sight
+
+While a turn runs, its status line (elapsed time, tokens, speed) SHALL be on
+screen without hovering: under the turn's live row when that row is in view,
+otherwise in a dock laid over the bottom of the transcript, above the composer.
+The dock SHALL be out of the flow, so showing and hiding it moves nothing, and
+SHALL not be drawn while the turn waits on a question to the person.
+
+#### Scenario: The live row is out of view
+- **GIVEN** a running turn whose live row is not on screen (scrolled away, or the last row is not the live one)
+- **WHEN** the chat renders
+- **THEN** the status dock SHALL be drawn with the turn's timer
+
 ### Requirement: CHAT-QUEUE-01 — La coda del turno è durevole, la drena UNA finestra sola, e uno stop non fa partire niente
 
 Quando si scrive mentre un turno è in corso, il messaggio SHALL entrare in una

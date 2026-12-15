@@ -1215,6 +1215,13 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true }
   /**
+   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
+   * `send_to_agent`): a `user` row because that is the role a provider
+   * answers. The client draws it as a message, with its markdown, instead of
+   * the person's plain text (CHAT-AGENTMSG-01).
+   */
+  | { kind: 'agent-message' }
+  /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
    * It is a `user` row because it wakes the agent, and the block is what makes

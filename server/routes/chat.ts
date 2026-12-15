@@ -908,7 +908,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       turn.continuation = continuation;
       // Typed by a person, not produced by the machine (the continuations above, a dispatch, a wake, a scheduled job's turn).
       const sentByPerson = !sentByAgent && !isWoken && !isReattach && !dispatched && !continuation && !isMachineBody(body);
-      turn.sentByPerson = sentByPerson;
+      turn.sentByPerson = sentByPerson; turn.sentByAgent = sentByAgent;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {
         return json({ error: "messages array required" }, 400);

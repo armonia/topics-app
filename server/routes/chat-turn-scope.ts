@@ -149,6 +149,8 @@ export interface ChatTurnScope {
   SAVE_INTERVAL: number;
   saveSingleTopic: (topic: Topic) => void;
   sentByPerson: boolean;
+  /** An agent wrote this message (`send_chat_message`, `send_to_agent`, an agent credential), not a person. */
+  sentByAgent: boolean;
   /** The turn only continues work already started (a nudge, a wake, a resume): see `chat.ts`. */
   continuation: boolean;
   sentEpoch: number | undefined;

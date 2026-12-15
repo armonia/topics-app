@@ -1,4 +1,5 @@
 /**
+ * @covers THINK-07
  * @covers CHAT-TOOL-02
  * @covers CHAT-BROWSER-01
  */
@@ -21,8 +22,8 @@ describe('the finished turn folds its work and shows its answer', () => {
     ];
     const fold = foldFinishedTurn(groups, false)!;
     expect(fold.head).toEqual([]);
-    expect(fold.shown).toEqual([text(5, 'Fatto: il test passa.')]);
-    expect(fold.work).toHaveLength(5);
+    expect(fold.shown).toEqual([{ kind: 'thinking', idx: 4, text: 'hmm' }, text(5, 'Fatto: il test passa.')]);
+    expect(fold.work).toHaveLength(4);
     expect(fold.tools.map((t) => t.id)).toEqual(['a', 'b', 'c']);
   });
 
