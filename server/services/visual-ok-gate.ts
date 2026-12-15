@@ -192,19 +192,9 @@ export function delegatedSightOkOf(args: {
   return { ok: { reviewer, verdict, commit: card.deliveryCommit ?? null, proofs: [...new Set(proofs)].slice(0, 8), at: last.createdAt ?? null } };
 }
 
-/** The reason to hold the land, or `null` when it may go ahead. */
-export function visualOkHold(args: {
-  brief: string;
-  files: readonly string[] | null;
-  reviewAt?: string | null;
-  thread: ReadonlyArray<VisualOkComment>;
-}): string | null {
-  return visualOkDecision(args).hold;
-}
-
 const PERSON_HOLD = "this card touches the interface or asks for a sight-ok: it stays in review until a person writes their ok on it";
 
-/** The gate with the delegation: `delegated` is set when the reviewer's ok stood in for a person's. */
+/** The reason to hold the land (`null` = it may go ahead); `delegated` is set when the reviewer's ok stood in for a person's. */
 export function visualOkDecision(args: {
   brief: string;
   files: readonly string[] | null;
