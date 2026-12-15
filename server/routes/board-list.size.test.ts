@@ -6,8 +6,16 @@
  * Real database, 2026-12-15: 8,964 tasks, and one project answered 5,188,823
  * bytes for 2,102 rows (2,041 `done`). This test rebuilds that shape in memory
  * with the real task service reading it, and holds the capped list
- * (`?doneLimit=120`, every row through `toProjectListTask`) to a byte and a time
- * budget. No network, no file: it runs in CI.
+ * (`?doneLimit=120`, every row through `toProjectListTask`) to a byte budget
+ * and its queries to the plans that keep it cheap. No network, no file: it runs
+ * in CI.
+ *
+ * NO TIME ASSERTION, on purpose. The same build measured p95 26 ms on an idle
+ * node and 266 ms on a Mac at load 18: a 60 ms bar here would be a random red on
+ * any busy runner. A slow regression is caught deterministically by the
+ * EXPLAIN QUERY PLAN tests below; the real latency is measured end to end from
+ * the client to a remote primary (F0.2 of `nodo-principale-a-mano`). The timing
+ * is still printed, as a log line.
  */
 import { test, expect, describe, beforeAll } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -38,7 +46,9 @@ const OTHER_PROJECTS = 12;
 const OTHER_PER_PROJECT = 450;
 
 const BYTE_BUDGET_GZ = 300 * 1024;
-const P95_BUDGET_MS = 60;
+// Measured 382,367 bytes raw for 188 rows; a field put back on every row, or the
+// done cap gone, crosses it.
+const BYTE_BUDGET_RAW = 512 * 1024;
 
 const STATUSES = ["backlog", "todo", "in_progress", "review"] as const;
 const LABELS = ["bugfix", "feature", "chore", "misura", "visibile", "decisione"];
@@ -189,14 +199,11 @@ describe("project board list size", () => {
     expect(stats.buildMs).toBeLessThan(20_000);
   });
 
-  test("the compressed capped answer fits the byte budget", () => {
+  test("the capped answer fits the byte budget, raw and compressed", () => {
+    expect(stats.rawCap).toBeLessThanOrEqual(BYTE_BUDGET_RAW);
     expect(stats.gzCap).toBeLessThanOrEqual(BYTE_BUDGET_GZ);
     // The cap is what buys it: the same list without it is far bigger.
     expect(stats.rawFull).toBeGreaterThan(stats.rawCap * 5);
-  });
-
-  test("server time of the capped list stays within the budget", () => {
-    expect(stats.p95).toBeLessThanOrEqual(P95_BUDGET_MS);
   });
 
   test("the capped list keeps every open card and exactly the newest done ones", () => {
