@@ -88,7 +88,8 @@ export function processFindings(
 /** Returns the actions to take when the heartbeat is older than `maxMinutes`. */
 export function deadManSwitch(beatAgeMinutes: number, maxMinutes: number, label = "maintainer"): Action[] {
   if (beatAgeMinutes <= maxMinutes) return [];
-  const why = `The ${label} loop has not run for ${Math.round(beatAgeMinutes)} minutes: nobody is watching.`;
+  const since = Number.isFinite(beatAgeMinutes) ? `has not run for ${Math.round(beatAgeMinutes)} minutes` : "has no heartbeat file";
+  const why = `The ${label} loop ${since}: nobody is watching.`;
   return [
     { kind: "card", key: `${CARD_PREFIX}stopped`, title: `The ${label} loop is stopped`, description: why, update: true },
     { kind: "ask", key: "maint-stopped", title: `The ${label} loop is stopped`, why },
