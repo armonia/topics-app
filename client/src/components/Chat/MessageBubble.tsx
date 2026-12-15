@@ -440,9 +440,12 @@ export const MessageBubble = memo(function MessageBubble({
               <Pin size={11} className="fill-current" />
             </span>
           )}
-          {/* Floating action toolbar */}
+          {/* Floating action toolbar. w-max: an absolute box shrinks to its
+              containing block, so on a short bubble flex-wrap stacked the buttons
+              in rows that climbed under the pane header. The toolbar takes its own
+              width and wraps only when the viewport (max-w) is narrower than it. */}
           {!grouped && (
-            <div className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
+            <div className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
               {msg.role === 'user' && onEdit && (
                 <button onClick={() => onEdit(msg)} className={actionBtnClass} title={tr('chat.message.edit')} aria-label={tr('chat.message.editAria')}>
                   <Pencil size={14} />
