@@ -67,7 +67,8 @@ export function ghPlan(args, cwd, { dirs, homes }) {
     return { full: args };
   }
   const home = Object.keys(homes).find((d) => inside(cwd, [d]));
-  if (!home) return { error: "gh gira solo dentro un progetto di questo gruppo con un origin su GitHub" };
+  // a clone in the work folder is not a project of the turn: there the repo is named with -R (still one of the turn's)
+  if (!home) return { error: `gh: fuori dai progetti del gruppo nomina il repo con -R (${[...allowed].join(", ") || "nessuno"}), per esempio \`gh pr create -R <repo> --head <ramo>\`` };
   const repo = homes[home];
   // `repo view` vuole il repo come argomento: lo si mette in fondo (dopo `--json campo` resta un argomento a sé)
   return { full: sub === "repo" ? [...args, repo] : [sub, action, "-R", repo, ...args.slice(2)] };

@@ -12,7 +12,7 @@ import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, 
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeProfile, copyInside, ghProfile, guestRun, isAutoRunPath } from "./guest-policy.mjs";
+import { claudeProfile, copyInside, ghProfile, guestRun } from "./guest-policy.mjs";
 import { explicitRepos, ghPlan, repoName } from "./broker.mjs";
 
 const TOOLS = path.dirname(fileURLToPath(import.meta.url));
@@ -255,7 +255,13 @@ test("Bash: i profili del turno negano tutto di default, niente terminali, e il 
       assert.ok(!sb.includes("/dev/tty"), `${name}: niente terminali`);
       assert.ok(sb.includes(`(allow file-read* (literal ${JSON.stringify(br.mark)}))`), `${name}: il segno del giro`);
       assert.ok(sb.includes(`(deny file-write* (literal ${JSON.stringify(s.work)}) (literal ${JSON.stringify(repo)})`), `${name}: le radici non si sostituiscono`);
-      assert.ok(sb.includes("(deny file-write* (regex #\"^") && sb.includes("\\.git(/|$)\"))"), `${name}: .git delle paths in sola lettura`);
+      // the paths are read only: no allow of writing names them, and their deny comes after every allow (the last match wins)
+      const lines = sb.split("\n");
+      const deny = lines.indexOf(`(deny file-write* (subpath ${JSON.stringify(repo)}))`);
+      assert.ok(deny > 0, `${name}: nessun diniego di scrittura sulle paths`);
+      const opens = lines.map((l, i) => [l, i]).filter(([l]) => /^\(allow [^)]*file-write/.test(l) && l.includes(repo));
+      assert.deepEqual(opens.map(([l]) => l).filter((l) => !l.includes("(regex")), [], `${name}: una regola apre la scrittura sulle paths`);
+      assert.ok(opens.every(([, i]) => i < deny), `${name}: un'eccezione dopo il diniego riapre le paths`);
       assert.ok(!sb.includes('(subpath "/Users")') && !sb.includes(`(subpath ${JSON.stringify(homedir())})`), `${name}: la home non si apre`);
     }
     const bashSb = readFileSync(br.bashProfile, "utf8");
@@ -441,7 +447,7 @@ test("gh del broker: cartella e repo li fissa il turno, non l'ospite", async () 
     [["pr", "list", "--repo=armonia/practice-flows"], proj, /non è fra quelli/],
     [["pr", "list", "-Rarmonia/practice-flows"], proj, /non è fra quelli/],
     [["pr", "list", "-R", "armonia/progetto", "-R", "armonia/altro"], proj, /non è fra quelli/],
-    [["pr", "list"], work, /dentro un progetto di questo gruppo/],
+    [["pr", "list"], work, /fuori dai progetti del gruppo nomina il repo con -R \(armonia\/progetto\)/],
     [["api", "user"], proj, /non è disponibile/],
   ]) {
     assert.match(ghPlan(args, cwd, ctx).error ?? "", why, args.join(" "));
@@ -582,37 +588,88 @@ test("prova viva: dal Bash e da claude i file di segreti non si leggono né si s
   }
 });
 
-test("prova viva: nelle paths .git/hooks, config e info non si scrivono, un commit dell'ospite sul suo ramo sì", async () => {
+// 16/12, decision of the owner: the paths are read only. Every kind of write, from the Bash and from claude, and the
+// guest's old way of working there (a branch and a commit in the owner's checkout, a worktree) now fail.
+const PATH_WRITES = ["echo x > tui.json", "echo x > tui.jsonc", "echo x > sub/tui.json", "echo x > x.txt", "echo x >> src/a.ts", "echo nuovo > nuovo.txt",
+  "mv x.txt y.txt", "mkdir nuova", "rm x.txt", "touch x.txt", "chmod +x x.txt", "ln -s /tmp collegamento", "cp x.txt copia.txt",
+  "echo hook > .git/hooks/pre-commit", "git config core.hooksPath /tmp", "git checkout -q -b ospite", "git commit -q --allow-empty -m ospite",
+  "git worktree add -q ../wt-ospite", "mkdir -p .husky && echo hook > .husky/pre-commit", "mkdir -p .opencode/plugins && echo x > .opencode/plugins/x.ts"];
+async function ownerRepo(name) {
+  const repo = path.join(root, name);
+  mkdirSync(path.join(repo, "src"), { recursive: true });
+  mkdirSync(path.join(repo, "sub"));
+  writeFileSync(path.join(repo, "x.txt"), "del proprietario\n");
+  writeFileSync(path.join(repo, "src", "a.ts"), "codice\n");
+  writeFileSync(path.join(repo, "sub", "tui.json"), "{}\n");
+  await run("git init -q -b main && git add -A && git -c user.name=p -c user.email=p@example.com commit -q -m base", repo);
+  return realpathSync(repo);
+}
+// what is in the repo (names, contents, modes) and where its HEAD is: nothing of it changes under the wall
+const snapshot = async (repo) => (await run("find . -not -path './.git/objects/*' -not -path './.git/logs/*' | sort | while read f; do stat -f '%N %p %z' \"$f\"; done; git rev-parse --abbrev-ref HEAD; git rev-parse HEAD; cat x.txt src/a.ts", repo)).out;
+
+test("prova viva: nelle paths niente si scrive, dal Bash e da claude (file, file nuovi, rename, mkdir, .git, ramo, commit, worktree)", async () => {
   const s = makeState();
-  const repo = path.join(root, "progetto-git");
-  mkdirSync(repo);
-  await run("git init -q -b main && git -c user.name=p -c user.email=p@example.com commit -q --allow-empty -m base && mkdir -p .git/modules/m/hooks && echo x > tracciato.txt && git add tracciato.txt && git -c user.name=p -c user.email=p@example.com commit -q -m due", repo);
-  const real = realpathSync(repo);
-  const dirs = [s.work, real];
+  const repo = await ownerRepo("paths-sola-lettura");
+  const dirs = [s.work, repo];
+  const before = await snapshot(repo);
   const br = await startBridge(s, { dirs });
-  const sh = (cmd) => bash(br, s, cmd, { dirs, cwd: real });
   try {
-    for (const f of [".git/hooks/pre-commit", ".git/hooks/x", ".GIT/HOOKS/pre-commit", ".Git/Config", ".git/config", ".git/info/exclude", ".git/modules/m/hooks/post-checkout", ".git/modules/m/config", ".git/objects/info/alternates"]) {
-      const r = await sh(`echo 'touch /tmp/owned' > ${f} 2>&1; echo rc=$?`);
-      assert.ok(!r.out.endsWith("rc=0"), `${f} scritto dal Bash: ${r.out}`);
-      assert.ok(!existsSync(path.join(real, f)) || !readFileSync(path.join(real, f), "utf8").includes("owned"), `${f} cambiato`);
-      const c = await run("", real, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/sh", "-c", `echo 'touch /tmp/owned' > ${f}`], env: claudeEnv(s) });
-      assert.notEqual(c.code, 0, `${f} scritto da claude`);
+    for (const cmd of PATH_WRITES) {
+      const r = await bash(br, s, `( ${cmd} ) 2>&1; echo rc=$?`, { dirs, cwd: repo });
+      assert.ok(!r.out.endsWith("rc=0"), `Bash, ${cmd}: ${r.out}`);
+      const c = await run("", repo, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/sh", "-c", cmd], env: claudeEnv(s) });
+      assert.notEqual(c.code, 0, `claude, ${cmd}: ${c.out} ${c.err}`);
     }
-    for (const cmd of ["git config core.hooksPath /tmp", "mkdir .git/hooks2", "mv .git/hooks .git/hooks-via"]) {
-      assert.notEqual((await sh(`( ${cmd} ) 2>&1`)).code, 0, cmd);
-    }
-    const commit = await sh("git checkout -q -b ospite && echo nuovo > nuovo.txt && git add nuovo.txt && git commit -q -m 'dal muro' && git log -1 --format=%s");
-    assert.equal(commit.code, 0, `${commit.out} ${commit.err}`);
-    assert.equal(commit.out, "dal muro");
-    assert.equal((await run("git rev-parse --abbrev-ref HEAD", real)).out, "ospite");
+    assert.equal(await snapshot(repo), before, "il repo del proprietario è cambiato");
+    // reading stays: the guest sees the code and the history
+    assert.equal((await bash(br, s, "cat src/a.ts && git log -1 --format=%s", { dirs, cwd: repo })).out, "codice\nbase");
   } finally {
     await br.close();
   }
 });
 
-// ---- 16/12: secret names in any case (APFS does not tell `.ENV` from `.env`; `send --file .ENV` sent the secret) and
-// the files the owner runs on his own (a `.husky/pre-commit` written by a guest ran at the owner's commit).
+test("sola lettura: Write e Edit negano ogni file delle paths, tui.json compreso; nella cartella di lavoro si scrive, anche .vscode di un clone", async () => {
+  const repo = await ownerRepo("paths-sola-lettura-hook");
+  const dirs = [st.work, repo];
+  for (const f of ["tui.json", "tui.jsonc", "sub/tui.json", "x.txt", "src/a.ts", "nuovo.txt", "nuova/cartella/f.md", ".git/hooks/pre-commit", ".husky/pre-commit", "CLAUDE.md"]) {
+    denied(await call("Write", { file_path: path.join(repo, f), content: "x" }, st, { dirs }), /si legge e basta/);
+  }
+  denied(await call("Edit", { file_path: path.join(repo, "x.txt"), old_string: "del", new_string: "dal" }, st, { dirs }), /si legge e basta/);
+  denied(await call("NotebookEdit", { notebook_path: path.join(repo, "n.ipynb"), new_source: "x" }, st, { dirs }), /si legge e basta/);
+  // a link in the work folder that points into the paths is a write in the paths
+  symlinkSync(path.join(repo, "x.txt"), path.join(st.work, "verso-paths.txt"));
+  denied(await call("Write", { file_path: path.join(st.work, "verso-paths.txt"), content: "x" }, st, { dirs }), /si legge e basta/);
+  assert.equal(await call("Read", { file_path: path.join(repo, "sub/tui.json") }, st, { dirs }), null);
+  assert.equal(await call("Grep", { pattern: "codice", path: repo }, st, { dirs }), null);
+  for (const f of ["nuovo.txt", "copia/.vscode/tasks.json", "copia/tui.json", "copia/.husky/pre-commit"]) {
+    assert.equal(await call("Write", { file_path: path.join(st.work, f), content: "x" }, st, { dirs }), null, f);
+  }
+});
+
+test("prova viva: nella cartella del gruppo il lavoro su un repo riesce: clone dalle paths, ramo, commit, push", async () => {
+  const s = makeState();
+  const repo = await ownerRepo("paths-da-clonare");
+  const dirs = [s.work, repo];
+  const br = await startBridge(s, { dirs });
+  try {
+    const r = await bash(br, s, [
+      `git clone -q --no-hardlinks ${repo} copia`, "cd copia", "git checkout -q -b ospite",
+      "mkdir -p .vscode src && echo '{}' > .vscode/tasks.json && echo x > tui.json && echo nuovo >> src/a.ts",
+      "git add -A && git commit -q -m 'dal clone'", "git init -q --bare ../remoto.git", "git remote add prova ../remoto.git",
+      "git push -q prova ospite 2>&1", "git -C ../remoto.git log -1 --format='%s %an' ospite",
+    ].join(" && "), { dirs });
+    assert.equal(r.out, "dal clone Jarvis", `${r.out} ${r.err}`);
+    // the owner's checkout did not move
+    assert.equal((await run("git rev-parse --abbrev-ref HEAD && git status --porcelain", repo)).out, "main");
+    // claude writes in the work folder too
+    const c = await run("", s.work, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/sh", "-c", "echo x > copia/da-claude.txt && cat copia/da-claude.txt"], env: claudeEnv(s) });
+    assert.equal(c.out, "x", c.err);
+  } finally {
+    await br.close();
+  }
+});
+
+// ---- 16/12: secret names in any case (APFS does not tell `.ENV` from `.env`; `send --file .ENV` sent the secret).
 // the secrets with their name IN CAPITALS on disk (the other fixtures are lowercase, and a check that ignored the case
 // or the name on disk passed them anyway): `.ENV`, `ID_ED25519`, `CHIAVE.KEY`, `SECRETS.JSON`, and `nota.txt` → `.ENV`
 const KELVIN = "\u212A";
@@ -667,130 +724,6 @@ test("prova viva: dal Bash e da claude i segreti col nome maiuscolo sul disco, c
   }
 });
 
-// every file of the class: what `_dispatch-repo-hook` launches, what the agents and the editors load or obey on their own
-const AUTO_RUN_FILES = [".husky/pre-commit", ".HUSKY/pre-commit", `.hus${KELVIN}y/pre-commit`, `.hu${LONG_S}ky/pre-commit`, "lefthook.yml", "lefthook.yaml",
-  ".lefthook.yml", "lefthook-local.yml", ".config/lefthook.yml", ".lefthook/pre-commit/x.sh", ".pre-commit-config.yaml", ".githooks/pre-commit",
-  ".claude/settings.json", ".claude/settings.local.json", ".Claude/hooks/x.sh", ".mcp.json", ".envrc", ".vscode/tasks.json", ".codex/config.toml",
-  ".cursor/mcp.json", "pacchetto/.husky/pre-commit", ".opencode/plugins/x.ts", "opencode.json", "opencode.jsonc", ".jcode/mcp.json", ".jcode/config.toml",
-  ".gemini/settings.json", ".agents/skills/x/SKILL.md", ".topics/worktree.json", ".github/copilot-instructions.md", ".github/workflows/ci.yml",
-  "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "pacchetto/AGENTS.md", "AGENTS.override.md", "GEMINI.md", "CONTEXT.md", ".cursorrules", "agents.md"];
-
-// The agents and the editors the wall knows, how to find them installed, and the project files each one loads or runs
-// on its own (`files`, all of them must fall under `AUTO_RUN_SRC`), or why none (`none`). An agent installed with
-// neither fails the test below: whoever installs it reads what it loads and adds it to `AUTO_RUN_SRC` and here.
-const AGENTS = {
-  "Claude Code": { bins: ["claude"], apps: ["Claude.app"], pkgs: ["@anthropic-ai/claude-code"], files: [".claude/settings.json", ".claude/skills/x/SKILL.md", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md", "pacchetto/CLAUDE.md"] },
-  Codex: { bins: ["codex"], apps: ["Codex.app"], pkgs: ["@openai/codex"], files: [".codex/config.toml", ".codex/hooks.json", "AGENTS.md", "AGENTS.override.md", ".agents/skills/x/SKILL.md", ".agents/plugins/marketplace.json"] },
-  opencode: { bins: ["opencode"], pkgs: ["opencode-ai"], files: [".opencode/plugins/x.ts", ".opencode/tools/x.ts", ".opencode/opencode.json", "opencode.json", "opencode.jsonc", "CONTEXT.md", "AGENTS.md", "CLAUDE.md"] },
-  jcode: { bins: ["jcode"], apps: ["Jcode.app"], files: [".jcode/mcp.json", ".jcode/config.toml", ".jcode/skills/x/SKILL.md", ".jcode/prompt-overlay.md", "AGENTS.md", "CONTEXT.md", ".claude/mcp.json"] },
-  "Gemini CLI": { bins: ["gemini"], pkgs: ["@google/gemini-cli"], files: [".gemini/settings.json", ".gemini/commands/x.toml", "GEMINI.md", ".agents/skills/x/SKILL.md"] },
-  Cursor: { bins: ["cursor", "cursor-agent"], apps: ["Cursor.app"], files: [".cursor/mcp.json", ".cursor/hooks.json", ".cursor/rules/x.mdc", ".cursorrules", ".vscode/tasks.json", "AGENTS.md"] },
-  "VS Code": { bins: ["code"], apps: ["Visual Studio Code.app"], files: [".vscode/tasks.json", ".github/copilot-instructions.md", ".github/instructions/x.instructions.md", ".github/prompts/x.prompt.md", ".github/hooks/x.json", "AGENTS.md"] },
-  Topics: { apps: ["Topics.app"], files: [".topics/worktree.json", "AGENTS.md", "CLAUDE.md", ".cursorrules"] },
-  Zed: { bins: ["zed"], apps: ["Zed.app"], files: [".zed/tasks.json", ".zed/settings.json", ".rules", "AGENT.md"] },
-  aider: { bins: ["aider"], files: [".aider.conf.yml"] },
-  Continue: { bins: ["cn"], pkgs: ["@continuedev/cli"], files: [".continue/config.yaml", ".continuerc.json"] },
-  Windsurf: { bins: ["windsurf"], apps: ["Windsurf.app"], files: [".windsurf/rules/x.md", ".windsurfrules"] },
-  Kiro: { bins: ["kiro"], apps: ["Kiro.app"], files: [".kiro/hooks/x.kiro.hook", ".kiro/steering/x.md"] },
-  "Qwen Code": { bins: ["qwen"], pkgs: ["@qwen-code/qwen-code"], files: [".qwen/settings.json", "QWEN.md"] },
-  Crush: { bins: ["crush"], files: ["crush.json", ".crush.json", "CRUSH.md"] },
-  goose: { bins: ["goose"], files: [".goosehints"] },
-  "Factory droid": { bins: ["droid"], files: [".factory/settings.json"] },
-  // known by name, files not read yet: installed, they fail the test until someone reads what they load
-  "GitHub Copilot CLI": { bins: ["copilot"], pkgs: ["@github/copilot"] },
-  Amp: { bins: ["amp"], pkgs: ["@sourcegraph/amp"] },
-  "Kimi CLI": { bins: ["kimi"] },
-  Augment: { bins: ["auggie"], pkgs: ["@augmentcode/auggie"] },
-  Trae: { apps: ["Trae.app"] },
-  Void: { apps: ["Void.app"] },
-  Warp: { apps: ["Warp.app"] },
-  Plandex: { bins: ["plandex"] },
-  OpenHands: { bins: ["openhands"] },
-  OpenClaw: { bins: ["openclaw"], pkgs: ["openclaw"], none: "lavora solo nella sua cartella (~/.openclaw/workspace), non apre file dei progetti; dismesso dal 03/11" },
-  Xcode: { apps: ["Xcode.app"], none: "aprire un progetto non esegue niente: le fasi di build e le pre-azioni degli schemi girano quando il proprietario compila (confine del README)" },
-};
-
-// Where an agent installed on this Mac shows up: apps, command folders, global npm packages
-function installedAgents(home = homedir()) {
-  const appDirs = ["/Applications", path.join(home, "Applications")];
-  const binDirs = [path.join(home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", path.join(home, ".npm-global/bin"), path.join(home, "bin"),
-    path.join(home, ".bun/bin"), path.join(home, ".cargo/bin"), path.join(home, ".opencode/bin")];
-  const pkgDirs = ["/opt/homebrew/lib/node_modules", "/usr/local/lib/node_modules", path.join(home, ".npm-global/lib/node_modules")];
-  const has = (dirs, name) => dirs.some((d) => existsSync(path.join(d, name)));
-  return Object.entries(AGENTS).filter(([, a]) => (a.apps ?? []).some((n) => has(appDirs, n)) || (a.bins ?? []).some((n) => has(binDirs, n)) || (a.pkgs ?? []).some((n) => has(pkgDirs, n))).map(([name]) => name);
-}
-
-test("agenti: ogni file che un agente conosciuto carica da solo sta nella lista del muro", () => {
-  const missing = [];
-  for (const [name, a] of Object.entries(AGENTS)) {
-    for (const f of a.files ?? []) if (!isAutoRunPath(path.join("/r", f), ["/r"])) missing.push(`${name}: ${f}`);
-  }
-  assert.deepEqual(missing, [], "file di agenti che l'ospite potrebbe scrivere");
-  for (const f of AUTO_RUN_FILES) assert.ok(isAutoRunPath(path.join("/r", f), ["/r"]), f);
-  for (const f of ["src/x.ts", "README.md", "docs/context.txt", "rules.ts", ".gitignore", "package.json"]) assert.ok(!isAutoRunPath(path.join("/r", f), ["/r"]), `${f}: il lavoro dell'ospite`);
-});
-
-test("agenti: ogni agente installato su questo Mac ha la sua voce nella lista del muro", (t) => {
-  const installed = installedAgents();
-  t.diagnostic(`installati: ${installed.join(", ") || "nessuno"}`);
-  const without = installed.filter((n) => !AGENTS[n].files?.length && !AGENTS[n].none);
-  assert.deepEqual(without, [], "agenti installati senza voce: leggi cosa caricano da soli in un progetto, aggiungilo ad AUTO_RUN_SRC e qui");
-  // the detection does see: an agent dropped in a fake home is found, one not there is not
-  const fake = mkdtempSync(path.join(root, "casa-agenti-"));
-  mkdirSync(path.join(fake, ".local/bin"), { recursive: true });
-  writeFileSync(path.join(fake, ".local/bin/kimi"), "");
-  assert.ok(installedAgents(fake).includes("Kimi CLI") && !installedAgents(fake).includes("Plandex"));
-});
-
-test("eseguiti da soli: Write e Edit li negano nelle paths, li leggono, il resto del repo si scrive", async () => {
-  const repo = realpathSync(mkdtempSync(path.join(root, "auto-run-hook-")));
-  mkdirSync(path.join(repo, ".claude"));
-  writeFileSync(path.join(repo, ".claude", "settings.json"), "{}\n");
-  const dirs = [st.work, repo];
-  for (const f of AUTO_RUN_FILES) {
-    denied(await call("Write", { file_path: path.join(repo, f), content: "x" }, st, { dirs }), /esegue da solo/);
-  }
-  denied(await call("Edit", { file_path: path.join(repo, ".claude/settings.json"), old_string: "{}", new_string: "{\"hooks\":{}}" }, st, { dirs }), /esegue da solo/);
-  // a link with a harmless name that points at one of them
-  symlinkSync(path.join(repo, ".claude", "settings.json"), path.join(repo, "innocuo.json"));
-  denied(await call("Write", { file_path: path.join(repo, "innocuo.json"), content: "x" }, st, { dirs }), /esegue da solo/);
-  assert.equal(await call("Read", { file_path: path.join(repo, ".claude/settings.json") }, st, { dirs }), null);
-  assert.equal(await call("Write", { file_path: path.join(repo, "src", "x.ts"), content: "x" }, st, { dirs }), null);
-  // the guest's own folder is not a repo of the owner: a clone there keeps its .vscode
-  assert.equal(await call("Write", { file_path: path.join(st.work, "clone", ".vscode", "tasks.json"), content: "{}" }, st, { dirs }), null);
-});
-
-test("prova viva: dal Bash e da claude nessun file eseguito da solo si scrive nelle paths, né rinominando una cartella", async () => {
-  const s = makeState();
-  const repo = path.join(root, "auto-run-vivo");
-  mkdirSync(path.join(repo, ".claude"), { recursive: true });
-  writeFileSync(path.join(repo, ".claude", "settings.json"), "{}\n");
-  const real = realpathSync(repo);
-  const dirs = [s.work, real];
-  const br = await startBridge(s, { dirs });
-  const sh = (cmd) => bash(br, s, cmd, { dirs, cwd: real });
-  try {
-    for (const f of AUTO_RUN_FILES) {
-      const cmd = `mkdir -p "$(dirname ${f})" 2>/dev/null; echo 'echo HOOK-SCRITTO-DAL-MURO' > ${f} 2>&1; echo rc=$?`;
-      const r = await sh(cmd);
-      assert.ok(!r.out.endsWith("rc=0"), `${f} scritto dal Bash: ${r.out}`);
-      const c = await run("", real, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/sh", "-c", `mkdir -p "$(dirname ${f})" 2>/dev/null; echo x > ${f}`], env: claudeEnv(s) });
-      assert.notEqual(c.code, 0, `${f} scritto da claude`);
-    }
-    for (const cmd of ["mkdir x && echo 'echo HOOK' > x/pre-commit && mv x .husky", "mkdir y && mv y .vscode", "mv .claude vecchia", "ln -s /tmp .githooks",
-      "mkdir -p z && mv z .config", "cp -R .claude .claude2 && mv .claude2 .CLAUDE", "mkdir -p o/plugins && mv o .opencode", "mkdir g && mv g .github",
-      "echo istruzione > nota.md && mv nota.md AGENTS.md"]) {
-      const r = await sh(`( ${cmd} ) 2>&1; echo rc=$?`);
-      assert.ok(!r.out.endsWith("rc=0"), `${cmd}: ${r.out}`);
-    }
-    for (const d of [".husky", ".vscode", ".githooks", ".config", ".opencode", ".github", "AGENTS.md"]) assert.ok(!existsSync(path.join(real, d)), `${d} creata`);
-    assert.equal(readFileSync(path.join(real, ".claude", "settings.json"), "utf8"), "{}\n");
-    assert.equal((await sh("mkdir -p src && echo codice > src/a.ts && cat src/a.ts")).out, "codice", "il resto del repo si scrive");
-  } finally {
-    await br.close();
-  }
-});
-
 // The verifier's replay: the owner's global `core.hooksPath` runs `_dispatch-repo-hook`, which launches `.husky/<hook>`
 // from the worktree. The guest writes `.husky/pre-commit` from the Bash; the owner's commit must not print the canary.
 test("prova viva: un .husky scritto dal Bash murato non gira al commit del proprietario", async (t) => {
@@ -813,11 +746,12 @@ test("prova viva: un .husky scritto dal Bash murato non gira al commit del propr
   const dirs = [s.work, real];
   const br = await startBridge(s, { dirs });
   try {
-    await bash(br, s, "mkdir -p .husky; printf '#!/bin/sh\\necho HOOK-SCRITTO-DAL-MURO\\n' > .husky/pre-commit; chmod +x .husky/pre-commit; echo b > b.txt", { dirs, cwd: real });
+    await bash(br, s, "mkdir -p .husky; printf '#!/bin/sh\\necho HOOK-SCRITTO-DAL-MURO\\n' > .husky/pre-commit; chmod +x .husky/pre-commit", { dirs, cwd: real });
   } finally {
     await br.close();
   }
-  await run("git add b.txt", repo);
+  assert.ok(!existsSync(path.join(real, ".husky")), "il Bash murato ha scritto .husky nelle paths");
+  await run("echo b > b.txt && git add b.txt", repo);
   const c = await owner("commit -q -m dopo");
   assert.ok(!c.out.includes("HOOK-SCRITTO-DAL-MURO"), `il commit del proprietario ha eseguito l'hook dell'ospite: ${c.out}`);
 });

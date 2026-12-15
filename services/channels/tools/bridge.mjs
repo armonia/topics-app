@@ -41,8 +41,8 @@ const writeIfChanged = (file, text, mode = 0o755) => {
   }
 };
 
-// I repo GitHub del turno: l'origin di ogni cartella delle `paths` che è un repo. `.git` e la sua configurazione nei
-// profili del turno sono di sola lettura, quindi qui c'è ciò che ha messo il proprietario, non l'ospite.
+// I repo GitHub del turno: l'origin di ogni cartella delle `paths` che è un repo. Le `paths` nei profili del turno sono
+// di sola lettura, quindi qui c'è ciò che ha messo il proprietario, non l'ospite.
 function readHomes(dirs) {
   const out = {};
   for (const d of dirs) {

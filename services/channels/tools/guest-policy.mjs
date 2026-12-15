@@ -108,6 +108,7 @@ const PATH_KEYS = ["file_path", "path", "notebook_path"];
 
 const out = (real) => ({ block: true, reason: `muro: ${real} è fuori dalle cartelle di questo gruppo. Lavora nella cartella di lavoro del gruppo.` });
 const secret = (real) => ({ block: true, reason: `muro: ${real} è un file di segreti (.env, chiavi, credenziali): dal muro non si apre.` });
+const readOnly = (real) => ({ block: true, reason: `muro: ${real} sta in un progetto del proprietario, che dal muro si legge e basta. Lavora su una copia nella cartella di lavoro del gruppo (git clone) e proponi le modifiche con una PR.` });
 
 // null = si può; altrimenti {block, reason}. Ogni percorso dello strumento si risolve e deve stare in una cartella del
 // turno; Read ammette anche gli allegati del turno, file per file. Un file con più nomi (link fisico) si nega: il suo
@@ -131,7 +132,7 @@ export function fileDecision(tool, params, { cwd, dirs, files = [] }) {
     const ok = inside(real, dirs) || (READ_TOOLS.has(tool) && files.includes(real));
     if (!ok) return out(real);
     if (isSecretFile(real) && !files.includes(real)) return secret(real);
-    if (WRITE_TOOLS.has(tool) && isAutoRunPath(real, dirs.slice(1))) return { block: true, reason: `muro: ${real} è un file che il proprietario esegue da solo (hook, impostazioni degli agenti o dell'editor): dal muro non si scrive.` };
+    if (WRITE_TOOLS.has(tool) && !inside(real, dirs.slice(0, 1))) return readOnly(real);
     if (READ_TOOLS.has(tool) || WRITE_TOOLS.has(tool)) {
       try {
         const st = statSync(real);
@@ -187,74 +188,21 @@ const SECRET_OK_SRC = "\\.env\\.(example|sample|template)";
 const SECRET_NAME = new RegExp(`^${SECRET_SRC}$`, "i");
 const SECRET_OK = new RegExp(`^${SECRET_OK_SRC}$`, "i");
 export const isSecretFile = (p) => SECRET_NAME.test(path.basename(p)) && !SECRET_OK.test(path.basename(p));
-// read and write: a rename (`mv .env x.txt`) is a write on the secret's path, and would hand it over under another name
-const secretRules = (dirs) => [
+// read and write: a rename (`mv .env x.txt`) is a write on the secret's path, and would hand it over under another name.
+// The examples are read everywhere and written only where the profile writes (`writable`).
+const secretRules = (dirs, writable = []) => [
   `(deny file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${SECRET_SRC}$`)).join(" ")})`,
-  `(allow file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${SECRET_OK_SRC}$`)).join(" ")})`,
+  `(allow file-read* ${dirs.map((d) => rx(d, `(.*/)?${SECRET_OK_SRC}$`)).join(" ")})`,
+  ...(writable.length ? [`(allow file-write* ${writable.map((d) => rx(d, `(.*/)?${SECRET_OK_SRC}$`)).join(" ")})`] : []),
 ];
 
-// Files of the `paths` that the owner, or an agent of his, runs or obeys on its own without choosing them (16/12: a guest
-// wrote `.husky/pre-commit` and the owner's commit ran it). The owner's agents run without asking permissions, so an
-// instruction file written by a guest is code that runs as him: the guest reads these files, never writes them (the
-// owner's decision, 16/12). Denied at any depth; the folders also as a name (a `mv x .husky` is a write on `.husky`),
-// `.config` too (one built elsewhere and moved in would bring its lefthook file).
-// The guest's work folder is left out: a clone there may carry `.vscode` or `.claude`, and nothing runs it. What stays
-// open is the code these files point at (tests, lint configs, npm scripts): see the README. Where each entry comes from,
-// read on the Mac on 16/12 (`wall.test.mjs` fails when an agent it knows is installed and has no entry here):
-//   git hooks, `~/.config/git/hooks/_dispatch-repo-hook`: lefthook 2 (`lefthook*.{yml,…}`, `.lefthook*`, `.config/lefthook*`
-//     and its script folders), `.husky/`, `.pre-commit-config.yaml`, `.githooks/`; direnv: `.envrc` (not installed);
-//   Claude Code 2.1.339: `.claude/` (settings with hooks, rules, skills), `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`;
-//   Codex 0.173: `.codex/` (config.toml, hooks.json), `AGENTS.md`, `AGENTS.override.md`, `.agents/` (skills, plugins);
-//   opencode 1.18.18: `.opencode/` (plugins/*.ts loaded on start, tools, agents, opencode.json), `opencode.json(c)`,
-//     `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, skills in `.claude/` and `.agents/`;
-//   jcode 1.4.0: `.jcode/` (mcp.json, config.toml, skills, prompt-overlay.md), `AGENTS.md`, `CONTEXT.md`, `.mcp.json`,
-//     `.claude/mcp.json`, `.codex/config.toml`;
-//   Gemini CLI 0.55.1: `.gemini/` (settings.json with hooks and MCP, commands, skills), `GEMINI.md`, `.agents/`;
-//   Cursor 3.24 and cursor-agent: `.cursor/` (rules, mcp.json, hooks.json), `.cursorrules`, `AGENTS.md`, `.vscode/`;
-//   VS Code (Copilot built in): `.vscode/` (tasks run on folder open), `.github/copilot-instructions.md`,
-//     `.github/{instructions,prompts,agents,chatmodes,skills,hooks}/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`;
-//   GitHub: the whole `.github/`, because `.github/workflows/` runs with the repository's secrets at a push, and a
-//     guest pushes to the group's private repos through the broker;
-//   Topics: `.topics/` (`worktree.json`: the setup command runs when a worktree is created), `AGENTS.md`, `CLAUDE.md`,
-//     `.cursorrules` in the project context;
-//   not installed on 16/12, denied anyway because their files are one line each: Zed (`.zed/` tasks and settings,
-//     `.rules`, `AGENT.md`), aider (`.aider*`, whose lint and test commands run on their own), Continue (`.continue/`,
-//     `.continuerc.json`), Windsurf (`.windsurf/`, `.windsurfrules`), Cline (`.clinerules`), Kiro (`.kiro/` hooks and
-//     steering), Qwen Code (`.qwen/`, `QWEN.md`), Crush (`crush.json`, `.crush.json`, `CRUSH.md`), goose
-//     (`.goosehints`), Factory droid (`.factory/`).
-const AUTO_RUN_SRC = "(.*/)?(" + [
-  "\\.(husky|githooks|lefthook(-local)?|claude|codex|cursor|vscode|opencode|jcode|gemini|agents|topics|github|zed|continue|windsurf|kiro|qwen|factory)(/|$)",
-  "\\.?lefthook(-local)?\\.(yml|yaml|json|jsonc|toml)$",
-  "\\.config$",
-  "\\.pre-commit-config\\.ya?ml$",
-  "\\.mcp\\.json$",
-  "\\.envrc$",
-  "opencode\\.jsonc?$",
-  "\\.?crush\\.json$",
-  "\\.aider[^/]*$",
-  "\\.continuerc\\.json$",
-  "\\.(cursor|windsurf|cline)?rules$",
-  "\\.goosehints$",
-  "(CLAUDE(\\.local)?|AGENTS?(\\.override)?|GEMINI|QWEN|CRUSH|CONTEXT)\\.md$",
-].join("|") + ")";
-// `u`: Unicode case folding, as APFS. A new `.hus<Kelvin>y/pre-commit` keeps its spelling in `resolveReal` (nothing on
-// disk to read it from), and APFS would then hand it out as `.husky`
-const AUTO_RUN = new RegExp(`^${AUTO_RUN_SRC}`, "iu");
-export const isAutoRunPath = (real, repos) => repos.some((r) => real !== r && inside(real, [r]) && AUTO_RUN.test(path.relative(r, real)));
-const autoRunRules = (repos) => repos.length ? [`(deny file-write* ${repos.map((d) => rx(d, AUTO_RUN_SRC)).join(" ")})`] : [];
-
-// `.git` of the `paths` (and of any repository below them): a hook (`hooks/`), `config` (core.hooksPath, aliases,
-// fsmonitor), `info/` or a submodule's hooks written by a guest run as the owner at the next commit of an agent outside
-// the wall (15/12). Writing stays open only on what git needs to commit on the guest's branch: objects (not
-// objects/info, whose `alternates` points git elsewhere), refs, logs, the index, HEAD and the commit message.
-const GIT_DIR = "(.*/)?\\.git";
-const GIT_MOD = "(modules/[^/]+/)*";
-const gitRules = (repos) => repos.length ? [
-  `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}(/|$)`)).join(" ")})`,
-  `(allow file-write* ${repos.map((d) => [rx(d, `${GIT_DIR}/${GIT_MOD}(objects|refs|logs)(/|$)`),
-    rx(d, `${GIT_DIR}/${GIT_MOD}(index|HEAD|ORIG_HEAD|packed-refs|COMMIT_EDITMSG|FETCH_HEAD|AUTO_MERGE|MERGE_HEAD|MERGE_MSG|MERGE_MODE)(\\.lock)?$`)].join(" ")).join(" ")})`,
-  `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}/${GIT_MOD}objects/info(/|$)`)).join(" ")})`,
-] : [];
+// The `paths` (every folder after the first) are read only, at any depth, for claude, the Bash, Write/Edit and gh of the
+// broker (decision of 16/12). Until then the guest wrote there, and four rounds of review each found a file that an agent
+// of the owner loads or runs on its own (`.husky/`, `.claude/`, `.opencode/plugins/`, `tui.json` of opencode): a list
+// of names never closes that class, a checkout the guest cannot write does. The guest works on a copy in its own folder
+// (git clone) and proposes the change with a PR through the broker. The last rule of a Seatbelt profile that matches
+// wins: this deny comes after every allow on the folders, so no later exception reopens a write there.
+const readOnlyRules = (paths) => paths.length ? [`(deny file-write* ${sub(paths)})`] : [];
 
 // Gli antenati di un percorso: la loro sola metadata serve a risolverlo (realpath, getcwd), senza elencarli né leggerli.
 function ancestors(list) {
@@ -276,9 +224,8 @@ function ancestors(list) {
 // `ports`: le porte di 127.0.0.1 del turno (broker, ponte di invio, proxy); nessun'altra rete, niente DNS.
 // `mark`: il percorso che solo i profili di questo giro nominano (il sorvegliante ritrova così ogni processo rimasto).
 // Le radici delle cartelle non si tolgono né si sostituiscono (svuotata e rimpiazzata da un collegamento verso la home,
-// al turno dopo la cartella del gruppo sarebbe diventata la home). Nelle `paths` (tutte le cartelle dopo la prima) `.git`
-// e la sua configurazione sono di sola lettura: da lì il ponte legge quale repo GitHub è del turno, e l'ospite non deve
-// poterlo cambiare.
+// al turno dopo la cartella del gruppo sarebbe diventata la home). Le `paths` (tutte le cartelle dopo la prima) sono di
+// sola lettura (`readOnlyRules`): si scrive solo nella cartella di lavoro.
 export function seatbeltProfile({ dirs, files = [], bin, ports = [], mark }) {
   if (!dirs?.length) throw new Error("profilo senza cartelle");
   const roots = [...SYSTEM_READ, ...dirs, ...(bin ? [bin] : []), ...files, ...SYSTEM_READ_FILES];
@@ -298,10 +245,10 @@ export function seatbeltProfile({ dirs, files = [], bin, ports = [], mark }) {
     // niente terminali: con /dev/ttys* aperti l'ospite leggeva i tasti di un altro terminale e ci scriveva (14/12)
     `(allow file-read* file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))`,
     `(allow file-ioctl (literal "/dev/dtracehelper"))`,
-    `(allow file-read* file-write* ${sub(dirs)})`,
-    ...gitRules(dirs.slice(1)),
-    ...secretRules(dirs),
-    ...autoRunRules(dirs.slice(1)),
+    `(allow file-read* ${sub(dirs)})`,
+    `(allow file-write* ${sub(dirs.slice(0, 1))})`,
+    ...secretRules(dirs, dirs.slice(0, 1)),
+    ...readOnlyRules(dirs.slice(1)),
     `(deny file-write* ${lit(dirs)})`,
     // un link fisico verso un file di fuori, creato dentro la cartella, darebbe il contenuto col percorso di dentro
     "(deny file-link)",
@@ -319,8 +266,8 @@ export function seatbeltProfile({ dirs, files = [], bin, ports = [], mark }) {
 // (Read, Write, Edit, Glob, Grep) li controlla wall.mjs prima, ma claude apre il file dopo: un ciclo che scambiava una
 // cartella con un collegamento verso la home vinceva la corsa (13/12, 14 letture fuori su 40). Qui il kernel nega ogni
 // apertura fuori dalle cartelle del gruppo, chiunque vinca la corsa.
-// Legge: sistema, il programma claude, gli strumenti del muro, gli allegati; scrive: le cartelle del gruppo e la sua
-// configurazione isolata (CLAUDE_CONFIG_DIR, TMPDIR). Rete: solo le porte di 127.0.0.1 del turno (proxy degli account,
+// Legge: sistema, il programma claude, gli strumenti del muro, gli allegati, le cartelle del gruppo; scrive: la cartella
+// di lavoro del gruppo e la sua configurazione isolata (CLAUDE_CONFIG_DIR, TMPDIR). Rete: solo le porte di 127.0.0.1 del turno (proxy degli account,
 // ponte, proxy verso fuori) e il risolutore DNS per il controllo di WebFetch.
 // `mark`: un percorso che solo i profili di questo turno ammettono, per ritrovare a fine turno ogni processo rimasto.
 
@@ -343,10 +290,10 @@ export function claudeProfile({ dirs, files = [], own, read = [], exec = [], por
     `(deny process-exec ${lit(EXEC_DENY)})`,
     `(allow file-read* file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (regex #"^/dev/fd/"))`,
     `(allow file-ioctl (literal "/dev/dtracehelper"))`,
-    `(allow file-read* file-write* ${sub([...dirs, ...own])})`,
-    ...gitRules(dirs.slice(1)),
-    ...secretRules(dirs),
-    ...autoRunRules(dirs.slice(1)),
+    `(allow file-read* ${sub(dirs)})`,
+    `(allow file-read* file-write* ${sub([dirs[0], ...own])})`,
+    ...secretRules(dirs, dirs.slice(0, 1)),
+    ...readOnlyRules(dirs.slice(1)),
     `(deny file-write* ${lit([...dirs, ...own])})`,
     "(deny file-link)",
   ];

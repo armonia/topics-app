@@ -2075,7 +2075,7 @@ fn wait_after(cfg: &EngineCfg, c: &Chat, user_msg: &str, start: Instant) -> Resu
 /// «ti avviso appena è online» su lavori che non poteva chiudere (database di produzione, Portachiavi),
 /// e le richieste al proprietario finivano nel testo finale, che nessuno legge. Luca e Valentina hanno aspettato tre ore.
 const WALL_LIMITS_DEFAULT: &str = "<limiti-del-muro>\n\
-- Qui puoi: leggere e scrivere nelle cartelle di questo gruppo (sono in `<cartelle>`), fare commit su un ramo tuo nei progetti fra quelle cartelle, usare git e gh (passano dal ponte), cercare sul web.\n\
+- Qui puoi: leggere le cartelle di questo gruppo (sono in `<cartelle>`), scrivere solo nella cartella di lavoro, usare git e gh (passano dal ponte), cercare sul web. I progetti fra le cartelle si leggono e basta: per cambiarli clona il progetto nella cartella di lavoro (`git clone --no-hardlinks <progetto> <copia>`, poi `git remote set-url origin` con l'indirizzo che dà `git -C <progetto> config remote.origin.url`), fai lì il commit su un ramo tuo, pushalo e apri la PR (`gh pr create -R <owner>/<repo> --head <ramo>`).\n\
 - Qui NON puoi: leggere l'archivio dei segreti (`security`) né quindi i database di produzione, programmare lavori per dopo, leggere o scrivere fuori dalle cartelle di questo gruppo.\n\
 - Se il lavoro chiesto ha bisogno di una di queste cose, ci pensa Jarvis, senza muro: nel testo finale scrivi una riga che inizia con `PER JARVIS:` seguita dalla richiesta (cosa serve, per chi, in quale progetto, con i dati che ha dato la persona: se sono più cose, una per riga sotto il tag). Il motore lancia subito il lavoro e l'esito arriva nel gruppo. Ricevi solo il tuo riassunto, quindi scrivilo completo.\n\
 - Un lavoro passato a Jarvis non si chiude in questo turno e nel gruppo risponde lui: tu mandi al più la presa in carico con `jc s`, una frase senza contenuto («ci lavoro, ti scrivo qui l'esito»), niente ipotesi né risposta nel merito, salvo dove le istruzioni della chat vietano le prese in carico (lì taci: l'esito lo porta Jarvis). Il servizio la manda solo se il lavoro di Jarvis dura più di mezzo minuto; il resto che hai mandato in questo turno non parte. Un messaggio nuovo sulla stessa cosa, mentre Jarvis ci lavora, va nella stessa richiesta: una riga `PER JARVIS:` con ciò che aggiunge, non un'altra risposta. Mai «lo deve fare il proprietario», mai «ti avviso appena è online» o «ti mando la lista appena l'ho» se non lo chiudi tu in questo turno.\n\
@@ -2150,7 +2150,7 @@ pub struct GuestScope {
     pub files: Vec<PathBuf>,
 }
 
-/// Perché una cartella non può stare nelle `paths` di un gruppo, o None. L'ospite ci scrive: non deve poterci essere né
+/// Perché una cartella non può stare nelle `paths` di un gruppo, o None. L'ospite la legge: non deve poterci essere né
 /// finire dentro niente che giri FUORI dal muro (la cartella del servizio, gli strumenti del muro, il binario, group-guard,
 /// che fino al 14/12 il ponte importava da lì), né la configurazione di Claude Code e di Topics. Quindi:
 /// - solo dentro la home, mai la home stessa né una sua cartella madre;
@@ -2229,8 +2229,8 @@ fn lines(list: &[PathBuf]) -> String {
 /// Le cartelle del turno dette all'ospite: senza, lavorerebbe come prima in ~/Projects e troverebbe solo dinieghi.
 pub fn guest_dirs_note(scope: &GuestScope) -> String {
     let more = scope.dirs[1..].iter().map(|d| format!("\n- {}", d.display())).collect::<String>();
-    format!("<cartelle>\nLavori solo qui. Cartella di lavoro di questo gruppo (è anche la cartella corrente: file nuovi, copie e prove vanno qui): {}{}{}\nFuori da queste non leggi né scrivi niente, nemmeno da Bash. Gli allegati del turno si leggono dove li indica il messaggio.\n</cartelle>",
-        scope.work.display(), if more.is_empty() { "" } else { "\nAltre cartelle di questo gruppo:" }, more)
+    format!("<cartelle>\nLavori solo qui. Cartella di lavoro di questo gruppo (è anche la cartella corrente: file nuovi, copie e prove vanno qui): {}{}{}\nScrivi solo nella cartella di lavoro: le altre si leggono e basta. Fuori da queste non leggi niente, nemmeno da Bash. Gli allegati del turno si leggono dove li indica il messaggio.\n</cartelle>",
+        scope.work.display(), if more.is_empty() { "" } else { "\nAltre cartelle di questo gruppo, in sola lettura:" }, more)
 }
 
 /// L'ambiente in più di claude per un turno murato con server MCP (le citazioni `@` le spegne `wall_env`, sotto):

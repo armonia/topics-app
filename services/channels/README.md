@@ -13,38 +13,29 @@ Il servizio che tiene Jarvis su WhatsApp, Discord (Jarvis e Visione) e Telegram,
   Il broker di git e gh (`tools/broker.mjs`) dà il token solo per i repo del gruppo (l'origin delle sue `paths`).
   Le righe `MEDIA:` dei turni murati non diventano mai allegati (in `send` si tolgono, nel testo finale restano testo): i file degli ospiti partono solo da `jc s --file`.
 - Acme bridge per conto di chi scrive: nel muro c'è `quadra catalogo` / `quadra <strumento> '{json}'`; il ponte (`tools/quadra.mjs`) firma col segreto del Portachiavi `quadra/agent-caller-jarvis`, agisce come il mittente del turno e solo in privato. Indirizzo in `JARVIS_QUADRA_URL`: senza, «non configurato».
-- Cartelle degli ospiti (13/12): il muro è a elenco di cartelle PERMESSE (`tools/guest-policy.mjs`). Un turno murato lavora in `<stato>/guest/<canale>-<chat>/` (creata al primo turno, è la sua cwd, con `.tmp` per i file temporanei) e nelle `rules.groups[].paths` del suo gruppo (`["~/Projects/<cartella>"]`); legge gli allegati del suo turno file per file. Vale per gli strumenti di file (wall.mjs, percorsi risolti) e per Bash (sandbox-exec: lettura e scrittura negate di default, aperti solo i percorsi di sistema per eseguire i programmi). `send --file` manda solo da lì. Una cartella fuori dalla home, nascosta (`~/.claude`, `~/.topics`, …), in `~/Library`, che apre `~/Projects` intero o contiene (o sta dentro) codice che gira fuori dal muro (servizio, strumenti, binario, group-guard) ferma il turno (`engine::path_refusal`).
+- Cartelle degli ospiti (13/12): il muro è a elenco di cartelle PERMESSE (`tools/guest-policy.mjs`). Un turno murato lavora in `<stato>/guest/<canale>-<chat>/` (creata al primo turno, è la sua cwd, con `.tmp` per i file temporanei; l'unica dove scrive) e legge le `rules.groups[].paths` del suo gruppo (`["~/Projects/<cartella>"]`); legge gli allegati del suo turno file per file. Vale per gli strumenti di file (wall.mjs, percorsi risolti) e per Bash (sandbox-exec: lettura e scrittura negate di default, aperti solo i percorsi di sistema per eseguire i programmi). `send --file` manda solo da lì. Una cartella fuori dalla home, nascosta (`~/.claude`, `~/.topics`, …), in `~/Library`, che apre `~/Projects` intero o contiene (o sta dentro) codice che gira fuori dal muro (servizio, strumenti, binario, group-guard) ferma il turno (`engine::path_refusal`).
 - Strumenti del muro (15/12): in servizio stanno in `<stato>/tools/` (`cutover.sh install`), una cartella con i soli
   strumenti: claude murato legge la cartella degli strumenti, e accanto al binario ci sono `whatsapp.db`, `config.json`,
   `service.env`. Se la cartella degli strumenti è la cartella di stato o la contiene, il turno ospite non parte
   (`engine::tools_refusal`). Le copie accanto al binario lasciate dagli install di prima restano per un ritorno indietro.
-- Nelle `paths` (15/12) `.git` si scrive solo dove git lavora sul ramo dell'ospite (oggetti, refs, logs, index, HEAD,
-  messaggio del commit): `hooks/`, `config`, `info/`, `objects/info` e quelli dei sottomoduli no, in tutti i repo sotto le
-  `paths`. In tutte le cartelle del gruppo i file di segreti (`.env`, `.env.*` tranne `.example`/`.sample`/`.template`,
+- Nelle `paths` sola lettura (16/12): claude, Bash, Write/Edit e gh del broker le leggono e basta, a ogni profondità
+  (`guest-policy.mjs`, `readOnlyRules` e `fileDecision`). Per lavorare su un repo l'ospite lo clona nella sua cartella di
+  gruppo (`git clone --no-hardlinks <progetto> <copia>`, poi `git remote set-url origin "$(git -C <progetto> config remote.origin.url)"`: `remote get-url` dà l'indirizzo già riscritto verso il broker del turno),
+  committa lì su un ramo suo, pusha dal broker (solo i repo privati del gruppo) e propone con una PR
+  (`gh pr create -R <owner>/<repo> --head <ramo>`: fuori dalle `paths` gh vuole il repo con `-R`). Fino al 16/12 l'ospite
+  scriveva nel checkout del proprietario, e quattro giri di revisione hanno trovato ognuno un file che un agente del
+  proprietario carica o esegue da solo senza che una lista scritta a mano lo nominasse (`.husky/`, `.claude/`,
+  `.opencode/plugins/`, `tui.json` di opencode): un checkout che l'ospite non scrive chiude la classe per costruzione,
+  qualunque agente e qualunque nome. Il 14/12 un ospite ha lasciato il checkout del proprietario sul ramo che aveva aperto lui.
+  Nessuna regola in servizio prima di questa config aveva `paths`. Confine che resta: la cartella del gruppo è
+  dell'ospite, e un suo clone porta i suoi `.husky/`, `.claude/`, `CLAUDE.md`; il proprietario e i suoi agenti non ci
+  lavorano: la modifica si guarda nella PR, come un contributo esterno.
+- File di segreti (15/12): in tutte le cartelle del gruppo (`.env`, `.env.*` tranne `.example`/`.sample`/`.template`,
   `.dev.vars`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `secrets.*`, `*.p12`) non si leggono né
   si spostano: claude, Bash, `send --file` e gh del broker (`guest-policy.mjs`, `isSecretFile`), in ogni combinazione di
   maiuscole. Il kernel (Seatbelt) confronta il nome ripiegato come APFS: `.ENV`, `CHIAVE.KEY` e i nomi col segno Kelvin
   (U+212A) o la s lunga (U+017F) cadono sotto le regole minuscole; i controlli in JS leggono il nome reale su disco
   (`realpathSync.native`: un collegamento `note.txt` → `.env` è `.env`, `chiave.Kelvin-ey` è `chiave.key`).
-- File che girano o comandano da soli (16/12): nelle `paths` l'ospite legge ma non scrive nessun file che il proprietario
-  o un suo agente esegue o segue senza sceglierlo: gli hook di git che lancia `~/.config/git/hooks/_dispatch-repo-hook`
-  (`.husky/`, `lefthook*`, `.lefthook*`, `.config/lefthook*`, `.pre-commit-config.yaml`, `.githooks/`), le impostazioni,
-  i plugin e gli MCP degli agenti e degli editor installati (Claude Code, Codex, opencode, jcode, Gemini CLI, Cursor,
-  VS Code, Topics: `.claude/`, `.mcp.json`, `.codex/`, `.agents/`, `.opencode/`, `opencode.json(c)`, `.jcode/`,
-  `.gemini/`, `.cursor/`, `.vscode/`, `.topics/`, e `.github/` intero: istruzioni e hook di Copilot, e i workflow, che a
-  una push dell'ospite sui repo privati del gruppo girerebbero coi segreti del repo), e i file di
-  istruzioni degli agenti a ogni profondità (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`,
-  `GEMINI.md`, `CONTEXT.md`, `.cursorrules`, `.github/copilot-instructions.md`): gli agenti del proprietario girano senza
-  chiedere permessi, e un'istruzione scritta dall'ospite vale codice che gira come lui. Se servono, li cambia il
-  proprietario. L'elenco, con la fonte di ogni voce, è `AUTO_RUN_SRC` in `guest-policy.mjs` (anche Zed, aider, Continue,
-  Windsurf, Cline, Kiro, Qwen, Crush, goose, Factory, non installati); `wall.test.mjs` fallisce se un agente che conosce è
-  installato sul Mac senza una voce, così il prossimo non riapre il buco in silenzio (un agente che il test non conosce va
-  aggiunto lì). Confine che resta: chi scrive in un repo cambia il codice che quei file lanciano (test, configurazioni di
-  lint, script npm, `README.md`, che Topics mette nel contesto del progetto) e che il proprietario esegue di sua scelta, o
-  al commit tramite un hook già presente. Quel codice si guarda nel diff, come un contributo esterno, prima di committare
-  o eseguire. Una cartella costruita nella cartella
-  di lavoro e spostata nelle `paths` con un nome qualunque può portare dentro `.claude/` o `.husky/` di un repo
-  annidato: conta solo se qualcuno apre quella sottocartella come radice.
 - MCP per gruppo, dentro il muro: `rules.groups[].mcp` (`{"crm": {"type": "http", "url": "https://…"}}`) dà ai turni murati di quella chat solo quei server (solo http su https); gli altri gruppi restano a `{"mcpServers": {}}`. wall.mjs ammette `mcp__<nome>__*` solo per i nomi del turno (`JARVIS_WALL_MCP`). Il login OAuth si fa una volta con la stessa configurazione (`claude --strict-mcp-config --mcp-config '<json>'`, poi `/mcp`); `tools/mcp-auth-check.sh <nome> <url>` dice se il token c'è (exit 0). Con server nel turno anche `ENABLE_TOOL_SEARCH=false` (ToolSearch nel muro è negato: gli schemi entrano subito). Prova senza canale: `test-turn <chiave> group --config <file> --group-chat discord:<chat> "testo"`.
 - Citazioni `@` nei turni murati: `claude -p` allegherebbe da solo i file citati con `@"percorso"` o `@percorso`, senza strumenti e quindi senza wall.mjs (13/12: un ospite leggeva così qualunque file). Il motore lancia ogni turno murato con `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` (Claude Code 2.1.299+): claude riceve solo il percorso, e Read passa dal muro.
 - Proxy degli account (Switchboard): `ANTHROPIC_BASE_URL=http://127.0.0.1:3336` sta nell'ambiente del plist `com.jarvis.channels`. I turni `claude -p` partono con `--setting-sources ""` e non leggono l'`env` di `~/.claude/settings.json`: senza la variabile nel plist andavano diretti ad Anthropic (17/11, spia 3 del giro consumi: 0 chiamate di Jarvis su 73 dal proxy).

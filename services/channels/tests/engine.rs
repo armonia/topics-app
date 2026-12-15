@@ -242,6 +242,9 @@ async fn walled_cli() {
     let dirs = std::fs::read_to_string(reg.with_extension("dirs")).unwrap();
     assert_eq!(dirs, format!("{}\n{}", crm_work.display(), std::fs::canonicalize(&project).unwrap().display()), "cartelle del turno");
     assert!(!dirs.contains("non-c-e"), "{dirs}");
+    // the guest is told that the paths are read only, and how to work on a copy
+    let stdin = std::fs::read_to_string(reg.with_extension("stdin")).unwrap();
+    assert!(stdin.contains("Altre cartelle di questo gruppo, in sola lettura:") && stdin.contains("scrivere solo nella cartella di lavoro") && stdin.contains("git clone --no-hardlinks"), "{stdin}");
     // ToolSearch nel muro è negato: con un server gli schemi entrano subito, e le citazioni di file restano spente
     assert!(reg_env().lines().any(|l| l == "ENABLE_TOOL_SEARCH=false"), "schemi MCP caricati subito: {}", reg_env());
     assert!(reg_env().lines().any(|l| l == "CLAUDE_CODE_DISABLE_FILE_MENTIONS=1"), "{}", reg_env());
