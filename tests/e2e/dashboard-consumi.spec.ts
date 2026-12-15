@@ -255,6 +255,9 @@ test.describe("consumi in the dashboard", () => {
     await expect(detail).not.toContainText("jcode");
     await pane.getByTestId("hub-usage-project-rest").click();
     await expect(pane.getByTestId("hub-usage-project-row")).toHaveCount(6);
+    // The hub has a project literally named Jarvis: it is an ordinary project row, never a family or a breakdown part.
+    await expect(pane.locator('[data-testid="hub-usage-project-row"][data-project="Jarvis"]')).toBeVisible();
+    await expect(detail).not.toContainText(/jarvis/i);
 
     // Muse per folder: six rows, and the seventh behind the row that opens the rest.
     await expect(pane.getByTestId("hub-usage-muse-row")).toHaveCount(6);
