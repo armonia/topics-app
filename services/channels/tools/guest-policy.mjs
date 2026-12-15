@@ -8,7 +8,7 @@
 //   - Bash: gira in sandbox-exec col profilo di `seatbeltProfile`, che nega lettura e scrittura di default e apre solo
 //     i percorsi di sistema per eseguire i programmi e le cartelle del gruppo. Seatbelt controlla il percorso vero del
 //     file aperto, quindi un collegamento che porta fuori resta negato.
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 
@@ -270,13 +270,16 @@ export const CLAUDE_MACH = [];
 export const GH_MACH = ["com.apple.trustd.agent"];
 export function ghProfile({ dirs, state, gh = "/opt/homebrew/bin/gh" }) {
   const read = [...SYSTEM_READ, state, ...dirs];
+  // gh assente (un Mac senza Homebrew, Linux in CI): il profilo nomina il percorso com'è invece di far cadere il ponte,
+  // che senza indirizzo lasciava partire claude senza ponte
+  const ghReal = (() => { try { return realpathSync(gh); } catch { return gh; } })();
   return [
     "(version 1)",
     "(deny default)",
     "(allow process-fork)",
     "(allow sysctl-read)",
     "(allow signal (target self))",
-    `(allow process-exec ${lit([gh, realpathSync(gh)])})`,
+    `(allow process-exec ${lit([gh, ghReal])})`,
     `(allow file-read-metadata ${lit([...ancestors(read), ...SYSTEM_LINKS])})`,
     `(allow file-read* (literal "/") ${sub(SYSTEM_READ)} ${lit(SYSTEM_READ_FILES)} (literal "/private/etc/resolv.conf") (literal "/private/var/run/resolv.conf") ${sub(dirs)})`,
     `(allow file-map-executable ${sub(SYSTEM_READ)})`,
@@ -324,5 +327,18 @@ export function guestRun(cmd, { profilePath, broker = "", send = "", proxy = "",
   const dir = real && inside(real, dirs) ? real : work;
   // BG_NICE: zsh abbassa la priorità di ciò che va in background, e il sandbox glielo nega con un errore a ogni `&`
   const script = `setopt no_bg_nice\n/bin/mkdir -p "$TMPDIR" 2>/dev/null\n${cmd}`;
+  if (process.platform !== "darwin") return unconfinedRun(cmd, script, env, dir);
   return { file: "/usr/bin/sandbox-exec", args: ["-f", profilePath, "/bin/zsh", "-f", "-c", script], env, cwd: dir };
+}
+
+// Fuori da macOS non c'è sandbox-exec. Il motore lì rifiuta i turni murati salvo JC_ALLOW_UNCONFINED_GUESTS (prove, o
+// una macchina isolata per conto suo): solo allora il comando gira, senza sandbox ma con lo stesso ambiente a elenco;
+// senza la variabile si nega. zsh se c'è (lo script usa setopt), altrimenti sh senza le righe di zsh.
+function unconfinedRun(cmd, script, env, cwd) {
+  if (!process.env.JC_ALLOW_UNCONFINED_GUESTS) {
+    return { file: "/bin/sh", args: ["-c", "echo 'muro: su questo sistema il Bash degli ospiti non ha un sandbox' >&2; exit 126"], env, cwd };
+  }
+  const zsh = ["/bin/zsh", "/usr/bin/zsh"].find((p) => existsSync(p));
+  if (zsh) return { file: zsh, args: ["-f", "-c", script], env, cwd };
+  return { file: "/bin/sh", args: ["-c", `/bin/mkdir -p "$TMPDIR" 2>/dev/null\n${cmd}`], env, cwd };
 }

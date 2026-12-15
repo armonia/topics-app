@@ -285,6 +285,17 @@ pub fn supervise(dir: &Path) -> i32 {
         // «<indirizzo> [<proxy>]» su una riga: un ponte che stampa solo l'indirizzo lascia il proxy vuoto
         let mut words = url.split_whitespace();
         let (url, proxy) = (words.next().unwrap_or("").to_string(), words.next().unwrap_or("").to_string());
+        // un ponte morto all'avvio non stampa niente: il comando non parte senza il suo ponte (in CI su Linux il ponte
+        // cadeva e claude murato partiva con l'indirizzo vuoto)
+        if url.is_empty() {
+            let _ = p.kill();
+            let _ = p.wait();
+            let _ = std::fs::write(dir.join("err"), "ponte senza indirizzo: il giro non parte");
+            if let Some(mark) = &spec.reap_mark {
+                let _ = std::fs::remove_file(mark);
+            }
+            return finish(dir, 126);
+        }
         for a in main.args.iter_mut().chain(main.env.iter_mut().map(|(_, v)| v)) {
             *a = a.replace(BRIDGE_URL, &url).replace(BRIDGE_PROXY, &proxy);
         }

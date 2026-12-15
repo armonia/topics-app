@@ -2817,7 +2817,7 @@ pub fn walled_claude_env(work: &Path, cfg_dir: &Path, run: &Path) -> Vec<(String
         ("HOME", cfg_dir.display().to_string()),
         ("ZDOTDIR", zdot.display().to_string()),
         ("SHELL", "/bin/zsh".into()),
-        ("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin".into()),
+        ("PATH", walled_path()),
         ("LANG", "en_US.UTF-8".into()),
         ("TMPDIR", tmp.clone()),
         ("CLAUDE_CODE_TMPDIR", tmp),
@@ -2836,6 +2836,18 @@ pub fn walled_claude_env(work: &Path, cfg_dir: &Path, run: &Path) -> Vec<(String
         ("OPENSSL_CONF", "/private/etc/ssl/openssl.cnf".into()),
         ("SSL_CERT_FILE", "/private/etc/ssl/cert.pem".into()),
     ].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
+/// Il PATH del claude murato. Su macOS fisso: il sandbox di claude legge quelle cartelle. Altrove (solo con
+/// JC_ALLOW_UNCONFINED_GUESTS, niente sandbox) anche la cartella del `node` del servizio, che l'hook del muro chiama per
+/// nome: in CI node non sta in /usr/bin.
+fn walled_path() -> String {
+    const SYSTEM: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+    if cfg!(target_os = "macos") {
+        return format!("/opt/homebrew/bin:{SYSTEM}");
+    }
+    let node = which("node").and_then(|n| Path::new(&n).parent().map(|d| d.display().to_string()));
+    [node.as_deref(), Some("/usr/local/bin"), Some(SYSTEM)].into_iter().flatten().collect::<Vec<_>>().join(":")
 }
 
 /// Dove sta il codice che gira fuori dal muro: gli strumenti del muro, il binario, group-guard (la policy configurata).
