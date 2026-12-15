@@ -42,10 +42,10 @@ export interface DigestItem {
 /** Last-run statuses that mean the job is broken (`server/schedule/store.ts`). */
 const FAILED_RUN = new Set(["error", "timeout", "failed_to_start"]);
 
-export const GROUP_CHATS = "Chats";
-export const GROUP_WAITING = "Waiting";
-export const GROUP_AUTOMATIONS = "Automations";
-const GROUP_BOARD = "Board";
+export const GROUP_CHATS = "Chat";
+export const GROUP_WAITING = "In attesa";
+export const GROUP_AUTOMATIONS = "Automazioni";
+const GROUP_BOARD = "Altro";
 
 /** The suffix an agent puts on the option it recommends (board-base.ts, ask contract). */
 const RECOMMENDED_SUFFIX = /\s*\((?:consigliata|consigliato|recommended)\)\s*$/i; // allow-italian: the suffix agents write, matched by value

@@ -16,7 +16,8 @@ fn test_turn_prompt_uses_the_configured_owner_name() {
     let tools = dir.join("tools");
     std::fs::create_dir_all(&tools).unwrap();
     std::fs::write(tools.join("wall.mjs"), "// fake\n").unwrap();
-    std::fs::write(tools.join("bridge.mjs"), "console.log('http://127.0.0.1:9/');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n").unwrap();
+    // the bridge writes claude's sandbox profile (here: everything allowed, the claude is fake) and prints its addresses
+    std::fs::write(tools.join("bridge.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.JARVIS_CLAUDE_PROFILE, '(version 1)\\n(allow default)\\n');\nconsole.log('http://127.0.0.1:9/ http://127.0.0.1:8');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n").unwrap();
     std::fs::write(dir.join("engine.json"), format!(r#"{{"agents":{{"main":{{"workspace":"{0}"}}}},"policy":"{0}/policy.js"}}"#, dir.display())).unwrap();
     std::fs::write(dir.join("config.json"), r#"{"rules":{"owner_name":"Ada","owners":["whatsapp:+390000"]}}"#).unwrap();
     std::fs::write(dir.join("host-role"), "tutti").unwrap();
@@ -31,6 +32,7 @@ fn test_turn_prompt_uses_the_configured_owner_name() {
         .env("CLAUDE_BIN", &shim)
         .env("JC_ALLOW_UNCONFINED_GUESTS", "1")
         .env("JARVIS_CHANNELS_TOOLS", &tools)
+        .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
         .env("HOME", &dir)
         .output()
         .unwrap();
