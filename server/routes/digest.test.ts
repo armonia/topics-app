@@ -77,10 +77,10 @@ describe("digest routes", () => {
   test("preview renders without sending; send keeps the numbers; reply 'ok' answers the open question like the button", async () => {
     const { card, asked, session, sent, hit, db } = await setup();
     const preview = await hit("GET", "/api/digest/preview");
-    expect(preview.body.text).toStartWith("Digest 09/12 09:10 · 1 decision · 1 queued");
+    expect(preview.body.text).toStartWith("Punto (nuovo, da Topics) 09/12 09:10\nDecisioni per te: rispondi col numero (1). In coda: 1.");
     expect(preview.body.text).toMatch(/^1\.1 Release the build: .*Release now\?$/m);
-    expect(preview.body.text).toContain("(recommended: Release)");
-    expect(preview.body.text).toContain("Automations failing: 1");
+    expect(preview.body.text).toContain("(consigliata: Release)");
+    expect(preview.body.text).toContain("Automazioni in errore: 1");
     expect(sent).toHaveLength(0);
 
     const send = await hit("POST", "/api/digest/send");
