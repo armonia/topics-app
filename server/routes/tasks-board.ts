@@ -994,12 +994,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           && body?.superseded !== true && !isPublishActionLabel(said)) {
           const held = holdForLand(cur);
           if (held) return held;
-          // Merge switch on: "approve anyway" overrides a red, not the land. The card stays in review and the
-          // land closes it once main confirms it.
+          // Merge switch on: "approve anyway" overrides a red, not the land (the land closes the card).
           if (hasCodeToLand(cur) && !isLandActionLabel(said)) {
             enqueueLand(bReview.projectId, bReview.taskId, { force: true, signer });
-            const fresh = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
-            return json(fresh, 202);
+            return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur, 202);
           }
         }
         if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
@@ -1136,14 +1134,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             }).id;
           } catch { rejectCommentId = null; }
         }
-        // The verdict goes in BEFORE the decision: the service refuses to close a branch that is not on main
-        // unless the person said it never will be.
+        // Before the decision: the service only closes a branch off main when it is declared superseded.
         if (decision === "approve" && body?.superseded === true) {
-          try {
-            svc.recordLandingState({
-              taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString(),
-            });
-          } catch { /* la decisione conta piu' del suo timbro */ }
+          try { svc.recordLandingState({ taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString() }); } catch { /* the decision matters more than its stamp */ }
         }
         const prevStatus = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task.status;
         const task = svc.reviewDecision({
@@ -1724,8 +1717,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (heldForCi) delete parsed.patch.status;
           // With the merge switch on, Done is the land's verdict, not the drag's: a card with code to land
           // stays in review and the land closes it once main confirms it (a failed land leaves it there).
-          const heldForLand = !heldForCi && parsed.patch.status === "done" && prevStatus === "review"
-            && autoMergeOn && !!prevTask && hasCodeToLand(prevTask);
+          const heldForLand = !heldForCi && parsed.patch.status === "done" && prevStatus === "review" && autoMergeOn && !!prevTask && hasCodeToLand(prevTask);
           if (heldForLand) delete parsed.patch.status;
           let task = Object.keys(parsed.patch).length
             ? svc.update({ taskId, actor: "human", by: signer, projectId, origin: actionOrigin, patch: parsed.patch })
