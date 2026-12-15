@@ -1367,6 +1367,9 @@ jobs:
             echo "::warning title=Latenze non misurate::Il banco si e' astenuto su questo runner (tubo fuori scala). Questo verde NON dice niente sulle latenze: rimisura a macchina ferma."
             exit 0
           fi
+          if [ "$rc" -eq 0 ]; then
+            bunx spec-flow check-perf || rc=$?
+          fi
           exit "$rc"
 
       # LA BASELINE DEL RUNNER, quando non c'e' ancora.

@@ -56,6 +56,8 @@ import { dirname, join, resolve } from "node:path";
 
 const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), "..");
 const SPEC = "tests/e2e/ink-latency.spec.ts";
+/** Second measurement, on a seeded workspace; it merges its gestures into the same result file, so the two run serially. */
+const SCALE_SPEC = "tests/e2e/ink-scale.spec.ts";
 const BUDGET_PATH = join(REPO_ROOT, "tests/e2e/ink-budget.json");
 const RESULT_PATH = join(REPO_ROOT, "test-results/ink-latency.json");
 
@@ -64,6 +66,10 @@ const GESTURES: Array<{ key: string; label: string; answer: string }> = [
   { key: "card", label: "open a card", answer: "the card's title in the drawer" },
   { key: "tab", label: "switch tab", answer: "the other chat's message" },
   { key: "send", label: "send a message", answer: "the sent message in the list" },
+  { key: "topic-open", label: "switch to an open topic (1000-topic seed)", answer: "that chat's last message" },
+  { key: "topic-fresh", label: "switch to a never-opened topic (1000-topic seed)", answer: "that chat's last message" },
+  { key: "cmdk-open", label: "open the command palette (1000-topic seed)", answer: "the palette dialog" },
+  { key: "cmdk-filter", label: "type a query in the palette (1000-topic seed)", answer: "the first filtered result" },
 ];
 
 /** Over budget, or invoked wrong: the run stops. */
@@ -134,7 +140,7 @@ function main(): number {
         ? `Measuring with a ${stallMs}ms main-thread stall on every gesture…`
         : "Measuring…",
     );
-    const run = spawnSync("npx", ["playwright", "test", SPEC, "--reporter=dot"], {
+    const run = spawnSync("npx", ["playwright", "test", SPEC, SCALE_SPEC, "--workers=1", "--reporter=dot"], {
       cwd: REPO_ROOT,
       env,
       stdio: ["ignore", "inherit", "inherit"],
