@@ -22,6 +22,7 @@ pub mod fuso;
 pub mod outbox;
 pub mod owner_beat;
 pub mod policy;
+pub mod primary_lease;
 pub mod promises;
 pub mod quota;
 pub mod route;
