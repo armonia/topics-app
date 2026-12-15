@@ -159,9 +159,14 @@ fn words(s: &str) -> std::collections::HashSet<String> {
     s.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 5).map(str::to_lowercase).collect()
 }
 
-/// The open thread a message written in the main channel continues, with its title: a thread with a job still running for
-/// the same person, or the thread where the last answer to that person went when the message shares a topic word with its
-/// title or is a short follow-up written within `FOLLOW_UP_MS`. None: a new discourse, which gets its own thread.
+/// The open thread a message written in the main channel continues, with its title. A thread is taken only when the
+/// message belongs to it: it shares a topic word with the title, or it is short (a status question has no topic of its
+/// own) and written within `FOLLOW_UP_MS` of the last answer there. The thread of a job still running for the same
+/// person stays a candidate however old the last answer: a short message continues it, and so does any message while
+/// that person carries the conversation from the main channel (the last answer, in that thread within `FOLLOW_UP_MS`,
+/// was to a message they wrote in the channel: 09/12). A running job alone is no topic: on 15/12 a guest who had been
+/// talking inside the thread of an eleven-hour job asked something new in the channel, and the answer went into that
+/// thread. None: a new discourse, which gets its own thread.
 pub fn continuing(db: &Db, channel: &str, chat: &str, sender: &str, said: &str, now: i64) -> Option<(String, String)> {
     if sender.is_empty() {
         return None;
@@ -173,32 +178,45 @@ pub fn continuing(db: &Db, channel: &str, chat: &str, sender: &str, said: &str, 
             .ok()?;
         q.query_map((channel, chat, sender), |r| r.get(0)).ok()?.filter_map(Result::ok).collect()
     };
-    if let Some(t) = running.into_iter().find(|t| !closed(db, t)) {
-        let title = title_of(db, &t);
-        return Some((t, title));
-    }
-    let last: Option<(String, i64)> = db
+    // the last answer to this person in a thread of this chat, with the key of the turn it answered: the key ends with
+    // the thread their message was written in, empty for the main channel
+    let last: Option<(String, i64, String)> = db
         .lock()
         .unwrap()
         .query_row(
             &format!(
-                "SELECT o.thread, o.created FROM outbox o JOIN turns t ON t.id = CAST(substr(o.origin, instr(o.origin, ':') + 1) AS INTEGER)
+                "SELECT o.thread, o.created, t.key FROM outbox o JOIN turns t ON t.id = CAST(substr(o.origin, instr(o.origin, ':') + 1) AS INTEGER)
                  WHERE o.channel = ?1 AND o.chat = ?2 AND o.thread IS NOT NULL AND o.thread <> '' AND o.created >= ?3 AND o.status NOT IN {DEAD}
                  AND (o.origin LIKE 'turno:%' OR o.origin LIKE 'invio:%' OR o.origin LIKE 'manda:%') AND json_extract(t.meta, '$.sender_id') = ?4
                  ORDER BY o.id DESC LIMIT 1"
             ),
             (channel, chat, now - SENDER_WINDOW_MS, sender),
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .ok();
-    let (thread, at) = last?;
+    let short = !said.trim().is_empty() && said.split_whitespace().count() <= FOLLOW_UP_WORDS;
+    let on_topic = |title: &str| !words(said).is_disjoint(&words(title));
+    let carried = |thread: &str| last.as_ref().is_some_and(|(t, at, key)| t == thread && now - at <= FOLLOW_UP_MS && key.ends_with(':'));
+    let jobs: Vec<(String, String)> = running
+        .into_iter()
+        .filter(|t| !closed(db, t))
+        .map(|t| {
+            let title = title_of(db, &t);
+            (t, title)
+        })
+        .collect();
+    if let Some(hit) = jobs.iter().find(|(t, title)| on_topic(title) || carried(t)) {
+        return Some(hit.clone());
+    }
+    if let Some(newest) = jobs.into_iter().next().filter(|_| short) {
+        return Some(newest);
+    }
+    let (thread, at, _) = last?;
     if closed(db, &thread) {
         return None;
     }
     let title = title_of(db, &thread);
-    let shared = !words(said).is_disjoint(&words(&title));
-    let short_follow_up = !said.trim().is_empty() && said.split_whitespace().count() <= FOLLOW_UP_WORDS && now - at <= FOLLOW_UP_MS;
-    (shared || short_follow_up).then_some((thread, title))
+    (on_topic(&title) || (short && now - at <= FOLLOW_UP_MS)).then_some((thread, title))
 }
 
 /// Il thread (vero o ancora segnaposto) in cui lo stesso lavoro ha scritto per ultimo in questa chat. Prima di aprire

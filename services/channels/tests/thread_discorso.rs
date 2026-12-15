@@ -383,6 +383,77 @@ async fn a_short_follow_up_continues_but_a_new_question_opens_its_own_thread() {
     assert_eq!(d.opened.lock().unwrap().len(), 2, "the new question opens its own thread");
 }
 
+/// A turn of a guest (sender 1545, not the owner) for a message written where `key` says: the main channel
+/// (`discord:100:`) or a thread (`discord:100:<thread>`).
+fn guest_turn(db: &Db, key: &str, msg: &str, text: &str) -> i64 {
+    let thread = key.rsplit(':').next().filter(|t| !t.is_empty());
+    let meta = format!(r#"{{"owner":false,"sender_id":"1545","msg_id":"{msg}"}}"#);
+    let c = db.lock().unwrap();
+    c.execute("INSERT INTO turns (key, channel, chat, thread, chat_type, text, status, created, meta) VALUES (?1, 'discord', '100', ?2, 'group', ?3, 'pending', 1000000, ?4)", (key, thread, text, meta)).unwrap();
+    c.last_insert_rowid()
+}
+
+/// The morning of 15/12 in a work channel: the answer to the guest opened thread t1 on his message, a job of his
+/// kept running in it for hours, and he went on talking INSIDE the thread.
+async fn guest_busy_in_a_thread_with_a_running_job() -> (Db, Arc<FakeDiscord>, Arc<Outbox>, Arc<AtomicI64>) {
+    let (db, d, ob, now) = setup_at(1_000_000);
+    let t0 = guest_turn(&db, "discord:100:", "500", "Metti online la rubrica");
+    ob.enqueue(msg("100", None, "è online (CI verde su main, pagina risponde 200). Puoi provare la rubrica", &format!("turno:{t0}")));
+    ob.tick().await;
+    db.lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', '100', 't1', 'group', 'agent', 'a1', 'App clienti (PWA documenti + push)', '{\"sender_id\":\"1545\"}', 1000000)",
+            [t0],
+        )
+        .unwrap();
+    now.fetch_add(10 * 60_000, Ordering::SeqCst);
+    let t1 = guest_turn(&db, "discord:100:t1", "501", "No ho il mio export, dammi credenziali per entrare nel mio studio e dimmi come scaricare l'app sul telefono");
+    ob.enqueue(msg("100", Some("t1"), "Credenziali in privato, l'app si installa dal link", &format!("turno:{t1}")));
+    ob.tick().await;
+    (db, d, ob, now)
+}
+
+/// 15/12, a work channel: 18 minutes after his last message in that thread the guest wrote in the main channel
+/// about something else (sharing the screen of the studio PC). The answer went into the old thread, with a pointer in
+/// the channel, only because his job was still running there. A running job does not make every message of its
+/// person a follow-up: a long message on another topic, written outside the thread they were using, gets its own.
+/// @covers CHTHREAD-01
+#[tokio::test]
+async fn a_new_request_beside_a_running_job_opens_its_own_thread() {
+    let (db, d, ob, now) = guest_busy_in_a_thread_with_a_running_job().await;
+    now.fetch_add(18 * 60_000, Ordering::SeqCst);
+    let t = guest_turn(&db, "discord:100:", "502", "Jarvis devo vedere una cosa sul pc fisico nello studio che ho un problema tecnico come possiamo condividere lo schermo lo schermo insieme a te?");
+    ob.enqueue(msg("100", None, "Lo schermo dal vivo non lo vedo: mandami uno screenshot", &format!("turno:{t}")));
+    ob.tick().await;
+    let anchored = d.anchored.lock().unwrap().clone();
+    assert_eq!(anchored.last(), Some(&("100".to_string(), "502".to_string())), "the answer hangs under the new message: {anchored:?}");
+    let s = d.sent.lock().unwrap().clone();
+    assert_eq!(s.last().map(|(_, th, _)| th.clone()), Some(Some("t2".to_string())), "{s:?}");
+    assert!(!s.iter().any(|(_, th, text)| th.is_none() && text.starts_with("↪️")), "no pointer to the old thread: {s:?}");
+}
+
+/// Same morning, same running job: a long message on the same work (it names the rubrica of the thread title) and,
+/// hours later, a status question with no topic of its own still continue the job's thread, with their pointer.
+/// @covers CHTHREAD-01
+#[tokio::test]
+async fn a_follow_up_on_the_same_work_beside_a_running_job_continues_its_thread() {
+    let (db, d, ob, now) = guest_busy_in_a_thread_with_a_running_job().await;
+    now.fetch_add(18 * 60_000, Ordering::SeqCst);
+    let t = guest_turn(&db, "discord:100:", "502", "La rubrica non mi fa aggiungere i contatti delle aziende che ho esportato, puoi controllare cosa non va?");
+    ob.enqueue(msg("100", None, "Controllo l'import della rubrica", &format!("turno:{t}")));
+    ob.tick().await;
+    now.fetch_add(3 * 3_600_000, Ordering::SeqCst);
+    let t = guest_turn(&db, "discord:100:", "503", "A che punto sei?");
+    ob.enqueue(msg("100", None, "Quasi finito", &format!("turno:{t}")));
+    ob.tick().await;
+    let opened = d.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1, "no new thread: {opened:?}");
+    let s = d.sent.lock().unwrap().clone();
+    assert_eq!(s.iter().filter(|(_, th, _)| th.as_deref() == Some("t1")).count(), 4, "{s:?}");
+    assert_eq!(s.iter().filter(|(_, th, text)| th.is_none() && text.starts_with("↪️")).count(), 2, "{s:?}");
+}
+
 /// A progress line of a job registered without a thread follows the thread its turn answers in, not the main channel.
 /// @covers CHTHREAD-02
 #[tokio::test]
