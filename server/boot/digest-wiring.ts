@@ -21,6 +21,14 @@ export interface DigestWiringDeps {
   tasksRouter: RouteHandler;
 }
 
+/** The project as a person reads it: its name, never its id or slug. Legacy ids carry a random suffix, so the bare slug is tried too. */
+export function projectLabel(ctx: Pick<AppContext, "projectStore">, projectId: string): string {
+  const all = ctx.projectStore.list();
+  const bare = projectId.replace(/-[a-z0-9]{5,7}$/, "");
+  const hit = ctx.projectStore.get(projectId) ?? all.find((p) => p.slug === projectId || p.slug === bare || p.name === bare);
+  return hit?.name ?? "";
+}
+
 export function bootDigest(ctx: AppContext, deps: DigestWiringDeps) {
   const digest = createDigestService({
     settings: deps.scheduleDelivery.settings,
@@ -29,7 +37,7 @@ export function bootDigest(ctx: AppContext, deps: DigestWiringDeps) {
       const got = createTaskService(ctx.db).get(taskId);
       if (!got?.task) return null;
       const projectId = got.task.projectId;
-      return { projectId, group: ctx.projectStore.get(projectId)?.name ?? projectId, question: cardQuestionOf(got.comments) };
+      return { projectId, group: projectLabel(ctx, projectId), question: cardQuestionOf(got.comments) };
     },
     jobs: () => deps.scheduledJobs.list(),
     stateFile: instanceEntryPath(DIGEST_STATE, { appDataDir: ctx.APP_DATA_DIR }),
