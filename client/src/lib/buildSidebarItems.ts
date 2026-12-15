@@ -568,7 +568,10 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       // window (detachedTopicIds) is the fifth; a live sub-agent is the sixth —
       // same `||` escape pattern.
       // Closed inside the window and not archived: a closed row (lib/closedRows.ts).
-      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && !!opts.closedProjectChatIds?.has(t.id);
+      // A chat created for the person (`listed`: a hand-off, a topic opened with
+      // its first message) is a closed row too while nothing holds it open, so
+      // work started on their behalf shows up without opening it by hand.
+      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && (!!opts.closedProjectChatIds?.has(t.id) || !!t.listed);
       if (!t.archived && !hasInternalTab && !hasTopLevelTab && notificationCount === 0 && !pinnedIds.has(t.id) && !detachedTopicIds.has(t.id) && !subAgentsHold && !chatClosed) continue;
       // Sfissandola, resta qualcosa a tenerla su? Per una chat ARCHIVIATA no,
       // qualunque cosa abbia aperta: la taglia il filtro qui sopra (`:413`),
