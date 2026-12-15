@@ -306,6 +306,7 @@ caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT
 - **GIVEN** l'orologio di sistema del Mac avanti di 10 s rispetto al server
 - **WHEN** il Mac fa `primary claim`
 - **THEN** SHALL aspettare lo stesso ETag fermo per lease più margine sul proprio tempo trascorso, e il server SHALL aver smesso di agire prima che il Mac inizi
+- **AND** chi fa `claim` SHALL contare l'ETag fermo da quando la sua lettura ha risposto, non da quando è partita, e SHALL aspettare che lease più margine siano passati su tutti e due i suoi orologi (quello che conta la sospensione e quello di sistema); se i due divergono di oltre 5 s, SHALL ripartire da capo
 
 #### Scenario: sospensione del guest oltre la lease
 - **GIVEN** il sistema del principale sospeso per 10 minuti, mentre `CLOCK_MONOTONIC` non avanza
