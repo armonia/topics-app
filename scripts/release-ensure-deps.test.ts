@@ -1,6 +1,8 @@
 /**
  * A release whose node_modules got emptied must be reinstalled before the server boots,
  * instead of crash-looping on "Cannot find module" (card aeb2c71f).
+ * @covers RELDEPS-01
+ *
  * Runs the real script against a fake release with a local file: dependency (offline).
  */
 import { describe, it, expect } from "bun:test";
