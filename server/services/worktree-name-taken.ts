@@ -9,6 +9,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { readBranchLives } from "./finished-branches-on-origin";
+import { generateWorktreeName } from "../utils/worktree-naming";
 
 type Db = { prepare(sql: string): { all(): unknown[] } };
 
@@ -29,4 +30,10 @@ export function makeNameTaken(db: Db | undefined, repoPath: string): (name: stri
     }
     return false;
   };
+}
+
+/** A new name for a project's worktree: none of its worktrees' names, no name `makeNameTaken` finds taken. */
+export function freeWorktreeName(db: Db | undefined, repoPath: string | undefined, existing: { has(name: string): boolean }): string {
+  const taken = repoPath ? makeNameTaken(db, repoPath) : () => false;
+  return generateWorktreeName({ has: (n) => existing.has(n) || taken(n) });
 }

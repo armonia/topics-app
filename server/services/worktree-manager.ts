@@ -33,11 +33,8 @@ import type { AppContext } from "../types";
 import type { Worktree } from "../types";
 import type { WorktreeStore } from "./worktree-store";
 import type { ProjectStore } from "./project-store";
-import {
-  generateWorktreeName,
-  isValidWorktreeName,
-} from "../utils/worktree-naming";
-import { makeNameTaken } from "./worktree-name-taken";
+import { isValidWorktreeName } from "../utils/worktree-naming";
+import { freeWorktreeName } from "./worktree-name-taken";
 import { makeSerialQueue } from "../lib/serial-queue";
 import { isInsideDir } from "../lib/path-containment";
 import { removalMeansAlive, worktreeGitArgs } from "./worktree-platform";
@@ -380,10 +377,7 @@ export function createWorktreeManager(
       return requested;
     }
     const existing = deps.worktreeStore.listNamesForProject(projectId);
-    const repo = deps.projectStore.get(projectId)?.path;
-    // Also skip names whose `topics/<name>` branch a card or the repo already has.
-    const taken = repo ? makeNameTaken(ctx.db, repo) : () => false;
-    return generateWorktreeName({ has: (n) => existing.has(n) || taken(n) });
+    return freeWorktreeName(ctx.db, deps.projectStore.get(projectId)?.path, existing);
   }
 
   async function create(input: CreateWorktreeInput): Promise<Worktree> {

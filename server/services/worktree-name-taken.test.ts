@@ -1,10 +1,14 @@
-/** A generated worktree name skips branches a finished card or the repo already owns. */
+/**
+ * A generated worktree name skips branches a finished card or the repo already owns.
+ *
+ * @covers WORKTREE-02
+ */
 import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { makeNameTaken } from "./worktree-name-taken";
+import { freeWorktreeName, makeNameTaken } from "./worktree-name-taken";
 import { generateWorktreeName } from "../utils/worktree-naming";
 import { freshDb } from "./tasks-test-db";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -22,6 +26,8 @@ test("name of a finished card's branch or an existing local branch is taken", ()
     expect(taken("harmonic-hammer")).toBe(true);
     expect(taken("local-one")).toBe(true);
     expect(taken("free-name")).toBe(false);
+    // the project's own worktree names stay taken too
+    expect(freeWorktreeName(db as never, dir, { has: () => true })).toMatch(/-[0-9a-f]{4}$/);
     // every plain pair is "taken": the generator must fall back to the hex suffix
     expect(generateWorktreeName({ has: (x) => /^[a-z]+-[a-z]+$/.test(x) })).toMatch(/^[a-z]+-[a-z]+-[0-9a-f]{4}$/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
