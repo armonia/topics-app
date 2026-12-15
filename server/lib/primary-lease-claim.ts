@@ -7,14 +7,17 @@
 import type { ElapsedClocks } from "./primary-lease-clocks";
 import type { LeaseObject, LeaseStore, LeaseWrite } from "./primary-lease-store";
 import {
-  callStore, elapsedSince, markNow, PrimaryLease, STORE_TIMEOUT_MS, TICK_MS, WINDOW_MS, LEASE_MS,
+  callStore, elapsedSince, markNow, PrimaryLease, STORE_TIMEOUT_MS, TICK_MS, LEASE_MS, windowPassed,
   type ClockMark, type PrimaryLeaseDeps,
 } from "./primary-lease";
+import { PROCESS_NONCE } from "./primary-lease-instance";
 
 export interface ClaimDeps {
   store: LeaseStore;
   clocks: ElapsedClocks | null;
   machineId: string;
+  /** The process that claims (default: the running one); written in every object it sends. */
+  nonce?: string;
   /** Waits that many ms; the CLI passes a real sleep, tests advance fake clocks. */
   sleep: (ms: number) => Promise<void>;
   pollMs?: number;
@@ -31,10 +34,10 @@ export type ClaimOutcome =
  * `primary claim`: wait until the same ETag stayed still for lease + margin on
  * this machine's own elapsed time (unless `force`, by hand), then write the
  * next epoch the in-progress state with `If-Match` on it. Of two claims on the same ETag
- * only one write lands; the other stops before touching anything.
- * @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease.
+ * only one write lands; the other stops before touching anything. `minEpoch`
+ * keeps the lease epoch level with the role's when the role is already ahead.
  */
-export async function claimPrimaryLease(deps: ClaimDeps, opts: { force?: boolean } = {}): Promise<ClaimOutcome> {
+export async function claimPrimaryLease(deps: ClaimDeps, opts: { force?: boolean; minEpoch?: number } = {}): Promise<ClaimOutcome> {
   const { store, clocks } = deps;
   if (!clocks) return { ok: false, reason: "no_clock" };
   const timeout = deps.storeTimeoutMs ?? STORE_TIMEOUT_MS;
@@ -57,16 +60,21 @@ export async function claimPrimaryLease(deps: ClaimDeps, opts: { force?: boolean
       if (still.diverged) watch = { ...watch, since: markNow(clocks) };
       // Both clocks past the window (the larger, as the spec counts; the slower, so a wall
       // step below the tolerance cannot shorten the wait).
-      else if (opts.force || (still.elapsedMs >= WINDOW_MS && still.slowestMs >= WINDOW_MS)) break;
+      else if (opts.force || windowPassed(still)) break;
     }
     await deps.sleep(pollMs);
   }
   const prior = watch!;
-  const next: LeaseObject = { epoch: prior.lease.epoch + 1, machineId: deps.machineId, state: "in_corso", seq: prior.lease.seq + 1, from: prior.lease.from && prior.lease.state === "in_corso" ? prior.lease.from : prior.lease.machineId };
+  const stalled = !!prior.lease.from && prior.lease.state === "in_corso";
+  const fromNonce = stalled ? prior.lease.fromNonce : prior.lease.nonce;
+  const next: LeaseObject = {
+    epoch: Math.max(prior.lease.epoch + 1, opts.minEpoch ?? 0), machineId: deps.machineId, state: "in_corso", seq: prior.lease.seq + 1,
+    nonce: deps.nonce ?? PROCESS_NONCE, from: stalled ? prior.lease.from : prior.lease.machineId, ...(fromNonce ? { fromNonce } : {}),
+  };
   return beginTransfer(deps, prior.etag, next);
 }
 
-/** The receiver of a planned switch picks up the the in-progress state the holder wrote for it, renewing it at once. @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease. */
+/** The receiver of a planned switch picks up the in-progress state the holder wrote for it, renewing it at once. @knipignore consumed by the planned switch over the lease, which follows track T23 (the switch is refused while the lease is on). */
 export async function adoptTransfer(deps: Omit<ClaimDeps, "sleep">): Promise<ClaimOutcome> {
   const { store, clocks } = deps;
   if (!clocks) return { ok: false, reason: "no_clock" };
@@ -75,7 +83,7 @@ export async function adoptTransfer(deps: Omit<ClaimDeps, "sleep">): Promise<Cla
   if (res.value.kind === "missing") return { ok: false, reason: "missing_object" };
   const { etag, lease } = res.value;
   if (lease.machineId !== deps.machineId || lease.state !== "in_corso") return { ok: false, reason: "lost_race" };
-  return beginTransfer(deps, etag, { ...lease, seq: lease.seq + 1 });
+  return beginTransfer(deps, etag, { ...lease, seq: lease.seq + 1, nonce: deps.nonce ?? PROCESS_NONCE });
 }
 
 async function beginTransfer(deps: Omit<ClaimDeps, "sleep">, ifMatch: string, next: LeaseObject): Promise<ClaimOutcome> {
@@ -110,6 +118,9 @@ export class LeaseTransfer {
 
   get epoch(): number { return this.lease.epoch; }
 
+  /** The process this transfer writes as; the holder `finish` returns keeps it. */
+  get nonce(): string { return this.deps.nonce ?? PROCESS_NONCE; }
+
   /** Never: the DB is written only by the holder `finish` returns. */
   mayWriteDb(): false { return false; }
 
@@ -127,10 +138,10 @@ export class LeaseTransfer {
 
   /** Writes the done state; on success (an answer, or the exact body found on the store after a late one) the returned holder is the primary. Null when the ETag moved (the old primary resumed). */
   async finish(holderDeps: Omit<PrimaryLeaseDeps, "store" | "clocks" | "machineId">): Promise<PrimaryLease | null> {
-    const done = await this.write({ epoch: this.lease.epoch, machineId: this.deps.machineId, state: "fatto", seq: this.lease.seq + 1 });
+    const done = await this.write({ epoch: this.lease.epoch, machineId: this.deps.machineId, state: "fatto", seq: this.lease.seq + 1, nonce: this.nonce });
     if (!done) return null;
     return PrimaryLease.fromTransfer(
-      { ...holderDeps, store: this.deps.store, clocks: this.deps.clocks, machineId: this.deps.machineId },
+      { ...holderDeps, store: this.deps.store, clocks: this.deps.clocks, machineId: this.deps.machineId, nonce: this.nonce },
       { epoch: this.lease.epoch, seq: this.lease.seq, etag: this.etag, mark: done },
     );
   }
@@ -142,11 +153,12 @@ export class LeaseTransfer {
     const timeout = this.deps.storeTimeoutMs ?? STORE_TIMEOUT_MS;
     const res = await callStore(clocks, timeout, (s) => this.deps.store.write(next, { ifMatch: this.etag }, s));
     let etag: string | null = res.ok && res.value.kind === "written" ? res.value.etag : null;
-    if (!res.ok) {
-      const key = bodyKey(next);
-      if (!this.unanswered.has(key)) this.unanswered.set(key, mark);
-      // No answer in time: the write may have landed. The exact body we sent, at our epoch
-      // and under our machine, means it did and nobody wrote after it; anything else, it did not.
+    const key = bodyKey(next);
+    if (!res.ok && !this.unanswered.has(key)) this.unanswered.set(key, mark);
+    // No answer in time, or a 412 on a retry of a body an earlier send left unanswered (that send
+    // landed and moved the ETag): the exact body we sent, at our epoch, machine and nonce, means it
+    // landed and nobody wrote after it; anything else, it did not.
+    if (!res.ok || (res.value.kind === "conflict" && this.unanswered.has(key))) {
       const read = await callStore(clocks, timeout, (s) => this.deps.store.read(s));
       if (read.ok && read.value.kind === "found" && sameLease(read.value.lease, next)) etag = read.value.etag;
     }
@@ -163,14 +175,14 @@ export class LeaseTransfer {
 }
 
 function bodyKey(l: LeaseObject): string {
-  return JSON.stringify([l.epoch, l.machineId, l.state, l.seq, l.from ?? null]);
+  return JSON.stringify([l.epoch, l.machineId, l.state, l.seq, l.from ?? null, l.nonce ?? null, l.fromNonce ?? null]);
 }
 
 function sameLease(a: LeaseObject, b: LeaseObject): boolean {
-  return a.epoch === b.epoch && a.machineId === b.machineId && a.state === b.state && a.seq === b.seq && (a.from ?? null) === (b.from ?? null);
+  return bodyKey(a) === bodyKey(b);
 }
 
-/** The very first object, by hand only: `If-None-Match: *`, so it never overwrites one that exists. @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease. */
+/** The very first object, by hand only: `If-None-Match: *`, so it never overwrites one that exists. @knipignore run by hand when the lease is first set up; no command wraps it yet. */
 export async function initializeLease(store: LeaseStore, machineId: string, epoch: number, signal: AbortSignal = AbortSignal.timeout(STORE_TIMEOUT_MS)): Promise<LeaseWrite> {
   return store.write({ epoch, machineId, state: "fatto", seq: 0 }, { ifNoneMatch: "*" }, signal);
 }

@@ -32,10 +32,12 @@
  * The side of the machine that takes over (claim, planned transfer, first
  * object) lives in `primary-lease-claim.ts`.
  *
- * What this module does NOT do yet (track T23): feed `getPrimaryRole()`. The
- * API below is what those call sites will read.
+ * Track T23: this lease feeds `getPrimaryRole().isPrimary()` (`attachLease` in
+ * `primary-role.ts`), the one place every caller reads the role from. "This
+ * object is mine" is machine AND process nonce (`primary-lease-instance.ts`).
  */
 import { systemClocks, type ElapsedClocks } from "./primary-lease-clocks";
+import { PROCESS_NONCE } from "./primary-lease-instance";
 import {
   createS3LeaseStore, leaseConfigFromEnv, parseCredentials, type LeaseObject, type LeaseStore,
 } from "./primary-lease-store";
@@ -101,6 +103,17 @@ export function elapsedSince(clocks: ElapsedClocks, mark: ClockMark): { elapsedM
 }
 
 /**
+ * A wait for a still ETag is over: the window passed on BOTH clocks. The larger
+ * is how the spec counts; the slower makes sure a forward step of the wall
+ * clock below the divergence tolerance cannot shorten the wait. One rule for
+ * the claim, the resigned holder and the retired one (the spec scenario of the
+ * clocks 10 s apart).
+ */
+export function windowPassed(still: { elapsedMs: number; slowestMs: number }): boolean {
+  return still.elapsedMs >= WINDOW_MS && still.slowestMs >= WINDOW_MS;
+}
+
+/**
  * `ended` is taken once the answer is in: what the answer shows was already on
  * the store at that point. A first sight of an ETag uses it, never the start of
  * the call, which can precede the write the answer shows by the whole call.
@@ -143,6 +156,8 @@ export async function withEffectTimeout<T>(timeoutMs: number, run: (signal: Abor
 /** One send, at most once (WhatsApp, Discord). `id` must come from the logical message, so a second primary rebuilding it gets the same one. */
 export interface OutgoingSend {
   id: string;
+  /** Synchronous DB read of the row with this id: its state, or null when there is none. A row of any state means it never goes again. */
+  rowState(id: string): string | null;
   /** Synchronous DB write of the row with this id in state "sending". */
   recordSending(id: string): void;
   /** The send itself. `idempotencyKey` goes where the channel takes one (Discord `nonce` with `enforce_nonce`). */
@@ -154,13 +169,13 @@ export interface OutgoingSend {
 export type LeaseSendOutcome =
   | { outcome: "sent" }
   | { outcome: "uncertain"; error: string }
-  | { outcome: "refused"; reason: EffectRefusal | "not_confirmed_on_store"; rowWritten: boolean };
+  | { outcome: "refused"; reason: EffectRefusal | "not_confirmed_on_store" | "already_recorded"; rowWritten: boolean };
 
 /**
  * After a change of primary: the sends whose row says "sending" or
  * "uncertain" are NOT sent again, by the new primary either. They become
  * warnings for a person.
- * @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease.
+ * @knipignore consumed by jarvis-channels, outside this repo, once it reads the lease (after track T23).
  */
 export function sendsToReview<T extends { id: string; state: string }>(rows: T[]): T[] {
   return rows.filter((r) => r.state === "sending" || r.state === "uncertain");
@@ -172,6 +187,10 @@ export interface PrimaryLeaseDeps {
   /** Null on Windows or without FFI: never valid, and the store is never touched. */
   clocks: ElapsedClocks | null;
   machineId: string;
+  /** This process (default: the nonce of the running process). */
+  nonce?: string;
+  /** The nonce of the previous process of this same data folder, once that process is gone: its object is ours at boot. */
+  predecessorNonce?: string | null;
   onAlarm?: (alarm: LeaseAlarm) => void;
   /** The lease became held (at boot, after a resume, after a finished transfer). */
   onAcquired?: (epoch: number) => void;
@@ -211,8 +230,10 @@ export class PrimaryLease {
   private ticking = false;
   private readonly storeTimeoutMs: number;
   private readonly effectTimeoutMs: number;
+  readonly nonce: string;
 
   constructor(private readonly deps: PrimaryLeaseDeps) {
+    this.nonce = deps.nonce ?? PROCESS_NONCE;
     this.storeTimeoutMs = deps.storeTimeoutMs ?? STORE_TIMEOUT_MS;
     this.effectTimeoutMs = deps.effectTimeoutMs ?? EFFECT_TIMEOUT_MS;
     if (this.storeTimeoutMs >= MARGIN_MS || this.effectTimeoutMs >= MARGIN_MS) {
@@ -288,7 +309,7 @@ export class PrimaryLease {
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.read(s));
     if (!res.ok || res.value.kind !== "found") return false;
     const { etag, lease } = res.value;
-    if (etag === this.etag && lease.epoch === this.epoch && lease.machineId === this.deps.machineId) return true;
+    if (etag === this.etag && lease.epoch === this.epoch && this.isMine(lease)) return true;
     if (this.isOwnLandedRenewal(lease)) { this.etag = etag; this.seq = lease.seq; return false; }
     // A read served before our latest renewal landed and answered after it: our own older
     // object, not a newer holder. Not confirmed, and nothing to retire for.
@@ -314,6 +335,9 @@ export class PrimaryLease {
    * stays "uncertain" and is never repeated; it raises an alarm instead.
    */
   async sendOnce(msg: OutgoingSend): Promise<LeaseSendOutcome> {
+    // A row already there (sending, sent, uncertain) is a send somebody started: at most once
+    // holds here, whatever the caller checked before.
+    if (msg.rowState(msg.id) !== null) return { outcome: "refused", reason: "already_recorded", rowWritten: false };
     const row = this.checkEffect("db_write");
     if (!row.ok) return { outcome: "refused", reason: row.reason, rowWritten: false };
     msg.recordSending(msg.id);
@@ -340,7 +364,7 @@ export class PrimaryLease {
     if (!store || !clocks || !this.etag) return { ok: false, reason: "not_holding" };
     const check = this.checkEffect("store_write");
     if (!check.ok) return { ok: false, reason: check.reason };
-    const next: LeaseObject = { epoch: this.epoch + 1, machineId: toMachineId, state: "in_corso", seq: this.seq + 1, from: this.deps.machineId };
+    const next: LeaseObject = { epoch: this.epoch + 1, machineId: toMachineId, state: "in_corso", seq: this.seq + 1, from: this.deps.machineId, fromNonce: this.nonce };
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.write(next, { ifMatch: this.etag! }, s));
     if (!res.ok) return { ok: false, reason: res.error };
     if (res.value.kind === "conflict") return { ok: false, reason: "conflict" };
@@ -398,7 +422,7 @@ export class PrimaryLease {
     }
     const { etag, lease } = res.value;
     this.override = false;
-    if (lease.machineId !== this.deps.machineId) return this.retire(etag, lease);
+    if (!this.isOwnAtBoot(lease)) return this.retire(etag, lease);
     this.epoch = lease.epoch;
     this.seq = lease.seq;
     this.etag = etag;
@@ -416,7 +440,7 @@ export class PrimaryLease {
       return;
     }
     const mark = markNow(clocks);
-    const write = await callStore(clocks, this.storeTimeoutMs, (s) => store.write({ ...lease, seq: lease.seq + 1 }, { ifMatch: etag }, s));
+    const write = await callStore(clocks, this.storeTimeoutMs, (s) => store.write({ ...lease, seq: lease.seq + 1, nonce: this.nonce }, { ifMatch: etag }, s));
     if (!write.ok) return this.bootBackoff(clocks);
     if (write.value.kind === "conflict") { this.nextBootAttemptAt = 0; return; }
     this.becomeHolder(lease.epoch, lease.seq + 1, write.value.etag, mark);
@@ -443,7 +467,7 @@ export class PrimaryLease {
 
   private async renew(store: LeaseStore, clocks: ElapsedClocks): Promise<"renewed" | "failed" | "retired"> {
     const mark = markNow(clocks);
-    const next: LeaseObject = { epoch: this.epoch, machineId: this.deps.machineId, state: "fatto", seq: this.seq + 1 };
+    const next: LeaseObject = { epoch: this.epoch, machineId: this.deps.machineId, state: "fatto", seq: this.seq + 1, nonce: this.nonce };
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.write(next, { ifMatch: this.etag! }, s));
     if (res.ok && res.value.kind === "written") {
       this.etag = res.value.etag;
@@ -482,13 +506,13 @@ export class PrimaryLease {
   private async resign(store: LeaseStore, clocks: ElapsedClocks): Promise<void> {
     this.phase = "resigned";
     this.healthy = null;
-    const resigned: LeaseObject = { epoch: this.epoch, machineId: this.deps.machineId, state: "dimesso", seq: this.seq + 1 };
+    const resigned: LeaseObject = { epoch: this.epoch, machineId: this.deps.machineId, state: "dimesso", seq: this.seq + 1, nonce: this.nonce };
     let etag = this.etag!;
     // Informative only: a claim waits for a still ETag, which stays still whether this write lands or not.
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.write(resigned, { ifMatch: etag }, s));
     if (res.ok && res.value.kind === "written") { etag = res.value.etag; this.seq = resigned.seq; }
     this.etag = etag;
-    this.lastSeen = { etag, lease: res.ok && res.value.kind === "written" ? resigned : { epoch: this.epoch, machineId: this.deps.machineId, state: "fatto", seq: this.seq } };
+    this.lastSeen = { etag, lease: res.ok && res.value.kind === "written" ? resigned : { epoch: this.epoch, machineId: this.deps.machineId, state: "fatto", seq: this.seq, nonce: this.nonce } };
     this.alarm({ kind: "resigned", message: `the lease was valid less than half of the last ${WINDOW_MS / 1000} s: this server stopped renewing. Way out by hand: ${MANUAL_WAY_OUT}` });
   }
 
@@ -506,7 +530,7 @@ export class PrimaryLease {
       const { lease } = res.value;
       // A write of ours (the resigned state, a late renewal) that landed after its deadline:
       // still our object, nobody else wrote. Follow it and keep counting the healthy window.
-      if (lease.machineId !== this.deps.machineId || lease.epoch !== seen.lease.epoch || lease.seq <= seen.lease.seq) {
+      if (!this.isMine(lease) || lease.epoch !== seen.lease.epoch || lease.seq <= seen.lease.seq) {
         return this.retire(res.value.etag, lease);
       }
       this.lastSeen = { etag: res.value.etag, lease };
@@ -517,14 +541,14 @@ export class PrimaryLease {
     if (!this.healthy) { this.healthy = res.ended; return; }
     const streak = elapsedSince(clocks, this.healthy);
     if (streak.diverged) { this.healthy = res.ended; return; }
-    if (streak.elapsedMs < WINDOW_MS) return;
+    if (!windowPassed(streak)) return;
     await this.takeOver(store, clocks, current.etag, current.lease.epoch + 1, current.lease.seq + 1, "the store answered well for a whole window");
   }
 
   /** Retired: the only thing left is a transfer from this machine that stalled. */
   private async tickRetired(store: LeaseStore, clocks: ElapsedClocks): Promise<void> {
     const seen = this.lastSeen;
-    if (!seen || seen.lease.state !== "in_corso" || seen.lease.from !== this.deps.machineId) return;
+    if (!seen || seen.lease.state !== "in_corso" || seen.lease.from !== this.deps.machineId || !this.isOwnNonce(seen.lease.fromNonce)) return;
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.read(s));
     if (!res.ok || res.value.kind !== "found") return;
     if (res.value.etag !== seen.etag) {
@@ -536,14 +560,14 @@ export class PrimaryLease {
     if (!this.staleWatch || this.staleWatch.etag !== seen.etag) { this.staleWatch = { etag: seen.etag, since: res.ended }; return; }
     const still = elapsedSince(clocks, this.staleWatch.since);
     if (still.diverged) { this.staleWatch = { etag: seen.etag, since: res.ended }; return; }
-    if (still.elapsedMs < WINDOW_MS) return;
+    if (!windowPassed(still)) return;
     // An epoch above the stalled one: whatever the receiver wrote locally at that epoch is stale.
     await this.takeOver(store, clocks, seen.etag, seen.lease.epoch + 1, seen.lease.seq + 1, `the transfer at epoch ${seen.lease.epoch} stalled`);
   }
 
   private async takeOver(store: LeaseStore, clocks: ElapsedClocks, ifMatch: string, epoch: number, seq: number, why: string): Promise<void> {
     const mark = markNow(clocks);
-    const next: LeaseObject = { epoch, machineId: this.deps.machineId, state: "fatto", seq };
+    const next: LeaseObject = { epoch, machineId: this.deps.machineId, state: "fatto", seq, nonce: this.nonce };
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.write(next, { ifMatch }, s));
     if (!res.ok) { this.healthy = null; this.unansweredTakeOver = { lease: next, mark }; return; }
     this.unansweredTakeOver = null;
@@ -586,7 +610,7 @@ export class PrimaryLease {
    */
   private adoptLandedTakeOver(etag: string, lease: LeaseObject): boolean {
     const sent = this.unansweredTakeOver;
-    if (!sent || lease.machineId !== sent.lease.machineId || lease.epoch !== sent.lease.epoch || lease.seq !== sent.lease.seq || lease.state !== sent.lease.state) return false;
+    if (!sent || lease.machineId !== sent.lease.machineId || lease.nonce !== sent.lease.nonce || lease.epoch !== sent.lease.epoch || lease.seq !== sent.lease.seq || lease.state !== sent.lease.state) return false;
     this.unansweredTakeOver = null;
     this.becomeHolder(lease.epoch, lease.seq, etag, sent.mark);
     this.nextRenewAt = 0;
@@ -594,13 +618,32 @@ export class PrimaryLease {
     return true;
   }
 
+  /** Written by this process: same machine AND same nonce. Another process of this machine is a stranger. */
+  private isMine(lease: LeaseObject): boolean {
+    return lease.machineId === this.deps.machineId && lease.nonce === this.nonce;
+  }
+
+  /** A nonce of this process, or of the previous process of this data folder once it is gone; absent = written by hand. */
+  private isOwnNonce(nonce: string | undefined): boolean {
+    return nonce === undefined || nonce === this.nonce || (!!this.deps.predecessorNonce && nonce === this.deps.predecessorNonce);
+  }
+
+  /**
+   * At boot an object of this machine is ours when this process, the previous one of
+   * this folder (a restart), or a person (no nonce: the first object, a transfer to
+   * this machine) wrote it. One written by a live process of this machine is not.
+   */
+  private isOwnAtBoot(lease: LeaseObject): boolean {
+    return lease.machineId === this.deps.machineId && this.isOwnNonce(lease.nonce);
+  }
+
   /** Our own object at our epoch, no newer than what we know: an old answer, not another holder. */
   private isOwnOlderVersion(lease: LeaseObject): boolean {
-    return lease.machineId === this.deps.machineId && lease.epoch === this.epoch && lease.seq <= this.seq;
+    return this.isMine(lease) && lease.epoch === this.epoch && lease.seq <= this.seq;
   }
 
   private isOwnLandedRenewal(lease: LeaseObject): boolean {
-    return this.phase === "holding" && lease.machineId === this.deps.machineId && lease.epoch === this.epoch && lease.state === "fatto" && lease.seq > this.seq;
+    return this.phase === "holding" && this.isMine(lease) && lease.epoch === this.epoch && lease.state === "fatto" && lease.seq > this.seq;
   }
 
   private retire(etag: string, lease: LeaseObject): void {
@@ -649,6 +692,26 @@ export class PrimaryLease {
 // --- From the settings, and the one instance of the process --------------------
 
 /**
+ * The store and clocks of the lease, from the environment and the secret
+ * store: `off` when no setting is present (the server as before the lease),
+ * `broken` when some are missing. Windows has no clock, so its store is never
+ * even read. Shared by the holder and by `primary claim`.
+ */
+export function leaseRuntimeFromEnv(deps: {
+  readSecret: (name: string) => Promise<string | null>;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+}): { kind: "off" } | { kind: "broken"; problem: string; clocks: ElapsedClocks | null } | { kind: "on"; store: LeaseStore; clocks: ElapsedClocks | null } {
+  const config = leaseConfigFromEnv(deps.env);
+  if (config.kind === "off") return { kind: "off" };
+  const platform = deps.platform ?? process.platform;
+  const clocks = platform === "win32" ? null : systemClocks(platform);
+  if (config.kind === "broken") return { kind: "broken", problem: `missing ${config.missing.join(", ")}`, clocks };
+  const store = createS3LeaseStore(config.settings, { credentials: async () => parseCredentials(await deps.readSecret(config.settings.credentialsSecret)) });
+  return { kind: "on", store, clocks };
+}
+
+/**
  * The lease this process holds, built from the environment and the secret
  * store; null when the lease is off (no setting at all), which leaves the
  * server exactly as it was before the lease existed.
@@ -658,30 +721,12 @@ export function createPrimaryLeaseFromEnv(deps: {
   readSecret: (name: string) => Promise<string | null>;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
-} & Pick<PrimaryLeaseDeps, "onAlarm" | "onAcquired" | "onRetired">): PrimaryLease | null {
-  const config = leaseConfigFromEnv(deps.env);
-  if (config.kind === "off") return null;
-  const platform = deps.platform ?? process.platform;
-  // Windows never holds the lease: no clock, so the store is never even read.
-  const clocks = platform === "win32" ? null : systemClocks(platform);
-  const store = config.kind === "on"
-    ? createS3LeaseStore(config.settings, { credentials: async () => parseCredentials(await deps.readSecret(config.settings.credentialsSecret)) })
-    : null;
+} & Pick<PrimaryLeaseDeps, "onAlarm" | "onAcquired" | "onRetired" | "predecessorNonce">): PrimaryLease | null {
+  const runtime = leaseRuntimeFromEnv(deps);
+  if (runtime.kind === "off") return null;
   return new PrimaryLease({
-    store, clocks, machineId: deps.machineId,
+    store: runtime.kind === "on" ? runtime.store : null, clocks: runtime.clocks, machineId: deps.machineId, predecessorNonce: deps.predecessorNonce,
     onAlarm: deps.onAlarm, onAcquired: deps.onAcquired, onRetired: deps.onRetired,
-    configProblem: config.kind === "broken" ? `missing ${config.missing.join(", ")}` : undefined,
+    configProblem: runtime.kind === "broken" ? runtime.problem : undefined,
   });
-}
-
-let active: PrimaryLease | null = null;
-
-/** Set once at boot when the lease is configured. */
-export function setActivePrimaryLease(lease: PrimaryLease | null): void {
-  active = lease;
-}
-
-/** The lease of this process, or null when it is off. The call sites that decide "I am the primary" read it (track T23). @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease. */
-export function getPrimaryLease(): PrimaryLease | null {
-  return active;
 }

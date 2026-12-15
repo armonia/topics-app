@@ -20,6 +20,14 @@
  * replaced. A pairing the owner of this machine approves takes the channel over
  * when it declares an epoch above the one this node adopted, and only the
  * chosen primary of a fleet declares an epoch at all.
+ *
+ * One source of truth (track T23, MACHINE-26): every caller that decides "this
+ * server is the primary" asks `getPrimaryRole().isPrimary()` (or
+ * `isThisServerPrimary()`, which adds the fence and the boot wait), never a copy
+ * of its own. With the primary lease configured the answer is the lease's,
+ * recomputed on every call, AND the chosen machine of the state file; the
+ * lease also moves the epoch (`followLease`). Without it nothing changes.
+ * `bun run check:primary-role` refuses a new read of the role anywhere else.
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -60,10 +68,27 @@ export interface PairingClaim extends PrimaryChannel {
   epoch?: number | null;
 }
 
+/** What the role reads from the primary lease: whether it is valid right now. */
+export interface LeaseView {
+  isPrimary(): boolean;
+}
+
 export interface PrimaryRole {
   state(): PrimaryState;
-  /** True when no primary was ever chosen (single computer) or the choice is this machine. */
+  /**
+   * True when no primary was ever chosen (single computer) or the choice is this
+   * machine, and, with a lease attached, while that lease is valid right now.
+   */
   isPrimary(): boolean;
+  /** Called once at boot when the lease is configured: from then on it gates `isPrimary`. */
+  attachLease(lease: LeaseView | null): void;
+  /**
+   * The lease named a holder (acquired, resumed, retired by another machine or
+   * process): adopt its epoch when it is above ours, so the epoch headers and
+   * `rejectStale` follow the lease. A lower or conflicting one is logged, never
+   * applied: the epoch only goes up.
+   */
+  followLease(holder: { epoch: number; machineId: string }): void;
   epoch(): number;
   /** Record a new primary. Refuses an epoch below the current one; same epoch must name the same machine. */
   adopt(next: { primaryMachineId: string; epoch: number }): PrimaryState;
@@ -124,7 +149,13 @@ function readDb(db: Database): PrimaryState {
     : { primaryMachineId: null, epoch: 0, since: null };
 }
 
-function readChannel(db: Database): PrimaryChannel | null {
+/** The device of the primary that paired this server, even when the row predates the machine id (node scope). */
+export function readChannelDeviceId(db: Pick<Database, "query">): string | null {
+  const row = db.query("SELECT channel_device_id FROM primary_state WHERE id = 1").get() as { channel_device_id: string | null } | null;
+  return row?.channel_device_id || null;
+}
+
+function readPrimaryChannel(db: Database): PrimaryChannel | null {
   const row = db.query("SELECT channel_device_id, channel_machine_id FROM primary_state WHERE id = 1").get() as
     { channel_device_id: string | null; channel_machine_id: string | null } | null;
   return row?.channel_device_id && row.channel_machine_id
@@ -207,9 +238,26 @@ export function createPrimaryRole(deps: PrimaryRoleDeps): PrimaryRole {
     }
   }
 
+  let lease: LeaseView | null = null;
+  const chosen = () => current.primaryMachineId === null || current.primaryMachineId === localMachineId();
+
   const role: PrimaryRole = {
     state: () => ({ ...current }),
-    isPrimary: () => current.primaryMachineId === null || current.primaryMachineId === localMachineId(),
+    // Never cached: the lease answers from its clocks on every call.
+    isPrimary: () => chosen() && (lease === null || lease.isPrimary()),
+    attachLease(next) { lease = next; },
+    followLease(holder) {
+      if (holder.epoch < current.epoch || (holder.epoch === current.epoch && current.primaryMachineId === holder.machineId)) {
+        if (holder.epoch < current.epoch) log(`[primary] the lease names ${holder.machineId} at epoch ${holder.epoch}, below this server's ${current.epoch}: the role keeps its epoch`);
+        return;
+      }
+      try {
+        role.adopt({ primaryMachineId: holder.machineId, epoch: holder.epoch });
+        log(`[primary] the lease names ${holder.machineId} at epoch ${holder.epoch}: the role follows it`);
+      } catch (err) {
+        log(`[primary] the lease names ${holder.machineId} at epoch ${holder.epoch}, not adopted: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
     epoch: () => current.epoch,
     adopt(next) {
       if (!next.primaryMachineId) throw new Error("primary machine id is required");
@@ -233,7 +281,7 @@ export function createPrimaryRole(deps: PrimaryRoleDeps): PrimaryRole {
     adoptFrom(req, caller) {
       const presented = declaredEpoch(req);
       if (presented === null || presented <= current.epoch) return false;
-      const ch = readChannel(deps.db);
+      const ch = readPrimaryChannel(deps.db);
       if (!ch || !caller?.deviceId || caller.deviceId !== ch.deviceId) return false;
       // The id travels with the epoch: after a switch the channel still names the machine that paired the token.
       const id = declaredMachine(req) ?? ch.machineId;
@@ -247,7 +295,7 @@ export function createPrimaryRole(deps: PrimaryRoleDeps): PrimaryRole {
         return false;
       }
     },
-    channel: () => readChannel(deps.db),
+    channel: () => readPrimaryChannel(deps.db),
     recordChannel(next) {
       // An existing channel changes hands in three cases, and in no other:
       //
@@ -262,7 +310,7 @@ export function createPrimaryRole(deps: PrimaryRoleDeps): PrimaryRole {
       //    It is not an open door: the owner of this machine approved that
       //    pairing by hand, and only the chosen primary declares an epoch at
       //    all (see `pairingHeaders`), so a secondary is left out.
-      const existing = readChannel(deps.db);
+      const existing = readPrimaryChannel(deps.db);
       const declared = typeof next.epoch === "number" && Number.isInteger(next.epoch) ? next.epoch : null;
       const takesOver = declared !== null && declared > current.epoch;
       if (existing && existing.machineId !== next.machineId && current.primaryMachineId !== next.machineId && !takesOver) {
@@ -272,8 +320,8 @@ export function createPrimaryRole(deps: PrimaryRoleDeps): PrimaryRole {
       deps.db.query("UPDATE primary_state SET channel_device_id = ?, channel_machine_id = ? WHERE id = 1").run(next.deviceId, next.machineId);
       log(`[primary] paired by machine ${next.machineId}: a higher epoch is now adopted only from its device ${next.deviceId}`);
     },
-    // A server that is not the chosen primary sends nothing: its node would record the wrong machine.
-    outgoingHeaders: (): Record<string, string> => (current.epoch > 0 && current.primaryMachineId === localMachineId()
+    // A server that is not the primary sends nothing: its node would record the wrong machine.
+    outgoingHeaders: (): Record<string, string> => (current.epoch > 0 && current.primaryMachineId !== null && role.isPrimary()
       ? { [PRIMARY_EPOCH_HEADER]: String(current.epoch), [PRIMARY_MACHINE_HEADER]: localMachineId() }
       : {}),
     // Same criterion as `outgoingHeaders`, minus the epoch>0 guard: a virgin
@@ -281,7 +329,7 @@ export function createPrimaryRole(deps: PrimaryRoleDeps): PrimaryRole {
     // able to pair its first devices and record itself as their channel. The
     // epoch rides along when there is one, so a node can tell a new primary
     // from a server that merely paired it first.
-    pairingHeaders: (): Record<string, string> => (current.primaryMachineId === null || current.primaryMachineId === localMachineId()
+    pairingHeaders: (): Record<string, string> => (role.isPrimary()
       ? {
         [PAIRING_MACHINE_HEADER]: localMachineId(),
         ...(current.epoch > 0 ? { [PRIMARY_EPOCH_HEADER]: String(current.epoch) } : {}),
