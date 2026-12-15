@@ -20,7 +20,7 @@ import { startBroker, repoName } from "./broker.mjs";
 import { MKTEMP_SHIM, claudeProfile, copyInside, ghProfile, guestRun, seatbeltProfile, turnScope } from "./guest-policy.mjs";
 
 // il percorso vero: i profili di sandbox confrontano percorsi risolti (/var → /private/var)
-const home = realpathSync(process.argv[2]);
+const home = realpathSync.native(process.argv[2]);
 // cartelle e allegati del turno, fissati dal motore: comandi e `send --file` solo da lì
 const scope = turnScope();
 const env = process.env;

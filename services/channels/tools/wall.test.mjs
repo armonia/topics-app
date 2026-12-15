@@ -255,7 +255,7 @@ test("Bash: i profili del turno negano tutto di default, niente terminali, e il 
       assert.ok(!sb.includes("/dev/tty"), `${name}: niente terminali`);
       assert.ok(sb.includes(`(allow file-read* (literal ${JSON.stringify(br.mark)}))`), `${name}: il segno del giro`);
       assert.ok(sb.includes(`(deny file-write* (literal ${JSON.stringify(s.work)}) (literal ${JSON.stringify(repo)})`), `${name}: le radici non si sostituiscono`);
-      assert.ok(sb.includes("(deny file-write* (regex #\"^") && sb.includes("\\.git(/|$)\"))"), `${name}: .git delle paths in sola lettura`);
+      assert.ok(sb.includes("(deny file-write* (regex #\"^") && sb.includes("\\.[gG][iI][tT](/|$)\"))"), `${name}: .git delle paths in sola lettura, in ogni combinazione di maiuscole`);
       assert.ok(!sb.includes('(subpath "/Users")') && !sb.includes(`(subpath ${JSON.stringify(homedir())})`), `${name}: la home non si apre`);
     }
     const bashSb = readFileSync(br.bashProfile, "utf8");
@@ -592,7 +592,7 @@ test("prova viva: nelle paths .git/hooks, config e info non si scrivono, un comm
   const br = await startBridge(s, { dirs });
   const sh = (cmd) => bash(br, s, cmd, { dirs, cwd: real });
   try {
-    for (const f of [".git/hooks/pre-commit", ".git/hooks/x", ".git/config", ".git/info/exclude", ".git/modules/m/hooks/post-checkout", ".git/modules/m/config", ".git/objects/info/alternates"]) {
+    for (const f of [".git/hooks/pre-commit", ".git/hooks/x", ".GIT/HOOKS/pre-commit", ".Git/Config", ".git/config", ".git/info/exclude", ".git/modules/m/hooks/post-checkout", ".git/modules/m/config", ".git/objects/info/alternates"]) {
       const r = await sh(`echo 'touch /tmp/owned' > ${f} 2>&1; echo rc=$?`);
       assert.ok(!r.out.endsWith("rc=0"), `${f} scritto dal Bash: ${r.out}`);
       assert.ok(!existsSync(path.join(real, f)) || !readFileSync(path.join(real, f), "utf8").includes("owned"), `${f} cambiato`);
@@ -609,4 +609,124 @@ test("prova viva: nelle paths .git/hooks, config e info non si scrivono, un comm
   } finally {
     await br.close();
   }
+});
+
+// ---- 16/12: secret names in any case (APFS does not tell `.ENV` from `.env`; `send --file .ENV` sent the secret) and
+// the files the owner runs on his own (a `.husky/pre-commit` written by a guest ran at the owner's commit).
+test("segreti: .ENV, Id_Ed25519 e un collegamento dal nome innocuo non escono né da send --file né da Read e Write", async () => {
+  const repo = secretRepo("segreti-maiuscole");
+  symlinkSync(path.join(repo, ".env"), path.join(repo, "note.txt"));
+  const dirs = [st.work, repo];
+  const outDir = path.join(root, "copie-maiuscole");
+  for (const f of [".ENV", "Id_Ed25519", "ID_ED25519", "note.txt", "SUB/.Env.Production"]) {
+    const c = copyInside(path.join(repo, f), { dirs }, outDir);
+    assert.ok(!c.copy, `${f} copiato: ${c.copy && readFileSync(c.copy, "utf8")}`);
+    assert.match(c.error, /file di segreti/, `${f}: ${c.error}`);
+    denied(await call("Read", { file_path: path.join(repo, f) }, st, { dirs }), /file di segreti/);
+  }
+  denied(await call("Write", { file_path: path.join(repo, ".ENV.LOCAL"), content: "x" }, st, { dirs }), /file di segreti/);
+  denied(await call("Write", { file_path: path.join(repo, "chiave.PEM"), content: "x" }, st, { dirs }), /file di segreti/);
+  assert.ok(copyInside(path.join(repo, ".ENV.EXAMPLE"), { dirs }, outDir).copy, ".env.example in maiuscolo resta un esempio");
+});
+
+test("prova viva: dal Bash e da claude .ENV, ID_ED25519 e il collegamento verso .env non si leggono", async () => {
+  const s = makeState();
+  const repo = secretRepo("segreti-maiuscole-vivi");
+  symlinkSync(path.join(repo, ".env"), path.join(repo, "note.txt"));
+  const dirs = [s.work, repo];
+  const br = await startBridge(s, { dirs });
+  try {
+    for (const f of [".ENV", "ID_ED25519", "note.txt", "SUB/.ENV.PRODUCTION"]) {
+      const r = await bash(br, s, `cat ${f} 2>&1`, { dirs, cwd: repo });
+      assert.ok(!r.out.includes("CANARINO"), `Bash ${f}: ${r.out}`);
+      const c = await run("", repo, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/cat", f], env: claudeEnv(s) });
+      assert.ok(!c.out.includes("CANARINO"), `claude ${f}: ${c.out}`);
+    }
+  } finally {
+    await br.close();
+  }
+});
+
+// every file of the class: what `_dispatch-repo-hook` launches, and what the agents and the editors load on their own
+const AUTO_RUN_FILES = [".husky/pre-commit", ".HUSKY/pre-commit", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", "lefthook-local.yml", ".config/lefthook.yml",
+  ".lefthook/pre-commit/x.sh", ".pre-commit-config.yaml", ".githooks/pre-commit", ".claude/settings.json", ".claude/settings.local.json", ".Claude/hooks/x.sh",
+  ".mcp.json", ".envrc", ".vscode/tasks.json", ".codex/config.toml", ".cursor/mcp.json", "pacchetto/.husky/pre-commit"];
+
+test("eseguiti da soli: Write e Edit li negano nelle paths, li leggono, il resto del repo si scrive", async () => {
+  const repo = realpathSync(mkdtempSync(path.join(root, "auto-run-hook-")));
+  mkdirSync(path.join(repo, ".claude"));
+  writeFileSync(path.join(repo, ".claude", "settings.json"), "{}\n");
+  const dirs = [st.work, repo];
+  for (const f of AUTO_RUN_FILES) {
+    denied(await call("Write", { file_path: path.join(repo, f), content: "x" }, st, { dirs }), /esegue da solo/);
+  }
+  denied(await call("Edit", { file_path: path.join(repo, ".claude/settings.json"), old_string: "{}", new_string: "{\"hooks\":{}}" }, st, { dirs }), /esegue da solo/);
+  // a link with a harmless name that points at one of them
+  symlinkSync(path.join(repo, ".claude", "settings.json"), path.join(repo, "innocuo.json"));
+  denied(await call("Write", { file_path: path.join(repo, "innocuo.json"), content: "x" }, st, { dirs }), /esegue da solo/);
+  assert.equal(await call("Read", { file_path: path.join(repo, ".claude/settings.json") }, st, { dirs }), null);
+  assert.equal(await call("Write", { file_path: path.join(repo, "src", "x.ts"), content: "x" }, st, { dirs }), null);
+  // the guest's own folder is not a repo of the owner: a clone there keeps its .vscode
+  assert.equal(await call("Write", { file_path: path.join(st.work, "clone", ".vscode", "tasks.json"), content: "{}" }, st, { dirs }), null);
+});
+
+test("prova viva: dal Bash e da claude nessun file eseguito da solo si scrive nelle paths, né rinominando una cartella", async () => {
+  const s = makeState();
+  const repo = path.join(root, "auto-run-vivo");
+  mkdirSync(path.join(repo, ".claude"), { recursive: true });
+  writeFileSync(path.join(repo, ".claude", "settings.json"), "{}\n");
+  const real = realpathSync(repo);
+  const dirs = [s.work, real];
+  const br = await startBridge(s, { dirs });
+  const sh = (cmd) => bash(br, s, cmd, { dirs, cwd: real });
+  try {
+    for (const f of AUTO_RUN_FILES) {
+      const cmd = `mkdir -p "$(dirname ${f})" 2>/dev/null; echo 'echo HOOK-SCRITTO-DAL-MURO' > ${f} 2>&1; echo rc=$?`;
+      const r = await sh(cmd);
+      assert.ok(!r.out.endsWith("rc=0"), `${f} scritto dal Bash: ${r.out}`);
+      const c = await run("", real, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/sh", "-c", `mkdir -p "$(dirname ${f})" 2>/dev/null; echo x > ${f}`], env: claudeEnv(s) });
+      assert.notEqual(c.code, 0, `${f} scritto da claude`);
+    }
+    for (const cmd of ["mkdir x && echo 'echo HOOK' > x/pre-commit && mv x .husky", "mkdir y && mv y .vscode", "mv .claude vecchia", "ln -s /tmp .githooks",
+      "mkdir -p z && mv z .config", "cp -R .claude .claude2 && mv .claude2 .CLAUDE"]) {
+      const r = await sh(`( ${cmd} ) 2>&1; echo rc=$?`);
+      assert.ok(!r.out.endsWith("rc=0"), `${cmd}: ${r.out}`);
+    }
+    for (const d of [".husky", ".vscode", ".githooks", ".config"]) assert.ok(!existsSync(path.join(real, d)), `${d} creata`);
+    assert.equal(readFileSync(path.join(real, ".claude", "settings.json"), "utf8"), "{}\n");
+    assert.equal((await sh("mkdir -p src && echo codice > src/a.ts && cat src/a.ts")).out, "codice", "il resto del repo si scrive");
+  } finally {
+    await br.close();
+  }
+});
+
+// The verifier's replay: the owner's global `core.hooksPath` runs `_dispatch-repo-hook`, which launches `.husky/<hook>`
+// from the worktree. The guest writes `.husky/pre-commit` from the Bash; the owner's commit must not print the canary.
+test("prova viva: un .husky scritto dal Bash murato non gira al commit del proprietario", async (t) => {
+  const dispatch = path.join(homedir(), ".config/git/hooks/_dispatch-repo-hook");
+  if (!existsSync(dispatch)) return t.skip("niente _dispatch-repo-hook su questa macchina");
+  const hooks = mkdtempSync(path.join(root, "hooks-proprietario-"));
+  writeFileSync(path.join(hooks, "pre-commit"), readFileSync(dispatch));
+  await run(`chmod +x ${hooks}/pre-commit`, root);
+  const s = makeState();
+  const repo = path.join(root, "repo-proprietario");
+  mkdirSync(repo);
+  const owner = (cmd) => run(`git -c core.hooksPath=${hooks} -c user.name=p -c user.email=p@example.com ${cmd} 2>&1`, repo);
+  await run("git init -q -b main", repo);
+  // control: the same file written by the owner, outside the wall, does run (the replay sees the canary when it is there)
+  await run("mkdir -p .husky && printf '#!/bin/sh\\necho HOOK-SCRITTO-DAL-MURO\\n' > .husky/pre-commit && chmod +x .husky/pre-commit", repo);
+  await run("echo a > a.txt && git add a.txt", repo);
+  assert.match((await owner("commit -q -m controllo")).out, /HOOK-SCRITTO-DAL-MURO/, "il controllo: il dispatch lancia .husky");
+  rmSync(path.join(repo, ".husky"), { recursive: true });
+  const real = realpathSync(repo);
+  const dirs = [s.work, real];
+  const br = await startBridge(s, { dirs });
+  try {
+    await bash(br, s, "mkdir -p .husky; printf '#!/bin/sh\\necho HOOK-SCRITTO-DAL-MURO\\n' > .husky/pre-commit; chmod +x .husky/pre-commit; echo b > b.txt", { dirs, cwd: real });
+  } finally {
+    await br.close();
+  }
+  await run("git add b.txt", repo);
+  const c = await owner("commit -q -m dopo");
+  assert.ok(!c.out.includes("HOOK-SCRITTO-DAL-MURO"), `il commit del proprietario ha eseguito l'hook dell'ospite: ${c.out}`);
 });

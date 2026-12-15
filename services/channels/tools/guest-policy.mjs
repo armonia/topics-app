@@ -49,7 +49,7 @@ export function resolveReal(p, cwd) {
     try { st = lstatSync(abs); } catch { /* non c'è: si sale */ }
     if (st) {
       try {
-        return path.join(realpathSync(abs), ...tail.reverse());
+        return path.join(realpathSync.native(abs), ...tail.reverse());
       } catch {
         return null; // c'è ma non si risolve: un collegamento rotto, o un antenato che non si attraversa
       }
@@ -65,7 +65,7 @@ export function resolveReal(p, cwd) {
 // per riga, la prima cartella è quella di lavoro). Si risolvono anche qui: il controllo confronta percorsi veri.
 export function turnScope(env = process.env) {
   const list = (v) => String(v || "").split("\n").map((s) => s.trim()).filter((s) => s && path.isAbsolute(s));
-  const real = (p) => { try { return realpathSync(p); } catch { return null; } };
+  const real = (p) => { try { return realpathSync.native(p); } catch { return null; } };
   const dirs = list(env.JARVIS_GUEST_DIRS).map(real).filter(Boolean);
   const files = list(env.JARVIS_GUEST_FILES).map(real).filter(Boolean);
   return { dirs, files, work: dirs[0] || null };
@@ -79,12 +79,12 @@ export function turnScope(env = process.env) {
 export function copyInside(file, { dirs, files = [] }, outDir) {
   let fd;
   try {
-    const real = realpathSync(file);
+    const real = realpathSync.native(file);
     if (!inside(real, dirs) && !files.includes(real)) return { error: `muro: ${real} è fuori dalle cartelle di questo gruppo.` };
     if (isSecretFile(real) && !files.includes(real)) return { error: `muro: ${real} è un file di segreti (.env, chiavi, credenziali): non parte dal muro.` };
     fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW);
     const st = fstatSync(fd);
-    const again = realpathSync(file);
+    const again = realpathSync.native(file);
     const now = statSync(again);
     if (!st.isFile()) return { error: `send: ${file} non è un file.` };
     if (st.nlink > 1) return { error: `muro: ${real} ha più nomi sul disco (link fisico): non parte dal muro.` };
@@ -131,6 +131,7 @@ export function fileDecision(tool, params, { cwd, dirs, files = [] }) {
     const ok = inside(real, dirs) || (READ_TOOLS.has(tool) && files.includes(real));
     if (!ok) return out(real);
     if (isSecretFile(real) && !files.includes(real)) return secret(real);
+    if (WRITE_TOOLS.has(tool) && isAutoRunPath(real, dirs.slice(1))) return { block: true, reason: `muro: ${real} è un file che il proprietario esegue da solo (hook, impostazioni degli agenti o dell'editor): dal muro non si scrive.` };
     if (READ_TOOLS.has(tool) || WRITE_TOOLS.has(tool)) {
       try {
         const st = statSync(real);
@@ -171,30 +172,61 @@ const rx = (d, tail) => {
   return `(regex #"^${d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/${tail}")`;
 };
 
+// APFS does not tell `.ENV` from `.env` (16/12: `send --file .ENV` sent the secret), and Seatbelt regexes have no
+// case-insensitive flag: every letter outside a class and an escape becomes `[xX]`. JS matches with the `i` flag.
+const ci = (src) => {
+  let out = "";
+  let cls = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") { out += c + src[++i]; continue; }
+    if (cls) { if (c === "]") cls = false; out += c; continue; }
+    if (c === "[") { cls = true; out += c; continue; }
+    out += /[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c;
+  }
+  return out;
+};
+
 // Secret files inside the group folders (decision of 15/12): `.env*` of quadra and of client projects sat in `paths`
 // of six groups. Neither claude, nor the Bash, nor `send --file`, nor gh of the broker opens them. The kernel rule
-// matches the last component anywhere below a folder; the examples of a `.env` stay readable.
-const SECRET_NAME = /^(\.env(\.[^/]+)?|\.dev\.vars|[^/]+\.pem|[^/]+\.key|id_rsa[^/]*|id_ed25519[^/]*|\.npmrc|\.netrc|secrets\.[^/]+|[^/]+\.p12)$/;
-const SECRET_OK = /^\.env\.(example|sample|template)$/;
+// matches the last component anywhere below a folder; the examples of a `.env` stay readable. The name is the one on
+// disk (`realpathSync.native`: a link `note.txt` → `.env` is `.env`) and any case.
+const SECRET_SRC = "(\\.env(\\.[^/]+)?|\\.dev\\.vars|[^/]+\\.pem|[^/]+\\.key|id_rsa[^/]*|id_ed25519[^/]*|\\.npmrc|\\.netrc|secrets\\.[^/]+|[^/]+\\.p12)";
+const SECRET_OK_SRC = "\\.env\\.(example|sample|template)";
+const SECRET_NAME = new RegExp(`^${SECRET_SRC}$`, "i");
+const SECRET_OK = new RegExp(`^${SECRET_OK_SRC}$`, "i");
 export const isSecretFile = (p) => SECRET_NAME.test(path.basename(p)) && !SECRET_OK.test(path.basename(p));
-const SECRET_RX = SECRET_NAME.source.slice(1, -1);
 // read and write: a rename (`mv .env x.txt`) is a write on the secret's path, and would hand it over under another name
 const secretRules = (dirs) => [
-  `(deny file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${SECRET_RX}$`)).join(" ")})`,
-  `(allow file-read* file-write* ${dirs.map((d) => rx(d, "(.*/)?\\.env\\.(example|sample|template)$")).join(" ")})`,
+  `(deny file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${ci(SECRET_SRC)}$`)).join(" ")})`,
+  `(allow file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${ci(SECRET_OK_SRC)}$`)).join(" ")})`,
 ];
+
+// Files of the `paths` that the owner, or an agent of his, runs on its own without choosing them (16/12: a guest wrote
+// `.husky/pre-commit` and the owner's commit ran it). What `~/.config/git/hooks/_dispatch-repo-hook` launches when
+// `.git/hooks/<hook>` is missing: lefthook with every config file lefthook 2 reads (`lefthook*.{yml,…}`, `.lefthook*`,
+// `.config/lefthook*`) and its script folders, `.husky/`, `.pre-commit-config.yaml`; then `.githooks/`; what the
+// agents load in a repo: `.claude/` (settings with hooks), `.mcp.json`, `.codex/`, `.cursor/`; `.vscode/` (tasks run on
+// folder open, VS Code and Cursor are installed); `.envrc` (direnv). Denied at any depth, the folders also as a name
+// (a `mv x .husky` is a write on `.husky`), `.config` as a name too (a `.config` built elsewhere and moved in would bring
+// its lefthook file). The guest's work folder is left out: a clone there may carry `.vscode` or `.claude`, and nothing
+// runs it. What stays open is the code these files point at (tests, lint configs, npm scripts): see the README.
+const AUTO_RUN_SRC = "(.*/)?(\\.(husky|githooks|lefthook(-local)?|claude|codex|cursor|vscode)(/|$)|\\.?lefthook(-local)?\\.(yml|yaml|json|jsonc|toml)$|\\.config$|\\.pre-commit-config\\.ya?ml$|\\.mcp\\.json$|\\.envrc$)";
+const AUTO_RUN = new RegExp(`^${AUTO_RUN_SRC}`, "i");
+export const isAutoRunPath = (real, repos) => repos.some((r) => real !== r && inside(real, [r]) && AUTO_RUN.test(path.relative(r, real)));
+const autoRunRules = (repos) => repos.length ? [`(deny file-write* ${repos.map((d) => rx(d, ci(AUTO_RUN_SRC))).join(" ")})`] : [];
 
 // `.git` of the `paths` (and of any repository below them): a hook (`hooks/`), `config` (core.hooksPath, aliases,
 // fsmonitor), `info/` or a submodule's hooks written by a guest run as the owner at the next commit of an agent outside
 // the wall (15/12). Writing stays open only on what git needs to commit on the guest's branch: objects (not
 // objects/info, whose `alternates` points git elsewhere), refs, logs, the index, HEAD and the commit message.
-const GIT_DIR = "(.*/)?\\.git";
-const GIT_MOD = "(modules/[^/]+/)*";
+const GIT_DIR = ci("(.*/)?\\.git");
+const GIT_MOD = ci("(modules/[^/]+/)*");
 const gitRules = (repos) => repos.length ? [
   `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}(/|$)`)).join(" ")})`,
-  `(allow file-write* ${repos.map((d) => [rx(d, `${GIT_DIR}/${GIT_MOD}(objects|refs|logs)(/|$)`),
-    rx(d, `${GIT_DIR}/${GIT_MOD}(index|HEAD|ORIG_HEAD|packed-refs|COMMIT_EDITMSG|FETCH_HEAD|AUTO_MERGE|MERGE_HEAD|MERGE_MSG|MERGE_MODE)(\\.lock)?$`)].join(" ")).join(" ")})`,
-  `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}/${GIT_MOD}objects/info(/|$)`)).join(" ")})`,
+  `(allow file-write* ${repos.map((d) => [rx(d, `${GIT_DIR}/${GIT_MOD}${ci("(objects|refs|logs)")}(/|$)`),
+    rx(d, `${GIT_DIR}/${GIT_MOD}${ci("(index|HEAD|ORIG_HEAD|packed-refs|COMMIT_EDITMSG|FETCH_HEAD|AUTO_MERGE|MERGE_HEAD|MERGE_MSG|MERGE_MODE)(\\.lock)?")}$`)].join(" ")).join(" ")})`,
+  `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}/${GIT_MOD}${ci("objects/info")}(/|$)`)).join(" ")})`,
 ] : [];
 
 // Gli antenati di un percorso: la loro sola metadata serve a risolverlo (realpath, getcwd), senza elencarli né leggerli.
@@ -242,6 +274,7 @@ export function seatbeltProfile({ dirs, files = [], bin, ports = [], mark }) {
     `(allow file-read* file-write* ${sub(dirs)})`,
     ...gitRules(dirs.slice(1)),
     ...secretRules(dirs),
+    ...autoRunRules(dirs.slice(1)),
     `(deny file-write* ${lit(dirs)})`,
     // un link fisico verso un file di fuori, creato dentro la cartella, darebbe il contenuto col percorso di dentro
     "(deny file-link)",
@@ -286,6 +319,7 @@ export function claudeProfile({ dirs, files = [], own, read = [], exec = [], por
     `(allow file-read* file-write* ${sub([...dirs, ...own])})`,
     ...gitRules(dirs.slice(1)),
     ...secretRules(dirs),
+    ...autoRunRules(dirs.slice(1)),
     `(deny file-write* ${lit([...dirs, ...own])})`,
     "(deny file-link)",
   ];
@@ -309,7 +343,7 @@ export function ghProfile({ dirs, state, gh = "/opt/homebrew/bin/gh" }) {
   const read = [...SYSTEM_READ, state, ...dirs];
   // gh assente (un Mac senza Homebrew, Linux in CI): il profilo nomina il percorso com'è invece di far cadere il ponte,
   // che senza indirizzo lasciava partire claude senza ponte
-  const ghReal = (() => { try { return realpathSync(gh); } catch { return gh; } })();
+  const ghReal = (() => { try { return realpathSync.native(gh); } catch { return gh; } })();
   return [
     "(version 1)",
     "(deny default)",
@@ -362,7 +396,7 @@ export function guestRun(cmd, { profilePath, broker = "", send = "", proxy = "",
     ...(proxy ? Object.fromEntries([...["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY"].map((k) => [k, proxy]),
       ["NO_PROXY", "127.0.0.1,localhost"], ["no_proxy", "127.0.0.1,localhost"], ["NODE_USE_ENV_PROXY", "1"]]) : {}),
   };
-  const real = (() => { try { return realpathSync(cwd); } catch { return null; } })();
+  const real = (() => { try { return realpathSync.native(cwd); } catch { return null; } })();
   const dir = real && inside(real, dirs) ? real : work;
   // BG_NICE: zsh abbassa la priorità di ciò che va in background, e il sandbox glielo nega con un errore a ogni `&`
   const script = `setopt no_bg_nice\n/bin/mkdir -p "$TMPDIR" 2>/dev/null\n${cmd}`;

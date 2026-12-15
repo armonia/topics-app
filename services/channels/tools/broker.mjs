@@ -154,7 +154,7 @@ export function startBroker({ ghProfile, stateDir, note, dirs = [], homes = {} }
     };
     let cwd;
     try {
-      cwd = realpathSync(cwdRaw);
+      cwd = realpathSync.native(cwdRaw);
     } catch {
       return fail("cartella di lavoro inesistente");
     }

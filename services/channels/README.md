@@ -22,7 +22,17 @@ Il servizio che tiene Jarvis su WhatsApp, Discord (Jarvis e Visione) e Telegram,
   messaggio del commit): `hooks/`, `config`, `info/`, `objects/info` e quelli dei sottomoduli no, in tutti i repo sotto le
   `paths`. In tutte le cartelle del gruppo i file di segreti (`.env`, `.env.*` tranne `.example`/`.sample`/`.template`,
   `.dev.vars`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `secrets.*`, `*.p12`) non si leggono né
-  si spostano: claude, Bash, `send --file` e gh del broker (`guest-policy.mjs`, `isSecretFile`).
+  si spostano: claude, Bash, `send --file` e gh del broker (`guest-policy.mjs`, `isSecretFile`), in ogni combinazione di maiuscole
+  (APFS non le distingue) e sul nome reale su disco (`realpathSync.native`: un collegamento `note.txt` → `.env` è `.env`).
+- File che girano da soli (16/12): nelle `paths` l'ospite non scrive nessun file che il proprietario o un suo agente esegue
+  senza sceglierlo: ciò che lancia `~/.config/git/hooks/_dispatch-repo-hook` (`.husky/`, `lefthook*`, `.lefthook*/`,
+  `.config/lefthook*`, `.pre-commit-config.yaml`), `.githooks/`, `.claude/`, `.mcp.json`, `.codex/`, `.cursor/`,
+  `.vscode/`, `.envrc` (`isAutoRunPath`, profili di claude e del Bash, Write/Edit). Confine che resta: chi scrive in un
+  repo cambia il codice che quei file lanciano (test, configurazioni di lint, script npm) e che il proprietario esegue di
+  sua scelta, o al commit tramite un hook già presente. Quel codice si guarda nel diff, come un contributo esterno, prima
+  di committare o eseguire. Una cartella costruita nella cartella di lavoro e spostata nelle `paths` con un nome
+  qualunque può portare dentro `.claude/` o `.husky/` di un repo annidato: conta solo se qualcuno apre quella
+  sottocartella come radice.
 - MCP per gruppo, dentro il muro: `rules.groups[].mcp` (`{"crm": {"type": "http", "url": "https://…"}}`) dà ai turni murati di quella chat solo quei server (solo http su https); gli altri gruppi restano a `{"mcpServers": {}}`. wall.mjs ammette `mcp__<nome>__*` solo per i nomi del turno (`JARVIS_WALL_MCP`). Il login OAuth si fa una volta con la stessa configurazione (`claude --strict-mcp-config --mcp-config '<json>'`, poi `/mcp`); `tools/mcp-auth-check.sh <nome> <url>` dice se il token c'è (exit 0). Con server nel turno anche `ENABLE_TOOL_SEARCH=false` (ToolSearch nel muro è negato: gli schemi entrano subito). Prova senza canale: `test-turn <chiave> group --config <file> --group-chat discord:<chat> "testo"`.
 - Citazioni `@` nei turni murati: `claude -p` allegherebbe da solo i file citati con `@"percorso"` o `@percorso`, senza strumenti e quindi senza wall.mjs (13/12: un ospite leggeva così qualunque file). Il motore lancia ogni turno murato con `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` (Claude Code 2.1.299+): claude riceve solo il percorso, e Read passa dal muro.
 - Proxy degli account (Switchboard): `ANTHROPIC_BASE_URL=http://127.0.0.1:3336` sta nell'ambiente del plist `com.jarvis.channels`. I turni `claude -p` partono con `--setting-sources ""` e non leggono l'`env` di `~/.claude/settings.json`: senza la variabile nel plist andavano diretti ad Anthropic (17/11, spia 3 del giro consumi: 0 chiamate di Jarvis su 73 dal proxy).
