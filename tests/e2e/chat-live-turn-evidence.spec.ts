@@ -75,6 +75,10 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     await page.getByTestId("chat-message").filter({ hasText: "SCEN:live go" }).hover();
     await page.mouse.wheel(0, -2_000);
     await expect(dock).toBeVisible();
+    // Its numbers are in sight with no pointer on them: opacity 1, not the hover reveal.
+    await page.mouse.move(0, 0);
+    await expect(dock.getByTestId("turn-loader-numbers")).toHaveCSS("opacity", "1");
+    await expect(dock.getByTestId("turn-timer")).toBeVisible();
     await page.screenshot({ path: info.outputPath("2-scrolled-away.png") });
 
     // The turn ends while the reader is away, and the dock goes with it.

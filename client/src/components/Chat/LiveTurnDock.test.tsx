@@ -44,6 +44,16 @@ describe('the live turn dock', () => {
     expect(html).not.toContain('data-testid="chat-streaming-indicator"');
   });
 
+  test('the numbers of the running turn are in sight without hovering', () => {
+    const html = renderToStaticMarkup(
+      <LiveTurnDock messages={[row('u', 'user'), row('a', 'assistant', true)]} streaming containerRef={{ current: null }} bottomInset={0} sessionKey="s" topicId="t" />,
+    );
+    const numbers = html.match(/<span data-testid="turn-loader-numbers"[^>]*>/)?.[0] ?? '';
+    expect(numbers).toContain('data-shown="true"');
+    expect(numbers).not.toContain('opacity-0');
+    expect(html).toContain('data-testid="turn-timer"');
+  });
+
   test('a turn parked on a question draws no dock', () => {
     const asking = { ...row('a', 'assistant', true), toolCalls: [{ id: 'q', name: 'AskUserQuestion', args: {}, status: 'waiting_for_input' }] } as ChatMessage;
     const html = renderToStaticMarkup(
