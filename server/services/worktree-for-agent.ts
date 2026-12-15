@@ -51,7 +51,7 @@ export function worktreeReadyMs(): number {
 export interface AgentWorktreeDeps {
   /** Repo path of a project, for the base-ref probe (`null` ⇒ no git call). */
   projectPath: (projectStoreId: string) => string | null | undefined;
-  create: (input: { projectId: string; mode: "branch"; baseRef: string }) => Promise<{ id: string }>;
+  create: (input: { projectId: string; mode: "branch"; baseRef: string; name?: string; resumeBranch?: string }) => Promise<{ id: string; absPath?: string }>;
   awaitMaterialisation: (
     worktreeId: string,
     timeoutMs: number,
@@ -217,4 +217,44 @@ export function worktreeCargoEnv(
   } catch {
     return {};
   }
+}
+
+/**
+ * A new folder on a card's EXISTING branch, when the previous folder and its
+ * row are gone but the branch is alive and not landed (task-dispatcher-carryover.ts).
+ * The folder takes the branch's own name when free. Then origin/<base> is merged
+ * in: the land is a squash, so the merge costs nothing there. A conflict is
+ * aborted, and the abort is checked: the files are returned so the agent is told.
+ */
+export async function reviveAgentWorktree(
+  deps: AgentWorktreeDeps,
+  projectStoreId: string,
+  branch: string,
+  readyMs: number,
+  opts: { baseBranch: string },
+): Promise<{ worktreeId: string; mergeConflict: string[] }> {
+  const run = deps.runGit ?? defaultRunGit;
+  const baseRef = `origin/${opts.baseBranch}`;
+  const own = branch.replace(/^topics\//, "");
+  const input = { projectId: projectStoreId, mode: "branch" as const, baseRef, resumeBranch: branch };
+  let wt: { id: string; absPath?: string };
+  try { wt = await deps.create({ ...input, name: own }); }
+  catch { wt = await deps.create(input); } // name taken or invalid: a generated one
+  const ready = await deps.awaitMaterialisation(wt.id, readyMs);
+  if (ready.status !== "ready") {
+    throw new Error(`worktree ${wt.id}: ${ready.status}${ready.errorMessage ? " " + ready.errorMessage : ""}`);
+  }
+  const dir = (ready as { absPath?: string }).absPath ?? wt.absPath;
+  const result = { worktreeId: ready.id, mergeConflict: [] as string[] };
+  if (!dir || (await run(dir, ["merge-base", "--is-ancestor", baseRef, "HEAD"])).code !== 1) return result;
+  if ((await run(dir, ["merge", "--no-edit", baseRef])).code === 0) return result;
+  const unmerged = await run(dir, ["diff", "--name-only", "--diff-filter=U"]);
+  result.mergeConflict = unmerged.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (!result.mergeConflict.length) result.mergeConflict = ["(merge non riuscito, file non leggibili)"];
+  // A merge left half-done would block every later check (pendingOp): abort, then verify it is gone.
+  if ((await run(dir, ["merge", "--abort"])).code !== 0) await run(dir, ["reset", "--merge"]);
+  if ((await run(dir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).code === 0) {
+    throw new Error(`merge of ${baseRef} into ${branch} could not be aborted in ${dir}`);
+  }
+  return result;
 }

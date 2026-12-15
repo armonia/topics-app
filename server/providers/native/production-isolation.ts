@@ -8,13 +8,15 @@
  * never sits in production in the first place.
  *
  * The checkout is detached at origin/main under `_scratch/native-chat`, one per
- * session, reused across turns and restarts (never swept at boot: a chat's work
- * may be in it).
+ * session, reused across turns and restarts. Never swept at boot (a chat's work
+ * may be in it): only `native-chat-sweep.ts` removes one, idle, clean and on a
+ * remote branch, and the next turn makes it again here.
  */
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { ensureScratchDir, scratchId } from "../../services/worktree-scratch";
 import { spawnBounded } from "../../lib/bounded-spawn";
+import { claimNativeChat, withNativeChatLock } from "../../services/native-chat-lock";
 
 export type IsolationGit = (cwd: string, args: string[]) => Promise<{ code: number; stderr: string }>;
 
@@ -57,12 +59,18 @@ export async function ensureIsolatedWorkspace(
 ): Promise<string | null> {
   const path = isolatedPathFor(workspace, sessionKey, productionRoot, opts.root);
   if (!path) return workspace;
-  if (existsSync(join(path, ".git"))) return path;
-  const git = opts.git ?? defaultGit;
-  let r = await git(productionRoot!, ["worktree", "add", "--detach", path, "origin/main"]);
-  if (r.code !== 0) r = await git(productionRoot!, ["worktree", "add", "--detach", path, "main"]);
-  if (r.code !== 0) {
-    throw new Error(`This chat's project is the checkout the Topics server runs from, and its own checkout could not be made at ${path}: ${r.stderr.trim()}`);
-  }
-  return path;
+  // Under the sweep's lock: a removal in progress finishes first, then the checkout is made again;
+  // the claim tells a sweep already judging this checkout to leave it.
+  const id = scratchId(sessionKey);
+  return withNativeChatLock(id, async () => {
+    claimNativeChat(id);
+    if (existsSync(join(path, ".git"))) return path;
+    const git = opts.git ?? defaultGit;
+    let r = await git(productionRoot!, ["worktree", "add", "--detach", path, "origin/main"]);
+    if (r.code !== 0) r = await git(productionRoot!, ["worktree", "add", "--detach", path, "main"]);
+    if (r.code !== 0) {
+      throw new Error(`This chat's project is the checkout the Topics server runs from, and its own checkout could not be made at ${path}: ${r.stderr.trim()}`);
+    }
+    return path;
+  });
 }

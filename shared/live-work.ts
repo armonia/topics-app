@@ -110,6 +110,24 @@ export interface LiveChildren {
  * once, so a cycle in bad data cannot loop.
  */
 export function agentsAtWorkUnder(agents: readonly ChildAgentRow[], topicId: string): number {
+  return agentsAtWorkBreakdown(agents, topicId).atWork;
+}
+
+/**
+ * `agentsAtWorkUnder`, plus what a person needs to read that number against
+ * the rows they see. Under a chat the sidebar lists only its DIRECT children:
+ * a coordinator chat whose one child runs four agents of its own showed one
+ * row and «4 sub-agents at work» (13/12), a count nobody could find on screen.
+ * `viaChildren` is the number of live direct children the work goes through
+ * when some of it sits deeper, and 0 when every agent at work is a direct
+ * child: then the plain count already matches the rows.
+ */
+export interface AgentsAtWork {
+  atWork: number;
+  viaChildren: number;
+}
+
+export function agentsAtWorkBreakdown(agents: readonly ChildAgentRow[], topicId: string): AgentsAtWork {
   const byParent = new Map<string, ChildAgentRow[]>();
   for (const a of agents) {
     if (a.state === "ended") continue;
@@ -117,15 +135,24 @@ export function agentsAtWorkUnder(agents: readonly ChildAgentRow[], topicId: str
     if (list) list.push(a);
     else byParent.set(a.parentTopicId, [a]);
   }
-  let n = 0;
+  const direct = byParent.get(topicId) ?? [];
+  let atWork = 0;
+  let nested = false;
+  // Only direct children that carry live work count: an idle child with no
+  // working descendants is not a path the work goes through.
+  const carriers = new Set<string>();
   const seen = new Set<string>([topicId]);
-  const stack = [...(byParent.get(topicId) ?? [])];
+  const stack = direct.map((a) => ({ a, depth: 1, root: a.id }));
   while (stack.length) {
-    const a = stack.pop()!;
+    const { a, depth, root } = stack.pop()!;
     if (seen.has(a.id)) continue;
     seen.add(a.id);
-    if (a.state === "working") n += 1;
-    stack.push(...(byParent.get(a.id) ?? []));
+    if (a.state === "working") {
+      atWork += 1;
+      carriers.add(root);
+      if (depth > 1) nested = true;
+    }
+    for (const c of byParent.get(a.id) ?? []) stack.push({ a: c, depth: depth + 1, root });
   }
-  return n;
+  return { atWork, viaChildren: nested ? carriers.size : 0 };
 }

@@ -7,7 +7,7 @@
  * back with "your turn was interrupted, carry on with the work that is left" -
  * the opposite of "a human rejected this delivery".
  *
- * What is pinned here is the reader, `pendingHumanReopen`, and above all the
+ * What is pinned here is the reader, `pendingReopen`, and above all the
  * two traps a naive query does not survive.
  *
  * @covers KANBAN-92
@@ -34,7 +34,7 @@ function banco(): Database {
   return db;
 }
 
-describe("pendingHumanReopen", () => {
+describe("pendingReopen", () => {
   let db: Database; let s: TaskService;
   const clock = { t: Date.parse("2026-09-15T13:49:00.000Z") };
   beforeEach(() => { clock.t = Date.parse("2026-09-15T13:49:00.000Z"); db = banco(); s = svc(db, clock); });
@@ -56,7 +56,7 @@ describe("pendingHumanReopen", () => {
     // Trap 1. With `created_at > reopened_at` this test is red while the fix
     // looks done: on the live DB it found nothing on 3 cards out of 3.
     const { id, commentId } = rejected("Non si fonde ancora: il prefisso e' scaduto.");
-    const r = s.pendingHumanReopen({ taskId: id })!;
+    const r = s.pendingReopen({ taskId: id })!;
     expect(r).not.toBeNull();
     expect(r.text).toContain("Non si fonde ancora");
     expect(r.commentIds).toEqual([commentId]);
@@ -67,13 +67,13 @@ describe("pendingHumanReopen", () => {
     // what records the ids it delivered, and without that check the same
     // rejection would be re-sent on every restart, forever.
     const { id, commentId } = rejected("Tre obiezioni.");
-    expect(s.pendingHumanReopen({ taskId: id })).not.toBeNull();
+    expect(s.pendingReopen({ taskId: id })).not.toBeNull();
 
     db.run(
       "INSERT INTO messages (id, session_key, role, content, timestamp, blocks) VALUES ('m1', 'topic:tp1', 'user', 'Human update', ?, ?)",
       [new Date(clock.t).toISOString(), JSON.stringify([{ kind: "dispatched-envelope", commentIds: [commentId] }])],
     );
-    expect(s.pendingHumanReopen({ taskId: id })).toBeNull();
+    expect(s.pendingReopen({ taskId: id })).toBeNull();
   });
 
   test("an envelope that carried 12 comments still silences them once written to disk", () => {
@@ -90,7 +90,7 @@ describe("pendingHumanReopen", () => {
       clock.t += 1000;
       ids.push(s.addComment({ taskId: id, author: "user", content: `Obiezione ${i}.` }).id);
     }
-    expect(s.pendingHumanReopen({ taskId: id })!.commentIds).toHaveLength(12);
+    expect(s.pendingReopen({ taskId: id })!.commentIds).toHaveLength(12);
 
     const envelope = JSON.stringify(userRowMarks({ dispatched: true, commentIds: ids }));
     expect(envelope.length).toBeGreaterThan(512);
@@ -99,7 +99,7 @@ describe("pendingHumanReopen", () => {
       "INSERT INTO messages (id, session_key, role, content, timestamp, blocks) VALUES ('m1', 'topic:tp1', 'user', 'Human update', ?, ?)",
       [new Date(clock.t).toISOString(), onDisk as string],
     );
-    expect(s.pendingHumanReopen({ taskId: id })).toBeNull();
+    expect(s.pendingReopen({ taskId: id })).toBeNull();
     // The same row must still read as written by the machine, not as a prompt.
     expect((db.query(`SELECT COUNT(*) AS n FROM messages WHERE ${MACHINE_ROW_SQL}`).get() as { n: number }).n).toBe(1);
   });
@@ -110,14 +110,14 @@ describe("pendingHumanReopen", () => {
       "INSERT INTO messages (id, session_key, role, content, timestamp, blocks) VALUES ('m1', 'topic:tp1', 'user', 'Human update', ?, ?)",
       [new Date(clock.t).toISOString(), JSON.stringify([{ kind: "dispatched-envelope", commentIds: ["id-di-un-altro"] }])],
     );
-    expect(s.pendingHumanReopen({ taskId: id })).not.toBeNull();
+    expect(s.pendingReopen({ taskId: id })).not.toBeNull();
   });
 
   test("piu' obiezioni arrivano tutte, nell'ordine in cui sono state scritte", () => {
     const { id } = rejected("Prima obiezione.");
     clock.t += 1000;
     s.addComment({ taskId: id, author: "user", content: "Seconda obiezione." });
-    const r = s.pendingHumanReopen({ taskId: id })!;
+    const r = s.pendingReopen({ taskId: id })!;
     expect(r.commentIds).toHaveLength(2);
     expect(r.text.indexOf("Prima")).toBeLessThan(r.text.indexOf("Seconda"));
   });
@@ -125,29 +125,29 @@ describe("pendingHumanReopen", () => {
   test("chi ha riaperto non e' una persona: non c'e' niente da consegnare", () => {
     const { id } = rejected("la macchina l'ha riaperta");
     db.run("UPDATE tasks SET reopened_actor = 'system' WHERE id = ?", [id]);
-    expect(s.pendingHumanReopen({ taskId: id })).toBeNull();
+    expect(s.pendingReopen({ taskId: id })).toBeNull();
   });
 
   test("le parole di PRIMA della riapertura restano fuori", () => {
     // The gap is seconds, not milliseconds: this comment belongs to the round
     // before, and fishing it out would be re-reading a story already closed.
     const { id } = rejected("roba vecchia", { scarto: 60_000 });
-    expect(s.pendingHumanReopen({ taskId: id })).toBeNull();
+    expect(s.pendingReopen({ taskId: id })).toBeNull();
   });
 
-  test("una nota di servizio e la voce dell'agente non sono la voce di una persona", () => {
+  test("una nota di servizio e la voce della sessione assegnata non sono una bocciatura", () => {
     const { id } = rejected("l'obiezione vera");
     clock.t += 1000;
     s.addComment({ taskId: id, author: "user", content: "contabilita'", kind: "service" });
-    s.addComment({ taskId: id, author: "agent:xyz", content: "risposta dell'agente" });
-    const r = s.pendingHumanReopen({ taskId: id })!;
+    s.addComment({ taskId: id, author: "agent:tp1", content: "risposta dell'agente" });
+    const r = s.pendingReopen({ taskId: id })!;
     expect(r.commentIds).toHaveLength(1);
     expect(r.text).toBe("l'obiezione vera");
   });
 
   test("una card mai riaperta non ha niente da dire", () => {
     const t = s.create({ projectId: PID, text: "mai bocciata", status: "in_progress" });
-    expect(s.pendingHumanReopen({ taskId: t.id })).toBeNull();
-    expect(s.pendingHumanReopen({ taskId: "non-esiste" })).toBeNull();
+    expect(s.pendingReopen({ taskId: t.id })).toBeNull();
+    expect(s.pendingReopen({ taskId: "non-esiste" })).toBeNull();
   });
 });

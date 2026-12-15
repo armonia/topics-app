@@ -166,6 +166,8 @@ export interface TasksRouterOpts {
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
   /** Tests: how long an idle integration queue collects cards before measuring. */
   integrationCollectMs?: number;
+  /** How long a land may wait on a bar with no verdict before a person is asked. Default 3 hours; tests shorten it. */
+  landWaitCapMs?: number;
   /** Tests: the files between two commits of a card (git diff --name-only). */
   integrationFilesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
   taskDeliveryRef?: (taskId: string) => Promise<{

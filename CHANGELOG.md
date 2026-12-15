@@ -2,6 +2,76 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.129 — 2026-12-14
+
+### Sotto il cofano
+- gli ospiti non allegano file del Mac, non leggono i terminali, non lasciano processi né vedono i segreti dell'ambiente (#3565)
+- topics/mild-cocoon (#3539)
+
+## 2.5.128 — 2026-12-14
+
+### Sotto il cofano
+- la coda dei runner macOS non annulla più process-groups (#3607)
+- Sweep idle native-chat checkouts (31 GB on 14/12) (#3613)
+
+## 2.5.127 — 2026-12-14
+
+### Sotto il cofano
+- il 403 di packages.microsoft.com non fa più cadere unit (#3597)
+- due test instabili della coda curati alla causa (#3598)
+- ogni [LAG] dice in quali funzioni JS si è fermato il loop (LOOPLAG-03) (#3604)
+- il principale sta fisso sul server, il Mac è un nodo (studio del 14/12) (#3606)
+
+## 2.5.126 — 2026-12-14
+
+### Correzioni
+- **board** · un'azione automatica non firma più come persona (#3596)
+
+### Sotto il cofano
+- l'archivio delle chat finite non blocca più il loop (query quadratica) (#3599)
+
+## 2.5.125 — 2026-12-14
+
+### Sotto il cofano
+- Barra laterale: la chat che lavora tramite un sottoagente lo dice (#3493)
+
+## 2.5.124 — 2026-12-14
+
+### Sotto il cofano
+- Il nodo non pubblica i rami delle card specchiate; una corsa nodo ferma da ore torna in coda (#3560)
+
+## 2.5.123 — 2026-12-14
+
+### Sotto il cofano
+- Pannelli macchine istantanei: si risponde con l'ultimo dato e si rinfresca dietro (#3569)
+- chi aspetta la barra risponde waiting, tetto unico in land-stall.ts, test che cadono se si toglie una condizione (#3540, su main dopo #3535 e #3552) (#3540)
+- Il browser non scansiona più tutta la tabella topics a ogni navigazione (#3575)
+- topics/novel-dogwood (#3472)
+- con la merge queue accesa un e2e-ci non misurato entra in review (#3574)
+
+## 2.5.122 — 2026-12-14
+
+### Correzioni
+- **attention** · il test del recupero dopo il riavvio aspetta la fine della lettura, non un tick fortunato (#3519)
+
+### Sotto il cofano
+- niente profilo del proprietario agli ospiti, e la prova delle fughe dal Bash murato (#3531)
+- La notturna e2e lanciata a mano su un ramo non scrive le durate su ci-state né apre issue (#3529)
+- La prova di atterraggio legge tutte le PR unite del ramo, non solo l'ultima (#3530)
+- bench-latency restores the suite's storage baseline after clearing it. Cause of the red nightly: an empty localStorage opens the board on the For you preset, which hides the API-seeded cards nobody owns (0 of 50 painted); the wiped tabsPosition was the earlier click timeout. Also check:safe-area-source compares forward-slash paths so it stops failing on Windows (#3542)
+- La barra unit ignora nella /tmp vera le voci di un altro utente (#3547)
+- un cancello senza il suo strumento non è un rosso del ramo (#3551)
+- jc send-to: rifiuta subito un'opzione al posto di canale o chat (id d'esempio neutri) (#3538)
+- runGit risponde 127 se la cartella non esiste (spawn_agent 500) (#3533)
+- topics/canny-lyre (#3543)
+- le draft dei giri vecchi di una card si chiudono davvero (#3556)
+- Consegna in review sotto i 30 s: l'hook di push guarda solo ciò che spinge (#3559)
+- Una card che torna all'agente riprende il suo ramo, non riparte da main (#3566)
+- Server senza blocchi: niente scansione completa delle chat a ogni navigazione, pid letti una volta per giro (#3584)
+- topics/lithe-mantle (#3536)
+- con origin/main non aggiornabile il ramo non si giudica più (#3535)
+- Le domande scritte dal server restano a una persona (#3552)
+
 ## 2.5.121 — 2026-12-13
 
 ### Sotto il cofano
