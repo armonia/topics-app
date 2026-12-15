@@ -43,7 +43,7 @@ for (const a of AGENTS) {
     expect(res!.status).toBe(409);
     const body = await res!.json();
     expect(body.code).toBe("agent_cannot_approve");
-    expect(body.error).toMatch(/persona/);
+    expect(body.error).toMatch(/Only a person/);
     expect(statusOf(id)).toBe("review");
     expect(saved(id, "ok")).toBe(false);
   });

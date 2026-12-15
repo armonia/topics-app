@@ -1390,7 +1390,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (commentAuthor !== PERSON_SIGNER && isSightOkYes(body?.content)
           && svc.get(bComments.taskId, { projectId: bComments.projectId })?.task.status === "review") {
           return json({
-            error: "Solo una persona può dare l'ok a una card in revisione: questo «ok» arriva con la firma di un agente, quindi non è stato salvato e la card resta in revisione. Scrivilo dall'app, sulla card.",
+            error: "Only a person can approve a card in review: this ok carries an agent's signature, so it was not saved and the card stays in review. The person writes it on the card, from the app.",
             code: "agent_cannot_approve",
           }, 409);
         }
