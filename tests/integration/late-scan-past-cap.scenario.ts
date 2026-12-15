@@ -95,7 +95,7 @@ const nums = (text: string) => text.split(",").map((s) => s.trim()).filter((s) =
 
 describe(`a re-adoption past the ack cap (${CASE})`, () => {
   test("the turn arrives whole into its own row", async () => {
-    const { setupTestDataDir, createTestAppContext, testTmpDir } = await import("./helpers");
+    const { setupTestDataDir, createTestAppContext, testTmpDir, endRoutesOfDeadServer } = await import("./helpers");
     dataRoot = testTmpDir("late-scan-phase2");
     setupTestDataDir(dataRoot);
     const { createTopicsRouter } = await import("../../server/routes/topics");
@@ -127,6 +127,8 @@ describe(`a re-adoption past the ack cap (${CASE})`, () => {
     removeProvider("claude-code");
     __resetAiBridgeClientForTests();
     ctx.activeStreams.delete(sk);
+    // The first route dies with its server: its row writer goes too (`endRoutesOfDeadServer`).
+    endRoutesOfDeadServer(rows().map((r) => r.id));
     // Nobody attached: the turn ends in the store alone, and the re-adoption finds it complete.
     if (CASE === "completed") await waitFor("the turn to end while detached", () => readFileSync(storePath, "utf8").includes("FINAL-RESULT"), 30_000);
 
