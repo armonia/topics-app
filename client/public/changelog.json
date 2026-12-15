@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.134",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Limiti dei progetti in %: base fissa sulla settimana di un account (#3682)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.133",
     "date": "2026-12-15",
     "sections": {
