@@ -22,12 +22,15 @@ const pidsRunning = (needle: string) =>
     .map((line) => Number(line.trim().split(/\s+/)[0]));
 
 describe("watchdog TERM handler", () => {
-  real("TERM between the fork of the sleep and the assignment of its pid leaves no sleep behind", () => {
+  real("TERM between the fork of the sleep and the assignment of its pid leaves no sleep behind", async () => {
     const seconds = 3000 + Math.floor(Math.random() * 500);
     // The subshell signals itself right after the fork: the trap runs before `_topics_sleep=$!`, the window of the race. `exec` keeps the PPID on the watchdog subshell for shells (macOS sh) that do not exec the last command of a command substitution.
     const script = `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sleep ${seconds} & kill -TERM "$(exec sh -c 'echo $PPID')"; _topics_sleep=$!; wait "$_topics_sleep" )`;
     try {
       spawnSync("/bin/sh", ["-c", script], { stdio: "ignore", timeout: 10_000 });
+      // The TERM is delivered before the shell exits, but the sleep may still be dying when it returns: wait for it to go.
+      const until = Date.now() + 3_000;
+      while (pidsRunning(`sleep ${seconds}`).length > 0 && Date.now() < until) await Bun.sleep(25);
       expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
     } finally {
       for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
