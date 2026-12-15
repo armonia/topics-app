@@ -78,6 +78,33 @@ describe("rami di card chiuse su origin", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, REPO_TEST_TIMEOUT_MS);
 
+  test("card chiusa letta dal DB: la punta fatta prima della chiusura va via anche se non e' il commit registrato; quella fatta dopo resta", async () => {
+    const { root, origin, work, other } = setup();
+    try {
+      const db = freshDb();
+      const card = (id: string, cols: Record<string, string>) => {
+        const all = { id, project_id: "p", text: id, status: "done", created_at: "2026-11-22", updated_at: "2026-11-22", ...cols };
+        db.prepare(`INSERT INTO tasks (${Object.keys(all).join(",")}) VALUES (${Object.keys(all).map(() => "?").join(",")})`).run(...Object.values(all));
+      };
+      const main = git(work, "rev-parse", "main");
+      const later = new Date(Date.now() + 60_000).toISOString();
+      const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+      // The usual tip: a commit made after the recorded one (e.g. origin/main brought in before the land).
+      branch(work, "topics/closed");
+      card("closed", { delivery_branch: "topics/closed", delivery_commit: main, completed_at: later });
+      // Pushed from another machine: the tip was never in this clone.
+      branch(other, "topics/remote");
+      card("remote", { delivery_branch: "topics/remote", delivery_commit: main, completed_at: later });
+      // The name of a card closed a month ago, drawn again for live work (PR #3678).
+      branch(work, "topics/reused");
+      card("old", { delivery_branch: "topics/reused", delivery_commit: main, completed_at: monthAgo });
+      const r = await sweepFinishedBranchesOnOrigin(work, () => readBranchLives(db));
+      expect(r?.deleted.sort()).toEqual(["topics/closed", "topics/remote"]);
+      expect(r?.problems).toEqual([]);
+      expect(onOrigin(origin)).toEqual(["main", "topics/reused"]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, REPO_TEST_TIMEOUT_MS);
+
   test("card chiusa: il ramo dentro main va via senza tag, quello fuori main lascia prima il tag archive/", async () => {
     const { root, origin, work } = setup();
     try {

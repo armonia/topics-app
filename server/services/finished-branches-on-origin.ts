@@ -27,8 +27,10 @@
  *
  * WHAT IT NEVER TOUCHES: a branch no card of the board knows (it is someone's
  * work, not the board's), a branch shared with a card still open, the default
- * branch. And the delete carries a lease on the tip it inspected: a branch that
- * moved since the read is left for the next pass.
+ * branch, and a tip outside main that the finished card did not make: one
+ * committed after the card closed is live work under a reused name (PR #3678).
+ * And the delete carries a lease on the tip it inspected: a branch that moved
+ * since the read is left for the next pass.
  */
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
@@ -38,13 +40,23 @@ import type { GitRunner } from "./own-commits";
 export type BranchLife = "open" | "finished" | null;
 
 /**
- * The reader may also say whether a tip is one a finished card recorded. When
- * it does, a tip it does not recognise means the NAME was reused by someone
+ * The reader may also say whether a tip outside main is the finished card's
+ * own: a commit it recorded, or one committed (`committedAt`, ms) before the
+ * card closed. A tip it does not recognise means the NAME was reused by someone
  * else (a live branch drawn with a finished card's name): it is left alone.
  */
 export type BranchLifeReader = ((branch: string) => BranchLife) & {
-  ownsTip?: (branch: string, sha: string) => boolean;
+  ownsTip?: (branch: string, sha: string, committedAt: number | null) => boolean;
 };
+
+/**
+ * How long after its card closed a tip still counts as the card's. A recorded
+ * commit is rarely the tip: the branch takes origin/main just before the land,
+ * and a land can trail the close. Measured on 15/12/2026 over the 1363 tips the
+ * sweep archived: 16% equal a recorded commit, 97% were committed before the
+ * close, 98% within an hour of it. The reused name of PR #3678 came 35 days later.
+ */
+export const TIP_AFTER_CLOSE_SLACK_MS = 60 * 60_000;
 
 export interface FinishedBranchSweep {
   /** Branches removed from origin. */
@@ -94,6 +106,13 @@ export async function readOrigin(
 
 async function has(repoPath: string, sha: string, run: GitRunner): Promise<boolean> {
   return (await run(repoPath, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
+}
+
+/** Committer time of a commit in ms, `null` when it cannot be read. */
+async function committedAt(repoPath: string, sha: string, run: GitRunner): Promise<number | null> {
+  const r = await run(repoPath, ["log", "-1", "--format=%ct", sha]);
+  const s = Number(r.stdout.trim());
+  return r.code === 0 && s > 0 ? s * 1000 : null;
 }
 
 async function resolves(repoPath: string, ref: string, run: GitRunner): Promise<string | null> {
@@ -152,11 +171,16 @@ export async function sweepFinishedBranchesOnOrigin(
   const leases: Array<[string, string]> = [];
   for (const [branch, sha] of origin.heads) {
     if (branch === origin.defaultBranch || lifeOf(branch) !== "finished") continue;
-    const inDefault = (await has(repoPath, sha, run))
+    // The checks below read the tip itself, and one pushed from a node or a
+    // cloud session exists only on origin: fetch it first (no ref is written).
+    if (!(await has(repoPath, sha, run))) await run(repoPath, ["fetch", "--no-tags", "-q", "origin", `refs/heads/${branch}`]);
+    const local = await has(repoPath, sha, run);
+    const inDefault = local
       && (await run(repoPath, ["merge-base", "--is-ancestor", sha, defaultTip])).code === 0;
-    // A tip neither in main nor recorded by the finished card is someone else's
-    // work under a reused name (PR #3678): treat it like a branch no card knows.
-    if (!inDefault && lifeOf.ownsTip && !lifeOf.ownsTip(branch, sha)) continue;
+    // A tip neither in main nor made by the finished card is someone else's work
+    // under a reused name (PR #3678): treat it like a branch no card knows.
+    if (!inDefault && lifeOf.ownsTip
+      && !lifeOf.ownsTip(branch, sha, local ? await committedAt(repoPath, sha, run) : null)) continue;
     if (!inDefault) {
       const tag = await archiveTip(repoPath, branch, sha, run);
       if (!tag) { out.problems.push(`${branch}: tip ${sha.slice(0, 8)} could not be archived, branch kept`); continue; }
@@ -201,18 +225,27 @@ export async function sweepFinishedBranchesOnOrigin(
  * was pruned).
  */
 export function branchLives(
-  rows: Iterable<{ finished: boolean; branches: Array<string | null | undefined>; commits?: Array<string | null | undefined> }>,
+  rows: Iterable<{
+    finished: boolean;
+    branches: Array<string | null | undefined>;
+    commits?: Array<string | null | undefined>;
+    /** When the card closed, ISO or ms. */
+    closedAt?: string | number | null;
+  }>,
   withTips = false,
 ): BranchLifeReader {
   const life = new Map<string, "open" | "finished">();
   const tips = new Map<string, Set<string>>();
+  const closed = new Map<string, number>();
   for (const row of rows) {
     if (withTips) {
+      const at = typeof row.closedAt === "number" ? row.closedAt : Date.parse(row.closedAt ?? "");
       for (const raw of row.branches) for (const b of (raw ?? "").split(/\s+/)) {
         if (!b) continue;
         const set = tips.get(b) ?? new Set<string>();
         for (const c of row.commits ?? []) if (c) set.add(c);
         tips.set(b, set);
+        if (at > 0) closed.set(b, Math.max(closed.get(b) ?? 0, at));
       }
     }
     for (const raw of row.branches) {
@@ -224,7 +257,13 @@ export function branchLives(
     }
   }
   const read: BranchLifeReader = (branch) => life.get(branch) ?? null;
-  if (withTips) read.ownsTip = (branch, sha) => tips.get(branch)?.has(sha) ?? false;
+  if (withTips) {
+    read.ownsTip = (branch, sha, committed) => {
+      if (tips.get(branch)?.has(sha)) return true;
+      const at = closed.get(branch);
+      return committed !== null && at !== undefined && committed <= at + TIP_AFTER_CLOSE_SLACK_MS;
+    };
+  }
   return read;
 }
 
@@ -252,12 +291,18 @@ export function readBranchLives(db: { prepare(sql: string): { all(): unknown[] }
       AND COALESCE(${t}claude_task_id, '') NOT LIKE 'node-run:%'
       AND COALESCE(${t}base_branch, '') = '')`;
   const rows = db.prepare(
-    `SELECT ${finished("")} AS finished, delivery_branch AS b1, prior_branch AS b2, past_delivery_branches AS b3, base_branch AS b4, delivery_commit AS c1, prior_commit AS c2, land_intent_commit AS c3
+    `SELECT ${finished("")} AS finished, delivery_branch AS b1, prior_branch AS b2, past_delivery_branches AS b3, base_branch AS b4, delivery_commit AS c1, prior_commit AS c2, land_intent_commit AS c3, COALESCE(completed_at, updated_at) AS closed_at
        FROM tasks
      UNION ALL
-     SELECT ${finished("t.")}, a.branch, NULL, NULL, NULL, t.delivery_commit, t.prior_commit, t.land_intent_commit
+     SELECT ${finished("t.")}, a.branch, NULL, NULL, NULL, t.delivery_commit, t.prior_commit, t.land_intent_commit, COALESCE(t.completed_at, t.updated_at)
        FROM task_attempts a JOIN tasks t ON t.id = a.task_id
       WHERE a.branch IS NOT NULL`,
-  ).all() as Array<{ finished: number; b1: string | null; b2: string | null; b3: string | null; b4: string | null; c1: string | null; c2: string | null; c3: string | null }>;
-  return branchLives(rows.map((r) => ({ finished: Number(r.finished) === 1, branches: [r.b1, r.b2, r.b3, r.b4], commits: [r.c1, r.c2, r.c3] })), true);
+  ).all() as Array<{ finished: number; b1: string | null; b2: string | null; b3: string | null; b4: string | null; c1: string | null; c2: string | null; c3: string | null; closed_at: string | null }>;
+  return branchLives(rows.map((r) => ({
+    finished: Number(r.finished) === 1,
+    branches: [r.b1, r.b2, r.b3, r.b4],
+    commits: [r.c1, r.c2, r.c3],
+    // Only a finished card's close dates its tips; an open one keeps the branch anyway.
+    closedAt: Number(r.finished) === 1 ? r.closed_at : null,
+  })), true);
 }
