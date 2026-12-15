@@ -246,6 +246,9 @@ test.describe("consumi in the dashboard", () => {
     const acme = pane.locator('[data-testid="hub-usage-project-row"][data-project="acme-web"]');
     await expect(acme).toHaveAttribute("title", /^Sito di acme \(esempio\) · Claude 30%/);
     await acme.click();
+    await pane.getByTestId("hub-usage-project-detail").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath("vero-consumi-famiglie.png") });
     const detail = pane.getByTestId("hub-usage-project-detail");
     await expect(detail).toContainText(/9\.?231 rich\. · 257M token · ultima/);
     // The server's split: hand-driven sessions on one line, everything automatic on the other, no Jarvis entry.
