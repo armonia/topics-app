@@ -497,11 +497,11 @@ export function diaryForHistory(data: unknown): DiaryEntry[] {
 
 // ── Meters: one threshold scale for every machine row ───────────────────────
 
-export type MeterLevel = 'ok' | 'warm' | 'hot';
+type MeterLevel = 'ok' | 'warm' | 'hot';
 
 /** At or above these shares of a meter its bar turns warm, then hot. */
-export const METER_WARM_AT = 70;
-export const METER_HOT_AT = 85;
+const METER_WARM_AT = 70;
+const METER_HOT_AT = 85;
 
 /** The same colour scale for CPU, pressure, swap, GPU, disk and RAM. */
 export function meterLevel(pct: number | null): MeterLevel {
