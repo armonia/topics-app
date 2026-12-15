@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.136 — 2026-12-15
+
+### Sotto il cofano
+- topics/mysterious-thimble (card 2049556e) (#3501)
+
 ## 2.5.135 — 2026-12-15
 
 ### Sotto il cofano

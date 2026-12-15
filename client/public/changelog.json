@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.136",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/mysterious-thimble (card 2049556e) (#3501)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.135",
     "date": "2026-12-15",
     "sections": {
