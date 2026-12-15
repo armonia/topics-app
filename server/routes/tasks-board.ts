@@ -23,6 +23,7 @@ import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceE
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
 import { isSightOkYes, sightOkHoldOf } from "../services/visual-ok-gate";
+import { listDelegatedSightOks, sightOkDelegation } from "../services/sight-ok-delegation";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -342,10 +343,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         catch (e) { return fail(e); }
       }
       if (method === "PUT") {
-        const body = ((await readJSON(req)) ?? {}) as { preset?: unknown; ciPhase?: unknown; personPaths?: unknown; scheduledReviewMinutes?: unknown; reviewerModels?: unknown; reviewerCovers?: unknown };
+        const body = ((await readJSON(req)) ?? {}) as { preset?: unknown; ciPhase?: unknown; personPaths?: unknown; scheduledReviewMinutes?: unknown; reviewerModels?: unknown; reviewerCovers?: unknown; delegatedSightOk?: unknown };
         const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k);
-        if (!has("preset") && !has("ciPhase") && !has("personPaths") && !has("scheduledReviewMinutes") && !has("reviewerModels") && !has("reviewerCovers")) {
+        if (!has("preset") && !has("ciPhase") && !has("personPaths") && !has("scheduledReviewMinutes") && !has("reviewerModels") && !has("reviewerCovers") && !has("delegatedSightOk")) {
           return json({ error: "nothing to write: send ciPhase or personPaths", code: "invalid_input" }, 400);
+        }
+        // Who may hand a person's sight-ok to a reviewer is a person, never an agent: the same signer
+        // that keeps an agent's comment from counting as the ok (`resolveRequestSigner`).
+        if (has("delegatedSightOk") && signer !== PERSON_SIGNER) {
+          return json({ error: "only a person may switch the reviewer's sight-ok, from the board settings", code: "person_only" }, 403);
+        }
+        if (has("delegatedSightOk") && body.delegatedSightOk !== null && typeof body.delegatedSightOk !== "boolean") {
+          return json({ error: "delegatedSightOk must be true, false or null", code: "invalid_input" }, 400);
         }
         if (has("ciPhase") && body.ciPhase !== null && parseCiPhase(body.ciPhase) === null) {
           return json({ error: `ciPhase must be one of ${CI_PHASE_MODES.join(", ")}, true, false or null`, code: "invalid_input" }, 400);
@@ -364,18 +373,27 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           return json({ error: `personPaths must be a list of at most ${MAX_PERSON_PATHS} { pattern, why }`, code: "invalid_input" }, 400);
         }
         try {
-          if (has("ciPhase") || has("personPaths") || has("scheduledReviewMinutes") || has("reviewerModels") || has("reviewerCovers")) {
+          if (has("ciPhase") || has("personPaths") || has("scheduledReviewMinutes") || has("reviewerModels") || has("reviewerCovers") || has("delegatedSightOk")) {
             writeWorkflowRules(ctx.db, scope, {
               ...(has("ciPhase") ? { ciPhase: parseCiPhase(body.ciPhase) } : {}),
               ...(has("personPaths") ? { personPaths } : {}),
               ...(has("scheduledReviewMinutes") ? { scheduledReviewMinutes: body.scheduledReviewMinutes as number | null } : {}),
               ...(has("reviewerModels") ? { reviewerModels: body.reviewerModels as ReviewerModels | null } : {}),
               ...(has("reviewerCovers") ? { reviewerCovers: parseReviewerCovers(body.reviewerCovers) } : {}),
+              ...(has("delegatedSightOk") ? { delegatedSightOk: body.delegatedSightOk as boolean | null } : {}),
             }, new Date().toISOString());
           }
           return json(view());
         } catch (e) { return fail(e); }
       }
+    }
+
+    // The cards the independent reviewer closed in a person's place (`delegatedSightOk`), newest first:
+    // what the person rereads. `/api/boards/*/delegated-sight-oks` = every board.
+    const bDelegated = matchRoute(pathname, "/api/boards/:projectId/delegated-sight-oks");
+    if (bDelegated && method === "GET") {
+      try { return json({ entries: listDelegatedSightOks(ctx.db, bDelegated.projectId) }); }
+      catch (e) { return fail(e); }
     }
 
     const bSettings = matchRoute(pathname, "/api/boards/:projectId/settings");
@@ -947,7 +965,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // A UI card (or one whose brief asks for a sight-ok) is not approved through the API until a person
         // wrote their ok in the thread: no header counts, any API client can send it.
         {
-          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles);
+          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles, sightOkDelegation(ctx.db, svc));
           if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
         }
         // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
@@ -1234,7 +1252,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const gate = await checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
         if (gate) return gate;
         // The land button is not a weaker approve: the same sight-ok gate holds here.
-        const sightHold = await sightOkHoldOf(svc.get(bLand.taskId, { projectId: bLand.projectId }), bLand.taskId, opts?.deliveryFiles);
+        const sightHold = await sightOkHoldOf(svc.get(bLand.taskId, { projectId: bLand.projectId }), bLand.taskId, opts?.deliveryFiles, sightOkDelegation(ctx.db, svc));
         if (sightHold) return json({ error: sightHold, code: "visual_ok_missing" }, 409);
         // ── L'ORDINE È IL DIFETTO ──────────────────────────────────────────
         //

@@ -1,0 +1,11 @@
+-- The sight-ok a UI card waits for may be given by an independent reviewer
+-- (card 1e5ff0d2): a session other than the one that delivered, with the CI
+-- green and visual proof attached.
+--
+-- The prefix is a UTC timestamp (YYYYMMDDHHMMSS), not a counter: it keeps
+-- parallel cards from colliding. Do not rename it.
+--
+-- delegated_sight_ok: 1 = on, 0 = off, NULL = inherit the global row, then the
+-- default, which is off. Only a person writes it (the workflow route answers
+-- 403 to an agent).
+ALTER TABLE board_workflow_rules ADD COLUMN delegated_sight_ok INTEGER;

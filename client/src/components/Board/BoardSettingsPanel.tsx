@@ -22,6 +22,7 @@ import { NightModeCard } from './NightModeCard';
 import { ProjectFamilySettings } from './ProjectFamilySettings';
 import { useProjectFamily } from '../../hooks/useProjectFamily';
 import { CiPhaseControl } from './CiPhaseControl';
+import { DelegatedSightOkControl } from './DelegatedSightOkControl';
 import { EFFORTS, FANOUT_CHOICES } from './constants';
 import { useTaskModelTrigger } from '../../hooks/useTaskModelTrigger';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
@@ -443,6 +444,7 @@ function WorkflowRulesEditor({ projectId, workflow, onChanged, onError, chip }: 
   return (
     <>
       <CiPhaseControl mode={ciMode} onPick={(ciPhase) => write({ ciPhase })} chip={chip} />
+      <DelegatedSightOkControl projectId={projectId} on={workflow.rules?.delegatedSightOk === true} onToggle={(delegatedSightOk) => write({ delegatedSightOk })} />
       <label className="block" title={tr('board.settings.workflow.pathsTitle')}>
         <span>{tr('board.settings.workflow.paths')} <span className="text-app-text-muted">{tr('board.settings.workflow.pathsHint')}</span></span>
       </label>

@@ -45,6 +45,14 @@ function readOwnReviewerCovers(db: Database, scope: string): string[] | null {
   } catch { return null; }
 }
 
+/** `delegated_sight_ok` apart from the main read, for the same reason: a database without the column reads as inherit (off). */
+function readOwnDelegatedSightOk(db: Database, scope: string): boolean | null {
+  try {
+    const r = db.prepare("SELECT delegated_sight_ok FROM board_workflow_rules WHERE scope = ?").get(scope) as { delegated_sight_ok: number | null } | null;
+    return r?.delegated_sight_ok == null ? null : r.delegated_sight_ok === 1;
+  } catch { return null; }
+}
+
 export function readOwnWorkflowRules(db: Database, scope: string): WorkflowRulesRow | null {
   try {
     const r = db.prepare("SELECT ci_phase, person_paths, scheduled_review_minutes, reviewer_models FROM board_workflow_rules WHERE scope = ?").get(scope) as { ci_phase: number | null; person_paths: string | null; scheduled_review_minutes: number | null; reviewer_models: string | null } | null;
@@ -58,7 +66,7 @@ export function readOwnWorkflowRules(db: Database, scope: string): WorkflowRules
     }
     let reviewerModels: ReviewerModels | null = null;
     if (r.reviewer_models) { try { reviewerModels = parseReviewerModels(JSON.parse(r.reviewer_models)); } catch { reviewerModels = null; } }
-    return { ciPhase: ciPhaseFromColumn(r.ci_phase), personPaths, scheduledReviewMinutes: parseScheduledReviewMinutes(r.scheduled_review_minutes), reviewerModels, reviewerCovers: readOwnReviewerCovers(db, scope) };
+    return { ciPhase: ciPhaseFromColumn(r.ci_phase), personPaths, scheduledReviewMinutes: parseScheduledReviewMinutes(r.scheduled_review_minutes), reviewerModels, reviewerCovers: readOwnReviewerCovers(db, scope), delegatedSightOk: readOwnDelegatedSightOk(db, scope) };
   } catch (e) {
     if (e instanceof Error && e.message.startsWith("board_workflow_rules:")) throw e;
     return null;
@@ -83,8 +91,9 @@ export function writeWorkflowRules(db: Database, scope: string, patch: WorkflowR
     reviewerModels: patch.reviewerModels !== undefined ? (patch.reviewerModels === null ? null : parseReviewerModels(patch.reviewerModels)) : cur.reviewerModels ?? null,
   };
   const covers = patch.reviewerCovers !== undefined ? (patch.reviewerCovers === null ? null : parseReviewerCovers(patch.reviewerCovers)) : cur.reviewerCovers ?? null;
+  const delegated = patch.delegatedSightOk !== undefined ? (typeof patch.delegatedSightOk === "boolean" ? patch.delegatedSightOk : null) : cur.delegatedSightOk ?? null;
   const hasModels = !!next.reviewerModels && Object.keys(next.reviewerModels).length > 0;
-  if (next.ciPhase == null && (next.personPaths == null || next.personPaths.length === 0) && next.scheduledReviewMinutes == null && !hasModels && covers == null) {
+  if (next.ciPhase == null && (next.personPaths == null || next.personPaths.length === 0) && next.scheduledReviewMinutes == null && !hasModels && covers == null && delegated == null) {
     db.prepare("DELETE FROM board_workflow_rules WHERE scope = ?").run(scope);
     return;
   }
@@ -95,6 +104,9 @@ export function writeWorkflowRules(db: Database, scope: string, patch: WorkflowR
   // The covers go in a statement of their own, and only when they exist or change: a row with none never touches the column.
   if (covers != null || cur.reviewerCovers != null) {
     db.prepare("UPDATE board_workflow_rules SET reviewer_covers = ? WHERE scope = ?").run(covers == null ? null : JSON.stringify(covers), scope);
+  }
+  if (delegated != null || cur.delegatedSightOk != null) {
+    db.prepare("UPDATE board_workflow_rules SET delegated_sight_ok = ? WHERE scope = ?").run(delegated == null ? null : delegated ? 1 : 0, scope);
   }
 }
 
