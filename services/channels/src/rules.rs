@@ -3,7 +3,7 @@
 
 use crate::channel::Inbound;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,6 +40,23 @@ pub struct Group {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[serde(alias = "negati")]
     pub denied: Vec<String>,
+    // server MCP remoti dati ai turni murati di questa chat (nome → server), solo da qui: mai dall'input di chi scrive.
+    // Vuoto = nessun MCP, come in ogni altro gruppo. Il motore li valida (`engine::mcp_config`), wall.mjs ammette solo i loro strumenti.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub mcp: BTreeMap<String, McpServer>,
+    // cartelle in più per i turni murati di questa chat (es. "~/Projects/Clienti/gestionale"), oltre alla cartella di
+    // lavoro del gruppo che il motore crea: fuori da queste l'ospite non legge né scrive niente
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+}
+
+/// Un server MCP remoto per i turni murati: solo `http` (Streamable HTTP) su https. Un server stdio girerebbe fuori dal sandbox.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpServer {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -86,6 +103,10 @@ pub struct Admitted {
     pub model: Option<String>,
     pub system: Option<String>,
     pub denied: Vec<String>,
+    // server MCP della regola del gruppo, solo per un turno murato (vedi `Group::mcp`)
+    pub mcp: BTreeMap<String, McpServer>,
+    // cartelle in più della regola del gruppo, solo per un turno murato (vedi `Group::paths`)
+    pub paths: Vec<String>,
     // turno di gruppo di un ospite: il motore lavora dentro i muri
     pub walled: bool,
     // parte solo ciò che l'agente manda con `jarvis-channels send`: solo per gli ospiti dentro il muro.
@@ -186,6 +207,8 @@ impl Rules {
             model: self.model(m),
             system: None,
             denied: vec![],
+            mcp: BTreeMap::new(),
+            paths: vec![],
             walled: false,
             explicit_send_only: false,
         };
@@ -221,10 +244,14 @@ impl Rules {
         if g.ignore_other_mentions && m.mentions_others && !m.mentioned {
             return Err("menziona_altri");
         }
+        let walled = !owner && !trusted;
         Ok(Admitted {
             system: g.system.clone(),
             denied: g.denied.clone(),
-            walled: !owner && !trusted,
+            // proprietario e fiducia lavorano sul motore di Topics, che non legge questo campo: lì resta vuoto
+            mcp: if walled { g.mcp.clone() } else { BTreeMap::new() },
+            paths: if walled { g.paths.clone() } else { vec![] },
+            walled,
             explicit_send_only: !owner && !trusted,
             ..base
         })
@@ -458,5 +485,36 @@ mod tests {
         assert!(!r.is_owner_chat("whatsapp", "1000000000001@g.us"), "a group is never a direct chat");
         assert!(!r.is_owner_chat("discord", "200000000000000001"), "a server channel");
         assert!(!r.is_owner_chat("telegram", "390000000001"), "the number of another channel");
+    }
+
+    /// Il CRM solo nel suo canale: la regola con `mcp` lo dà al turno murato dell'ospite; gli altri gruppi, il proprietario
+    /// e la fiducia restano senza MCP. Il campo si legge dalla configurazione con la forma di Claude Code (`type`, `url`).
+    #[test]
+    fn group_mcp_reaches_only_the_walled_turn_of_its_chat() {
+        let mut r = rules();
+        r.trusted = vec!["discord:42".into()];
+        let g: Group = serde_json::from_str(r#"{"channel":"discord","chat":"c-crm","active":true,"mcp":{"crm":{"type":"http","url":"https://crm.example/mcp"}}}"#).unwrap();
+        assert_eq!(g.mcp["crm"], McpServer { kind: "http".into(), url: "https://crm.example/mcp".into() });
+        r.groups.push(g);
+        let guest = r.admit(&msg("discord", "default", "c-crm", "5", "group")).unwrap();
+        assert!(guest.walled);
+        assert_eq!(guest.mcp.keys().collect::<Vec<_>>(), ["crm"]);
+        assert!(r.admit(&msg("discord", "default", "c-libero", "5", "group")).unwrap().mcp.is_empty(), "un altro gruppo resta senza MCP");
+        assert!(r.admit(&msg("discord", "default", "c-crm", "921", "group")).unwrap().mcp.is_empty(), "il proprietario non lo riceve da qui");
+        assert!(r.admit(&msg("discord", "default", "c-crm", "42", "group")).unwrap().mcp.is_empty(), "nemmeno la fiducia");
+        // una regola senza `mcp` si riscrive senza il campo: config.json non cambia forma
+        assert!(!serde_json::to_string(&r.groups[0]).unwrap().contains("mcp"));
+    }
+
+    /// Le cartelle in più di un gruppo arrivano solo al turno murato di quella chat, come `mcp`.
+    #[test]
+    fn group_paths_reach_only_the_walled_turn_of_its_chat() {
+        let mut r = rules();
+        let g: Group = serde_json::from_str(r#"{"channel":"discord","chat":"c-q","active":true,"paths":["~/Projects/Clienti/gestionale"]}"#).unwrap();
+        r.groups.push(g);
+        assert_eq!(r.admit(&msg("discord", "default", "c-q", "5", "group")).unwrap().paths, ["~/Projects/Clienti/gestionale"]);
+        assert!(r.admit(&msg("discord", "default", "c-libero", "5", "group")).unwrap().paths.is_empty());
+        assert!(r.admit(&msg("discord", "default", "c-q", "921", "group")).unwrap().paths.is_empty(), "il proprietario non ne ha bisogno");
+        assert!(!serde_json::to_string(&r.groups[0]).unwrap().contains("paths"));
     }
 }

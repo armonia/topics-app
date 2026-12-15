@@ -1,3 +1,7 @@
+//! Leftovers of the previous wall (third stopgap, wall.mjs writing `wall-<port>.sb`): a turn of that binary still in
+//! flight at the switch leaves its `wall-<port>.mark`, and `engine::sweep_wall_profiles` reaps its processes here. The
+//! current wall finds them with the run's mark instead (`detach_run::reap_sandboxed`).
+//!
 //! The processes a guest turn leaves behind. At the end of a walled turn its process group gets a SIGHUP
 //! (`detach_run::hang_up_group`), which `nohup`, `disown` and a plain `(cmd &)` survive, and a `setsid` leaves the group
 //! altogether: on 14/12 four such processes outlived the turn inside its sandbox, with the folders it could write.
