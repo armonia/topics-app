@@ -518,6 +518,8 @@ export interface DispatcherDeps {
   classifyLocalFiles?: (task: { text: string; description?: string | null }) => Promise<boolean | null>;
   /** Does the Claude plan have credit for a cloud run? Absent = no Claude provider hold. */
   cloudCredit?: () => boolean;
+  /** The weekly cloud verdict (`cloud-quota.ts`); absent = the real `placement --cloud-quota` reader. */
+  cloudQuota?: () => import("./cloud-quota").CloudQuota;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
   githubOriginOf?: (projectId: string) => Promise<boolean>;
   /** The cloud account is known to be refused access to this project's repository: the overflow does not pick the cloud for it. */
