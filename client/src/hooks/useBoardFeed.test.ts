@@ -412,13 +412,20 @@ describe('useBoardFeed: a live board loads its recent closed cards, the rest on 
 
     f.now().showAllDone();
     await settle();
-    // Gone on the click, not on the answer: the button must not be pressed twice.
-    expect(f.now().olderDone).toBe(0);
+    // Held until the answer: the Done count must not dip to the capped rows while the rest travels.
+    expect(f.now().olderDone).toBe(48);
     jest.advanceTimersByTime(400);
-    const full = pending[pending.length - 1]!;
+    const asks = pending.length;
+    const full = pending[asks - 1]!;
     expect(full.doneLimit).toBeUndefined();
+    // Asked once per board: a second page that reaches the same gap sends nothing more.
+    f.now().showAllDone();
+    jest.advanceTimersByTime(400);
+    expect(pending.length).toBe(asks);
     full.resolve([task('open'), closed('d1'), closed('d2')]);
     await settle();
+    jest.advanceTimersByTime(400);
+    expect(pending.length, 'no tail read queued behind the full one').toBe(asks);
     expect(f.now().olderDone).toBe(0);
     // The rows of the capped answer stayed on screen while the full one travelled.
     expect(f.now().loading).toBe(false);

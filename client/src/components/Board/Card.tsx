@@ -159,9 +159,13 @@ export type ColumnProps = {
   dropId?: string;
   /** The column sits in a project lane: the page scrolls, not the column, and it is not a carousel slide. */
   inLane?: boolean;
+  /** Cards of this column the capped read left on the server (Done, `useBoardFeed`): counted in the header
+   *  and in "show more", and asked for with `onLoadUnloaded` when a page reaches past the rows on hand. */
+  unloaded?: number;
+  onLoadUnloaded?: () => void;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, onLoadUnloaded }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -190,9 +194,12 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   useEffect(() => {
     if (viewKey !== undefined) rememberColumnPages(viewKey, colKey, shown);
   }, [viewKey, colKey, shown]);
-  const slice = useMemo(() => columnSlice(status, tasks, shown), [status, tasks, shown]);
+  const slice = useMemo(() => columnSlice(status, tasks, shown, unloaded), [status, tasks, shown, unloaded]);
+  const pageUp = () => setShown((n) => n + COLUMN_PAGE);
+  // A page past the rows on hand (one more page, or pages recalled from before a reload) asks for the rest.
+  useEffect(() => { if (unloaded > 0 && shown > tasks.length) onLoadUnloaded?.(); }, [unloaded, shown, tasks.length, onLoadUnloaded]);
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
-  const moreRef = useLoadOnReach(() => setShown((n) => n + COLUMN_PAGE), { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
+  const moreRef = useLoadOnReach(pageUp, { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
   // Stable identity across the board's 4s live-usage tick: SortableContext gets a
   // fresh array only when the task set actually changes, not every render. The
   // ids are the ones REGISTERED in dnd-kit: an id without a node is a target that
@@ -333,7 +340,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
               are working in, so it is the one place where "why is nothing
               starting?" gets asked. Beside the count, never instead of it. */}
           {status === 'in_progress' && !archived && <DispatchLoadGauge onOpenSettings={onOpenSettings} />}
-          <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length}</span>
+          <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length + unloaded}</span>
         </span>
       </div>
       {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
@@ -406,7 +413,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
         {slice.hidden > 0 && (
           <button
             ref={moreRef}
-            onClick={() => setShown((n) => n + COLUMN_PAGE)}
+            onClick={pageUp}
             data-testid={`kanban-column-more-${status}`}
             className="flex w-full items-center justify-center gap-1 rounded-md border border-app-border px-2 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
           >

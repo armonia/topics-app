@@ -17,10 +17,12 @@ const STEP_ICON: Record<StepKey, typeof Bot> = { backlog: Inbox, todo: ListTodo,
 
 const stepOf = (c: WorkflowColumn): StepKey => ((STEP_KEYS as readonly string[]).includes(c.id) ? c.id : c.base) as StepKey;
 
-export function WorkflowView({ columns, tasks, rules, onOpenKanban, onOpenSettings }: {
+export function WorkflowView({ columns, tasks, unloadedDone = 0, rules, onOpenKanban, onOpenSettings }: {
   columns: readonly WorkflowColumn[];
   /** Every card of the board, before the filters: the view counts the whole flow. */
   tasks: readonly BoardTask[];
+  /** Closed cards the capped read left on the server: counted in Done like the loaded ones. */
+  unloadedDone?: number;
   /** The board's rules; null on the global board, where each project has its own. */
   rules: WorkflowRules | null;
   onOpenKanban: () => void;
@@ -33,8 +35,10 @@ export function WorkflowView({ columns, tasks, rules, onOpenKanban, onOpenSettin
       const col = columnOfTask(columns, t);
       if (col) out.set(col.id, (out.get(col.id) ?? 0) + 1);
     }
+    const done = unloadedDone > 0 ? columnOfTask(columns, { status: 'done' }) : null;
+    if (done) out.set(done.id, (out.get(done.id) ?? 0) + unloadedDone);
     return out;
-  }, [tasks, columns]);
+  }, [tasks, columns, unloadedDone]);
   // The CI column is a step only when the board measures the work BEFORE it lands.
   const ciNote = rules?.ciPhase === 'off' ? tr('board.workflow.ciOff') : rules?.ciPhase === 'after' ? tr('board.workflow.ciAfter') : null;
 
