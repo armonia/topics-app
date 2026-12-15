@@ -38,6 +38,8 @@ import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { BoardTileCounts } from './BoardTileCounts';
+import { TopicCardsNest } from './TopicCardsNest';
+import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows } from '@/state/attention';
@@ -614,6 +616,8 @@ export function TopicTree({
     }
     return counts;
   }, [boardTasks]);
+  // The open cards each chat opened: nested under its row, in their own accordion.
+  const cardsByTopic = useMemo(() => openCardsByTopic(boardTasks), [boardTasks]);
 
   const toggleProject = useCallback((projectId: string) => {
     onToggleProject(prev => {
@@ -1233,13 +1237,23 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    if (!toggle) return row;
+    const cards = cardsByTopic.get(topic.id);
+    if (!toggle && !cards) return row;
+    const cardsKey = `cards:${topic.id}`;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
       // collapses the two `my-[3px]` into 3).
       <div key={item.id} className="flex flex-col">
         {row}
         {toggle?.open && subAgents.map(child => renderSubAgentItem(child, depth + 1))}
+        {cards && (
+          <TopicCardsNest
+            cards={cards}
+            depth={depth + 1}
+            open={openedSubagents.has(cardsKey)}
+            onToggle={() => toggleSubagents(cardsKey)}
+          />
+        )}
       </div>
     );
   };
