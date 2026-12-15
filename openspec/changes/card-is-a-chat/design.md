@@ -167,4 +167,4 @@
 - **Doppia ripresa.** Una parola della persona nella chat della card in review apre un turno e, come commento, risveglierebbe l'agente. La regola è che il commento-specchio di un messaggio è `quiet` rispetto al dispatcher. Mutazione in `acceptance.md`.
 - **Atterrare per sbaglio.** Un «ok» detto a una domanda diversa, nella chat della card, atterrerebbe. Vale solo su una card in **review** e dopo `review_at`, come per i commenti. In ogni altro stato è testo.
 - **Card con 55 chat.** La lista dei giri precedenti si carica a richiesta, non all'apertura.
-- **Le sessioni cambiano chat a metà della transizione.** Fino alla fase 3 `topic_id` e `assigned_topic_id` possono essere diversi: la UI legge `topic_id ?? assigned_topic_id`.
+- **Le sessioni cambiano chat a metà della transizione.** Fino alla fase 3 `topic_id` e `assigned_topic_id` possono essere diversi: la UI legge prima il giro di adesso, poi la chat della card (`assignedTopicId || topicId`).

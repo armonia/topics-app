@@ -5,9 +5,9 @@ I file segnati (nuovo) nascono con la loro fase. Ogni comando esce non-zero se l
 | Fase | Comando |
 |---|---|
 | F1a copia e schema | `bun test ./server/db/task-topic-id-backfill.test.ts` (nuovo) `./server/db/migration-registry-integrity.test.ts ./tests/unit/migration-manifest-drift.test.ts` |
-| F1a dispatcher | `bun test ./server/services/task-dispatcher-topic-id.test.ts` (nuovo) |
+| F1a dispatcher | `bun test ./server/services/task-dispatcher-topic-id.test.ts` (nuovo) e `./server/routes/tasks-board.signer.test.ts ./server/services/tasks.parked-requeue.test.ts ./server/services/task-dispatcher-fanout.test.ts` |
 | F1a ok d'agente | `bun test ./server/routes/tasks-board.agent-ok-refused.test.ts` (nuovo) |
-| F1a drawer | `pw-remote -- npx playwright test tests/e2e/board-card-session-stays.spec.ts` (nuovo) |
+| F1a drawer | `bun test ./client/src/components/Board/taskSessionSource.test.ts` (nuovo). Del drawer cambia solo la fonte della sessione, non la forma: l'e2e con video arriva con la UI nuova della F1b |
 | F2 firma | `bun test ./server/lib/request-signer.person-credential.test.ts` (nuovo) `./server/routes/tasks-board.signer.test.ts` |
 | F2 shell | `cd desktop-tauri/src-tauri && cargo test person_credential` (nuovo) |
 | F2 canali e localhost | `bun test ./server/lib/request-signer.channel-owner.test.ts ./server/lib/request-signer.localhost-owner.test.ts` (nuovi) |
@@ -27,7 +27,9 @@ I file segnati (nuovo) nascono con la loro fase. Ogni comando esce non-zero se l
 - Svuotare `topic_id` in una rimessa in coda o in un parcheggio.
 - Leggere la sessione del drawer da `assigned_topic_id`.
 - Nel backfill di un fan-out, prendere l'`idx` più alto invece del tentativo con `selected_at`.
-- Dare la stessa chat a due card, o scrivere `topic_id` quando si riusa la chat della card bloccante.
+- Dare la stessa chat a due card.
+- Scrivere `topic_id` quando si riusa la chat della card bloccante, anche quando nessuno la possiede ancora.
+- Non scriverlo al lancio con una chat nuova.
 - Far tornare in lavorazione una card su un «ok» d'agente invece di rispondere 409.
 - Salvare quel commento.
 - Esentare dal 409 una card che gira su un nodo.

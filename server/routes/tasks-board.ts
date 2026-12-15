@@ -1383,6 +1383,17 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const commentAuthor = signer;
         // Read BEFORE the comment is saved: the yes below has to know whether this card was still waiting for one.
         let sightOkWanted: string | null = null;
+        // AN AGENT'S YES ON A CARD IN REVIEW IS REFUSED, NOT READ AS FEEDBACK (KANBAN-153).
+        // Saved, it was a reply: the review got rejected and the agent woken. On 15/12 an "ok"
+        // typed from the browser panel carried an agent signature and sent 7 cards back to work
+        // (card 0f97cbaa). Only a person gives the ok; nothing is saved and the card stays put.
+        if (commentAuthor !== PERSON_SIGNER && isSightOkYes(body?.content)
+          && svc.get(bComments.taskId, { projectId: bComments.projectId })?.task.status === "review") {
+          return json({
+            error: "Solo una persona può dare l'ok a una card in revisione: questo «ok» arriva con la firma di un agente, quindi non è stato salvato e la card resta in revisione. Scrivilo dall'app, sulla card.",
+            code: "agent_cannot_approve",
+          }, 409);
+        }
         if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
