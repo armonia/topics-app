@@ -2,6 +2,31 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.132 — 2026-12-15
+
+### Sotto il cofano
+- topics/frugal-thread (card 3fe2fb02) (#3638)
+
+## 2.5.131 — 2026-12-15
+
+### Sotto il cofano
+- topics/limpid-hedge (card 8366b92b) (#3641)
+
+## 2.5.130 — 2026-12-15
+
+### Correzioni
+- **ci** · late-scan-past-cap scales the bridge stall forgiveness with the shrunk ack windows (#3592)
+
+### Sotto il cofano
+- la corsa durante la rimozione aggancia solo il remove del suo checkout (#3616)
+- il loop non si ferma più per chat in attesa, salute agenti e censimento sessioni (LOOPLAG-04) (#3608)
+- il cloud di Claude prende per primo le card libere finché la quota settimanale del placement lo consente (#3611)
+- PALETTE-19 legge il fondo della lista solo a ricerca dei messaggi finita (#3624)
+- il test attende che la TERM porti via il sleep prima di contare i residui (#3627)
+- Lavori delegati: dove girano (Mac, PC, cloud) nella lista lavori e nel tray (#3612)
+- il riavvio simulato di late-scan chiude anche la rotta del server «morto» (#3631)
+- Il principale tiene una lease su R2: un riavvio non aspetta più Mac e PC che dormono (#3620)
+
 ## 2.5.129 — 2026-12-14
 
 ### Sotto il cofano

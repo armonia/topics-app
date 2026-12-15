@@ -62,6 +62,8 @@ mod tray_menu_rich;
 mod tray_menu_quota_card;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_accounts;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod tray_menu_delegated;
 mod tray_node_agents;
 mod tray_numbers;
 mod tray_menu_views;

@@ -80,8 +80,8 @@ export function createAppStatements({ db }: { db: Database }) {
     // `parent_id`. ON CONFLICT DO UPDATE mutates the row in place — no
     // delete, no cascade. Guarded by utils-topic-save.test.ts.
     insertTopic: db.prepare(`
-      INSERT INTO topics (id, name, slug, parent_id, session_key, color, icon, system_prompt, project_path, sort_order, autonomy_level, provider, model, topics_routing, effort, fast_mode, muted, worktree_id, initial_message, standalone, mcp_policy, browser_state, archived, created_at, updated_at)
-      VALUES ($id, $name, $slug, $parent_id, $session_key, $color, $icon, $system_prompt, $project_path, $sort_order, $autonomy_level, $provider, $model, $topics_routing, $effort, $fast_mode, $muted, $worktree_id, $initial_message, $standalone, $mcp_policy, $browser_state, $archived, $created_at, $updated_at)
+      INSERT INTO topics (id, name, slug, parent_id, session_key, color, icon, system_prompt, project_path, sort_order, autonomy_level, provider, model, topics_routing, effort, fast_mode, muted, worktree_id, initial_message, standalone, listed, mcp_policy, browser_state, archived, created_at, updated_at)
+      VALUES ($id, $name, $slug, $parent_id, $session_key, $color, $icon, $system_prompt, $project_path, $sort_order, $autonomy_level, $provider, $model, $topics_routing, $effort, $fast_mode, $muted, $worktree_id, $initial_message, $standalone, $listed, $mcp_policy, $browser_state, $archived, $created_at, $updated_at)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         slug = excluded.slug,
@@ -102,6 +102,7 @@ export function createAppStatements({ db }: { db: Database }) {
         worktree_id = excluded.worktree_id,
         initial_message = excluded.initial_message,
         standalone = excluded.standalone,
+        listed = excluded.listed,
         mcp_policy = excluded.mcp_policy,
         browser_state = excluded.browser_state,
         archived = excluded.archived,
