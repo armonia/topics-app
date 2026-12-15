@@ -1,8 +1,6 @@
 # Elenco di parità: mailwatch contro Topics (passo 7)
 
-**Stato: parziale.** Il sorgente di `mailwatch.py` (2.507 righe) non è leggibile dalla macchina dove gira questo
-passo (nessun `bin/` dell'agente). Le righe sotto vengono dalle note operative dell'agente e dalla change; ogni riga
-segnata **da riscontrare** va chiusa sul sorgente prima del passo 8. Nessuna riga resta senza prova o destinazione.
+**Stato: riscontrato sul sorgente** di `mailwatch.py` (righe citate sotto). Nessuna riga resta senza prova o destinazione.
 
 Classi in inglese nel codice: importante = `important`, conferma = `confirmation`, risorsa = `resource`,
 offerta = `offer`, candidatura = `application`.
@@ -11,16 +9,16 @@ offerta = `offer`, candidatura = `application`.
 |---|---|---|
 | Classificare con un modello economico | `classify.ts` (comando della casella, mai il corpo) | `rules.test.ts` «commandClassifier» |
 | Classe importante → avviso al proprietario | regola `alert`, `seedMailwatchClasses` | `mailwatch-classes.test.ts` (un avviso per mail) |
-| Classe conferma → chiude i promemoria, non avvisa | **Fuori** dal seme `alert`: chiudere un promemoria è una scrittura di stato di `mailwatch`; da riscontrare sul sorgente se serve una regola propria | `mailwatch-classes.test.ts` (nessun avviso per `confirmation`) |
+| Classe conferma → chiude i promemoria, nel dubbio avvisa (l.56) | **Fuori** dal seme `alert`: chiudere un promemoria è una scrittura (`remindctl`); nel dubbio mailwatch avvisa, e quel caso resta a mailwatch finché non c'è un'azione di chiusura | `mailwatch-classes.test.ts` (nessun avviso per `confirmation`) |
 | Classe risorsa → link nel canale Discord delle risorse | **Fuori**: non è un avviso al proprietario; serve l'azione `chat` (passo 6) | `mailwatch-classes.test.ts` (nessun avviso) |
 | Classe offerta → risposta ai fornitori e canale offerte | **Fuori**: scrive una risposta (Topics resta in sola lettura) | `mailwatch-classes.test.ts` (nessun avviso) |
 | Classe candidatura → risposta standard | **Fuori**: come sopra | `mailwatch-classes.test.ts` (nessun avviso) |
 | Avviso una volta sola per mail | chiave `mail-rule-action:<id>` | `mailwatch-classes.test.ts` (due giri, un avviso) |
 | Mail senza classe riconosciuta | il classificatore dà `null`, nessun avviso | `mailwatch-classes.test.ts` «fuori elenco» |
-| Registrazione (conferma di un'iscrizione già fatta) | **da riscontrare**, non portata: serve leggere `registrazioni.jsonl` | nessuna |
-| «Sospetta» (mail su thread del proprietario segnalata a torto) | **da riscontrare**, non portata | nessuna |
-| `agire=false` (solo informative, archiviate dopo l'avviso) | **Fuori**: l'archiviazione scrive nella casella | non applicabile |
-| Prefiltro prima del modello | **da riscontrare**: oggi ogni mail va al classificatore | nessuna |
+| Registrazione non attesa avvisa (l.45-48); attesa si tace | **Fuori**: «attesa» si decide su `state/registrazioni.jsonl`, stato di un agente che Topics non legge; resta a mailwatch, che avvisa | non applicabile |
+| «Sospetta» = allarme phishing aggiunto all'avviso (l.2397, 2435), mai per risposte a mail del proprietario (l.2385-2389) | **Fuori**: è un testo in più dell'avviso, non una classe; la regola `important` avvisa comunque | non applicabile |
+| `agire=false` (informative: avviso + archiviata) | l'avviso è la regola `important`; l'archiviazione è **Fuori** (scrive nella casella) | `mailwatch-classes.test.ts` (avviso) |
+| Prefiltro senza modello (`prefilter`, l.778) | **Fuori** dal passo 7: riduce solo le chiamate al modello, non cambia gli avvisi; il classificatore di Topics vede solo ciò che il comando della casella gli passa | non applicabile |
 | Avviso su WhatsApp | `alert` verso il canale del proprietario; in ombra solo un canale di prova | passo 8 |
 | Preparare bozze | azione `draft` | `rules.test.ts` |
 | Mail del cliente al thread del lavoro | azione `chat` | passo 6 |
