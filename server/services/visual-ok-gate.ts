@@ -52,7 +52,7 @@ export function isSightOkYes(text: string | null | undefined): boolean {
  * agent's, whatever the route defaults to, so it can never be the sight-ok.
  */
 export function carriesAgentCredential(headers: Headers): boolean {
-  return !!(headers.get("authorization")?.trim() || headers.get("x-daemon-token")?.trim() || headers.get("x-gateway-token")?.trim());
+  return !!(headers.get("authorization")?.trim() || headers.get("x-daemon-token")?.trim() || headers.get("x-gateway-token")?.trim() || headers.get("x-agent-token")?.trim());
 }
 
 /**

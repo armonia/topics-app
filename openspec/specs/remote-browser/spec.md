@@ -253,6 +253,12 @@ SHALL reflect the last navigation.
 - **AND** `GET /api/browsers/:id` reports a URL containing `example.com` — the fresh context is not sitting on `about:blank`
 - **AND** the topic's `browserState.url` contains `example.com`
 
+#### Scenario: Recording the last URL never scans the whole topics table
+- **GIVEN** a navigation in a browser context owned by a topic (8-char id prefix, full id, or stored `browserState.contextId`)
+- **WHEN** the navigation hook records `browserState.url`
+- **THEN** the owner is found with indexed or narrow-column lookups, never by loading every topic
+- **AND** a topic row with malformed `browser_state` JSON does not make the lookup fail for other contexts
+
 ### Requirement: BROWSER-CHAT-02 — Live pane transport: push frames, input latency, degradation and recovery
 
 The system SHALL stream the remote browser pane over a per-context WebSocket

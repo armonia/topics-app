@@ -402,6 +402,27 @@ describe("createAutoLander", () => {
     expect(state.lands).toBe(2);
   });
 
+  test("a base that cannot be refreshed is retried, then after the cap the card goes to a person", async () => {
+    const { state, lander } = base();
+    await lander.tryLand("p1", "t1");
+    expect(lander.staleBaseRound("t1", true, 1_000)).toEqual({ retry: true });
+    expect(await lander.tryLand("p1", "t1", { quiet: true })).toBe("queued");
+    expect(lander.staleBaseRound("t1", true, 2_000)).toEqual({ retry: true });
+    expect(await lander.tryLand("p1", "t1", { quiet: true })).toBe("queued");
+    // Third round in a row: give up, with the first failure's time, and the offer is not forgotten.
+    expect(lander.staleBaseRound("t1", true, 3_000)).toEqual({ retry: false, rounds: 3, since: 1_000 });
+    expect(await lander.tryLand("p1", "t1", { quiet: true })).toBe("refused");
+    expect(state.lands).toBe(3);
+  });
+
+  test("a land that refreshed its base resets the stale-base streak", () => {
+    const { lander } = base();
+    lander.staleBaseRound("t1", true, 1_000);
+    lander.staleBaseRound("t1", true, 2_000);
+    lander.staleBaseRound("t1", false);
+    expect(lander.staleBaseRound("t1", true, 5_000)).toEqual({ retry: true });
+  });
+
   test("two asks in the same instant queue one land", async () => {
     const { state, lander } = base();
     await Promise.all([lander.tryLand("p1", "t1"), lander.tryLand("p1", "t1")]);

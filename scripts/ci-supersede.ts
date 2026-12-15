@@ -135,6 +135,54 @@ export function eventVerdict(needs: Record<string, Need>, event: string): { stat
   return { state, red };
 }
 
+/**
+ * GitHub gives up on a macOS job it cannot place after ~15 min and cancels it with the
+ * annotation below (run 49310332852, tauri; run 49291379970, process-groups; 14/12). That
+ * is GitHub's arm64 capacity, not the tree: on a merge group such a leg is not a red, and
+ * the push of main runs it again (ci-rerun-starved). Only a cancelled macOS leg with no
+ * runner, no step and that annotation counts; a human cancel or a leg that started stays red.
+ */
+export const NOT_ACQUIRED = "was not acquired by Runner";
+export type RunJob = { id: number; name: string; conclusion: string | null; runner_name?: string | null; steps?: unknown[] };
+
+export function starvedMacosJobs(jobs: RunJob[], annotationsOf: (id: number) => string[]): string[] {
+  return jobs
+    .filter((j) => /\(macos-[^)]*\)$/.test(j.name) && j.conclusion === "cancelled" && !j.runner_name && !(j.steps ?? []).length)
+    .filter((j) => annotationsOf(j.id).some((m) => m.includes(NOT_ACQUIRED)))
+    .map((j) => j.name);
+}
+
+/**
+ * A need GitHub cancelled. A matrix job whose macOS leg was never placed can reach `needs`
+ * as `abandoned` instead of `cancelled` (run 49336027505, process-groups, 14/12): both
+ * mean "did not finish"; the four signals on the leg still decide.
+ */
+export const cancelledNeed = (n: Need): boolean => n.result === "cancelled" || n.result === "abandoned";
+
+/** The merge group verdict once starved macOS legs are set aside: a need is forgiven only when every cancelled leg of it is starved. */
+export function forgiveStarved(needs: Record<string, Need>, jobs: RunJob[], starved: string[]): Record<string, Need> {
+  const out = { ...needs };
+  for (const [name, n] of Object.entries(needs)) {
+    if (!cancelledNeed(n)) continue;
+    const legs = jobs.filter((j) => j.name === name || j.name.startsWith(`${name} (`));
+    const bad = legs.filter((j) => j.conclusion !== "success" && j.conclusion !== "skipped");
+    if (bad.length && bad.every((j) => starved.includes(j.name))) out[name] = { ...n, result: "success" };
+  }
+  return out;
+}
+
+async function runJobs(repo: string, runId: string, token: string, fetcher: Fetcher): Promise<{ jobs: RunJob[]; notes: Map<number, string[]> }> {
+  const res = await fetcher(`${API}/repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`, { headers: headers(token) });
+  if (!res.ok) throw new Error("jobs of the run unreadable");
+  const jobs = ((await res.json()) as { jobs?: RunJob[] }).jobs ?? [];
+  const notes = new Map<number, string[]>();
+  for (const j of jobs.filter((j) => j.conclusion === "cancelled" && /\(macos-/.test(j.name))) {
+    const r = await fetcher(`${API}/repos/${repo}/check-runs/${j.id}/annotations`, { headers: headers(token) });
+    notes.set(j.id, r.ok ? ((await r.json()) as Array<{ message?: string }>).map((a) => a.message ?? "") : []);
+  }
+  return { jobs, notes };
+}
+
 /** The status the inherit job of a full run writes on its own SHA: runVerdict, for late marks. */
 export const VERDICT_CONTEXT = "ci/tip-verdict";
 
@@ -334,10 +382,23 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
     return 0;
   }
 
-  // The required check of pull requests and merge groups (ci.yml `verdict`): no network, the exit code is the verdict.
+  // The required check of pull requests and merge groups (ci.yml `verdict`): the exit code is the verdict. Network only
+  // on a merge group with a cancelled need, to tell a macOS leg GitHub never placed from a real cancel.
   if (argv[0] === "verdict") {
-    const needs = parseNeeds(arg(argv, "--needs"));
-    const { state, red } = eventVerdict(needs, arg(argv, "--event"));
+    let needs = parseNeeds(arg(argv, "--needs"));
+    const event = arg(argv, "--event");
+    const runId = process.env.GITHUB_RUN_ID ?? "";
+    if (event === "merge_group" && repo && token && runId && Object.values(needs).some(cancelledNeed)) {
+      const run = await runJobs(repo, runId, token, fetcher).catch(() => null);
+      const starved = run ? starvedMacosJobs(run.jobs, (id) => run.notes.get(id) ?? []) : [];
+      for (const name of starved) {
+        const line = `${name}: SKIPPED, NOT GREEN. GitHub found no macOS runner and cancelled it; not a red of this group, the push of main runs it again`;
+        console.log(`::warning title=macOS leg skipped, no runner::${line}`);
+        if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ⚠️ ${line}\n`);
+      }
+      if (run) needs = forgiveStarved(needs, run.jobs, starved);
+    }
+    const { state, red } = eventVerdict(needs, event);
     for (const [name, n] of Object.entries(needs)) console.log(`${name}: ${n.result}`);
     console.log(state === "success" ? "verdict: green" : `verdict: red (${red.join(", ") || "changes did not succeed"})`);
     return state === "success" ? 0 : 1;

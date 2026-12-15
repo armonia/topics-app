@@ -2,8 +2,10 @@
  * `GET /api/system/agents-health` → { problems, count, types } (T7, see `../system/health.ts`).
  *
  * The one list behind the number next to "System" in the sidebar and in the
- * Agents overview. It reads every source on each call and stores nothing, so
- * a problem that was fixed is simply absent from the next answer.
+ * Agents overview. The full read touches many files and databases (it took a
+ * median 729 ms), so the last answer is served at once and refreshed behind
+ * (`lib/stale-cache.ts`): a problem that was fixed is absent from the answer
+ * after the refresh, a few seconds later.
  */
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
@@ -19,6 +21,7 @@ import { LOG_LEVELS, readEngineLog, type LogLevel } from "../system/engine-log";
 import { readConsistency } from "../system/consistency-read";
 import { collectHealth, HEALTH_PROBLEM_TYPES, type HealthAgentInput, type HealthInput } from "../system/health";
 import type { AppContext, RouteHandler } from "../types";
+import { createStaleCache } from "../lib/stale-cache";
 
 const BASE_SOUL = join(import.meta.dir, "..", "agents", "base", "SOUL.md");
 
@@ -55,7 +58,38 @@ export function jobsInput(db: AppContext["db"]): HealthInput["jobs"] {
   return jobs;
 }
 
+function readHealth(db: AppContext["db"]) {
+  const home = registryHome();
+  const records = readAgents(home, expandTilde);
+  const agents: HealthAgentInput[] = records.map((a) => ({
+    id: a.id,
+    name: a.name,
+    missingPersonaFiles: personaGaps(a.workspace),
+    hasOwnRules: soulHoldsRules(a.workspace),
+  }));
+  const stores = discoverStores(records, { claudeProjectsHome: claudeProjectsHome(), config: readMemoryStoresConfig(home) });
+  const registry = registryHealthInput(home, readChannelTitles(channelsDbPath()));
+  const tools = mcpFleetStatus().servers.map((s) => ({ name: s.name, ok: s.state === "ready" || s.state === "excluded", reason: s.reason }));
+  const problems = collectHealth({
+    agents,
+    stores,
+    outsideSystems: readRolesConfig(home).outside,
+    jobs: [...jobsInput(db), ...registry.jobs],
+    chats: registry.chats,
+    contradictions: registry.contradictions,
+    tools,
+    sharedRulesPresent: existsSync(join(home, "RULES.md")),
+    consistency: readConsistency(db),
+  });
+  return { problems, count: problems.length, types: Object.keys(HEALTH_PROBLEM_TYPES) };
+}
+
+export const HEALTH_TTL_MS = 30_000;
+
 export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): RouteHandler {
+  // 30 s, was 5: one load reads every agent and memory store on the loop
+  // (~1k folders, ~3k cards), and its problems change in minutes, not seconds.
+  const health = createStaleCache({ ttlMs: HEALTH_TTL_MS, timeoutMs: 30_000, firstWaitMs: 1_500, load: () => readHealth(ctx.db) });
   return async function systemHealthRouter(_req, url, pathname, method) {
     if (method !== "GET") return null;
     // The channel engine's log tail, for System > Log.
@@ -70,28 +104,10 @@ export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): 
       }));
     }
     if (pathname !== "/api/system/agents-health") return null;
-    const home = registryHome();
-    const records = readAgents(home, expandTilde);
-    const agents: HealthAgentInput[] = records.map((a) => ({
-      id: a.id,
-      name: a.name,
-      missingPersonaFiles: personaGaps(a.workspace),
-      hasOwnRules: soulHoldsRules(a.workspace),
-    }));
-    const stores = discoverStores(records, { claudeProjectsHome: claudeProjectsHome(), config: readMemoryStoresConfig(home) });
-    const registry = registryHealthInput(home, readChannelTitles(channelsDbPath()));
-    const tools = mcpFleetStatus().servers.map((s) => ({ name: s.name, ok: s.state === "ready" || s.state === "excluded", reason: s.reason }));
-    const problems = collectHealth({
-      agents,
-      stores,
-      outsideSystems: readRolesConfig(home).outside,
-      jobs: [...jobsInput(ctx.db), ...registry.jobs],
-      chats: registry.chats,
-      contradictions: registry.contradictions,
-      tools,
-      sharedRulesPresent: existsSync(join(home, "RULES.md")),
-      consistency: readConsistency(ctx.db),
-    });
-    return ctx.json({ problems, count: problems.length, types: Object.keys(HEALTH_PROBLEM_TYPES) });
+    // `?fresh=1`: the reader just fixed something (Memorie archive, the refresh
+    // button). With a 30 s TTL the cached list would still show the fixed problem.
+    if (url.searchParams.get("fresh") === "1") health.delete("all");
+    const r = await health.get("all");
+    return ctx.json({ ...r.value, ...(r.stale ? { stale: true, ageMs: r.ageMs } : {}) });
   };
 }

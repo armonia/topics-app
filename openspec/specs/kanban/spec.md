@@ -1268,6 +1268,14 @@ errore.
 - **THEN** il cancello SHALL essere spento, e la consegna SHALL procedere come
   su una board che non ne dichiara
 
+#### Scenario: con la merge queue accesa una riga CI non misurata entra in review
+- **GIVEN** la merge queue di GitHub accesa su main, e una consegna i cui comandi sono verdi e la cui riga `github-ci:e2e` è chiusa «non misurata» (nessun esito CI entro il tetto)
+- **WHEN** il cancello pre-review dà il verdetto
+- **THEN** la consegna SHALL entrare in review con lo stato `unknown` e una nota che dice che il verdetto lo dà il gruppo di merge, che rifà la suite su main più la card
+- **AND** il cancello NON SHALL riallineare la consegna su main prima dei check, perché lo fa il gruppo di merge
+- **AND** un rosso misurato, un comando locale scaduto o mai partito, o un elenco di esiti più corto SHALL rimandarla all'agente come oggi
+- **AND** se lo stato della queue non si legge (`unknown`, errore) il cancello SHALL riallineare e rimandare come oggi
+
 ### Requirement: KANBAN-16 — Un task pesante aspetta il carico NOSTRO, e non aspetta per sempre
 
 Un task dichiarato PESANTE SHALL partire solo quando la macchina è libera, e la
@@ -5455,7 +5463,7 @@ A card MAY carry `scheduled` (`{ by, at }`): a run outside Topics (a timed job o
 
 ### Requirement: KANBAN-113 - A message says who really wrote it
 
-A comment written through the API or the MCP SHALL NOT show the owner's name. The board route keeps the stored author `user` for a person's words (readers depend on it) and records the origin; the display SHALL name the origin («via API», «via MCP») for a `user` row whose origin is not the interface, and SHALL say it once. A rejection sent without the interface mark SHALL still be found by `pendingHumanReopen`.
+A comment written through the API or the MCP SHALL NOT show the owner's name. The board route keeps the stored author `user` for a person's words (readers depend on it) and records the origin; the display SHALL name the origin («via API», «via MCP») for a `user` row whose origin is not the interface, and SHALL say it once. The signer of a board-route write SHALL be resolved in one place, `resolveRequestSigner`, from the credential and never from the body: the interface mark with no credential signs `user`; a session token sent together with the session key it was minted for (`X-Topics-Session-Key`) signs `agent:<topic id>`, checked with one HMAC and one lookup by session key, never by scanning the sessions; a session token without its key, or with another session's key, signs `agent:unidentified`; any other credential (`x-agent-token`, the daemon token, a bearer, a foreign session token) signs `agent:unidentified`, because every agent holds those, the assigned session included; no credential and no mark (a coordinator's curl, a script) signs `agent:unknown`. An agent signature SHALL be stored in one shape, `agent:<id>` with a lowercase prefix and no whitespace in the id, whatever spelling the writer used. A rejection SHALL be found by `pendingReopen` when signed `user` or `agent:<id>` with an id other than the assigned session's, compared by exact equality on that shape; the assigned session's own rejection SHALL NOT come back to it. `agent:unidentified` may be the assigned session and SHALL NOT be delivered; `agent:unknown` SHALL be delivered. A delivered rejection is recorded by its comment id in the resume envelope and SHALL be delivered at most once. A legacy bare `agent` author names nobody and SHALL NOT be delivered; legacy `agent: x` rows SHALL read as `agent:x`.
 
 #### Scenario: a user comment from the API
 - **WHEN** a comment with author `user` and origin `api` is drawn
@@ -5463,7 +5471,16 @@ A comment written through the API or the MCP SHALL NOT show the owner's name. Th
 
 #### Scenario: a reject without the interface header
 - **WHEN** a script posts a reject on the review route
-- **THEN** the stored author SHALL be `user` and the agent SHALL receive the rejection after a restart
+- **THEN** the stored author SHALL be `agent:<id>` when its session token names a session, else `agent:unknown`, and the assigned agent SHALL receive the rejection after a restart
+
+#### Scenario: the assigned agent rejects its own card
+- **WHEN** the review route receives a reject carrying the assigned session's token
+- **THEN** the stored author SHALL be `agent:<assigned topic id>` and `pendingReopen` SHALL return nothing after a restart
+
+#### Scenario: a reject with a shared credential
+- **WHEN** the review route receives a reject carrying `x-agent-token` or the daemon token and no session token with its key
+- **THEN** the stored author SHALL be `agent:unidentified` and `pendingReopen` SHALL NOT deliver it after a restart
+- **AND** the trade-off is explicit: a reject written this way by another agent on someone else's card does not come back after a restart; the live delivery to the running session still happens
 
 ### Requirement: REVIEW-BUTTONS-01 - A review button does what its label says
 
@@ -5511,6 +5528,11 @@ When the redelivered commit is bit-identical to the head of one of the card's ow
 - **GIVEN** a card's open pull request already measures commit X
 - **WHEN** the card is redelivered with the same commit X on a new branch
 - **THEN** that pull request SHALL be reused as-is and the verdict SHALL come from its CI run, with no push, no new pull request and no close
+
+#### Scenario: the draft opened when the card goes to review
+- **GIVEN** a card whose earlier rounds left draft pull requests tagged with its card tag on other branches
+- **WHEN** the board publishes the card's branch and opens (or finds) its draft
+- **THEN** the draft title SHALL carry the card tag (an existing draft of that branch without it SHALL be retitled), the card's drafts of earlier rounds SHALL be closed with a «superseded by» comment, and pull requests of other cards, untagged ones, ones marked ready or in the merge queue, `main` and the current branch SHALL NOT be touched; the cleanup SHALL run in the background and SHALL NOT delay the review answer
 
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 

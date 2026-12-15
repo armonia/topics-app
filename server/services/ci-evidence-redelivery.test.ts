@@ -24,7 +24,7 @@ describe("a round that finds this sha already measured", () => {
         ok: true,
         value: [{
           number: 1, url: "https://github.com/o/r/pull/1", headRefName: "topics/round-a", headRefOid: SHA,
-          title: `board: topics/round-a ${cardTag(input.taskId)}`,
+          title: `board: topics/round-a ${cardTag(input.taskId)}`, isDraft: true,
         }],
       }),
       runs: async () => ({ ok: true, value: [run({ status: "completed", conclusion: "success" })] }),

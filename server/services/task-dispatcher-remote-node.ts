@@ -39,6 +39,7 @@ import { createLateCommentGate } from "./node-late-comment";
 import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
+import { NODE_STALL_MS, observeRun, type StallWatch } from "./node-run-stall";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
@@ -162,6 +163,8 @@ export interface NodeSlot {
   setupFails?: number;
   /** Consecutive EXCEPTION failures of a comment's attachment fetch, by comment id (see `NODE_MEDIA_RETRY_POLLS`). */
   mediaRetries?: Map<string, number>;
+  /** The run's heartbeat as seen by the polls (see `node-run-stall.ts`). */
+  stall?: StallWatch;
 }
 
 /**
@@ -1711,7 +1714,11 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // Also the card that LEFT this node (moved to the Mac or to another machine) while its run was alive: the run
       // keeps building there for hours if nobody cuts it (06/12). The node's cancel also sweeps its worktree.
       const leftThisNode = !!task && task.status === "in_progress" && !task.archived && task.machineId !== node.machineId && !launching.has(taskId);
-      if (task && (task.status === "todo" || leftThisNode)) {
+      // A card a person stopped (PATCH to backlog, then /stop) while the node still held its run: the node keeps
+      // preparing the worktree and the mirror writes `starting`/`working` back over the stopped chip. A node
+      // that PARKED the run itself frees the slot in the same pass that writes the backlog, so a backlog card
+      // that still owns a slot here is always a local stop.
+      if (task && (task.status === "todo" || task.status === "backlog" || leftThisNode)) {
         inFlight.delete(taskId);
         try {
           await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
@@ -1819,6 +1826,24 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         // leaves it (no attempt spent, nothing parked) and the node is skipped for it.
         if (isModelUnavailable(why) && requeueOffMachine(taskId, `Il nodo «${nodeName(node.machineId)}» non ha il modello di questa card. La rimetto in coda: parte su un'altra macchina.`, undefined, node.machineId)) continue;
         parkNodeCard(task, `Il nodo «${nodeName(node.machineId)}» ha parcheggiato la corsa: ${why}`);
+        continue;
+      }
+      // A run that answers every poll and never moves (see `node-run-stall.ts`): close it and requeue off that node.
+      const observed = observeRun(node.stall, report, {
+        now: (host.now ?? Date.now)(),
+        launchedAt: task?.inProgressAt ? Date.parse(task.inProgressAt) : null,
+      });
+      node.stall = observed.watch;
+      if (observed.stalled && task && task.status === "in_progress" && !svc.isArchived?.(taskId)) {
+        inFlight.delete(taskId);
+        try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
+        catch (err) { log(`nodo: la corsa ferma ${node.runId} di ${taskId} non si è cancellata, la cancella il prossimo avvio`, err); }
+        try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
+        log(`nodo: la corsa ${node.runId} di ${taskId} non si muove da oltre ${NODE_STALL_MS / 3_600_000} h, la rimetto in coda`);
+        requeueOffMachine(taskId,
+          `La corsa sul nodo «${nodeName(node.machineId)}» risponde ma non si muove da oltre ${NODE_STALL_MS / 3_600_000} ore (stato «${report.status}»). ` +
+            "La chiudo e rimetto la card in coda col tentativo rimborsato: riparte su un'altra macchina.",
+          undefined, node.machineId);
         continue;
       }
       if (report.status !== "review") continue;

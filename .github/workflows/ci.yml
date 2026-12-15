@@ -494,6 +494,7 @@ jobs:
       - name: Install age
         if: ${{ runner.environment == 'github-hosted' }}
         run: |
+          bash scripts/ci-apt-drop-microsoft.sh
           for attempt in 1 2 3; do
             sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
             sleep $((attempt * 10))
@@ -685,6 +686,9 @@ jobs:
   # Skipped when nothing the four test files import has changed (a client-only
   # or docs-only change). The board does not read this job by name.
   process-groups:
+    # Every step keeps a 5 min ceiling (the job ran 0.7-1.3 min in 97 runs): a hung test fails fast.
+    # A macOS leg GitHub never placed is cancelled by GitHub at ~15 min whatever this says
+    # (run 49310332852, tauri at 45): the merge group verdict sets it aside (ci-supersede.ts).
     timeout-minutes: 15
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.process_groups != 'false' }}
@@ -701,36 +705,46 @@ jobs:
     runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 5
 
       - name: Setup Bun
+        timeout-minutes: 5
         uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
 
       - name: Setup Node (node-pty native bridge used by route imports)
+        timeout-minutes: 5
         uses: actions/setup-node@v5
         with:
           node-version: 20
 
       - name: Install server deps
+        timeout-minutes: 5
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Rebuild node-pty
+        timeout-minutes: 5
         run: npm rebuild node-pty
 
       - name: Restore executable bit on node-pty helpers
+        timeout-minutes: 5
         run: bun run scripts/fix-node-pty-exec-bit.ts
 
       - name: Process group registry tests
+        timeout-minutes: 5
         run: bun test server/lib/command-process-groups.test.ts --timeout 500000
 
       - name: Command process tests
+        timeout-minutes: 5
         run: bun test server/lib/command-process.test.ts --timeout 500000
 
       - name: Card command route tests
+        timeout-minutes: 5
         run: bun test server/routes/processes.command.test.ts --timeout 500000
 
       - name: Card status process cleanup tests
+        timeout-minutes: 5
         run: bun test server/routes/tasks.process-groups.test.ts --timeout 500000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
@@ -859,6 +873,7 @@ jobs:
       - name: Install age (pull request unit)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}
         run: |
+          bash scripts/ci-apt-drop-microsoft.sh
           for attempt in 1 2 3; do
             sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
             sleep $((attempt * 10))
@@ -2728,6 +2743,7 @@ jobs:
         run: |
           mkdir -p ~/apt-debs/partial
           sudo rm -f /var/lib/man-db/auto-update
+          bash scripts/ci-apt-drop-microsoft.sh
           sudo apt-get update
           sudo apt-get install -y -o Dir::Cache::Archives="$HOME/apt-debs" \
             libwebkit2gtk-4.1-dev libgtk-3-dev \
@@ -2907,6 +2923,10 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -2923,4 +2943,6 @@ jobs:
       - name: Red when a blocking job failed or was cancelled
         env:
           NEEDS: ${{ toJSON(needs) }}
+          # Reads the run's jobs and their annotations: a macOS leg GitHub never placed is not a red (ci-supersede.ts).
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS" --event "${{ github.event_name }}"

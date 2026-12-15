@@ -8,7 +8,7 @@ import { wakeBeat } from "../services/tasks-wake";
 import { basename, join } from "path";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 import { countAttachedTerminalSessions } from "../routes/terminal";
-import { createAgentWorktree, worktreeReadyMs } from "../services/worktree-for-agent";
+import { createAgentWorktree, reviveAgentWorktree, worktreeReadyMs } from "../services/worktree-for-agent";
 import { mainRedStop, realMainCiPort } from "../services/main-ci-watch";
 import { AGENT_COST_FLOOR_MEM_GB } from "../../shared/board";
 import { createTaskDispatcher } from "../services/task-dispatcher";
@@ -332,6 +332,9 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // ripiego su HEAD in `worktree-base-ref.ts`.
     createWorktree: (projectStoreId, opts) =>
       createAgentWorktree(agentWorktreeDeps("dispatch"), projectStoreId, worktreeReadyMs(), opts),
+    // Folder gone, branch alive: the card gets its own branch back in a new folder.
+    reviveWorktree: (projectStoreId, branch, opts) =>
+      reviveAgentWorktree(agentWorktreeDeps("dispatch"), projectStoreId, branch, worktreeReadyMs(), opts),
     worktreeSetupResult: (worktreeId) => ctx.worktreeManager.setupResult(worktreeId),
     deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId); },
     // C'e' qualcosa da perdere in questo worktree? Serve al dispatcher per NON

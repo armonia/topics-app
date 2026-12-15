@@ -54,7 +54,7 @@ async function stage(page: Page) {
   await page.route("**/api/agent-config/persona**", (r) => r.fulfill(json(persona(new URL(r.request().url()).searchParams.get("agent") === "main" ? 300 : 150))));
   await page.route("**/api/agent-channels**", (r) => r.fulfill(json({ titles: {}, days: 7, rows: [], turns: [] })));
   await page.route("**/api/hub/**", (r) => r.fulfill({ status: 404, body: "" }));
-  await page.route("**/api/system/agents-health", (r) => r.fulfill(json({ problems, count: problems.length, types: [] })));
+  await page.route("**/api/system/agents-health*", (r) => r.fulfill(json({ problems, count: problems.length, types: [] })));
   await page.route("**/api/system/engine-log**", (r) => r.fulfill(json({ path: "/tmp/logs/engine.log", exists: true, lines: [{ level: "error", agent: "main", text: "ERROR agent=main boom" }] })));
   await page.route("**/api/agent-tools", (r) => r.fulfill(json({
     mcp: [

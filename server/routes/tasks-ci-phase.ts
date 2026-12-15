@@ -407,6 +407,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
       // deduction. A deduced `landed` after a land that merged nothing is exactly what kept card
       // 572f8a09 in the phase, measured again and again "as already landed" (c2908b93).
       if (landedOnMain(deps.db, after)) return;
+      // The land already handed the card to a person with its own reason (`land-stall.ts`): keep that one.
+      if ((after.humanAsk ?? "").trim()) return;
       // Still in review after a green CI: the land refused (dirty checkout, open steps, nothing to land...).
       // Measuring again would pay a CI run for the same refusal, so a person reads why.
       giveUp(projectId, taskId, "il land dopo la CI verde non è andato: leggi l'ultima riga del sistema nel thread");

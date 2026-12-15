@@ -23,7 +23,10 @@ mkdirSync(dir, { recursive: true, mode: 0o700 });
 writeFileSync(profile, seatbeltProfile([dir]));
 const log = path.join(home, "wall.log");
 const note = (k, t, w) => appendFileSync(log, `${new Date().toISOString()}\t${k}\t${t}\t${w}\n`);
-const broker = await startBroker({ ghProfile: profile, stateDir: dir, note });
+// the folders of the turn, fixed by the engine: git and gh with the owner's token reach only the repos checked out there
+// (an older group-guard ignores the option and keeps ~/Projects)
+const guestDirs = (process.env.JARVIS_GUEST_DIRS || "").split("\n").filter(Boolean);
+const broker = await startBroker({ ghProfile: profile, stateDir: dir, note, dirs: guestDirs });
 
 const SHIM = `#!/bin/sh
 # jarvis-channels nei turni di gruppo: c'è solo \`send\`, verso la chat del turno, e lo esegue il ponte

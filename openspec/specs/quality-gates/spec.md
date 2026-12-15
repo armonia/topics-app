@@ -1399,6 +1399,19 @@ scartato NON SHALL essere rilanciati.
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
 
+### Requirement: GATE-40 — Un repo apt esterno giù non fa cadere un job
+
+Ogni `apt-get update` di un workflow su un runner GitHub SHALL essere preceduto da
+`scripts/ci-apt-drop-microsoft.sh` (o dalla stessa riga, dove il job non fa checkout), che toglie la sorgente
+`packages.microsoft.com`: rispose 403 il 27/11 e il 14/12 e fece cadere unit (run 49200192995). Lo script SHALL
+uscire 0 anche quando non c'è niente da togliere.
+
+#### Scenario: un workflow nuovo con apt-get update senza lo script
+- **THEN** `scripts/ci-apt-drop-microsoft.test.ts` SHALL essere rosso
+
+#### Scenario: nessuna sorgente Microsoft
+- **THEN** lo script SHALL uscire 0 e lasciare le sorgenti Ubuntu
+
 ### Requirement: GATE-36 — Un push del bot non cambia la base della merge queue
 
 I dati che la CI misura e che non sono codice (le durate degli shard e2e, la baseline della mutation) SHALL vivere sul

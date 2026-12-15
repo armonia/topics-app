@@ -1,4 +1,5 @@
 import { asksSightOk } from "../visual-ok-gate";
+import { recordedActor } from "../../../shared/comment-author";
 import { readThreadMedia, runZoneCheck } from "../visual-zone-check";
 import { collectFeedback, formatFeedbackList, unansweredFeedback } from "../delivery-feedback";
 import type { Database } from "bun:sqlite";
@@ -670,7 +671,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // Chi chiude, e chi riapre — i due fatti che la board deve poter dire da
         // sé (il thread non basta: chi guarda la colonna vede solo il buco).
         if (patch.status === "done") {
-          put("done_actor", systemClose ? "system" : actor);
+          put("done_actor", systemClose ? "system" : recordedActor(actor, by));
           // Ciclo chiuso: la card è di nuovo fatta, non è più «riaperta».
           put("reopened_at", null); put("reopened_by", null); put("reopened_actor", null);
         } else if (current === "done" || (current === "review" && patch.status !== "review")) {
@@ -696,7 +697,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
           // «riaperta da te» di un ritiro che l'umano non ha deciso — cioè la
           // stessa bugia che questa card esiste per togliere, un livello più giù.
           const signature = by || "system";
-          const reopenedActor = signature === "system" || signature === "dispatcher" ? "system" : actor;
+          const reopenedActor = signature === "system" || signature === "dispatcher" ? "system" : recordedActor(actor, signature);
           // Il marchio dell'umano non lo cancella la macchina passandoci sopra.
           // Da quando anche `review` è una partenza, una card già segnata «riaperta
           // da Attilio» può riconsegnare e poi rientrare in coda per mano del
@@ -891,10 +892,18 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // The class goes with the question: declared by the asker, `system` when the server wrote it
         // (a system caller, or the fallback line of the description), none for the agent's own thread question.
         const serverWrote = askFromFallback || (patch.humanAsk !== undefined && (!!systemAction || by === "system"));
-        put("human_ask_class", humanAsk ? (parseAskClass(patch.humanAskClass) ?? (serverWrote ? SYSTEM_ASK_CLASS : null)) : null);
+        // Who wrote it, as the server saw the caller (never the body): an agent's own door, or its thread question.
+        // The description line, a person, a system caller and a script on the board door are not an agent.
+        const agentWrote = !!humanAsk && !serverWrote && actor === "agent" && by !== "system";
+        // `system` is the server's word only: an agent declaring it would hide its own question from the sweep.
+        const declared = parseAskClass(patch.humanAskClass);
+        const cls = declared === SYSTEM_ASK_CLASS && agentWrote ? null : declared;
+        put("human_ask_class", humanAsk ? (cls ?? (serverWrote ? SYSTEM_ASK_CLASS : null)) : null);
+        put("human_ask_by", agentWrote ? "agent" : null);
       } else if (row.human_ask != null && patch.status !== undefined && patch.status !== "review" && patch.status !== "done") {
         put("human_ask", null);
         put("human_ask_class", null);
+        put("human_ask_by", null);
       }
       // A card moved to another machine (or pinned to this Mac) no longer waits for the old node: the series named a
       // machine it will not go to, and kept counting hours (10/11: 1dc60129 «cloud claude non risponde» for 7 h after
