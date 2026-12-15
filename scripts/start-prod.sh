@@ -431,6 +431,9 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
       TOPICS_ALLOW_WORKTREE_PROD=1 TOPICS_RELEASE_CMD="$RUN_DIR/scripts/release.sh")
     echo "[start-prod] release $(basename "$RUN_DIR" | cut -c1-10) (state in $APP_DIR)"
     BUN="$("$RUN_DIR/scripts/pinned-bun.sh" 2>/dev/null || echo "$BUN")"
+    # A release whose node_modules was emptied (disk cleaner, stray rm) would crash-loop on
+    # "Cannot find module": restore it from the lockfile before the server starts.
+    [ -f "$RUN_DIR/scripts/release-ensure-deps.sh" ] && /bin/bash "$RUN_DIR/scripts/release-ensure-deps.sh" "$RUN_DIR" "$BUN"
   elif ! _why=$("$CODE_DIR/scripts/live-checkout-check.sh" "$APP_DIR"); then
     if _fb=$("$CODE_DIR/scripts/live-checkout-fallback.sh" "$APP_DIR"); then
       RUN_DIR="$_fb"

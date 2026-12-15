@@ -1270,3 +1270,18 @@ While the last row of the log named by `TOPICS_FSEVENTSD_LOG` is fresh (under 15
 - **GIVEN** a log whose last fresh row carries `allarme`
 - **WHEN** the dispatcher reads the recommended seats
 - **THEN** it SHALL get half of them, and one notice SHALL be written however many reads follow
+
+### Requirement: RELDEPS-01 — Una release con node_modules svuotato si reinstalla prima del boot
+
+Una release è immutabile, ma la sua cartella node_modules sta su disco come
+ogni altra: una pulizia o un rm sbagliato la svuota e ogni avvio muore con
+«Cannot find module», in ciclo (14/12/2026). Prima di avviare il server in
+modalità release, il supervisore SHALL verificare che ogni dipendenza dichiarata
+in package.json (radice e client) esista in node_modules e, se ne manca una,
+SHALL eseguire `bun install --frozen-lockfile` in quella cartella. Una release
+integra NON SHALL essere toccata.
+
+#### Scenario: node_modules svuotato
+- **GIVEN** una release con node_modules vuoto
+- **WHEN** parte il supervisore
+- **THEN** le dipendenze SHALL essere reinstallate dal lockfile prima del server
