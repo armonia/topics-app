@@ -1,5 +1,6 @@
 /** The tables of the rules (rule P9): the rules, the messages they still owe a look, and the history of the actions. */
 import type { Database } from "bun:sqlite";
+import { sessionKeyOfBridgeThread } from "../../services/bridge-topic-map";
 import type { Mailbox } from "../inbox/mailboxes";
 import type { StoredMessage } from "../inbox/store";
 import { ACTION_KINDS, RuleRefused, type ActionStatus, type MailRule, type RuleAction, type RuleActionRow, type RuleCondition } from "./types";
@@ -45,9 +46,12 @@ export function validateRule(input: unknown, boxes: Mailbox[]): { box: Mailbox; 
       return { kind: "draft" };
     }
     if (kind === "chat") {
-      const sessionKey = text(item.sessionKey, 200);
-      if (!sessionKey) throw new RuleRefused("the chat action needs the chat the mail goes to");
-      return { kind: "chat", sessionKey };
+      // `topic` names the destination: a chat key, or the id of a Discord thread the bridge maps to a topic.
+      const named = text(item.topic, 200) || text(item.sessionKey, 200);
+      if (!named) throw new RuleRefused("the chat action needs the chat the mail goes to");
+      const sessionKey = sessionKeyOfBridgeThread(named) ?? named;
+      const brief = text(item.brief, 1000);
+      return brief ? { kind: "chat", sessionKey, brief } : { kind: "chat", sessionKey };
     }
     return { kind: "alert" };
   });

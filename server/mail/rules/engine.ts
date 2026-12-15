@@ -107,6 +107,12 @@ export function createMailRules(options: RulesOptions) {
     return planned;
   }
 
+  /** The brief the owner wrote in the rule that planned this action; the reply route has none. */
+  function briefOf(row: RuleActionRow): string | undefined {
+    const action = listRules(db, row.mailbox).find((candidate) => candidate.id === row.ruleId)?.actions[row.actionIndex];
+    return action?.kind === "chat" ? action.brief : undefined;
+  }
+
   async function perform(row: RuleActionRow): Promise<"done" | "retry" | { failed: string }> {
     const box = options.mailboxes().find((candidate) => candidate.name === row.mailbox);
     if (row.kind === "alert") {
@@ -132,7 +138,7 @@ export function createMailRules(options: RulesOptions) {
       if (!wake) return "retry";
       const reason = row.ruleId === REPLY_RULE_ID ? { replyTo: facts.inReplyTo ?? "" } : { rule: row.ruleName };
       const verified = !!box && senderVerified(facts.authResults, box.trustedAuthserv, facts.from).ok;
-      const wakeText = chatMailText({ reason, mailbox: facts.mailbox, from: facts.from, subject: facts.subject, receivedAt: facts.receivedAt, messageId: facts.providerId, snippet: facts.snippet, verified });
+      const wakeText = chatMailText({ reason, mailbox: facts.mailbox, from: facts.from, subject: facts.subject, receivedAt: facts.receivedAt, messageId: facts.providerId, snippet: facts.snippet, verified, brief: briefOf(row) });
       const verdict = await wake({ id: `mail-rule-action:${row.id}`, ownerId: row.param ?? "", wakeText });
       return verdict === "gone" ? { failed: "the chat is closed or gone" } : verdict;
     }

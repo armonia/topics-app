@@ -51,3 +51,20 @@ export function bridgeIdsOfTopic(ref: string, path: string = bridgeTopicMapPath(
 
 /** @internal Test seam: forgets the cached map. */
 export function resetBridgeTopicMapCacheForTests(): void { cache = null; }
+
+/**
+ * The session key of the topic a Discord thread (or channel) id belongs to, through the same stable map; null when
+ * the bridge does not map it. This is how a rule names a destination by thread instead of by chat.
+ */
+export function sessionKeyOfBridgeThread(threadId: string, path: string = bridgeTopicMapPath()): string | null {
+  if (!isSnowflake(threadId)) return null;
+  let data: unknown;
+  try { data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null; } catch { return null; }
+  if (!data || typeof data !== "object") return null;
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    if (!key.split(":").includes(threadId) || !value) continue;
+    const v = typeof value === "string" ? { id: value } : (value as Record<string, unknown>);
+    for (const ref of [v.session_key, v.sessionKey, v.id, v.topic_id, v.topicId]) if (typeof ref === "string" && ref) return ref;
+  }
+  return null;
+}

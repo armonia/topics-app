@@ -9,6 +9,11 @@ import { freshDb, svc, PID } from "../../services/tasks-test-db";
 import { mailbox, message, withFileDatabases } from "../inbox/inbox-test-support";
 import { createMailLedger, type MailPayload } from "../../lib/outbound-mail-ledger";
 import { commitRound } from "../inbox/store";
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { resetBridgeTopicMapCacheForTests } from "../../services/bridge-topic-map";
+import { clientJobsToRules } from "./client-jobs";
 import { chatWake } from "../waits/chat-wake";
 import type { InboxAlert } from "../inbox/inbox";
 import type { Mailbox } from "../inbox/mailboxes";
@@ -382,5 +387,48 @@ describe("MAIL-10: la risposta a una mail mandata da una chat torna in quella ch
     expect(turns.map(([owner]) => owner)).toEqual(["chat-picked"]);
     expect(turns[0]![1]).toContain('matches the rule "from the sender"');
     expect(history(db)).toEqual(["r-chat:chat:done"]);
+  });
+});
+
+// ---- MAIL-11: the chat action names a topic or a Discord thread, with the owner's brief ---------------------------
+
+describe("MAIL-11: azione chat verso un thread con il brief del proprietario", () => {
+  test("@covers MAIL-11 il thread mappato diventa la chat, il brief sta fuori dal dato, nessun corpo", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bridge-map-"));
+    const mapPath = join(dir, "topics.json");
+    writeFileSync(mapPath, JSON.stringify({ "discord:1234567890:9876543210": { topic_id: "t1", session_key: "chat-thread" } }));
+    const prior = process.env.JARVIS_CHANNELS_TOPICS;
+    process.env.JARVIS_CHANNELS_TOPICS = mapPath;
+    resetBridgeTopicMapCacheForTests();
+    try {
+      const db = fileDb().open();
+      const saved = add(db, "r-thread", { actions: [{ kind: "chat", topic: "9876543210", brief: "Draft a reply, do not send." } as never] });
+      expect(saved.actions).toEqual([{ kind: "chat", sessionKey: "chat-thread", brief: "Draft a reply, do not send." }]);
+      const chat = fakeChatRoute();
+      const wake = chatWake({ route: chat.route, isBusy: () => false, chatOpen: () => true });
+      const { engine } = harness(db, undefined, null, () => wake);
+      receive(db, engine, [message("m1", T0, { snippet: "BODY-WORDS" })]);
+      await engine.sweep();
+      await engine.sweep();
+      expect(chat.turns).toHaveLength(1);
+      expect(chat.turns[0]!.sessionKey).toBe("chat-thread");
+      expect(chat.turns[0]!.content).toContain("Instruction from the owner of this rule: Draft a reply, do not send.");
+      expect(chat.turns[0]!.content).toContain("subject:");
+    } finally {
+      if (prior === undefined) delete process.env.JARVIS_CHANNELS_TOPICS; else process.env.JARVIS_CHANNELS_TOPICS = prior;
+      resetBridgeTopicMapCacheForTests();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("@covers MAIL-11 la tabella dei lavori diventa regole, l'interruttore e' il flag attivo", () => {
+    const rules = clientJobsToRules([
+      { senders: ["a@client.test", "@pec.test"], subject: "Job 7", thread: "9876543210", active: true, brief: "B" },
+      { senders: ["c@client.test"], thread: "5555555555", active: false },
+    ]);
+    expect(rules.map((r) => [r.condition.from, r.enabled, r.actions[0]!.topic])).toEqual([
+      ["a@client.test", true, "9876543210"], ["@pec.test", true, "9876543210"], ["c@client.test", false, "5555555555"],
+    ]);
+    expect(rules[0]!.condition.subjectContains).toBe("Job 7");
   });
 });
