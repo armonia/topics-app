@@ -29,6 +29,14 @@ export interface LeaseObject {
   seq: number;
   /** During a transfer: the machine that held the previous epoch, the only one allowed to resume it. */
   from?: string;
+  /**
+   * The process that wrote it (track T23). Two processes of one machine share its
+   * id (a copy of the DB carries the machine row), so "this object is mine" is
+   * machine AND nonce. Absent on an object a person created by hand.
+   */
+  nonce?: string;
+  /** During a transfer: the process of `from`, so only that one resumes it. */
+  fromNonce?: string;
 }
 
 export type LeaseRead = { kind: "found"; etag: string; lease: LeaseObject } | { kind: "missing" };
@@ -53,10 +61,14 @@ export function parseLeaseObject(text: string): LeaseObject | null {
   if (typeof o.machineId !== "string" || !o.machineId || o.machineId.length > 128) return null;
   if (!STATES.includes(o.state as LeaseState)) return null;
   if (!Number.isSafeInteger(o.seq) || (o.seq as number) < 0) return null;
-  if (o.from !== undefined && (typeof o.from !== "string" || o.from.length > 128)) return null;
+  for (const field of ["from", "nonce", "fromNonce"] as const) {
+    if (o[field] !== undefined && (typeof o[field] !== "string" || (o[field] as string).length > 128)) return null;
+  }
   return {
     epoch: o.epoch as number, machineId: o.machineId, state: o.state as LeaseState, seq: o.seq as number,
     ...(typeof o.from === "string" ? { from: o.from } : {}),
+    ...(typeof o.nonce === "string" ? { nonce: o.nonce } : {}),
+    ...(typeof o.fromNonce === "string" ? { fromNonce: o.fromNonce } : {}),
   };
 }
 
@@ -205,5 +217,17 @@ export function createS3LeaseStore(settings: LeaseSettings, deps: {
       if (!etag) throw new Error("lease write answered without an ETag");
       return { kind: "written", etag };
     },
+  };
+}
+
+/**
+ * The refusal of a switch, a reclaim or a received switch bundle while the lease is
+ * configured, else null: those paths move the primary around the lease.
+ */
+export function leaseRefusal(env: NodeJS.ProcessEnv = process.env): { code: string; error: string } | null {
+  if (leaseConfigFromEnv(env).kind === "off") return null;
+  return {
+    code: "lease_on",
+    error: "the primary lease is configured: this command would move the primary around it. Stop the service here, then run `bun run primary claim` on the other machine",
   };
 }
