@@ -776,8 +776,9 @@ export interface ListTasksInput {
   /**
    * With `doneLimit`: also keep the closed cards a project board reads with
    * Done hidden (undelivered, parent of an open step, estimate history), see
-   * `list-filter.ts`. Only the project board list asks; the global feed keeps
-   * its plain cap.
+   * `list-filter.ts`, and pick the N most recent among the rows this list
+   * returns. Only the project board list asks; the global feed, the guest feed
+   * and the coordinator list keep the plain cap they had on main.
    */
   keepReadDone?: boolean;
   /**
