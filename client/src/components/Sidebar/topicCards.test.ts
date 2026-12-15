@@ -12,7 +12,7 @@ function card(id: string, status: BoardTask['status'], openerTopicId?: string, d
 }
 
 describe('openCardsByTopic', () => {
-  test('groups the open cards under the topic that opened them, in board order', () => {
+  test('groups the open cards under the topic that opened them', () => {
     const byTopic = openCardsByTopic([
       card('a', 'in_progress', 't1', 'running'),
       card('b', 'todo', 't1'),
@@ -21,6 +21,16 @@ describe('openCardsByTopic', () => {
     expect([...byTopic.keys()]).toEqual(['t1', 't2']);
     expect(byTopic.get('t1')!.map((c) => c.id)).toEqual(['a', 'b']);
     expect(byTopic.get('t2')!.map((c) => c.id)).toEqual(['c']);
+  });
+
+  test('within a topic: worked first, then waiting for review, then queued, board order among equals', () => {
+    const byTopic = openCardsByTopic([
+      card('q1', 'todo', 't1'),
+      card('r', 'review', 't1'),
+      card('q2', 'todo', 't1'),
+      card('w', 'in_progress', 't1', 'running'),
+    ]);
+    expect(byTopic.get('t1')!.map((c) => c.id)).toEqual(['w', 'r', 'q1', 'q2']);
   });
 
   test('a closed, parked or failed card is not nested, and a topic left with none has no entry', () => {
