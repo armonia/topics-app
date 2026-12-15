@@ -159,11 +159,11 @@ export type ColumnProps = {
   dropId?: string;
   /** The column sits in a project lane: the page scrolls, not the column, and it is not a carousel slide. */
   inLane?: boolean;
-  /** Done cards the capped read left on the server (`unloadedDone.ts`): counted, and fetched once a page reaches past the loaded ones. */
-  unloaded?: number; onLoadUnloaded?: () => void;
+  /** Done cards the capped read left on the server while the full read travels (`unloadedDone.ts`): counted as hidden. */
+  unloaded?: number;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, onLoadUnloaded }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0 }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -192,7 +192,6 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
     if (viewKey !== undefined) rememberColumnPages(viewKey, colKey, shown);
   }, [viewKey, colKey, shown]);
   const slice = useMemo(() => columnSlice(status, tasks, shown, unloaded), [status, tasks, shown, unloaded]);
-  useEffect(() => { if (unloaded > 0 && shown > tasks.length) onLoadUnloaded?.(); }, [unloaded, shown, tasks.length, onLoadUnloaded]);
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
   const moreRef = useLoadOnReach(() => setShown((n) => n + COLUMN_PAGE), { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
   // Stable identity across the board's 4s live-usage tick: SortableContext gets a

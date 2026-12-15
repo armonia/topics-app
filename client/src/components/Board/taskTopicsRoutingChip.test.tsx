@@ -232,8 +232,7 @@ describe('the Done column with closed cards left on the server', () => {
     expect(more).toContain('275');
   });
 
-  test('the page that reaches past the loaded rows asks for the rest, and not before', () => {
-    let asked = 0;
+  test('a page past the loaded rows keeps the row, with what the server still holds', () => {
     // No DndContext: the harness has no `useReducer`, and the droppable reads the context's default.
     // The cards' effects reach for a browser: the least of one, for this mount only.
     const g = globalThis as Record<string, unknown>;
@@ -242,16 +241,15 @@ describe('the Done column with closed cards left on the server', () => {
     g.window = { addEventListener: noop, removeEventListener: noop, setInterval: () => 0, clearInterval: noop, setTimeout: () => 0, clearTimeout: noop, matchMedia: media, innerWidth: 1600, innerHeight: 900 };
     g.getComputedStyle = () => ({ getPropertyValue: () => '' });
     g.document = { documentElement: {}, addEventListener: noop, removeEventListener: noop, visibilityState: 'visible' };
-    const h = mount(<Column {...doneProps} unloaded={180} onLoadUnloaded={() => { asked++; }} />);
+    const h = mount(<Column {...doneProps} unloaded={180} />);
     try {
       const click = () => h.batch(() => (host(h, 'kanban-column-more-done')!.props.onClick as () => void)());
       // Pages 2 to 4 are on hand (25 to 100 of 120).
       for (let i = 0; i < 3; i++) click();
-      expect(asked).toBe(0);
       expect(text(host(h, 'kanban-column-more-done'))).toContain(String(300 - 100));
       click();
-      expect(asked).toBe(1);
-      // Every loaded row is drawn and the row still says what the server holds.
+      // Every loaded row is drawn and the row still says what the server holds, until the full read lands.
+      expect(h.last().hosts.filter((n) => n.props['data-task-card'] !== undefined).length).toBe(120);
       expect(text(host(h, 'kanban-column-more-done'))).toContain('180');
     } finally {
       h.unmount();

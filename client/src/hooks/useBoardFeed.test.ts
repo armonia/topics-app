@@ -83,12 +83,12 @@ afterEach(() => {
  * Monta l'hook su una board che si può cambiare da fuori, come fa la pane
  * quando l'utente passa a un altro progetto (o apre l'archivio).
  */
-function mountFeed(first: { projectId: string; showArchived?: boolean }) {
+function mountFeed(first: { projectId: string; showArchived?: boolean; allDone?: boolean }) {
   // La sonda pubblica ciò che ha in mano da un EFFETTO, non dal corpo del
   // render: scrivere fuori durante il render è un effetto collaterale, e le
   // regole dei hook lo vietano (giustamente — qui poi girerebbe due volte).
-  const box: { query: { projectId: string; showArchived: boolean }; feed: BoardFeed | null } = {
-    query: { projectId: first.projectId, showArchived: first.showArchived === true },
+  const box: { query: { projectId: string; showArchived: boolean; allDone: boolean }; feed: BoardFeed | null } = {
+    query: { projectId: first.projectId, showArchived: first.showArchived === true, allDone: first.allDone === true },
     feed: null,
   };
   const errors: Array<string | null> = [];
@@ -98,6 +98,7 @@ function mountFeed(first: { projectId: string; showArchived?: boolean }) {
       projectId: box.query.projectId,
       showArchived: box.query.showArchived,
       onError: (m) => { errors.push(m); },
+      allDone: box.query.allDone,
     });
     useEffect(() => { box.feed = feed; });
     return null;
@@ -106,7 +107,7 @@ function mountFeed(first: { projectId: string; showArchived?: boolean }) {
   return {
     now: (): BoardFeed => box.feed!,
     errors,
-    setQuery(next: { projectId?: string; showArchived?: boolean }) {
+    setQuery(next: { projectId?: string; showArchived?: boolean; allDone?: boolean }) {
       box.query = { ...box.query, ...next };
       h.rerender();
     },
@@ -137,7 +138,7 @@ describe('useBoardFeed: la risposta è di CHI ha chiesto per ultimo', () => {
       };
       let feed: BoardFeed;
       try {
-        feed = useBoardFeed({ mode: box.mode, projectId: 'own', showArchived: false, onError: () => {} });
+        feed = useBoardFeed({ mode: box.mode, projectId: 'own', showArchived: false, onError: () => {}, allDone: false });
       } finally { dispatcher.useSyncExternalStore = original; }
       useEffect(() => { box.feed = feed; });
       return null;
@@ -400,35 +401,54 @@ describe('il feed globale ha un lettore solo', () => {
   });
 });
 
-describe('useBoardFeed: a live board loads its recent closed cards, the rest on request', () => {
+describe('useBoardFeed: the cap holds only while no closed card is on screen', () => {
   const closed = (id: string): BoardTask => ({ id, text: id, status: 'done' }) as unknown as BoardTask;
 
-  test('the live read is capped, says how many closed cards stayed behind, and showAllDone lifts the cap', async () => {
+  test('Done hidden: one read, capped, and it says how many closed cards stayed behind', async () => {
     const f = mountFeed({ projectId: 'board-A' });
+    expect(pending.length).toBe(1);
     expect(pending[0]!.doneLimit).toBe(BOARD_DONE_LIMIT);
     pending[0]!.resolve([task('open'), closed('d1'), closed('d2')], 50);
     await settle();
     expect(f.now().olderDone).toBe(48);
+    f.unmount();
+  });
 
-    f.now().showAllDone();
+  test('Done on screen at open: ONE read, without the cap, as on main', async () => {
+    const f = mountFeed({ projectId: 'board-A', allDone: true });
+    jest.advanceTimersByTime(400);
+    expect(pending.length).toBe(1);
+    expect(pending[0]!.doneLimit).toBeUndefined();
+    pending[0]!.resolve([task('open'), closed('d1')]);
     await settle();
+    jest.advanceTimersByTime(400);
+    expect(pending.length, 'no second read behind the first').toBe(1);
+    expect(f.now().olderDone).toBe(0);
+    f.unmount();
+  });
+
+  test('Done turned on over a capped answer: one full read; turned off: none', async () => {
+    const f = mountFeed({ projectId: 'board-A' });
+    pending[0]!.resolve([task('open'), closed('d1'), closed('d2')], 50);
+    await settle();
+    f.setQuery({ allDone: true });
+    await settle();
+    jest.advanceTimersByTime(400);
+    expect(pending.length).toBe(2);
+    expect(pending[1]!.doneLimit).toBeUndefined();
     // Held until the answer: the Done count must not dip to the capped rows while the rest travels.
     expect(f.now().olderDone).toBe(48);
-    jest.advanceTimersByTime(400);
-    const asks = pending.length;
-    const full = pending[asks - 1]!;
-    expect(full.doneLimit).toBeUndefined();
-    // Asked once per board: a second page that reaches the same gap sends nothing more.
-    f.now().showAllDone();
-    jest.advanceTimersByTime(400);
-    expect(pending.length).toBe(asks);
-    full.resolve([task('open'), closed('d1'), closed('d2')]);
+    pending[1]!.resolve([task('open'), closed('d1'), closed('d2')]);
     await settle();
     jest.advanceTimersByTime(400);
-    expect(pending.length, 'no tail read queued behind the full one').toBe(asks);
+    expect(pending.length, 'no tail read queued behind the full one').toBe(2);
     expect(f.now().olderDone).toBe(0);
-    // The rows of the capped answer stayed on screen while the full one travelled.
     expect(f.now().loading).toBe(false);
+    // Off again: the rows on hand hold more than the cap, nothing is read.
+    f.setQuery({ allDone: false });
+    await settle();
+    jest.advanceTimersByTime(400);
+    expect(pending.length).toBe(2);
     f.unmount();
   });
 

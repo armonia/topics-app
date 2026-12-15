@@ -77,6 +77,9 @@ export interface BoardFeedOptions {
   showArchived: boolean;
   /** The pane's error line: a message, or null when a read succeeds. */
   onError: (message: string | null) => void;
+  /** Project mode: read every closed card, as before the cap (Done on screen, the workflow view).
+   *  Off: only the `BOARD_DONE_LIMIT` most recent, which is all a board with Done hidden draws. */
+  allDone: boolean;
 }
 
 export interface BoardFeed {
@@ -97,11 +100,9 @@ export interface BoardFeed {
   flushDeferredRead: () => void;
   /** Closed cards of this board that the capped read left on the server. */
   olderDone: number;
-  /** Load every closed card of this board, for as long as it stays open. Asked once per query. */
-  showAllDone: () => void;
 }
 
-export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFeedOptions): BoardFeed {
+export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }: BoardFeedOptions): BoardFeed {
   const isAll = mode === 'all';
   const globalTasks = useBoardTasks(isAll);
   const globalLoaded = useBoardTasksLoaded(isAll);
@@ -127,8 +128,8 @@ export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFe
     const cached = readBoardRowsCache(k);
     return cached ? { key: k, rows: cached } : { key: '', rows: [] };
   });
-  // The query whose closed cards were all asked for, read by the loader.
-  const allDoneRef = useRef<string | null>(null);
+  // Read by the loader when it fires, like the query below.
+  const allDoneRef = useRef(allDone);
   const key = queryKey(projectId, showArchived);
 
   // The query lives in a ref because the reader owns a timer: rebuilding it on
@@ -137,6 +138,7 @@ export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFe
   // the one that triggers a read, so a query change is written before it is used.
   const queryRef = useRef({ projectId, showArchived });
   useEffect(() => { queryRef.current = { projectId, showArchived }; }, [projectId, showArchived]);
+  useEffect(() => { allDoneRef.current = allDone; }, [allDone]);
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
 
@@ -160,7 +162,7 @@ export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFe
           const q = queryRef.current;
           const loadedKey = queryKey(q.projectId, q.showArchived);
           try {
-            const capped = !q.showArchived && allDoneRef.current !== loadedKey;
+            const capped = !q.showArchived && !allDoneRef.current;
             const page = await boardApi.listPage(q.projectId, { archived: q.showArchived, doneLimit: capped ? BOARD_DONE_LIMIT : undefined });
             return { key: loadedKey, ok: true, rows: page.tasks, doneTotal: page.doneTotal };
           } catch (e) {
@@ -252,11 +254,6 @@ export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFe
     setFrozen((prev) => (prev ? applyTo(prev) : prev));
   }, [isAll]);
 
-  const showAllDone = useCallback(() => {
-    if (allDoneRef.current === key) return;
-    allDoneRef.current = key;
-    ensure().trigger();
-  }, [key, ensure]);
   // Counted on the rows of THIS query only: an answer for the previous board
   // must not offer that board's older cards here. It holds until the full
   // answer lands (which carries no `doneTotal`), so the Done count never dips
@@ -264,6 +261,12 @@ export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFe
   const olderDone = !isAll && own.key === key && typeof own.doneTotal === 'number'
     ? Math.max(0, own.doneTotal - own.rows.filter((t) => t.status === 'done').length)
     : 0;
+  // Done coming on screen over a capped answer: ONE full read, the one main does
+  // on open. Turned off, nothing is read: the rows on hand already hold more.
+  const missingDone = olderDone > 0;
+  useEffect(() => {
+    if (allDone && missingDone) ensure().trigger();
+  }, [allDone, missingDone, ensure]);
 
   return {
     tasks: frozen ?? source,
@@ -274,6 +277,5 @@ export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFe
     endDrag,
     flushDeferredRead,
     olderDone,
-    showAllDone,
   };
 }
