@@ -179,16 +179,26 @@ describe("project board list size", () => {
       times.push(performance.now() - t);
     }
     times.sort((a, b) => a - b);
+    // The uncapped list is what a board with Done on screen fetches: logged, not asserted.
+    const fullTimes: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const t = performance.now();
+      respond(built.s, undefined);
+      fullTimes.push(performance.now() - t);
+    }
+    fullTimes.sort((a, b) => a - b);
     const full = JSON.parse(without.json).tasks.length;
     Object.assign(stats, {
       tasks: built.total, buildMs: Math.round(built.buildMs), rows: capped.tasks.length, rowsUncapped: full,
       rawCap: Buffer.byteLength(withCap.json), gzCap: withCap.zipped,
       rawFull: Buffer.byteLength(without.json), gzFull: without.zipped,
       p50: +pct(times, 0.5).toFixed(1), p95: +pct(times, 0.95).toFixed(1),
+      fullP50: +pct(fullTimes, 0.5).toFixed(1), fullP95: +pct(fullTimes, 0.95).toFixed(1),
     });
     console.log(
       `board-list size: db=${stats.tasks} tasks built in ${stats.buildMs} ms | capped rows=${stats.rows} raw=${stats.rawCap} gz=${stats.gzCap}` +
-      ` | uncapped rows=${stats.rowsUncapped} raw=${stats.rawFull} gz=${stats.gzFull} | server p50=${stats.p50} ms p95=${stats.p95} ms`,
+      ` | uncapped rows=${stats.rowsUncapped} raw=${stats.rawFull} gz=${stats.gzFull} | server p50=${stats.p50} ms p95=${stats.p95} ms` +
+      ` | uncapped p50=${stats.fullP50} ms p95=${stats.fullP95} ms`,
     );
   }, 60_000);
 
@@ -223,6 +233,13 @@ describe("project board list size", () => {
 
   test("doneTotal is the true number of done roots of the board, merged child included", () => {
     expect(capped.doneTotal).toBe(built.bigDone + built.childDone);
+  });
+
+  test("doneLimit=0 sends the open cards only, and still counts the closed ones", () => {
+    const open = boardListBody(built.s, query(0)) as { tasks: any[]; doneTotal?: number };
+    expect(open.tasks.some((t) => t.status === "done")).toBe(false);
+    expect(open.tasks.length).toBe(capped.tasks.filter((t) => t.status !== "done").length);
+    expect(open.doneTotal).toBe(capped.doneTotal);
   });
 
   test("done cards of the merged child count against the cap", () => {
