@@ -994,7 +994,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           && body?.superseded !== true && !isPublishActionLabel(said)) {
           const held = holdForLand(cur);
           if (held) return held;
-          // Merge switch on: "approve anyway" overrides a red, not the land (the land closes the card).
           if (hasCodeToLand(cur) && !isLandActionLabel(said)) {
             enqueueLand(bReview.projectId, bReview.taskId, { force: true, signer });
             return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur, 202);
@@ -1041,15 +1040,17 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // `enterCiPhase` declined because this board's merge switch is off (`boardCiMode` reads
           // `dispatchAutoMerge` before anything else): the card still carries a commit nobody merged.
           // Falling through to the plain approve below would close it `done` with the work parked on
-          // the branch and only a comment saying so — the drag-to-done path is guarded by
-          // `enqueueLandOnDone` for exactly this switch, this one was not. The card stays in review,
-          // with the land spelled out, same words as that guard's note.
+          // the branch and only a comment saying so. The card stays in review, with the land spelled out.
           // Nothing to land (already on main, superseded, an empty or unfinished branch, a card with no
           // session) closes as before: `hasCodeToLand` is the SAME reading the client makes for the land
           // button, so a card never waits in review for a button nobody draws. The words of the land
           // button are the person asking for the land itself, which `interceptBoardAction` below queues.
           const held = holdForLand(curForCi);
           if (held) return held;
+          if (hasCodeToLand(curForCi) && !isLandActionLabel(said)) {
+            enqueueLand(bReview.projectId, bReview.taskId, { signer });
+            return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
+          }
         }
       }
       try {
@@ -1134,7 +1135,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             }).id;
           } catch { rejectCommentId = null; }
         }
-        // Before the decision: the service only closes a branch off main when it is declared superseded.
         if (decision === "approve" && body?.superseded === true) {
           try { svc.recordLandingState({ taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString() }); } catch { /* the decision matters more than its stamp */ }
         }

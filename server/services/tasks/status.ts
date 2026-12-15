@@ -426,7 +426,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // A branch that is not on main never closes silently, whoever asks (cards e22dffa9, d42aeb56:
         // done with the PR still open). A land closes its own card through its own write, not here.
         if (patch.status === "done" && current !== "done" && doneBlockedByBranch({
-          deliveryBranch: row.delivery_branch, landingState: row.landing_state, deliveryFilesChanged: row.delivery_files_changed,
+          deliveryBranch: row.delivery_branch, landingState: row.landing_state, deliveryFilesChanged: row.delivery_files_changed, deliveryCommit: row.delivery_commit, assignedTopicId: row.assigned_topic_id ?? null,
         })) {
           throw new TaskServiceError(
             "done_branch_not_on_main",

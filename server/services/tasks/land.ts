@@ -61,6 +61,7 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
       if (decision === "approve" && doneBlockedByBranch({
         deliveryBranch: row.delivery_branch as string | null, landingState: row.landing_state as string | null,
         deliveryFilesChanged: row.delivery_files_changed as number | null,
+        deliveryCommit: row.delivery_commit as string | null, assignedTopicId: (row.assigned_topic_id as string | null) ?? null,
       })) {
         throw new TaskServiceError(
           "done_branch_not_on_main",
@@ -306,6 +307,7 @@ reopenDoneOffMain(this: TaskService, { taskId, reason }): boolean {
       if (!doneBlockedByBranch({
         deliveryBranch: row.delivery_branch as string | null, landingState: row.landing_state as string | null,
         deliveryFilesChanged: row.delivery_files_changed as number | null,
+        deliveryCommit: row.delivery_commit as string | null, assignedTopicId: (row.assigned_topic_id as string | null) ?? null,
       })) return false;
       const ts = now();
       db.prepare("UPDATE tasks SET status = 'review', done_actor = NULL, completed_at = NULL, updated_at = ? WHERE id = ? AND status = 'done'").run(ts, taskId);

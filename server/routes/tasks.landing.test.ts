@@ -176,7 +176,8 @@ describe("approve decoupled from landing", () => {
   test("reopenDoneOffMain puts a done card with a branch off main back in review, and leaves the others", async () => {
     const mk = async (files: number | null, state: string) => {
       const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "feature" }))!.json();
-      db.prepare("UPDATE tasks SET status = 'done', done_actor = 'human', delivery_branch = 'topics/x', landing_state = ?, delivery_files_changed = ? WHERE id = ?").run(state, files, t.id);
+      db.run("INSERT OR IGNORE INTO topics (id) VALUES ('top-1')");
+      db.prepare("UPDATE tasks SET status = 'done', done_actor = 'human', assigned_topic_id = 'top-1', delivery_branch = 'topics/x', landing_state = ?, delivery_files_changed = ? WHERE id = ?").run(state, files, t.id);
       return t.id as string;
     };
     const svc = createTaskService(db);

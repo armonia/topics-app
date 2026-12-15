@@ -54,6 +54,10 @@ export interface CodeToLandEvidence {
 export function doneBlockedByBranch(task: CodeToLandEvidence): boolean {
   if (!task.deliveryBranch) return false;
   if (task.landingState === "landed" || task.landingState === "superseded" || task.landingState === "unpushed") return false;
+  // No session on the card: no land can be run for it (same reading as `hasCodeToLand`), so it never waits for one.
+  if (task.assignedTopicId === null) return false;
+  // Nothing measured and no commit of its own: a verified-empty branch has no code to lose.
+  if (task.deliveryFilesChanged == null && !task.deliveryCommit) return false;
   return task.deliveryFilesChanged !== 0;
 }
 
