@@ -806,11 +806,29 @@ async fn send_cmd(home: &Path, args: &[String]) {
     } else {
         args.join(" ")
     };
-    let (text, file) = jarvis_channels::media::take_media_lines(&text, file).unwrap_or_else(|why| {
-        println!("non mandato: {why}");
-        std::process::exit(2)
-    });
     let db = store::open(home.join("channels.sqlite").to_str().unwrap()).expect("channels.sqlite");
+    // A walled turn (the engine put its scope in the bridge's environment, or the turn row says so): a `MEDIA:` line
+    // attaches only a file of the turn, the others are dropped, told to the guest and logged. Without a scope in the
+    // environment nothing a line names leaves (fails closed).
+    let guest = jarvis_channels::media::GuestScope::from_env().or_else(|| jarvis_channels::turn::is_walled(&db, &id).then(Default::default));
+    let (text, file) = match guest {
+        Some(scope) => {
+            let (text, found, refused) = jarvis_channels::media::guest_media_lines(&text, &scope, file.is_some(), &home.join("media").join("muro"));
+            for why in &refused {
+                note(&db, "allegato_fuori_dal_muro", &format!("turno:{id} {why}"));
+                println!("muro: allegato tolto, {why}");
+            }
+            if text.trim().is_empty() && found.is_none() && file.is_none() {
+                println!("non mandato: niente da mandare");
+                std::process::exit(2)
+            }
+            (text, found.or(file))
+        }
+        None => jarvis_channels::media::take_media_lines(&text, file).unwrap_or_else(|why| {
+            println!("non mandato: {why}");
+            std::process::exit(2)
+        }),
+    };
     let thread = (!thread.is_empty()).then_some(thread.as_str());
     for line in jarvis_channels::turn::send_explicit(home, &db, &channel, &chat, thread, &id, &text, file.as_deref()).await {
         println!("{line}");

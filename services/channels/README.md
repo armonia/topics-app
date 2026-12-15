@@ -53,7 +53,10 @@ vero fermato come lo ferma launchd, claude finto lento, SIGTERM e SIGKILL).
   morto a metà (ucciso da fuori) riprende la sessione con `--resume`, dalla sessione annotata in `inflight.json`.
   Alla scadenza il giro si ferma tutto: SIGTERM al gruppo, SIGKILL dopo 5 s. Finito il comando, il gruppo riceve un
   SIGHUP come da un terminale che si chiude: un figlio lasciato con `&` nudo se ne va, uno staccato con `nohup` o
-  `setsid` resta.
+  `setsid` resta. Non in un turno murato: lì il sorvegliante uccide ogni processo rimasto nel sandbox del turno, in
+  qualunque gruppo o sessione sia passato (`wall_reap.rs`: il profilo del turno legge `wall-<porta>.mark` e non
+  `wall-<porta>.decoy`, e `sandbox_check` riconosce così i suoi processi); se il ponte muore senza chiudere, lo fa il
+  servizio al primo turno murato dopo.
 - La risposta di un turno e l'uscita di un cron si accodano una volta per chiave (`outbox_once`, nella stessa
   transazione delle righe): un riavvio fra l'accodamento e la chiusura non la rimanda.
 - I passi dopo la chiusura di un turno (registrare i lavori lanciati, il giro in più per l'ospite rimasto senza
@@ -282,6 +285,12 @@ tools/cutover.sh unpack stato.tgz        # là, dopo cargo build --release: ~2 s
   il suo esito. Un sottoagente che chiude il turno con un avanzamento (⏳, turno non completato o tagliato) non è «finito»:
   il lavoro resta aperto finché arriva l'esito vero o l'agente sparisce (allora si dice con la sua ultima frase). Dove la
   chat tace, la riga di ripiego porta l'esito scritto dall'agente, non «finito».
+- Ospiti nel muro (14/12): una riga `MEDIA:` di `jc s` allega solo un file delle cartelle del turno (`guest_dirs` in
+  `engine.json`, di base `~/Projects`) o un allegato arrivato col turno, come copia fatta subito; le altre righe si
+  tolgono, l'ospite lo legge e il registro ha `allegato_fuori_dal_muro`. Il Bash murato non apre i terminali del Mac
+  (`/dev/ttys*`), riceve solo le variabili permesse (niente token di Claude Code né variabili del servizio; git con
+  configurazione globale vuota e firma `Guest`), e git e gh del broker arrivano solo ai repo con un checkout in quelle
+  cartelle. Il prompt dell'ospite non porta lo stato git della casa dell'agente.
 - Gruppi col muro: ciò che il muro manda con `jc s` mentre lavora resta trattenuto fino alla fine del suo turno (al più
   30 s). Se il turno passa la richiesta a Jarvis (`PER JARVIS:`) nel gruppo risponde solo il lavoro di Jarvis: del muro
   resta al più l'ultimo messaggio come presa in carico, che parte solo se Jarvis non dice niente in 30 s. Le richieste

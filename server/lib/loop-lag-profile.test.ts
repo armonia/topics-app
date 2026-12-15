@@ -27,7 +27,8 @@ describe("stallProfileLine", () => {
     expect(stallProfileLine([])).toBeNull();
   });
 
-  it("is off with TOPICS_LAG_PROFILE=0", () => {
+  it("is off by default and with TOPICS_LAG_PROFILE=0", () => {
+    expect(startStallProfiler({})).toBeNull();
     expect(startStallProfiler({ TOPICS_LAG_PROFILE: "0" })).toBeNull();
   });
 });
@@ -35,7 +36,7 @@ describe("stallProfileLine", () => {
 describe("the sampler with the real profiler", () => {
   it("names the function a stall ran in, and prints nothing on schedule", async () => {
     const lines: string[] = [];
-    const profile = startStallProfiler({})!;
+    const profile = startStallProfiler({ TOPICS_LAG_PROFILE: "1" })!;
     expect(profile).not.toBeNull();
     const timer = startLoopLagSampler({ log: (l) => lines.push(l), tickMs: 20, thresholdMs: 150, profile });
     await Bun.sleep(80);

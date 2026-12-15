@@ -2,7 +2,7 @@
 // Il muro degli ospiti: decisioni di wall.mjs su ingressi finti, e una prova viva con sandbox-exec.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as unixServer } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -181,4 +181,51 @@ test("prova viva: dal Bash murato niente open, defaults, pbpaste, pbcopy, launch
   for (const name of ["com.apple.coreservices.", "com.apple.lsd.", "com.apple.cfprefsd.", "com.apple.pasteboard.1", "/usr/bin/open", "/usr/bin/defaults", "/usr/bin/pbpaste"]) {
     assert.ok(sb.includes(name), `${name} stays closed in the tight profile`);
   }
+});
+
+// ---- 14/12: the walled Bash read and wrote another terminal of the Mac (/dev/ttys*), where the owner's shells and
+// agents run. The tight profile closes every device but the harmless ones.
+test("prova viva: dal Bash murato nessun terminale del Mac, i dispositivi innocui sì", async () => {
+  writeFileSync("/tmp/wall-no-sandbox.sb", "(version 1)\n(allow default)\n");
+  // a terminal of our own, held open by python for the length of the test
+  const holder = spawn("python3", ["-c", "import os,pty,time\nm,s=pty.openpty()\nprint(os.ttyname(s),flush=True)\ntime.sleep(60)"]);
+  try {
+    const tty = await new Promise((ok) => holder.stdout.once("data", (d) => ok(String(d).trim())));
+    assert.match(tty, /^\/dev\/ttys\d+$/);
+    assert.equal((await sh("/tmp/wall-no-sandbox.sb", `echo x > ${tty} && echo scritto`)).out, "scritto", "control: outside the wall the terminal opens");
+    const tight = profileOf(await bash("true", makeState(NET_NEW)));
+    for (const cmd of [`echo x > ${tty}`, `head -c 1 < ${tty}`, "ls /dev/ptmx >/dev/null && exec 3<>/dev/ptmx"]) {
+      const r = await sh(tight, `( ${cmd} ) 2>&1`);
+      assert.notEqual(r.code, 0, `${cmd}: ${r.out}`);
+      assert.match(r.out, /operation not permitted/i, `${cmd}: ${r.out}`);
+    }
+    const ok = await sh(tight, "echo a > /dev/null && head -c 4 /dev/urandom | wc -c | tr -d ' ' && head -c 2 /dev/zero | wc -c | tr -d ' ' && echo $(cat <(echo fd)) && node -e 'console.log(1+1)' && python3 -c 'print(3)' && echo '{\"a\":1}' | jq -c . && echo fine");
+    assert.match(ok.out, /^4\n2\nfd\n2\n3\n\{"a":1\}\nfine$/, ok.out);
+  } finally {
+    holder.kill();
+  }
+});
+
+// ---- 14/12: the walled Bash inherited claude's whole environment (CLAUDE_CODE_MESSAGING_TOKEN, SSH_AUTH_SOCK, the
+// service's variables), and git answered with the owner's identity from ~/.gitconfig. Only an allow-list crosses now.
+test("prova viva: nel Bash murato passano solo le variabili permesse, e git non firma come il proprietario", async () => {
+  const dir = makeState(NET_NEW);
+  const o = await bash("env | sort; echo nome=$(git config --global user.name); echo autore=$GIT_AUTHOR_NAME", dir);
+  const env = { ...process.env, CLAUDE_CODE_MESSAGING_TOKEN: "tok-da-non-passare", SSH_AUTH_SOCK: "/tmp/agente.sock", JARVIS_QUADRA_URL: "http://quadra.invalid", LANG: "it_IT.UTF-8" };
+  const out = await new Promise((ok) => execFile("/bin/zsh", ["-c", o.updatedInput.command], { env, cwd: root, timeout: 20_000 }, (e, so, se) => ok(`${so}${se}`)));
+  for (const leak of ["tok-da-non-passare", "agente.sock", "quadra.invalid", "CLAUDE_CODE_", "JARVIS_"]) assert.ok(!out.includes(leak), `${leak} reached the walled Bash:\n${out}`);
+  const owner = await new Promise((ok) => execFile("git", ["config", "--global", "user.name"], (e, so) => ok(so.trim())));
+  if (owner) assert.ok(!out.includes(owner), "the owner's git identity stays out");
+  assert.match(out, /^nome=$/m);
+  assert.match(out, /^autore=Guest$/m);
+  // what the command needs still crosses: the path, the language, and the bridge's variables exported inside it
+  for (const v of ["PATH=", "HOME=", "LANG=it_IT.UTF-8", "HTTPS_PROXY=", "JC_SEND=", "GG_BROKER=", "GIT_CONFIG_GLOBAL=/dev/null"]) assert.match(out, new RegExp(`^${v}`, "m"), v);
+});
+
+test("Bash: il profilo stretto porta i due file con cui il servizio ritrova i processi del turno", async () => {
+  const dir = makeState(NET_NEW);
+  const sb = readFileSync(profileOf(await bash("true", dir)), "utf8");
+  const [mark, decoy] = ["mark", "decoy"].map((k) => path.join(dir, `wall-${BROKER_PORT}.${k}`));
+  assert.ok(existsSync(mark) && existsSync(decoy), "both files exist: sandbox_check answers «denied» for a missing path");
+  assert.ok(sb.trimEnd().endsWith(`(allow file-read-data (literal ${JSON.stringify(mark)}))\n(deny file-read-data (literal ${JSON.stringify(decoy)}))`), "they close the profile, where the last rule wins");
 });

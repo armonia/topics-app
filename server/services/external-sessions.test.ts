@@ -6,7 +6,7 @@ import { describe, test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createExternalSessionsService } from "./external-sessions";
+import { censusWorkerSpec, createExternalSessionsService, workerScan } from "./external-sessions";
 import { scanExternalClaudeSessions, type ExternalClaudeSession } from "../lib/external-claude-sessions";
 
 const NOW = 1_700_000_000_000;
@@ -144,5 +144,125 @@ describe("one disk scan for both views", () => {
     expect(h.svc.list().map((s) => s.sessionId)).toEqual(["jcode-in-root", "out"]);
     expect(h.svc.activeInside("/wt/p").map((s) => s.sessionId)).toEqual(["claude-in-root", "jcode-in-root"]);
     expect(h.scans()).toBe(1);
+  });
+});
+
+describe("external sessions service - an expired census is refreshed off the loop", () => {
+  test("after the first read the scan is never run inline: the old census is served until the new one lands", async () => {
+    let asyncScans = 0;
+    let release: (v: ExternalClaudeSession[]) => void = () => {};
+    const h = make(() => [session()], {
+      scanAsync: () => { asyncScans++; return new Promise((r) => { release = r; }); },
+    });
+    expect(h.svc.activeAt("/repo")).toHaveLength(1);
+    expect(h.scans()).toBe(1);
+
+    h.tick(11_000);
+    // Expired: served at once from the previous census, one background scan.
+    expect(h.svc.activeAt("/repo")).toHaveLength(1);
+    expect(h.svc.activeAt("/repo")).toHaveLength(1);
+    expect(h.scans()).toBe(1);
+    expect(asyncScans).toBe(1);
+
+    release([session({ sessionId: "s2", projectId: null })]);
+    await Promise.resolve(); await Promise.resolve();
+    const list = h.svc.list();
+    expect(list.map((s) => s.sessionId)).toEqual(["s2"]);
+    // The board id is put back on this side of the worker.
+    expect(list[0]!.projectId).toBe("p:/repo");
+  });
+
+  test("the real worker answers the same census as the inline scan", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "census-worker-"));
+    try {
+      mkdirSync(join(dir, "-repo"), { recursive: true });
+      writeFileSync(join(dir, "-repo", "abc.jsonl"), JSON.stringify({ cwd: "/repo", gitBranch: "main", entrypoint: "cli" }) + "\n");
+      const svc = createExternalSessionsService({
+        knownSessionIds: () => [], candidatePaths: () => ["/repo"], projectIdFor: (p) => `p:${p}`, projectsDir: dir, ttlMs: 0,
+      });
+      const first = svc.list().filter((s) => s.sessionId === "abc");
+      expect(first).toHaveLength(1);
+      svc.list();
+      for (let i = 0; i < 100 && svc.list().length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(svc.list().filter((s) => s.sessionId === "abc")).toEqual(first);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("external sessions service - a broken or hung worker never freezes the census", () => {
+  // Lets the whole background-scan promise chain settle, however many links it has.
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  test("a failed background scan falls back to one inline scan", async () => {
+    let n = 0;
+    const h = make(() => [session({ sessionId: `s${++n}` })], {
+      scanAsync: () => Promise.reject(new Error("ModuleNotFound")),
+    });
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s1"]);
+    h.tick(11_000);
+    h.svc.list();
+    await flush();
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s2"]);
+  });
+
+  test("a throw while building the background request never leaves the census stuck", async () => {
+    let n = 0;
+    let failKnown = false;
+    let asyncScans = 0;
+    const h = make(() => [session({ sessionId: `s${++n}` })], {
+      knownSessionIds: () => { if (failKnown) { failKnown = false; throw new Error("SQLITE_BUSY"); } return []; },
+      scanAsync: async () => { asyncScans++; return [session({ sessionId: `a${asyncScans}` })]; },
+    });
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s1"]);
+    h.tick(11_000);
+    failKnown = true;
+    expect(() => h.svc.list()).not.toThrow();
+    await flush();
+    // The inline fallback ran, and the next expiry starts a background scan again.
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["s2"]);
+    h.tick(11_000);
+    h.svc.list();
+    await flush();
+    expect(asyncScans).toBe(1);
+    expect(h.svc.list().map((s) => s.sessionId)).toEqual(["a1"]);
+  });
+
+  const scanOpts = (dir: string) => ({ knownSessionIds: new Set<string>(), candidatePaths: [], projectIdFor: () => "", projectsDir: dir, worktreeRoot: "", nowMs: NOW });
+
+  test("a worker that never answers is terminated after the timeout and the next request gets a fresh one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "census-hang-"));
+    try {
+      const hang = join(dir, "hang.ts");
+      writeFileSync(hang, "self.onmessage = () => {};\n");
+      const logs: string[] = [];
+      const scan = workerScan(dir, (m) => { logs.push(m); }, { spec: hang, timeoutMs: 200 });
+      const t0 = Date.now();
+      await expect(scan(scanOpts(dir))).rejects.toThrow(/timed out/);
+      expect(Date.now() - t0).toBeLessThan(5_000);
+      expect(logs.some((m) => m.includes("terminating"))).toBe(true);
+      await expect(scan(scanOpts(dir))).rejects.toThrow(/timed out/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a worker that cannot be loaded rejects instead of waiting forever", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "census-missing-"));
+    try {
+      const scan = workerScan(dir, () => undefined, { spec: join(dir, "nope.ts"), timeoutMs: 10_000 });
+      await expect(scan(scanOpts(dir))).rejects.toBeDefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("inside a compiled binary the worker is addressed as a build entrypoint", () => {
+    expect(censusWorkerSpec("file:///$bunfs/root/topics-server")).toBe("./lib/external-sessions-worker.ts");
+    expect(censusWorkerSpec("file:///B:/~BUN/root/topics-server.exe")).toBe("./lib/external-sessions-worker.ts");
+    expect(censusWorkerSpec("file:///B:/%7EBUN/root/topics-server.exe")).toBe("./lib/external-sessions-worker.ts");
+    expect(censusWorkerSpec("file:///app/server/services/external-sessions.ts")).toBe("file:///app/server/lib/external-sessions-worker.ts");
   });
 });
