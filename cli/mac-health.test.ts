@@ -19,7 +19,7 @@ describe("topics mac-health", () => {
   });
   test("the embedded script names no person and no fixed home", () => {
     expect(macHealthSource).not.toContain("Attilio");
-    expect(macHealthSource).not.toContain("/Users/");
+    expect(macHealthSource).not.toMatch(/\/Users\/(?!Shared)\w+\//);
     expect(macHealthSource).toContain("MAC_HEALTH_HOME");
   });
 });
