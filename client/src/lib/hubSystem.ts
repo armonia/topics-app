@@ -494,3 +494,24 @@ export function diaryForHistory(data: unknown): DiaryEntry[] {
   });
   return out.sort((a, b) => b.at - a.at);
 }
+
+// ── Meters: one threshold scale for every machine row ───────────────────────
+
+export type MeterLevel = 'ok' | 'warm' | 'hot';
+
+/** At or above these shares of a meter its bar turns warm, then hot. */
+export const METER_WARM_AT = 70;
+export const METER_HOT_AT = 85;
+
+/** The same colour scale for CPU, pressure, swap, GPU, disk and RAM. */
+export function meterLevel(pct: number | null): MeterLevel {
+  if (pct === null || !Number.isFinite(pct)) return 'ok';
+  if (pct >= METER_HOT_AT) return 'hot';
+  return pct >= METER_WARM_AT ? 'warm' : 'ok';
+}
+
+/** The RAM row: share used and the GB left, from the used and total GB. */
+export function ramLine(usedGB: number | null, totalGB: number | null): { pct: number; freeGB: number; totalGB: number } | null {
+  if (usedGB === null || totalGB === null || totalGB <= 0) return null;
+  return { pct: Math.round((usedGB / totalGB) * 100), freeGB: Math.max(0, Math.round(totalGB - usedGB)), totalGB: Math.round(totalGB) };
+}

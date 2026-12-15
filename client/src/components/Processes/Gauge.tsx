@@ -1,6 +1,7 @@
 import { useT } from '../../hooks/useT';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import type { HistoryPoint } from '../../lib/machineProcesses';
+import { meterLevel } from '../../lib/hubSystem';
 import { FAINT } from './processesStyles';
 
 const TRACK = 'bg-black/[0.07] dark:bg-white/[0.08]';
@@ -33,7 +34,10 @@ function Spark({ points, warn }: { points: HistoryPoint[]; warn: boolean }) {
   );
 }
 
-export function Gauge({ label, value, unit, share, warn = false, history = [], note = null, testId }: { label: string; value: string; unit?: string; share: number | null; warn?: boolean; history?: HistoryPoint[]; note?: string | null; testId?: string }) {
+export function Gauge({ label, value, unit, share, warn: warnProp = false, history = [], note = null, testId }: { label: string; value: string; unit?: string; share: number | null; warn?: boolean; history?: HistoryPoint[]; note?: string | null; testId?: string }) {
+  const level = meterLevel(share === null ? null : share * 100);
+  const warn = warnProp || level !== 'ok';
+  const bar = level === 'hot' ? 'bg-red-500' : warn ? 'bg-amber-500' : 'bg-app-text-tertiary';
   return (
     <div className="min-w-0 border-r border-app-border-subtle px-2.5 pb-2.5 pt-2.25 last:border-r-0 @max-3xl:[&:nth-child(3)]:border-r-0 @max-3xl:[&:nth-child(n+4)]:border-t" data-testid={testId} title={note ?? undefined}>
       <div className={`text-mini uppercase tracking-[0.04em] ${FAINT}`}>{label}</div>
@@ -44,7 +48,7 @@ export function Gauge({ label, value, unit, share, warn = false, history = [], n
       {/* With a day of samples the line replaces the bar. */}
       {history.length >= 2 ? <Spark points={history} warn={warn} /> : (
         <div className={`mt-1.5 h-0.75 overflow-hidden rounded-sm ${TRACK}`}>
-          {share !== null && <i className={`block h-full rounded-sm ${warn ? 'bg-amber-500' : 'bg-app-text-tertiary'}`} style={{ width: `${Math.round(Math.min(1, share) * 100)}%` }} />}
+          {share !== null && <i className={`block h-full rounded-sm ${bar}`} data-level={level} style={{ width: `${Math.round(Math.min(1, share) * 100)}%` }} />}
         </div>
       )}
     </div>
