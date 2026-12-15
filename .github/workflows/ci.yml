@@ -2499,6 +2499,19 @@ jobs:
           retention-days: 14
           overwrite: true
 
+      - name: Upload live turn evidence
+        # Card 5371def8: the clip and the three shots of a real turn (reasoning open during and after, status line in sight).
+        if: ${{ always() && needs.changes.outputs.e2e != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-turn-evidence-${{ matrix.shard }}
+          path: |
+            test-results/artifacts*/*chat-live-turn-evidence*/*.png
+            test-results/artifacts*/*chat-live-turn-evidence*/video.webm
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
       - name: Upload board filter shots
         # The Board's origin filters, owner chips, density and Workflow view at four widths in both themes.
         if: ${{ always() && needs.changes.outputs.e2e != 'false' }}
