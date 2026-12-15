@@ -187,7 +187,7 @@ describe("a row the brake creates itself", () => {
 });
 
 describe("projectPauseInfo", () => {
-  test("a project never configured is judged by the default of Settings (unknown day quota: fail open)", () => {
+  test("a project never configured is judged by the default of Settings (pct is a fixed base: no quota needed)", () => {
     const db = makeDb();
     db.exec("CREATE TABLE app_settings (id INTEGER PRIMARY KEY, quota_default_limit REAL, quota_default_unit TEXT); INSERT INTO app_settings VALUES (1, 10, 'points')");
     const info = projectPauseInfo(db, "q", 35);

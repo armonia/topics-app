@@ -1730,7 +1730,11 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // Also the card that LEFT this node (moved to the Mac or to another machine) while its run was alive: the run
       // keeps building there for hours if nobody cuts it (06/12). The node's cancel also sweeps its worktree.
       const leftThisNode = !!task && task.status === "in_progress" && !task.archived && task.machineId !== node.machineId && !launching.has(taskId);
-      if (task && (task.status === "todo" || leftThisNode)) {
+      // A card a person stopped (PATCH to backlog, then /stop) while the node still held its run: the node keeps
+      // preparing the worktree and the mirror writes `starting`/`working` back over the stopped chip. A node
+      // that PARKED the run itself frees the slot in the same pass that writes the backlog, so a backlog card
+      // that still owns a slot here is always a local stop.
+      if (task && (task.status === "todo" || task.status === "backlog" || leftThisNode)) {
         inFlight.delete(taskId);
         try {
           await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
