@@ -21,6 +21,17 @@ export interface CloudCapacity {
   slotsReason: string | null;
   /** One line per vdm account (priority order): live sessions, quota, state; null = single login. */
   accounts: CloudAccountRow[] | null;
+  /** Per account: week used, burn rate, allowed pace and renewal (`usage/cloud-pace.ts`); empty when unread. */
+  pace: CloudAccountPace[];
+}
+
+export interface CloudAccountPace {
+  account: string;
+  usedPct: number;
+  ratePerHour: number;
+  allowedPerHour: number;
+  resetsAtMs: number | null;
+  over: boolean;
 }
 
 export interface CloudCapacityInput {
@@ -33,6 +44,7 @@ export interface CloudCapacityInput {
   measuredSlots?: number | null;
   slotsReason?: string | null;
   accounts?: CloudAccountRow[] | null;
+  pace?: CloudAccountPace[];
 }
 
 export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
@@ -48,6 +60,7 @@ export function cloudCapacity(i: CloudCapacityInput): CloudCapacity {
     offReason: i.offReason ?? null,
     slotsReason: i.slotsReason ?? null,
     accounts: i.accounts ?? null,
+    pace: i.pace ?? [],
   };
 }
 

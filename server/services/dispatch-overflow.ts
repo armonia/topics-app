@@ -222,6 +222,8 @@ export const MODEL_SKIP_MS = 6 * 60 * 60_000;
 export interface OverflowChoice {
   /** The Claude plan has credit (no provider hold, and the weekly verdict is not «over»). */
   cloudCredit: boolean;
+  /** The cloud account burns faster than its pace and this card is not urgent: the cloud is not chosen for it. */
+  cloudPaced?: boolean;
   /**
    * The weekly verdict (`cloud-quota.ts`) is a fresh «under the threshold»: the cloud,
    * when it has a seat, is chosen BEFORE any node (decision of 14/12/2026, saving).
@@ -298,7 +300,7 @@ export function pickOverflowMachine(
   // a card the caller already narrowed to the cloud, or every node full, offline or blocked.
   // Since 14/12/2026 the cloud goes first while its weekly quota is fresh and under the
   // placement threshold (`cloudFirst`): the plan quota is already paid for, so it is spent first.
-  const cloudOk = opts.cloudCredit && opts.githubOrigin && cloudRunsModel(opts.model);
+  const cloudOk = opts.cloudCredit && !opts.cloudPaced && opts.githubOrigin && cloudRunsModel(opts.model);
   const cloud = cloudOk ? online.find((m) => m.kind === "cloud") ?? null : null;
   if (cloud && opts.cloudFirst) return cloud;
   const node = online.filter((m) => m.kind === "node").sort(nodePreference(opts.load))[0];
