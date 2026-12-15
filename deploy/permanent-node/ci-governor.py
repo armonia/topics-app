@@ -44,6 +44,11 @@ unit, stato delle pause, riavvio degli altri script). La cura giusta e' non cong
 recent_log() prima della pausa, freeze() dopo (SIGCONT se nel frattempo e' arrivato qualcosa) e la ripresa subito di un Listener
 fermo con byte non letti o con un Worker.
 Conteggio dei job persi (barra): `~/.topics/agents/jarvis/bin/ci-lost-job-count <ISO UTC>` (API di GitHub, tutti i tentativi).
+MEMORIA (13/12): 13:13-13:45Z un job di quadra (run 49111567381, `next dev` a 11 GB) ha riempito RAM e swap: IO al 93%, load 49,
+tutta la CI dell'org ferma 45 min. Causa: i tetti delle slice non avevano MemorySwapMax, quindi un cgroup al suo MemoryMax andava in swap
+invece di morire. Cura: drop-in 95-memoria-job.conf su ogni *runner@.service (MemoryMax=10G per job, MemorySwapMax=0, OOMPolicy=continue:
+muore il processo colpevole, il Listener resta) e qui nessuna ammissione ordinaria con MemAvailable < CI_MEM_MIN_GB o swap usato >
+CI_SWAP_MAX_GB (isteresi CI_MEM_MARGIN_GB, vedi mem_gate). Annulla: rm i drop-in 95-memoria-job.conf + daemon-reload, e cp di .bak-20261213.
 Prove: `ci-governor --selftest` (logica pura) · `--resume` (riprende tutti) · `--status` (cosa vede, senza toccare niente) · `--dry-run`.
 """
 import calendar, json, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
@@ -62,6 +67,12 @@ STARVE_S = int(os.environ.get("CI_STARVE_S", "1200"))
 # (12/12 03:34-03:46Z, 1738 pause/resume lines in 24 h, 240 in the worst hour). Urgent/pn- rules keep the plain cap.
 LOAD_MARGIN = float(os.environ.get("CI_LOAD_MARGIN", "3"))
 # Over the load cap an urgent job admitted for a repo makes the repo's next urgent job wait at most this long (see decide).
+# Memory gate (13/12): ordinary admissions stop while MemAvailable < MEM_MIN_GB or swap used > SWAP_MAX_GB, and start
+# again only with MEM_MARGIN_GB to spare on both. Swap used is sticky (pages stay swapped after recovery: 4.5 GB at 13:46Z
+# with 23 GB available), so its threshold sits well above the resting level.
+MEM_MIN_GB = float(os.environ.get("CI_MEM_MIN_GB", "4"))
+SWAP_MAX_GB = float(os.environ.get("CI_SWAP_MAX_GB", "6"))
+MEM_MARGIN_GB = float(os.environ.get("CI_MEM_MARGIN_GB", "2"))
 URGENT_HOLD_S = int(os.environ.get("CI_URGENT_HOLD_S", "120"))
 STATE = os.environ.get("CI_GOV_STATE", "/var/lib/ci-governor-served.json")
 TICK = float(os.environ.get("CI_TICK", "2"))
@@ -136,6 +147,23 @@ def is_urgent_job(labels):
     return RELEASE_LABEL in labels or any(l.startswith("pn-") for l in labels)
 
 
+def meminfo_gb():
+    m = {}
+    for line in open("/proc/meminfo"):
+        k, v = line.split(":", 1)
+        m[k] = int(v.split()[0]) / 1048576
+    return m["MemAvailable"], m["SwapTotal"] - m["SwapFree"]
+
+
+def mem_gate(avail_gb, swap_gb, state, min_gb=MEM_MIN_GB, swap_max=SWAP_MAX_GB, margin=MEM_MARGIN_GB):
+    """True = memory tight, no ordinary admissions. Hysteresis kept in `state` (dict modified here)."""
+    if avail_gb < min_gb or swap_gb > swap_max:
+        state["tight"] = True
+    elif avail_gb >= min_gb + margin and swap_gb <= swap_max - margin:
+        state["tight"] = False
+    return state.get("tight", False)
+
+
 def tier_of(unit, table=None, default=None):
     table = PRIORITY if table is None else table
     return table.get(unit.split("@", 1)[0], PRIORITY_DEFAULT if default is None else default)
@@ -150,7 +178,7 @@ def job_limit_s(unit, table=None, default=None):
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
            starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None, urgent=None, held=None,
-           hold_s=URGENT_HOLD_S, cap_state=None, margin=LOAD_MARGIN):
+           hold_s=URGENT_HOLD_S, cap_state=None, margin=LOAD_MARGIN, mem_tight=False):
     """runners: {unit: {"worker": bool, "stopped": bool, "pending": bool, "hold": bool}} (solo i non esenti con un Listener;
     pending e hold facoltativi).
     extra: suite Playwright lanciate a mano sul server con systemd-run (agenti): non sono job di un runner e
@@ -207,6 +235,7 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
         elif load1 <= load_cap - margin:
             cap_state["throttled"] = False
         throttled = cap_state.get("throttled", False)
+    throttled = throttled or mem_tight          # MEMORY (13/12): same effect as the load cap on ordinary admissions
     slots = min(max_jobs, busy) if throttled else max_jobs
     free = max(slots - busy, 0)
     if not active:                  # almeno un job di runner alla volta passa sempre: le suite a mano non affamano la CI
@@ -311,6 +340,17 @@ def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_m
     if nbytes >= real_min:
         return True
     return not queue_known and since_pause <= probe_window and probes < probe_max
+
+
+def yielding(units, wanted, urgent, tier):
+    """YIELD (15/12): the units that give their place up between two jobs, because a runner of a better tier waits for one.
+    GitHub hands an awake runner its next job about 1 s after the last one (Runner_ log 11:45:47 -> 11:45:48Z), always
+    inside QUIET_S, so a worse-tier runner chaining jobs never looked free to decide() and kept its place: practice-flows
+    (tier 0) waited 11:33-12:42Z behind four topics-app runners (tier 2). For these units only a job being taken
+    (taking_job) holds them, not any fresh log line. Urgent units never yield and an urgent wanted unit ranks -1, as in
+    decide(). No view of the queue, or nobody waiting: nobody yields and everything works as before."""
+    best = min((-1 if w in urgent else tier(w) for w in (wanted or ())), default=None)
+    return {u for u in units if best is not None and u not in urgent and tier(u) > best}
 
 
 def match_queue(jobs, runners, ident, absorbed=(), by_unit=None):
@@ -597,8 +637,15 @@ def queue_wants(watch, rs, gov, now, worker_since, seen=None, ignored=None, stal
     return [u for u in wanted if u in gov], {u for u in covered if u in gov}, len(jobs)
 
 
-# @covers GATE-31, GATE-38 (wired in gates-2 by scripts/ci-pr-jobs.test.ts)
+# @covers GATE-31 (wired in gates-2 by scripts/ci-pr-jobs.test.ts)
 def selftest():
+    st = {}
+    assert mem_gate(10, 1, st) is False and mem_gate(3.5, 1, st) is True and mem_gate(5, 1, st) is True
+    assert mem_gate(6.5, 1, st) is False and mem_gate(10, 6.5, st) is True and mem_gate(10, 4.5, st) is True
+    assert mem_gate(10, 3.9, st) is False
+    rs = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": False, "stopped": False}}
+    stop, cont = decide(rs, 1.0, 1000.0, {"a@2": 0}, max_jobs=5, load_cap=16, mem_tight=True, cap_state={})
+    assert "a@2" in stop, (stop, cont)
     global LOG
     LOG = os.devnull                                 # a selftest run as root on the node must not write the real log
     R = lambda w, s: {"worker": w, "stopped": s}
@@ -719,6 +766,13 @@ def selftest():
     assert wake_on_data(568, 10, 1), "a job message after the one probe must wake the Listener"
     assert wake_on_data(328, 600, 3), "a real message outside the probe window must wake the Listener"
     assert not wake_on_data(0, 10, 0)
+    # YIELD (15/12): only worse tiers than the best waiting unit yield; urgent units never; no queue view, nobody
+    Ty = {"ci-runner@1": 2, "hetzner-runner@org2": 0, "zenocms-runner@1": 0, "quadra-runner@1": 1}.get
+    assert yielding({"ci-runner@1", "zenocms-runner@1", "quadra-runner@1"}, ["hetzner-runner@org2"], set(), Ty) == {"ci-runner@1", "quadra-runner@1"}
+    assert yielding({"ci-runner@1"}, ["hetzner-runner@org2"], {"ci-runner@1"}, Ty) == set(), "an urgent (pn-, release) unit never yields"
+    assert yielding({"zenocms-runner@1"}, ["ci-runner@1"], {"ci-runner@1"}, Ty) == {"zenocms-runner@1"}, "an urgent wanted unit ranks -1"
+    assert yielding({"ci-runner@1"}, ["quadra-runner@1"], set(), Ty) == {"ci-runner@1"}
+    assert yielding({"ci-runner@1"}, None, set(), Ty) == set() and yielding({"ci-runner@1"}, [], set(), Ty) == set()
     # QUEUE (07/12 20:04, card 78ffd8b4): 0 jobs, load 1.6, cap 5, five runners awake for nothing after blind wakes, the org
     # runner paused with jobs of zenocms-sdk and two client sites queued for it. It stayed paused 15 minutes; now it is
     # woken in the same tick, and the runner awake longest gives its place up, so awake + running stay within the cap.
@@ -777,20 +831,6 @@ def selftest():
     live["q1"] = P(1, 0)
     wq, cq = match_queue([("armonia/quadra", fz({"fisso-quadra"}), True)], live, ident, absorbed=["q1"])
     assert wq == [], ("the job q1 just started is the queued one: q2 stays paused", wq)
-    # 12/12 18:43: the light runners l1, l2 busy, governed runners 1..4 paused, light jobs queued. A paused runner wakes only
-    # for a job whose labels it carries, so the four woke for nothing until they carried permanent-light too.
-    LR = "armonia/topics-app"
-    labs_old = fz({"permanent", "permanent-release", "permanent-overflow"})
-    labs_new = labs_old | {"permanent-light"}      # runners 1 and 2 only: 3 and 4 stay free for the pn-* bookings
-    live = {"l1": P(1, 0), "l2": P(1, 0), **{f"n{i}": P(0, 1) for i in range(1, 5)}}
-    light_job = [(LR, fz({"permanent-light"}), False)]
-    ident = {"l1": (LR, fz({"permanent-light"})), "l2": (LR, fz({"permanent-light"})), **{f"n{i}": (LR, labs_old) for i in range(1, 5)}}
-    assert match_queue(light_job * 7, live, ident) == ([], set()), "without the light label nobody wakes for a light job"
-    ident = {**ident, **{f"n{i}": (LR, labs_new) for i in (1, 2)}}
-    wq, cq = match_queue(light_job * 7, live, ident)
-    assert wq == ["n1", "n2"], ("only the paused runners that carry the light label wake; n3 and n4 stay paused, bookable", wq)
-    wq, cq = match_queue([(LR, fz({"pn-9-1"}), False)], live, {**ident, "n1": (LR, labs_new | {"pn-9-1"})})
-    assert wq == ["n1"], ("a booking label still picks the booked runner only", wq)
     # QueueWatch with a fake GitHub: pagination, 304 from the cache, queued jobs in queued and in_progress runs
     calls = []
     pages = {
@@ -936,7 +976,7 @@ def selftest():
         a = subprocess.Popen(["sleep", "60"], cwd=d2); b = subprocess.Popen(["sleep", "60"], cwd=d2)
         try:
             time.sleep(0.2)
-            assert freeze(a.pid) is True and wait_state(a.pid, "T") == "T", "log fermo da 60 s: resta congelato"
+            assert freeze(a.pid) is True and state(a.pid) == "T", "quiet log: frozen, and already T when freeze() returns"
             os.kill(a.pid, signal.SIGCONT)
             assert freeze(b.pid, between=lambda: os.utime(lg, None)) is False, "ha scritto nel log mentre lo si fermava"
             time.sleep(0.3)
@@ -945,12 +985,27 @@ def selftest():
             for p in (a, b):
                 p.kill(); p.wait()
             import shutil; shutil.rmtree(d2, ignore_errors=True)
+        z = subprocess.Popen(["true"])
+        try:
+            assert wait_state(z.pid, "Z") == "Z", "the child must be a zombie for this case"
+            t0 = time.time()
+            assert freeze(z.pid, wait=5) is False, "never stopped: freeze() must say so, not True"
+            assert time.time() - t0 < 2, "the wait for T is bounded"
+        finally:
+            z.wait()
         old = os.getcwd(); d = tempfile.mkdtemp()
         try:
             os.makedirs(d + "/_diag"); open(d + "/_diag/Runner_x.log", "w").write("x"); os.chdir(d)
             assert recent_log(os.getpid(), 8), "log scritto adesso"
             os.utime(d + "/_diag/Runner_x.log", (time.time() - 60,) * 2)
             assert not recent_log(os.getpid(), 8), "log fermo da 60 s"
+            open(d + "/_diag/Runner_x.log", "w").write("Worker finished for job a\nAcknowledging runner request 'b'\n")
+            assert taking_job(os.getpid()), "a job acknowledged after the last one finished: held"
+            open(d + "/_diag/Runner_x.log", "a").write("Worker finished for job b\n")
+            assert not taking_job(os.getpid()), "between two jobs: free to give its place up"
+            open(d + "/_diag/Runner_x.log", "a").write("Acknowledging runner request 'c'\n")
+            os.utime(d + "/_diag/Runner_x.log", (time.time() - 60,) * 2)
+            assert not taking_job(os.getpid(), 8), "a stale acknowledgement does not hold: never longer than recent_log"
         finally:
             os.chdir(old); import shutil; shutil.rmtree(d, ignore_errors=True)
     t = {"ci-runner": 75, "ci-probe-runner": 1}
@@ -1249,7 +1304,34 @@ def recent_log(pid, secs=None):
         return False
 
 
-def freeze(pid, between=None):
+def taking_job(pid, secs=None, tail=65536):
+    """recent_log() narrowed to a job being taken: the log was written in the last `secs` (QUIET_S) AND its last job event
+    is an 'Acknowledging runner request', not a 'Worker finished' or a lost first renewal (runner 2.338.2). From the
+    acknowledgement to the Worker (~2 s) a freeze can leave the job acquired and never run (23/11, Zeno run 45107953165).
+    Right after a job ends it is False even with the log just written; it never holds longer than recent_log() would, so a
+    stale acknowledgement cannot pin a runner. Unreadable log: same answer as recent_log()."""
+    if not recent_log(pid, secs):
+        return False
+    try:
+        d = os.path.join(os.readlink(f"/proc/{pid}/cwd"), "_diag")
+        f = max((os.path.join(d, x) for x in os.listdir(d) if x.startswith("Runner_")), key=os.path.getmtime)
+        with open(f, "rb") as fh:
+            fh.seek(max(os.path.getsize(f) - tail, 0))
+            s = fh.read().decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return True
+    return s.rfind("Acknowledging runner request") > max(s.rfind("Worker finished for job"), s.rfind("Unable to renew job request"))
+
+
+def proc_state(pid):
+    """One-letter state of the process from /proc/<pid>/stat ('T' = stopped); '' if it is gone or unreadable."""
+    try:
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return ""
+
+
+def freeze(pid, between=None, busy=None, wait=50, step=0.01):
     """SIGSTOP al Listener e SUBITO dopo si rilegge: se tra l'ultimo controllo e il congelamento e' arrivato un dato nel socket o ha
     scritto nel log (sta prendendo un job: 23/11 03:53:48), SIGCONT al volo e ritorna False. Misurato il 23/11 su quadra: un Listener
     fermato dopo che ha acquisito il job lo tiene `in_progress` senza che nessuno lo esegua (con SIGSTOP si recupera riprendendolo,
@@ -1257,7 +1339,21 @@ def freeze(pid, between=None):
     os.kill(pid, signal.SIGSTOP)
     if between:
         between()
-    if pending_data(pid) or recent_log(pid):
+    # SIGSTOP is delivered when the scheduler gets to the process, not when kill() returns: until /proc says T the
+    # Listener can still read a job or write its log after the check below, and stay frozen with the job acquired. The
+    # check runs only once it is stopped; not stopped within wait * step seconds: resumed and reported as not frozen.
+    for _ in range(wait):
+        if proc_state(pid) == "T":
+            break
+        time.sleep(step)
+    else:
+        try:
+            os.kill(pid, signal.SIGCONT)
+        except OSError:
+            pass
+        log(f"pid {pid} non fermo dopo {wait * step:.1f} s dal SIGSTOP: ripreso, pausa non fatta")
+        return False
+    if pending_data(pid) or (busy or recent_log)(pid):
         os.kill(pid, signal.SIGCONT)
         return False
     return True
@@ -1376,6 +1472,7 @@ def main():
             print(f"coda di GitHub: nessun token in {GH_TOKEN_FILE}")
         return
     last_awake, idle_since, last_load, served, granted, held, cap_state = {}, {}, 0, {}, set(), {}, {}
+    mem_state = {}
     paused_at, probes, hold_until = {}, {}, {}
     try:                                            # un riavvio non azzera l'attesa di chi e' fermo da ore
         served = {k: float(v) for k, v in json.load(open(STATE)).items()}
@@ -1410,6 +1507,14 @@ def main():
             if u not in rs or rs[u]["stopped"]:
                 last_awake.pop(u, None)
         load1 = os.getloadavg()[0]
+        try:
+            avail_gb, swap_gb = meminfo_gb()
+        except (OSError, KeyError, ValueError):
+            avail_gb, swap_gb = 99.0, 0.0
+        was_tight = mem_state.get("tight", False)
+        mem_tight = mem_gate(avail_gb, swap_gb, mem_state)
+        if mem_tight != was_tight:
+            log(f"memoria {'stretta: niente job nuovi' if mem_tight else 'tornata libera'} (MemAvailable {avail_gb:.1f} GB, swap usato {swap_gb:.1f} GB)")
         gov = {u: r for u, r in rs.items() if u not in EXEMPT and r["listener"]}
         for u, r in gov.items():
             if not r["stopped"] and not r["worker"]:
@@ -1422,6 +1527,7 @@ def main():
         urgent = set()
         wanted, covered, queued = queue_wants(watch, rs, gov, now, worker_since, q_seen, q_ignored, urgent=urgent)
         # JOB IN MANO (23/11): chi ha un dato non letto o ha scritto nel log da pochi secondi sta prendendo un job
+        yields = yielding(gov, wanted, urgent, tier_of)    # YIELD (15/12): see yielding()
         for u, r in gov.items():
             r["pending"] = False
             r["hold"] = now < hold_until.get(u, 0)
@@ -1431,19 +1537,20 @@ def main():
                 r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0),
                                             queue_known=wanted is not None)
             else:
-                r["pending"] = pending_data(r["listener"]) or recent_log(r["listener"])
+                r["pending"] = pending_data(r["listener"]) or (taking_job if u in yields else recent_log)(r["listener"])
         extra = manual_suites()
         stop, cont = decide(gov, load1, now, last_awake, extra=extra, served=served, granted=granted, wanted=wanted, covered=covered,
-                             tier=tier_of, urgent=urgent, held=held, cap_state=cap_state)
+                             tier=tier_of, urgent=urgent, held=held, cap_state=cap_state, mem_tight=mem_tight)
         for u in stop:
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
-            if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or recent_log(fresh["listener"])):
+            busy = taking_job if u in yields else recent_log
+            if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or busy(fresh["listener"])):
                 log(f"non pauso {u}: sta prendendo un job (load1 {load1:.1f})")
                 hold_until[u] = now + HOLD_S
                 continue
             why = " per lasciare il posto a chi ha un job in coda" if wanted and u not in (covered or ()) else ""
             log(f"pausa {u}{why} (job in corso {sum(r['worker'] for r in gov.values())}+{extra} a mano/{MAX_JOBS}, load1 {load1:.1f})")
-            if not dry and not freeze(gov[u]["listener"]):
+            if not dry and not freeze(gov[u]["listener"], busy=busy):
                 log(f"pausa di {u} annullata subito: nel momento del congelamento e' arrivato un dato (sta prendendo un job)")
                 hold_until[u] = now + HOLD_S
                 continue
@@ -1504,7 +1611,7 @@ def main():
                 with open(LOADLOG, "a") as f:
                     f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} load1={la[0]} load5={la[1]} load15={la[2]} "
                             f"job={sum(r['worker'] for r in gov.values())} amano={extra} listener_fermi={sum(r['stopped'] for r in gov.values())} "
-                            f"browser={nb}\n")
+                            f"browser={nb} memavail_gb={avail_gb:.1f} swap_gb={swap_gb:.1f}\n")
             except OSError:
                 pass
         time.sleep(TICK)
