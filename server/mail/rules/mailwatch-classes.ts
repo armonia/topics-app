@@ -11,10 +11,10 @@ import { createRule, listRules } from "./store";
 import type { MailRule } from "./types";
 
 /**
- * The classes that end in an owner notice. The old watcher sends the other three (resource, offer, application)
- * to a chat channel or a standard reply, never to the owner's phone, so they stay outside (see the parity list).
+ * The only class that ends in an owner notice. In the old watcher a confirmation closes reminders instead of alerting,
+ * and resource, offer and application go to a chat channel or a standard reply, so they stay outside (see the parity list).
  */
-export const MAILWATCH_CLASSES = ["important", "confirmation"] as const;
+export const MAILWATCH_CLASSES = ["important"] as const;
 export type MailwatchClass = (typeof MAILWATCH_CLASSES)[number];
 
 /** The id a seeded rule gets: stable, so seeding twice finds the rule instead of duplicating it. */

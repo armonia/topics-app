@@ -11,7 +11,7 @@ offerta = `offer`, candidatura = `application`.
 |---|---|---|
 | Classificare con un modello economico | `classify.ts` (comando della casella, mai il corpo) | `rules.test.ts` «commandClassifier» |
 | Classe importante → avviso al proprietario | regola `alert`, `seedMailwatchClasses` | `mailwatch-classes.test.ts` (un avviso per mail) |
-| Classe conferma → avviso | regola `alert`; **da riscontrare**: mailwatch avvisa solo se non c'è una riga in `registrazioni.jsonl` | `mailwatch-classes.test.ts`; la parte «registrazione» è fuori finché non c'è l'elenco |
+| Classe conferma → chiude i promemoria, non avvisa | **Fuori** dal seme `alert`: chiudere un promemoria è una scrittura di stato di `mailwatch`; da riscontrare sul sorgente se serve una regola propria | `mailwatch-classes.test.ts` (nessun avviso per `confirmation`) |
 | Classe risorsa → link nel canale Discord delle risorse | **Fuori**: non è un avviso al proprietario; serve l'azione `chat` (passo 6) | `mailwatch-classes.test.ts` (nessun avviso) |
 | Classe offerta → risposta ai fornitori e canale offerte | **Fuori**: scrive una risposta (Topics resta in sola lettura) | `mailwatch-classes.test.ts` (nessun avviso) |
 | Classe candidatura → risposta standard | **Fuori**: come sopra | `mailwatch-classes.test.ts` (nessun avviso) |
@@ -26,3 +26,9 @@ offerta = `offer`, candidatura = `application`.
 | Mail del cliente al thread del lavoro | azione `chat` | passo 6 |
 | Archiviare il rumore, outreach, support desk | **Fuori** (vedi «Fuori» nella change) | non applicabile |
 | Leggere la PEC | adattatore IMAP | passo 1 |
+
+## Dove si chiama il seme
+
+`seedMailwatchClasses` non è collegato al boot di proposito: seminare accende regole `alert` e, prima della settimana
+in ombra, avviserebbe due volte con `mailwatch`. Sarà chiamato al passo 8, da `startMailRules` in
+`server/mail/rules/wiring.ts`, una volta per casella dichiarata, nel momento in cui le regole passano al canale di prova.

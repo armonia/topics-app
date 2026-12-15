@@ -50,10 +50,10 @@ describe("classi di mailwatch come regole", () => {
     });
   }
 
-  test("le classi che in mailwatch non vanno al proprietario non avvisano", async () => {
+  test("le classi che in mailwatch non avvisano il proprietario (conferma compresa) non avvisano", async () => {
     const db = fileDb().open();
     seedMailwatchClasses(db, BOX, NOW);
-    for (const cls of ["resource", "offer", "application"]) {
+    for (const cls of ["confirmation", "resource", "offer", "application"]) {
       const alerts: InboxAlert[] = [];
       const engine = createMailRules({
         db, mailboxes: () => [BOX], svc: svc(freshDb()), now: () => NOW,
