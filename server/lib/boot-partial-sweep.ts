@@ -98,6 +98,7 @@ export function runBootPartialSweep(
     //   - la lista broker non e' confermata (fail-safe), OPPURE
     //   - il figlio e' ancora vivo nel broker (riadozione al riavvio).
     if (!listConfirmed || liveSessions.has(row.sk)) {
+      keptAtBoot.add(row.sk);
       kept++;
       continue;
     }
@@ -118,6 +119,9 @@ export function runBootPartialSweep(
   return { cleared, kept };
 }
 
+/** Chats whose partial row the boot sweep kept and nobody closed yet. */
+const keptAtBoot = new Set<string>();
+
 /**
  * A partial row the boot sweep KEPT (its child looked alive, or the broker list
  * was unconfirmed) is closed as `cut-by-restart` once the chat accepts a new
@@ -126,6 +130,8 @@ export function runBootPartialSweep(
  * No notice is written: the new turn is the reply. Returns the rows closed.
  */
 export function closeKeptPartials(db: Pick<PartialSweepDb, "run">, sessionKey: string): number {
+  // Only chats the boot sweep kept: a partial row of a live process is not ours.
+  if (!keptAtBoot.delete(sessionKey)) return 0;
   return db.run(
     "UPDATE messages SET partial = 0, streamed_at = NULL, end_reason = 'cut-by-restart' WHERE session_key = ? AND partial = 1",
     [sessionKey],
