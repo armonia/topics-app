@@ -37,6 +37,7 @@ import {
   generateWorktreeName,
   isValidWorktreeName,
 } from "../utils/worktree-naming";
+import { makeNameTaken } from "./worktree-name-taken";
 import { makeSerialQueue } from "../lib/serial-queue";
 import { isInsideDir } from "../lib/path-containment";
 import { removalMeansAlive, worktreeGitArgs } from "./worktree-platform";
@@ -379,7 +380,10 @@ export function createWorktreeManager(
       return requested;
     }
     const existing = deps.worktreeStore.listNamesForProject(projectId);
-    return generateWorktreeName(existing);
+    const repo = deps.projectStore.get(projectId)?.path;
+    // Also skip names whose `topics/<name>` branch a card or the repo already has.
+    const taken = repo ? makeNameTaken(ctx.db, repo) : () => false;
+    return generateWorktreeName({ has: (n) => existing.has(n) || taken(n) });
   }
 
   async function create(input: CreateWorktreeInput): Promise<Worktree> {

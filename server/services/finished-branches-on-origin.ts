@@ -37,6 +37,15 @@ import type { GitRunner } from "./own-commits";
 /** What the board says about a branch: `null` = no card knows it. */
 export type BranchLife = "open" | "finished" | null;
 
+/**
+ * The reader may also say whether a tip is one a finished card recorded. When
+ * it does, a tip it does not recognise means the NAME was reused by someone
+ * else (a live branch drawn with a finished card's name): it is left alone.
+ */
+export type BranchLifeReader = ((branch: string) => BranchLife) & {
+  ownsTip?: (branch: string, sha: string) => boolean;
+};
+
 export interface FinishedBranchSweep {
   /** Branches removed from origin. */
   deleted: string[];
@@ -123,7 +132,7 @@ async function archiveTip(repoPath: string, branch: string, sha: string, run: Gi
  */
 export async function sweepFinishedBranchesOnOrigin(
   repoPath: string,
-  readLives: () => (branch: string) => BranchLife,
+  readLives: () => BranchLifeReader,
   run: GitRunner = sweepGit,
 ): Promise<FinishedBranchSweep | null> {
   const lifeOf = readLives();
@@ -145,6 +154,9 @@ export async function sweepFinishedBranchesOnOrigin(
     if (branch === origin.defaultBranch || lifeOf(branch) !== "finished") continue;
     const inDefault = (await has(repoPath, sha, run))
       && (await run(repoPath, ["merge-base", "--is-ancestor", sha, defaultTip])).code === 0;
+    // A tip neither in main nor recorded by the finished card is someone else's
+    // work under a reused name (PR #3678): treat it like a branch no card knows.
+    if (!inDefault && lifeOf.ownsTip && !lifeOf.ownsTip(branch, sha)) continue;
     if (!inDefault) {
       const tag = await archiveTip(repoPath, branch, sha, run);
       if (!tag) { out.problems.push(`${branch}: tip ${sha.slice(0, 8)} could not be archived, branch kept`); continue; }
@@ -189,10 +201,20 @@ export async function sweepFinishedBranchesOnOrigin(
  * was pruned).
  */
 export function branchLives(
-  rows: Iterable<{ finished: boolean; branches: Array<string | null | undefined> }>,
-): (branch: string) => BranchLife {
+  rows: Iterable<{ finished: boolean; branches: Array<string | null | undefined>; commits?: Array<string | null | undefined> }>,
+  withTips = false,
+): BranchLifeReader {
   const life = new Map<string, "open" | "finished">();
+  const tips = new Map<string, Set<string>>();
   for (const row of rows) {
+    if (withTips) {
+      for (const raw of row.branches) for (const b of (raw ?? "").split(/\s+/)) {
+        if (!b) continue;
+        const set = tips.get(b) ?? new Set<string>();
+        for (const c of row.commits ?? []) if (c) set.add(c);
+        tips.set(b, set);
+      }
+    }
     for (const raw of row.branches) {
       for (const b of (raw ?? "").split(/\s+/)) {
         if (!b) continue;
@@ -201,7 +223,9 @@ export function branchLives(
       }
     }
   }
-  return (branch) => life.get(branch) ?? null;
+  const read: BranchLifeReader = (branch) => life.get(branch) ?? null;
+  if (withTips) read.ownsTip = (branch, sha) => tips.get(branch)?.has(sha) ?? false;
+  return read;
 }
 
 /**
@@ -221,19 +245,19 @@ export function branchLives(
  *    round from that very branch. The owner's own pass deletes it, when its card
  *    is closed.
  */
-export function readBranchLives(db: { prepare(sql: string): { all(): unknown[] } }): (branch: string) => BranchLife {
+export function readBranchLives(db: { prepare(sql: string): { all(): unknown[] } }): BranchLifeReader {
   const finished = (t: string) =>
     `((${t}archived = 1 OR ${t}status = 'done')
       AND COALESCE(${t}landing_state, '') <> 'unpushed'
       AND COALESCE(${t}claude_task_id, '') NOT LIKE 'node-run:%'
       AND COALESCE(${t}base_branch, '') = '')`;
   const rows = db.prepare(
-    `SELECT ${finished("")} AS finished, delivery_branch AS b1, prior_branch AS b2, past_delivery_branches AS b3, base_branch AS b4
+    `SELECT ${finished("")} AS finished, delivery_branch AS b1, prior_branch AS b2, past_delivery_branches AS b3, base_branch AS b4, delivery_commit AS c1, prior_commit AS c2, land_intent_commit AS c3
        FROM tasks
      UNION ALL
-     SELECT ${finished("t.")}, a.branch, NULL, NULL, NULL
+     SELECT ${finished("t.")}, a.branch, NULL, NULL, NULL, t.delivery_commit, t.prior_commit, t.land_intent_commit
        FROM task_attempts a JOIN tasks t ON t.id = a.task_id
       WHERE a.branch IS NOT NULL`,
-  ).all() as Array<{ finished: number; b1: string | null; b2: string | null; b3: string | null; b4: string | null }>;
-  return branchLives(rows.map((r) => ({ finished: Number(r.finished) === 1, branches: [r.b1, r.b2, r.b3, r.b4] })));
+  ).all() as Array<{ finished: number; b1: string | null; b2: string | null; b3: string | null; b4: string | null; c1: string | null; c2: string | null; c3: string | null }>;
+  return branchLives(rows.map((r) => ({ finished: Number(r.finished) === 1, branches: [r.b1, r.b2, r.b3, r.b4], commits: [r.c1, r.c2, r.c3] })), true);
 }

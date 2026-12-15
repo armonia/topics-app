@@ -60,6 +60,24 @@ const lives = (m: Record<string, BranchLife>) => () => (b: string) => m[b] ?? nu
 const REPO_TEST_TIMEOUT_MS = 120_000;
 
 describe("rami di card chiuse su origin", () => {
+  test("nome riusato: tip diverso da quello della card chiusa e fuori main resta su origin", async () => {
+    const { root, origin, work } = setup();
+    try {
+      const old = branch(work, "topics/reused");
+      git(work, "push", "-q", "origin", "--delete", "topics/reused");
+      const live = branch(work, "topics/reused-2");
+      git(work, "push", "-q", "origin", `${live}:refs/heads/topics/reused`);
+      const rows = [{ finished: true, branches: ["topics/reused"], commits: [old] }];
+      const r = await sweepFinishedBranchesOnOrigin(work, () => branchLives(rows, true));
+      expect(r?.deleted).toEqual([]);
+      expect(onOrigin(origin)).toContain("topics/reused");
+      // the card's own tip is still removed
+      git(work, "push", "-q", "-f", "origin", `${old}:refs/heads/topics/reused`);
+      const r2 = await sweepFinishedBranchesOnOrigin(work, () => branchLives(rows, true));
+      expect(r2?.deleted).toEqual(["topics/reused"]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, REPO_TEST_TIMEOUT_MS);
+
   test("card chiusa: il ramo dentro main va via senza tag, quello fuori main lascia prima il tag archive/", async () => {
     const { root, origin, work } = setup();
     try {
