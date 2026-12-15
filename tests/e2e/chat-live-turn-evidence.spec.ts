@@ -12,7 +12,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
@@ -47,6 +47,38 @@ const SCRIPTS: Record<string, FakeRound[]> = {
   live: [{ thinking: REASONING, afterThinkingMs: 4_000, text: ANSWER, holdMs: 8_000 }],
 };
 
+/**
+ * The seeded transcript, then what agents wrote into it: a message from another session
+ * and a sub-agent's report, each answered, as a real chat has them.
+ */
+async function agentTopic(request: APIRequestContext, name: string) {
+  const topic = await nativeTopic(request, name);
+  const row = (data: Record<string, unknown>) => request.post(`${E2E_BASE}/api/test/topics/${topic.id}/session-row`, { data });
+  await row({ role: "user", content: AGENT_MD, blocks: [{ kind: "agent-message" }] });
+  await row({ role: "assistant", content: "Noted, the dock is the next step." });
+  await row({
+    role: "user",
+    content: "",
+    blocks: [{ kind: "subagent-result", results: [{ agentId: "scout-1", name: "Scout", turn: 1, status: "completed", partial: false, text: AGENT_MD }] }],
+  });
+  await row({ role: "assistant", content: "The scout agrees." });
+  return topic;
+}
+
+/** Both agent rows drawn as markdown and on screen, with the list settled (no skeleton). */
+async function showAgentRows(page: Page) {
+  await expect(page.getByTestId("chat-skeleton")).toHaveCount(0);
+  const agentMessage = page.getByTestId("agent-message").last();
+  await expect(agentMessage.locator("h2")).toContainText("Report from the scout");
+  await expect(agentMessage.locator("li")).toHaveCount(2);
+  await expect(agentMessage.locator("pre")).toContainText("liveTurnDock");
+  const report = page.getByTestId("sub-agent-result").last();
+  await expect(report.locator("h2")).toContainText("Report from the scout");
+  await expect(report.locator("li")).toHaveCount(2);
+  await expect(agentMessage).toBeInViewport();
+  await expect(report).toBeInViewport();
+}
+
 let fake: FakeAnthropic | null = null;
 let undoFake: (() => void) | null = null;
 let workspace = "";
@@ -67,32 +99,24 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     if (workspace) rmSync(workspace, { recursive: true, force: true });
   });
 
-  test("reasoning open during and after, status line always on screen while it runs", async ({ page, request, chatPage }, info) => {
-    info.annotations.push({ type: "spec", description: "THINK-07" }, { type: "spec", description: "CHAT-LIVEBAR-01" });
+  test("an agent's message and a sub-agent's report are drawn as markdown", async ({ page, request }, info) => {
     info.annotations.push({ type: "spec", description: "CHAT-AGENTMSG-01" });
-    const topic = await nativeTopic(request, "live-turn-evidence");
-    // A message another session sent, and a sub-agent's report: both written by an agent.
-    await request.post(`${E2E_BASE}/api/test/topics/${topic.id}/session-row`, {
-      data: { role: "user", content: AGENT_MD, blocks: [{ kind: "agent-message" }] },
-    });
-    await request.post(`${E2E_BASE}/api/test/topics/${topic.id}/session-row`, {
-      data: {
-        role: "user",
-        content: "",
-        blocks: [{ kind: "subagent-result", shown: true, results: [{ agentId: "scout-1", name: "Scout", turn: 1, status: "completed", partial: false, text: AGENT_MD }] }],
-      },
-    });
+    const topic = await agentTopic(request, "agent-markdown");
     await openChat(page, topic.name);
-    const agentMessage = page.getByTestId("agent-message").last();
-    await expect(agentMessage.locator("h2")).toContainText("Report from the scout");
-    await expect(agentMessage.locator("li")).toHaveCount(2);
-    await expect(agentMessage.locator("pre")).toContainText("liveTurnDock");
+    await showAgentRows(page);
     await page.screenshot({ path: info.outputPath("0-agent-message.png") });
     for (const width of PROOF_WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByTestId("agent-message").last().locator("h2")).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/agent-message-${width}.png` });
     }
-    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  test("reasoning open during and after, status line always on screen while it runs", async ({ page, request, chatPage }, info) => {
+    info.annotations.push({ type: "spec", description: "THINK-07" }, { type: "spec", description: "CHAT-LIVEBAR-01" });
+    const topic = await agentTopic(request, "live-turn-evidence");
+    await openChat(page, topic.name);
+    await showAgentRows(page);
     await chatPage.sendMessage("SCEN:live go");
 
     // Thinking: the body is open and readable, and the turn's status line is in view.
@@ -108,10 +132,11 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     // message, now on the reasoning body, a scroll box of its own: there it scrolled the
     // body and the list stayed at the bottom, so the green runs never left the bubble.
     // The prompt has no scroll box. The whole reasoning first: while it grows, the pinned
-    // list moves the prompt between the hover and the wheel.
+    // list moves the prompt between the hover and the wheel. A short scroll: the turn's
+    // own reasoning, text aligned left, is what passes under the dock.
     await expect(body).toContainText("Step 30", { timeout: 15_000 });
     await page.getByTestId("chat-message").filter({ hasText: "SCEN:live go" }).hover();
-    await page.mouse.wheel(0, -2_000);
+    await page.mouse.wheel(0, -700);
     await expect(dock).toBeVisible();
     // Its numbers are in sight with no pointer on them: opacity 1, not the hover reveal.
     await page.mouse.move(0, 0);
