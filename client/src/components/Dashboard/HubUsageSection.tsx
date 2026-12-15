@@ -29,7 +29,7 @@ import { apiFetch } from '../../lib/shell/net';
 import { useHubLive, refreshHubLive } from '../../state/hubLive';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import {
-  HUB_USAGE_DAYS, bucketTotals, chartLayers, formatCurrency, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, projectDetails, projectShares,
+  HUB_USAGE_DAYS, bucketTotals, chartLayers, formatCurrency, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, familiesByProject, projectDetails, projectShares,
   proxyAttribution, readHubUsage, readQuotaReadings, savingOf, type QuotaReadingRow, tokenParts, exchangeRateOf, type HubUsage, type HubUsageDays, type HubUsageFilter,
 } from '../../lib/hubUsage';
 import { NO_USAGE_FILTER, usageFilterQuery } from '../../../../shared/hub-usage';
@@ -37,6 +37,7 @@ import type { DashboardKPIs } from '../../lib/api';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BUTTON, Box, CARD, Tokens } from './hubUsageUi';
 import { TONES, modelName, niceMax, tokensShort, type Tr } from './hubUsageFormat';
+import { useProjectQuota } from '../../hooks/useProjectQuota';
 import { ByAccount, ByModel, ByProject, Saving } from './HubUsageBoxes';
 import { ByRepo, MuseByFolder, ProxyAttributionBox, SplitStrip, UsageFilters } from './HubUsageMore';
 import { readJson } from '../../lib/readJson';
@@ -126,7 +127,8 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
   const projects = useMemo(() => projectShares(reads?.live), [reads?.live]);
   const decision = overCap(projects);
   const jobs = usage ? museJobs(reads?.queue, usage.sinceMs) : null;
-  const details = useMemo(() => projectDetails(reads?.projects), [reads?.projects]);
+  const { quota } = useProjectQuota();
+  const details = useMemo(() => projectDetails(reads?.projects, familiesByProject(quota?.projects)), [reads?.projects, quota?.projects]);
 
   const raise = useCallback(async (name: string, budgetPct: number) => {
     setFailure(null);
