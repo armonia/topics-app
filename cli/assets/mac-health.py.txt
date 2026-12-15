@@ -6,7 +6,7 @@
     mac-health --report FILE   dove scrivere il rapporto completo
     mac-health --dry-run       prova: nessuna card, stato non toccato, dice le card che aprirebbe
 
-Stampa SOLO le righe che aspettano the owner: e' il testo che il cron OpenClaw manda
+Stampa SOLO le righe che aspettano the owner: e' il testo che il scheduled job manda
 su the message, e se non stampa niente il messaggio non parte. Le righe che un agente
 sa curare (servizi che ripartono a vuoto, demoni di app tolte, job falliti, backup
 notturno fermo, resti senza padrone) non vanno su the message: diventano una card
@@ -109,7 +109,7 @@ UNPUSHED_DAYS = 7      # senza Time Machine un commit non spinto esiste solo su 
 TM_MAX_DAYS = 7
 RESTIC_MAX_DAYS = 3    # backup-mac gira ogni notte: due notti saltate sono un caso, tre un guasto
 UPLOAD_MAX_H = 48      # file del backup non ancora su iCloud: la copia esiste solo su questo disco
-# Lavori lunghi degli agenti: Topics contro Claude Code (claude -p lanciato da OpenClaw).
+# Lavori lunghi degli agenti: Topics contro Claude Code (claude -p launched by a gateway).
 # Nato il 24/10 dalla domanda «Topics e' meglio, e lo resta?»: la riga c'e' sempre nel
 # rapporto, il messaggio parte solo se Topics peggiora.
 AGENTS_DAYS = 7
@@ -500,7 +500,7 @@ PROTECTED = ("Desktop", "Documents", "Downloads")
 
 
 def readable(path):
-    """Scrivania, Documenti e Download li protegge macOS: dal gateway OpenClaw (node sotto
+    """Scrivania, Documenti e Download li protegge macOS: dal agent gateway (node sotto
     launchd) la prima lettura puo' aprire una richiesta di permesso e restare appesa. Si prova
     in un processo a parte con un tempo massimo: il controllo non si pianta e dice cosa non ha visto."""
     try:
@@ -867,7 +867,7 @@ def agents(now):
     """Lavori lunghi degli ultimi AGENTS_DAYS: quanti, quanti arrivati in fondo. None = fonte illeggibile."""
     since, long_s = now - AGENTS_DAYS * DAY, AGENTS_LONG_MIN * 60
     out = dict(claude=None, topics=None, orphans=None, gb=None)
-    try:  # claude -p da OpenClaw: modello anthropic/*, runtime claude-cli
+    try:  # claude -p from a gateway: modello anthropic/*, runtime claude-cli
         n = ok = 0
         for pj, in _ro(OPENCLAW_DB).execute("SELECT payload_json FROM subagent_runs WHERE created_at >= ?", (since * 1000,)):
             r = json.loads(pj)
