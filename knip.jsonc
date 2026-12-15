@@ -259,6 +259,7 @@
     "scripts/disk-report.ts",        // `bun run report:disk`
     "scripts/test-placement-report.ts", // `bun scripts/test-placement-report.ts <runs.jsonl>`
     "scripts/maintainer.ts", // `bun run maintainer <state.json> [findings.json]`: one round of the supervision loop (imports maintainer-core)
+    "scripts/offload-broker.ts", // `bun run offload:broker plan|tunnel|dms`: JIT runners, ssh tunnel and dead man switch, config from the machines table
     "scripts/offload-strip.ts", // `echo "cmd" | bun scripts/offload-strip.ts`
     "scripts/legacy-cleanup.ts",     // `bun scripts/legacy-cleanup.ts [--apply]`
     "scripts/cloud-probe.ts",        // `bun scripts/cloud-probe.ts [dir...]`, exit 0 when every cloud login can open sessions
@@ -570,7 +571,7 @@
   // signs nothing but api.anthropic.com. It is preinstalled on macOS and on ubuntu-latest.
   // `xcode-select` and `swiftc` are run by server/reasoning-translation/apple-adapter.ts on macOS only,
   // to build and probe the on-device translation helper; both ship with the Mac, not with the repo.
-  "ignoreBinaries": ["xcode-select", "swiftc", "pkill", "pgrep", "du", "tsc", "sqlite3", "ffmpeg", "vm_stat", "mkfifo", "trash", "openssl", "age-keygen", "age", "litestream"],
+  "ignoreBinaries": ["xcode-select", "swiftc", "pkill", "pgrep", "du", "tsc", "sqlite3", "ffmpeg", "ffprobe", "codex", "vm_stat", "mkfifo", "trash", "openssl", "age-keygen", "age", "litestream"],
   // NON è un import: è il primo argomento di
   // `spawnSync("bun", ["scripts/board-cases.ts", "--case", …], { cwd: ROOT })`
   // in scripts/board-cases.ts:1624 — il rilancio di sé stesso che genera la

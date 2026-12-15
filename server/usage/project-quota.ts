@@ -112,7 +112,7 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
  * minute-old count (the route) still shows a limit changed a second ago.
  */
 export function withLimits(db: Database, result: ProjectQuotaResult): ProjectQuotaResult {
-  limitContext(db); // one read of the day quota for the whole table
+  limitContext(db); // one read of the context (defaults, agent-home exemptions) for the whole table
   return {
     ...result,
     projects: result.projects.map((p) => {
