@@ -695,6 +695,12 @@ export function createTopicsRouter(
         if (cleaned.length > 0) initialMessage = cleaned;
       }
 
+      // Created for the person (a hand-off from another agent arrives with its
+      // first message, or asks for it with `listed: true`): it is listed under
+      // its project as a closed row even if nobody ever opens its tab. A bare
+      // chat created in a project stays tab-driven (TOPIC-09), and board card
+      // sessions and sub-agents are created elsewhere and stay unlisted.
+      if (topic.projectPath && (initialMessage || body.listed === true)) topic.listed = true;
       data.topics[id] = topic;
       topic.sessionKey = "topic:" + id.slice(0, 8);
       saveSingleTopic(topic);
