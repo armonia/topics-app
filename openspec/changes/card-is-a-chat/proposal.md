@@ -1,9 +1,13 @@
 # Una card è una chat con uno stato
 
-## Da decidere
-1. **Ogni giro di una card continua nella stessa chat.** Consigliata: **sì**. Oggi ogni rimessa in coda apre una chat nuova (in media 2,06 chat per card, fino a 55, 606 card con più di una), e la conversazione col lavoro si spezza. Con la stessa chat il contesto del modello riparte pulito a ogni giro (un segno «giro nuovo» nella chat), ma la persona legge tutto in un posto. L'alternativa (una chat per giro, raccolte sotto la card) tiene la forma di oggi e lascia il problema.
-2. **Un «ok» detto in una chat che non è quella della card conta solo come risposta a una domanda con le card allegate.** Consigliata: **sì, solo la domanda**. In una chat di coordinamento un «ok» libero non dice su quali card, e indovinarlo vuol dire atterrare codice che nessuno ha guardato. L'alternativa (capire dal testo quali card intendeva) è più comoda e sbaglia in silenzio.
-3. **Nelle chat condivise l'ok lo firma solo chi è dell'organizzazione, non un ospite.** Consigliata: **solo l'organizzazione** (o la lista `TOPICS_SIGHT_OK_APPROVERS`, se impostata). Oggi un commento di un ospite su una card conta già come ok (`isPersonSpeech` accetta `guest`). Sulla card un ospite ci arriva poco, in una chat condivisa capita spesso. Le parole di un ospite restano un parere per l'agente, mai un ok.
+## Decisioni prese
+Nessuna scelta resta aperta.
+1. **Ogni giro di una card continua nella stessa chat** (deciso: sì). Oggi ogni rimessa in coda apre una chat nuova: in media 2,06 chat per card, fino a 55, e 606 card ne hanno più di una. Così la conversazione col lavoro si spezza. Nella stessa chat il contesto del modello riparte pulito a ogni giro, dietro un confine di contesto (design, F3), e la persona legge tutto in un posto.
+2. **Regola: un «ok» detto in una chat che non è quella della card conta solo come risposta a una domanda con le card allegate.** In una chat di coordinamento un «ok» libero non dice su quali card, e indovinarlo vuol dire atterrare codice che nessuno ha guardato.
+3. **L'ok lo firma solo chi è dell'organizzazione, mai un ospite** (deciso: sì). Se `TOPICS_SIGHT_OK_APPROVERS` è impostata, la firma solo chi è in quella lista. Oggi un commento di un ospite conta come ok (`isPersonSpeech` accetta `guest`). Le parole di un ospite restano un parere per l'agente.
+4. **Da dove arriva la firma della persona** (deciso da Jarvis, scelta tecnica, regola zero):
+   - (a) dal browser su localhost come proprietario (`server/lib/device-auth.ts:174-176`), purché con il segno della persona e mai da una richiesta con una credenziale d'agente;
+   - (b) dalle risposte sui canali (Discord, WhatsApp), quando il mittente è l'identità del proprietario verificata dal canale e non il generico `agent:unidentified` (`server/lib/request-signer.ts:38-39`).
 
 ## Perché
 Attilio, 15/12 sera: «una card diventa una chat con uno stato». Oggi gli oggetti sono tre, e la persona deve sapere quale sta guardando:
@@ -13,15 +17,18 @@ Attilio, 15/12 sera: «una card diventa una chat con uno stato». Oggi gli ogget
 
 Cosa si è rotto stasera (15/12):
 - **L'ok sta sulla card, la conversazione nella chat.** Un «ok» scritto in chat non conta: `hasSightOk` legge solo `task_comments` (`server/services/visual-ok-gate.ts:80-84`). Nella card 0f97cbaa Attilio smistava le review in chat col coordinatore. Ne è uscito di peggio: l'«ok» scritto dal pannello browser aveva una firma d'agente, è stato letto come correzione e ha rimandato **7 card** agli agenti.
-- **La chat della card si perde.** Il drawer legge la sessione da `assigned_topic_id` (`client/src/components/Board/TaskDetail.tsx:1104`), che si svuota a ogni rimessa in coda e a ogni chiusura (`server/services/tasks/delivery.ts:92`, `status.ts:261`). Il risultato: delle 8.778 card fatte, 7.107 non hanno più una chat collegata.
+- **La chat della card si perde.** Il drawer legge la sessione da `assigned_topic_id` (`client/src/components/Board/TaskDetail.tsx:1104`), che si svuota a ogni rimessa in coda dalla consegna (`server/services/tasks/delivery.ts:92,180,236`) e a ogni parcheggio in backlog (`status.ts:261`). Il risultato: delle 8.778 card fatte, 7.107 non hanno più una chat collegata. Le chiusure recenti la tengono più spesso: 413 delle 1.374 card fatte dal 1/12 ce l'hanno ancora (misura del 16/12; il revisore, contando in un altro modo, ne ha trovate 422 su 1.388). Ma non c'è una regola che la tenga.
+- **Le card che girano su un nodo non hanno nessuna chat locale.** Per 2 delle 7 card dell'incidente non c'era una chat in cui dire l'ok.
 - **Il ridisegno della sidebar (#3026) ha tolto le card da sotto le chat.** La #3693, aperta, le rimette con un oggetto in più accanto ai sotto-agenti, e la persona confonde le due cose.
 
 ## Cosa cambia
 - **La chat è l'unico oggetto. Lo stato di lavoro è opzionale**: nessuno, oppure todo → in lavorazione → review → main (`done`). La riga `tasks` resta, ma diventa **lo stato di una chat**, con `tasks.topic_id`: una chat, stabile, mai svuotata.
-- **L'agente della card è la chat stessa.** I giri successivi parlano nella stessa chat (Da decidere 1). I tentativi in parallelo e i sotto-agenti sono **aiutanti** dentro la chat: chat senza stato, figlie.
+- **L'agente della card è la chat stessa.** I giri successivi parlano nella stessa chat (Decisione 1). I tentativi in parallelo e i sotto-agenti sono **aiutanti** dentro la chat: chat senza stato, figlie.
 - **La board è una vista delle chat che hanno uno stato.** Aprire una card apre la sua chat, con in alto la banda dello stato (CI, barra, bottoni di review e land).
-- **L'ok detto dalla persona nella chat conta**, firmato dalla richiesta e mai dal testo: lo stesso firmatario dei commenti (`resolveRequestSigner`), poi rinforzato per entrambi (fase 2). Un agente non lo può fabbricare. Una firma d'agente che dice «ok» su una card in review viene **rifiutata** con un errore chiaro, e la card resta dov'è.
-- **Il lavoro è diviso in sei fasi piccole, ognuna con la sua barra.** La prima rende già da sola: la chat della card diventa la tab primaria e stabile, e l'ok in chat conta (`tasks.md`).
+- **Un «ok» con firma d'agente su una card in review viene rifiutato** con un 409 chiaro, e la card resta dov'è. Da solo avrebbe evitato l'incidente del 15/12 (F1a).
+- **L'ok detto dalla persona nella chat conta.** È firmato dalla richiesta, mai dal testo: lo stesso firmatario dei commenti (`resolveRequestSigner`), con il segno della persona che oggi il composer non manda. **Da F2** un agente non lo può fabbricare: la firma vuole una credenziale di persona che nessun agente legge. Per questo l'ok in chat (F1b) arriva solo dopo la F2.
+- **Nella chat di una card solo un messaggio firmato da una persona muove lo stato.** Le parole di un agente lì dentro (`send_chat_message` scrive «as the user» in qualunque chat) restano pareri e non muovono la card. Un «ok» d'agente riceve 409.
+- **Il lavoro è diviso in sette passi piccoli, ognuno con la sua barra.** Il primo (F1a) rende da solo: la chat della card diventa la tab primaria e stabile, e l'ok d'agente non rimanda più indietro nessuna card. Risolve **in parte** 0f97cbaa (`tasks.md`).
 
 ## Fuori
 - **Rinominare `tasks` o spostarne le colonne in `topics`.** Sono 123 colonne di stato di consegna. Spostarle non dà niente a chi usa l'app e non si annulla.
