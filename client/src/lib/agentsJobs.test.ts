@@ -6,7 +6,7 @@
  * @covers HUBBR-13
  */
 import { describe, expect, test } from 'bun:test';
-import { agentsJobs, cancelRequest, foldRows, isBoardCard, jobTitle, modelLabel, openingFilter, providerLabel, repairName, startOfDay, workflowSteps, workflowWhat, type JobRow } from './agentsJobs';
+import { agentsJobs, cancelRequest, foldRows, isBoardCard, jobTitle, modelLabel, openingFilter, placeOf, providerLabel, repairName, startOfDay, workflowSteps, workflowWhat, type JobRow } from './agentsJobs';
 
 // A fixed afternoon, so «today» and «yesterday» do not move with the clock.
 const NOW = new Date(2026, 10, 5, 15, 0, 0).getTime();
@@ -314,5 +314,34 @@ describe('small pieces', () => {
 
   test('the withdraw goes to the hub queue with the id encoded', () => {
     expect(cancelRequest('a b')).toEqual({ path: '/api/hub/queue?id=a%20b', init: { method: 'DELETE' } });
+  });
+});
+
+describe('where a delegated job runs: the hub\'s own word, never a guess', () => {
+  test('placeOf knows the Mac, the PC and the cloud, and nothing else', () => {
+    expect(placeOf('mac')).toBe('mac');
+    expect(placeOf('pc')).toBe('pc');
+    expect(placeOf('cloud')).toBe('cloud');
+    expect(placeOf(' Cloud ')).toBe('cloud');
+    for (const x of [undefined, null, '', 'wait', 'hetzner', 7]) expect(placeOf(x)).toBeNull();
+  });
+
+  test('a queued row carries its place; a job sent away names no executor twice', () => {
+    const noTopics = { working: [], awaitingInput: [], finished: [] };
+    const queue = { items: [
+      { id: 'c1', task: 'build del gioco', status: 'running', provider: 'cloud', where: 'cloud', createdAt: NOW - MIN, startedAt: NOW - MIN },
+      { id: 'm1', task: 'riordina le note', status: 'running', provider: 'claude', where: 'mac', createdAt: NOW - MIN, startedAt: NOW - MIN },
+      { id: 'o1', task: 'vecchio lavoro', status: 'running', provider: 'codex', createdAt: NOW - MIN, startedAt: NOW - MIN },
+    ] };
+    const rows = agentsJobs({ topics: noTopics, queue, diary: null, proxy: null, now: NOW }).running.flatMap((s) => s.rows);
+    const by = (k: string) => rows.find((r) => r.key === `queue:${k}`)!;
+    expect(by('c1')).toMatchObject({ place: 'cloud', provider: null });
+    expect(by('m1')).toMatchObject({ place: 'mac', provider: 'Claude' });
+    expect(by('o1')).toMatchObject({ place: null, provider: 'Codex' });
+  });
+
+  test('the same job on two machines is two rows', () => {
+    const r = (key: string, place: 'mac' | 'cloud'): JobRow => ({ key, source: 'queue', tone: 'live', title: 'x', fallback: null, at: null, place });
+    expect(foldRows([r('a', 'mac'), r('b', 'cloud')])).toHaveLength(2);
   });
 });

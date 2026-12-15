@@ -243,7 +243,11 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number):
     if (row.tone === 'ok' && row.durationMs) parts.push(elapsed(tr, row.durationMs));
   } else if (row.source === 'queue') {
     // A job still in line has no executor yet: it is the hub's, and says so.
-    parts.push(row.provider ?? tr(row.tone === 'line' || row.tone === 'quota' ? 'agentsJobs.src.queue' : 'agentsJobs.meta.noExecutor'));
+    const place = row.place ? tr(`agentsJobs.place.${row.place}`) : null;
+    if (row.provider) parts.push(row.provider);
+    // Where it runs, from the hub's own word; a job sent away may name no executor, the place says enough.
+    if (place) parts.push(place);
+    else if (!row.provider) parts.push(tr(row.tone === 'line' || row.tone === 'quota' ? 'agentsJobs.src.queue' : 'agentsJobs.meta.noExecutor'));
     // A job in line says what it waits on; the others where they work.
     const w = row.tone === 'line' ? row.waitsOn : undefined;
     if (w?.kind === 'reason') parts.push(tr('agentsJobs.meta.waitsOn', { why: w.why }));
