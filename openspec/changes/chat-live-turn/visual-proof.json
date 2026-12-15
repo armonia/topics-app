@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Chat/LiveTurnDock.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Before: the reasoning folded at the end of the turn and the status line showed only on hover. Shots come from tests/e2e/chat-live-turn-evidence.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/Chat/ReasoningRow.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Before: the reasoning folded at the end of the turn and the status line showed only on hover. Shots come from tests/e2e/chat-live-turn-evidence.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/Chat/SubAgentResultCard.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Before: the reasoning folded at the end of the turn and the status line showed only on hover. Shots come from tests/e2e/chat-live-turn-evidence.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/MessageContent.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Before: the reasoning folded at the end of the turn and the status line showed only on hover. Shots come from tests/e2e/chat-live-turn-evidence.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/MessageParts.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "Before: the reasoning folded at the end of the turn and the status line showed only on hover. Shots come from tests/e2e/chat-live-turn-evidence.spec.ts, run on CI."
+  }
+]
