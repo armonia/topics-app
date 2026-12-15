@@ -12,7 +12,7 @@ import { STATUSES, TaskServiceError } from "./shared";
 export interface ListFilter { clauses: string[]; params: any[] }
 
 /** A WHERE and its bound values, ready for `db.query`. */
-export interface ListQuery { where: string; params: any[] }
+export interface ListQuery { where: string; params: ListFilter["params"] }
 
 /**
  * How a board family (a parent plus the boards merged into it) reaches SQL.
