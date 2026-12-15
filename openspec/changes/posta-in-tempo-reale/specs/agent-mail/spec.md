@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: MAIL-11 — A rule can deliver a mail into the chat of a topic or Discord thread
-A rule SHALL accept the action `chat` with a `topic` (a chat key, or the id of a Discord thread the bridge maps to a topic) and an optional `brief`. When a message matches, the server SHALL deliver one turn into that chat, once per message, with the headers as data and never the body; the `brief` is the owner's instruction from the rule, written outside the data. The action never sends mail. A thread the bridge does not map is kept as the chat key it was given.
+A rule SHALL accept the action `chat` with a `topic` (a chat key, or the id of a Discord thread the bridge maps to a topic) and an optional `brief`. When a message matches, the server SHALL deliver one turn into that chat, once per message, with the headers as data and never the body; the `brief` is the owner's instruction from the rule, written outside the data. The action never sends mail. The thread id is resolved to its chat key when the rule is saved, not when a mail arrives, so a later change of the bridge map does not move a saved rule. A thread the bridge does not map is kept as the chat key it was given.
 
 #### Scenario: A thread id names the destination
 - **WHEN** a rule has the action `chat` with the id of a mapped Discord thread and a brief
