@@ -49,6 +49,8 @@ export function createNothingToLand(deps: NothingToLandDeps) {
     if (!cur || cur.status !== "review" || o.recheck || !o.verifiedEmpty) return explain(projectId, taskId, reason);
     try {
       svc.addComment({ taskId, author: "system", content: `Niente da fondere (${reason}): approvata da una persona, la card si chiude senza land.` });
+      // Verified empty: nothing to lose, so the verdict the service reads says no land will ever be needed.
+      svc.recordLandingState({ taskId, state: "superseded", checkedAt: new Date().toISOString() });
       const done = svc.reviewDecision({ taskId, by: o.signer ?? "user", decision: "approve", projectId });
       broadcastToAll({ type: "task:updated", projectId, task: svc.get(taskId, { projectId })?.task ?? done });
     } catch (err) {

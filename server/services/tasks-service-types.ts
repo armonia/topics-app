@@ -839,6 +839,11 @@ export interface TaskService {
    */
   listLandingAuditCandidates(): LandingAuditCandidate[];
   /**
+   * Put a Done card back in review when the audit measured its delivery branch outside main (the same
+   * predicate that refuses the close). Writes `reason` on the card as a system note. False = left alone.
+   */
+  reopenDoneOffMain(args: { taskId: string; reason: string }): boolean;
+  /**
    * Persist a landing verdict. `witnessed` = lo scrive chi il land l'ha VISTO
    * (merge uscito zero, o fallito), non chi lo deduce dopo: quel verdetto
    * diventa definitivo finché la card non riconsegna.

@@ -115,6 +115,8 @@ describe("the runner archives a card closed without a land", () => {
     // only the column and the binding matter to the GC, so they are written
     // the way `worktree-gc-review-land.test.ts` writes them.
     db.prepare("UPDATE tasks SET status = 'review', assigned_topic_id = ? WHERE id = ?").run(topicId, t.id);
+    // Closed on purpose without a land: the service only accepts that for a branch declared superseded.
+    svc.recordLandingState({ taskId: t.id, state: "superseded", checkedAt: new Date().toISOString() });
     svc.reviewDecision({ taskId: t.id, by: "user", decision: "approve" });
     expect(svc.get(t.id)!.task.status).toBe("done");
     return { taskId: t.id, row, tip };

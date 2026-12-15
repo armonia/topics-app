@@ -606,6 +606,7 @@ describe("uscita da done: la traccia sulla card e chi può riaprirla", () => {
     s.update({ taskId: id, actor: "agent", by: "claude", patch: { status: "review", summary: "riassunto della consegna" } });
     // Il rientro non riaccende il segno su sé stesso…
     expect(s.get(id)!.task.reopenedActor).toBe("human");
+    s.recordLandingState({ taskId: id, state: "landed", checkedAt: new Date().toISOString() });
     s.reviewDecision({ taskId: id, by: "umano", decision: "approve" });
     // …e l'approvazione lo spegne: il ciclo si è chiuso.
     expect(s.get(id)!.task.reopenedAt).toBeNull();
