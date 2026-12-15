@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="260" viewBox="0 0 640 260" font-family="system-ui, sans-serif">
+  <rect width="640" height="260" fill="#ffffff"/>
+  <text x="24" y="32" font-size="14" fill="#6b7280">Phone tap targets: coarse pointer only</text>
+  <rect x="24" y="52" width="270" height="180" rx="10" fill="#f9fafb" stroke="#e5e7eb"/>
+  <text x="40" y="78" font-size="13" fill="#6b7280">Before: buttons 24 to 28 px</text>
+  <rect x="60" y="110" width="28" height="28" rx="6" fill="#c7d2fe"/>
+  <rect x="346" y="52" width="270" height="180" rx="10" fill="#f9fafb" stroke="#e5e7eb"/>
+  <text x="362" y="78" font-size="13" fill="#6b7280">After: 44 px minimum, desktop unchanged</text>
+  <rect x="380" y="100" width="44" height="44" rx="6" fill="#818cf8"/>
+</svg>

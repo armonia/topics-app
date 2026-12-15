@@ -206,21 +206,21 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
           <RunButtons runner={runner} />
           <button
             onClick={() => setShowLineNumbers(p => !p)}
-            className={`text-mini px-1.5 py-0.5 rounded transition-colors inline-flex items-center justify-center min-w-6 min-h-6 ${showLineNumbers ? 'bg-indigo-500/20 text-indigo-300' : 'text-gray-400 hover:text-gray-200'}`}
+            className={`text-mini px-1.5 py-0.5 rounded transition-colors inline-flex items-center justify-center min-w-6 min-h-6 coarse:min-w-11 coarse:min-h-11 ${showLineNumbers ? 'bg-indigo-500/20 text-indigo-300' : 'text-gray-400 hover:text-gray-200'}`}
             title={tr('code.toggleLineNumbers')}
           >
             #
           </button>
           <button
             onClick={() => setWordWrap(p => !p)}
-            className={`text-mini px-1.5 py-0.5 rounded transition-colors inline-flex items-center justify-center min-w-6 min-h-6 ${wordWrap ? 'bg-indigo-500/20 text-indigo-300' : 'text-gray-400 hover:text-gray-200'}`}
+            className={`text-mini px-1.5 py-0.5 rounded transition-colors inline-flex items-center justify-center min-w-6 min-h-6 coarse:min-w-11 coarse:min-h-11 ${wordWrap ? 'bg-indigo-500/20 text-indigo-300' : 'text-gray-400 hover:text-gray-200'}`}
             title={tr('code.toggleWordWrap')}
           >
             ↩
           </button>
           <button
             onClick={handleCopy}
-            className="text-gray-400 hover:text-gray-200 rounded px-1.5 py-0.5 text-mini flex items-center justify-center gap-1 min-h-6 transition-colors"
+            className="text-gray-400 hover:text-gray-200 rounded px-1.5 py-0.5 text-mini flex items-center justify-center gap-1 min-h-6 coarse:min-h-11 coarse:min-w-11 transition-colors"
           >
             {copied ? <><Check size={10} /> {tr('code.copied')}</> : <><Copy size={10} /> {tr('code.copy')}</>}
           </button>
