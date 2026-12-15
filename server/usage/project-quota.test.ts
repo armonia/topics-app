@@ -435,7 +435,7 @@ describe("sharedProjectQuota", () => {
     const calls = { n: 0 };
     setProjectQuotaRunnerForTests(slowRunner(calls, 1_000));
     const t0 = 1_800_000_000_000;
-    expect(sharedProjectQuota(db, t0)).toBeNull(); // no reading yet: nothing to serve
+    expect(sharedProjectQuota(db, t0)).toBeNull(); // cold start returns null
     const first = await refreshProjectQuota(db, t0);
     expect(first?.at).toBe(t0);
     expect(calls.n).toBe(1);
