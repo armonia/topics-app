@@ -93,6 +93,13 @@ describe("a known cause is cured", () => {
     expect(h.svc.get("s")?.task.parentTaskId).toBe("p");
   });
 
+  test("a step whose parent is parked in backlog is detached too", () => {
+    const h = setup(); h.card("p", null, "backlog"); h.card("s");
+    h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
+    expect(h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF)).toEqual([{ key: "parent-idle:s", outcome: "cured" }]);
+    expect(h.svc.get("s")?.task.parentTaskId ?? null).toBeNull();
+  });
+
   test("a step whose parent is only queued stays under it", () => {
     const h = setup(); h.card("p", null, "todo"); h.card("s");
     h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
