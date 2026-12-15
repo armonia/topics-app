@@ -2296,6 +2296,12 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     if let Some(why) = guest_refusal(t.meta.walled, cfg!(target_os = "macos"), std::env::var_os("JC_ALLOW_UNCONFINED_GUESTS").is_some_and(|v| !v.is_empty())) {
         return Err(why.into());
     }
+    if t.meta.walled {
+        if let Some(why) = tools_refusal(home, &tools_dir()) {
+            eprintln!("{why}");
+            return Err(why);
+        }
+    }
     let ag = agent(cfg, t.meta)?;
     let ws = exp(&ag.workspace);
     // il turno murato lavora nella cartella del suo gruppo, non in quella dell'agente (che sta sotto la casa di Topics)
@@ -2860,15 +2866,31 @@ fn outside_code(cfg: &EngineCfg) -> Vec<PathBuf> {
 }
 
 /// wall.mjs e bridge.mjs stanno accanto al binario installato, o in tools/ del repo.
-fn tools_dir() -> PathBuf {
+/// In service they sit in `tools/` next to the binary, a folder that holds only them (`cutover.sh install`): claude
+/// behind the wall reads the tools folder, and the binary's own folder is the state folder (whatsapp.db, config.json,
+/// service.env, the other groups). An older install left them next to the binary: still found, so `tools_refusal`
+/// can refuse the guest turn instead of the engine silently picking the repository's copy.
+pub fn tools_dir() -> PathBuf {
     if let Ok(d) = crate::envvar::var("JARVIS_CHANNELS_TOOLS") {
         return PathBuf::from(d);
     }
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())).unwrap_or_default();
-    if exe_dir.join("wall.mjs").exists() {
-        return exe_dir;
+    for d in [exe_dir.join("tools"), exe_dir] {
+        if d.join("wall.mjs").exists() {
+            return d;
+        }
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tools")
+}
+
+/// A guest turn opens the tools folder to claude for reading (`JARVIS_CLAUDE_READ`): one that is, or contains, the state
+/// folder would hand claude whatsapp.db, channels.sqlite, config.json, service.env and the other groups' folders (15/12,
+/// tools copied next to the binary in the state folder). Such a turn does not start.
+pub fn tools_refusal(home: &Path, tools: &Path) -> Option<String> {
+    let (Ok(h), Ok(t)) = (home.canonicalize(), tools.canonicalize()) else {
+        return Some(format!("turno ospite rifiutato: cartella degli strumenti del muro {} non trovata", tools.display()));
+    };
+    h.starts_with(&t).then(|| format!("turno ospite rifiutato: la cartella degli strumenti del muro ({}) contiene la cartella di stato ({}) e claude murato la leggerebbe; gli strumenti vanno in <stato>/tools (tools/cutover.sh install)", t.display(), h.display()))
 }
 
 fn which(bin: &str) -> Option<String> {

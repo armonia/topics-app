@@ -337,9 +337,13 @@ install|installa)
   fi
   # lingering keeps a service alive past logout: only for a service that is going to run
   [ -z "$START" ] || ensure_linger || { rm -f "$BIN.nuovo"; exit 1; }
+  # the groups' wall (hook and bridge of Claude Code) sits in $HOME_C/tools, a folder that holds only the tools: claude
+  # behind the wall reads the tools folder, and $HOME_C holds whatsapp.db, config.json and service.env (15/12). Copied
+  # before the switch: the binary in service does not look there, the new one does from its first turn. The copies an
+  # older install left next to the binary stay as they are: a return to an older binary still finds its own
+  mkdir -p "$HOME_C/tools"
+  cp "$REPO/tools/wall.mjs" "$REPO/tools/bridge.mjs" "$REPO/tools/quadra.mjs" "$REPO/tools/egress.mjs" "$REPO/tools/guest-policy.mjs" "$REPO/tools/broker.mjs" "$REPO/tools/run-client.mjs" "$HOME_C/tools/"
   mv "$BIN.nuovo" "$BIN"
-  # il muro dei gruppi (hook e ponte di Claude Code) sta accanto al binario
-  cp "$REPO/tools/wall.mjs" "$REPO/tools/bridge.mjs" "$REPO/tools/quadra.mjs" "$REPO/tools/egress.mjs" "$REPO/tools/guest-policy.mjs" "$REPO/tools/broker.mjs" "$REPO/tools/run-client.mjs" "$HOME_C/"
   # gli script chiamano `jarvis-channels …`
   mkdir -p "$BREW_BIN"
   ln -sfn "$BIN" "$BREW_BIN/jarvis-channels"

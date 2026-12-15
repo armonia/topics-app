@@ -1188,6 +1188,25 @@ fn install_on_a_machine_without_a_binary_skips_the_wait_for_a_quiet_moment() {
     assert!(said.contains("momento quieto"), "un binario che non stacca i giri si aspetta: {said}");
 }
 
+/// 15/12: the wall's tools sat next to the binary, in the state folder, and claude behind the wall read that folder
+/// (whatsapp.db, config.json, service.env). `install` puts them in `<state>/tools`, a folder with only the tools, and
+/// leaves the copies an older install put next to the binary as they are (a return to an older binary uses them).
+#[test]
+fn install_puts_the_wall_tools_in_their_own_folder_and_leaves_the_old_copies() {
+    let c = Cutover::new("strumenti");
+    let svc = c.bin().parent().unwrap().to_path_buf();
+    std::fs::write(svc.join("wall.mjs"), "// del binario di prima\n").unwrap();
+    let out = c.run(&["install"]);
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let mut names: Vec<String> = std::fs::read_dir(svc.join("tools")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["bridge.mjs", "broker.mjs", "egress.mjs", "guest-policy.mjs", "quadra.mjs", "run-client.mjs", "wall.mjs"], "only the tools");
+    let repo_wall = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/wall.mjs")).unwrap();
+    assert_eq!(std::fs::read_to_string(svc.join("tools/wall.mjs")).unwrap(), repo_wall);
+    assert_eq!(std::fs::read_to_string(svc.join("wall.mjs")).unwrap(), "// del binario di prima\n", "the older binary's copy stays");
+    assert!(!svc.join("bridge.mjs").exists(), "nothing new next to the binary");
+}
+
 /// `install` esce 1 se dopo il riavvio il servizio non risulta in salute.
 #[test]
 fn install_refuses_a_service_that_is_not_healthy_after_the_restart() {
