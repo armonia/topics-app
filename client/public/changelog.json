@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.138",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la card diventa una chat con uno stato (#3694)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "le card aperte da una chat tornano sotto quella chat (#3693)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.137",
     "date": "2026-12-15",
     "sections": {

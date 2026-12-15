@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.138 — 2026-12-15
+
+### Sotto il cofano
+- la card diventa una chat con uno stato (#3694)
+- le card aperte da una chat tornano sotto quella chat (#3693)
+
 ## 2.5.137 — 2026-12-15
 
 ### Sotto il cofano
