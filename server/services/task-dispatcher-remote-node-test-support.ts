@@ -102,6 +102,7 @@ export interface NodeFakeOptions {
   gitIdentityOf?: () => Promise<{ name: string; email: string } | null>;
   /** Lanes that skip the identity gate; absent = none. */
   skipsGitIdentity?: () => boolean;
+  cloudPaceHold?: () => string | null;
 }
 
 export function nodeFake(o: NodeFakeOptions = {}) {
@@ -142,6 +143,7 @@ export function nodeFake(o: NodeFakeOptions = {}) {
     originUrlOf: o.originUrlOf ?? (async () => "git@github.com:acme/alpha.git"),
     gitIdentityOf: o.gitIdentityOf ?? (async () => ({ name: "Ada Lovelace", email: "ada@example.test" })),
     ...(o.skipsGitIdentity ? { skipsGitIdentity: o.skipsGitIdentity } : {}),
+    ...(o.cloudPaceHold ? { cloudPaceHold: o.cloudPaceHold } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.ensureBranchOnOrigin ? { ensureBranchOnOrigin: o.ensureBranchOnOrigin } : {}),
     ...(o.bundleBranch ? { bundleBranch: o.bundleBranch } : {}),

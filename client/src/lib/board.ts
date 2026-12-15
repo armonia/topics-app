@@ -129,6 +129,19 @@ export const isProjectlessId = (projectId: string): boolean =>
   projectId === UNASSIGNED_PROJECT_ID || isCatchAllProjectId(projectId);
 
 /**
+ * The targets of "Move to…" in a card's drawer: the board of the cards without
+ * a project first, then the real projects (KANBAN-144). A card leaves a
+ * project for «no project» with the same gesture that brings it into one.
+ * `null` (the project index still loading) stays `null`: the picker shows its
+ * spinner instead of a list with one row.
+ */
+export const projectMoveTargets = (
+  projects: BoardProjectRef[] | null,
+  noProjectName: string,
+): BoardProjectRef[] | null =>
+  projects === null ? null : [{ projectId: UNASSIGNED_PROJECT_ID, name: noProjectName, path: '' }, ...projects];
+
+/**
  * The caller's translate function. The chip builders below are PURE (no React,
  * no locale of their own): the words live in the catalogues and whoever renders
  * hands its `tr` over, the way `taskChoices` already takes its `t`. Declared
