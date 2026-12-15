@@ -51,6 +51,7 @@ Il disegno è cambiato il 14/12: **principale fisso sul server, Mac nodo** (prop
   - `server/services/node-client.ts`, `server/services/primary-switch-run.ts`, `server/routes/primary-claim-trigger.ts`, `server/routes/primary-switch-trigger.ts`, `server/lib/primary-{claim,fence,replaced,boot-hold}.ts`;
   - fuori repo: jarvis-channels (dispositivo WhatsApp, Discord) e il motore dei cron, che leggono la stessa lease all'avvio e ogni 10 s.
   - Barra: un test che con la lease scaduta ogni punto dell'elenco non agisce, più un controllo statico che fallisce se compare una nuova lettura di ruolo fuori da `getPrimaryRole()`. Con due istanze di jarvis-channels e R2 finto invia solo quella con la lease.
+  - Stato: la parte nel repo è in #3639 (ruolo dalla lease, `check:primary-role`, nonce di processo, `claim` attraverso la lease, `switch` e `reclaim` che rifiutano). Restano jarvis-channels e il motore dei cron, con la loro barra: la casella si spunta lì.
 - [ ] T15 **Browser e lavori pesanti** (MACHINE-19, 4 h aperte; assorbe 3996520c e 0bf25a71): un tetto di memoria separato dalla CI, i pesanti a un nodo.
 
 **Go/no-go F1:** il server di prova di F0.2, con T14 e T22 attivi e il dispatcher acceso su una board di prova, regge 7 giorni con riavvii provocati (`kill -STOP`, un aggiornamento, un OOM in un cgroup piccolo) senza mai restare fermo in attesa, e con il ripristino settimanale verde.
