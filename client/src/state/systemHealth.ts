@@ -27,6 +27,7 @@ export function highestSeverity(problems: HealthProblem[]): HealthSeverity | nul
 // show the same list, and a reload from one updates the other at once.
 let current: HealthProblem[] | null = null;
 let inFlight: Promise<void> | null = null;
+let inFlightFresh = false;
 let readers = 0;
 let stopPolling: (() => void) | null = null;
 const listeners = new Set<() => void>();
@@ -35,11 +36,14 @@ function emit(): void {
   for (const listener of [...listeners]) listener();
 }
 
-/** Read the list now; calls made while a fetch is in flight share it. */
-export function reloadSystemHealth(): Promise<void> {
+/** Read the list now; calls made while a fetch is in flight share it. `fresh` skips the server's 30 s cache. */
+export function reloadSystemHealth(fresh = false): Promise<void> {
+  // A fresh read must not ride on a cached one already in flight; it may share a fresh one.
+  if (fresh && inFlight && !inFlightFresh) return inFlight.then(() => reloadSystemHealth(true));
+  if (!inFlight) inFlightFresh = fresh;
   inFlight ??= (async () => {
     try {
-      const next = parseHealth(await readJson('/api/system/agents-health', { cache: 'no-store' }));
+      const next = parseHealth(await readJson(`/api/system/agents-health${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' }));
       if (next) { current = next; emit(); }
     } finally {
       inFlight = null;
@@ -50,7 +54,7 @@ export function reloadSystemHealth(): Promise<void> {
 
 /** Every mounted reader reads again now, e.g. after a fix. */
 export function refreshSystemHealth(): void {
-  void reloadSystemHealth();
+  void reloadSystemHealth(true);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -75,5 +79,9 @@ export function useSystemHealth() {
       if (--readers === 0) { stopPolling?.(); stopPolling = null; }
     };
   }, []);
-  return { problems, reload: reloadSystemHealth };
+  // The Health section reads fresh: it is opened, or its refresh button pressed,
+  // mostly right after a fix, and the server cache is 30 s.
+  return { problems, reload: reloadFresh };
 }
+
+const reloadFresh = (): Promise<void> => reloadSystemHealth(true);

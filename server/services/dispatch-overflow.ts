@@ -220,8 +220,14 @@ export const MODEL_SKIP_MS = 6 * 60 * 60_000;
 
 /** What the overflow knows about one card when it chooses where to send it. */
 export interface OverflowChoice {
-  /** The Claude plan has credit (no provider hold). */
+  /** The Claude plan has credit (no provider hold, and the weekly verdict is not «over»). */
   cloudCredit: boolean;
+  /**
+   * The weekly verdict (`cloud-quota.ts`) is a fresh «under the threshold»: the cloud,
+   * when it has a seat, is chosen BEFORE any node (decision of 14/12/2026, saving).
+   * Absent or false = the previous order, nodes first.
+   */
+  cloudFirst?: boolean;
   /** The project's origin is a GitHub repository: the cloud clones nothing else. */
   githubOrigin: boolean;
   /** The card's model, or the board's: the cloud runs only Claude models. */
@@ -267,7 +273,9 @@ export function nodePreference(load: (machineId: string) => number) {
 }
 
 /**
- * The machine a held card goes to, or `null` when there is none. An online
+ * The machine a held card goes to, or `null` when there is none. The cloud
+ * first when `cloudFirst` says its weekly quota is fresh and under the threshold
+ * (and it has a seat, credit, a GitHub origin, a Claude model). Otherwise an online
  * node first, in `nodePreference` order (never the store's heartbeat order),
  * then the cloud when it can take this card (credit, a GitHub origin, a Claude
  * model). A sleeping node is never chosen here (`pickNodeToWake`). A machine
@@ -288,12 +296,13 @@ export function pickOverflowMachine(
   // Nodes first: fixed cost and many seats, while the cloud spends plan quota on 8 seats
   // (11/12: node at 0-2/50 while the cloud sat at 5-6/8). The cloud takes what no node can:
   // a card the caller already narrowed to the cloud, or every node full, offline or blocked.
+  // Since 14/12/2026 the cloud goes first while its weekly quota is fresh and under the
+  // placement threshold (`cloudFirst`): the plan quota is already paid for, so it is spent first.
+  const cloudOk = opts.cloudCredit && opts.githubOrigin && cloudRunsModel(opts.model);
+  const cloud = cloudOk ? online.find((m) => m.kind === "cloud") ?? null : null;
+  if (cloud && opts.cloudFirst) return cloud;
   const node = online.filter((m) => m.kind === "node").sort(nodePreference(opts.load))[0];
-  if (node) return node;
-  if (opts.cloudCredit && opts.githubOrigin && cloudRunsModel(opts.model)) {
-    return online.find((m) => m.kind === "cloud") ?? null;
-  }
-  return null;
+  return node ?? cloud;
 }
 
 /**
