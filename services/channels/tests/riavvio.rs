@@ -1261,6 +1261,47 @@ fn install_writes_the_guest_paths_into_the_config_in_service_or_changes_nothing(
     assert!(!state.join("config.json.paths").exists());
 }
 
+/// The «only paths» check of guest-paths.py: a result that changes a rule beyond `paths` (here an `apply` that also
+/// rewrites a `system`, as a bug in it would) is refused, exit 1, and nothing is written. Without the check the file
+/// would go into service with a group's instructions changed.
+#[test]
+fn guest_paths_refuses_a_result_that_changes_more_than_the_paths() {
+    let dir = std::env::temp_dir().join(format!("jc-guest-paths-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("config.json");
+    std::fs::write(&config, r#"{"rules": {"groups": [{"channel": "discord", "chat": "1", "system": "gruppo uno"}, {"channel": "discord", "chat": "2"}]}}"#).unwrap();
+    let spec = dir.join("guest-paths.json");
+    std::fs::write(&spec, r#"{"rules": [{"channel": "discord", "chat": "1", "paths": ["~/Projects/uno"]}]}"#).unwrap();
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/guest-paths.py");
+    let driver = "import importlib.util, sys\n\
+        spec = importlib.util.spec_from_file_location('guest_paths', sys.argv[1])\n\
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n\
+        honest, case = m.apply, sys.argv[2]\n\
+        def tampered(config, spec):\n\
+        \x20   out = honest(config, spec)\n\
+        \x20   if case == 'system': out['rules']['groups'][1]['system'] = 'istruzioni cambiate'\n\
+        \x20   if case == 'drop': out['rules']['groups'].pop()\n\
+        \x20   if case == 'channels': out['channels'] = {}\n\
+        \x20   return out\n\
+        m.apply = tampered\n\
+        sys.argv = ['guest-paths.py'] + sys.argv[3:]\n\
+        m.main()\n";
+    for (case, said) in [("system", "cambiata oltre alle paths"), ("drop", "è sparita"), ("channels", "cambia altro oltre alle paths"), ("none", "")] {
+        let out_file = dir.join(format!("out-{case}.json"));
+        let out = Command::new("python3").args(["-c", driver, script, case, config.to_str().unwrap(), spec.to_str().unwrap(), out_file.to_str().unwrap()]).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        if case == "none" {
+            assert!(out.status.success() && out_file.exists(), "the honest apply passes: {err}");
+            continue;
+        }
+        assert_eq!(out.status.code(), Some(1), "{case}: {err}");
+        assert!(err.contains(said), "{case}: {err}");
+        assert!(!out_file.exists() && !dir.join(format!("out-{case}.json.tmp")).exists(), "{case}: nothing written");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `install` esce 1 se dopo il riavvio il servizio non risulta in salute.
 #[test]
 fn install_refuses_a_service_that_is_not_healthy_after_the_restart() {

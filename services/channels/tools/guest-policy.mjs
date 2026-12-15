@@ -172,20 +172,11 @@ const rx = (d, tail) => {
   return `(regex #"^${d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/${tail}")`;
 };
 
-// APFS does not tell `.ENV` from `.env` (16/12: `send --file .ENV` sent the secret), and Seatbelt regexes have no
-// case-insensitive flag: every letter outside a class and an escape becomes `[xX]`. JS matches with the `i` flag.
-const ci = (src) => {
-  let out = "";
-  let cls = false;
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (c === "\\") { out += c + src[++i]; continue; }
-    if (cls) { if (c === "]") cls = false; out += c; continue; }
-    if (c === "[") { cls = true; out += c; continue; }
-    out += /[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c;
-  }
-  return out;
-};
+// Case: APFS (case-insensitive) does not tell `.ENV` from `.env` (16/12: `send --file .ENV` sent the secret). Seatbelt
+// matches the folded name on these volumes, the way the file system looks it up: a lowercase rule denies `.ENV`,
+// `CHIAVE.KEY` on disk, and a name created with the Kelvin sign (U+212A) or the long s (U+017F), which APFS folds to
+// `k` and `s` (measured on 16/12, `wall.test.mjs` keeps it). The JS checks, outside the kernel, read the name on disk
+// (`realpathSync.native`) and match it with the `i` flag.
 
 // Secret files inside the group folders (decision of 15/12): `.env*` of quadra and of client projects sat in `paths`
 // of six groups. Neither claude, nor the Bash, nor `send --file`, nor gh of the broker opens them. The kernel rule
@@ -198,35 +189,71 @@ const SECRET_OK = new RegExp(`^${SECRET_OK_SRC}$`, "i");
 export const isSecretFile = (p) => SECRET_NAME.test(path.basename(p)) && !SECRET_OK.test(path.basename(p));
 // read and write: a rename (`mv .env x.txt`) is a write on the secret's path, and would hand it over under another name
 const secretRules = (dirs) => [
-  `(deny file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${ci(SECRET_SRC)}$`)).join(" ")})`,
-  `(allow file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${ci(SECRET_OK_SRC)}$`)).join(" ")})`,
+  `(deny file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${SECRET_SRC}$`)).join(" ")})`,
+  `(allow file-read* file-write* ${dirs.map((d) => rx(d, `(.*/)?${SECRET_OK_SRC}$`)).join(" ")})`,
 ];
 
-// Files of the `paths` that the owner, or an agent of his, runs on its own without choosing them (16/12: a guest wrote
-// `.husky/pre-commit` and the owner's commit ran it). What `~/.config/git/hooks/_dispatch-repo-hook` launches when
-// `.git/hooks/<hook>` is missing: lefthook with every config file lefthook 2 reads (`lefthook*.{yml,…}`, `.lefthook*`,
-// `.config/lefthook*`) and its script folders, `.husky/`, `.pre-commit-config.yaml`; then `.githooks/`; what the
-// agents load in a repo: `.claude/` (settings with hooks), `.mcp.json`, `.codex/`, `.cursor/`; `.vscode/` (tasks run on
-// folder open, VS Code and Cursor are installed); `.envrc` (direnv). Denied at any depth, the folders also as a name
-// (a `mv x .husky` is a write on `.husky`), `.config` as a name too (a `.config` built elsewhere and moved in would bring
-// its lefthook file). The guest's work folder is left out: a clone there may carry `.vscode` or `.claude`, and nothing
-// runs it. What stays open is the code these files point at (tests, lint configs, npm scripts): see the README.
-const AUTO_RUN_SRC = "(.*/)?(\\.(husky|githooks|lefthook(-local)?|claude|codex|cursor|vscode)(/|$)|\\.?lefthook(-local)?\\.(yml|yaml|json|jsonc|toml)$|\\.config$|\\.pre-commit-config\\.ya?ml$|\\.mcp\\.json$|\\.envrc$)";
-const AUTO_RUN = new RegExp(`^${AUTO_RUN_SRC}`, "i");
+// Files of the `paths` that the owner, or an agent of his, runs or obeys on its own without choosing them (16/12: a guest
+// wrote `.husky/pre-commit` and the owner's commit ran it). The owner's agents run without asking permissions, so an
+// instruction file written by a guest is code that runs as him: the guest reads these files, never writes them (the
+// owner's decision, 16/12). Denied at any depth; the folders also as a name (a `mv x .husky` is a write on `.husky`),
+// `.config` too (one built elsewhere and moved in would bring its lefthook file).
+// The guest's work folder is left out: a clone there may carry `.vscode` or `.claude`, and nothing runs it. What stays
+// open is the code these files point at (tests, lint configs, npm scripts): see the README. Where each entry comes from,
+// read on the Mac on 16/12 (`wall.test.mjs` fails when an agent it knows is installed and has no entry here):
+//   git hooks, `~/.config/git/hooks/_dispatch-repo-hook`: lefthook 2 (`lefthook*.{yml,…}`, `.lefthook*`, `.config/lefthook*`
+//     and its script folders), `.husky/`, `.pre-commit-config.yaml`, `.githooks/`; direnv: `.envrc` (not installed);
+//   Claude Code 2.1.339: `.claude/` (settings with hooks, rules, skills), `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`;
+//   Codex 0.173: `.codex/` (config.toml, hooks.json), `AGENTS.md`, `AGENTS.override.md`, `.agents/` (skills, plugins);
+//   opencode 1.18.18: `.opencode/` (plugins/*.ts loaded on start, tools, agents, opencode.json), `opencode.json(c)`,
+//     `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, skills in `.claude/` and `.agents/`;
+//   jcode 1.4.0: `.jcode/` (mcp.json, config.toml, skills, prompt-overlay.md), `AGENTS.md`, `CONTEXT.md`, `.mcp.json`,
+//     `.claude/mcp.json`, `.codex/config.toml`;
+//   Gemini CLI 0.55.1: `.gemini/` (settings.json with hooks and MCP, commands, skills), `GEMINI.md`, `.agents/`;
+//   Cursor 3.24 and cursor-agent: `.cursor/` (rules, mcp.json, hooks.json), `.cursorrules`, `AGENTS.md`, `.vscode/`;
+//   VS Code (Copilot built in): `.vscode/` (tasks run on folder open), `.github/copilot-instructions.md`,
+//     `.github/{instructions,prompts,agents,chatmodes,skills,hooks}/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`;
+//   GitHub: the whole `.github/`, because `.github/workflows/` runs with the repository's secrets at a push, and a
+//     guest pushes to the group's private repos through the broker;
+//   Topics: `.topics/` (`worktree.json`: the setup command runs when a worktree is created), `AGENTS.md`, `CLAUDE.md`,
+//     `.cursorrules` in the project context;
+//   not installed on 16/12, denied anyway because their files are one line each: Zed (`.zed/` tasks and settings,
+//     `.rules`, `AGENT.md`), aider (`.aider*`, whose lint and test commands run on their own), Continue (`.continue/`,
+//     `.continuerc.json`), Windsurf (`.windsurf/`, `.windsurfrules`), Cline (`.clinerules`), Kiro (`.kiro/` hooks and
+//     steering), Qwen Code (`.qwen/`, `QWEN.md`), Crush (`crush.json`, `.crush.json`, `CRUSH.md`), goose
+//     (`.goosehints`), Factory droid (`.factory/`).
+const AUTO_RUN_SRC = "(.*/)?(" + [
+  "\\.(husky|githooks|lefthook(-local)?|claude|codex|cursor|vscode|opencode|jcode|gemini|agents|topics|github|zed|continue|windsurf|kiro|qwen|factory)(/|$)",
+  "\\.?lefthook(-local)?\\.(yml|yaml|json|jsonc|toml)$",
+  "\\.config$",
+  "\\.pre-commit-config\\.ya?ml$",
+  "\\.mcp\\.json$",
+  "\\.envrc$",
+  "opencode\\.jsonc?$",
+  "\\.?crush\\.json$",
+  "\\.aider[^/]*$",
+  "\\.continuerc\\.json$",
+  "\\.(cursor|windsurf|cline)?rules$",
+  "\\.goosehints$",
+  "(CLAUDE(\\.local)?|AGENTS?(\\.override)?|GEMINI|QWEN|CRUSH|CONTEXT)\\.md$",
+].join("|") + ")";
+// `u`: Unicode case folding, as APFS. A new `.hus<Kelvin>y/pre-commit` keeps its spelling in `resolveReal` (nothing on
+// disk to read it from), and APFS would then hand it out as `.husky`
+const AUTO_RUN = new RegExp(`^${AUTO_RUN_SRC}`, "iu");
 export const isAutoRunPath = (real, repos) => repos.some((r) => real !== r && inside(real, [r]) && AUTO_RUN.test(path.relative(r, real)));
-const autoRunRules = (repos) => repos.length ? [`(deny file-write* ${repos.map((d) => rx(d, ci(AUTO_RUN_SRC))).join(" ")})`] : [];
+const autoRunRules = (repos) => repos.length ? [`(deny file-write* ${repos.map((d) => rx(d, AUTO_RUN_SRC)).join(" ")})`] : [];
 
 // `.git` of the `paths` (and of any repository below them): a hook (`hooks/`), `config` (core.hooksPath, aliases,
 // fsmonitor), `info/` or a submodule's hooks written by a guest run as the owner at the next commit of an agent outside
 // the wall (15/12). Writing stays open only on what git needs to commit on the guest's branch: objects (not
 // objects/info, whose `alternates` points git elsewhere), refs, logs, the index, HEAD and the commit message.
-const GIT_DIR = ci("(.*/)?\\.git");
-const GIT_MOD = ci("(modules/[^/]+/)*");
+const GIT_DIR = "(.*/)?\\.git";
+const GIT_MOD = "(modules/[^/]+/)*";
 const gitRules = (repos) => repos.length ? [
   `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}(/|$)`)).join(" ")})`,
-  `(allow file-write* ${repos.map((d) => [rx(d, `${GIT_DIR}/${GIT_MOD}${ci("(objects|refs|logs)")}(/|$)`),
-    rx(d, `${GIT_DIR}/${GIT_MOD}${ci("(index|HEAD|ORIG_HEAD|packed-refs|COMMIT_EDITMSG|FETCH_HEAD|AUTO_MERGE|MERGE_HEAD|MERGE_MSG|MERGE_MODE)(\\.lock)?")}$`)].join(" ")).join(" ")})`,
-  `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}/${GIT_MOD}${ci("objects/info")}(/|$)`)).join(" ")})`,
+  `(allow file-write* ${repos.map((d) => [rx(d, `${GIT_DIR}/${GIT_MOD}(objects|refs|logs)(/|$)`),
+    rx(d, `${GIT_DIR}/${GIT_MOD}(index|HEAD|ORIG_HEAD|packed-refs|COMMIT_EDITMSG|FETCH_HEAD|AUTO_MERGE|MERGE_HEAD|MERGE_MSG|MERGE_MODE)(\\.lock)?$`)].join(" ")).join(" ")})`,
+  `(deny file-write* ${repos.map((d) => rx(d, `${GIT_DIR}/${GIT_MOD}objects/info(/|$)`)).join(" ")})`,
 ] : [];
 
 // Gli antenati di un percorso: la loro sola metadata serve a risolverlo (realpath, getcwd), senza elencarli né leggerli.

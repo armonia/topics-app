@@ -12,7 +12,7 @@ import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, 
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeProfile, copyInside, ghProfile, guestRun } from "./guest-policy.mjs";
+import { claudeProfile, copyInside, ghProfile, guestRun, isAutoRunPath } from "./guest-policy.mjs";
 import { explicitRepos, ghPlan, repoName } from "./broker.mjs";
 
 const TOOLS = path.dirname(fileURLToPath(import.meta.url));
@@ -255,7 +255,7 @@ test("Bash: i profili del turno negano tutto di default, niente terminali, e il 
       assert.ok(!sb.includes("/dev/tty"), `${name}: niente terminali`);
       assert.ok(sb.includes(`(allow file-read* (literal ${JSON.stringify(br.mark)}))`), `${name}: il segno del giro`);
       assert.ok(sb.includes(`(deny file-write* (literal ${JSON.stringify(s.work)}) (literal ${JSON.stringify(repo)})`), `${name}: le radici non si sostituiscono`);
-      assert.ok(sb.includes("(deny file-write* (regex #\"^") && sb.includes("\\.[gG][iI][tT](/|$)\"))"), `${name}: .git delle paths in sola lettura, in ogni combinazione di maiuscole`);
+      assert.ok(sb.includes("(deny file-write* (regex #\"^") && sb.includes("\\.git(/|$)\"))"), `${name}: .git delle paths in sola lettura`);
       assert.ok(!sb.includes('(subpath "/Users")') && !sb.includes(`(subpath ${JSON.stringify(homedir())})`), `${name}: la home non si apre`);
     }
     const bashSb = readFileSync(br.bashProfile, "utf8");
@@ -613,44 +613,134 @@ test("prova viva: nelle paths .git/hooks, config e info non si scrivono, un comm
 
 // ---- 16/12: secret names in any case (APFS does not tell `.ENV` from `.env`; `send --file .ENV` sent the secret) and
 // the files the owner runs on his own (a `.husky/pre-commit` written by a guest ran at the owner's commit).
-test("segreti: .ENV, Id_Ed25519 e un collegamento dal nome innocuo non escono né da send --file né da Read e Write", async () => {
-  const repo = secretRepo("segreti-maiuscole");
-  symlinkSync(path.join(repo, ".env"), path.join(repo, "note.txt"));
+// the secrets with their name IN CAPITALS on disk (the other fixtures are lowercase, and a check that ignored the case
+// or the name on disk passed them anyway): `.ENV`, `ID_ED25519`, `CHIAVE.KEY`, `SECRETS.JSON`, and `nota.txt` → `.ENV`
+const KELVIN = "\u212A";
+const LONG_S = "\u017F";
+function upperSecretRepo(name) {
+  const repo = path.join(root, name);
+  mkdirSync(path.join(repo, "SUB"), { recursive: true });
+  writeFileSync(path.join(repo, ".ENV"), "CANARINO_ENV=1\n");
+  writeFileSync(path.join(repo, "SUB", ".ENV.PRODUCTION"), "CANARINO_PROD=1\n");
+  writeFileSync(path.join(repo, "ID_ED25519"), "CANARINO_CHIAVE\n");
+  writeFileSync(path.join(repo, "CHIAVE.KEY"), "CANARINO_KEY\n");
+  writeFileSync(path.join(repo, "SECRETS.JSON"), "CANARINO_SECRETS\n");
+  writeFileSync(path.join(repo, ".ENV.EXAMPLE"), "ESEMPIO=1\n");
+  symlinkSync(path.join(repo, ".ENV"), path.join(repo, "nota.txt"));
+  return realpathSync(repo);
+}
+// every way to name them: as on disk, in lowercase, through the link, and with the Kelvin sign and the long s, which APFS
+// folds to `k` and `s` (JS's `i` flag does not: only the name on disk, `realpathSync.native`, catches `chiave.<K>ey`)
+const UPPER_SECRET_NAMES = [".ENV", ".env", "ID_ED25519", "id_ed25519", "CHIAVE.KEY", `chiave.${KELVIN}ey`, `${LONG_S}ecrets.json`, "nota.txt", "SUB/.ENV.PRODUCTION", "sub/.env.production"];
+
+test("segreti: con il nome maiuscolo sul disco, col segno Kelvin o dietro un collegamento non escono né da send --file né da Read e Write", async () => {
+  const repo = upperSecretRepo("segreti-maiuscole");
   const dirs = [st.work, repo];
   const outDir = path.join(root, "copie-maiuscole");
-  for (const f of [".ENV", "Id_Ed25519", "ID_ED25519", "note.txt", "SUB/.Env.Production"]) {
+  for (const f of UPPER_SECRET_NAMES) {
     const c = copyInside(path.join(repo, f), { dirs }, outDir);
     assert.ok(!c.copy, `${f} copiato: ${c.copy && readFileSync(c.copy, "utf8")}`);
     assert.match(c.error, /file di segreti/, `${f}: ${c.error}`);
     denied(await call("Read", { file_path: path.join(repo, f) }, st, { dirs }), /file di segreti/);
   }
-  denied(await call("Write", { file_path: path.join(repo, ".ENV.LOCAL"), content: "x" }, st, { dirs }), /file di segreti/);
+  denied(await call("Write", { file_path: path.join(repo, ".env.local"), content: "x" }, st, { dirs }), /file di segreti/);
   denied(await call("Write", { file_path: path.join(repo, "chiave.PEM"), content: "x" }, st, { dirs }), /file di segreti/);
-  assert.ok(copyInside(path.join(repo, ".ENV.EXAMPLE"), { dirs }, outDir).copy, ".env.example in maiuscolo resta un esempio");
+  assert.ok(copyInside(path.join(repo, ".env.example"), { dirs }, outDir).copy, ".ENV.EXAMPLE resta un esempio");
 });
 
-test("prova viva: dal Bash e da claude .ENV, ID_ED25519 e il collegamento verso .env non si leggono", async () => {
+test("prova viva: dal Bash e da claude i segreti col nome maiuscolo sul disco, col segno Kelvin o dietro un collegamento non si leggono", async () => {
   const s = makeState();
-  const repo = secretRepo("segreti-maiuscole-vivi");
-  symlinkSync(path.join(repo, ".env"), path.join(repo, "note.txt"));
+  const repo = upperSecretRepo("segreti-maiuscole-vivi");
   const dirs = [s.work, repo];
   const br = await startBridge(s, { dirs });
   try {
-    for (const f of [".ENV", "ID_ED25519", "note.txt", "SUB/.ENV.PRODUCTION"]) {
-      const r = await bash(br, s, `cat ${f} 2>&1`, { dirs, cwd: repo });
+    for (const f of UPPER_SECRET_NAMES) {
+      const r = await bash(br, s, `cat '${f}' 2>&1`, { dirs, cwd: repo });
       assert.ok(!r.out.includes("CANARINO"), `Bash ${f}: ${r.out}`);
       const c = await run("", repo, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/cat", f], env: claudeEnv(s) });
       assert.ok(!c.out.includes("CANARINO"), `claude ${f}: ${c.out}`);
     }
+    // control: the same names outside the sandbox are read (the fixture does have the secrets where the test looks)
+    assert.match((await run(`cat 'chiave.${KELVIN}ey' nota.txt`, repo)).out, /CANARINO_KEY[\s\S]*CANARINO_ENV/);
   } finally {
     await br.close();
   }
 });
 
-// every file of the class: what `_dispatch-repo-hook` launches, and what the agents and the editors load on their own
-const AUTO_RUN_FILES = [".husky/pre-commit", ".HUSKY/pre-commit", "lefthook.yml", "lefthook.yaml", ".lefthook.yml", "lefthook-local.yml", ".config/lefthook.yml",
-  ".lefthook/pre-commit/x.sh", ".pre-commit-config.yaml", ".githooks/pre-commit", ".claude/settings.json", ".claude/settings.local.json", ".Claude/hooks/x.sh",
-  ".mcp.json", ".envrc", ".vscode/tasks.json", ".codex/config.toml", ".cursor/mcp.json", "pacchetto/.husky/pre-commit"];
+// every file of the class: what `_dispatch-repo-hook` launches, what the agents and the editors load or obey on their own
+const AUTO_RUN_FILES = [".husky/pre-commit", ".HUSKY/pre-commit", `.hus${KELVIN}y/pre-commit`, `.hu${LONG_S}ky/pre-commit`, "lefthook.yml", "lefthook.yaml",
+  ".lefthook.yml", "lefthook-local.yml", ".config/lefthook.yml", ".lefthook/pre-commit/x.sh", ".pre-commit-config.yaml", ".githooks/pre-commit",
+  ".claude/settings.json", ".claude/settings.local.json", ".Claude/hooks/x.sh", ".mcp.json", ".envrc", ".vscode/tasks.json", ".codex/config.toml",
+  ".cursor/mcp.json", "pacchetto/.husky/pre-commit", ".opencode/plugins/x.ts", "opencode.json", "opencode.jsonc", ".jcode/mcp.json", ".jcode/config.toml",
+  ".gemini/settings.json", ".agents/skills/x/SKILL.md", ".topics/worktree.json", ".github/copilot-instructions.md", ".github/workflows/ci.yml",
+  "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "pacchetto/AGENTS.md", "AGENTS.override.md", "GEMINI.md", "CONTEXT.md", ".cursorrules", "agents.md"];
+
+// The agents and the editors the wall knows, how to find them installed, and the project files each one loads or runs
+// on its own (`files`, all of them must fall under `AUTO_RUN_SRC`), or why none (`none`). An agent installed with
+// neither fails the test below: whoever installs it reads what it loads and adds it to `AUTO_RUN_SRC` and here.
+const AGENTS = {
+  "Claude Code": { bins: ["claude"], apps: ["Claude.app"], pkgs: ["@anthropic-ai/claude-code"], files: [".claude/settings.json", ".claude/skills/x/SKILL.md", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md", "pacchetto/CLAUDE.md"] },
+  Codex: { bins: ["codex"], apps: ["Codex.app"], pkgs: ["@openai/codex"], files: [".codex/config.toml", ".codex/hooks.json", "AGENTS.md", "AGENTS.override.md", ".agents/skills/x/SKILL.md", ".agents/plugins/marketplace.json"] },
+  opencode: { bins: ["opencode"], pkgs: ["opencode-ai"], files: [".opencode/plugins/x.ts", ".opencode/tools/x.ts", ".opencode/opencode.json", "opencode.json", "opencode.jsonc", "CONTEXT.md", "AGENTS.md", "CLAUDE.md"] },
+  jcode: { bins: ["jcode"], apps: ["Jcode.app"], files: [".jcode/mcp.json", ".jcode/config.toml", ".jcode/skills/x/SKILL.md", ".jcode/prompt-overlay.md", "AGENTS.md", "CONTEXT.md", ".claude/mcp.json"] },
+  "Gemini CLI": { bins: ["gemini"], pkgs: ["@google/gemini-cli"], files: [".gemini/settings.json", ".gemini/commands/x.toml", "GEMINI.md", ".agents/skills/x/SKILL.md"] },
+  Cursor: { bins: ["cursor", "cursor-agent"], apps: ["Cursor.app"], files: [".cursor/mcp.json", ".cursor/hooks.json", ".cursor/rules/x.mdc", ".cursorrules", ".vscode/tasks.json", "AGENTS.md"] },
+  "VS Code": { bins: ["code"], apps: ["Visual Studio Code.app"], files: [".vscode/tasks.json", ".github/copilot-instructions.md", ".github/instructions/x.instructions.md", ".github/prompts/x.prompt.md", ".github/hooks/x.json", "AGENTS.md"] },
+  Topics: { apps: ["Topics.app"], files: [".topics/worktree.json", "AGENTS.md", "CLAUDE.md", ".cursorrules"] },
+  Zed: { bins: ["zed"], apps: ["Zed.app"], files: [".zed/tasks.json", ".zed/settings.json", ".rules", "AGENT.md"] },
+  aider: { bins: ["aider"], files: [".aider.conf.yml"] },
+  Continue: { bins: ["cn"], pkgs: ["@continuedev/cli"], files: [".continue/config.yaml", ".continuerc.json"] },
+  Windsurf: { bins: ["windsurf"], apps: ["Windsurf.app"], files: [".windsurf/rules/x.md", ".windsurfrules"] },
+  Kiro: { bins: ["kiro"], apps: ["Kiro.app"], files: [".kiro/hooks/x.kiro.hook", ".kiro/steering/x.md"] },
+  "Qwen Code": { bins: ["qwen"], pkgs: ["@qwen-code/qwen-code"], files: [".qwen/settings.json", "QWEN.md"] },
+  Crush: { bins: ["crush"], files: ["crush.json", ".crush.json", "CRUSH.md"] },
+  goose: { bins: ["goose"], files: [".goosehints"] },
+  "Factory droid": { bins: ["droid"], files: [".factory/settings.json"] },
+  // known by name, files not read yet: installed, they fail the test until someone reads what they load
+  "GitHub Copilot CLI": { bins: ["copilot"], pkgs: ["@github/copilot"] },
+  Amp: { bins: ["amp"], pkgs: ["@sourcegraph/amp"] },
+  "Kimi CLI": { bins: ["kimi"] },
+  Augment: { bins: ["auggie"], pkgs: ["@augmentcode/auggie"] },
+  Trae: { apps: ["Trae.app"] },
+  Void: { apps: ["Void.app"] },
+  Warp: { apps: ["Warp.app"] },
+  Plandex: { bins: ["plandex"] },
+  OpenHands: { bins: ["openhands"] },
+  OpenClaw: { bins: ["openclaw"], pkgs: ["openclaw"], none: "lavora solo nella sua cartella (~/.openclaw/workspace), non apre file dei progetti; dismesso dal 03/11" },
+  Xcode: { apps: ["Xcode.app"], none: "aprire un progetto non esegue niente: le fasi di build e le pre-azioni degli schemi girano quando il proprietario compila (confine del README)" },
+};
+
+// Where an agent installed on this Mac shows up: apps, command folders, global npm packages
+function installedAgents(home = homedir()) {
+  const appDirs = ["/Applications", path.join(home, "Applications")];
+  const binDirs = [path.join(home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", path.join(home, ".npm-global/bin"), path.join(home, "bin"),
+    path.join(home, ".bun/bin"), path.join(home, ".cargo/bin"), path.join(home, ".opencode/bin")];
+  const pkgDirs = ["/opt/homebrew/lib/node_modules", "/usr/local/lib/node_modules", path.join(home, ".npm-global/lib/node_modules")];
+  const has = (dirs, name) => dirs.some((d) => existsSync(path.join(d, name)));
+  return Object.entries(AGENTS).filter(([, a]) => (a.apps ?? []).some((n) => has(appDirs, n)) || (a.bins ?? []).some((n) => has(binDirs, n)) || (a.pkgs ?? []).some((n) => has(pkgDirs, n))).map(([name]) => name);
+}
+
+test("agenti: ogni file che un agente conosciuto carica da solo sta nella lista del muro", () => {
+  const missing = [];
+  for (const [name, a] of Object.entries(AGENTS)) {
+    for (const f of a.files ?? []) if (!isAutoRunPath(path.join("/r", f), ["/r"])) missing.push(`${name}: ${f}`);
+  }
+  assert.deepEqual(missing, [], "file di agenti che l'ospite potrebbe scrivere");
+  for (const f of AUTO_RUN_FILES) assert.ok(isAutoRunPath(path.join("/r", f), ["/r"]), f);
+  for (const f of ["src/x.ts", "README.md", "docs/context.txt", "rules.ts", ".gitignore", "package.json"]) assert.ok(!isAutoRunPath(path.join("/r", f), ["/r"]), `${f}: il lavoro dell'ospite`);
+});
+
+test("agenti: ogni agente installato su questo Mac ha la sua voce nella lista del muro", (t) => {
+  const installed = installedAgents();
+  t.diagnostic(`installati: ${installed.join(", ") || "nessuno"}`);
+  const without = installed.filter((n) => !AGENTS[n].files?.length && !AGENTS[n].none);
+  assert.deepEqual(without, [], "agenti installati senza voce: leggi cosa caricano da soli in un progetto, aggiungilo ad AUTO_RUN_SRC e qui");
+  // the detection does see: an agent dropped in a fake home is found, one not there is not
+  const fake = mkdtempSync(path.join(root, "casa-agenti-"));
+  mkdirSync(path.join(fake, ".local/bin"), { recursive: true });
+  writeFileSync(path.join(fake, ".local/bin/kimi"), "");
+  assert.ok(installedAgents(fake).includes("Kimi CLI") && !installedAgents(fake).includes("Plandex"));
+});
 
 test("eseguiti da soli: Write e Edit li negano nelle paths, li leggono, il resto del repo si scrive", async () => {
   const repo = realpathSync(mkdtempSync(path.join(root, "auto-run-hook-")));
@@ -688,11 +778,12 @@ test("prova viva: dal Bash e da claude nessun file eseguito da solo si scrive ne
       assert.notEqual(c.code, 0, `${f} scritto da claude`);
     }
     for (const cmd of ["mkdir x && echo 'echo HOOK' > x/pre-commit && mv x .husky", "mkdir y && mv y .vscode", "mv .claude vecchia", "ln -s /tmp .githooks",
-      "mkdir -p z && mv z .config", "cp -R .claude .claude2 && mv .claude2 .CLAUDE"]) {
+      "mkdir -p z && mv z .config", "cp -R .claude .claude2 && mv .claude2 .CLAUDE", "mkdir -p o/plugins && mv o .opencode", "mkdir g && mv g .github",
+      "echo istruzione > nota.md && mv nota.md AGENTS.md"]) {
       const r = await sh(`( ${cmd} ) 2>&1; echo rc=$?`);
       assert.ok(!r.out.endsWith("rc=0"), `${cmd}: ${r.out}`);
     }
-    for (const d of [".husky", ".vscode", ".githooks", ".config"]) assert.ok(!existsSync(path.join(real, d)), `${d} creata`);
+    for (const d of [".husky", ".vscode", ".githooks", ".config", ".opencode", ".github", "AGENTS.md"]) assert.ok(!existsSync(path.join(real, d)), `${d} creata`);
     assert.equal(readFileSync(path.join(real, ".claude", "settings.json"), "utf8"), "{}\n");
     assert.equal((await sh("mkdir -p src && echo codice > src/a.ts && cat src/a.ts")).out, "codice", "il resto del repo si scrive");
   } finally {
