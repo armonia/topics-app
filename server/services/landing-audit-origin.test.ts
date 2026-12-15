@@ -120,6 +120,7 @@ function wiring(card: FakeCard): AuditWiring {
       get: (id) => (id === card.id ? { task: card } : null),
       recordLandingState: (a) => { card.landingState = a.state; return null; },
       listLandingAuditCandidates: () => [card],
+      reopenDoneOffMain: () => false,
     },
     broadcast: () => {},
     backfill: async () => {},
