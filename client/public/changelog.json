@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.137",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/vexing-sapling (card 87663958) (#3687)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "muro degli ospiti a negazione di default, Claude chiuso nel sandbox, cartelle per gruppo (#3621)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.136",
     "date": "2026-12-15",
     "sections": {
