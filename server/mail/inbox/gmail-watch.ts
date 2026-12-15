@@ -33,7 +33,7 @@ export interface GmailWatchOptions {
 
 export const IDLE_MS = 1000;
 
-const abortableSleep = (ms: number, signal: AbortSignal): Promise<void> =>
+const sleepUnlessAborted = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
     if (signal.aborted) return resolve();
     const timer = setTimeout(done, ms);
@@ -60,7 +60,7 @@ export async function runGmailWatch(options: GmailWatchOptions): Promise<void> {
       throw error;
     }
     if (ackIds.length === 0) {
-      await (options.sleep ?? abortableSleep)(options.idleMs ?? IDLE_MS, options.signal);
+      await (options.sleep ?? sleepUnlessAborted)(options.idleMs ?? IDLE_MS, options.signal);
       continue;
     }
     // Ring first: the bell is what matters, and an ack that fails only brings the same notification again.
