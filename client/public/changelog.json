@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.135",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/magic-stable (card 1a943ed3) (#3685)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.134",
     "date": "2026-12-15",
     "sections": {

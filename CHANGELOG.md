@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.135 — 2026-12-15
+
+### Sotto il cofano
+- topics/magic-stable (card 1a943ed3) (#3685)
+
 ## 2.5.134 — 2026-12-15
 
 ### Sotto il cofano
