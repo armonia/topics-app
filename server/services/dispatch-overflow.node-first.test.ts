@@ -82,3 +82,17 @@ describe("tool:ssh only where the machine declares it", () => {
     expect(capabilityWaitReason(missing, null)).toContain("ssh");
   });
 });
+
+describe("MACHINE-33 cloud first with a weekly verdict ok", () => {
+  const first = { ...opts, cloudFirst: true };
+  it("free node and free cloud: the cloud", () => {
+    expect(pickOverflowMachine([node, cloud], first)?.id).toBe("cloud");
+  });
+  it("cloud full: the node", () => {
+    expect(pickOverflowMachine([node, cloud], { ...first, load: (id) => (id === "cloud" ? 8 : 0) })?.id).toBe("node-1");
+  });
+  it("cloud without credit or with a non-Claude model: the node", () => {
+    expect(pickOverflowMachine([node, cloud], { ...first, cloudCredit: false })?.id).toBe("node-1");
+    expect(pickOverflowMachine([node, cloud], { ...first, model: "codex:gpt-5" })?.id).toBe("node-1");
+  });
+});

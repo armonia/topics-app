@@ -15,11 +15,27 @@ import { capabilityWaitReason, missingCapabilities } from "./machine-capabilitie
 import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { createCloudQuotaReader, type CloudQuota } from "./cloud-quota";
 
 export function createOverflow(ctx: DispatcherCtx) {
   const { clock, delegatedPolicy, deps, floorBlockSent, inFlight, log, memoryHeldCards, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds } = ctx.core;
 
   const phantomBranches = new Map<string, Set<string>>();
+  const cloudQuota = deps.cloudQuota ?? createCloudQuotaReader();
+
+  /**
+   * Whether the cloud may be chosen and whether it goes first. The weekly verdict
+   * (`cloud-quota.ts`, the threshold of Jarvis' placement) decides: `ok` = first,
+   * `over` = never, `unknown` (no verdict, read error) = the previous order on the
+   * provider hold alone, so a failed read never strands a card.
+   */
+  function cloudVerdict(): { cloudCredit: boolean; cloudFirst: boolean } {
+    let hold = true;
+    try { hold = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { hold = false; }
+    let quota: CloudQuota = "unknown";
+    try { quota = cloudQuota(); } catch { quota = "unknown"; }
+    return { cloudCredit: hold && quota !== "over", cloudFirst: hold && quota === "ok" };
+  }
 
   /**
    * A card that runs on ANOTHER machine (a paired node, or the Cloud Claude
@@ -89,12 +105,12 @@ export function createOverflow(ctx: DispatcherCtx) {
         return false;
       }
     }
-    let cloudCredit = true;
-    try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
+    const { cloudCredit, cloudFirst } = cloudVerdict();
     const origin = overflowOriginOf(t.projectId);
     // A sleeping node whose last wake failed is no target here either (same rule as the overflow).
     const target = pickReassignTarget(machines.filter((m) => m.id === pinned.id || !wakeFailedAsleep(m)), pinned.id, {
       cloudCredit,
+      cloudFirst,
       githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
       model: t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null),
       load: machineLoad,
@@ -328,13 +344,13 @@ export function createOverflow(ctx: DispatcherCtx) {
     // A card that leaves only through the Mac bridge goes only to the cloud: the bridge serves cloud sessions.
     const cloudOnly = needsMacBridge(card, repo);
     try { machines = deps.overflowMachines().map(withSent).filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, t.requires)); } catch (err) { log("overflow: machine list failed", err); return false; }
-    let cloudCredit = true;
-    try { cloudCredit = deps.cloudCredit?.() ?? (!providerHold() && !providerHold(Date.now(), CLOUD_HOLD_KEY)); } catch { cloudCredit = false; }
+    const { cloudCredit, cloudFirst } = cloudVerdict();
     const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
     // The first beat after a wake: the probe series restarts, so the node is not held by an old backoff.
     for (const m of machines) if (m.kind === "node") wakeProbe.settle(m.id);
     const target = pickOverflowMachine(machines.filter((m) => !wakeFailedAsleep(m)), {
       cloudCredit,
+      cloudFirst,
       githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
       // The model the run would use: the card's, else the board's (`auto` = no choice).
       model: wantedModel,
