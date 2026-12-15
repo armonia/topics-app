@@ -208,8 +208,18 @@ test.describe("Command Palette, opening and typing", () => {
         ids.push(t.id);
       }
       await goToApp(page);
+      // The message search leaves 300 ms after the query and, while it runs, a
+      // "Messages" heading with a spinner sits at the end of the list. It finds
+      // nothing here, so its answer removes that heading: the list loses 28 px
+      // and a list scrolled to its end is clamped up by as much, with no rename
+      // involved. On a loaded runner that answer landed between the read of the
+      // bottom and the read after the rename (841 -> 813, every retry). The
+      // search has to be over before the finger scroll is taken.
+      const searched = page.waitForResponse((r) => r.url().includes("/api/search") && r.request().postDataJSON()?.query === prefix);
       await commandPalettePage.search(prefix);
       await expect(commandPalettePage.overlay.getByRole("option", { name: new RegExp(`${prefix}-00`) })).toBeAttached();
+      await searched;
+      await expect(commandPalettePage.overlay.locator("[data-spinner]"), "the message search is over").toHaveCount(0);
       // A phone marks no row as selected (MOBILE-CHROME-13): the row a tap or ↵
       // would reach first is the one at index 0, so that is the anchor read.
       const first = commandPalettePage.overlay.locator('[role="option"][data-cmd-idx="0"]');
