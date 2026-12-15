@@ -149,6 +149,8 @@ export interface LandingAuditDeps {
   record: (taskId: string, state: LandingState, checkedAt: string) => void;
   /** Called once per task that flipped INTO `unlanded` — the human must see it. */
   onNewlyUnlanded?: (task: AuditTask) => void;
+  /** Called on EVERY pass for a done card measured `unlanded`: the caller decides whether to reopen it. */
+  onDoneUnlanded?: (task: AuditTask, repoPath: string) => Promise<void>;
   /** Previous verdict, to detect the edge into `unlanded`. */
   previousState: (taskId: string) => LandingState | null;
   now: () => string;
@@ -248,6 +250,7 @@ export async function auditLandings(deps: LandingAuditDeps): Promise<LandingAudi
         );
         deps.onNewlyUnlanded?.(task);
       }
+      if (state === "unlanded" && task.status === "done" && repo) await deps.onDoneUnlanded?.(task, repo);
     } catch (err) {
       summary.unverifiable += 1;
       deps.log(`[landing-audit] error on ${task.id}: ${(err as Error)?.message ?? err}`);
