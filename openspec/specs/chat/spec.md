@@ -6801,6 +6801,22 @@ suonare, come fa un browser con una scheda in secondo piano.
 - **WHEN** la persona passa a un'altra scheda o topic
 - **THEN** alla pagina non arriva nessuna pausa
 
+### Requirement: CHAT-BROWSER-05 — Chiudere una scheda ferma la sua pagina
+
+Chiudere UNA scheda della finestra browser di una topic con la sua X SHALL fermare l'audio
+e i video di quella pagina, e SHALL lasciare la finestra e le altre schede dove sono. Sul
+motore nativo la vista della scheda chiusa SHALL essere chiusa (distrutta), non solo nascosta.
+
+#### Scenario: una scheda che suona, poi la sua X
+- **GIVEN** una finestra con due schede, la prima riproduce un audio vero
+- **WHEN** la persona chiude la prima scheda con la sua X
+- **THEN** nessun media suona più e la seconda scheda resta nella finestra
+
+#### Scenario: la vista nativa della scheda chiusa viene chiusa
+- **GIVEN** una scheda con la sua vista nativa aperta
+- **WHEN** la scheda viene chiusa (il suo pannello si smonta)
+- **THEN** la shell riceve `browser_close` per quella vista
+
 ### Requirement: CHAT-COMPACT-05 — La compattazione compra margine, non pochi giri
 
 Sul motore nativo una compattazione SHALL riportare la conversazione abbastanza

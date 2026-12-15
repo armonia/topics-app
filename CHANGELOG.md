@@ -2,6 +2,36 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.134 — 2026-12-15
+
+### Sotto il cofano
+- Limiti dei progetti in %: base fissa sulla settimana di un account (#3682)
+
+## 2.5.133 — 2026-12-15
+
+### Sotto il cofano
+- Revert "board: topics/limpid-hedge (card 8366b92b) (#3641)" (#3647)
+- Il ruolo del principale ha una sola fonte, la lease quando è configurata (T23) (#3639)
+- topics/hushed-guild (card 5f572718) (#3645)
+- Card senza progetto: una chat senza progetto le crea, «Sposta su…» offre «Senza progetto» (#3634)
+- topics/limpid-crane (card 84e17126) (#3626)
+- topics/shaggy-flint (card c3e35f8a) (#3654)
+- topics/winter-finch (card 14c58dfd) (#3661)
+- topics/arctic-totem (card 5837be63) (#3591)
+- topics/small-finch (card 4c74a3e9) (#3666)
+- topics/meager-puzzle (card 31f9b46b) (#3662)
+- topics/lustrous-scribble (card b3a53f78) (#3646)
+- WhatsApp, Discord e cron del principale seguono la lease su R2 (T23) (#3665)
+- Broker offload JIT, tunnel ssh e dead man's switch dietro machines.offload_config (#3643)
+- topics/vibrant-lyre (card aeb2c71f) (#3651)
+- topics/lambent-pillar (card fe2cb986) (#3671)
+- topics/meek-fin (#3585)
+- Lo sweep di origin non cancella più un ramo riusato da lavoro vivo (#3681)
+- un lavoro in corso non attira più nel suo thread ogni messaggio della stessa persona (#3683)
+- topics/hushed-mantle (card 1e158148) (#3637)
+- misura F0.4, il cx53 fisso conviene (24 h di campioni) (#3684)
+- topics/slender-queen (card b1931ea3) (#3655)
+
 ## 2.5.132 — 2026-12-15
 
 ### Sotto il cofano
