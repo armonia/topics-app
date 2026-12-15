@@ -18,6 +18,12 @@
  * There is no timer: holding is the safe side, one writer only. The way out is
  * by hand, from the interface or `bun run primary release`, and the hold is
  * visible while it lasts (`bootHoldStatus`, the `primary:hold` event).
+ *
+ * With the primary lease configured (track T22, MACHINE-26) the hold waits for
+ * the lease instead of the nodes: nodes that sleep never answer, so waiting for
+ * them would stop the board at every restart. The hold ends as soon as the
+ * lease is renewed with `If-Match` (`startLeaseBootHold`); with the store
+ * silent it stays, and the same way out by hand is the "write anyway".
  */
 import type { PrimaryHoldNode, PrimaryHoldStatus } from "../../shared/primary-hold";
 import {
@@ -103,6 +109,8 @@ export interface BootHoldDeps {
   /** The hold started or ended: tell the interface. */
   onChange: (status: PrimaryHoldStatus) => void;
   log?: (line: string) => void;
+  /** Told when a person ends the hold by hand (the lease turns it into its "write anyway"). */
+  onReleasedByHand?: () => void;
 }
 
 let tracker: { deps: BootHoldDeps; confirmed: Set<string> } | null = null;
@@ -145,9 +153,24 @@ export function noteNodeAnswer(url: string, headers: Headers): void {
   if (bootHoldDecision(tracker.deps.pairedNodes().map(toNode), tracker.confirmed).release) endBootHold("every paired node confirmed");
 }
 
+/**
+ * With the lease configured: hold every write until the lease is renewed, whatever the epoch and
+ * whoever is paired. No node is awaited; `releaseBootHoldForLease` ends it.
+ */
+export function startLeaseBootHold(deps: Pick<BootHoldDeps, "role" | "onChange" | "log" | "onReleasedByHand">): void {
+  startBootHold({ ...deps, pairedNodes: () => [], nodeFor: () => null });
+}
+
+/** The lease was renewed with `If-Match`: this server writes as the primary. */
+export function releaseBootHoldForLease(): void {
+  if (!isBootHoldActive()) return;
+  endBootHold("the lease was renewed on the store");
+}
+
 /** The way out by hand (interface or `bun run primary release`). False when there was no hold. */
 export function releaseBootHoldByHand(): boolean {
   if (!isBootHoldActive()) return false;
+  tracker?.deps.onReleasedByHand?.();
   endBootHold("ended by hand");
   return true;
 }
