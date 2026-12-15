@@ -9,6 +9,32 @@ import { UNASSIGNED_PROJECT_ID, commentAsksHuman } from "./shared-constants";
 import type { QueueRank } from "./shared-types";
 import type { SharedCore } from "./shared-core";
 
+/**
+ * The open queue `rankQueue` ranks a card against: bound to
+ * (UNASSIGNED_PROJECT_ID, now as ISO). Exported for the query-plan test in
+ * `server/routes/board-list.size.test.ts`.
+ *
+ * The unary `+` keeps `archived` and `parent_task_id` off the index choice, so
+ * the read starts from the few `todo` rows (idx_tasks_status). Without planner
+ * stats SQLite took idx_tasks_archived, with them idx_tasks_parent (stats count
+ * every NULL as one key): both walk nearly every task. Measured on the
+ * board-list size fixture (9,000 tasks): 7.1-7.6 ms -> 0.45 ms, same rows.
+ */
+export const RANK_QUEUE_SQL = `SELECT t.priority AS priority, t.created_at AS created_at
+     FROM tasks t
+     LEFT JOIN board_settings bs ON bs.project_id = t.project_id
+    WHERE +t.archived = 0 AND t.status = 'todo'
+      AND +t.parent_task_id IS NULL
+      AND t.project_id != ?
+      AND t.assigned_topic_id IS NULL
+      AND t.dispatch_attempts < COALESCE(bs.dispatch_retry_cap, 2)
+      AND (t.dispatch_deferred_until IS NULL OR t.dispatch_deferred_until <= ?)
+      AND t.scheduled_by IS NULL
+      AND (t.blocked_by_task_id IS NULL OR EXISTS (
+             SELECT 1 FROM tasks bk
+              WHERE bk.id = t.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1)))
+    ORDER BY t.priority DESC, t.created_at ASC`;
+
 export type SharedCardRead = ReturnType<typeof createSharedCardRead>;
 
 export function createSharedCardRead(db: Database, { idParam, rowToComment }: SharedCore) {
@@ -248,27 +274,7 @@ function cardCommentContent(content: string, max: number): string {
 
 
 function rankQueue(nowIso: string): QueueRank {
-    // The unary `+` keeps `archived` and `parent_task_id` off the index choice,
-    // so the read starts from the few `todo` rows (idx_tasks_status). Without
-    // planner stats SQLite took idx_tasks_archived, with them idx_tasks_parent
-    // (stats count every NULL as one key): both walk nearly every task. Measured
-    // on the board-list size fixture (9,000 tasks): 7.1-7.6 ms -> 0.45 ms, same rows.
-    const rows = db.query(
-      `SELECT t.priority AS priority, t.created_at AS created_at
-         FROM tasks t
-         LEFT JOIN board_settings bs ON bs.project_id = t.project_id
-        WHERE +t.archived = 0 AND t.status = 'todo'
-          AND +t.parent_task_id IS NULL
-          AND t.project_id != ?
-          AND t.assigned_topic_id IS NULL
-          AND t.dispatch_attempts < COALESCE(bs.dispatch_retry_cap, 2)
-          AND (t.dispatch_deferred_until IS NULL OR t.dispatch_deferred_until <= ?)
-          AND t.scheduled_by IS NULL
-          AND (t.blocked_by_task_id IS NULL OR EXISTS (
-                 SELECT 1 FROM tasks bk
-                  WHERE bk.id = t.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1)))
-        ORDER BY t.priority DESC, t.created_at ASC`,
-    ).all(UNASSIGNED_PROJECT_ID, nowIso) as Array<{ priority: number; created_at: string }>;
+    const rows = db.query(RANK_QUEUE_SQL).all(UNASSIGNED_PROJECT_ID, nowIso) as Array<{ priority: number; created_at: string }>;
     // Il confronto in JS è lo stesso di SQLite: `created_at` è ISO-8601 ASCII e
     // la collazione di default è BINARY, quindi `<` sulle stringhe ordina come
     // l'`ORDER BY` che ha appena prodotto queste lines.

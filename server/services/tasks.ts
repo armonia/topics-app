@@ -40,7 +40,7 @@ import { allWideRows } from "../lib/wide-rows";
 import type { Task, CreateTaskInput, ListTasksInput } from "./task-shapes";
 import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
-import { createListFilter } from "./tasks/list-filter";
+import { createListQueries } from "./tasks/list-filter";
 import { readBoardSettingsRow } from "./board-settings-row";
 
 import { withCardAttention } from "../attention/card-sync";
@@ -229,7 +229,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     } catch { return null; } // reduced schema without the column: no rule
   }
 
-  const listFilter = createListFilter(db, idParam);
+  const listQueries = createListQueries(db, idParam);
 
   const service: TaskService = {
     ...createCommentsMethods(db, opts, shared),
@@ -366,41 +366,19 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     },
 
     list(input: ListTasksInput): Task[] {
-      const filter = listFilter(input);
-      if (!filter) return [];
-      const { clauses, params } = filter;
-      // The cap on `done` (see ListTasksInput.doneLimit) is a subselect and not
-      // a slice in JS: rows dropped here are rows SQLite never hydrates and the
-      // wire never carries. The subselect repeats EVERY cut of this list, so it
-      // picks the N most recent among the rows the list would return: with only
-      // the project id, a merged child board lost all its closed cards and the
-      // done steps the roots cut drops ate into the N.
-      // The subselect binds the family through json_each (see FamilyBinding).
-      if (input.doneLimit !== undefined && input.doneLimit >= 0) {
-        const { clauses: doneClauses, params: doneParams } = listFilter(input, "json")!;
-        const doneWhere = [...doneClauses, "status = 'done'"].join(" AND ");
-        clauses.push(
-          `(status != 'done' OR id IN (
-              SELECT id FROM tasks WHERE ${doneWhere}
-               ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?))`,
-        );
-        params.push(...doneParams, input.doneLimit);
-      }
-      const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-      // project scope → board order (status then kanban_order); global feed → recency.
-      const order = input.scope === "all" ? "updated_at DESC" : "kanban_order ASC";
+      const query = listQueries.list(input);
+      if (!query) return [];
       // `allWideRows` and not `.all()`: the projection is wider than the 62
       // columns past which bun:sqlite builds each row object four times slower.
       const { sql: columns, names } = listColumns(input.withDescription === true);
-      const rows = allWideRows(db.query(`SELECT ${columns} FROM tasks ${where} ORDER BY ${order}`), names, ...params) as any[];
+      const rows = allWideRows(db.query(`SELECT ${columns} FROM tasks ${query.where} ORDER BY ${query.order}`), names, ...query.params) as any[];
       return withSubtaskCounts(rowsToTasks(rows));
     },
 
     countDone(input: ListTasksInput): number {
-      const filter = listFilter({ ...input, doneLimit: undefined });
-      if (!filter) return 0;
-      const where = [...filter.clauses, "status = 'done'"].join(" AND ");
-      const row = db.query(`SELECT COUNT(*) AS n FROM tasks WHERE ${where}`).get(...filter.params) as { n: number } | null;
+      const query = listQueries.countDone(input);
+      if (!query) return 0;
+      const row = db.query(`SELECT COUNT(*) AS n FROM tasks ${query.where}`).get(...query.params) as { n: number } | null;
       return row?.n ?? 0;
     },
 

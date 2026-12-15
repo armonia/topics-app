@@ -12,13 +12,14 @@
  *    say how many older ones it is not showing and fetch them on request.
  *    Without the parameter the list is complete, as it always was: an older
  *    client that does not know about the cap keeps every card it had.
- *  - Every row goes through `toFeedTask`, the fields no client code reads
- *    (`shared/board-feed.ts`, guarded by `tests/unit/board-feed-fields.test.ts`).
+ *  - Every row goes through `toProjectListTask`, which drops the fields no reader
+ *    takes off this list (`shared/board-feed.ts`, guarded by
+ *    `tests/unit/board-feed-fields.test.ts`).
  */
 import type { TaskService } from "../services/tasks-service-types";
 import type { ListTasksInput } from "../services/task-shapes";
 import type { TaskStatus } from "../../shared/board-base";
-import { toFeedTask } from "../../shared/board-feed";
+import { toProjectListTask } from "../../shared/board-feed";
 
 /** The highest cap a caller may ask for; above it, ask for the whole list. */
 const MAX_DONE_LIMIT = 5000;
@@ -51,7 +52,7 @@ export function boardListBody(svc: TaskService, q: BoardListQuery): { tasks: obj
     archived: q.archived,
     doneLimit: q.doneLimit,
   };
-  const tasks = svc.list(input).map(toFeedTask);
+  const tasks = svc.list(input).map(toProjectListTask);
   if (q.doneLimit === undefined) return { tasks };
   return { tasks, doneTotal: svc.countDone(input) };
 }
