@@ -3941,7 +3941,6 @@ const EN = {
   'projectPause.detail.limitPoints': "It used {spent}% in 24 hours, the cap is {limit}%. The percentage is of one account's week. No new turns start until you choose.",
   'projectPause.detail.limit': "You used {used}% of this project's limit (% of one account's week). No new turns start until you choose.",
   'projectPause.extend.pick': 'New cap over 24 hours:',
-  'projectPause.extend.choice': '{points}%',
   'projectPause.detail.hold': 'Held until midnight, whatever the usage.',
   'projectPause.when.hold': 'Starts again on its own at midnight, or now with Continue.',
   'projectPause.when.limit': 'Starts again at the quota reset, or now with Continue.',

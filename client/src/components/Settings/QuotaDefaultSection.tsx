@@ -14,8 +14,8 @@ function stepLabel(unit: QuotaLimitUnit, v: number): string {
 
 /**
  * QUOTA LIMIT, DEFAULT: the unit and the number a project gets when nobody has
- * set its own from the project menu. Empty settings work: 10 percent of the
- * day's quota.
+ * set its own from the project menu. Empty settings work: 10 percent of one
+ * account's week.
  */
 export function QuotaDefaultSection() {
   const t = useT();

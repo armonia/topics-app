@@ -20,8 +20,7 @@ test('the detail line carries the usage, the cap, and the base of the percentage
   expect(text).toContain('La percentuale è sulla settimana di un account.');
 });
 
-test('each extend choice is the new cap as a percentage', () => {
-  expect(t('projectPause.extend.choice', 'it', { points: '2,4' })).toBe('2,4%');
+test('the extend question asks for the new cap in 24 hours', () => {
   expect(t('projectPause.extend.pick', 'it')).toBe('Nuovo tetto nelle 24 ore:');
 });
 
@@ -44,13 +43,14 @@ test("no projectPause, projectQuota or quotaDefault string names today's share",
   }
 });
 
-test('the rendered strip shows the usage, the cap and the day quota, with no points wording', () => {
+test('the rendered strip shows the usage, the cap and the base of the percentage, with no points wording', () => {
   const path = '/tmp/some-project';
   resetProjectPauses();
   applyProjectPause({ projectId: boardIdForPath(path), paused: true, reason: 'limit', limit: 1.2, points24h: 1.4, measureUnit: 'points' });
   const html = renderToStaticMarkup(<ProjectPauseStrip projectPath={path} surface="chat" />);
   expect(html).toMatch(/1[.,]4% usato su un tetto di 1[.,]2%/);
   expect(html).toContain('sulla settimana di un account');
+  expect(html).toContain('100%'); // each extend choice is the new cap as a percentage
   expect(html).not.toMatch(/punti|points/i);
   resetProjectPauses();
 });

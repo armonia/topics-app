@@ -4291,7 +4291,6 @@ const IT: Dict = {
   'projectPause.failed': 'Server non raggiungibile. Riprova.',
   'projectPause.continue': 'Continua',
   'projectPause.extend.pick': 'Nuovo tetto nelle 24 ore:',
-  'projectPause.extend.choice': '{points}%',
   'projectPause.hold': 'Pausa fino a domani',
   'projectPause.meter': 'in pausa',
   'weeklyBudget.meter': '{used}% di {cap}%',
