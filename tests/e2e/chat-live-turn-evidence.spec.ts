@@ -16,6 +16,11 @@ import { E2E_HOME } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
 
+// Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants
+// these four widths committed as the visual proof of the chat surfaces this card touched.
+const SHOTS = "test-results/visual-proof";
+const PROOF_WIDTHS = [375, 768, 1440, 3440] as const;
+
 hermetic(test);
 test.use({ video: "on", viewport: { width: 1280, height: 800 } });
 
@@ -73,5 +78,12 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     await expect(dock).toHaveCount(0);
     await expect(page.getByTestId("reasoning-body").last()).toContainText("Step 30");
     await page.screenshot({ path: info.outputPath("3-after.png") });
+
+    // The finished turn, reasoning still open, at the four widths of the visual proof.
+    for (const width of PROOF_WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByTestId("reasoning-body").last()).toContainText("Step 30");
+      await page.screenshot({ path: `${SHOTS}/live-turn-${width}.png` });
+    }
   });
 });
