@@ -40,6 +40,7 @@ export interface AuditWiring {
     get(id: string): { task: AuditTask & { landingState: LandingState | null; status?: string } } | null | undefined;
     recordLandingState(a: { taskId: string; state: LandingState; checkedAt: string }): unknown;
     listLandingAuditCandidates(): AuditTask[];
+    reopenDoneOffMain(a: { taskId: string; reason: string }): boolean;
   };
   broadcast(msg: unknown): void;
   /** La passata di backfill, che gira PRIMA dell'audit. */
@@ -231,6 +232,20 @@ function landingAuditDeps(deps: AuditWiring, listCandidates: () => AuditTask[], 
             const fresh = deps.svc.get(task.id)?.task;
             if (fresh) deps.broadcast({ type: "task:updated", projectId: task.projectId, task: fresh });
           } catch (err) { console.warn("[landing-audit] comment failed", err); }
+        }
+      : undefined,
+    // A card in Done whose work is measured outside main, with its branch still there to land, goes back
+    // to review with the reason. A pruned branch stays closed: nothing is left to land.
+    onDoneUnlanded: announce
+      ? async (task: AuditTask, repoPath: string) => {
+          if (!task.deliveryBranch || !(await branchExistsInRepo(repoPath, task.deliveryBranch))) return;
+          const reopened = deps.svc.reopenDoneOffMain({
+            taskId: task.id,
+            reason: `Riaperta in review: il ramo \`${task.deliveryBranch}\` non è su main (verificato sul repo) e il lavoro è ancora lì. Landalo, o archivia la card se va scartato.`,
+          });
+          if (!reopened) return;
+          const fresh = deps.svc.get(task.id)?.task;
+          if (fresh) deps.broadcast({ type: "task:updated", projectId: task.projectId, task: fresh });
         }
       : undefined,
     now: () => new Date().toISOString(),

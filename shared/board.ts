@@ -46,6 +46,22 @@ export interface CodeToLandEvidence {
 }
 
 /**
+ * Would closing this card as `done` park or lose its work? True for a branch that is not on main
+ * (on the local main only counts as landed; `unpushed` is that case, as in `hasCodeToLand`). A branch verified empty (`deliveryFilesChanged === 0`)
+ * has no code to lose. Enforced in the service for every actor; with the merge switch on, the PATCH
+ * holds the card in review and lands it instead of reaching this refusal.
+ */
+export function doneBlockedByBranch(task: CodeToLandEvidence): boolean {
+  if (!task.deliveryBranch) return false;
+  if (task.landingState === "landed" || task.landingState === "superseded" || task.landingState === "unpushed") return false;
+  // No session on the card: no land can be run for it (same reading as `hasCodeToLand`), so it never waits for one.
+  if (task.assignedTopicId === null) return false;
+  // Nothing measured and no commit of its own: a verified-empty branch has no code to lose.
+  if (task.deliveryFilesChanged == null && !task.deliveryCommit) return false;
+  return task.deliveryFilesChanged !== 0;
+}
+
+/**
  * Is there code on this card's branch that a land would still bring to main? One answer for the
  * client (does it draw the land button) and the server (does approve wait for the land), so an
  * approve never leaves a card in review with a button nobody sees.
