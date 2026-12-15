@@ -1364,12 +1364,18 @@ feed. Measured on 2026-12-15 against the real database: the topics-app board
 answered 5.19 MB for 2,102 rows, 2,041 of them closed, and its compressed
 answer still took 858 ms at the 95th percentile from a remote primary.
 
-#### Scenario: a board the size of the real one stays light and fast
+#### Scenario: a board the size of the real one stays light
 - **GIVEN** a synthetic database of 9,000 tasks with the production indexes, one board holding 2,040 closed and 60 open root cards plus a merged child board
-- **WHEN** the route body is built 50 times with `doneLimit=120`
+- **WHEN** the route body is built with `doneLimit=120`
 - **THEN** every open card SHALL be in it, the closed ones SHALL be the 120 most recent, and `doneTotal` SHALL count them all
 - **AND** no row SHALL carry a field listed in `shared/board-feed.ts`
-- **AND** the gzip answer SHALL be at most 300 KB and the 95th percentile of the build time at most 60 ms
+- **AND** the answer SHALL be at most 512 KB raw and 300 KB gzip
+- **AND** the list and its done count SHALL reach the tasks table through the project indexes, never a full scan, and the queue rank SHALL start from the `todo` rows (EXPLAIN QUERY PLAN)
+
+The time is not asserted here: on a loaded runner the same build measured ten
+times its idle figure, so a time bar in CI would fail at random. The latency is
+measured end to end, from the client to a remote primary, by F0.2 of the
+`nodo-principale-a-mano` change.
 
 ### Requirement: DBSLOW-01 — A statement that holds the loop names itself in the log
 
