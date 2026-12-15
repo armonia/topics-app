@@ -93,17 +93,10 @@ describe("a known cause is cured", () => {
     expect(h.svc.get("s")?.task.parentTaskId).toBe("p");
   });
 
-  test("a step whose parent is parked in backlog is detached too", () => {
-    const h = setup(); h.card("p", null, "backlog"); h.card("s");
-    h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
-    expect(h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF)).toEqual([{ key: "parent-idle:s", outcome: "cured" }]);
-    expect(h.svc.get("s")?.task.parentTaskId ?? null).toBeNull();
-  });
-
-  test("a step whose parent is todo with a failed dispatch is detached", () => {
-    const h = setup(); h.card("p", null, "todo"); h.card("s");
-    h.db.query("UPDATE tasks SET dispatch_state = 'failed', dispatch_attempts = 2 WHERE id = 'p'").run();
-    h.db.query("UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'").run();
+  test.each([["backlog", ""], ["todo", ", dispatch_state = 'failed', dispatch_attempts = 2"]])("a step whose parent is parked (%s %s) is detached too", (status, extra) => {
+    const h = setup(); h.card("p", null, status as "backlog"); h.card("s");
+    h.db.query(`UPDATE tasks SET parent_task_id = 'p' WHERE id = 's'`).run();
+    if (extra) h.db.run(`UPDATE tasks SET id = id${extra} WHERE id = 'p'`);
     expect(h.cures.run(sample([stuck("s", "parent-idle")]), T, OFF)).toEqual([{ key: "parent-idle:s", outcome: "cured" }]);
     expect(h.svc.get("s")?.task.parentTaskId ?? null).toBeNull();
   });
