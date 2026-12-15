@@ -221,6 +221,11 @@ export function createTopicUpdateRoutes(
         if (body.muted !== undefined && body.muted !== null) {
           topic.muted = body.muted === true;
         }
+        // Listed under its project even with no tab (migration 20261214203457).
+        // Boolean only; null/undefined leaves it alone. Pure metadata.
+        if (body.listed !== undefined && body.listed !== null) {
+          topic.listed = body.listed === true;
+        }
         if (body.disabledContextSources !== undefined) topic.disabledContextSources = body.disabledContextSources;
         // worktreeId update (Phase A · TOPIC-WT-01). NULL = clear binding.
         if (body.worktreeId !== undefined) {
