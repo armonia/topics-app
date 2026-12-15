@@ -25,3 +25,15 @@ describe("topics vis", () => {
     expect((await runVis(["diff"])).code).toBe(2);
   });
 });
+
+describe("topics vis watch and giuria", () => {
+  test("watch and giuria without arguments print usage", async () => {
+    expect((await runVis(["watch"])).code).toBe(2);
+    expect((await runVis(["giuria"])).code).toBe(2);
+  });
+  test("giuria --help is reachable", async () => {
+    const r = await runVis(["giuria", "--help"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("--atteso");
+  });
+});
