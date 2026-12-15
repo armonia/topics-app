@@ -63,7 +63,7 @@ const homes = readHomes(scope.dirs.slice(1));
 
 const ghSb = path.join(dir, `gh-${process.pid}.sb`);
 writeFileSync(ghSb, ghProfile({ dirs: scope.dirs, state: dir }), { mode: 0o600 });
-const broker = await startBroker({ ghProfile: ghSb, stateDir: dir, note, dirs: scope.dirs, homes });
+const broker = await startBroker({ ghProfile: ghSb, stateDir: dir, note, dirs: scope.dirs, homes, branchesFile: path.join(home, "guest-branches.json") });
 
 const SHIM = `#!/bin/sh
 # jarvis-channels nei turni di gruppo: c'è solo \`send\`, verso la chat del turno, e lo esegue il ponte

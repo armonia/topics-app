@@ -11,6 +11,11 @@ Il servizio che tiene Jarvis su WhatsApp, Discord (Jarvis e Visione) e Telegram,
   entrambi (nessun token, identità git di Jarvis). A fine giro il sorvegliante ferma ogni processo rimasto nei profili del
   giro (`detach_run::reap_sandboxed`, col segno in `<stato>/guest-marks/`), anche staccato con `nohup` o `setsid`.
   Il broker di git e gh (`tools/broker.mjs`) dà il token solo per i repo del gruppo (l'origin delle sue `paths`).
+  La PR è obbligatoria (16/12): un push crea solo rami nuovi, o manda avanti un ramo creato da un ospite (annotato in
+  `<stato>/guest-branches.json` quando GitHub conferma la creazione); mai il ramo principale (letto da GitHub), un ramo
+  protetto o del proprietario, tag o altri riferimenti, cancellazioni, storia riscritta (`--force`, `+refspec`: il
+  broker legge i commit del pack e vuole il vecchio in cima ai loro antenati). `gh pr merge` e `gh api` non passano.
+  Prova: `node --test tools/broker.test.mjs` (anche in CI), con git vero verso un GitHub finto.
   Le righe `MEDIA:` dei turni murati non diventano mai allegati (in `send` si tolgono, nel testo finale restano testo): i file degli ospiti partono solo da `jc s --file`.
 - Acme bridge per conto di chi scrive: nel muro c'è `quadra catalogo` / `quadra <strumento> '{json}'`; il ponte (`tools/quadra.mjs`) firma col segreto del Portachiavi `quadra/agent-caller-jarvis`, agisce come il mittente del turno e solo in privato. Indirizzo in `JARVIS_QUADRA_URL`: senza, «non configurato».
 - Cartelle degli ospiti (13/12): il muro è a elenco di cartelle PERMESSE (`tools/guest-policy.mjs`). Un turno murato lavora in `<stato>/guest/<canale>-<chat>/` (creata al primo turno, è la sua cwd, con `.tmp` per i file temporanei; l'unica dove scrive) e legge le `rules.groups[].paths` del suo gruppo (`["~/Projects/<cartella>"]`); legge gli allegati del suo turno file per file. Vale per gli strumenti di file (wall.mjs, percorsi risolti) e per Bash (sandbox-exec: lettura e scrittura negate di default, aperti solo i percorsi di sistema per eseguire i programmi). `send --file` manda solo da lì. Una cartella fuori dalla home, nascosta (`~/.claude`, `~/.topics`, …), in `~/Library`, che apre `~/Projects` intero o contiene (o sta dentro) codice che gira fuori dal muro (servizio, strumenti, binario, group-guard) ferma il turno (`engine::path_refusal`).
