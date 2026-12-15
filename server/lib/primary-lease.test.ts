@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { CLOCK_BOOTTIME, clocksFor, systemClocks, type ElapsedClocks } from "./primary-lease-clocks";
+import { clocksFor, systemClocks, type ElapsedClocks } from "./primary-lease-clocks";
 import {
   createS3LeaseStore, leaseConfigFromEnv, parseLeaseObject, signS3Request,
   type LeaseObject, type LeaseRead, type LeaseStore, type LeaseWrite, type WriteCondition,
@@ -25,8 +25,9 @@ import { isBootHoldActive } from "./primary-role";
 
 // --- Fakes -------------------------------------------------------------------
 
-/** Linux `clock_gettime` id of the clock that stops during a suspend. */
+/** Linux `clock_gettime` ids, written here as the kernel defines them, not imported: the module's constant is under test. */
 const CLOCK_MONOTONIC = 1;
+const CLOCK_BOOTTIME = 7;
 
 /** One machine's kernel clocks. `run` is time passing with the system awake. */
 class FakeMachine {
@@ -66,6 +67,8 @@ class FakeView implements LeaseStore {
   writes: Array<{ lease: LeaseObject; condition: WriteCondition; outcome: string }> = [];
   events: string[] = [];
   afterRead: (() => Promise<void>) | null = null;
+  /** Runs once before the next read is served: time spent by the request on its way in. */
+  beforeRead: (() => Promise<void>) | null = null;
   beforeWrite: (() => Promise<void>) | null = null;
   constructor(private readonly bucket: FakeBucket, private readonly machine: FakeMachine) {}
   private decide(op: "read" | "write"): Mode { return typeof this.mode === "function" ? this.mode(op) : this.mode; }
@@ -74,6 +77,9 @@ class FakeView implements LeaseStore {
     this.reads.push(this.machine.boot);
     if (mode === "down") throw new Error("unreachable");
     if (mode === "slow") this.machine.run(STORE_TIMEOUT_MS + 1_000);
+    const before = this.beforeRead;
+    this.beforeRead = null;
+    if (before) await before();
     this.events.push("r2_read");
     const o = this.bucket.object;
     const result: LeaseRead = o ? { kind: "found", etag: o.etag, lease: { ...o.lease } } : { kind: "missing" };
@@ -205,6 +211,32 @@ describe("MACHINE-26 orologi sfasati di 10 secondi", () => {
     expect(lastServerPrimaryAt).toBeLessThan(LEASE_MS);
     expect(now - lastServerPrimaryAt).toBeGreaterThanOrEqual(MARGIN_MS);
     expect(s.lease.checkEffect("db_write").ok).toBe(false);
+  });
+
+  test("a read of 9.8 s and a +4.9 s step of the claimer's wall clock still leave a margin between the holder's last valid instant and the claim", async () => {
+    const { bucket, server, mac } = serverAtEpoch3();
+    const s = await bootHolder(bucket, server); // renewal mark at t = 0, next renewal at 60 s
+    await runFor(50_200, [server, mac], [s.lease], 100);
+    let now = 50_200;
+    let lastServerPrimaryAt = -1;
+    const view = bucket.view(mac);
+    // The Mac's first read leaves at 50.2 s and is served at 60 s, right after the server's
+    // last renewal; then the server dies. The answer is back at 60 s.
+    view.beforeRead = async () => {
+      server.run(9_800); mac.run(9_800); now += 9_800;
+      await s.lease.tick();
+    };
+    let stepped = false;
+    const sleep = async (ms: number) => {
+      server.run(ms); mac.run(ms); now += ms;
+      if (s.lease.isPrimary()) lastServerPrimaryAt = now;
+      if (!stepped && now >= 100_000) { mac.jumpWall(4_900); stepped = true; }
+    };
+    const claim = await claimPrimaryLease({ store: view, clocks: mac.clocks, machineId: "mac", sleep, pollMs: 100 });
+    expect(claim.ok).toBe(true);
+    expect(s.view.writes.filter((w) => w.outcome === "written")).toHaveLength(2); // boot and the 60 s renewal
+    expect(lastServerPrimaryAt).toBeGreaterThan(60_000 + LEASE_MS - 1_000);
+    expect(now - lastServerPrimaryAt).toBeGreaterThanOrEqual(MARGIN_MS);
   });
 
   test("a step of the claimer's own wall clock during the wait starts the wait over", async () => {
@@ -418,6 +450,27 @@ describe("MACHINE-26 rischio accettato: pausa dall'host fra lettura e invio", ()
   });
 });
 
+describe("MACHINE-26 lettura lenta che si sovrappone a un rinnovo", () => {
+  test("a confirm read served before the holder's own renewal and answered after it does not retire the holder", async () => {
+    const { bucket, server } = serverAtEpoch3();
+    const s = await bootHolder(bucket, server);
+    await runFor(55_000, [server], [s.lease]);
+    const before = bucket.object!.etag;
+    // The read is served now; while its answer travels, the 60 s renewal lands.
+    s.view.afterRead = async () => { server.run(5_000); await s.lease.tick(); };
+    let cronRan = false;
+    const cron = await s.lease.runCron(() => { cronRan = true; });
+    expect(bucket.object!.etag).not.toBe(before);
+    expect(cron).toEqual({ ran: false, reason: "not_confirmed_on_store" });
+    expect(cronRan).toBe(false);
+    expect(s.retired).toEqual([]);
+    await runFor(15 * 60_000, [server], [s.lease]);
+    expect(s.lease.status().phase).toBe("holding");
+    expect(s.lease.isPrimary()).toBe(true);
+    expect((await s.lease.runCron(() => { cronRan = true; })).ran).toBe(true);
+  });
+});
+
 describe("MACHINE-26 R2 lento per il server", () => {
   /** Writes fail except the fourth one after boot; reads answer. */
   async function slowStore() {
@@ -473,6 +526,41 @@ describe("MACHINE-26 R2 lento, Mac spento, R2 torna", () => {
     const resume = s.view.writes.find((w) => w.outcome === "written" && w.lease.epoch === 4)!;
     expect(resume.condition).toEqual({ ifMatch: lastSeen });
     expect(s.alarms.some((a) => a.kind === "resumed")).toBe(true);
+  });
+
+  test("writes that land on the store but answer after the timeout: once the store is healthy for a window the server is the primary again", async () => {
+    const { bucket, server } = serverAtEpoch3();
+    const s = await bootHolder(bucket, server);
+    s.view.mode = (op) => (op === "write" ? "slow" : "ok");
+    for (let t = 0; t < 15 * 60_000 && s.lease.status().phase === "holding"; t += TICK_MS) {
+      server.run(TICK_MS);
+      await s.lease.tick();
+    }
+    expect(s.lease.status().phase).toBe("resigned");
+    // A renewal landed after its deadline moved the ETag, so the resigned state went out on the
+    // old one: the server now knows an ETag the store no longer has, yet the object is still ours.
+    expect(bucket.object!.lease).toMatchObject({ machineId: "server", epoch: 3 });
+    expect(s.view.writes.some((w) => w.outcome === "written" && w.lease.state === "fatto" && w.lease.seq > 1)).toBe(true);
+    s.view.mode = "ok";
+    await runFor(WINDOW_MS + 30_000, [server], [s.lease]);
+    expect(s.retired).toEqual([]);
+    expect(s.lease.isPrimary()).toBe(true);
+    expect(s.lease.status().epoch).toBe(4);
+  });
+
+  test("a take-over that lands but answers after the timeout makes the server the primary, not retired", async () => {
+    const { bucket, server, s } = await resignedServer();
+    s.view.mode = (op) => (op === "write" ? "slow" : "ok");
+    for (let t = 0; t < 2 * WINDOW_MS && !s.view.writes.some((w) => w.lease.epoch === 4); t += TICK_MS) {
+      server.run(TICK_MS);
+      await s.lease.tick();
+    }
+    expect(bucket.object!.lease).toMatchObject({ machineId: "server", epoch: 4, state: "fatto" });
+    s.view.mode = "ok";
+    await runFor(30_000, [server], [s.lease]);
+    expect(s.retired).toEqual([]);
+    expect(s.lease.status()).toMatchObject({ phase: "holding", epoch: 4 });
+    expect(s.lease.isPrimary()).toBe(true);
   });
 
   test("a store that comes and goes never brings the resigned server back", async () => {

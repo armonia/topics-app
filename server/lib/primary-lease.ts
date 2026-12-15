@@ -10,7 +10,10 @@
  * (`primary-lease-clocks.ts`) and takes the larger; an observer that wants to
  * claim waits until the same ETag stayed still for lease + margin on ITS OWN
  * elapsed time. The holder's mark precedes the write, the observer's first
- * sight follows it: the holder stops at least a margin before the observer
+ * sight is taken when its read has ANSWERED, so it follows the write however
+ * slow the read was; and the observer counts its wait on the slower of its two
+ * clocks, so a forward step of its wall clock below the divergence tolerance
+ * cannot shorten it. The holder stops at least a margin before the observer
  * may act. When the two clocks of the holder disagree by more than 5 s, its
  * lease counts as expired until a conditional renewal succeeds.
  *
@@ -79,14 +82,27 @@ export function markNow(clocks: ElapsedClocks): ClockMark {
   return { suspendAware: clocks.suspendAwareMs(), wall: clocks.wallMs() };
 }
 
-/** Elapsed time since a mark: the larger of the two clocks, and whether they disagree beyond tolerance. */
-export function elapsedSince(clocks: ElapsedClocks, mark: ClockMark): { elapsedMs: number; diverged: boolean } {
+/**
+ * Elapsed time since a mark: the larger of the two clocks (what a holder counts
+ * its lease on), the smaller (what a waiter counts its wait on: the side that
+ * never shortens the wait), and whether they disagree beyond tolerance.
+ */
+export function elapsedSince(clocks: ElapsedClocks, mark: ClockMark): { elapsedMs: number; slowestMs: number; diverged: boolean } {
   const bySuspendAware = clocks.suspendAwareMs() - mark.suspendAware;
   const byWall = clocks.wallMs() - mark.wall;
-  return { elapsedMs: Math.max(bySuspendAware, byWall), diverged: Math.abs(bySuspendAware - byWall) > CLOCK_DIVERGENCE_MS };
+  return {
+    elapsedMs: Math.max(bySuspendAware, byWall),
+    slowestMs: Math.min(bySuspendAware, byWall),
+    diverged: Math.abs(bySuspendAware - byWall) > CLOCK_DIVERGENCE_MS,
+  };
 }
 
-type StoreCall<T> = { ok: true; value: T; started: ClockMark } | { ok: false; error: string; started: ClockMark };
+/**
+ * `ended` is taken once the answer is in: what the answer shows was already on
+ * the store at that point. A first sight of an ETag uses it, never the start of
+ * the call, which can precede the write the answer shows by the whole call.
+ */
+type StoreCall<T> = { ok: true; value: T; ended: ClockMark } | { ok: false; error: string; ended: ClockMark };
 
 /**
  * One call to the store under a deadline. A call that answered but took the
@@ -97,9 +113,10 @@ async function callStore<T>(clocks: ElapsedClocks, timeoutMs: number, run: (sign
   const started = markNow(clocks);
   // The race, not only the signal: a call that ignores its signal must not hold the loop past the deadline.
   const result = await withEffectTimeout(timeoutMs, run);
-  if (!result.ok) return { ok: false, error: result.timedOut ? "store timeout" : result.error, started };
-  if (elapsedSince(clocks, started).elapsedMs >= timeoutMs) return { ok: false, error: "store answered after the timeout", started };
-  return { ok: true, value: result.value, started };
+  const ended = markNow(clocks);
+  if (!result.ok) return { ok: false, error: result.timedOut ? "store timeout" : result.error, ended };
+  if (elapsedSince(clocks, started).elapsedMs >= timeoutMs) return { ok: false, error: "store answered after the timeout", ended };
+  return { ok: true, value: result.value, ended };
 }
 
 /** Runs an asynchronous effect with a deadline; the effect receives the signal that aborts it. */
@@ -184,6 +201,8 @@ export class PrimaryLease {
   private healthy: ClockMark | null = null;
   private lastSeen: { etag: string; lease: LeaseObject } | null = null;
   private staleWatch: { etag: string; since: ClockMark } | null = null;
+  /** A take-over write whose answer never came back in time: it may have landed. Its mark precedes the write. */
+  private unansweredTakeOver: { lease: LeaseObject; mark: ClockMark } | null = null;
   private alarmed = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private ticking = false;
@@ -268,6 +287,9 @@ export class PrimaryLease {
     const { etag, lease } = res.value;
     if (etag === this.etag && lease.epoch === this.epoch && lease.machineId === this.deps.machineId) return true;
     if (this.isOwnLandedRenewal(lease)) { this.etag = etag; this.seq = lease.seq; return false; }
+    // A read served before our latest renewal landed and answered after it: our own older
+    // object, not a newer holder. Not confirmed, and nothing to retire for.
+    if (this.isOwnOlderVersion(lease)) return false;
     this.retire(etag, lease);
     return false;
   }
@@ -440,8 +462,10 @@ export class PrimaryLease {
           this.nextRenewAt = 0;
           return "failed";
         }
-        this.retire(read.value.etag, read.value.lease);
-        return "retired";
+        if (!this.isOwnOlderVersion(read.value.lease)) {
+          this.retire(read.value.etag, read.value.lease);
+          return "retired";
+        }
       }
     }
     this.consecutiveFailures += 1;
@@ -474,12 +498,24 @@ export class PrimaryLease {
     if (!seen) return;
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.read(s));
     if (!res.ok || res.value.kind !== "found") { this.healthy = null; return; }
-    if (res.value.etag !== seen.etag) return this.retire(res.value.etag, res.value.lease);
-    if (!this.healthy) { this.healthy = res.started; return; }
+    if (res.value.etag !== seen.etag) {
+      if (this.adoptLandedTakeOver(res.value.etag, res.value.lease)) return;
+      const { lease } = res.value;
+      // A write of ours (the resigned state, a late renewal) that landed after its deadline:
+      // still our object, nobody else wrote. Follow it and keep counting the healthy window.
+      if (lease.machineId !== this.deps.machineId || lease.epoch !== seen.lease.epoch || lease.seq <= seen.lease.seq) {
+        return this.retire(res.value.etag, lease);
+      }
+      this.lastSeen = { etag: res.value.etag, lease };
+      this.etag = res.value.etag;
+      this.seq = lease.seq;
+    }
+    const current = this.lastSeen!;
+    if (!this.healthy) { this.healthy = res.ended; return; }
     const streak = elapsedSince(clocks, this.healthy);
-    if (streak.diverged) { this.healthy = res.started; return; }
+    if (streak.diverged) { this.healthy = res.ended; return; }
     if (streak.elapsedMs < WINDOW_MS) return;
-    await this.takeOver(store, clocks, seen.etag, seen.lease.epoch + 1, seen.lease.seq + 1, "the store answered well for a whole window");
+    await this.takeOver(store, clocks, current.etag, current.lease.epoch + 1, current.lease.seq + 1, "the store answered well for a whole window");
   }
 
   /** Retired: the only thing left is a transfer from this machine that stalled. */
@@ -489,13 +525,14 @@ export class PrimaryLease {
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.read(s));
     if (!res.ok || res.value.kind !== "found") return;
     if (res.value.etag !== seen.etag) {
+      if (this.adoptLandedTakeOver(res.value.etag, res.value.lease)) return;
       this.lastSeen = { etag: res.value.etag, lease: res.value.lease };
-      this.staleWatch = { etag: res.value.etag, since: res.started };
+      this.staleWatch = { etag: res.value.etag, since: res.ended };
       return;
     }
-    if (!this.staleWatch || this.staleWatch.etag !== seen.etag) { this.staleWatch = { etag: seen.etag, since: res.started }; return; }
+    if (!this.staleWatch || this.staleWatch.etag !== seen.etag) { this.staleWatch = { etag: seen.etag, since: res.ended }; return; }
     const still = elapsedSince(clocks, this.staleWatch.since);
-    if (still.diverged) { this.staleWatch = { etag: seen.etag, since: res.started }; return; }
+    if (still.diverged) { this.staleWatch = { etag: seen.etag, since: res.ended }; return; }
     if (still.elapsedMs < WINDOW_MS) return;
     // An epoch above the stalled one: whatever the receiver wrote locally at that epoch is stale.
     await this.takeOver(store, clocks, seen.etag, seen.lease.epoch + 1, seen.lease.seq + 1, `the transfer at epoch ${seen.lease.epoch} stalled`);
@@ -505,7 +542,8 @@ export class PrimaryLease {
     const mark = markNow(clocks);
     const next: LeaseObject = { epoch, machineId: this.deps.machineId, state: "fatto", seq };
     const res = await callStore(clocks, this.storeTimeoutMs, (s) => store.write(next, { ifMatch }, s));
-    if (!res.ok) { this.healthy = null; return; }
+    if (!res.ok) { this.healthy = null; this.unansweredTakeOver = { lease: next, mark }; return; }
+    this.unansweredTakeOver = null;
     if (res.value.kind === "conflict") {
       // Somebody moved the ETag: stay down, and say who when the store tells.
       this.phase = "retired";
@@ -536,6 +574,26 @@ export class PrimaryLease {
     this.lastSeen = null;
     this.staleWatch = null;
     this.deps.onAcquired?.(epoch);
+  }
+
+  /**
+   * The object is exactly the take-over this machine wrote without an answer in
+   * time: it landed. Hold from the mark taken before that write, which is when
+   * the lease started; an expired one is renewed with If-Match on the next tick.
+   */
+  private adoptLandedTakeOver(etag: string, lease: LeaseObject): boolean {
+    const sent = this.unansweredTakeOver;
+    if (!sent || lease.machineId !== sent.lease.machineId || lease.epoch !== sent.lease.epoch || lease.seq !== sent.lease.seq || lease.state !== sent.lease.state) return false;
+    this.unansweredTakeOver = null;
+    this.becomeHolder(lease.epoch, lease.seq, etag, sent.mark);
+    this.nextRenewAt = 0;
+    this.alarm({ kind: "resumed", epoch: lease.epoch, message: `this server resumed the lease at epoch ${lease.epoch}: its take-over landed after the deadline` });
+    return true;
+  }
+
+  /** Our own object at our epoch, no newer than what we know: an old answer, not another holder. */
+  private isOwnOlderVersion(lease: LeaseObject): boolean {
+    return lease.machineId === this.deps.machineId && lease.epoch === this.epoch && lease.seq <= this.seq;
   }
 
   private isOwnLandedRenewal(lease: LeaseObject): boolean {
@@ -624,13 +682,16 @@ export async function claimPrimaryLease(deps: ClaimDeps, opts: { force?: boolean
     if (res.ok && res.value.kind === "found") {
       const { etag, lease } = res.value;
       if (lease.machineId === deps.machineId && lease.state === "fatto") return { ok: false, reason: "already_holder" };
-      if (!watch || watch.etag !== etag) watch = { etag, lease, since: res.started };
+      // First sight once the read answered: a slow read must not date the ETag before its own write.
+      if (!watch || watch.etag !== etag) watch = { etag, lease, since: res.ended };
     }
     if (watch) {
       const still = elapsedSince(clocks, watch.since);
       // Own clocks that disagree cannot measure the wait: it starts over, which only makes it longer.
       if (still.diverged) watch = { ...watch, since: markNow(clocks) };
-      else if (opts.force || still.elapsedMs >= WINDOW_MS) break;
+      // Both clocks past the window (the larger, as the spec counts; the slower, so a wall
+      // step below the tolerance cannot shorten the wait).
+      else if (opts.force || (still.elapsedMs >= WINDOW_MS && still.slowestMs >= WINDOW_MS)) break;
     }
     await deps.sleep(pollMs);
   }
