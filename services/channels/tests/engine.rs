@@ -148,7 +148,10 @@ async fn walled_cli() {
     assert!(!stdin.contains("<TOOLS.md>") && !args.iter().any(|a| a.contains("<TOOLS.md>")), "la guida degli strumenti non va agli ospiti");
     // claude gira nel profilo che scrive il ponte (14/12: il Read dell'ospite vinceva la corsa col controllo dell'hook e
     // leggeva fuori; col sandbox il kernel lo nega chiunque vinca)
-    assert_eq!(std::fs::read_to_string(reg.with_extension("sandbox")).unwrap().trim(), "negato", "claude murato gira nel sandbox del turno");
+    // Fuori da macOS il sandbox non c'è: un turno murato parte solo con JC_ALLOW_UNCONFINED_GUESTS e claude legge
+    // davvero (la prova lo dice, così nessuno lo scambia per murato)
+    let confined = if cfg!(target_os = "macos") { "negato" } else { "letto" };
+    assert_eq!(std::fs::read_to_string(reg.with_extension("sandbox")).unwrap().trim(), confined, "claude murato gira nel sandbox del turno (solo macOS)");
     // l'ambiente di claude è a elenco: niente token, niente identità del proprietario, niente variabili del servizio
     let all = std::fs::read_to_string(reg.with_extension("allenv")).unwrap();
     for bad in ["CLAUDE_CODE_MESSAGING_TOKEN", "token-che-non-deve-passare", "Proprietario Vero", "REG=", "JARVIS_CHANNELS_HOME"] {
