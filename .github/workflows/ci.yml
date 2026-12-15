@@ -2501,7 +2501,8 @@ jobs:
 
       - name: Upload live turn evidence
         # Card 5371def8: the clip and the three shots of a real turn (reasoning open during and after, status line in sight).
-        if: ${{ always() && needs.changes.outputs.e2e != 'false' }}
+        # Pull requests only: the evidence is for the review, the queue and main need none.
+        if: ${{ always() && github.event_name == 'pull_request' && needs.changes.outputs.e2e != 'false' }}
         uses: actions/upload-artifact@v4
         with:
           name: live-turn-evidence-${{ matrix.shard }}
