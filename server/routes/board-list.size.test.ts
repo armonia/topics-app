@@ -33,6 +33,7 @@ import { createListQueries } from "../services/tasks/list-filter";
 import { RANK_QUEUE_SQL } from "../services/tasks/shared-card-read";
 import { UNASSIGNED_PROJECT_ID } from "../services/tasks/shared-constants";
 import type { ListTasksInput } from "../services/task-shapes";
+import { HISTORY_CAP } from "../../shared/task-countdown";
 
 const BIG_PATH = "/w/Shop/big-app";
 const CHILD_PATH = "/w/Shop/big-app-modules";
@@ -46,9 +47,27 @@ const OTHER_PROJECTS = 12;
 const OTHER_PER_PROJECT = 450;
 
 const BYTE_BUDGET_GZ = 300 * 1024;
-// Measured 382,367 bytes raw for 188 rows; a field put back on every row, or the
-// done cap gone, crosses it.
+// Measured 454,183 bytes raw (30,443 gzip) for 231 rows, 42 of them closed cards
+// past the newest DONE_LIMIT (estimate history 38, undelivered 3, open-step
+// parent 1); a field put back on every row, or the done cap gone, crosses it.
 const BYTE_BUDGET_RAW = 512 * 1024;
+
+/**
+ * Shares measured read-only on the real database (2026-12-16: 8,991 tasks,
+ * 3,581 live closed roots). They decide which closed cards ride the cap on top
+ * of the N most recent (`keepReadDone`, list-filter.ts):
+ *  - agent time on a closed root: 1,324 of 2,045 on the biggest board, 1,794 of
+ *    3,581 overall; on closed steps 2 of 681, so steps carry none;
+ *  - landing state of a closed root on the biggest board: landed 1,091,
+ *    unaudited 587, unverifiable 299, superseded 68 of 2,045;
+ *  - undelivered (`unlanded` with a delivery commit): 6 of 8,782 closed rows;
+ *  - closed parent of an open step: 1 of 3,581 closed roots.
+ */
+const AGENT_TIME_SHARE_BIG = 1324 / 2045;
+const AGENT_TIME_SHARE = 1794 / 3581;
+const LANDING_SHARES: Array<[string | null, number]> = [["landed", 1091 / 2045], [null, 587 / 2045], ["unverifiable", 299 / 2045], ["superseded", 68 / 2045]];
+const UNLANDED_SHARE = 6 / 8782;
+const OPEN_STEP_PARENT_SHARE = 1 / 3581;
 
 const STATUSES = ["backlog", "todo", "in_progress", "review"] as const;
 const LABELS = ["bugfix", "feature", "chore", "misura", "visibile", "decisione"];
@@ -92,18 +111,26 @@ function build(): Built {
   const insertTask = db.prepare(`INSERT INTO tasks (
     id, project_id, text, description, status, priority, kanban_order, created_at, completed_at, updated_at,
     parent_task_id, delivery_branch, delivery_commit, preview_image, past_delivery_branches, prior_branch,
-    prior_commit, done_actor, created_source, model_effort, claude_task_id, chat_id
-  ) VALUES (?, ?, ?, ?, ?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    prior_commit, done_actor, created_source, model_effort, claude_task_id, chat_id, agent_ms, landing_state
+  ) VALUES (?, ?, ?, ?, ?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insertLabel = db.prepare("INSERT INTO task_labels (task_id, label, source, created_at) VALUES (?, ?, 'human', 't')");
   const insertComment = db.prepare("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES (?, ?, 'agent', ?, ?)");
   let n = 0;
   let bigDone = 0;
   let childDone = 0;
 
+  const landingState = (): string | null => {
+    let roll = rand();
+    for (const [state, share] of LANDING_SHARES) if ((roll -= share) < 0) return state;
+    return null;
+  };
   const addTask = (projectId: string, status: string, completedMin: number | null, parent: string | null = null): string => {
     const id = `t${++n}`;
     const done = status === "done";
     const delivered = done && parent === null;
+    const timedShare = projectId === BIG ? AGENT_TIME_SHARE_BIG : AGENT_TIME_SHARE;
+    const agentMs = delivered && rand() < timedShare ? between(60_000, 3_600_000) : 0;
+    const landing = delivered ? (rand() < UNLANDED_SHARE ? "unlanded" : landingState()) : null;
     insertTask.run(
       id, projectId, prose(between(40, 200)), prose(between(200, 6000)), status, n, iso(n), done ? iso(completedMin ?? n) : null, iso(completedMin ?? n),
       parent,
@@ -113,7 +140,7 @@ function build(): Built {
       delivered ? JSON.stringify(Array.from({ length: between(1, 6) }, (_, i) => `task/old-${id}-${i}-${"y".repeat(40)}`)) : null,
       delivered ? `task/prior-${id}` : null,
       delivered ? "b".repeat(40) : null,
-      done ? "agent" : null, "interface", "high", `claude-${id}`, `chat-${id}`,
+      done ? "agent" : null, "interface", "high", `claude-${id}`, `chat-${id}`, agentMs, landing,
     );
     if (rand() < 0.35) {
       const pick = Array.from(new Set([LABELS[between(0, 5)], LABELS[between(0, 5)]]));
@@ -132,6 +159,9 @@ function build(): Built {
   for (let i = 0; i < BIG_OPEN; i++) addTask(BIG, STATUSES[i % STATUSES.length], null);
   // Steps of some roots: a step never renders as its own card.
   for (let i = 0; i < 300; i++) addTask(BIG, "done", i * 2, `t${i + 1}`);
+  // Closed parents of open steps, at the real share, among the oldest roots.
+  const openStepParents = Math.max(1, Math.round(OPEN_STEP_PARENT_SHARE * (BIG_ROOTS - BIG_OPEN)));
+  for (let i = 0; i < openStepParents; i++) addTask(BIG, "todo", null, `t${i + 1}`);
   // Merged child: its done cards close on odd minutes, interleaved with the parent's newest.
   for (let j = 0; j < CHILD_DONE; j++) { addTask(CHILD, "done", j * 14 + 1); childDone++; }
   for (let j = 0; j < 8; j++) addTask(CHILD, STATUSES[j % STATUSES.length], null);
@@ -158,6 +188,31 @@ function respond(s: TaskService, doneLimit: number | undefined) {
   return { json, zipped: gz(json) };
 }
 const pct = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+
+interface ListRow { id: string; status: string; projectId: string; agentMs: number; parentTaskId?: string | null; landingState?: string | null; deliveryCommit?: string | null }
+
+/** The ids of the DONE_LIMIT most recently closed roots of the board family. */
+function newestDone(): string[] {
+  return (built.db.query(
+    `SELECT id FROM tasks WHERE project_id IN (?, ?) AND status = 'done' AND parent_task_id IS NULL AND archived = 0
+      ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?`,
+  ).all(BIG, CHILD, DONE_LIMIT) as Array<{ id: string }>).map((r) => r.id);
+}
+
+/**
+ * The closed rows of a capped list past the newest DONE_LIMIT, by the reason
+ * they ride (list-filter.ts, `keepReadDone`); `other` must stay empty.
+ */
+function ridersOf(rows: ListRow[]) {
+  const newest = new Set(newestDone());
+  const openParents = new Set(rows.filter((r) => r.status !== "done" && r.parentTaskId).map((r) => r.parentTaskId));
+  const past = rows.filter((r) => r.status === "done" && !newest.has(r.id));
+  const undelivered = past.filter((r) => r.landingState === "unlanded" && !!r.deliveryCommit);
+  const parents = past.filter((r) => !undelivered.includes(r) && openParents.has(r.id));
+  const history = past.filter((r) => !undelivered.includes(r) && !parents.includes(r) && r.agentMs > 0);
+  const other = past.filter((r) => !undelivered.includes(r) && !parents.includes(r) && !history.includes(r));
+  return { undelivered, parents, history, other };
+}
 
 let built: Built;
 let capped: { tasks: any[]; doneTotal?: number };
@@ -188,7 +243,12 @@ describe("project board list size", () => {
     }
     fullTimes.sort((a, b) => a - b);
     const full = JSON.parse(without.json).tasks.length;
+    const riders = ridersOf(capped.tasks as ListRow[]);
+    const bytesOf = (rows: ListRow[]) => rows.reduce((sum, r) => sum + Buffer.byteLength(JSON.stringify(r)) + 1, 0);
     Object.assign(stats, {
+      undeliveredRows: riders.undelivered.length, undeliveredRaw: bytesOf(riders.undelivered),
+      parentRows: riders.parents.length, parentRaw: bytesOf(riders.parents),
+      historyRows: riders.history.length, historyRaw: bytesOf(riders.history),
       tasks: built.total, buildMs: Math.round(built.buildMs), rows: capped.tasks.length, rowsUncapped: full,
       rawCap: Buffer.byteLength(withCap.json), gzCap: withCap.zipped,
       rawFull: Buffer.byteLength(without.json), gzFull: without.zipped,
@@ -198,7 +258,9 @@ describe("project board list size", () => {
     console.log(
       `board-list size: db=${stats.tasks} tasks built in ${stats.buildMs} ms | capped rows=${stats.rows} raw=${stats.rawCap} gz=${stats.gzCap}` +
       ` | uncapped rows=${stats.rowsUncapped} raw=${stats.rawFull} gz=${stats.gzFull} | server p50=${stats.p50} ms p95=${stats.p95} ms` +
-      ` | uncapped p50=${stats.fullP50} ms p95=${stats.fullP95} ms`,
+      ` | uncapped p50=${stats.fullP50} ms p95=${stats.fullP95} ms` +
+      ` | past the newest: undelivered ${stats.undeliveredRows} rows ${stats.undeliveredRaw} B, open-step parents ${stats.parentRows} rows` +
+      ` ${stats.parentRaw} B, estimate history ${stats.historyRows} rows ${stats.historyRaw} B`,
     );
   }, 60_000);
 
@@ -216,19 +278,21 @@ describe("project board list size", () => {
     expect(stats.rawFull).toBeGreaterThan(stats.rawCap * 5);
   });
 
-  test("the capped list keeps every open card and exactly the newest done ones", () => {
-    const rows = capped.tasks as Array<{ id: string; status: string; completedAt?: string }>;
+  test("the capped list keeps every open card, the newest done ones, and past them only what the board reads", () => {
+    const rows = capped.tasks as ListRow[];
+    // Open roots, plus the open steps whose parent closed (the orphans the board shows).
     const openInDb = (built.db.query(
-      "SELECT COUNT(*) AS n FROM tasks WHERE project_id IN (?, ?) AND status != 'done' AND parent_task_id IS NULL AND archived = 0",
+      `SELECT COUNT(*) AS n FROM tasks t WHERE project_id IN (?, ?) AND status != 'done' AND archived = 0
+         AND (parent_task_id IS NULL OR EXISTS (SELECT 1 FROM tasks p WHERE p.id = t.parent_task_id AND p.status = 'done'))`,
     ).get(BIG, CHILD) as { n: number }).n;
     expect(rows.filter((r) => r.status !== "done")).toHaveLength(openInDb);
-    const done = rows.filter((r) => r.status === "done");
-    expect(done).toHaveLength(DONE_LIMIT);
-    const newest = (built.db.query(
-      `SELECT id FROM tasks WHERE project_id IN (?, ?) AND status = 'done' AND parent_task_id IS NULL AND archived = 0
-        ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?`,
-    ).all(BIG, CHILD, DONE_LIMIT) as Array<{ id: string }>).map((r) => r.id);
-    expect(done.map((r) => r.id).sort()).toEqual([...newest].sort());
+    const ids = new Set(rows.map((r) => r.id));
+    expect(newestDone().filter((id) => !ids.has(id))).toEqual([]);
+    const riders = ridersOf(rows);
+    expect(riders.other.map((r) => r.id)).toEqual([]);
+    for (const project of [BIG, CHILD]) {
+      expect(riders.history.filter((r) => r.projectId === project).length).toBeLessThanOrEqual(HISTORY_CAP);
+    }
   });
 
   test("doneTotal is the true number of done roots of the board, merged child included", () => {
