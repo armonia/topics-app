@@ -3,7 +3,7 @@
  *
  * Each class becomes one rule on the cheap-model classifier with the `alert` action, so the owner is told
  * once per message through the same path as every other rule. Only the classes that end in a notice live
- * here: archiving, standard replies and outreach stay outside (see "Fuori" in the change).
+ * here: archiving, standard replies and outreach stay outside (see the "out of scope" section in the change).
  */
 import type { Database } from "bun:sqlite";
 import type { Mailbox } from "../inbox/mailboxes";
