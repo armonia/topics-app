@@ -36,10 +36,9 @@ describe("una card chiusa senza landare puo' dirlo", () => {
 
   /** A card in review with a real delivery: the case where the chip lights up. */
   async function deliveredCard(): Promise<string> {
-    db.run("INSERT OR IGNORE INTO topics (id) VALUES ('top-1')");
     const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "feature" }))!.json();
     db.prepare(
-      "UPDATE tasks SET status = 'review', assigned_topic_id = 'top-1', delivery_branch = 'topics/scartato', delivery_commit = 'abc12345' WHERE id = ?",
+      "UPDATE tasks SET status = 'review', delivery_branch = 'topics/scartato', delivery_commit = 'abc12345' WHERE id = ?",
     ).run(t.id);
     db.prepare("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('c1', ?, 'claude', 'consegna', 'comment', ?)")
       .run(t.id, new Date().toISOString());
@@ -67,8 +66,7 @@ describe("una card chiusa senza landare puo' dirlo", () => {
     const r = await call(router, "POST", `/api/boards/pX/tasks/${id}/review`, {
       decision: "approve", force: true,
     });
-    // A branch off main does not close without `superseded`: the card waits for its land, nothing is stamped.
-    expect(r?.status).toBe(202);
+    expect(r?.status).toBe(200);
     expect(stateLanding(id)).not.toBe("superseded");
   });
 

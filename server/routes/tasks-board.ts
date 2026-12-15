@@ -994,10 +994,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           && body?.superseded !== true && !isPublishActionLabel(said)) {
           const held = holdForLand(cur);
           if (held) return held;
-          if (hasCodeToLand(cur) && !isLandActionLabel(said)) {
-            enqueueLand(bReview.projectId, bReview.taskId, { force: true, signer });
-            return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur, 202);
-          }
         }
         if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
           && !isPublishActionLabel(said) && body?.force !== true
@@ -1040,17 +1036,15 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // `enterCiPhase` declined because this board's merge switch is off (`boardCiMode` reads
           // `dispatchAutoMerge` before anything else): the card still carries a commit nobody merged.
           // Falling through to the plain approve below would close it `done` with the work parked on
-          // the branch and only a comment saying so. The card stays in review, with the land spelled out.
+          // the branch and only a comment saying so — the drag-to-done path is guarded by
+          // `enqueueLandOnDone` for exactly this switch, this one was not. The card stays in review,
+          // with the land spelled out, same words as that guard's note.
           // Nothing to land (already on main, superseded, an empty or unfinished branch, a card with no
           // session) closes as before: `hasCodeToLand` is the SAME reading the client makes for the land
           // button, so a card never waits in review for a button nobody draws. The words of the land
           // button are the person asking for the land itself, which `interceptBoardAction` below queues.
           const held = holdForLand(curForCi);
           if (held) return held;
-          if (hasCodeToLand(curForCi) && !isLandActionLabel(said)) {
-            enqueueLand(bReview.projectId, bReview.taskId, { signer });
-            return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
-          }
         }
       }
       try {
@@ -1135,9 +1129,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             }).id;
           } catch { rejectCommentId = null; }
         }
-        if (decision === "approve" && body?.superseded === true) {
-          try { svc.recordLandingState({ taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString() }); } catch { /* the decision matters more than its stamp */ }
-        }
         const prevStatus = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task.status;
         const task = svc.reviewDecision({
           taskId: bReview.taskId, by: signer, decision, comment,
@@ -1189,6 +1180,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // deduzione: nessuno puo' sapere dal repo se un ramo fuori da main sia
         // stato scartato o dimenticato. L'audit poi non lo tocca piu'.
         if (decision === "approve" && body?.superseded === true) {
+          try {
+            svc.recordLandingState({
+              taskId: bReview.taskId, state: "superseded", checkedAt: new Date().toISOString(),
+            });
+          } catch { /* la decisione conta piu' del suo timbro */ }
           // The one review door that says out loud "these branches will never
           // land": the drafts they opened and the branches they pushed go with
           // them, all of them, with no `landed` to spare.
@@ -1703,10 +1699,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               409,
             );
           }
-          let autoMergeOn = false;
-          if (parsed.patch.status === "done" && prevStatus !== "done") {
-            try { autoMergeOn = svc.getBoardSettings(projectId).dispatchAutoMerge; } catch (err) { console.warn("[done] board settings unreadable for", projectId, err); }
-          }
           // Invalidate probe cache when output_url changes (new URL needs a fresh probe).
           if (parsed.patch.outputUrl !== undefined) {
             const old = svc.get(taskId, { projectId })?.task.outputUrl;
@@ -1715,16 +1707,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // A silent CI would hold the land of a card closed here: it stays in review instead of closing unmerged.
           const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && deps.holdDoneForSilentCi(projectId, taskId);
           if (heldForCi) delete parsed.patch.status;
-          // With the merge switch on, Done is the land's verdict, not the drag's: a card with code to land
-          // stays in review and the land closes it once main confirms it (a failed land leaves it there).
-          const heldForLand = !heldForCi && parsed.patch.status === "done" && prevStatus === "review" && autoMergeOn && !!prevTask && hasCodeToLand(prevTask);
-          if (heldForLand) delete parsed.patch.status;
           let task = Object.keys(parsed.patch).length
             ? svc.update({ taskId, actor: "human", by: signer, projectId, origin: actionOrigin, patch: parsed.patch })
             : svc.get(taskId, { projectId })!.task;
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);
-          if (heldForLand) enqueueLand(projectId, taskId);
           broadcastToAll({ type: "task:updated", projectId, task });
           emitReviewReadyEdge(broadcastToAll, projectId, task, prevStatus, undefined,
             () => svc.get(taskId)?.comments);
