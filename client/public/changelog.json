@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.132",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/frugal-thread (card 3fe2fb02) (#3638)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.131",
     "date": "2026-12-15",
     "sections": {

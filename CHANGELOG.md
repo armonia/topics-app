@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.132 — 2026-12-15
+
+### Sotto il cofano
+- topics/frugal-thread (card 3fe2fb02) (#3638)
+
 ## 2.5.131 — 2026-12-15
 
 ### Sotto il cofano
