@@ -17,9 +17,13 @@
  * skips), or an unregistered leftover that the next discard of the same path
  * removes.
  */
-import { existsSync, readFileSync, readdirSync, renameSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, realpathSync, renameSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 export type DiscardGit = (cwd: string, args: string[]) => Promise<{ code: number }>;
 
@@ -64,16 +68,42 @@ export async function discardWorktree(git: DiscardGit, repoPath: string | null, 
   for (const leftover of asideCopiesOf(path)) await deleteTree(leftover).catch(() => undefined);
 }
 
-/** Remove the registrations under `<repo>/.git/worktrees` that point at `path` while its folder is gone. */
+/** A path compared by what it is on disk: its nearest existing ancestor is resolved, the missing tail kept. */
+function canonical(p: string): string {
+  let head = resolve(p);
+  let tail = "";
+  for (;;) {
+    try { return join(realpathSync(head), tail); } catch { /* missing: go up */ }
+    const up = dirname(head);
+    if (up === head) return resolve(p);
+    tail = join(basename(head), tail);
+    head = up;
+  }
+}
+
+/** The repository's common git dir (`.git` of a plain repo, the shared dir when the repo is itself a worktree). */
+async function commonGitDir(repoPath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["-C", repoPath, "rev-parse", "--git-common-dir"]);
+    const dir = stdout.trim();
+    return dir ? resolve(repoPath, dir) : null;
+  } catch { return null; }
+}
+
+/** Remove the registrations under `<common git dir>/worktrees` that point at `path` while its folder is gone. */
 export async function dropRegistrationsOf(repoPath: string, path: string): Promise<void> {
   if (existsSync(path)) return;
-  const admin = join(repoPath, ".git", "worktrees");
+  const common = await commonGitDir(repoPath);
+  if (!common) return;
+  const admin = join(common, "worktrees");
   let names: string[];
   try { names = readdirSync(admin); } catch { return; }
+  const wanted = canonical(join(path, ".git"));
   for (const name of names) {
     try {
       const pointer = readFileSync(join(admin, name, "gitdir"), "utf8").trim();
-      if (resolve(pointer) === resolve(path, ".git")) await rm(join(admin, name), { recursive: true, force: true });
+      // A relative pointer is relative to its own admin dir, not to the process cwd.
+      if (canonical(resolve(join(admin, name), pointer)) === wanted) await rm(join(admin, name), { recursive: true, force: true });
     } catch { /* gone meanwhile */ }
   }
 }

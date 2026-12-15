@@ -4,7 +4,7 @@
  * @covers RGATE-14
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -33,5 +33,20 @@ describe("discardWorktree", () => {
     expect(existsSync(mine)).toBe(false);
     expect(list).not.toContain(mine);
     expect(list).toContain(other);
+  });
+
+  test("drops the registration when the path is reached through a symlink", async () => {
+    const repo2 = join(base, "repo2");
+    Bun.spawnSync(["mkdir", "-p", repo2]);
+    git(repo2, "init", "-q", "-b", "main");
+    git(repo2, "commit", "-q", "--allow-empty", "-m", "base");
+    const real = join(base, "real-parent");
+    Bun.spawnSync(["mkdir", "-p", real]);
+    const link = join(base, "link-parent");
+    symlinkSync(real, link);
+    // Git records the real path; the caller holds the symlinked one.
+    git(repo2, "worktree", "add", "-q", "--detach", join(real, "wt"), "main");
+    await discardWorktree(async (cwd, args) => ({ code: git(cwd, ...args).code }), repo2, join(link, "wt"));
+    expect(git(repo2, "worktree", "list", "--porcelain").out).not.toContain("wt");
   });
 });
