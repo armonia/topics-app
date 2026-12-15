@@ -17,7 +17,7 @@ import en from '../../lib/i18n-en';
 test('the detail line carries the usage, the cap, the group week and today\'s spendable share', () => {
   const text = t('projectPause.detail.limitPoints', 'it', { spent: '1,4', limit: '1,2', quota: '12', week: 600, accounts: 6 });
   expect(text).toContain("In 24 ore: 1,4% usato su un tetto di 1,2%.");
-  expect(text).toContain('La settimana vale 600% (6 account): oggi se ne possono spendere 12%.');
+  expect(text).toContain('La percentuale è sulla settimana di un account.');
 });
 
 test('each extend choice is the new cap as a percentage', () => {
@@ -40,8 +40,7 @@ test('the rendered strip shows the usage, the cap and the day quota, with no poi
   applyProjectPause({ projectId: boardIdForPath(path), paused: true, reason: 'limit', limit: 1.2, points24h: 1.4, dayQuotaPoints: 12, dayQuotaAccounts: 6, measureUnit: 'points' });
   const html = renderToStaticMarkup(<ProjectPauseStrip projectPath={path} surface="chat" />);
   expect(html).toMatch(/1[.,]4% usato su un tetto di 1[.,]2%/);
-  expect(html).toContain('600% (6 account)');
-  expect(html).toContain('12%');
+  expect(html).toContain('sulla settimana di un account');
   expect(html).not.toMatch(/punti|points/i);
   resetProjectPauses();
 });

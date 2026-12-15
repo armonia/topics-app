@@ -434,7 +434,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
     }
 
     // POST /api/projects/:id/quota/extend {pct}: "Allunga" writes the project's
-    // new limit as a share of the day's quota and reopens it in every window.
+    // new limit as a share of one account's week and reopens it in every window.
     {
       const params = matchRoute(pathname, "/api/projects/:id/quota/extend");
       if (params && method === "POST") {

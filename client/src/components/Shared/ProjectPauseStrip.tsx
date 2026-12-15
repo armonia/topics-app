@@ -14,7 +14,7 @@ import { NOTICE_ICON, NOTICE_TEXT } from '../../ui/primitives/notice';
 
 const WarnIcon = NOTICE_ICON.warn;
 
-/** The shares of the day's quota "Allunga" offers as the project's new part. */
+/** The shares of an account's week "Allunga" offers as the project's new part. */
 const EXTEND_CHOICES = [20, 30, 40, 60, 100];
 
 export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: string | null; surface: 'chat' | 'board' }) {
@@ -34,7 +34,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
   const usedShare = pause.limit ? Math.round(((pause.points24h ?? 0) / pause.limit) * 100) : 0;
   const fmt = (n: number | null) => (n === null ? '?' : (Math.round(n * 10) / 10).toLocaleString());
   const inPoints = pause.measureUnit === 'points';
-  const detailKey = inPoints && pause.points24h !== null && pause.limit !== null && pause.dayQuotaPoints !== null && pause.dayQuotaAccounts !== null
+  const detailKey = inPoints && pause.points24h !== null && pause.limit !== null
     ? 'projectPause.detail.limitPoints'
     : 'projectPause.detail.limit';
   const held = pause.reason === 'hold-until-tomorrow';
@@ -78,7 +78,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
           <span className="basis-full text-mini text-app-text-secondary">{tr('projectPause.extend.pick')}</span>
           {EXTEND_CHOICES.map((pct) => (
             <Button key={pct} variant="outline" className={`${tap} tabular-nums`} testId={`project-pause-extend-${pct}`} onClick={busy === null && (() => { void answer('extend', pct); })}>
-              {pause.dayQuotaPoints ? tr('projectPause.extend.choice', { points: fmt((pause.dayQuotaPoints * pct) / 100) }) : `${pct}%`}
+              {`${pct}%`}
             </Button>
           ))}
         </div>

@@ -4,15 +4,16 @@
  * One row per project that ever had its limit chosen from the project menu.
  * The number a person writes is in a UNIT, and the unit is theirs to choose:
  *
- *  - `pct`: a share of the day's quota (`day-quota.ts`), the default;
- *  - `points`: quota points over the last 24 hours;
+ *  - `pct`: a share of ONE ACCOUNT'S WEEK, a fixed base (100 points = one week of one
+ *    account, see `person-usage.ts`), so 1% = 1 point over the last 24 hours. The default;
+ *  - `points`: quota points over the last 24 hours (the same number as `pct`);
  *  - `currency`: cents of spend over the last 24 hours, for accounts billed by use.
  *
  * `resolveProjectLimit` turns whatever is stored into the limit in the unit the
  * project is MEASURED in (points for `pct` and `points`, cents for `currency`),
  * so the pause gate, the meter and the menu share one comparison whatever the
  * unit. A project nobody configured uses the default of Settings (10 percent of
- * the day's quota when nothing is set): "None" is a person's explicit choice.
+ * an account's week when nothing is set): "None" is a person's explicit choice.
  * The home folder (id null) and agent homes are not projects and get no default.
  *
  * This only STORES and reads the number. Nothing here pauses anything.
@@ -30,7 +31,7 @@ export const FALLBACK_LIMIT_DEFAULTS: LimitDefaults = { value: 10, unit: "pct" }
 
 /** What the limit conversion needs from the outside, read once per round. */
 export interface LimitContext {
-  /** Today's quota in points; `null` = unknown (a limit in `pct` then reads as no limit: fail open). */
+  /** Today's quota in points; informational only: no limit depends on it any more. */
   dayQuotaPoints: number | null;
   /** How many Claude accounts that quota is made of (each worth 100% of a week); `null` = unknown. */
   dayQuotaAccounts?: number | null;
@@ -65,10 +66,8 @@ export function resolveProjectLimit(projectId: string, stored: number | null | u
     value = o.ctx.defaults.value;
     unit = o.ctx.defaults.unit;
   } else value = stored;
-  if (unit !== "pct") return value;
-  const quota = o.ctx?.dayQuotaPoints;
-  if (quota === null || quota === undefined) return null;
-  return Math.round((quota * value) / 100 * 10) / 10;
+  // `pct` is a share of a fixed base (one account's week), so it is already in points.
+  return value;
 }
 
 /** What a row stores: `undefined` when nobody chose a limit, `null` for the choice "None". */

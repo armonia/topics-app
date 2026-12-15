@@ -160,7 +160,7 @@ export interface SessionUsageResponse {
  * per person, grouped by project instead.
  */
 
-/** The unit a project's limit is written in: a share of the day's quota, quota points, or money (cents). */
+/** The unit a project's limit is written in: a share of one account's week, quota points, or money (cents). */
 export type QuotaLimitUnit = 'pct' | 'points' | 'currency';
 export const QUOTA_LIMIT_UNITS: readonly QuotaLimitUnit[] = ['pct', 'points', 'currency'];
 

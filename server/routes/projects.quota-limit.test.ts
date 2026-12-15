@@ -56,10 +56,9 @@ beforeEach(() => {
 afterEach(() => { db.close(); });
 
 describe("GET /api/projects/quota-limit", () => {
-  test("a project never configured reads the default share, with no points to price it without a quota history", async () => {
+  test("a project never configured reads the default share as points: a fixed base, no quota history needed", async () => {
     const res = await get("/proj/a");
-    // 10 percent of a day quota nobody could read is no limit yet: the brake fails open.
-    expect(await res!.json()).toEqual({ limit: null, unit: "pct", value: 10, chosen: false });
+    expect(await res!.json()).toEqual({ limit: 10, unit: "pct", value: 10, chosen: false });
   });
 });
 
