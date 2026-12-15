@@ -7,10 +7,13 @@ import fs from 'node:fs';
 import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
 import { userInfo } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 // runtime-dep-ok: a sibling ESM import, not a spawn. Whatever runtime is
 // already executing this daemon resolves it, and the installed app does not run
 // this file at all (it ships the compiled Rust bridge).
-import { parseProbeFrame, augmentedPath, guiSessionName, pidPathFor, socketIsFile, trivialSpawn } from './pty-bridge-platform.mjs';
+import { parseProbeFrame, augmentedPath, guiSessionName, orphanSpawnHelperPids, pidPathFor, socketIsFile, trivialSpawn } from './pty-bridge-platform.mjs';
 
 // The user's REAL home, from the OS account db (getpwuid) not $HOME. The bridge
 // can be (re)spawned by a server whose $HOME was clobbered by a sandbox ancestor
@@ -299,6 +302,7 @@ function probeBridge(timeoutMs = 1500) {
     const conn = net.connect(socketPath);
     let buffer = '';
     let resolved = false;
+    let cleanupSent = false;
     const finish = (result) => {
       if (resolved) return;
       resolved = true;
@@ -336,6 +340,12 @@ function probeBridge(timeoutMs = 1500) {
           const msg = parseProbeFrame(line);
           if (!msg) continue;
           if (msg.id !== probeId) continue;
+          if (cleanupSent) {
+            // The old bridge acknowledged the kill (or the pty already exited):
+            // only now is it safe to drop the socket without orphaning the helper.
+            if (msg.type === 'killed' || msg.type === 'exit') finish({ ok: true });
+            continue;
+          }
           if (msg.type === 'created') {
             // Probe succeeded — clean up the throwaway PTY. If the write fails
             // (e.g. the socket is already closed), report that as the real
@@ -347,7 +357,11 @@ function probeBridge(timeoutMs = 1500) {
               finish({ ok: false, reason: 'write-error', detail: err instanceof Error ? err.message : String(err) });
               return;
             }
-            finish({ ok: true });
+            cleanupSent = true;
+            // Closing the socket right after the write can drop the kill before
+            // the old bridge reads it, leaving the spawn-helper parentless.
+            // Wait for its ack, with a short fallback so the probe never hangs.
+            setTimeout(() => finish({ ok: true }), 1500);
             return;
           }
           if (msg.type === 'error') { finish({ ok: false, reason: 'spawn-error', detail: msg.error }); return; }
@@ -355,7 +369,8 @@ function probeBridge(timeoutMs = 1500) {
       });
     });
     conn.on('error', () => finish({ ok: false, reason: 'connect-error' }));
-    setTimeout(() => finish({ ok: false, reason: 'timeout' }), timeoutMs);
+    // Once the kill is sent, its own 1.5 s ack fallback owns the deadline.
+    setTimeout(() => { if (!cleanupSent) finish({ ok: false, reason: 'timeout' }); }, timeoutMs);
   });
 }
 
@@ -389,6 +404,29 @@ async function checkExistingBridge() {
   return false;
 }
 
+// The probe pty of the start-up self-test, tracked so a signal that arrives
+// before the real shutdown handlers exist can still take it down.
+let probePty = null;
+
+function killProbePty() {
+  if (!probePty) return;
+  try { probePty.kill('SIGKILL'); } catch { /* already gone */ }
+  probePty = null;
+}
+
+// Kill spawn-helpers of THIS node-pty that an earlier bridge left behind with
+// ppid 1 (see orphanSpawnHelperPids). Best effort: ps missing or failing is fine.
+function reapOrphanSpawnHelpers() {
+  if (process.platform === 'win32') return;
+  try {
+    const ptyDir = path.dirname(path.dirname(fileURLToPath(import.meta.resolve('node-pty'))));
+    const ps = execFileSync('ps', ['-axww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8', timeout: 3000 });
+    for (const pid of orphanSpawnHelperPids(ps, `${ptyDir}/prebuilds`)) {
+      try { process.kill(pid, 'SIGKILL'); console.error(`[PTY Bridge] reaped orphan spawn-helper ${pid}`); } catch { /* gone already */ }
+    }
+  } catch { /* best effort */ }
+}
+
 async function selfTest() {
   // Verify node-pty can actually spawn before we advertise the
   // socket. If the native addon is broken (the posix_spawnp failure
@@ -397,6 +435,7 @@ async function selfTest() {
   try {
     const probe = trivialSpawn();
     const p = pty.spawn(probe.shell, probe.args, { name: 'xterm-256color', cols: 80, rows: 24, cwd: probe.cwd, env: process.env });
+    probePty = p;
     try {
       await new Promise((resolve, reject) => {
         const t = setTimeout(() => reject(new Error('self-test timeout')), 2000);
@@ -405,9 +444,10 @@ async function selfTest() {
     } finally {
       // Release the pty either way: an exited probe still leaves its spawn-helper
       // alive (ppid 1) until the pty is killed, and that orphan pins the release.
-      try { p.kill(); } catch { /* already gone */ }
+      killProbePty();
     }
   } catch (e) {
+    killProbePty();
     console.error(`[PTY Bridge] Self-test failed: ${e.message}. Exiting.`);
     process.exit(2);
   }
@@ -420,7 +460,16 @@ async function start() {
     process.exit(1);
   }
 
+  // Until the real shutdown handlers exist (below), a SIGTERM would kill us on
+  // the spot with the probe pty still starting: that is how a release smoke
+  // that stops its server right after boot left a spawn-helper behind.
+  const earlyStop = () => { killProbePty(); process.exit(0); };
+  process.on('SIGTERM', earlyStop);
+  process.on('SIGINT', earlyStop);
+  reapOrphanSpawnHelpers();
   await selfTest();
+  process.off('SIGTERM', earlyStop);
+  process.off('SIGINT', earlyStop);
 
   const server = net.createServer((socket) => {
     clients.add(socket);
