@@ -13,6 +13,7 @@ use jarvis_channels::turn::{TurnConfig, TurnQueue};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 const BIN: &str = env!("CARGO_BIN_EXE_jarvis-channels");
@@ -111,10 +112,17 @@ struct Machine {
 
 impl Machine {
     fn new(id: &str, r2: &Arc<FakeR2>) -> Machine {
+        let ch = Arc::new(Recorder::default());
+        let mut m = Machine::with_channel(id, r2, ch.clone());
+        m.ch = ch;
+        m
+    }
+
+    fn with_channel(id: &str, r2: &Arc<FakeR2>, channel: Arc<dyn Channel>) -> Machine {
         isolate();
         let db = store::open(":memory:").unwrap();
         let ch = Arc::new(Recorder::default());
-        let channels: HashMap<String, Arc<dyn Channel>> = HashMap::from([("whatsapp".to_string(), ch.clone() as Arc<dyn Channel>)]);
+        let channels: HashMap<String, Arc<dyn Channel>> = HashMap::from([("whatsapp".to_string(), channel)]);
         let outbox = Arc::new(Outbox::new(db.clone(), channels, None));
         let clocks = Arc::new(FakeClocks::default());
         let lease = Reader::new(r2.clone(), Some(clocks.clone()), id);
@@ -348,4 +356,117 @@ async fn without_a_lease_configured_everything_works_as_before() {
     outbox.tick().await;
     assert_eq!(ch.sent.lock().unwrap().clone(), ["come prima"]);
     assert!(jarvis_channels::primary_lease::config_from(|_| None) == jarvis_channels::primary_lease::Config::Off);
+}
+
+/// The reader counts from the start of the read that still showed the previous ETag MINUS the 10 s the holder's write may
+/// take: the renewal was marked by the holder before it landed. Without those 10 s the reader would outlast the holder.
+#[tokio::test]
+async fn the_reader_counts_the_holders_write_time_before_its_previous_read() {
+    let r2 = Arc::new(FakeR2::default());
+    // the previous read (ETag 1) started at 0, the renewal was seen at 1 s: the lease counts from -10 s
+    let (a, _b) = a_holds(&r2).await;
+    // now at 265 s: 275 s since the reader's mark, 25 s left, too little for a send (without the 10 s: 35 s left)
+    a.clocks.advance(264_000);
+    assert_eq!(a.lease.check(Effect::Send), Err(Refusal::TooLittleLease));
+    assert_eq!(a.send("al limite").await, Vec::<String>::new());
+}
+
+/// The channels close with the same rule as the server (`mayRunChannels`): 30 s of lease left, not at the expiry.
+#[tokio::test]
+async fn the_channels_close_with_30_seconds_of_lease_left() {
+    let r2 = Arc::new(FakeR2::default());
+    let (a, _b) = a_holds(&r2).await;
+    // mark at -10 s, now at 285 s: 5 s left (15 s counting without the write time): still valid, too little for channels
+    a.clocks.advance(284_000);
+    assert!(a.lease.check(Effect::Cron).is_ok(), "the lease itself is still valid");
+    assert_eq!(a.lease.check(Effect::Open), Err(Refusal::TooLittleLease));
+}
+
+/// A channel that does not answer cannot carry a send past the lease: with the lease on, a send gives up within the
+/// effect timeout (below the 15 s margin) and the message stays in the queue.
+#[tokio::test(start_paused = true)]
+async fn a_slow_send_gives_up_within_the_effect_timeout_and_stays_queued() {
+    let r2 = Arc::new(FakeR2::default());
+    let a = Machine::with_channel("a", &r2, Arc::new(Slow::default()));
+    r2.write("a", 1, "fatto");
+    assert!(a.lease.poll().await);
+    r2.renew();
+    assert!(a.lease.poll().await);
+    let started = tokio::time::Instant::now();
+    a.send("lento").await;
+    assert!(started.elapsed() <= Duration::from_secs(15), "the send held the queue {:?}", started.elapsed());
+    let (status, error): (String, String) = a.db.lock().unwrap().query_row("SELECT status, error FROM outbox", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(status, "pending", "{error}");
+}
+
+/// A channel that takes a minute to answer.
+#[derive(Default)]
+struct Slow;
+
+#[async_trait]
+impl Channel for Slow {
+    fn name(&self) -> &str {
+        "whatsapp"
+    }
+    async fn start(&self, _: UnboundedSender<Inbound>) -> Result<(), String> {
+        Ok(())
+    }
+    async fn send(&self, _chat: &str, _text: &str, _: Option<&str>) -> SendResult {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        SendResult::ok_id("wa-slow")
+    }
+    async fn stop(&self) {}
+}
+
+/// A machine whose channels stay closed (a `mac` role, a relay): its scheduler still follows the lease, because the
+/// role may change under the live service and the main node's jobs would run without it.
+#[tokio::test]
+async fn the_scheduler_follows_the_lease_also_where_the_channels_are_closed() {
+    isolate();
+    let r2 = Arc::new(FakeR2::default());
+    r2.write("b", 1, "fatto");
+    let db = store::open(":memory:").unwrap();
+    let outbox = Arc::new(Outbox::new(db.clone(), HashMap::new(), None));
+    let q = TurnQueue::new(db.clone(), outbox.clone(), TurnConfig { cmd: vec!["true".into()], max_seconds: 5 }, Rules::default());
+    let scheduler = Scheduler::new(db.clone(), outbox.clone(), q);
+    scheduler.set_role(RoleSource::Fixed(HostState::fixed(Role::All)));
+    let reader = Reader::new(r2.clone(), Some(Arc::new(FakeClocks::default())), "a");
+    jarvis_channels::primary_lease::attach(&reader, false, &outbox, &scheduler);
+    assert!(outbox.lease.get().is_none(), "the outbox of a closed machine relays to the main node: not gated");
+    scheduler.fire(&job("brief", None)).await;
+    let skipped: i64 = db.lock().unwrap().query_row("SELECT count(*) FROM cron_runs WHERE job = 'brief' AND status = 'skipped' AND output LIKE 'senza lease%'", [], |r| r.get(0)).unwrap();
+    let ran: i64 = db.lock().unwrap().query_row("SELECT count(*) FROM cron_runs WHERE job = 'brief' AND status IS NOT 'skipped'", [], |r| r.get(0)).unwrap();
+    assert_eq!((ran, skipped), (0, 1), "a main-node job on a machine without the lease");
+}
+
+/// A job of the main node run by hand (`cron-run`, `job-fire`) passes through the lease too. The bucket here does not
+/// answer (a closed local port), so the job is skipped with the reason, never run.
+#[test]
+fn a_main_node_job_run_by_hand_needs_the_lease() {
+    isolate();
+    let home = std::env::temp_dir().join(format!("jc-lease-manual-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let ran = home.join("ran");
+    std::fs::write(home.join("config.json"), "{\"turn\": {\"maxSeconds\": 60}}").unwrap();
+    let mut j = job("brief", None);
+    j.run = Run::Command { argv: vec!["/bin/sh".into(), "-c".into(), format!("touch '{}'", ran.display())], cwd: None, env: HashMap::new(), timeout_seconds: Some(20), input: None };
+    std::fs::write(home.join("jobs.json"), serde_json::to_string(&vec![j]).unwrap()).unwrap();
+    let o = std::process::Command::new(BIN)
+        .args(["cron-run", "brief"])
+        .env("JARVIS_CHANNELS_HOME", &home)
+        .env_remove("JARVIS_HOST_ROLE")
+        .env("TOPICS_PRIMARY_LEASE_ENDPOINT", "https://127.0.0.1:9")
+        .env("TOPICS_PRIMARY_LEASE_BUCKET", "lease-bucket")
+        .env("TOPICS_PRIMARY_LEASE_CREDENTIALS_SECRET", "jc-lease-test/r2")
+        .env("JC_SECRET_JC_LEASE_TEST_R2", "{\"accessKeyId\":\"k\",\"secretAccessKey\":\"s\"}")
+        .env("TOPICS_PRIMARY_LEASE_MACHINE_ID", "a")
+        .env("JC_LEASE_WAIT_SECS", "0")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+    assert!(!out.contains("panicked"), "{out}");
+    assert!(!ran.exists(), "the job ran without the lease: {out}");
+    assert!(out.contains("saltato"), "{out}");
+    let _ = std::fs::remove_dir_all(&home);
 }

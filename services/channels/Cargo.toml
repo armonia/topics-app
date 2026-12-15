@@ -56,5 +56,9 @@ discord = ["dep:serenity"]
 
 # serenity 0.12.5: checked_shutdown spins forever on a socket that is already closed (None from next()).
 # Patched copy in vendor/serenity, one added match arm; drop it when upstream ships the fix.
+[dev-dependencies]
+# paused time in the tests of a slow send (tests/primary_lease.rs): no real minute waited
+tokio = { version = "1", features = ["test-util"] }
+
 [patch.crates-io]
 serenity = { path = "vendor/serenity" }

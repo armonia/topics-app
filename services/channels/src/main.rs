@@ -683,6 +683,10 @@ async fn fire_definition(home: &Path, j: &jarvis_channels::cron::Job) -> bool {
     turn_queue.set_main_chat(p.clone());
     let sch = Scheduler::new(db, outbox, Arc::clone(&turn_queue));
     *sch.main_chat.lock().unwrap() = p;
+    // a job of the main node run by hand passes through the primary lease like a scheduled one
+    if let Some(l) = jarvis_channels::primary_lease::reader_for_manual_run().await {
+        let _ = sch.lease.set(l);
+    }
     // un giro saltato (Claude senza quota, o il giro di prima ancora in corso) esce 0: non è un errore di chi lo lancia
     if !sch.fire(j).await {
         println!("saltato: {} (il motivo è nel registro)", j.name);
@@ -972,12 +976,16 @@ async fn run(home: &Path) {
     jarvis_channels::media::set_dir(home.join("media").join("in"));
     // l'esito delle chiamate per conto va nella chat principale del proprietario
     let report_to = main_chat(&cfg).filter(|d| d.channel == "whatsapp").map(|d| d.chat);
-    // the primary lease (primary_lease.rs, T23 of nodo-principale-a-mano): when configured, a machine that would open
-    // the channels opens them only once it holds the lease, so two machines never have WhatsApp open together
-    let lease = if opens { jarvis_channels::primary_lease::reader_from_env() } else { None };
-    if let Some(l) = &lease {
+    // the primary lease (primary_lease.rs, T23 of nodo-principale-a-mano): when configured the reader exists whatever the
+    // role, and a machine that would open the channels opens them only once it holds the lease, so two machines never
+    // have WhatsApp open together
+    let lease = jarvis_channels::primary_lease::reader_from_env();
+    if let Some(l) = lease.as_ref().filter(|_| opens) {
         l.until_held(|why| note(&db, "attesa_lease", &format!("canali chiusi finché questa macchina non tiene la lease del principale: {why}"))).await;
         note(&db, "lease_presa", "lease del principale valida: si aprono i canali");
+    }
+    if let Some(l) = &lease {
+        l.spawn_poller();
     }
     let channels = if opens { channels_from(&cfg.channels, &cfg.rules, &db, report_to) } else { relay_channels(&cfg.channels) };
     if !opens {
@@ -1011,8 +1019,7 @@ async fn run(home: &Path) {
     // the role is re-read from the folder before every occurrence; the scheduler gets every job, not only today's
     scheduler.set_role(jarvis_channels::host_role::RoleSource::file(home));
     if let Some(l) = &lease {
-        let _ = outbox.lease.set(Arc::clone(l));
-        let _ = scheduler.lease.set(Arc::clone(l));
+        jarvis_channels::primary_lease::attach(l, opens, &outbox, &scheduler);
     }
     *scheduler.main_chat.lock().unwrap() = main_chat;
     let jobs = load_all_jobs(home);
@@ -1197,7 +1204,7 @@ async fn run(home: &Path) {
     // a lease lost (expired, taken by another machine, store mute past the lease) stops the service the same way a
     // SIGTERM does; launchd starts it again, and the new process waits for the lease before opening the channels
     let lost = async {
-        match &lease {
+        match lease.as_ref().filter(|_| opens) {
             Some(l) => Some(l.until_lost().await),
             None => std::future::pending::<Option<jarvis_channels::primary_lease::Refusal>>().await,
         }
@@ -1228,8 +1235,8 @@ async fn run(home: &Path) {
     note(&db, "fine", &format!("in {} ms{}{}", stop_at.elapsed().as_millis(), if closed { "" } else { ", un turno a metà consegna" }, if drained { "" } else { ", un invio a metà" }));
     // senza aspettare le chiamate ancora aperte (lo stream di un turno su Topics, un invio appeso): il runtime le
     // aspetterebbe fino al SIGKILL di launchd, 20 s dopo. Il lavoro vero vive altrove e il servizio nuovo lo riprende
-    // 75: not a clean exit, so launchd (KeepAlive in any form) starts the service again to wait for the lease
-    std::process::exit(if lost.is_some() { 75 } else { 0 });
+    // not a clean exit, and not the 75 the systemd unit keeps off: launchd and systemd start the service again to wait
+    std::process::exit(if lost.is_some() { jarvis_channels::primary_lease::LEASE_LOST_EXIT } else { 0 });
 }
 
 #[cfg(unix)]

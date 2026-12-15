@@ -1038,6 +1038,9 @@ impl Outbox {
             }
         };
         let limit = if r.media.is_some() { FILE_TIMEOUT } else { SEND_TIMEOUT };
+        // with the lease on, a send may not outlast it: it gives up below the 15 s margin and the row stays pending (a
+        // file that needs longer waits for its retry; it never leaves past the lease it was confirmed under)
+        let limit = if self.lease.get().is_some() { limit.min(crate::primary_lease::EFFECT_TIMEOUT) } else { limit };
         let res: SendResult = tokio::time::timeout(limit, work).await.unwrap_or_else(|_| SendResult::err(format!("nessuna risposta dal canale in {} s", limit.as_secs())));
         if res.ok {
             // il testo sta per sparire: prima si guarda se era una promessa (o la sua chiusura)

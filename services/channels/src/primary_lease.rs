@@ -21,12 +21,17 @@
 //! the system clock, both local, re-read at every check, and two clocks that disagree by more than 5 s mean expired.
 //!
 //! What the spec does not say, because it is written for the holder: from when does a READER count the 5 minutes. The
-//! holder counts from the start of its last successful renewal, which only it knows. The reader takes the prudent side:
-//! it counts from the start of its last successful read that still showed the PREVIOUS ETag, minus the store timeout of
-//! the holder's write (10 s). That read was served before the renewal landed, and a renewal that counts landed within
-//! 10 s of the holder's mark, so the reader's mark is never later than the holder's: the reader stops no later than the
-//! holder does, and well before anyone may claim (a claim waits for lease + margin of a still ETag). The first ETag seen
-//! after startup has an unknown age: it is NOT valid until a change is witnessed (the holder renews every minute).
+//! holder counts from the start of its last successful renewal, which only it knows. The reader counts from the start of
+//! its last successful read that still showed the PREVIOUS ETag, minus the store timeout of the holder's write (10 s).
+//! What this guarantees: that read was served before the new object landed, so the reader's mark precedes the landing of
+//! the ETag it relies on, and a claim by another machine waits for that ETag to stay still for lease + margin from ITS
+//! first sight, which follows the landing. The reader closes the channels with 30 s of lease left, like the server
+//! (`mayRunChannels`), so they are closed at least 45 s before any claim can write. What it does NOT guarantee: stopping
+//! no later than the holder. A renewal whose request timed out on the holder's side can still land on the store; the
+//! holder does not count it and stops on its older mark, the reader sees a new ETag and counts from about then. The
+//! window against a claim is the one that matters for two open WhatsApp devices, and it holds in both cases. The 10 s
+//! keep the reader in step with the holder when the renewal did count. The first ETag seen after startup has an
+//! unknown age: it is NOT valid until a change is witnessed (the holder renews every minute).
 //!
 //! A failed or slow read changes nothing: the lease keeps decaying on the local clocks and counts as lost only when the
 //! 5 minutes are over. `confirm` instead needs a read that answers: a send or a job never starts on a store that is mute.
@@ -36,12 +41,22 @@ use std::time::Duration;
 
 pub const LEASE_MS: i64 = 5 * 60_000;
 pub const CLOCK_DIVERGENCE_MS: i64 = 5_000;
-/// A message to WhatsApp or Discord leaves only with at least this much lease left.
+/// The channels stay open, and a message to WhatsApp or Discord leaves, only with at least this much lease left: the
+/// server's rule (`mayRunChannels` checks a send).
 pub const SEND_MIN_REMAINING_MS: i64 = 30_000;
 /// Every read of the store gives up after this: shorter than the 15 s margin, as every asynchronous effect in the spec.
 pub const STORE_TIMEOUT: Duration = Duration::from_secs(10);
 const STORE_TIMEOUT_MS: i64 = 10_000;
 pub const POLL_EVERY: Duration = Duration::from_secs(10);
+/// How a service that lost the lease exits: 69 (EX_UNAVAILABLE). Never 75, which the systemd unit written by
+/// `tools/cutover.sh` keeps off on purpose (`RestartPreventExitStatus=75`, another service holds the folder): a lost lease
+/// must come back by itself and wait for the lease. launchd restarts on any exit (`KeepAlive` true).
+pub const LEASE_LOST_EXIT: i32 = 69;
+/// How long a job of the main node run by hand (`cron-run`, `job-fire`) waits for a renewal it can count from:
+/// `JC_LEASE_WAIT_SECS`, default 75 (the holder renews every 60 s).
+pub const MANUAL_WAIT_ENV: &str = "JC_LEASE_WAIT_SECS";
+/// The longest a send may take while the lease is on (the server's EFFECT_TIMEOUT_MS).
+pub const EFFECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub const ENDPOINT_ENV: &str = "TOPICS_PRIMARY_LEASE_ENDPOINT";
 pub const BUCKET_ENV: &str = "TOPICS_PRIMARY_LEASE_BUCKET";
@@ -167,7 +182,7 @@ impl Mark {
 /// What a check is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
-    /// The channels stay open (and open at startup).
+    /// The channels stay open (and open at startup): `SEND_MIN_REMAINING_MS` of lease left, as a send.
     Open,
     /// A message leaves: it also needs `SEND_MIN_REMAINING_MS` of lease left.
     Send,
@@ -294,7 +309,7 @@ impl Reader {
         if remaining <= 0 {
             return Err(Refusal::Expired);
         }
-        if effect == Effect::Send && remaining < SEND_MIN_REMAINING_MS {
+        if matches!(effect, Effect::Send | Effect::Open) && remaining < SEND_MIN_REMAINING_MS {
             return Err(Refusal::TooLittleLease);
         }
         Ok(remaining)
@@ -310,11 +325,22 @@ impl Reader {
         self.check(effect)
     }
 
-    /// Reads every `POLL_EVERY` and returns once the channels may no longer stay open.
+    /// Reads the store every `POLL_EVERY` for the life of the process: the age of the lease is known only from a change
+    /// seen between two reads, and a send or a job confirms against what these reads saw.
+    pub fn spawn_poller(self: &Arc<Self>) {
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(POLL_EVERY).await;
+                me.poll().await;
+            }
+        });
+    }
+
+    /// Returns once the channels may no longer stay open (the poller keeps the view fresh).
     pub async fn until_lost(&self) -> Refusal {
         loop {
-            tokio::time::sleep(POLL_EVERY).await;
-            self.poll().await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
             if let Err(why) = self.check(Effect::Open) {
                 return why;
             }
@@ -337,6 +363,25 @@ impl Reader {
             tokio::time::sleep(POLL_EVERY).await;
         }
     }
+}
+
+/// Who follows the lease inside the service. The scheduler always: the role may change under a live service
+/// (`cutover.sh role`), and from then on the main node's jobs must still pass through the lease. The outbox only where
+/// the channels are open: a closed machine relays its messages to the main node, which is not a send to WhatsApp.
+pub fn attach(reader: &Arc<Reader>, opens: bool, outbox: &crate::outbox::Outbox, scheduler: &crate::cron::Scheduler) {
+    let _ = scheduler.lease.set(Arc::clone(reader));
+    if opens {
+        let _ = outbox.lease.set(Arc::clone(reader));
+    }
+}
+
+/// The reader of a job run by hand: from the environment, after waiting up to `JC_LEASE_WAIT_SECS` (default 75) for a
+/// renewal it can count from. None when the lease is off. Whether the job runs is still decided by `confirm`.
+pub async fn reader_for_manual_run() -> Option<Arc<Reader>> {
+    let reader = reader_from_env()?;
+    let wait = std::env::var(MANUAL_WAIT_ENV).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(75u64);
+    let _ = tokio::time::timeout(Duration::from_secs(wait), reader.until_held(|_| ())).await;
+    Some(reader)
 }
 
 // --- Configuration -----------------------------------------------------------------------------------------------

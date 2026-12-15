@@ -278,8 +278,16 @@ tools/cutover.sh unpack stato.tgz        # là, dopo cargo build --release: ~2 s
 Con la lease del principale di Topics configurata (`src/primary_lease.rs`, traccia T23 di `nodo-principale-a-mano`), il
 servizio apre WhatsApp e Discord, manda messaggi e fa girare i lavori con `host: principale` solo mentre la sua macchina
 tiene una lease valida. La legge, non la scrive mai: all'avvio, ogni 10 s, e di nuovo subito prima di ogni invio e di ogni
-lavoro. Senza lease aspetta prima di aprire i canali; se la perde (scaduta, presa da un'altra macchina, R2 muto oltre i 5
-minuti) chiude come con un SIGTERM ed esce 75, e launchd lo rilancia in attesa.
+lavoro. Senza lease aspetta prima di aprire i canali, e li tiene aperti finché restano almeno 30 s di lease, come il
+server. Se la perde (scaduta, presa da un'altra macchina, R2 muto oltre la lease) chiude come con un SIGTERM ed esce
+**69**, mai 75: su Linux l'unità di `cutover.sh` ha `Restart=always` e ferma solo il 75 (`RestartPreventExitStatus`,
+«un altro servizio usa già la cartella»), quindi systemd la rilancia; su macOS il plist ha `KeepAlive` vero e launchd
+rilancia a ogni uscita. Il servizio rilanciato aspetta la lease prima di riaprire. Con la lease accesa un invio dura al
+più 10 s (sotto il margine di 15): un file che ne vuole di più resta in coda e riprova, non parte oltre la lease.
+I lavori del principale passano dalla lease anche dove i canali sono chiusi e quando si lanciano a mano (`cron-run`,
+`job-fire`, che aspettano fino a `JC_LEASE_WAIT_SECS`, default 75 s, un rinnovo da cui contare).
+`TOPICS_PRIMARY_LEASE_MACHINE_ID` non viaggia con `pack`/`unpack`: nomina questa macchina, e `unpack` tiene quello che
+la macchina di arrivo aveva già.
 
 Variabili, le stesse del server di Topics più l'id della macchina: `TOPICS_PRIMARY_LEASE_ENDPOINT` (https),
 `TOPICS_PRIMARY_LEASE_BUCKET`, `TOPICS_PRIMARY_LEASE_KEY` (default `primary-lease.json`), `TOPICS_PRIMARY_LEASE_REGION`
