@@ -1,0 +1,3 @@
+- [x] T1 Una chat senza cartella di progetto crea e legge le card senza progetto (KANBAN-143)
+- [x] T2 «Sposta su…» offre «Senza progetto» (KANBAN-144)
+- [ ] T3 Sul Mac: promemoria e script delle card su `_none`, card spostate con conteggio, cartella in Archivio (card a parte)

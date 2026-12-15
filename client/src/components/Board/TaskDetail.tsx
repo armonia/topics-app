@@ -28,7 +28,7 @@ import { nodesOf, useMachines } from '../../state/machinesStore';
 import { writeCursor, restoreCursor } from '../../lib/composerCursor';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, boardDrafts, hasDeliveryToMerge, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -844,6 +844,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // dello STESSO indice, con l'icona che arrivava in un momento diverso da
   // quello del composer e delle card.
   const projects = useBoardProjects();
+  // "Move to…" also offers the board of the cards without a project (KANBAN-144).
+  const moveTargets = useMemo(() => projectMoveTargets(projects, tr('board.filter.noProject')), [projects, tr]);
   const families = useBoardFamilies();
   const openProjMenu = () => setProjMenuOpen(true);
   // The row's project, or the board's until the row arrives: the header is
@@ -858,7 +860,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // A project merged (accorpa) under another says both whose it is and which
   // one it is: «Sito Armonia · Nuvola», not just «Nuvola» on its own.
   const projectLabel: ProjectFamilyLabel = headerProjectId && isProjectlessId(headerProjectId)
-    ? { parent: null, child: 'Nessun progetto' }
+    ? { parent: null, child: tr('board.filter.noProject') }
     : headerProjectId
       ? projectFamilyLabel(headerProjectId, mergedParentMap(families), nameOfProject)
       : { parent: null, child: '' };
@@ -1355,7 +1357,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
               editingTitle={editingTitle} initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask}
               openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu} pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef}
-              projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={projects} reopened={reopened} saveTitle={saveTitle}
+              projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened} saveTitle={saveTitle}
               setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle} setProjMenuOpen={setProjMenuOpen}
               setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr} />
           </div>}
@@ -1371,7 +1373,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject} editingTitle={editingTitle}
           initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
           pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
-          projects={projects} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
+          projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
           setProjMenuOpen={setProjMenuOpen} setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr} />
       </div>
       <TaskTabsBar browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
