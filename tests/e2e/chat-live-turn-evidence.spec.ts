@@ -66,16 +66,26 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     await page.screenshot({ path: info.outputPath("1-thinking.png") });
 
     // Scrolled up, away from the live bubble: the status line moves to the dock.
-    await page.getByTestId("chat-message").first().scrollIntoViewIfNeeded();
-    await page.mouse.move(640, 300);
+    // The wheel scrolls the box under the pointer. A fixed point landed now on a seed
+    // message, now on the reasoning body, a scroll box of its own: there it scrolled the
+    // body and the list stayed at the bottom, so the green runs never left the bubble.
+    // The prompt has no scroll box. The whole reasoning first: while it grows, the pinned
+    // list moves the prompt between the hover and the wheel.
+    await expect(body).toContainText("Step 30", { timeout: 15_000 });
+    await page.getByTestId("chat-message").filter({ hasText: "SCEN:live go" }).hover();
     await page.mouse.wheel(0, -2_000);
-    await expect(liveRow.or(dock).first()).toBeVisible();
+    await expect(dock).toBeVisible();
     await page.screenshot({ path: info.outputPath("2-scrolled-away.png") });
 
+    // The turn ends while the reader is away, and the dock goes with it.
+    await expect(dock).toHaveCount(0, { timeout: 30_000 });
+    // Back to the turn. The list is virtualized, 400 px of overscan: from the top the
+    // finished turn is not in the DOM, and the page's only copy of the answer is the
+    // topic preview in the sidebar, so the answer is looked for in the transcript.
+    await page.getByTestId("scroll-to-bottom").click();
+    await expect(page.getByTestId("message-content-assistant").getByText(ANSWER)).toBeVisible();
+    await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0);
     // The turn is over: the reasoning is still open, nobody clicked it.
-    await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0, { timeout: 30_000 });
-    await expect(dock).toHaveCount(0);
     await expect(page.getByTestId("reasoning-body").last()).toContainText("Step 30");
     await page.screenshot({ path: info.outputPath("3-after.png") });
 
