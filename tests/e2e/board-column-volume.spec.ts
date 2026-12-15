@@ -402,27 +402,40 @@ test.describe("Kanban — il volume di una colonna", () => {
     expect(await cardsIn(page, "done").count(), "one page per reach, not a chain").toBe(COLUMN_PAGE * 2);
   });
 
-  test("COLVOL-09: scrolling past the closed cards the capped read brought shows the rest", async ({ page }) => {
+  test("COLVOL-09: with Done on screen the board reads every closed card at open, in one request as on main", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "FEEDCOST-02" });
-    // The board reads the 120 most recent closed cards (`BOARD_DONE_LIMIT`), the server keeps the other 180.
+    // The suite starts with Done shown (`suiteStorageState`), so the cap of 120 closed cards does not apply:
+    // the first read is already the whole list. This test does NOT prove that scrolling past the loaded cards
+    // fetches the rest: that path only exists while Done has just been turned on over a capped answer, and it
+    // is covered by the unit tests of the column, `client/src/components/Board/taskTopicsRoutingChip.test.tsx`
+    // ("a page past the loaded rows keeps the row, with what the server still holds") and
+    // `client/src/lib/boardOrder.test.ts` ("the closed cards left on the server count as hidden until they arrive").
+    const listReads: string[] = [];
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (req.method() === "GET" && url.pathname === `/api/boards/${PROJECT_ID}/tasks`) listReads.push(url.search);
+    });
     await page.goto("/");
     await openProjectBoard(page);
     await expect(cardsIn(page, "done").first()).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("kanban-column-count-done")).toHaveText(String(DONE_SEEDED));
+    await afterFrames(page, 60);
+    console.log(`[colvolume] list reads at open: ${JSON.stringify(listReads)}`);
+    expect(listReads.filter((q) => q.includes("doneLimit")), "no capped read with Done on screen").toEqual([]);
+    expect(listReads.length, "one list read at open, as on main").toBe(1);
 
-    // One reach, one page: six of them go past the 120.
+    // Every closed card is on hand: six pages go past the 120 a capped read would have brought.
     const more = page.getByTestId("kanban-column-more-done");
     const target = COLUMN_PAGE * 6;
     for (let i = 0; i < 40 && (await cardsIn(page, "done").count()) < target; i++) {
       await more.scrollIntoViewIfNeeded();
       await afterFrames(page, 4);
     }
-    await expect.poll(() => cardsIn(page, "done").count(), { timeout: 10000, message: "the cards past the 120 loaded arrive" }).toBe(target);
+    await expect.poll(() => cardsIn(page, "done").count(), { timeout: 10000, message: "the cards past 120 are on hand" }).toBe(target);
     await expect(more).toContainText(String(DONE_SEEDED - target));
-    await expect(page.getByTestId("kanban-column-count-done")).toHaveText(String(DONE_SEEDED));
   });
 
-  test("COLVOL-10: a search finds the OLDEST closed card, which the capped read left on the server", async ({ page }) => {
+  test("COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "FEEDCOST-02" });
     // The oldest by the board's own order (`compareDone`): completion time, else the last update.
     const all = await page.request.get(`${BASE}/api/boards/${PROJECT_ID}/tasks`);

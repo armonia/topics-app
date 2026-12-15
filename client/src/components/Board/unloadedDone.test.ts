@@ -1,18 +1,17 @@
 /** @covers FEEDCOST-02 */
 import { describe, expect, test } from 'bun:test';
 import { NO_FILTERS } from './constants';
-import { filtersNarrowDone, routeUnloadedDone, type UnloadedDoneView } from './unloadedDone';
+import { filtersNarrowDone, unloadedInDoneColumn, type UnloadedDoneView } from './unloadedDone';
 
 const flat: UnloadedDoneView = { olderDone: 180, doneShown: true, detail: 'grid', grouped: false, single: false, filtersNarrow: false, doneColumns: 1 };
 
-describe('routeUnloadedDone', () => {
-  test('with Done on screen they are all loaded, and the flat Done column counts them until they land', () => {
-    // The origin chips count closed cards by owner and channel: no total stands in for that.
-    expect(routeUnloadedDone(flat)).toEqual({ column: 180, loadAll: true });
-    expect(routeUnloadedDone({ ...flat, detail: 'list' })).toEqual({ column: 180, loadAll: true });
+describe('unloadedInDoneColumn', () => {
+  test('the flat Done column counts the missing closed cards while the full read travels', () => {
+    expect(unloadedInDoneColumn(flat)).toBe(180);
+    expect(unloadedInDoneColumn({ ...flat, detail: 'list' })).toBe(180);
   });
 
-  test('a view that cannot place them adds nothing while they travel', () => {
+  test('where the number cannot be placed the column adds nothing', () => {
     for (const v of [
       { ...flat, filtersNarrow: true },
       { ...flat, grouped: true },
@@ -20,14 +19,8 @@ describe('routeUnloadedDone', () => {
       { ...flat, detail: 'table' },
       { ...flat, detail: 'plan' },
       { ...flat, doneColumns: 2 },
-      // The workflow view counts every step, Done hidden or not.
-      { ...flat, detail: 'workflow', doneShown: false },
-    ]) expect(routeUnloadedDone(v)).toEqual({ column: 0, loadAll: true });
-  });
-
-  test('with Done hidden, or nothing left on the server, nothing moves', () => {
-    expect(routeUnloadedDone({ ...flat, doneShown: false, filtersNarrow: true })).toEqual({ column: 0, loadAll: false });
-    expect(routeUnloadedDone({ ...flat, olderDone: 0, filtersNarrow: true })).toEqual({ column: 0, loadAll: false });
+      { ...flat, doneShown: false },
+    ]) expect(unloadedInDoneColumn(v)).toBe(0);
   });
 });
 

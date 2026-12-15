@@ -1,16 +1,15 @@
 /**
- * Where the closed cards the capped read left on the server (`useBoardFeed`,
- * `olderDone`) go, so the board reads the same as when every one was loaded.
+ * The closed cards the capped read left on the server (`useBoardFeed`,
+ * `olderDone`), and where the board may count them.
  *
- * With closed cards on screen the origin chips count every one of them by
- * owner and channel (`OriginFilterBar`), which no total can stand in for: the
- * board then loads them all, and so does the workflow view, which counts every
- * step. Until that answer lands the flat Done column adds the number to its
- * header and its "show more", and a page past the rows on hand asks for them
- * too. Where the number cannot be placed (a lane, a search match, the merged
- * column) the column adds nothing: a wrong number is worse than a short wait.
+ * The cap holds only while no view draws a closed card: Done hidden, outside
+ * the workflow view. With Done on screen the board reads every closed card, as
+ * it always did, so the origin chips, the search and the filters see them all.
+ * In the moment between Done coming on screen and that full read landing, the
+ * flat Done column adds the missing ones to its header and its "show more".
+ * Where the number cannot be placed (a lane, a search match, the merged column)
+ * the column adds nothing: a wrong number is worse than a short wait.
  */
-import { useEffect } from 'react';
 import type { BoardFilters } from './constants';
 
 /** Does any filter decide which CLOSED cards show? Hiding in-progress cards never touches Done. */
@@ -23,9 +22,9 @@ export function filtersNarrowDone(f: BoardFilters): boolean {
 export interface UnloadedDoneView {
   /** Closed cards left on the server. */
   olderDone: number;
-  /** Closed cards are on screen at all (the Done toggle, or the archive). */
+  /** Closed cards are on screen (the Done toggle). */
   doneShown: boolean;
-  /** The view: 'grid' / 'list' have status columns, 'workflow' counts every card, the rest list cards. */
+  /** The view: only 'grid' and 'list' have status columns. */
   detail: string;
   /** The board is split in lanes, or drawn as one merged column. */
   grouped: boolean;
@@ -35,21 +34,8 @@ export interface UnloadedDoneView {
   doneColumns: number;
 }
 
-/** `column`: the number the flat Done column adds while they travel · `loadAll`: fetch them. */
-export function routeUnloadedDone(v: UnloadedDoneView): { column: number; loadAll: boolean } {
-  if (v.olderDone === 0) return { column: 0, loadAll: false };
-  // The workflow view counts every card of every step, Done toggle or not.
-  if (v.detail === 'workflow') return { column: 0, loadAll: true };
-  // Done hidden: no view draws a closed card and the chips leave them out.
-  if (!v.doneShown) return { column: 0, loadAll: false };
+/** How many cards the flat Done column adds to what it holds, while the full read travels. */
+export function unloadedInDoneColumn(v: UnloadedDoneView): number {
   const flatColumns = (v.detail === 'grid' || v.detail === 'list') && !v.grouped && !v.single;
-  const placed = flatColumns && !v.filtersNarrow && v.doneColumns === 1;
-  return { column: placed ? v.olderDone : 0, loadAll: true };
-}
-
-/** Fetches every closed card when the view cannot place the missing ones. `showAllDone` asks once per board. */
-export function useLoadAllDone(loadAll: boolean, showAllDone: () => void): void {
-  useEffect(() => {
-    if (loadAll) showAllDone();
-  }, [loadAll, showAllDone]);
+  return v.doneShown && flatColumns && !v.filtersNarrow && v.doneColumns === 1 ? v.olderDone : 0;
 }

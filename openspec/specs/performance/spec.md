@@ -1353,16 +1353,16 @@ same order with the same values.
 
 `GET /api/boards/:projectId/tasks?doneLimit=N` SHALL send every open card of
 the board (merged child boards included) and only the N most recently closed
-ones, with `doneTotal` counting every closed card. The board asks for 120 and
-SHALL read the same as with every closed card loaded. With Done hidden no view
-draws a closed card and the origin chips (owners, channels, «Needs you») count
-only what their choice would show, so without the closed cards: the cap holds.
-With Done on screen the chips count every closed card by owner and channel, so
-the board fetches them all as soon as the capped answer says some are missing;
-until they land the flat Done column adds the missing ones to its count and its
-"show more", and a page past the loaded ones asks for them too. The workflow view
-counts every step and fetches them as well. Without `doneLimit` the route
-answers every closed card, as before.
+ones, with `doneTotal` counting every closed card. The board asks for 120 only
+while no view draws a closed card: Done hidden (the default), outside the
+workflow view. There the origin chips (owners, channels, «Needs you») count only
+what their choice would show, so without the closed cards. With Done on screen,
+and in the workflow view, the board SHALL read the whole list as before, one
+request without `doneLimit` when it opens: filters, search and chips see every
+closed card. Turning Done on over a capped answer SHALL send one full read, and
+until it lands the flat Done column adds the missing cards to its count and to
+its "show more". Without `doneLimit` the route answers every closed card, as
+before.
 Its rows SHALL drop the fields listed in `shared/board-feed.ts`, like the global
 feed. Measured on 2026-12-15 against the real database: the topics-app board
 answered 5.19 MB for 2,102 rows, 2,041 of them closed, and its compressed
