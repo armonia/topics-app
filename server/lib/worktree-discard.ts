@@ -84,7 +84,7 @@ function canonical(p: string): string {
 /** The repository's common git dir (`.git` of a plain repo, the shared dir when the repo is itself a worktree). */
 async function commonGitDir(repoPath: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync("git", ["-C", repoPath, "rev-parse", "--git-common-dir"]);
+    const { stdout } = await execFileAsync("git", ["-C", repoPath, "rev-parse", "--git-common-dir"], { timeout: 10_000 });
     const dir = stdout.trim();
     return dir ? resolve(repoPath, dir) : null;
   } catch { return null; }
