@@ -47,6 +47,7 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
   });
 
   test("reasoning open during and after, status line always on screen while it runs", async ({ page, request, chatPage }, info) => {
+    info.annotations.push({ type: "spec", description: "THINK-07" }, { type: "spec", description: "CHAT-LIVEBAR-01" });
     const topic = await nativeTopic(request, "live-turn-evidence");
     await openChat(page, topic.name);
     await chatPage.sendMessage("SCEN:live go");
