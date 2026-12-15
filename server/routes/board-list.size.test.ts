@@ -42,11 +42,11 @@ const BASE_MS = Date.parse("2026-01-01T00:00:00.000Z");
 const iso = (minutes: number) => new Date(BASE_MS + minutes * 60_000).toISOString();
 
 /** Deterministic pseudo-random, so two runs build the same database. */
-function rng(seed: number) {
+function seededRandom(seed: number) {
   let s = seed >>> 0;
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 }
-const rand = rng(42);
+const rand = seededRandom(42);
 const between = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
 const WORDS = "board card agent worktree delivery review landing preview branch commit session checks queue merge status label".split(" ");
 function prose(chars: number): string {
@@ -75,13 +75,13 @@ function build(): Built {
   addProject.run("row-child", "big-app-modules", "big-app-modules", CHILD_PATH);
   db.run("UPDATE projects SET parent_id = 'row-big', merge_mode = 'accorpa' WHERE id = 'row-child'");
 
-  const insTask = db.prepare(`INSERT INTO tasks (
+  const insertTask = db.prepare(`INSERT INTO tasks (
     id, project_id, text, description, status, priority, kanban_order, created_at, completed_at, updated_at,
     parent_task_id, delivery_branch, delivery_commit, preview_image, past_delivery_branches, prior_branch,
     prior_commit, done_actor, created_source, model_effort, claude_task_id, chat_id
   ) VALUES (?, ?, ?, ?, ?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const insLabel = db.prepare("INSERT INTO task_labels (task_id, label, source, created_at) VALUES (?, ?, 'human', 't')");
-  const insComment = db.prepare("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES (?, ?, 'agent', ?, ?)");
+  const insertLabel = db.prepare("INSERT INTO task_labels (task_id, label, source, created_at) VALUES (?, ?, 'human', 't')");
+  const insertComment = db.prepare("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES (?, ?, 'agent', ?, ?)");
   let n = 0;
   let bigDone = 0;
   let childDone = 0;
@@ -90,7 +90,7 @@ function build(): Built {
     const id = `t${++n}`;
     const done = status === "done";
     const delivered = done && parent === null;
-    insTask.run(
+    insertTask.run(
       id, projectId, prose(between(40, 200)), prose(between(200, 6000)), status, n, iso(n), done ? iso(completedMin ?? n) : null, iso(completedMin ?? n),
       parent,
       delivered ? `task/${id}-${prose(30).replace(/\W+/g, "-")}` : null,
@@ -103,11 +103,11 @@ function build(): Built {
     );
     if (rand() < 0.35) {
       const pick = Array.from(new Set([LABELS[between(0, 5)], LABELS[between(0, 5)]]));
-      for (const l of pick) insLabel.run(id, l);
+      for (const l of pick) insertLabel.run(id, l);
     }
     if (rand() < 0.4) {
       const count = rand() < 0.15 ? between(5, 20) : between(1, 3);
-      for (let c = 0; c < count; c++) insComment.run(`c${id}-${c}`, id, prose(between(100, 1500)), iso(n));
+      for (let c = 0; c < count; c++) insertComment.run(`c${id}-${c}`, id, prose(between(100, 1500)), iso(n));
     }
     return id;
   };

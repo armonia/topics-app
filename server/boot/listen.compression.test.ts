@@ -20,7 +20,7 @@ const frontDoor = (async (req: Request) => {
   return new Response(bigBody, { headers: { "Content-Type": "application/json" } });
 }) as unknown as Parameters<typeof composeApiFetch>[0];
 
-const srv = {} as Server<WSData>;
+const fakeServer = {} as Server<WSData>;
 
 function build(remote: boolean) {
   const logged: string[] = [];
@@ -29,8 +29,8 @@ function build(remote: boolean) {
     logRequest: (method, pathname, status) => logged.push(`${method} ${pathname} ${status}`),
   });
   const call = (path: string, headers: Record<string, string> = {}) =>
-    (fetch as (req: Request, srv: Server<WSData>) => Promise<Response | undefined>).call(
-      srv, new Request(`http://h${path}`, { headers }), srv,
+    (fetch as (req: Request, fakeServer: Server<WSData>) => Promise<Response | undefined>).call(
+      fakeServer, new Request(`http://h${path}`, { headers }), fakeServer,
     );
   return { call, logged };
 }
