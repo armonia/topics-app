@@ -23,11 +23,15 @@ import {
 import { applyPendingPrimaryChange, DB_NAME, INCOMING_DIR, MANIFEST_FILE, PRIMARY_STATE_FILE, type SwitchManifest } from "./primary-switch";
 import { createMachineStore } from "../services/machine-store";
 import {
-  type ClaimNode, cleanupClaimFixtures, deps, IDENTITY, machinesDdl, migration, node, NOW, open, REPO, restoreFrom, roots,
+  type ClaimNode, cleanupClaimFixtures, deps, IDENTITY, migration, node, NOW, open, readMachinesDdl, REPO, restoreFrom, roots, useMachinesDdl,
 } from "./primary-claim-test-support";
 
-/** The schema is read once, before the first test, outside any test's timeout. */
-beforeAll(() => { machinesDdl(); });
+/** The schema is read once, before the first test, outside any test's timeout, with DATA_DIR out of the way. */
+beforeAll(() => {
+  const previous = process.env.DATA_DIR;
+  delete process.env.DATA_DIR;
+  try { useMachinesDdl(readMachinesDdl()); } finally { if (previous !== undefined) process.env.DATA_DIR = previous; }
+});
 
 afterEach(() => cleanupClaimFixtures());
 

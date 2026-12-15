@@ -7,7 +7,7 @@
  *
  * @covers MACHINE-26
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +25,7 @@ import { claimPrimary } from "./primary-claim";
 import { claimPrimaryLease } from "./primary-lease-claim";
 import { LEASE_BUCKET_ENV, LEASE_CREDENTIALS_SECRET_ENV, LEASE_ENDPOINT_ENV } from "./primary-lease-store";
 import { FakeBucket, FakeMachine } from "./primary-lease-test-support";
-import { cleanupClaimFixtures, deps as claimDeps, node, restoreFrom } from "./primary-claim-test-support";
+import { cleanupClaimFixtures, deps as claimDeps, node, readMachinesDdl, restoreFrom, useMachinesDdl } from "./primary-claim-test-support";
 import { createNodeClient } from "../services/node-client";
 import { runPrimarySwitch, type PrimarySwitchDeps } from "../services/primary-switch-run";
 import { handlePrimaryReclaim, handlePrimarySwitch, type PrimarySwitchTriggerDeps } from "../routes/primary-switch-trigger";
@@ -42,6 +42,13 @@ const LEASE_ENV = {
 };
 const dirs: string[] = [];
 const openDatabases: Database[] = [];
+
+/** The claim fixtures need the real `machines` schema, read once with DATA_DIR out of the way. */
+beforeAll(() => {
+  const previous = process.env.DATA_DIR;
+  delete process.env.DATA_DIR;
+  try { useMachinesDdl(readMachinesDdl()); } finally { if (previous !== undefined) process.env.DATA_DIR = previous; }
+});
 
 afterEach(() => {
   // Back to "no primary chosen", no lease: the next test file sees the role it expects.

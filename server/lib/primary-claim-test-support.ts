@@ -23,20 +23,30 @@ export const open: Database[] = [];
 
 let ddl = "";
 
-/** The real `machines` table, read once from a DB the migrations built: the boot's identity rule runs on it. */
-export function machinesDdl(): string {
-  if (ddl) return ddl;
+/**
+ * The real `machines` table, read from a fresh DB the migrations built: the boot's identity rule
+ * runs on it. The caller runs it with `DATA_DIR` out of the environment, or `initDatabase` would
+ * open the suite's own DB instead of the fresh one; this module never touches that variable
+ * (`tests/unit/state-dir-single-door.test.ts`).
+ */
+export function readMachinesDdl(): string {
   const root = mkdtempSync(join(tmpdir(), "primary-claim-schema-"));
   roots.push(root);
-  const previous = process.env.DATA_DIR;
-  delete process.env.DATA_DIR;
   try {
     const db = initDatabase(REPO, root);
-    ddl = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'machines'").get() as { sql: string }).sql;
+    return (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'machines'").get() as { sql: string }).sql;
   } finally {
     closeDatabase();
-    if (previous !== undefined) process.env.DATA_DIR = previous;
   }
+}
+
+/** Set once by the test file, in its `beforeAll`. */
+export function useMachinesDdl(sql: string): void {
+  ddl = sql;
+}
+
+function machinesDdl(): string {
+  if (!ddl) throw new Error("call useMachinesDdl(readMachinesDdl()) in beforeAll first");
   return ddl;
 }
 

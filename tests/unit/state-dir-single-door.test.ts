@@ -54,8 +54,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
       continue;
     }
     if (!name.endsWith(".ts") && !name.endsWith(".tsx")) continue;
-    // Test code: the `*-test-support.ts` modules only run under `bun test` (knip keeps them out of production too).
-    if (name.includes(".test.") || name.endsWith("-test-support.ts") || name.endsWith(".d.ts")) continue;
+    if (name.includes(".test.") || name.endsWith(".d.ts")) continue;
     out.push(full);
   }
   return out;
