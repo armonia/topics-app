@@ -1281,7 +1281,11 @@ export function sidebarRowCard(
  * of row a tile has 52px, too few for «Automazioni» whole, so the labels step
  * aside and the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
 export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
-export const NAV_TILE = 'flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 min-h-11 px-1 leading-none select-none';
+/* From the TOP, not centred: a tile with a line under its name (Agenti's state,
+ * the hub down) is taller, and centring moved its glyph and name off the other
+ * two (card 76c69af7). The top padding centres glyph plus name (14 + 2 + 20)
+ * in 44px, and the 14px glyph alone in the icon-only tile. */
+export const NAV_TILE = 'flex flex-1 min-w-0 flex-col items-center justify-start gap-0.5 min-h-11 px-1 pt-[15px] @[210px]:pt-1 leading-none select-none';
 export const NAV_TILE_LABEL = `hidden @[210px]:block whitespace-nowrap ${TAB_LABEL_TYPE}`;
 export const NAV_TILE_DETAIL = 'hidden @[210px]:block max-w-full truncate';
 

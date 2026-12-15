@@ -247,6 +247,75 @@ test.describe("sidebar: an open project is one card", () => {
         expect(n.out, `${n.id} sticks out of the nav row`).toBeLessThanOrEqual(0.5);
         expect(n.cut, `${n.id} label is cut`).toBeLessThanOrEqual(0);
       }
+      // LAYOUT-43 (card 76c69af7): the open project's header sits in its card the way
+      // a section header of the project sidebar sits in its island (SECTION_CARD in
+      // sectionIsland): no margin, flush on the left, right and top edge, same left
+      // padding and height. The project sidebar's Files header is the reference
+      // wherever it is drawn (desktop); the flush edges are demanded everywhere.
+      const flush = await page.evaluate((projectName) => {
+        const read = (header: HTMLElement | null | undefined, island: HTMLElement | null | undefined) => {
+          if (!header || !island) return null;
+          const h = header.getBoundingClientRect();
+          const i = island.getBoundingClientRect();
+          if (h.width === 0) return null;
+          const cs = getComputedStyle(header);
+          return {
+            margin: [cs.marginTop, cs.marginRight, cs.marginBottom, cs.marginLeft].map((v) => parseFloat(v)),
+            left: h.left - i.left,
+            right: i.right - h.right,
+            top: h.top - i.top,
+            padding: parseFloat(cs.paddingLeft),
+            height: h.height,
+          };
+        };
+        const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
+        const files = document.querySelector<HTMLElement>('[data-testid="project-sidebar-files"]');
+        return {
+          parent: read(toggle?.closest<HTMLElement>("[data-tab-state]"), toggle?.closest<HTMLElement>("[data-project-island]")),
+          section: read(files, files?.closest<HTMLElement>("[data-section-island]")),
+        };
+      }, OPEN);
+      test.info().annotations.push({ type: "flush", description: JSON.stringify(flush) });
+      // The three tiles: glyph and name of each at one height, equal widths, and the
+      // Board counts beside the glyph do not push it off the tile's centre.
+      const tiles = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[data-testid="sidebar-nav-row"] > [role="treeitem"]')).map((el) => {
+          const t = el.getBoundingClientRect();
+          const g = el.querySelector("svg")!.getBoundingClientRect();
+          const label = el.querySelector<HTMLElement>("[data-row-name]");
+          const shown = !!label && getComputedStyle(label).display !== "none";
+          return {
+            id: el.dataset.testid ?? "",
+            w: t.width,
+            h: t.height,
+            glyphTop: g.top - t.top,
+            glyphOffCentre: g.left + g.width / 2 - (t.left + t.width / 2),
+            labelTop: shown ? label!.getBoundingClientRect().top - t.top : null,
+            labelBottom: shown ? t.bottom - label!.getBoundingClientRect().bottom : null,
+          };
+        }),
+      );
+      test.info().annotations.push({ type: "tiles", description: JSON.stringify(tiles) });
+      const parent = flush.parent;
+      expect(parent, "open project header measured").not.toBeNull();
+      expect(Math.max(...parent!.margin.map(Math.abs)), `parent header has no margin: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(0.5);
+      expect(Math.max(Math.abs(parent!.left), Math.abs(parent!.right), Math.abs(parent!.top)), `parent header flush with its card: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(1);
+      if (!vp.touch) expect(flush.section, "project sidebar Files header drawn on desktop").not.toBeNull();
+      if (flush.section) {
+        for (const k of ["left", "top", "padding", "height"] as const) {
+          expect(Math.abs(parent![k] - flush.section[k]), `${k}: parent ${parent![k]} vs project sidebar ${flush.section[k]}`).toBeLessThanOrEqual(1);
+        }
+      }
+      const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+      expect(spread(tiles.map((t) => t.glyphTop)), `glyphs at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
+      expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
+      for (const t of tiles) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      const labelTops = tiles.map((t) => t.labelTop).filter((v): v is number => v !== null);
+      if (labelTops.length) expect(spread(labelTops), `names at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
+      // A 44px tile with no line under the name holds glyph and name in its middle.
+      for (const t of tiles.filter((x) => x.h <= 44.5 && x.labelBottom !== null)) {
+        expect(Math.abs(t.glyphTop - t.labelBottom!), `${t.id} glyph and name centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      }
       // STATUSLINE-02: the tile counts open work only, icon and number together,
       // and every count lies inside the tile.
       const tile = page.getByTestId("sidebar-board-generale");
