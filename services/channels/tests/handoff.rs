@@ -1241,3 +1241,61 @@ fn unpack_checks_the_binary_is_fresh_before_placing_anything() {
     assert!(dump(&mac.data().join("whatsapp.db")).contains("dal nodo"));
     assert_eq!(binary_host_role(&mac)["channels"], true);
 }
+
+// ---- the primary lease (primary_lease.rs) ----
+
+/// A service that lost the primary lease exits with a code of its own, and both service managers start it again to wait
+/// for the lease: a code systemd is told not to restart (`RestartPreventExitStatus`) would leave WhatsApp, Discord and
+/// the jobs off until someone restarts it by hand, after an R2 outage or Topics stopped for 5 minutes.
+#[test]
+fn a_service_that_lost_the_lease_is_started_again_by_systemd_and_launchd() {
+    let code = jarvis_channels::primary_lease::LEASE_LOST_EXIT;
+    assert_ne!(code, 0, "a clean exit is not a lost lease");
+    let a = Machine::new("lease-exit-linux", "Linux");
+    Machine::assert_ok(&a.install());
+    let unit = std::fs::read_to_string(a.root.join("home/.config/systemd/user/jarvis-channels.service")).unwrap();
+    assert!(unit.lines().any(|l| l == "Restart=always"), "{unit}");
+    let prevented: Vec<i32> = unit
+        .lines()
+        .filter_map(|l| l.strip_prefix("RestartPreventExitStatus="))
+        .flat_map(|v| v.split_whitespace().filter_map(|c| c.parse().ok()).collect::<Vec<i32>>())
+        .collect();
+    assert!(!prevented.contains(&code), "exit {code} of a lost lease is in RestartPreventExitStatus {prevented:?}: systemd would leave the service off");
+    let m = Machine::new("lease-exit-mac", "Darwin");
+    Machine::assert_ok(&m.install());
+    let plist = m.root.join("home/Library/LaunchAgents/com.jarvis.channels.plist");
+    let out = Command::new("python3").arg("-c").arg("import plistlib,sys; print(repr(plistlib.load(open(sys.argv[1],'rb'))['KeepAlive']))").arg(&plist).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "True", "launchd restarts on any exit only with KeepAlive true");
+}
+
+/// The id of the Topics machine names THIS machine: an archive that carried it would make the other machine read the
+/// lease as this one, and two services with the same id both send.
+#[test]
+fn the_lease_machine_id_does_not_travel_with_the_state() {
+    for (from, to) in [("Linux", "Darwin"), ("Darwin", "Linux")] {
+        let a = Machine::new(&format!("lease-id-{from}-a"), from);
+        let b = Machine::new(&format!("lease-id-{to}-b"), to);
+        a.seed();
+        let env = a.data().join("service.env");
+        let mut text = std::fs::read_to_string(&env).unwrap();
+        text.push_str("TOPICS_PRIMARY_LEASE_MACHINE_ID=machine-a\nTOPICS_PRIMARY_LEASE_BUCKET=lease-bucket\n");
+        std::fs::write(&env, text).unwrap();
+        let archive = a.root.join("state.tar.gz");
+        Machine::assert_ok(&a.run(&["pack", archive.to_str().unwrap()]));
+        b.give_secret();
+        // the target already names itself: unpack keeps that
+        std::fs::create_dir_all(b.data()).unwrap();
+        std::fs::write(b.data().join("service.env"), "TOPICS_PRIMARY_LEASE_MACHINE_ID=machine-b\n").unwrap();
+        Machine::assert_ok(&b.run_env(&["unpack", archive.to_str().unwrap()], &[("JC_ALLOW_HOT_ARCHIVE", "1")]));
+        let got = std::fs::read_to_string(b.data().join("service.env")).unwrap_or_default();
+        let plist = b.root.join("home/Library/LaunchAgents/com.jarvis.channels.plist");
+        let got_plist = if plist.exists() {
+            String::from_utf8_lossy(&Command::new("python3").arg("-c").arg("import plistlib,sys,json; print(json.dumps(plistlib.load(open(sys.argv[1],'rb'))['EnvironmentVariables']))").arg(&plist).output().unwrap().stdout).into_owned()
+        } else {
+            String::new()
+        };
+        assert!(got.contains("TOPICS_PRIMARY_LEASE_BUCKET=lease-bucket"), "{from}->{to}: the rest of the lease settings travel: {got}");
+        assert!(!got.contains("machine-a") && !got_plist.contains("machine-a"), "{from}->{to}: the machine id arrived: {got} {got_plist}");
+        assert!(got.contains("TOPICS_PRIMARY_LEASE_MACHINE_ID=machine-b"), "{from}->{to}: the target lost its own id: {got}");
+    }
+}
