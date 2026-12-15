@@ -192,7 +192,10 @@ export function createCures(deps: CureDeps) {
         // An `in_progress` step counts too when nobody holds it (no live turn, no person, no review stage).
         if ((task.status !== "todo" && task.status !== "in_progress") || !task.parentTaskId || runOpen || bound || task.blockedByTaskId || waitingOnSomeoneElse) return false;
         const parent = svc.get(task.parentTaskId)?.task;
-        if (!parent || (parent.status !== "review" && parent.status !== "done")) return false;
+        // A parent in backlog never starts by itself (a person moves it) and a missing one never will: both free the step too.
+        // A todo parent whose dispatch failed has spent its attempts: the dispatcher parked it for a person, so its steps never start either.
+        const parentGaveUp = !!parent && parent.status === "todo" && parent.dispatchState === "failed";
+        if (parent && parent.status !== "review" && parent.status !== "done" && parent.status !== "backlog" && !parentGaveUp) return false;
         const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { parentTaskId: null } });
         deps.emit(freed);
         note(task.id, "Il genitore non è più al lavoro: questo passo diventa una card a sé, così la coda lo prende."); // allow-italian: board comment
