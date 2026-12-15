@@ -84,8 +84,12 @@ function readHealth(db: AppContext["db"]) {
   return { problems, count: problems.length, types: Object.keys(HEALTH_PROBLEM_TYPES) };
 }
 
+export const HEALTH_TTL_MS = 30_000;
+
 export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): RouteHandler {
-  const health = createStaleCache({ ttlMs: 5_000, timeoutMs: 30_000, firstWaitMs: 1_500, load: () => readHealth(ctx.db) });
+  // 30 s, was 5: one load reads every agent and memory store on the loop
+  // (~1k folders, ~3k cards), and its problems change in minutes, not seconds.
+  const health = createStaleCache({ ttlMs: HEALTH_TTL_MS, timeoutMs: 30_000, firstWaitMs: 1_500, load: () => readHealth(ctx.db) });
   return async function systemHealthRouter(_req, url, pathname, method) {
     if (method !== "GET") return null;
     // The channel engine's log tail, for System > Log.
@@ -100,6 +104,9 @@ export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): 
       }));
     }
     if (pathname !== "/api/system/agents-health") return null;
+    // `?fresh=1`: the reader just fixed something (Memorie archive, the refresh
+    // button). With a 30 s TTL the cached list would still show the fixed problem.
+    if (url.searchParams.get("fresh") === "1") health.delete("all");
     const r = await health.get("all");
     return ctx.json({ ...r.value, ...(r.stale ? { stale: true, ageMs: r.ageMs } : {}) });
   };

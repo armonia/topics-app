@@ -25,6 +25,7 @@ import { trackTestTmpDir } from "../../setup/test-tmp-dirs";
 import { guardAgainstOrphans, releaseFromOrphanGuard, retireOrphanGuard } from "../../helpers/orphan-guard";
 import { killProcessTree } from "../../../server/lib/process-tree";
 import { topicsHome } from "../../../server/services/daemon-state";
+import { stopTurnBodyOf } from "../../../server/lib/turn-body-flush";
 
 /**
  * Absolute path to the topics-app repo root, computed once from this
@@ -364,4 +365,19 @@ export function installDaemonToken(): string {
   const state = { pid: process.pid, port: 0, token, startedAt: new Date().toISOString() };
   fs.writeFileSync(path.join(home, "daemon-state.json"), JSON.stringify(state), { mode: 0o600 });
   return token;
+}
+
+/**
+ * A restart simulated in one process must end the routes of the server that
+ * "died", as a real restart ends them with their process. `provider.stop()`
+ * only detaches from the broker (the child lives on, by design) and tells no
+ * route: the first route stayed alive, and its row writer still owed a
+ * throttled write (1 to 15 s, `block-persist-throttle.ts`) that landed after
+ * the re-adoption had closed the same row, putting back the prefix the first
+ * server had seen (CI 49428125265: 4922 numbers out of 10600, a prefix).
+ * Stopping the writer writes what it owed now, as the dead server would have
+ * before dying, and takes it down.
+ */
+export function endRoutesOfDeadServer(rowIds: readonly string[]): void {
+  for (const id of rowIds) stopTurnBodyOf(id);
 }
