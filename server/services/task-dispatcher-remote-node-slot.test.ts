@@ -108,6 +108,24 @@ describe("lo slot remoto non resta zombie", () => {
     expect(h.dispatcher.busyIds()).toContain(TASK);
   });
 
+  it("a card stopped into backlog while the node holds its run: the run is cancelled and the node chip is never mirrored back", async () => {
+    const h = harness({
+      readRun: () => Promise.resolve(report({ status: "todo", dispatchState: "starting" })),
+    });
+    h.seed();
+    await dispatch(h);
+    expect(h.dispatcher.busyIds()).toContain(TASK);
+
+    h.svc.update({ taskId: TASK, actor: "human", by: "person", patch: { status: "backlog" } });
+    h.svc.setDispatchState({ taskId: TASK, state: "stopped" });
+    await poll(h);
+
+    expect(h.calls).toContain("cancel:run-1");
+    expect(h.dispatcher.busyIds()).not.toContain(TASK);
+    expect(h.task().status).toBe("backlog");
+    expect(h.task().dispatchState).toBe("stopped");
+  });
+
   it("restart with an open run whose chip the poll copied from the node (needs_input): reattached, nothing cancelled or recreated", async () => {
     const h = harness();
     h.seed();

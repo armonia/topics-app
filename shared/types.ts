@@ -1409,6 +1409,12 @@ export interface Topic {
    */
   initialMessage?: string | null;
   /**
+   * Created for the person (POST /api/topics: a hand-off, a topic opened with
+   * its first message): the sidebar lists it under its project as a closed row
+   * even if it was never opened, until it is archived. Omitted when false.
+   */
+  listed?: boolean;
+  /**
    * CHAT-FORK-05: the chat this one was forked from, projected by the server
    * from `chat_forks`. Absent for a chat that is not a branch, so the list does
    * not grow for whoever never forks. `topicId` null = the original is gone;
