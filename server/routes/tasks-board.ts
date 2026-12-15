@@ -5,6 +5,7 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import { readFileSync } from "node:fs";
@@ -571,22 +572,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // di default resta i vivi. Stessa lettura dei progetti — un filtro,
         // non una colonna in più.
         const archived = params.get("archived") === "1" || params.get("archived") === "true";
-        // Root tasks only: a step never renders as its own card (drawer tree).
-        // PIÙ gli step orfani: un padre chiuso non ha più una checklist, e
-        // quello che ci era rimasto dentro non lo dispaccia nessuno e non lo
-        // apre più nessuno. Tenerlo fuori dalla colonna non lo rimanda, lo
-        // perde — è la metà opposta dello stesso difetto.
         try {
-          return json({
-            tasks: svc.list({
-              scope: "project", projectId, status: asTaskStatus(status), rootsOnly: true,
-              includeOrphanSubtasks: true,
-              // The parent's board also shows the projects merged into it (accorpa).
-              includeChildBoards: true,
-              labels: parseLabelsParam(params.get("labels")),
-              archived,
-            }),
-          });
+          return json(boardListBody(svc, {
+            projectId, status: asTaskStatus(status), labels: parseLabelsParam(params.get("labels")),
+            archived, doneLimit: parseDoneLimit(params.get("doneLimit")),
+          }));
         }
         catch (e) { return fail(e); }
       }

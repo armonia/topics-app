@@ -77,6 +77,8 @@ export interface TaskService {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
   list(input: ListTasksInput): Task[];
+  /** How many `done` rows `list` would return without its `doneLimit`. */
+  countDone(input: ListTasksInput): number;
   /**
    * Le board che hanno almeno una radice in coda: SOLO gli id, non i task.
    *

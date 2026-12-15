@@ -1250,17 +1250,29 @@ export interface NightStatus {
   endsInMs: number | null;
 }
 
+/** One project board's rows. `doneLimit` = only the N most recently closed
+ *  cards (the other statuses stay whole), and then `doneTotal` says how many
+ *  closed ones the board has; without it the list is complete. */
+function listBoardPage(
+  projectId: string,
+  opts: { status?: TaskStatus; labels?: readonly TaskLabel[]; archived?: boolean; doneLimit?: number },
+): Promise<{ tasks: BoardTask[]; doneTotal: number | null }> {
+  const qs = new URLSearchParams();
+  if (opts.status) qs.set('status', opts.status);
+  if (opts.labels?.length) qs.set('labels', opts.labels.join(','));
+  if (opts.archived) qs.set('archived', '1');
+  if (opts.doneLimit !== undefined) qs.set('doneLimit', String(opts.doneLimit));
+  const q = qs.toString();
+  return req<{ tasks: BoardTask[]; doneTotal?: number }>(`/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`)
+    .then(r => ({ tasks: r.tasks, doneTotal: r.doneTotal ?? null }));
+}
+
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`
    *  sui progetti). Assente = i vivi, cioè la board di sempre. */
-  list: (projectId: string, status?: TaskStatus, labels?: readonly TaskLabel[], opts?: { archived?: boolean }) => {
-    const qs = new URLSearchParams();
-    if (status) qs.set('status', status);
-    if (labels?.length) qs.set('labels', labels.join(','));
-    if (opts?.archived) qs.set('archived', '1');
-    const q = qs.toString();
-    return req<{ tasks: BoardTask[] }>(`/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`).then(r => r.tasks);
-  },
+  list: (projectId: string, status?: TaskStatus, labels?: readonly TaskLabel[], opts?: { archived?: boolean }) =>
+    listBoardPage(projectId, { status, labels, archived: opts?.archived }).then(r => r.tasks),
+  listPage: listBoardPage,
   /** Riscrive l'INTERO insieme di etichette (PUT): la board manda ciò che vuole
    *  vedere, quindi togliere l'ultima etichetta è una chiamata come le altre.
    *  Da qui `invisibile` si può scrivere — questa è la porta umana. */

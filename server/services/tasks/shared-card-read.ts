@@ -248,12 +248,17 @@ function cardCommentContent(content: string, max: number): string {
 
 
 function rankQueue(nowIso: string): QueueRank {
+    // The unary `+` keeps `archived` and `parent_task_id` off the index choice,
+    // so the read starts from the few `todo` rows (idx_tasks_status). Without
+    // planner stats SQLite took idx_tasks_archived, with them idx_tasks_parent
+    // (stats count every NULL as one key): both walk nearly every task. Measured
+    // on the board-list size fixture (9,000 tasks): 7.1-7.6 ms -> 0.45 ms, same rows.
     const rows = db.query(
       `SELECT t.priority AS priority, t.created_at AS created_at
          FROM tasks t
          LEFT JOIN board_settings bs ON bs.project_id = t.project_id
-        WHERE t.archived = 0 AND t.status = 'todo'
-          AND t.parent_task_id IS NULL
+        WHERE +t.archived = 0 AND t.status = 'todo'
+          AND +t.parent_task_id IS NULL
           AND t.project_id != ?
           AND t.assigned_topic_id IS NULL
           AND t.dispatch_attempts < COALESCE(bs.dispatch_retry_cap, 2)
