@@ -50,7 +50,9 @@ export function boardListBody(svc: TaskService, q: BoardListQuery): { tasks: obj
     includeChildBoards: true,
     labels: q.labels,
     archived: q.archived,
-    doneLimit: q.doneLimit, keepReadDone: true,
+    // `doneLimit=0` asks for the open cards alone (the composer's card picker):
+    // none of the closed cards the board reads past the cap rides there.
+    doneLimit: q.doneLimit, keepReadDone: (q.doneLimit ?? 0) > 0,
   };
   const tasks = svc.list(input).map(toProjectListTask);
   if (q.doneLimit === undefined) return { tasks };
