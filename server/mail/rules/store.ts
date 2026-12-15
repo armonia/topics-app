@@ -49,7 +49,10 @@ export function validateRule(input: unknown, boxes: Mailbox[]): { box: Mailbox; 
       // `topic` names the destination: a chat key, or the id of a Discord thread the bridge maps to a topic.
       const named = text(item.topic, 200) || text(item.sessionKey, 200);
       if (!named) throw new RuleRefused("the chat action needs the chat the mail goes to");
-      const sessionKey = sessionKeyOfBridgeThread(named) ?? named;
+      const mapped = sessionKeyOfBridgeThread(named);
+      // A bare Discord id the bridge does not map is a typo or a stale thread: it would save a chat key nobody answers on.
+      if (!mapped && /^\d{5,}$/.test(named)) throw new RuleRefused(`the Discord id ${named} is not mapped to any topic by the bridge`);
+      const sessionKey = mapped ?? named;
       const brief = text(item.brief, 1000);
       return brief ? { kind: "chat", sessionKey, brief } : { kind: "chat", sessionKey };
     }

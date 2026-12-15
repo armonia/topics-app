@@ -421,6 +421,25 @@ describe("MAIL-11: azione chat verso un thread con il brief del proprietario", (
     }
   });
 
+  test("@covers MAIL-11 l'id di un canale non cade nel primo thread, un id non mappato e' rifiutato", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bridge-map-"));
+    const mapPath = join(dir, "topics.json");
+    writeFileSync(mapPath, JSON.stringify({ "discord:1111111111:9876543210": { topic_id: "t1", session_key: "chat-threadA" } }));
+    const prior = process.env.JARVIS_CHANNELS_TOPICS;
+    process.env.JARVIS_CHANNELS_TOPICS = mapPath;
+    resetBridgeTopicMapCacheForTests();
+    try {
+      const db = fileDb().open();
+      expect(() => add(db, "r-channel", { actions: [{ kind: "chat", topic: "1111111111" } as never] })).toThrow(RuleRefused);
+      expect(() => add(db, "r-unknown", { actions: [{ kind: "chat", topic: "5555555555" } as never] })).toThrow(RuleRefused);
+      expect(add(db, "r-key", { actions: [{ kind: "chat", topic: "some-chat-key" } as never] }).actions).toEqual([{ kind: "chat", sessionKey: "some-chat-key" }]);
+    } finally {
+      if (prior === undefined) delete process.env.JARVIS_CHANNELS_TOPICS; else process.env.JARVIS_CHANNELS_TOPICS = prior;
+      resetBridgeTopicMapCacheForTests();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("@covers MAIL-11 la tabella dei lavori diventa regole, l'interruttore e' il flag attivo", () => {
     const rules = clientJobsToRules([
       { senders: ["a@client.test", "@pec.test"], subject: "Job 7", thread: "9876543210", active: true, brief: "B" },

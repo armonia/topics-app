@@ -62,7 +62,8 @@ export function sessionKeyOfBridgeThread(threadId: string, path: string = bridge
   try { data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null; } catch { return null; }
   if (!data || typeof data !== "object") return null;
   for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-    if (!key.split(":").includes(threadId) || !value) continue;
+    // Exact match on the last id of the key (the thread, or the channel of a `discord:<channel>:` entry): a channel id must not hit the first thread under it.
+    if (key.split(":").filter(Boolean).pop() !== threadId || !value) continue;
     const v = typeof value === "string" ? { id: value } : (value as Record<string, unknown>);
     for (const ref of [v.session_key, v.sessionKey, v.id, v.topic_id, v.topicId]) if (typeof ref === "string" && ref) return ref;
   }
