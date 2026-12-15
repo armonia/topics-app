@@ -36,6 +36,14 @@ describe('the live turn dock', () => {
     expect(html).toContain('bottom:86px');
   });
 
+  test("the dock's loader is not a second transcript loader", () => {
+    const html = renderToStaticMarkup(
+      <LiveTurnDock messages={[row('u', 'user'), row('a', 'assistant', true)]} streaming containerRef={{ current: null }} bottomInset={0} sessionKey="s" topicId="t" />,
+    );
+    expect(html).toContain('data-testid="live-turn-dock-indicator"');
+    expect(html).not.toContain('data-testid="chat-streaming-indicator"');
+  });
+
   test('a turn parked on a question draws no dock', () => {
     const asking = { ...row('a', 'assistant', true), toolCalls: [{ id: 'q', name: 'AskUserQuestion', args: {}, status: 'waiting_for_input' }] } as ChatMessage;
     const html = renderToStaticMarkup(

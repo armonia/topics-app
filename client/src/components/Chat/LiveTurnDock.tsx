@@ -5,8 +5,13 @@ import { TurnActivityIndicator } from '../MessageParts';
 import { runningToolLabel } from './runningToolLabel';
 import { liveAssistantRow } from './liveTurnRow';
 
-/** The selector of the live row a running turn draws under its last bubble (MessageBubble). */
-const LIVE_ROW_SELECTOR = '[data-testid="message-meta-row"][data-live="true"]';
+/**
+ * What already shows the turn's status in the transcript: the live row under
+ * its last bubble (MessageBubble), or the loader the list draws before the
+ * turn has a row of its own. The dock's own loader is not one of them.
+ */
+const LIVE_ROW_SELECTOR = '[data-testid="message-meta-row"][data-live="true"], [data-turn-loader="true"]';
+const DOCK_TEST_ID = 'live-turn-dock';
 /** How often the dock re-reads where the live row is, besides every scroll. */
 const RECHECK_MS = 400;
 
@@ -23,11 +28,13 @@ function turnStart(messages: readonly ChatMessage[], live: ChatMessage | undefin
  * steps, after a steer or a sub-agent's report as the last row).
  */
 function liveRowInView(container: HTMLElement, bottomInset: number): boolean {
-  const row = container.querySelector(LIVE_ROW_SELECTOR);
-  if (!row) return false;
   const box = container.getBoundingClientRect();
-  const r = row.getBoundingClientRect();
-  return r.bottom > box.top && r.top < box.bottom - bottomInset;
+  for (const row of container.querySelectorAll(LIVE_ROW_SELECTOR)) {
+    if (row.closest(`[data-testid="${DOCK_TEST_ID}"]`)) continue;
+    const r = row.getBoundingClientRect();
+    if (r.bottom > box.top && r.top < box.bottom - bottomInset) return true;
+  }
+  return false;
 }
 
 /**
@@ -86,12 +93,13 @@ export function LiveTurnDock({
   if (awaiting) return null;
   return (
     <div
-      data-testid="live-turn-dock"
+      data-testid={DOCK_TEST_ID}
       className="pointer-events-none absolute left-4 right-4 z-10 flex justify-start"
       style={{ bottom: bottomInset + 6 }}
     >
       <div className="pointer-events-auto max-w-full overflow-x-auto scrollbar-none whitespace-nowrap rounded-md border border-app-border-light bg-elevated dark:bg-app-surface px-2 py-0.5 text-mini shadow-sm">
         <TurnActivityIndicator
+          testId="live-turn-dock-indicator"
           since={turnStart(messages, live)}
           sessionKey={sessionKey}
           topicId={topicId}

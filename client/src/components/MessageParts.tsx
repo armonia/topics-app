@@ -73,8 +73,11 @@ export function TurnActivityIndicator({
   cacheCreation1hTokens,
   model,
   runningTool,
+  testId,
 }: {
   since?: number;
+  /** The loader's test id; the live dock gives its own copy another one, so the transcript's stays unique. */
+  testId?: string;
   /** Short label of the tool running now ("Esegue: ..."); null when none. */
   runningTool?: string | null;
   /** Serve solo per lo stato "lento": senza, l'indicatore resta quello normale. */
@@ -257,6 +260,7 @@ export function TurnActivityIndicator({
   return (
     <>
     <TurnLoader
+      testId={testId}
       tool={runningTool}
       runningLabel={tr('turn.running')}
       phraseClassName={state === 'working' ? 'turn-activity-phrase font-medium' : 'font-medium text-amber-600 dark:text-amber-400'}
