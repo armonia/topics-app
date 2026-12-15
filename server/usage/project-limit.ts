@@ -56,16 +56,11 @@ export interface ProjectLimitOptions {
  */
 export function resolveProjectLimit(projectId: string, stored: number | null | undefined, o: ProjectLimitOptions = {}): number | null {
   if (stored === null) return null;
-  let value: number;
-  let unit: LimitUnit = o.unit ?? "points";
-  if (stored === undefined) {
-    // Nobody chose: the default of Settings applies, except to what is not a project.
-    if (!o.ctx || o.ctx.noDefault?.has(projectId)) return null;
-    value = o.ctx.defaults.value;
-    unit = o.ctx.defaults.unit;
-  } else value = stored;
-  // `pct` is a share of a fixed base (one account's week), so it is already in points.
-  return value;
+  // `pct` is a share of a fixed base (one account's week), so every unit is already in its measure: the number is the limit.
+  if (stored !== undefined) return stored;
+  // Nobody chose: the default of Settings applies, except to what is not a project.
+  if (!o.ctx || o.ctx.noDefault?.has(projectId)) return null;
+  return o.ctx.defaults.value;
 }
 
 /** What a row stores: `undefined` when nobody chose a limit, `null` for the choice "None". */
