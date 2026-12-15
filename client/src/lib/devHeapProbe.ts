@@ -113,6 +113,35 @@ export function domCensus(doc: Document | undefined = globalThis.document): DomC
   };
 }
 
+/** Paths of the live document, by owner and lucide icon: the series that names a growing group (card 1e158148). */
+export interface PathCensus {
+  /** `document.querySelectorAll('svg path').length`. */
+  paths: number;
+  /** Paths per `owner | icon`, descending; the owner is the nearest `data-testid` and the icon its lucide class. */
+  perGroup: Record<string, number>;
+}
+
+/**
+ * Counts `svg path` nodes and groups them by nearest `data-testid` plus the
+ * lucide class of the owning svg. A group whose count climbs between samples on
+ * a still screen is the one mounting icons it never unmounts.
+ */
+export function pathCensus(doc: Document | undefined = globalThis.document): PathCensus {
+  if (!doc) return { paths: 0, perGroup: {} };
+  const nodes = doc.querySelectorAll('svg path');
+  const perGroup = new Map<string, number>();
+  for (const el of nodes) {
+    const owner = el.closest('[data-testid]')?.getAttribute('data-testid') ?? '(none)';
+    const icon = (el.closest('svg')?.getAttribute('class') ?? '')
+      .split(' ')
+      .find((c) => c.startsWith('lucide-') && c !== 'lucide') ?? '(plain)';
+    const key = `${owner} | ${icon}`.slice(0, 100);
+    perGroup.set(key, (perGroup.get(key) ?? 0) + 1);
+  }
+  const top = [...perGroup.entries()].sort((a, b) => b[1] - a[1]).slice(0, TOP_OWNERS);
+  return { paths: nodes.length, perGroup: Object.fromEntries(top) };
+}
+
 /**
  * Misura tutti i proprietari registrati. Esportata per i test e per la console.
  *
@@ -163,10 +192,14 @@ const LONG_SAMPLE_EVERY_MS = 300_000;
 const MAX_MINUTES = 24 * 60;
 
 /** How often and how many times to sample, from the `minutes` of the flag. */
-export function samplingPlan(minutes: unknown): { everyMs: number; samples: number } {
+export function samplingPlan(minutes: unknown, everySeconds?: unknown): { everyMs: number; samples: number } {
   const m = typeof minutes === 'number' && Number.isFinite(minutes) ? Math.min(minutes, MAX_MINUTES) : 0;
   if (m <= 15) return { everyMs: SAMPLE_EVERY_MS, samples: SAMPLES };
-  return { everyMs: LONG_SAMPLE_EVERY_MS, samples: Math.floor((m * 60_000) / LONG_SAMPLE_EVERY_MS) + 1 };
+  // `everySeconds: 60` asks for a one-minute series on a long run (path census, card 1e158148).
+  const every = typeof everySeconds === 'number' && Number.isFinite(everySeconds)
+    ? Math.min(Math.max(everySeconds, 30), 300) * 1000
+    : LONG_SAMPLE_EVERY_MS;
+  return { everyMs: every, samples: Math.floor((m * 60_000) / every) + 1 };
 }
 
 /** One snapshot, right now: DOM census plus every registered owner's weight. */
@@ -183,6 +216,7 @@ interface ProbeSample {
   /** Why this sample carries no measurement: a tick that threw used to stop the series without a trace. */
   error?: string;
   dom?: DomCensus;
+  paths?: PathCensus;
   detached?: DetachedReport;
   owners?: Record<string, HeapReport>;
 }
@@ -270,7 +304,7 @@ function adoptRetryIn(previous: { until?: unknown; series?: unknown } | undefine
  * run and its series (see `ownerIsGone`).
  */
 export function planRun(arming: Record<string, unknown>, previous: unknown, windowId: string, now: number): RunPlan {
-  const plan = samplingPlan(arming.minutes);
+  const plan = samplingPlan(arming.minutes, arming.everySeconds);
   if (plan.everyMs === SAMPLE_EVERY_MS) {
     return { action: 'run', flag: { armed: false }, everyMs: plan.everyMs, samples: plan.samples, resumed: false, series: [] };
   }
@@ -369,7 +403,7 @@ export function initDevHeapProbe(): () => void {
       const at = new Date().toISOString();
       let sample: ProbeSample;
       try {
-        sample = { at, dom: domCensus(), detached: tracker.report(), owners: collectHeapReport() };
+        sample = { at, dom: domCensus(), paths: pathCensus(), detached: tracker.report(), owners: collectHeapReport() };
         // A value JSON cannot carry would make every later write throw inside
         // writeProbeState, where it is swallowed: the series would freeze silently.
         JSON.stringify(sample);
