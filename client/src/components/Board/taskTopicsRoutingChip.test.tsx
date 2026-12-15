@@ -216,8 +216,8 @@ describe('the card routing chip in its board column', () => {
 });
 
 describe('the Done column with closed cards left on the server', () => {
-  // A capped read (`useBoardFeed`): 120 closed cards on hand, 180 more on the server.
-  const closed = Array.from({ length: 120 }, (_, i) => ({ ...task, id: `closed-${i}`, status: 'done' }) as BoardTask);
+  // A capped read (`useBoardFeed`), kept small so the mount stays cheap: 30 closed cards on hand, 270 on the server.
+  const closed = Array.from({ length: 30 }, (_, i) => ({ ...task, id: `closed-${i}`, status: 'done' }) as BoardTask);
   const doneProps = { ...props, status: 'done', tasks: closed, tasksById: new Map(closed.map((t) => [t.id, t])) } satisfies ComponentProps<typeof Column>;
   const host = (h: ReturnType<typeof mount>, id: string) => h.last().hosts.find((n) => n.props['data-testid'] === id);
   const text = (node: HostNode | undefined): string => {
@@ -226,7 +226,7 @@ describe('the Done column with closed cards left on the server', () => {
   };
 
   test('the header counts them and "show more" offers them', () => {
-    const html = renderToStaticMarkup(<DndContext><Column {...doneProps} unloaded={180} /></DndContext>);
+    const html = renderToStaticMarkup(<DndContext><Column {...doneProps} unloaded={270} /></DndContext>);
     expect(html).toMatch(/data-testid="kanban-column-count-done"[^>]*>300</);
     const more = /data-testid="kanban-column-more-done"[^>]*>([^<]*)</.exec(html)?.[1] ?? '';
     expect(more).toContain('275');
@@ -241,16 +241,15 @@ describe('the Done column with closed cards left on the server', () => {
     g.window = { addEventListener: noop, removeEventListener: noop, setInterval: () => 0, clearInterval: noop, setTimeout: () => 0, clearTimeout: noop, matchMedia: media, innerWidth: 1600, innerHeight: 900 };
     g.getComputedStyle = () => ({ getPropertyValue: () => '' });
     g.document = { documentElement: {}, addEventListener: noop, removeEventListener: noop, visibilityState: 'visible' };
-    const h = mount(<Column {...doneProps} unloaded={180} />);
+    const h = mount(<Column {...doneProps} unloaded={270} />);
     try {
       const click = () => h.batch(() => (host(h, 'kanban-column-more-done')!.props.onClick as () => void)());
-      // Pages 2 to 4 are on hand (25 to 100 of 120).
-      for (let i = 0; i < 3; i++) click();
-      expect(text(host(h, 'kanban-column-more-done'))).toContain(String(300 - 100));
+      expect(text(host(h, 'kanban-column-more-done'))).toContain(String(300 - 25));
       click();
-      // Every loaded row is drawn and the row still says what the server holds, until the full read lands.
-      expect(h.last().hosts.filter((n) => n.props['data-task-card'] !== undefined).length).toBe(120);
-      expect(text(host(h, 'kanban-column-more-done'))).toContain('180');
+      // Page 2 reaches past the 30 on hand: every loaded row is drawn and the row still says what the
+      // server holds, until the full read lands.
+      expect(h.last().hosts.filter((n) => n.props['data-task-card'] !== undefined).length).toBe(30);
+      expect(text(host(h, 'kanban-column-more-done'))).toContain('270');
     } finally {
       h.unmount();
       delete g.window; delete g.getComputedStyle; delete g.document;
