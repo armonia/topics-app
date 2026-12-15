@@ -2,71 +2,81 @@
   {
     "component": "client/src/components/Chat/LiveTurnDock.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "live-turn-375.jpg",
+      "768": "live-turn-768.jpg",
+      "1440": "live-turn-1440.jpg",
+      "3440": "live-turn-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "board-status-line.jpg"
   },
   {
     "component": "client/src/components/Chat/MessageList.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "live-turn-375.jpg",
+      "768": "live-turn-768.jpg",
+      "1440": "live-turn-1440.jpg",
+      "3440": "live-turn-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "board-status-line.jpg"
   },
   {
     "component": "client/src/components/Chat/ReasoningRow.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "live-turn-375.jpg",
+      "768": "live-turn-768.jpg",
+      "1440": "live-turn-1440.jpg",
+      "3440": "live-turn-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "board-reasoning.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/StreamTokenRateIndicator.tsx",
+    "widths": {
+      "375": "live-turn-375.jpg",
+      "768": "live-turn-768.jpg",
+      "1440": "live-turn-1440.jpg",
+      "3440": "live-turn-3440.jpg"
+    },
+    "reference": "board-status-line.jpg"
   },
   {
     "component": "client/src/components/Chat/SubAgentResultCard.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "agent-message-375.jpg",
+      "768": "agent-message-768.jpg",
+      "1440": "agent-message-1440.jpg",
+      "3440": "agent-message-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "board-agent-message.jpg"
   },
   {
     "component": "client/src/components/Chat/TurnLoader.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "live-turn-375.jpg",
+      "768": "live-turn-768.jpg",
+      "1440": "live-turn-1440.jpg",
+      "3440": "live-turn-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "board-status-line.jpg"
   },
   {
     "component": "client/src/components/MessageContent.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "agent-message-375.jpg",
+      "768": "agent-message-768.jpg",
+      "1440": "agent-message-1440.jpg",
+      "3440": "agent-message-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "board-agent-message.jpg"
   },
   {
     "component": "client/src/components/MessageParts.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "live-turn-375.jpg",
+      "768": "live-turn-768.jpg",
+      "1440": "live-turn-1440.jpg",
+      "3440": "live-turn-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "board-reasoning.jpg"
   }
 ]
