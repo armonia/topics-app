@@ -102,6 +102,11 @@ export interface WorkflowRules {
    * stay with a person even when listed here (`ALWAYS_PERSON_CLASSES`).
    */
   reviewerCovers?: string[];
+  /**
+   * The sight-ok of a UI card may be given by an independent reviewer (a session other than the one that
+   * delivered) when the CI is green and visual proof is attached. Off by default; only a person switches it.
+   */
+  delegatedSightOk: boolean;
 }
 
 export interface ReviewerModels { primary?: string; fallback?: string }
@@ -137,7 +142,7 @@ export function parseCiPhase(v: unknown): CiPhaseMode | null {
 }
 
 /** One scope's row: `null`/absent = inherit (the global row, then the default). A boolean is the old form of the switch. */
-export interface WorkflowRulesRow { ciPhase?: CiPhaseMode | boolean | null; personPaths?: PersonPath[] | null; scheduledReviewMinutes?: number | null; reviewerModels?: ReviewerModels | null; reviewerCovers?: string[] | null }
+export interface WorkflowRulesRow { ciPhase?: CiPhaseMode | boolean | null; personPaths?: PersonPath[] | null; scheduledReviewMinutes?: number | null; reviewerModels?: ReviewerModels | null; reviewerCovers?: string[] | null; delegatedSightOk?: boolean | null }
 
 /** The scheduled review is off unless a board turns it on; no interval shorter than 10 minutes, none longer than a day. */
 export const MIN_SCHEDULED_REVIEW_MINUTES = 10;
@@ -182,7 +187,9 @@ export function resolveWorkflowRules(rows: { project?: WorkflowRulesRow | null; 
   const reviewerModels = { ...(parseReviewerModels(rows.global?.reviewerModels) ?? {}), ...(parseReviewerModels(rows.project?.reviewerModels) ?? {}) };
   // The project's list wins over the global one when it is set (an empty list included: it turns the global one off).
   const reviewerCovers = parseReviewerCovers(rows.project?.reviewerCovers) ?? parseReviewerCovers(rows.global?.reviewerCovers) ?? [];
-  return { ciPhase, personPaths: [...(rows.global?.personPaths ?? []), ...(rows.project?.personPaths ?? [])], scheduledReviewMinutes, reviewerModels, ...(reviewerCovers.length > 0 ? { reviewerCovers } : {}) };
+  // The project's switch wins over the global one; neither set = off.
+  const delegatedSightOk = typeof rows.project?.delegatedSightOk === 'boolean' ? rows.project.delegatedSightOk : rows.global?.delegatedSightOk === true;
+  return { ciPhase, personPaths: [...(rows.global?.personPaths ?? []), ...(rows.project?.personPaths ?? [])], scheduledReviewMinutes, reviewerModels, ...(reviewerCovers.length > 0 ? { reviewerCovers } : {}), delegatedSightOk };
 }
 
 /** A stored or sent list, checked; `null` when it is not a valid one. */

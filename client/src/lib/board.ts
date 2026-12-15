@@ -16,6 +16,9 @@ export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdict
 import type { BoardWorkflow, WorkflowRules, WorkflowRulesRow } from '../../../shared/workflow';
 export { STAGE_CI, WORKFLOW_COLUMNS, columnOfTask } from '../../../shared/workflow';
 /** `GET /boards/:id/workflow`: the columns (the same for every board) plus the rules. */
+/** One close the independent reviewer made in a person's place (`/api/boards/:id/delegated-sight-oks`). */
+export interface DelegatedSightOkEntry { taskId: string; title: string; note: string; media: string[]; at: string }
+
 export interface BoardWorkflowView extends BoardWorkflow {
   /** The CI switch and the board's paths a person must look at, resolved; `ownRules` = this board's row. */
   rules?: WorkflowRules;
@@ -1430,6 +1433,9 @@ export const boardApi = {
   /** Write the workflow's rules; only the keys present change, `null` = inherit. */
   setWorkflowRules: (projectId: string, patch: WorkflowRulesRow) =>
     req<BoardWorkflowView>(`/boards/${enc(projectId)}/workflow`, { method: 'PUT', body: JSON.stringify(patch) }),
+  /** The cards an independent reviewer closed in a person's place, newest first. */
+  delegatedSightOks: (projectId: string) =>
+    req<{ entries: DelegatedSightOkEntry[] }>(`/boards/${enc(projectId)}/delegated-sight-oks`),
   updateSettings: (projectId: string, patch: BoardSettingsPatch) =>
     req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', body: JSON.stringify(patch) }),
   /**
