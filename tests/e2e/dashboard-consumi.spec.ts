@@ -247,7 +247,7 @@ test.describe("consumi in the dashboard", () => {
     await expect(acme).toHaveAttribute("title", /^Sito di acme \(esempio\) · Claude 30%/);
     await acme.click();
     await pane.getByTestId("hub-usage-project-detail").scrollIntoViewIfNeeded();
-    await page.waitForTimeout(400);
+    await expect(pane.getByTestId("hub-usage-detail-topics")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("vero-consumi-famiglie.png") });
     const detail = pane.getByTestId("hub-usage-project-detail");
     await expect(detail).toContainText(/9\.?231 rich\. · 257M token · ultima/);
