@@ -9,7 +9,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
-import { GLOBAL_WORKFLOW_SCOPE } from "../../shared/workflow";
+import { GLOBAL_WORKFLOW_SCOPE, type DelegatedSightOkEntry } from "../../shared/workflow";
 import { readWorkflowRules } from "./board-workflow";
 import type { DelegatedSightOk, SightOkDelegation } from "./visual-ok-gate";
 
@@ -45,7 +45,6 @@ export function sightOkDelegation(db: Database, svc: CommentWriter): SightOkDele
   };
 }
 
-export interface DelegatedSightOkEntry { taskId: string; title: string; note: string; media: string[]; at: string }
 
 /** Every delegated close of a board (all boards for the global scope), newest first. */
 export function listDelegatedSightOks(db: Database, projectId: string, limit = 200): DelegatedSightOkEntry[] {

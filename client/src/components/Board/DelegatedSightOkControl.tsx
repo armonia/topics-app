@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { boardApi, type DelegatedSightOkEntry } from '../../lib/board';
+import { boardApi } from '../../lib/board';
+import type { DelegatedSightOkEntry } from '../../../../shared/workflow';
 
 /**
  * The switch that lets an independent reviewer give a UI card's sight-ok (card 1e5ff0d2), and the

@@ -13,12 +13,9 @@
 // in scope locale, e qui sotto servono, quindi l'import gemello non è ridondante.
 export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal } from '../../../shared/board';
 // The board's columns (`shared/workflow.ts`): which ones, and which a card is in.
-import type { BoardWorkflow, WorkflowRules, WorkflowRulesRow } from '../../../shared/workflow';
+import type { BoardWorkflow, DelegatedSightOkEntry, WorkflowRules, WorkflowRulesRow } from '../../../shared/workflow';
 export { STAGE_CI, WORKFLOW_COLUMNS, columnOfTask } from '../../../shared/workflow';
 /** `GET /boards/:id/workflow`: the columns (the same for every board) plus the rules. */
-/** One close the independent reviewer made in a person's place (`/api/boards/:id/delegated-sight-oks`). */
-export interface DelegatedSightOkEntry { taskId: string; title: string; note: string; media: string[]; at: string }
-
 export interface BoardWorkflowView extends BoardWorkflow {
   /** The CI switch and the board's paths a person must look at, resolved; `ownRules` = this board's row. */
   rules?: WorkflowRules;
