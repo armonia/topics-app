@@ -29,6 +29,14 @@ export interface LeaseObject {
   seq: number;
   /** During a transfer: the machine that held the previous epoch, the only one allowed to resume it. */
   from?: string;
+  /**
+   * The process that wrote it (track T23). Two processes of one machine share its
+   * id (a copy of the DB carries the machine row), so "this object is mine" is
+   * machine AND nonce. Absent on an object a person created by hand.
+   */
+  nonce?: string;
+  /** During a transfer: the process of `from`, so only that one resumes it. */
+  fromNonce?: string;
 }
 
 export type LeaseRead = { kind: "found"; etag: string; lease: LeaseObject } | { kind: "missing" };
@@ -53,10 +61,14 @@ export function parseLeaseObject(text: string): LeaseObject | null {
   if (typeof o.machineId !== "string" || !o.machineId || o.machineId.length > 128) return null;
   if (!STATES.includes(o.state as LeaseState)) return null;
   if (!Number.isSafeInteger(o.seq) || (o.seq as number) < 0) return null;
-  if (o.from !== undefined && (typeof o.from !== "string" || o.from.length > 128)) return null;
+  for (const field of ["from", "nonce", "fromNonce"] as const) {
+    if (o[field] !== undefined && (typeof o[field] !== "string" || (o[field] as string).length > 128)) return null;
+  }
   return {
     epoch: o.epoch as number, machineId: o.machineId, state: o.state as LeaseState, seq: o.seq as number,
     ...(typeof o.from === "string" ? { from: o.from } : {}),
+    ...(typeof o.nonce === "string" ? { nonce: o.nonce } : {}),
+    ...(typeof o.fromNonce === "string" ? { fromNonce: o.fromNonce } : {}),
   };
 }
 

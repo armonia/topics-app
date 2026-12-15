@@ -10,7 +10,8 @@ import { uploadAllowedRoots, parseExtraRoots } from "../lib/upload-allowlist";
 import { homedir } from "os";
 import { initPrimaryRole, writeLocalMachineId } from "../lib/primary-role";
 import { pairedNodesForHold, releaseBootHoldForLease, startBootHold, startLeaseBootHold } from "../lib/primary-boot-hold";
-import { createPrimaryLeaseFromEnv, setActivePrimaryLease } from "../lib/primary-lease";
+import { createPrimaryLeaseFromEnv } from "../lib/primary-lease";
+import { LEASE_HOLDER_FILE, predecessorNonce, PROCESS_NONCE, recordLeaseHolder } from "../lib/primary-lease-instance";
 import { createSecretStore } from "../lib/secret-store";
 import { bootPrimaryChange, holdRetiredRole, restartThisServerSoon } from "../lib/primary-fence";
 import { nodeForUrl, wireReplacedPrimary } from "../lib/primary-replaced";
@@ -57,21 +58,31 @@ export function bootCore(scope: BaseScope) {
     try { ctx.broadcastToAll({ type: "primary:hold", hold, payload_version: 1 }); } catch { /* no socket yet */ }
   };
   // With the primary lease configured (track T22) the boot waits for the lease, never for the nodes,
-  // which may sleep. Without it, nothing below changes. Wiring the role to the lease is track T23.
-  const primaryLease = primaryRole.isPrimary()
+  // which may sleep. Without it, nothing below changes. From here on the role answers from the lease
+  // (track T23): `isPrimary()` is the chosen machine AND a valid lease, and the lease moves the epoch.
+  const chosenAtBoot = primaryRole.isPrimary();
+  const localId = ctx.machineStore.upsertLocal().id;
+  const holderFile = join(ctx.APP_DATA_DIR, LEASE_HOLDER_FILE);
+  const primaryLease = chosenAtBoot
     ? createPrimaryLeaseFromEnv({
-      machineId: ctx.machineStore.upsertLocal().id,
+      machineId: localId,
       readSecret: (name) => createSecretStore({ stateDir: ctx.STATE_DIR }).read(name),
+      predecessorNonce: predecessorNonce(holderFile),
       onAlarm: (alarm) => console.warn(`[primary-lease] ${alarm.message}`),
-      onAcquired: () => releaseBootHoldForLease(),
+      onAcquired: (epoch) => {
+        recordLeaseHolder(holderFile, PROCESS_NONCE);
+        primaryRole.followLease({ epoch, machineId: localId });
+        releaseBootHoldForLease();
+      },
+      onRetired: (by) => primaryRole.followLease({ epoch: by.epoch, machineId: by.machineId }),
     })
     : null;
   if (primaryLease) {
-    setActivePrimaryLease(primaryLease);
+    primaryRole.attachLease(primaryLease);
     startLeaseBootHold({ role: primaryRole, onChange: broadcastHold, onReleasedByHand: () => primaryLease.writeAnyway() });
     primaryLease.start();
     console.log("[primary] waiting for the lease on the store before writing (the banner, POST /api/machines/primary-hold/release or bun run primary release end the wait by hand)");
-  } else if (primaryRole.isPrimary() && primaryRole.epoch() > 0 && pairedNodes().length > 0) {
+  } else if (chosenAtBoot && primaryRole.epoch() > 0 && pairedNodes().length > 0) {
     startBootHold({
       role: primaryRole,
       pairedNodes,
@@ -80,7 +91,7 @@ export function bootCore(scope: BaseScope) {
     });
     console.log("[primary] waiting for every paired node to confirm this epoch before writing (the banner, POST /api/machines/primary-hold/release or bun run primary release end the wait by hand)");
   }
-  if (!primaryRole.isPrimary()) {
+  if (!chosenAtBoot) {
     console.log(`[primary] this server is NOT the primary (epoch ${primaryRole.epoch()}): dispatcher, scheduled cards and hub reader stay off`);
   }
 
