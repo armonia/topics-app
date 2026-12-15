@@ -20,6 +20,7 @@
  * A card keeps its project even after its worktree is gone: the card's task
  * names the project, the folder is only the fallback.
  */
+import { channelKindOfIcon } from "../../shared/channel-origin";
 import type { Database } from "bun:sqlite";
 import { readdirSync, statSync } from "node:fs";
 import { readTranscript } from "./transcript-calls";
@@ -106,6 +107,11 @@ function loadOwners(db: Database) {
   const ids = (sql: string): string[] => { try { return (db.query(sql).all() as Array<{ id: string }>).map((r) => r.id); } catch { return []; } };
   for (const id of ids("SELECT topic_id id FROM system_chats")) automated.add(id);
   for (const id of ids("SELECT channel_topic_id id FROM tasks WHERE channel_topic_id IS NOT NULL")) automated.add(id);
+  try {
+    for (const r of db.query("SELECT id, icon FROM topics WHERE icon IS NOT NULL").all() as Array<{ id: string; icon: string }>) {
+      if (channelKindOfIcon(r.icon)) automated.add(r.id);
+    }
+  } catch { /* no icon column: no channel chats */ }
   for (const sk of ids("SELECT session_key id FROM channel_recalls")) { const t = topicBySk.get(sk); if (t) automated.add(t.id); }
   return { topicBySk, topicById, subByClaudeId, claudeSessions, cards, automated, rootOf };
 }

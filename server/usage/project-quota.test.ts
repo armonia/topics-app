@@ -27,7 +27,7 @@ function makeDb(): Database {
   const db = new Database(":memory:");
   db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, slug TEXT NOT NULL DEFAULT '', path TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0)`);
   db.run(`CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, abs_path TEXT NOT NULL)`);
-  db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', session_key TEXT NOT NULL, provider TEXT, project_path TEXT, model TEXT)`);
+  db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', session_key TEXT NOT NULL, provider TEXT, project_path TEXT, model TEXT, icon TEXT)`);
   db.run(`CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, role TEXT NOT NULL, timestamp TEXT NOT NULL, model TEXT,
     usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER, cache_creation_1h_tokens INTEGER)`);
   db.run(`CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT NOT NULL, session_key TEXT, claude_session_id TEXT, cwd TEXT NOT NULL,
@@ -183,16 +183,20 @@ describe("personal harness vs Topics: one family per call", () => {
     topic(db, "jarvis", { path: "/proj/A" });
     db.run("INSERT INTO tasks (id, project_id, channel_topic_id) VALUES ('t-ch', ?, 'jarvis')", [projectIdForPath("/proj/A")]);
     nativeCall(db, "sk-jarvis", "claude-opus-5-5", 100_000);
+    // Jarvis on Discord with no card at all: only the channel icon marks it.
+    topic(db, "discordChat", { path: "/proj/A" });
+    db.run("UPDATE topics SET icon = 'Discord' WHERE id = 'discordChat'");
+    nativeCall(db, "sk-discordChat", "claude-opus-5-5", 100_000);
     const result = projectQuota(db, {
       now: NOW, historyFile: writeHistory(60),
       listTranscripts: () => [{ path: outside, mtimeMs: T0, sessionId: "o1", nested: false }],
     });
     const a = row(result.projects, "/proj/A")!;
-    // 7 equal calls: outside, human chat, its subagent, a second human chat (personal = 4), card, cron card, Jarvis (Topics = 3).
+    // 8 equal calls: outside, human chat, its subagent, a second human chat (personal = 4), card, cron card, Jarvis with a card, Jarvis on Discord without one (Topics = 4).
     const unit = a.surfaces.outside.points7d!;
     expect(a.families!.personal.points7d).toBeCloseTo(unit * 4, 0);
-    expect(a.families!.topics.points7d).toBeCloseTo(unit * 3, 0);
-    expect(a.surfaces.chat.points7d).toBeCloseTo(unit * 3, 0);
+    expect(a.families!.topics.points7d).toBeCloseTo(unit * 4, 0);
+    expect(a.surfaces.chat.points7d).toBeCloseTo(unit * 4, 0);
   });
 });
 
