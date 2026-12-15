@@ -144,7 +144,7 @@ describe("pure: who wrote the delivery", () => {
     expect("hold" in delegatedSightOkOf({ brief: "x", card, reviewAt, thread: [v(VERDICT), v("Revisione automatica: da rifare. manca il test", "2026-12-06T05:00:00.000Z")] })).toBe(true);
     expect("hold" in delegatedSightOkOf({ brief: "la scelta di prodotto la fa Attilio", card, reviewAt, thread: [v(VERDICT)] })).toBe(true);
     expect("hold" in delegatedSightOkOf({ brief: "x", card, reviewAt, thread: [v(VERDICT, "2026-12-06T02:00:00.000Z")] })).toBe(true);
-    // "serve Attilio" is the review telling a held land, not a verdict: the earlier "unire" still stands.
+    // A review telling a held land is not a verdict: the earlier merge verdict still stands. allow-italian: the next line quotes the reviewer
     expect("ok" in delegatedSightOkOf({ brief: "x", card, reviewAt, thread: [v(VERDICT), v("Revisione automatica: serve Attilio. la revisione dice di unire", "2026-12-06T05:00:00.000Z")] })).toBe(true);
   });
 });

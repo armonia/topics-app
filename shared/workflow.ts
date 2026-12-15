@@ -111,6 +111,9 @@ export interface WorkflowRules {
 
 export interface ReviewerModels { primary?: string; fallback?: string }
 
+/** One close the independent reviewer made in a person's place (`/api/boards/:id/delegated-sight-oks`). */
+export interface DelegatedSightOkEntry { taskId: string; title: string; note: string; media: string[]; at: string }
+
 /** Model ids as stored or sent: short plain strings only; `null` when it is not a valid pair (either key may be absent). */
 export function parseReviewerModels(v: unknown): ReviewerModels | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;

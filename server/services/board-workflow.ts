@@ -53,6 +53,9 @@ function readOwnDelegatedSightOk(db: Database, scope: string): boolean | null {
   } catch { return null; }
 }
 
+/** An unset switch is left out of the row, as if the column were not there. */
+const withDelegated = (v: boolean | null): { delegatedSightOk?: boolean } => (v == null ? {} : { delegatedSightOk: v });
+
 export function readOwnWorkflowRules(db: Database, scope: string): WorkflowRulesRow | null {
   try {
     const r = db.prepare("SELECT ci_phase, person_paths, scheduled_review_minutes, reviewer_models FROM board_workflow_rules WHERE scope = ?").get(scope) as { ci_phase: number | null; person_paths: string | null; scheduled_review_minutes: number | null; reviewer_models: string | null } | null;
@@ -66,7 +69,7 @@ export function readOwnWorkflowRules(db: Database, scope: string): WorkflowRules
     }
     let reviewerModels: ReviewerModels | null = null;
     if (r.reviewer_models) { try { reviewerModels = parseReviewerModels(JSON.parse(r.reviewer_models)); } catch { reviewerModels = null; } }
-    return { ciPhase: ciPhaseFromColumn(r.ci_phase), personPaths, scheduledReviewMinutes: parseScheduledReviewMinutes(r.scheduled_review_minutes), reviewerModels, reviewerCovers: readOwnReviewerCovers(db, scope), delegatedSightOk: readOwnDelegatedSightOk(db, scope) };
+    return { ciPhase: ciPhaseFromColumn(r.ci_phase), personPaths, scheduledReviewMinutes: parseScheduledReviewMinutes(r.scheduled_review_minutes), reviewerModels, reviewerCovers: readOwnReviewerCovers(db, scope), ...withDelegated(readOwnDelegatedSightOk(db, scope)) };
   } catch (e) {
     if (e instanceof Error && e.message.startsWith("board_workflow_rules:")) throw e;
     return null;
