@@ -1349,6 +1349,25 @@ same order with the same values.
 - **AND** a field in that list SHALL have no reader in `client/src`, its `BoardTask` declaration aside
 - **AND** a `task:updated` frame the store absorbs SHALL leave the row with the keys the feed brings, so re-reading an unchanged board publishes nothing
 
+### Requirement: FEEDCOST-02 — A project board answers for what it draws
+
+`GET /api/boards/:projectId/tasks?doneLimit=N` SHALL send every open card of
+the board (merged child boards included) and only the N most recently closed
+ones, with `doneTotal` counting every closed card, so the board can say how many
+it left out and load them on request. The board asks for 120; without
+`doneLimit` the route answers every closed card, as before.
+Its rows SHALL drop the fields listed in `shared/board-feed.ts`, like the global
+feed. Measured on 2026-12-15 against the real database: the topics-app board
+answered 5.19 MB for 2,102 rows, 2,041 of them closed, and its compressed
+answer still took 858 ms at the 95th percentile from a remote primary.
+
+#### Scenario: a board the size of the real one stays light and fast
+- **GIVEN** a synthetic database of 9,000 tasks with the production indexes, one board holding 2,040 closed and 60 open root cards plus a merged child board
+- **WHEN** the route body is built 50 times with `doneLimit=120`
+- **THEN** every open card SHALL be in it, the closed ones SHALL be the 120 most recent, and `doneTotal` SHALL count them all
+- **AND** no row SHALL carry a field listed in `shared/board-feed.ts`
+- **AND** the gzip answer SHALL be at most 300 KB and the 95th percentile of the build time at most 60 ms
+
 ### Requirement: DBSLOW-01 — A statement that holds the loop names itself in the log
 
 Every statement the server runs through `query`, `prepare` or `run` SHALL be
