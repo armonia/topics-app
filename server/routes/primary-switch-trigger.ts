@@ -24,16 +24,9 @@ import { isNodeSessionKey } from "../services/task-dispatcher-remote-node";
 import { runPrimarySwitch, type CommitAnswer, type ConfirmAnswer, type SwitchTarget, type WorkInFlight } from "../services/primary-switch-run";
 import type { StopCause } from "../lib/abort-cause";
 import { SERVER_VERSION } from "../ws-capabilities";
-import { leaseConfigFromEnv } from "../lib/primary-lease-store";
+import { leaseRefusal } from "../lib/primary-lease-store";
 
-/** The refusal of a switch or reclaim while the lease is configured, else null. */
-export function leaseRefusal(env: NodeJS.ProcessEnv = process.env): { code: string; error: string } | null {
-  if (leaseConfigFromEnv(env).kind === "off") return null;
-  return {
-    code: "lease_on",
-    error: "the primary lease is configured: this command would move the primary around it. Stop the service here, then run `bun run primary claim` on the other machine",
-  };
-}
+export { leaseRefusal };
 
 export interface PrimarySwitchTriggerDeps {
   ctx: Pick<AppContext, "db" | "STATE_DIR" | "APP_DATA_DIR" | "machineStore" | "activeStreams">;

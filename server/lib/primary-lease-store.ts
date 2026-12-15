@@ -219,3 +219,15 @@ export function createS3LeaseStore(settings: LeaseSettings, deps: {
     },
   };
 }
+
+/**
+ * The refusal of a switch, a reclaim or a received switch bundle while the lease is
+ * configured, else null: those paths move the primary around the lease.
+ */
+export function leaseRefusal(env: NodeJS.ProcessEnv = process.env): { code: string; error: string } | null {
+  if (leaseConfigFromEnv(env).kind === "off") return null;
+  return {
+    code: "lease_on",
+    error: "the primary lease is configured: this command would move the primary around it. Stop the service here, then run `bun run primary claim` on the other machine",
+  };
+}

@@ -1,19 +1,43 @@
 /**
  * @covers MACHINE-26
  * The primary-role gate: each rule rejects a read outside its owners, accepts
- * the same text in an owner, ignores comments, and the real repo is clean.
+ * the same text in an owner, ignores comments, catches the forms that once
+ * slipped through (loose equality, bracket access, destructured alias, SQL on
+ * several lines or quoted, a second role, a path in pieces), and the real repo
+ * is clean.
  */
 import { describe, expect, test } from "bun:test";
 import { findRoleReads } from "../../scripts/check-primary-role-reads";
 
 const OTHER = "server/routes/machines.ts";
 const ROLE = "server/lib/primary-role.ts";
+const DATA_READER = "server/lib/primary-boot-hold.ts";
 
 const CASES: Array<{ rule: string; text: string; owner: string }> = [
-  { rule: "a", text: 'db.query("SELECT * FROM primary_state")', owner: ROLE },
+  { rule: "a", text: 'db.query("SELECT * FROM primary_state");', owner: ROLE },
   { rule: "b", text: "if (s.primaryMachineId === me) {}", owner: ROLE },
   { rule: "c", text: "const ok = lease.mayRunChannels(now);", owner: "server/lib/primary-lease-store.ts" },
   { rule: "d", text: 'const f = join(dir, "primary-state.json");', owner: "server/boot/core.ts" },
+  { rule: "e", text: "const role = createPrimaryRole({ db, stateFile, localMachineId });", owner: "server/boot/core.ts" },
+];
+
+/**
+ * The forms a verifier slipped past the line-regex version of this gate. The loose comparisons
+ * run in a data reader, where a plain read is allowed: only the comparison itself can be caught.
+ */
+const BYPASSES: Array<{ name: string; rule: string; text: string; file?: string }> = [
+  { name: "loose equality", rule: "b", text: "const { primaryMachineId } = role.state();\nif (primaryMachineId == me) {}", file: DATA_READER },
+  { name: "loose inequality, reversed", rule: "b", text: "if (me != role.state().primaryMachineId) {}", file: DATA_READER },
+  { name: "bracket access", rule: "b", text: 'if (s["primaryMachineId"] === me) {}' },
+  { name: "destructured alias", rule: "b", text: "const { primaryMachineId: id } = role.state();\nif (id === me) {}" },
+  { name: "SQL on several lines", rule: "a", text: "db.query(`SELECT epoch\n  FROM\n  primary_state`);" },
+  { name: "quoted table name", rule: "a", text: "db.query('SELECT * FROM \"primary_state\"');" },
+  { name: "table name in pieces", rule: "a", text: 'db.query("SELECT * FROM primary_" + "state");' },
+  { name: "a second createPrimaryRole", rule: "e", text: "const r = createPrimaryRole(deps);" },
+  { name: "a second initPrimaryRole", rule: "e", text: "const r = roleModule.initPrimaryRole(deps);" },
+  { name: "state file path in pieces", rule: "d", text: 'const f = join(dir, "primary-" + "state.json");' },
+  { name: "state file path in separate segments", rule: "d", text: 'const f = join(dir, "primary-state", ".json");' },
+  { name: "state file name in a template", rule: "d", text: "const f = join(dir, `primary-${\"state\"}.json`);" },
 ];
 
 describe("check-primary-role-reads", () => {
@@ -27,12 +51,42 @@ describe("check-primary-role-reads", () => {
       expect(findRoleReads(c.owner, c.text)).toEqual([]);
     });
     test(`rule ${c.rule}: a comment quoting it is accepted`, () => {
-      for (const prefix of ["// ", " * ", "/* "]) expect(findRoleReads(OTHER, prefix + c.text)).toEqual([]);
+      for (const wrap of [(t: string) => `// ${t}`, (t: string) => `/* ${t} */`, (t: string) => `/**\n * ${t}\n */`]) {
+        expect(findRoleReads(OTHER, wrap(c.text))).toEqual([]);
+      }
+    });
+  }
+
+  for (const b of BYPASSES) {
+    test(`caught: ${b.name}`, () => {
+      const hits = findRoleReads(b.file ?? OTHER, b.text);
+      expect(hits.length).toBeGreaterThan(0);
+      expect(new Set(hits.map((h) => h.rule))).toEqual(new Set([b.rule]));
     });
   }
 
   test("reversed comparison is caught too", () => {
-    expect(findRoleReads(OTHER, "if (me !== s.primaryMachineId) {}")).toHaveLength(1);
+    expect(findRoleReads(OTHER, "if (me !== s.primaryMachineId) {}").map((h) => h.rule)).toEqual(["b"]);
+  });
+
+  test("the line of a hit is the line the expression starts on", () => {
+    expect(findRoleReads(OTHER, "const a = 1;\n\ndb.query(`SELECT\n FROM primary_state`);").map((h) => h.line)).toEqual([3]);
+  });
+
+  test("a data reader may pass the field on, never compare it, not even through an alias", () => {
+    expect(findRoleReads(DATA_READER, "const { epoch, primaryMachineId } = role.state();\nsend({ epoch, machine: primaryMachineId });")).toEqual([]);
+    expect(findRoleReads(DATA_READER, "const { primaryMachineId } = role.state();\nif (primaryMachineId === me) {}").map((h) => h.line)).toEqual([2]);
+    expect(findRoleReads(DATA_READER, "const id = role.state().primaryMachineId;\nswitch (id) { default: }").map((h) => h.line)).toEqual([2]);
+    expect(findRoleReads(DATA_READER, "if (role.state()[\"primaryMachineId\"] != me) {}").map((h) => h.rule)).toEqual(["b"]);
+  });
+
+  test("a field called remainingMs is not the lease; a call to it is", () => {
+    expect(findRoleReads(OTHER, "const left = countdown.remainingMs;")).toEqual([]);
+    expect(findRoleReads(OTHER, "const left = lease.remainingMs();").map((h) => h.rule)).toEqual(["c"]);
+  });
+
+  test("writing the field in an object literal is not a read", () => {
+    expect(findRoleReads(OTHER, "role.adopt({ primaryMachineId: target.id, epoch });")).toEqual([]);
   });
 
   test("the repo has no read outside getPrimaryRole()", () => {

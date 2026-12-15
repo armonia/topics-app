@@ -30,7 +30,9 @@ import { createNodeClient } from "../services/node-client";
 import { runPrimarySwitch, type PrimarySwitchDeps } from "../services/primary-switch-run";
 import { handlePrimaryReclaim, handlePrimarySwitch, type PrimarySwitchTriggerDeps } from "../routes/primary-switch-trigger";
 import { claimLeaseFromEnv } from "../routes/primary-claim-trigger";
-import { createNodePrimaryRouter, NODE_PRIMARY_CONFIRM_PATH, PRIMARY_CONFIRM_HEADER } from "../routes/nodes-primary";
+import {
+  createNodePrimaryRouter, NODE_PRIMARY_COMMIT_PATH, NODE_PRIMARY_CONFIRM_PATH, NODE_PRIMARY_HAVE_PATH, NODE_PRIMARY_INCOMING_PATH, PRIMARY_CONFIRM_HEADER,
+} from "../routes/nodes-primary";
 import type { AppContext } from "../types";
 
 const REPO = join(import.meta.dir, "..", "..");
@@ -183,6 +185,36 @@ describe("MACHINE-26 con la lease scaduta il ruolo non agisce", () => {
     const free = await handlePrimarySwitch(post(), triggerDeps({}));
     expect(await free.json()).toMatchObject({ code: "invalid_input" });
     expect(await handlePrimaryReclaim(triggerDeps({})).json()).toMatchObject({ code: "not_retired" });
+  });
+
+  test("with the lease configured, the node refuses a switch bundle with 409 lease_on before staging anything", async () => {
+    const { role, dir } = leasedRole();
+    role.recordChannel({ deviceId: "dev-primary", machineId: "m-primary" });
+    const ctx = {
+      requestIdentity: () => ({ role: "owner", deviceId: "dev-primary" }),
+      json: (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }),
+      readJSON: (req: Request) => req.json(),
+    } as unknown as AppContext;
+    const stateDir = join(dir, "state");
+    const receive = { secretsDir: join(dir, "secrets"), appDataDir: join(dir, "app-data"), dbPath: join(dir, "topics.db"), projectsDir: join(dir, "projects"), replica: {} };
+    const restart = () => { throw new Error("no restart here"); };
+    const router = (env: NodeJS.ProcessEnv) => createNodePrimaryRouter(ctx, { stateDir, restart, receive, env });
+    const call = async (env: NodeJS.ProcessEnv, path: string, method: string, body: BodyInit) => {
+      const url = new URL(`http://node${path}`);
+      return await router(env)(new Request(url, { method, body }), url, url.pathname, method) as Response;
+    };
+    const chunk = `${NODE_PRIMARY_INCOMING_PATH}?name=topics.db&offset=0`;
+    const manifest = JSON.stringify({ epoch: 4, fromMachineId: "m-primary", files: [] });
+    for (const [path, method, body] of [[NODE_PRIMARY_HAVE_PATH, "POST", JSON.stringify({ files: [] })], [chunk, "PUT", "bytes"], [NODE_PRIMARY_COMMIT_PATH, "POST", manifest]] as const) {
+      const res = await call(LEASE_ENV, path, method, body);
+      expect(res.status, path).toBe(409);
+      expect(await res.json(), path).toMatchObject({ code: "lease_on" });
+    }
+    expect(existsSync(join(stateDir, INCOMING_DIR))).toBe(false);
+    expect(role.epoch()).toBe(3);
+    // Without the lease the same chunk is staged: the refusal above is the lease's, not a broken request.
+    expect((await call({}, chunk, "PUT", "bytes")).status).toBe(200);
+    expect(existsSync(join(stateDir, INCOMING_DIR))).toBe(true);
   });
 
   test("a claim with incomplete lease settings is refused, never run around the lease", () => {

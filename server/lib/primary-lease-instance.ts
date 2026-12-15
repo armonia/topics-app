@@ -12,8 +12,11 @@
  * leaves its nonce and pid in a file of its own data folder; the next process
  * of the SAME folder treats that nonce as its own only once that pid is gone.
  * A second server on a copy has another folder, so another file, and stays a
- * stranger. A pid that was reused by an unrelated process only makes the boot
- * more careful (it waits like a stranger), never less.
+ * stranger. A pid that was reused by an unrelated process (after a reboot, say)
+ * makes the next process take the object for a stranger's: it retires instead
+ * of resuming, and stays retired until a person ends it (`bun run primary
+ * claim`, or "write anyway" from the banner). Never less careful, only less
+ * automatic; telling a reused pid apart is left to a later track.
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
