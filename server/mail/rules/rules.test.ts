@@ -432,6 +432,10 @@ describe("MAIL-11: azione chat verso un thread con il brief del proprietario", (
       const db = fileDb().open();
       expect(() => add(db, "r-channel", { actions: [{ kind: "chat", topic: "1111111111" } as never] })).toThrow(RuleRefused);
       expect(() => add(db, "r-unknown", { actions: [{ kind: "chat", topic: "5555555555" } as never] })).toThrow(RuleRefused);
+      // An entry that only carries a topic id has no chat key: it must not be taken for one.
+      writeFileSync(mapPath, JSON.stringify({ "discord:1111111111:7777777777": { topic_id: "t-only" } }));
+      resetBridgeTopicMapCacheForTests();
+      expect(() => add(db, "r-topic-only", { actions: [{ kind: "chat", topic: "7777777777" } as never] })).toThrow(RuleRefused);
       expect(add(db, "r-key", { actions: [{ kind: "chat", topic: "some-chat-key" } as never] }).actions).toEqual([{ kind: "chat", sessionKey: "some-chat-key" }]);
     } finally {
       if (prior === undefined) delete process.env.JARVIS_CHANNELS_TOPICS; else process.env.JARVIS_CHANNELS_TOPICS = prior;
