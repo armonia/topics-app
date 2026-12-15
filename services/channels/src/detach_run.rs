@@ -427,17 +427,74 @@ pub fn reap_sandboxed(mark: &Path) -> usize {
 /// background con un `&` nudo se ne va, ciò che ha staccato apposta (`nohup`, `setsid`: muse-resume, il login di
 /// Cloudflare) resta. Prima il gruppo, fuori dal job di launchd, restava vivo per sempre e scriveva ancora nel file
 /// `out` già cancellato (09/11, revisione); un tempo lo toglieva il SIGKILL di launchd al riavvio dopo.
-/// Un secondo prima: chi è appena partito con `nohup` deve fare in tempo a ignorare il segnale (senza, a comando uscito
-/// subito dopo il lancio, moriva anche lui).
+/// Prima si aspetta che chi è appena partito con `nohup` (o `setsid`) abbia fatto in tempo a ignorare il segnale: fino al
+/// 16/12 si aspettava un secondo, e a Mac carico un `nohup` lanciato subito prima della fine del comando non ci arrivava
+/// (moriva col gruppo: il test di riavvio rosso una volta su due nella suite intera). Ora si aspetta l'evento: nessun
+/// processo del gruppo ancora a metà partenza (`starting_in_group`). Un processo che non esegue mai un programma (una
+/// subshell in background) resta «a metà» per sempre: per lui il segnale parte comunque dopo `SETTLE_MAX`.
+const SETTLE_MAX: Duration = Duration::from_secs(10);
+
 fn hang_up_group() {
     #[cfg(unix)]
     unsafe {
         if libc::getpgrp() == libc::getpid() {
-            std::thread::sleep(Duration::from_secs(1));
+            let end = std::time::Instant::now() + SETTLE_MAX;
+            while starting_in_group(libc::getpgrp(), libc::getpid()) > 0 && std::time::Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             libc::signal(libc::SIGHUP, libc::SIG_IGN);
             libc::kill(-libc::getpgrp(), libc::SIGHUP);
         }
     }
+}
+
+/// The processes of group `pgid` (but `me`) still starting: forked and not yet running a program of their own (the
+/// kernel's «exec» flag: P_EXEC on macOS, no PF_FORKNOEXEC on Linux), or still `nohup`/`setsid`, which ignore the SIGHUP
+/// (or leave the group) and then run the command. A zombie or a process on its way out does not count.
+#[cfg(target_os = "macos")]
+fn starting_in_group(pgid: i32, me: i32) -> usize {
+    const PROC_FLAG_EXEC: u32 = 0x4000;
+    const PROC_FLAG_INEXIT: u32 = 0x4;
+    let mut pids = vec![0i32; 8192];
+    let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), (pids.len() * std::mem::size_of::<i32>()) as libc::c_int) };
+    pids.truncate(n.max(0) as usize);
+    pids.into_iter()
+        .filter(|&pid| pid > 1 && pid != me)
+        .filter(|&pid| {
+            let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+            let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size) };
+            if got != size || info.pbi_pgid as i32 != pgid || info.pbi_flags & PROC_FLAG_INEXIT != 0 {
+                return false;
+            }
+            let comm: Vec<u8> = info.pbi_comm.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+            info.pbi_flags & PROC_FLAG_EXEC == 0 || comm == b"nohup" || comm == b"setsid"
+        })
+        .count()
+}
+
+#[cfg(target_os = "linux")]
+fn starting_in_group(pgid: i32, me: i32) -> usize {
+    const PF_FORKNOEXEC: u64 = 0x40;
+    let Ok(dir) = std::fs::read_dir("/proc") else { return 0 };
+    dir.flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
+        .filter(|&pid| pid != me)
+        .filter(|&pid| {
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+            // «pid (comm) state ppid pgrp session tty tpgid flags …»: comm may hold spaces and parentheses
+            let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else { return false };
+            let comm = &stat[open + 1..close];
+            let f: Vec<&str> = stat[close + 1..].split_whitespace().collect();
+            let (Some(state), Some(pgrp), Some(flags)) = (f.first(), f.get(2).and_then(|v| v.parse::<i32>().ok()), f.get(6).and_then(|v| v.parse::<u64>().ok())) else { return false };
+            pgrp == pgid && *state != "Z" && *state != "X" && (flags & PF_FORKNOEXEC != 0 || comm == "nohup" || comm == "setsid")
+        })
+        .count()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn starting_in_group(_pgid: i32, _me: i32) -> usize {
+    0
 }
 
 /// `rc` si scrive per ultimo e per rinomina: chi lo trova ha l'uscita intera su file.

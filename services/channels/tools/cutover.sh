@@ -311,7 +311,7 @@ install|installa)
   # «installato» (16/11, fix dei gruppi Discord dato per installato e non lo era). Un sorgente più nuovo del binario ferma tutto
   fresh_check "$NEW" || exit 1
   # gli accessori si controllano prima del cambio: un cp che fallisce dopo il mv lasciava binario nuovo su disco e vecchio in memoria
-  for f in wall.mjs bridge.mjs quadra.mjs egress.mjs guest-policy.mjs broker.mjs run-client.mjs; do [ -r "$REPO/tools/$f" ] || { echo "manca $REPO/tools/$f: niente cambiato" >&2; exit 1; }; done
+  for f in wall.mjs bridge.mjs quadra.mjs egress.mjs guest-policy.mjs broker.mjs run-client.mjs guest-paths.py; do [ -r "$REPO/tools/$f" ] || { echo "manca $REPO/tools/$f: niente cambiato" >&2; exit 1; }; done
   # on a machine that opens no channel on purpose (handed over, or `mac`) a binary that does not know roles would open
   # them all, whatever host-role says: refused before anything changes
   if no_channels_here && ! knows_roles "$NEW"; then
@@ -341,9 +341,25 @@ install|installa)
   # behind the wall reads the tools folder, and $HOME_C holds whatsapp.db, config.json and service.env (15/12). Copied
   # before the switch: the binary in service does not look there, the new one does from its first turn. The copies an
   # older install left next to the binary stay as they are: a return to an older binary still finds its own
+  # the folders of the walled groups (`rules.groups[].paths`) from $HOME_C/guest-paths.json, written into the config in
+  # service right now, never into one prepared days before (16/12: a file of the 14th lacked four rules of the 15th).
+  # Generated here, after the wait for a quiet moment and before anything changes: a rule of the list that is missing,
+  # or a result that changes more than the paths, stops the install with nothing changed
+  PATHS_NEW=
+  if [ -r "$HOME_C/guest-paths.json" ]; then
+    PATHS_NEW="$HOME_C/config.json.paths"
+    python3 "$REPO/tools/guest-paths.py" "$HOME_C/config.json" "$HOME_C/guest-paths.json" "$PATHS_NEW" || { rm -f "$BIN.nuovo" "$PATHS_NEW"; echo "cartelle dei gruppi (guest-paths.json) non applicabili alla config in servizio: niente cambiato" >&2; exit 1; }
+    if cmp -s "$PATHS_NEW" "$HOME_C/config.json"; then rm -f "$PATHS_NEW"; PATHS_NEW=; fi
+  fi
   mkdir -p "$HOME_C/tools"
   cp "$REPO/tools/wall.mjs" "$REPO/tools/bridge.mjs" "$REPO/tools/quadra.mjs" "$REPO/tools/egress.mjs" "$REPO/tools/guest-policy.mjs" "$REPO/tools/broker.mjs" "$REPO/tools/run-client.mjs" "$HOME_C/tools/"
   mv "$BIN.nuovo" "$BIN"
+  # the config with the paths: the one in service stays as a dated copy (a binary of before reads either: `paths` is a
+  # field it ignores)
+  if [ -n "$PATHS_NEW" ]; then
+    cp -p "$HOME_C/config.json" "$HOME_C/config.json.prima-paths-$(date +%Y%m%d-%H%M%S)"
+    mv "$PATHS_NEW" "$HOME_C/config.json"
+  fi
   # gli script chiamano `jarvis-channels …`
   mkdir -p "$BREW_BIN"
   ln -sfn "$BIN" "$BREW_BIN/jarvis-channels"
