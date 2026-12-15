@@ -117,7 +117,7 @@ export class LeaseTransfer {
     return (await this.write({ ...this.lease, seq: this.lease.seq + 1 })) !== null;
   }
 
-  /** Writes the done state; on success the returned holder is the primary. Null when the ETag moved (the old primary resumed). */
+  /** Writes the done state; on success (an answer, or the exact body found on the store after a late one) the returned holder is the primary. Null when the ETag moved (the old primary resumed). */
   async finish(holderDeps: Omit<PrimaryLeaseDeps, "store" | "clocks" | "machineId">): Promise<PrimaryLease | null> {
     const done = await this.write({ epoch: this.lease.epoch, machineId: this.deps.machineId, state: "fatto", seq: this.lease.seq + 1 });
     if (!done) return null;
@@ -131,13 +131,26 @@ export class LeaseTransfer {
     const clocks = this.deps.clocks;
     if (!clocks) return null;
     const mark = markNow(clocks);
-    const res = await callStore(clocks, this.deps.storeTimeoutMs ?? STORE_TIMEOUT_MS, (s) => this.deps.store.write(next, { ifMatch: this.etag }, s));
-    if (!res.ok || res.value.kind !== "written") return null;
+    const timeout = this.deps.storeTimeoutMs ?? STORE_TIMEOUT_MS;
+    const res = await callStore(clocks, timeout, (s) => this.deps.store.write(next, { ifMatch: this.etag }, s));
+    let etag: string | null = res.ok && res.value.kind === "written" ? res.value.etag : null;
+    if (!res.ok) {
+      // No answer in time: the write may have landed. The exact body we sent, at our epoch
+      // and under our machine, means it did and nobody wrote after it; anything else, it did not.
+      const read = await callStore(clocks, timeout, (s) => this.deps.store.read(s));
+      if (read.ok && read.value.kind === "found" && sameLease(read.value.lease, next)) etag = read.value.etag;
+    }
+    if (etag === null) return null;
     this.lease = next;
-    this.etag = res.value.etag;
+    this.etag = etag;
+    // The mark taken before the write: the lease started no later than that.
     this.mark = mark;
     return mark;
   }
+}
+
+function sameLease(a: LeaseObject, b: LeaseObject): boolean {
+  return a.epoch === b.epoch && a.machineId === b.machineId && a.state === b.state && a.seq === b.seq && (a.from ?? null) === (b.from ?? null);
 }
 
 /** The very first object, by hand only: `If-None-Match: *`, so it never overwrites one that exists. @knipignore consumed by track T23 of nodo-principale-a-mano, which rewires claim, switch, channels and the role onto the lease. */

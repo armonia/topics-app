@@ -603,6 +603,22 @@ describe("MACHINE-26 claim avvenuto mentre R2 era muto per il server", () => {
 });
 
 describe("MACHINE-26 passaggio o claim che si interrompe a metà", () => {
+  test("a done state that lands on the store but answers after the timeout still makes the claimer the primary", async () => {
+    const { bucket, server, mac } = serverAtEpoch3();
+    await bootHolder(bucket, server); // then the server dies: no more ticks
+    const view = bucket.view(mac);
+    const claim = await claimPrimaryLease({ store: view, clocks: mac.clocks, machineId: "mac", sleep: async (ms) => mac.run(ms) });
+    if (!claim.ok) throw new Error("claim failed");
+    view.mode = (op) => (op === "write" ? "slow" : "ok");
+    const holder = await claim.transfer.finish({});
+    expect(bucket.object!.lease).toMatchObject({ epoch: 4, machineId: "mac", state: "fatto" });
+    expect(holder).not.toBeNull();
+    view.mode = "ok";
+    await runFor(15 * 60_000, [mac], [holder!]);
+    expect(holder!.status()).toMatchObject({ phase: "holding", epoch: 4 });
+    expect(holder!.isPrimary()).toBe(true);
+  });
+
   test("the claimer renews 'in_corso' with If-Match while it restores, never writes the DB before 'fatto'", async () => {
     const { bucket, mac } = serverAtEpoch3();
     const claim = await claimPrimaryLease({ store: bucket.view(mac), clocks: mac.clocks, machineId: "mac", sleep: async (ms) => mac.run(ms) });
