@@ -1361,8 +1361,11 @@ and in the workflow view, the board SHALL read the whole list as before, one
 request without `doneLimit` when it opens: filters, search and chips see every
 closed card. Turning Done on over a capped answer SHALL send one full read, and
 until it lands the flat Done column adds the missing cards to its count and to
-its "show more". Without `doneLimit` the route answers every closed card, as
-before.
+its "show more". Past the N most recent, the capped list SHALL still carry the
+closed cards the board reads with Done hidden: those whose delivery never reached
+main (the Delivery control), the closed parents of its open steps, and each
+project's last 50 closed cards with agent time (the countdown estimate).
+Without `doneLimit` the route answers every closed card, as before.
 Its rows SHALL drop the fields listed in `shared/board-feed.ts`, like the global
 feed. Measured on 2026-12-15 against the real database: the topics-app board
 answered 5.19 MB for 2,102 rows, 2,041 of them closed, and its compressed
