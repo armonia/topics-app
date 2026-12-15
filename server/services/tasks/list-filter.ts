@@ -11,6 +11,9 @@ import { STATUSES, TaskServiceError } from "./shared";
 
 export interface ListFilter { clauses: string[]; params: any[] }
 
+/** A WHERE and its bound values, ready for `db.query`. */
+export interface ListQuery { where: string; params: any[] }
+
 /**
  * How a board family (a parent plus the boards merged into it) reaches SQL.
  *
@@ -28,12 +31,17 @@ export interface ListFilter { clauses: string[]; params: any[] }
  */
 export type FamilyBinding = "list" | "json";
 
-export function createListFilter(db: Database, idParam: (ids: Iterable<string>) => string) {
+/**
+ * The SQL of `list` and `countDone`, built in one place so the query-plan tests
+ * (`server/routes/board-list.size.test.ts`) explain the statements the service
+ * runs and not a copy of them.
+ */
+export function createListQueries(db: Database, idParam: (ids: Iterable<string>) => string) {
   /**
    * The rows `list` would return, as SQL: every cut except the cap on `done`.
    * `null` = an empty `ids` set, which answers "no rows" without a query.
    */
-  return function listFilter(input: ListTasksInput, family: FamilyBinding = "list"): ListFilter | null {
+  function listFilter(input: ListTasksInput, family: FamilyBinding = "list"): ListFilter | null {
     const clauses: string[] = [input.archived === true ? "archived = 1" : "archived = 0"];
     const params: any[] = [];
     if (input.scope === "project") {
@@ -106,5 +114,44 @@ export function createListFilter(db: Database, idParam: (ids: Iterable<string>) 
       params.push(...wantedLabels, wantedLabels.length);
     }
     return { clauses, params };
+  }
+
+  return {
+    /**
+     * The WHERE and ORDER BY of `list`, the cap on `done` included. `null` = no rows.
+     *
+     * The cap (see ListTasksInput.doneLimit) is a subselect and not a slice in
+     * JS: rows dropped here are rows SQLite never hydrates and the wire never
+     * carries. The subselect repeats EVERY cut of this list, so it picks the N
+     * most recent among the rows the list would return: with only the project
+     * id, a merged child board lost all its closed cards and the done steps the
+     * roots cut drops ate into the N. It binds the family through json_each
+     * (see FamilyBinding).
+     */
+    list(input: ListTasksInput): (ListQuery & { order: string }) | null {
+      const filter = listFilter(input);
+      if (!filter) return null;
+      const { clauses, params } = filter;
+      if (input.doneLimit !== undefined && input.doneLimit >= 0) {
+        const { clauses: doneClauses, params: doneParams } = listFilter(input, "json")!;
+        const doneWhere = [...doneClauses, "status = 'done'"].join(" AND ");
+        clauses.push(
+          `(status != 'done' OR id IN (
+              SELECT id FROM tasks WHERE ${doneWhere}
+               ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?))`,
+        );
+        params.push(...doneParams, input.doneLimit);
+      }
+      // project scope -> board order (status then kanban_order); global feed -> recency.
+      const order = input.scope === "all" ? "updated_at DESC" : "kanban_order ASC";
+      return { where: `WHERE ${clauses.join(" AND ")}`, params, order };
+    },
+
+    /** The WHERE of `countDone`: the done rows `list` would return without a cap. */
+    countDone(input: ListTasksInput): ListQuery | null {
+      const filter = listFilter({ ...input, doneLimit: undefined });
+      if (!filter) return null;
+      return { where: `WHERE ${[...filter.clauses, "status = 'done'"].join(" AND ")}`, params: filter.params };
+    },
   };
 }

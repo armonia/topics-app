@@ -6,7 +6,7 @@
  * Real database, 2026-12-15: 8,964 tasks, and one project answered 5,188,823
  * bytes for 2,102 rows (2,041 `done`). This test rebuilds that shape in memory
  * with the real task service reading it, and holds the capped list
- * (`?doneLimit=120`, every row through `toFeedTask`) to a byte and a time
+ * (`?doneLimit=120`, every row through `toProjectListTask`) to a byte and a time
  * budget. No network, no file: it runs in CI.
  */
 import { test, expect, describe, beforeAll } from "bun:test";
@@ -19,8 +19,12 @@ import { migrationIndexStatements } from "../db/migration-indexes";
 import { refreshPlannerStats } from "../db";
 import type { TaskService } from "../services/tasks-service-types";
 import { boardIdOfRow } from "../../shared/project-family";
-import { FEED_OMITTED_TASK_FIELDS } from "../../shared/board-feed";
+import { PROJECT_LIST_OMITTED_TASK_FIELDS } from "../../shared/board-feed";
 import { boardListBody, type BoardListQuery } from "./board-list";
+import { createListQueries } from "../services/tasks/list-filter";
+import { RANK_QUEUE_SQL } from "../services/tasks/shared-card-read";
+import { UNASSIGNED_PROJECT_ID } from "../services/tasks/shared-constants";
+import type { ListTasksInput } from "../services/task-shapes";
 
 const BIG_PATH = "/w/Shop/big-app";
 const CHILD_PATH = "/w/Shop/big-app-modules";
@@ -149,9 +153,10 @@ let built: Built;
 let capped: { tasks: any[]; doneTotal?: number };
 const stats: Record<string, number> = {};
 
+beforeAll(() => { built = build(); }, 60_000);
+
 describe("project board list size", () => {
   beforeAll(() => {
-    built = build();
     capped = boardListBody(built.s, query(DONE_LIMIT)) as any;
 
     const withCap = respond(built.s, DONE_LIMIT);
@@ -220,10 +225,51 @@ describe("project board list size", () => {
     expect(fromChild.length).toBeLessThan(DONE_LIMIT);
   });
 
-  test("no row carries a field of the feed's omitted list", () => {
-    const omitted = new Set<string>(FEED_OMITTED_TASK_FIELDS);
+  test("no row carries a field of the project list's omitted list", () => {
+    const omitted = new Set<string>(PROJECT_LIST_OMITTED_TASK_FIELDS);
     const leaked = new Set<string>();
     for (const row of capped.tasks) for (const key of Object.keys(row)) if (omitted.has(key)) leaked.add(key);
     expect([...leaked]).toEqual([]);
+  });
+});
+
+/** The plan SQLite picks for `sql`, one line per step (`detail` of EXPLAIN QUERY PLAN). */
+function plan(db: Database, sql: string, params: unknown[]): string[] {
+  return (db.query(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as any[])) as Array<{ detail: string }>).map((r) => r.detail);
+}
+
+/**
+ * WHICH INDEX THE LIST READS. Two fixes of this PR are invisible to every other
+ * test, rows and bytes included: undo either and the answer stays identical,
+ * only slower. The plan is what they changed, so the plan is what is held, on
+ * the fixture above (migration indexes, planner stats as production keeps them).
+ */
+describe("project board list query plans", () => {
+  const input: ListTasksInput = {
+    scope: "project", projectId: BIG, rootsOnly: true, includeOrphanSubtasks: true,
+    includeChildBoards: true, archived: false, doneLimit: DONE_LIMIT,
+  };
+  const queries = () => createListQueries(built.db, (ids) => JSON.stringify([...new Set(ids)]));
+  /** Steps that read the `tasks` table itself (alias `tasks` or `t`), not a parent lookup or json_each. */
+  const taskSteps = (steps: string[], alias: string) => steps.filter((d) => new RegExp(`^(SCAN|SEARCH) ${alias}\\b`).test(d));
+
+  test("a board family reaches the project indexes, in the list and in the done count", () => {
+    const list = queries().list(input)!;
+    const listPlan = plan(built.db, `SELECT * FROM tasks ${list.where} ORDER BY ${list.order}`, list.params);
+    // `IN (?, ?)`: with `IN (SELECT value FROM json_each(?))` the planner cannot
+    // size the family and scans the whole table (FamilyBinding, list-filter.ts).
+    expect(taskSteps(listPlan, "tasks").filter((d) => d.startsWith("SCAN"))).toEqual([]);
+    expect(listPlan).toContain("SEARCH tasks USING INDEX idx_tasks_project (project_id=?)");
+    const count = queries().countDone(input)!;
+    const countPlan = plan(built.db, `SELECT COUNT(*) AS n FROM tasks ${count.where}`, count.params);
+    expect(taskSteps(countPlan, "tasks").filter((d) => d.startsWith("SCAN"))).toEqual([]);
+    expect(countPlan).toContain("SEARCH tasks USING INDEX idx_tasks_project_status (project_id=? AND status=?)");
+  });
+
+  test("the queue rank starts from the todo cards", () => {
+    const rankPlan = plan(built.db, RANK_QUEUE_SQL, [UNASSIGNED_PROJECT_ID, iso(0)]);
+    // Without the unary `+` the planner walks idx_tasks_parent or idx_tasks_archived,
+    // a SEARCH over nearly every task: "no SCAN" alone would not see it.
+    expect(taskSteps(rankPlan, "t")).toEqual(["SEARCH t USING INDEX idx_tasks_status (status=?)"]);
   });
 });
