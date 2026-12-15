@@ -132,7 +132,9 @@ describe("native-chat sweep", () => {
     const ws = await checkout("topic:turn-mid-remove");
     let turn = null as Promise<boolean> | null;
     const g = async (cwd: string, args: string[]) => {
-      if (args[0] === "worktree" && args[1] === "remove" && !turn) {
+      // Only this checkout's removal: a checkout left by an earlier test may come first in readdir order (ext4 hash
+      // order, different per runner), and hooking that one made the turn claim `ws` before its own removal.
+      if (args[0] === "worktree" && args[1] === "remove" && args[2] === ws && !turn) {
         // The turn asks while git removes; its tools run only after ensure resolves.
         turn = ensureIsolatedWorkspace(prod, "topic:turn-mid-remove", prod, { root }).then((p) => existsSync(join(p!, ".git")));
       }
