@@ -33,7 +33,15 @@ describe('the live turn dock', () => {
       <LiveTurnDock messages={[row('u', 'user'), row('a', 'assistant', true)]} streaming containerRef={{ current: null }} bottomInset={80} sessionKey="s" topicId="t" />,
     );
     expect(html).toContain('data-testid="live-turn-dock"');
-    expect(html).toContain('bottom:86px');
+    expect(html).toContain('bottom:80px');
+  });
+
+  test('the dock is an opaque band across the column, not a pill over the first words of a line', () => {
+    const html = renderToStaticMarkup(
+      <LiveTurnDock messages={[row('u', 'user'), row('a', 'assistant', true)]} streaming containerRef={{ current: null }} bottomInset={0} sessionKey="s" topicId="t" />,
+    );
+    expect(html).toMatch(/data-testid="live-turn-dock"[^>]*class="[^"]*\bleft-0 right-0\b[^"]*chat-measure/);
+    expect(html).toMatch(/data-testid="live-turn-dock-band"[^>]*class="[^"]*\bbg-app-bg\b/);
   });
 
   test("the dock's loader is not a second transcript loader", () => {

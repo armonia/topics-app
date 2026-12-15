@@ -92,11 +92,17 @@ export function LiveTurnDock({
   );
   if (awaiting) return null;
   return (
+    // A band across the whole column, opaque, sitting on the composer like a terminal's
+    // status line on its prompt: the transcript scrolls under it whole, as it does under
+    // the composer. A bare pill over the transcript hid the first words of the lines
+    // passing behind it and left the rest of the line readable, which read as a glitch.
     <div
       data-testid={DOCK_TEST_ID}
-      className="pointer-events-none absolute left-4 right-4 z-10 flex justify-start"
-      style={{ bottom: bottomInset + 6 }}
+      className="pointer-events-none absolute left-0 right-0 z-10 chat-measure"
+      style={{ bottom: bottomInset }}
     >
+      <div aria-hidden="true" className="h-3 bg-linear-to-t from-app-bg to-transparent" />
+      <div data-testid="live-turn-dock-band" className="flex justify-start bg-app-bg px-4 pb-1.5">
       <div className="pointer-events-auto max-w-full overflow-x-auto scrollbar-none whitespace-nowrap rounded-md border border-app-border-light bg-elevated dark:bg-app-surface px-2 py-0.5 text-mini shadow-sm">
         <TurnActivityIndicator
           testId="live-turn-dock-indicator"
@@ -113,6 +119,7 @@ export function LiveTurnDock({
           model={live?.model}
           runningTool={live ? runningToolLabel(live) : null}
         />
+      </div>
       </div>
     </div>
   );

@@ -4,6 +4,9 @@
  *  - while the turn runs, its status line (elapsed, tokens) is on screen: under the
  *    live bubble, or, when the reader scrolled away from it, in the dock above the composer.
  *
+ *  - what an agent wrote into the chat (a message from another session, a sub-agent's
+ *    report) is drawn as markdown: headings, lists, code, not raw text.
+ *
  * Recorded with video on: the clip is the evidence the card asks for.
  */
 import { mkdtempSync, rmSync } from "node:fs";
@@ -12,7 +15,7 @@ import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
-import { E2E_HOME } from "./helpers/test-server";
+import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
 
@@ -26,6 +29,19 @@ test.use({ video: "on", viewport: { width: 1280, height: 800 } });
 
 const REASONING = Array.from({ length: 30 }, (_, i) => `Step ${i + 1}: weigh the next part of the question.`).join("\n");
 const ANSWER = "LIVE-EVIDENCE the answer, after a long reasoning.";
+
+// What an agent writes: a heading, a list, inline and fenced code. Raw, it shows the
+// hashes, the dashes and the backticks; drawn, it shows a title, bullets and a code box.
+const AGENT_MD = [
+  "## Report from the scout",
+  "",
+  "- **three** files read",
+  "- one call site in `MessageList.tsx`",
+  "",
+  "```ts",
+  "const dock = liveTurnDock(messages);",
+  "```",
+].join("\n");
 
 const SCRIPTS: Record<string, FakeRound[]> = {
   live: [{ thinking: REASONING, afterThinkingMs: 4_000, text: ANSWER, holdMs: 8_000 }],
@@ -53,8 +69,30 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
 
   test("reasoning open during and after, status line always on screen while it runs", async ({ page, request, chatPage }, info) => {
     info.annotations.push({ type: "spec", description: "THINK-07" }, { type: "spec", description: "CHAT-LIVEBAR-01" });
+    info.annotations.push({ type: "spec", description: "CHAT-AGENTMSG-01" });
     const topic = await nativeTopic(request, "live-turn-evidence");
+    // A message another session sent, and a sub-agent's report: both written by an agent.
+    await request.post(`${E2E_BASE}/api/test/topics/${topic.id}/session-row`, {
+      data: { role: "user", content: AGENT_MD, blocks: [{ kind: "agent-message" }] },
+    });
+    await request.post(`${E2E_BASE}/api/test/topics/${topic.id}/session-row`, {
+      data: {
+        role: "user",
+        content: "",
+        blocks: [{ kind: "subagent-result", shown: true, results: [{ agentId: "scout-1", name: "Scout", turn: 1, status: "completed", partial: false, text: AGENT_MD }] }],
+      },
+    });
     await openChat(page, topic.name);
+    const agentMessage = page.getByTestId("agent-message").last();
+    await expect(agentMessage.locator("h2")).toContainText("Report from the scout");
+    await expect(agentMessage.locator("li")).toHaveCount(2);
+    await expect(agentMessage.locator("pre")).toContainText("liveTurnDock");
+    await page.screenshot({ path: info.outputPath("0-agent-message.png") });
+    for (const width of PROOF_WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({ path: `${SHOTS}/agent-message-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
     await chatPage.sendMessage("SCEN:live go");
 
     // Thinking: the body is open and readable, and the turn's status line is in view.
@@ -79,6 +117,13 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     await page.mouse.move(0, 0);
     await expect(dock.getByTestId("turn-loader-numbers")).toHaveCSS("opacity", "1");
     await expect(dock.getByTestId("turn-timer")).toBeVisible();
+    // The dock is a band across the column: the transcript passes under it whole, so
+    // no line shows its end with its first words hidden behind the status line.
+    const band = await dock.boundingBox();
+    const column = await page.getByTestId("chat-input-area").boundingBox();
+    // Within a scrollbar's width: the transcript's scroller may draw one, the composer does not.
+    expect(band && column && band.width >= column.width - 20).toBe(true);
+    await expect(dock.getByTestId("live-turn-dock-band")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await page.screenshot({ path: info.outputPath("2-scrolled-away.png") });
 
     // The turn ends while the reader is away, and the dock goes with it.

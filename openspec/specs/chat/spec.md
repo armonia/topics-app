@@ -2276,6 +2276,11 @@ SHALL not be drawn while the turn waits on a question to the person.
 - **WHEN** the chat renders
 - **THEN** the status dock SHALL be drawn with the turn's timer
 
+#### Scenario: The dock hides no part of a line
+- **GIVEN** the status dock drawn while the reader has scrolled away from the live row
+- **WHEN** a line of the transcript passes behind it
+- **THEN** the dock SHALL be an opaque band across the whole chat column, so the line passes under it whole, never with its first words hidden and the rest still readable
+
 ### Requirement: CHAT-QUEUE-01 — La coda del turno è durevole, la drena UNA finestra sola, e uno stop non fa partire niente
 
 Quando si scrive mentre un turno è in corso, il messaggio SHALL entrare in una
