@@ -11,8 +11,9 @@ import { createRule, listRules } from "./store";
 import type { MailRule } from "./types";
 
 /**
- * The only class that ends in an owner notice. In the old watcher a confirmation closes reminders instead of alerting,
- * and resource, offer and application go to a chat channel or a standard reply, so they stay outside (see the parity list).
+ * The only class seeded as an owner notice. The old watcher's other classes are not ported as alerts: a confirmation
+ * closes reminders (and alerts only when in doubt), resource, offer and application go to a chat channel or a standard
+ * reply. The parity list says which of these are real gaps.
  */
 export const MAILWATCH_CLASSES = ["important"] as const;
 export type MailwatchClass = (typeof MAILWATCH_CLASSES)[number];

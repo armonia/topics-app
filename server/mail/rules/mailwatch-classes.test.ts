@@ -50,17 +50,21 @@ describe("classi di mailwatch come regole", () => {
     });
   }
 
-  test("le classi che in mailwatch non avvisano il proprietario (conferma compresa) non avvisano", async () => {
+  test("classi non offerte: il classificatore riceve solo `important`, quindi le altre non avvisano", async () => {
     const db = fileDb().open();
     seedMailwatchClasses(db, BOX, NOW);
     for (const cls of ["confirmation", "resource", "offer", "application"]) {
       const alerts: InboxAlert[] = [];
+      const offered: string[][] = [];
       const engine = createMailRules({
         db, mailboxes: () => [BOX], svc: svc(freshDb()), now: () => NOW,
-        classify: async () => cls, alert: (a) => { alerts.push(a); return "sent"; }, draft: async () => "d",
+        // Like the real classifier: it can only answer with one of the classes it was offered.
+        classify: async (_box, _message, classes) => { offered.push(classes); return classes.includes(cls) ? cls : null; },
+        alert: (a) => { alerts.push(a); return "sent"; }, draft: async () => "d",
       });
       commitRound(db, { mailbox: "box", messages: [message(`m-${cls}`, T0)], cursor: null, now: NOW, isOwn: () => false, onStored: (rows) => engine.onStored(BOX, rows as never[]) });
       await engine.sweep();
+      expect(offered).toEqual([["important"]]);
       expect(alerts).toHaveLength(0);
     }
   });
