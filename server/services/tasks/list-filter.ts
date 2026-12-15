@@ -146,18 +146,24 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
         //  - it is the parent of an open step on the list: the step's card names it.
         //  - it is one of its project's last HISTORY_CAP closed cards with agent time: the
         //    countdown of a working card estimates from those (`estimatesByProject`, same order).
-        clauses.push(
-          `(status != 'done' OR id IN (
+        const recent = `status != 'done' OR id IN (
               SELECT id FROM tasks WHERE ${doneWhere}
-               ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?)
-            OR (landing_state = 'unlanded' AND delivery_commit IS NOT NULL AND delivery_commit != '')
-            OR id IN (SELECT parent_task_id FROM tasks WHERE ${stepsWhere})
-            OR id IN (SELECT id FROM (
-              SELECT id, ROW_NUMBER() OVER (
-                PARTITION BY project_id ORDER BY completed_at IS NULL, completed_at DESC, kanban_order ASC) AS nth
-                FROM tasks WHERE ${doneWhere} AND agent_ms > 0) WHERE nth <= ?))`,
-        );
-        params.push(...doneParams, input.doneLimit, ...openParams, ...doneParams, HISTORY_CAP);
+               ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?)`;
+        if (!input.keepReadDone) {
+          clauses.push(`(${recent})`);
+          params.push(...doneParams, input.doneLimit);
+        } else {
+          clauses.push(
+            `(${recent}
+              OR (landing_state = 'unlanded' AND delivery_commit IS NOT NULL AND delivery_commit != '')
+              OR id IN (SELECT parent_task_id FROM tasks WHERE ${stepsWhere})
+              OR id IN (SELECT id FROM (
+                SELECT id, ROW_NUMBER() OVER (
+                  PARTITION BY project_id ORDER BY completed_at IS NULL, completed_at DESC, kanban_order ASC) AS nth
+                  FROM tasks WHERE ${doneWhere} AND agent_ms > 0) WHERE nth <= ?))`,
+          );
+          params.push(...doneParams, input.doneLimit, ...openParams, ...doneParams, HISTORY_CAP);
+        }
       }
       // project scope -> board order (status then kanban_order); global feed -> recency.
       const order = input.scope === "all" ? "updated_at DESC" : "kanban_order ASC";

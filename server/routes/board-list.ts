@@ -50,7 +50,7 @@ export function boardListBody(svc: TaskService, q: BoardListQuery): { tasks: obj
     includeChildBoards: true,
     labels: q.labels,
     archived: q.archived,
-    doneLimit: q.doneLimit,
+    doneLimit: q.doneLimit, keepReadDone: true,
   };
   const tasks = svc.list(input).map(toProjectListTask);
   if (q.doneLimit === undefined) return { tasks };
