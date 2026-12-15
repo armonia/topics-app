@@ -50,6 +50,21 @@ describe("classi di mailwatch come regole", () => {
     });
   }
 
+  test("le classi che in mailwatch non vanno al proprietario non avvisano", async () => {
+    const db = fileDb().open();
+    seedMailwatchClasses(db, BOX, NOW);
+    for (const cls of ["resource", "offer", "application"]) {
+      const alerts: InboxAlert[] = [];
+      const engine = createMailRules({
+        db, mailboxes: () => [BOX], svc: svc(freshDb()), now: () => NOW,
+        classify: async () => cls, alert: (a) => { alerts.push(a); return "sent"; }, draft: async () => "d",
+      });
+      commitRound(db, { mailbox: "box", messages: [message(`m-${cls}`, T0)], cursor: null, now: NOW, isOwn: () => false, onStored: (rows) => engine.onStored(BOX, rows as never[]) });
+      await engine.sweep();
+      expect(alerts).toHaveLength(0);
+    }
+  });
+
   test("una classe fuori elenco non avvisa", async () => {
     const db = fileDb().open();
     seedMailwatchClasses(db, BOX, NOW);

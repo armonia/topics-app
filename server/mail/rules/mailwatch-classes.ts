@@ -1,17 +1,20 @@
 /**
  * THE IMPORTANCE CLASSES OF THE OLD MAIL WATCHER, AS RULES (change `posta-in-tempo-reale`, step 7).
  *
- * Each class becomes one rule on the cheap-model classifier with the `alert` action, so the owner is told
- * once per message through the same path as every other rule. Only the classes that end in a notice live
- * here: archiving, standard replies and outreach stay outside (see the "out of scope" section in the change).
+ * Each alerting class becomes one rule on the cheap-model classifier with the `alert` action, so the owner is told
+ * once per message through the same path as every other rule. Archiving, standard replies, outreach and the
+ * chat-channel classes stay outside (see the "out of scope" section in the change).
  */
 import type { Database } from "bun:sqlite";
 import type { Mailbox } from "../inbox/mailboxes";
 import { createRule, listRules } from "./store";
 import type { MailRule } from "./types";
 
-/** The words the classifier is asked to choose from. */
-export const MAILWATCH_CLASSES = ["important", "confirmation", "resource", "offer", "application"] as const;
+/**
+ * The classes that end in an owner notice. The old watcher sends the other three (resource, offer, application)
+ * to a chat channel or a standard reply, never to the owner's phone, so they stay outside (see the parity list).
+ */
+export const MAILWATCH_CLASSES = ["important", "confirmation"] as const;
 export type MailwatchClass = (typeof MAILWATCH_CLASSES)[number];
 
 /** The id a seeded rule gets: stable, so seeding twice finds the rule instead of duplicating it. */
