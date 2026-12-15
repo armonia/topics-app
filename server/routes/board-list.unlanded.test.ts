@@ -131,12 +131,12 @@ describe("the estimate history of a merged board is kept per project", () => {
   let family: TaskService;
 
   beforeAll(() => {
-    const fdb = projectsDb();
-    const addProject = fdb.prepare("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?, ?, ?, ?, 't', 't')");
+    const familyDb = projectsDb();
+    const addProject = familyDb.prepare("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?, ?, ?, ?, 't', 't')");
     addProject.run("row-parent", "family-app", "family-app", PARENT_PATH);
     addProject.run("row-child", "family-app-modules", "family-app-modules", CHILD_PATH);
-    fdb.run("UPDATE projects SET parent_id = 'row-parent', merge_mode = 'accorpa' WHERE id = 'row-child'");
-    const insert = fdb.prepare(INSERT_TASK);
+    familyDb.run("UPDATE projects SET parent_id = 'row-parent', merge_mode = 'accorpa' WHERE id = 'row-child'");
+    const insert = familyDb.prepare(INSERT_TASK);
     let order = 0;
     const close = (id: string, board: string, minute: number, agentMs: number) =>
       insert.run(id, board, id, "done", order++, iso(minute), iso(minute), iso(minute), "c".repeat(40), "landed", null, agentMs);
@@ -145,7 +145,7 @@ describe("the estimate history of a merged board is kept per project", () => {
     for (let i = 0; i < CHILD_TIMED; i++) close(`b${i}`, CHILD, i, 30_000 * (i + 1));
     for (let i = 0; i < PARENT_TIMED; i++) close(`a${i}`, PARENT, 100 + i, 60_000 * (i + 1));
     for (let i = 0; i < LIMIT; i++) close(`r${i}`, PARENT, 1_000 + i, 0);
-    family = svc(fdb);
+    family = svc(familyDb);
   });
 
   const list = (doneLimit: number | undefined) =>
