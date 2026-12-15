@@ -1,5 +1,5 @@
 /**
- * The day's quota and the limit written as a share of it (card 7195a878).
+ * The day's quota (card 7195a878), and the limit as a share of a FIXED base: one account's week.
  * @covers USAGE-29, USAGE-35
  */
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -45,21 +45,20 @@ describe("dayQuotaPoints", () => {
   });
 });
 
-describe("a limit as a share of the day's quota", () => {
-  const ctx = { dayQuotaPoints: 23, defaults: { value: 10, unit: "pct" as const } };
+describe("a limit as a share of one account's week", () => {
+  const ctx = { defaults: { value: 10, unit: "pct" as const } };
 
-  test("pct prices against the quota; points and currency are taken as written", () => {
-    expect(resolveProjectLimit("p", 40, { unit: "pct", ctx })).toBe(9.2);
+  test("pct is taken as written (1% = 1 point), like points and currency, whatever the day quota", () => {
+    expect(resolveProjectLimit("p", 40, { unit: "pct", ctx })).toBe(40);
     expect(resolveProjectLimit("p", 12, { unit: "points", ctx })).toBe(12);
     expect(resolveProjectLimit("p", 2500, { unit: "currency", ctx })).toBe(2500);
   });
 
-  test("nobody chose: the default of Settings applies; None stays none; an agent home or no quota reading means no limit", () => {
-    expect(resolveProjectLimit("p", undefined, { ctx })).toBe(2.3);
+  test("nobody chose: the default of Settings applies; None stays none; an agent home means no default", () => {
+    expect(resolveProjectLimit("p", undefined, { ctx })).toBe(10);
     expect(resolveProjectLimit("home", undefined, { ctx: { ...ctx, noDefault: new Set(["home"]) } })).toBeNull();
     expect(resolveProjectLimit("p", undefined, {})).toBeNull();
     expect(resolveProjectLimit("p", null, { unit: "pct", ctx })).toBeNull();
-    expect(resolveProjectLimit("p", 40, { unit: "pct", ctx: { ...ctx, dayQuotaPoints: null } })).toBeNull();
   });
 });
 
@@ -71,21 +70,22 @@ describe("the gate on a percentage", () => {
     db.exec(PROJECT_QUOTA_SCHEMA);
     db.exec("CREATE TABLE app_settings (id INTEGER PRIMARY KEY, quota_default_limit REAL, quota_default_unit TEXT); INSERT INTO app_settings (id) VALUES (1)");
   });
-  const ctx = { dayQuotaPoints: 50, defaults: { value: 10, unit: "pct" as const } };
+  const ctx = { defaults: { value: 10, unit: "pct" as const } };
 
   test("a project over its share stops and one under it does not", () => {
-    setProjectLimit(db, "over", 20, "pct");  // 10 points
+    setProjectLimit(db, "over", 20, "pct");  // 20 points
     const row = readProjectQuotaRow(db, "over");
-    expect(pauseState(row, 10.5, NOW, ctx).paused).toBe(true);
-    expect(pauseState(row, 9.5, NOW, ctx).paused).toBe(false);
-    expect(pauseState(row, 10, NOW, ctx).paused).toBe(false);   // at the line is still inside
+    expect(pauseState(row, 20.5, NOW, ctx).paused).toBe(true);
+    expect(pauseState(row, 19.5, NOW, ctx).paused).toBe(false);
+    expect(pauseState(row, 20, NOW, ctx).paused).toBe(false);   // at the line is still inside
   });
 
   test("changing the unit changes what the gate compares against", () => {
     setProjectLimit(db, "p", 20, "pct");
-    expect(pauseState(readProjectQuotaRow(db, "p"), 12, NOW, ctx).paused).toBe(true);   // 20% of 50 = 10
+    expect(pauseState(readProjectQuotaRow(db, "p"), 25, NOW, ctx).paused).toBe(true);   // 20% = 20 points
+    expect(pauseState(readProjectQuotaRow(db, "p"), 12, NOW, ctx).paused).toBe(false);
     setProjectLimit(db, "p", 20, "points");
-    expect(pauseState(readProjectQuotaRow(db, "p"), 12, NOW, ctx).paused).toBe(false);  // 20 points
+    expect(pauseState(readProjectQuotaRow(db, "p"), 12, NOW, ctx).paused).toBe(false);  // the same 20 points
     setProjectLimit(db, "p", 500, "currency");
     expect(pauseState(readProjectQuotaRow(db, "p"), 450, NOW, ctx).paused).toBe(false); // 500 cents
     expect(pauseState(readProjectQuotaRow(db, "p"), 550, NOW, ctx).paused).toBe(true);
@@ -110,23 +110,23 @@ describe("the gate on a percentage", () => {
     setProjectLimit(db, "p", 5, "points");
     expect(openPauseIfNeeded(db, "p", 6, NOW)).toBe(true);
     expect(openPauseIfNeeded(db, "p", 6, NOW)).toBe(false);
-    expect(readProjectLimitSetting(db, "p")).toMatchObject({ unit: "points", value: 5, chosen: true, limit: 5 });
+    expect(readProjectLimitSetting(db, "p")).toMatchObject({ unit: "pct", value: 5, chosen: true, limit: 5 });
   });
 
   test("Settings' default unit and number apply to a project without a row", () => {
     db.run("UPDATE app_settings SET quota_default_limit = 7, quota_default_unit = 'points' WHERE id = 1");
-    expect(readProjectLimitSetting(db, "new")).toMatchObject({ unit: "points", value: 7, chosen: false, limit: 7 });
+    expect(readProjectLimitSetting(db, "new")).toMatchObject({ unit: "pct", value: 7, chosen: false, limit: 7 });
   });
 
-  test("unconfigured project with an unknown day quota: value is the default, limit null; an agent home has no value", () => {
+  test("unconfigured project: value and limit are the default, with no quota to read; an agent home has no value", () => {
     db.run("UPDATE app_settings SET quota_default_limit = 10, quota_default_unit = 'pct' WHERE id = 1");
-    expect(readProjectLimitSetting(db, "fresh")).toMatchObject({ value: 10, chosen: false, limit: null });
+    expect(readProjectLimitSetting(db, "fresh")).toMatchObject({ value: 10, chosen: false, limit: 10 });
     noteAgentHomeProject("home", "/x/.topics/agents/a");
     expect(readProjectLimitSetting(db, "home")).toMatchObject({ value: null, chosen: false, limit: null });
   });
 
   test("a project without a row pauses above the default; an explicit None never does", () => {
-    const quota50 = { dayQuotaPoints: 50, defaults: { value: 10, unit: "pct" as const } };
+    const quota50 = { defaults: { value: 10, unit: "pct" as const } };
     expect(pauseState(null, 45, NOW, quota50).paused).toBe(true);
     expect(pauseState(null, 4, NOW, quota50).paused).toBe(false);
     db.run("UPDATE app_settings SET quota_default_limit = 10, quota_default_unit = 'points' WHERE id = 1");

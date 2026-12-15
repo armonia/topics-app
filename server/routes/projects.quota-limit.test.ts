@@ -65,8 +65,15 @@ describe("GET /api/projects/quota-limit", () => {
 describe("POST /api/projects/quota-limit", () => {
   test("writes the choice in its unit and reads it back", async () => {
     const res = await post({ path: "/proj/a", limit: 20, unit: "points" });
-    expect(await res!.json()).toEqual({ limit: 20, unit: "points", value: 20, chosen: true });
-    expect(await (await get("/proj/a"))!.json()).toEqual({ limit: 20, unit: "points", value: 20, chosen: true });
+    // `points` is still accepted in, but it is the same number as `pct`, so it reads back as `pct`.
+    expect(await res!.json()).toEqual({ limit: 20, unit: "pct", value: 20, chosen: true });
+    expect(await (await get("/proj/a"))!.json()).toEqual({ limit: 20, unit: "pct", value: 20, chosen: true });
+  });
+
+  test("a row saved with `points` before this change reads as `pct`", async () => {
+    await post({ path: "/proj/a", limit: 20, unit: "pct" });
+    db.run(`UPDATE project_quota SET limit_unit = 'points'`);
+    expect(await (await get("/proj/a"))!.json()).toEqual({ limit: 20, unit: "pct", value: 20, chosen: true });
   });
 
   test("a percentage is stored as written and the unit sticks until it is changed", async () => {

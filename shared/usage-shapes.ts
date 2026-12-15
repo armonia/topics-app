@@ -162,7 +162,8 @@ export interface SessionUsageResponse {
 
 /** The unit a project's limit is written in: a share of one account's week, quota points, or money (cents). */
 export type QuotaLimitUnit = 'pct' | 'points' | 'currency';
-export const QUOTA_LIMIT_UNITS: readonly QuotaLimitUnit[] = ['pct', 'points', 'currency'];
+/** The units a person is OFFERED: `points` is the same number as `pct`, so it is only accepted (old rows, old clients), never listed. */
+export const QUOTA_LIMIT_UNITS: readonly QuotaLimitUnit[] = ['pct', 'currency'];
 
 /** The steps the project menu's limit selector offers per unit (`null` = no limit; currency in cents). One list for the route that validates and the menu that draws. */
 export const QUOTA_LIMIT_CHOICES: Record<QuotaLimitUnit, ReadonlyArray<number | null>> = {

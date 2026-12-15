@@ -56,7 +56,7 @@ export function ProjectPauseStrip({ projectPath, surface }: { projectPath?: stri
             {tr(held ? 'projectPause.title.hold' : 'projectPause.title.limit')}
           </div>
           <div className="text-mini text-app-text-secondary">
-            {failed ? tr('projectPause.failed') : tr(held ? 'projectPause.detail.hold' : detailKey, { used: usedShare, spent: fmt(pause.points24h), limit: fmt(pause.limit), quota: fmt(pause.dayQuotaPoints), week: (pause.dayQuotaAccounts ?? 0) * 100, accounts: pause.dayQuotaAccounts ?? 0 })}
+            {failed ? tr('projectPause.failed') : tr(held ? 'projectPause.detail.hold' : detailKey, { used: usedShare, spent: fmt(pause.points24h), limit: fmt(pause.limit) })}
           </div>
           <div data-testid="project-pause-when" className="text-mini text-app-text-secondary">
             {tr(held ? 'projectPause.when.hold' : 'projectPause.when.limit')}

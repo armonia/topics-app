@@ -4241,7 +4241,6 @@ const IT: Dict = {
   'projectQuota.limit': 'Limite',
   'projectQuota.unit': 'Unità',
   'projectQuota.unit.pct': '% della settimana',
-  'projectQuota.unit.points': '% di un account',
   'projectQuota.unit.currency': 'Valuta',
   'projectQuota.default': 'applicato di base',
   'projectQuota.defaultTitle': 'Vale finché non scegli un limite tuo: scegli «Nessuno» per toglierlo',

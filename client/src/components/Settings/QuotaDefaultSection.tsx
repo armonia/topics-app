@@ -21,7 +21,8 @@ export function QuotaDefaultSection() {
   const t = useT();
   const { settings, error, patch } = useAppSettingsPatch();
 
-  const unit = (QUOTA_LIMIT_UNITS as readonly string[]).includes(settings?.quotaDefaultUnit ?? '') ? (settings!.quotaDefaultUnit as QuotaLimitUnit) : BUILT_IN_UNIT;
+  const savedUnit = settings?.quotaDefaultUnit === 'points' ? 'pct' : settings?.quotaDefaultUnit; // an old `points` default is the same number as `pct`
+  const unit = (QUOTA_LIMIT_UNITS as readonly string[]).includes(savedUnit ?? '') ? (savedUnit as QuotaLimitUnit) : BUILT_IN_UNIT;
   const steps = QUOTA_LIMIT_CHOICES[unit].filter((v): v is number => v !== null);
   const value = settings?.quotaDefaultLimit ?? BUILT_IN_VALUE;
   const options = (steps.includes(value) ? steps : [...steps, value].sort((a, b) => a - b)).map((v) => ({ value: String(v), label: stepLabel(unit, v) }));

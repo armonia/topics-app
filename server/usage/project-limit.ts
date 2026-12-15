@@ -20,7 +20,6 @@
  */
 import type { Database } from "bun:sqlite";
 import { projectIdForPath } from "../../shared/board";
-import { readDayQuotaAccounts, readDayQuotaPoints } from "./day-quota";
 
 export type LimitUnit = "pct" | "points" | "currency";
 export const LIMIT_UNITS: readonly LimitUnit[] = ["pct", "points", "currency"];
@@ -31,14 +30,13 @@ export const FALLBACK_LIMIT_DEFAULTS: LimitDefaults = { value: 10, unit: "pct" }
 
 /** What the limit conversion needs from the outside, read once per round. */
 export interface LimitContext {
-  /** Today's quota in points; informational only: no limit depends on it any more. */
-  dayQuotaPoints: number | null;
-  /** How many Claude accounts that quota is made of (each worth 100% of a week); `null` = unknown. */
-  dayQuotaAccounts?: number | null;
   defaults: LimitDefaults;
   /** Ids that are not projects (agent homes): the default never applies to them. */
   noDefault?: ReadonlySet<string>;
 }
+
+/** `points` and `pct` are the same number now: a stored `points` reads as `pct` wherever a unit goes back to the UI. */
+export function normalizeLimitUnit(u: LimitUnit): LimitUnit { return u === "points" ? "pct" : u; }
 
 export function isLimitUnit(v: unknown): v is LimitUnit {
   return typeof v === "string" && (LIMIT_UNITS as readonly string[]).includes(v);
@@ -81,10 +79,10 @@ export function unitOfRow(rowUnit: string | null | undefined, _ctx?: LimitContex
   return isLimitUnit(rowUnit) ? rowUnit : "points";
 }
 
-// ── The context: day quota and defaults, read at most once in a while ────────
+// ── The context: agent-home exemptions and defaults, read at most once in a while ────────
 
 const CONTEXT_TTL_MS = 30_000;
-let cached: { at: number; dayQuotaPoints: number | null; dayQuotaAccounts: number | null; noDefault: Set<string> } | null = null;
+let cached: { at: number; noDefault: Set<string> } | null = null;
 /** Ids seen on a reading whose folder is an agent home (not registered, so the projects table cannot say). */
 const seenAgentHomes = new Set<string>();
 
@@ -103,21 +101,21 @@ function readNoDefault(db: Database): Set<string> {
   return out;
 }
 
-/** @internal Test seam: forgets the cached day quota. */
+/** @internal Test seam: forgets the cached context. */
 export function resetLimitContextForTests(): void { cached = null; }
 
 function readDefaults(db: Database): LimitDefaults {
   try {
     const r = db.query("SELECT quota_default_limit AS v, quota_default_unit AS u FROM app_settings WHERE id = 1").get() as { v: number | null; u: string | null } | null;
     const value = typeof r?.v === "number" && Number.isFinite(r.v) && r.v > 0 ? r.v : FALLBACK_LIMIT_DEFAULTS.value;
-    return { value, unit: isLimitUnit(r?.u) ? r.u : FALLBACK_LIMIT_DEFAULTS.unit };
+    return { value, unit: isLimitUnit(r?.u) ? normalizeLimitUnit(r.u) : FALLBACK_LIMIT_DEFAULTS.unit };
   } catch { return FALLBACK_LIMIT_DEFAULTS; }
 }
 
-/** The day quota (cached half a minute: it moves with five-minute samples) and the defaults. */
+/** The agent-home exemptions (cached half a minute) and the defaults. */
 export function limitContext(db: Database, nowMs: number = Date.now()): LimitContext {
-  if (!cached || nowMs - cached.at > CONTEXT_TTL_MS || nowMs < cached.at) cached = { at: nowMs, dayQuotaPoints: readDayQuotaPoints(nowMs), dayQuotaAccounts: readDayQuotaAccounts(nowMs), noDefault: readNoDefault(db) };
-  return { dayQuotaPoints: cached.dayQuotaPoints, dayQuotaAccounts: cached.dayQuotaAccounts, noDefault: new Set([...cached.noDefault, ...seenAgentHomes]), defaults: readDefaults(db) };
+  if (!cached || nowMs - cached.at > CONTEXT_TTL_MS || nowMs < cached.at) cached = { at: nowMs, noDefault: readNoDefault(db) };
+  return { noDefault: new Set([...cached.noDefault, ...seenAgentHomes]), defaults: readDefaults(db) };
 }
 
 interface LimitRowShape { project_id?: string; limit_24h_pct: number | null; limit_none: number; limit_unit: string | null }
@@ -136,7 +134,7 @@ export function readProjectLimitSetting(db: Database, projectId: string, nowMs: 
   const ctx = limitContext(db, nowMs);
   const row = db.query("SELECT limit_24h_pct, limit_none, limit_unit FROM project_quota WHERE project_id = ?").get(projectId) as LimitRowShape | null;
   const stored = row ? storedLimit(row.limit_24h_pct, row.limit_none) : undefined;
-  const unit = stored === undefined ? ctx.defaults.unit : unitOfRow(row?.limit_unit, ctx);
+  const unit = stored === undefined ? ctx.defaults.unit : normalizeLimitUnit(unitOfRow(row?.limit_unit, ctx));
   return {
     unit,
     value: stored === undefined ? (ctx.noDefault?.has(projectId) ? null : ctx.defaults.value) : stored,
@@ -160,7 +158,7 @@ export function readProjectLimits(db: Database, nowMs: number = Date.now()): { b
   }
   return {
     byProject,
-    unitOf: (id) => units.get(id) ?? ctx.defaults.unit,
+    unitOf: (id) => normalizeLimitUnit(units.get(id) ?? ctx.defaults.unit),
   };
 }
 
@@ -168,7 +166,7 @@ export function readProjectLimits(db: Database, nowMs: number = Date.now()): { b
 export function setProjectLimit(db: Database, projectId: string, limit: number | null, unit: LimitUnit | null = null): { measureChanged: boolean } {
   const before = readProjectLimitSetting(db, projectId).unit;
   const prev = db.query("SELECT limit_unit FROM project_quota WHERE project_id = ?").get(projectId) as { limit_unit: string | null } | null;
-  const nextUnit = unit ?? (isLimitUnit(prev?.limit_unit) ? prev!.limit_unit : null);
+  const nextUnit = unit ? normalizeLimitUnit(unit) : (isLimitUnit(prev?.limit_unit) ? normalizeLimitUnit(prev!.limit_unit as LimitUnit) : null);
   db.run(
     `INSERT INTO project_quota (project_id, limit_24h_pct, limit_none, limit_unit, updated_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(project_id) DO UPDATE SET limit_24h_pct = excluded.limit_24h_pct, limit_none = excluded.limit_none, limit_unit = excluded.limit_unit, updated_at = excluded.updated_at`,

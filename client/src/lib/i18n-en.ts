@@ -3896,7 +3896,6 @@ const EN = {
   'projectQuota.limit': 'Limit',
   'projectQuota.unit': 'Unit',
   'projectQuota.unit.pct': '% of the week',
-  'projectQuota.unit.points': '% of one account',
   'projectQuota.unit.currency': 'Money',
   'projectQuota.default': 'applied by default',
   'projectQuota.defaultTitle': 'Applies until you pick a limit of your own; choose None to remove it',
