@@ -56,6 +56,7 @@
         "scripts/offload-guard-hook.ts!", // run by the pre-tool hook entry: bun scripts/offload-guard-hook.ts (env on turn_end and post_tool_feedback)
         "scripts/close-claim-guard-hook.ts!", // run by the turn-end hook entry: bun scripts/close-claim-guard-hook.ts (env on turn_end and post_tool_feedback)
         "scripts/mail-adapters/gmail-gws.ts!", // the reference mailbox adapter: a command the person writes in the mailbox setting
+        "scripts/mail-adapters/imap.ts!", // the IMAP mailbox adapter (a PEC, a hosted mailbox): a command the person writes in the mailbox setting
         "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
         "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
         "server/pty-bridge.mjs!", // idem
