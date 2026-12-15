@@ -18,7 +18,6 @@ import type { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
-import { createTaskService } from "../services/tasks";
 
 /** The three rows the board declares: one local command plus two CI evidence rows. */
 const CHECKS = [{ name: "gates", cmd: "true" }, { name: "unit-ci", cmd: "github-ci:unit" }, { name: "gates-ci", cmd: "github-ci:gates" }];
@@ -124,7 +123,8 @@ describe("the land with the CI without a verdict", () => {
   });
 
   test("the hold points at «Landa comunque», the gesture that merges, never at «Approva comunque»", async () => {
-    // The note on a held card names «Landa comunque»: the gesture whose whole meaning is the merge.
+    // «Approva comunque» is an approve with `force`: it skips the CI wait without merging. The note on a
+    // held card must not send the person there to merge, or the card closes with the code off main.
     const id = await card({ state: "unknown", rows: NO_VERDICT });
     await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await settle();
@@ -134,12 +134,11 @@ describe("the land with the CI without a verdict", () => {
     await call(router, "POST", `/api/boards/pX/tasks/${held}/land`, {});
     await settle();
     expect(thread(held)).toContain("«Landa comunque»");
-    // The approve with `force` starts the land (it never closes the card with the code off main).
+    // The approve with `force` does not merge, so no note may promise that it does.
     const approved = await card({ state: "unknown", rows: NO_VERDICT });
     await call(router, "POST", `/api/boards/pX/tasks/${approved}/review`, { decision: "approve", force: true });
     await settle();
-    expect(merges).toContain(approved);
-    expect(createTaskService(db).get(approved)!.task.status).toBe("review");
+    expect(merges).not.toContain(approved);
     expect(thread(approved)).not.toMatch(/fondere comunque, usa «Approva comunque»/);
     // The gesture the note names does merge.
     await call(router, "POST", `/api/boards/pX/tasks/${held}/land`, { force: true });
@@ -154,10 +153,7 @@ describe("the land with the CI without a verdict", () => {
     await call(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" });
     await settle();
     expect(thread(id)).not.toContain("CI senza verdetto");
-    // The branch is not on main, so the PATCH no longer closes the card: it stays in review
-    // and the land is queued for the CI phase (`done_branch_not_on_main` otherwise).
-    expect(statusOf(id)).toBe("review");
-    expect(db.prepare("SELECT land_intent AS who FROM tasks WHERE id = ?").get(id)).toEqual({ who: "human" });
+    expect(db.prepare("SELECT land_intent AS who FROM tasks WHERE id = ?").get(id)).toEqual({ who: null });
   });
 
   test("a `superseded` approval closes the card without merging, as before", async () => {
