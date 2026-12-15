@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.131",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/limpid-hedge (card 8366b92b) (#3641)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.130",
     "date": "2026-12-15",
     "sections": {

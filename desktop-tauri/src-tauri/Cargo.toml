@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "2.5.130"
+version = "2.5.131"
 description = "Topics — low-footprint desktop shell (Tauri)"
 authors = ["Armonia <hi@armonia.io>"]
 license = "MIT"
