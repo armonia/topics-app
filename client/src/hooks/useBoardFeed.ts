@@ -97,7 +97,7 @@ export interface BoardFeed {
   flushDeferredRead: () => void;
   /** Closed cards of this board that the capped read left on the server. */
   olderDone: number;
-  /** Load every closed card of this board, for as long as it stays open. */
+  /** Load every closed card of this board, for as long as it stays open. Asked once per query. */
   showAllDone: () => void;
 }
 
@@ -127,9 +127,7 @@ export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFe
     const cached = readBoardRowsCache(k);
     return cached ? { key: k, rows: cached } : { key: '', rows: [] };
   });
-  // The query whose closed cards were all asked for. A ref read by the loader,
-  // mirrored in state so the button goes away on the click and not on the answer.
-  const [allDoneKey, setAllDoneKey] = useState<string | null>(null);
+  // The query whose closed cards were all asked for, read by the loader.
   const allDoneRef = useRef<string | null>(null);
   const key = queryKey(projectId, showArchived);
 
@@ -255,13 +253,15 @@ export function useBoardFeed({ mode, projectId, showArchived, onError }: BoardFe
   }, [isAll]);
 
   const showAllDone = useCallback(() => {
+    if (allDoneRef.current === key) return;
     allDoneRef.current = key;
-    setAllDoneKey(key);
     ensure().trigger();
   }, [key, ensure]);
   // Counted on the rows of THIS query only: an answer for the previous board
-  // must not offer that board's older cards here.
-  const olderDone = !isAll && own.key === key && allDoneKey !== key && typeof own.doneTotal === 'number'
+  // must not offer that board's older cards here. It holds until the full
+  // answer lands (which carries no `doneTotal`), so the Done count never dips
+  // to the capped rows while the rest travels.
+  const olderDone = !isAll && own.key === key && typeof own.doneTotal === 'number'
     ? Math.max(0, own.doneTotal - own.rows.filter((t) => t.status === 'done').length)
     : 0;
 
