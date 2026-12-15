@@ -17,9 +17,13 @@
  * skips), or an unregistered leftover that the next discard of the same path
  * removes.
  */
-import { readFileSync, readdirSync, renameSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, realpathSync, renameSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 export type DiscardGit = (cwd: string, args: string[]) => Promise<{ code: number }>;
 
@@ -57,9 +61,51 @@ export async function discardWorktree(git: DiscardGit, repoPath: string | null, 
     // registration "locked initializing", which prune skips for ever and which
     // keeps the branch checked out. The path is the caller's own, so its lock goes.
     await git(repoPath, ["worktree", "unlock", path]).catch(() => undefined);
-    await git(repoPath, ["worktree", "prune"]).catch(() => undefined);
+    // Drop only THIS registration: a repo-wide `worktree prune` would also drop the
+    // registration of every other worktree whose folder is momentarily missing.
+    await dropRegistrationsOf(repoPath, path);
   }
   for (const leftover of asideCopiesOf(path)) await deleteTree(leftover).catch(() => undefined);
+}
+
+/** A path compared by what it is on disk: its nearest existing ancestor is resolved, the missing tail kept. */
+function canonical(p: string): string {
+  let head = resolve(p);
+  let tail = "";
+  for (;;) {
+    try { return join(realpathSync(head), tail); } catch { /* missing: go up */ }
+    const up = dirname(head);
+    if (up === head) return resolve(p);
+    tail = join(basename(head), tail);
+    head = up;
+  }
+}
+
+/** The repository's common git dir (`.git` of a plain repo, the shared dir when the repo is itself a worktree). */
+async function commonGitDir(repoPath: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["-C", repoPath, "rev-parse", "--git-common-dir"], { timeout: 10_000 });
+    const dir = stdout.trim();
+    return dir ? resolve(repoPath, dir) : null;
+  } catch { return null; }
+}
+
+/** Remove the registrations under `<common git dir>/worktrees` that point at `path` while its folder is gone. */
+export async function dropRegistrationsOf(repoPath: string, path: string): Promise<void> {
+  if (existsSync(path)) return;
+  const common = await commonGitDir(repoPath);
+  if (!common) return;
+  const admin = join(common, "worktrees");
+  let names: string[];
+  try { names = readdirSync(admin); } catch { return; }
+  const wanted = canonical(join(path, ".git"));
+  for (const name of names) {
+    try {
+      const pointer = readFileSync(join(admin, name, "gitdir"), "utf8").trim();
+      // A relative pointer is relative to its own admin dir, not to the process cwd.
+      if (canonical(resolve(join(admin, name), pointer)) === wanted) await rm(join(admin, name), { recursive: true, force: true });
+    } catch { /* gone meanwhile */ }
+  }
 }
 
 /** The copies of `path` a previous discard moved aside and did not finish deleting. */
