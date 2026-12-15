@@ -210,7 +210,8 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   /**
    * Resolve the board project id + the ACTOR behind a session key. Works for
    * BOTH a chat topic bound to a project and a Claude terminal tab (which has a
-   * cwd but no chat topic). Returns null when the session is unbound.
+   * cwd but no chat topic). A chat with no project folder gets the board of
+   * the cards without a project; null only when no such session exists.
    * `topicId` (chat sessions only) feeds the "own steps" carve-out: it lets the
    * service recognise subtasks of the task dispatched to THIS agent.
    *
@@ -250,6 +251,18 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         projectId: projectIdForPath(term.cwd),
         actor: `${AGENT_AUTHOR_PREFIX}${sessionKey.slice(0, 16)}`,
         topicId: null,
+      };
+    }
+    // KANBAN-143: a real chat with no project folder (a coordinator living in
+    // the home, a reminder mirror) works the board of the cards WITHOUT a
+    // project instead of being refused. Its own bound card, if any, still wins.
+    // An unknown session key stays unbound.
+    if (topic) {
+      const boundProject = topic.id ? svc.boardProjectForTopic(topic.id) : null;
+      return {
+        projectId: boundProject ?? UNASSIGNED_PROJECT_ID,
+        actor: topic.id ? `${AGENT_AUTHOR_PREFIX}${topic.id}` : AGENT_AUTHOR,
+        topicId: topic.id ?? null,
       };
     }
     return null;
