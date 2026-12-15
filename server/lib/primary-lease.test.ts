@@ -10,11 +10,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { clocksFor, type ElapsedClocks } from "./primary-lease-clocks";
 import {
-  leaseConfigFromEnv,
   type LeaseObject, type LeaseRead, type LeaseStore, type LeaseWrite, type WriteCondition,
 } from "./primary-lease-store";
 import {
-  createPrimaryLeaseFromEnv, EFFECT_TIMEOUT_MS, elapsedSince,
+  EFFECT_TIMEOUT_MS, elapsedSince,
   LEASE_MS, MANUAL_WAY_OUT, MARGIN_MS, markNow, PrimaryLease, sendsToReview, SEND_MIN_REMAINING_MS,
   STORE_TIMEOUT_MS, TICK_MS, WINDOW_MS, type LeaseAlarm, type OutgoingSend,
 } from "./primary-lease";
@@ -619,6 +618,50 @@ describe("MACHINE-26 passaggio o claim che si interrompe a metà", () => {
     expect(holder!.isPrimary()).toBe(true);
   });
 
+  test("a finish retried after a null adopts the done state from the mark of the first unanswered send, not of the retry", async () => {
+    const { bucket, server, mac } = serverAtEpoch3();
+    await bootHolder(bucket, server);
+    const view = bucket.view(mac);
+    const claim = await claimPrimaryLease({ store: view, clocks: mac.clocks, machineId: "mac", sleep: async (ms) => mac.run(ms) });
+    if (!claim.ok) throw new Error("claim failed");
+    let reads = 0;
+    // Every write lands but answers late; the first read after it fails, the second works.
+    view.mode = (op) => (op === "write" ? "slow" : reads++ === 0 ? "down" : "ok");
+    const firstSend = mac.boot;
+    expect(await claim.transfer.finish({})).toBeNull();
+    expect(bucket.object!.lease).toMatchObject({ epoch: 4, machineId: "mac", state: "fatto" });
+    mac.run(20_000);
+    const holder = await claim.transfer.finish({});
+    expect(holder).not.toBeNull();
+    // From the first send the lease has run 2 store timeouts + 20 s: the retry's own mark would hide them.
+    expect(holder!.status().remainingMs).toBeLessThanOrEqual(LEASE_MS - (mac.boot - firstSend));
+  });
+
+  test("a done state adopted after a late answer is dated from the send, not from the read that found it", async () => {
+    const { bucket, mac } = serverAtEpoch3();
+    const view = bucket.view(mac);
+    const claim = await claimPrimaryLease({ store: view, clocks: mac.clocks, machineId: "mac", sleep: async (ms) => mac.run(ms) });
+    if (!claim.ok) throw new Error("claim failed");
+    // A done state that lands, answers late, and is found by the read after it.
+    view.mode = (op) => (op === "write" ? "slow" : "ok");
+    const doneSent = mac.boot;
+    const holder = await claim.transfer.finish({});
+    expect(holder).not.toBeNull();
+    expect(holder!.status().remainingMs).toBeLessThanOrEqual(LEASE_MS - (mac.boot - doneSent));
+  });
+
+  test("after a late answer, a body that differs only in seq is not adopted", async () => {
+    const { bucket, mac } = serverAtEpoch3();
+    const view = bucket.view(mac);
+    const claim = await claimPrimaryLease({ store: view, clocks: mac.clocks, machineId: "mac", sleep: async (ms) => mac.run(ms) });
+    if (!claim.ok) throw new Error("claim failed");
+    const seq = bucket.object!.lease.seq;
+    // Our write never lands; somebody else leaves our done state with another seq.
+    view.beforeWrite = async () => { bucket.put({ epoch: 4, machineId: "mac", state: "fatto", seq: seq + 2 }); };
+    view.mode = (op) => (op === "write" ? "down" : "ok");
+    expect(await claim.transfer.finish({})).toBeNull();
+  });
+
   test("the claimer renews 'in_corso' with If-Match while it restores, never writes the DB before 'fatto'", async () => {
     const { bucket, mac } = serverAtEpoch3();
     const claim = await claimPrimaryLease({ store: bucket.view(mac), clocks: mac.clocks, machineId: "mac", sleep: async (ms) => mac.run(ms) });
@@ -752,27 +795,3 @@ describe("MACHINE-26 canali e cron", () => {
 });
 
 // --- Settings, store, clocks -------------------------------------------------------
-
-describe("settings: with no lease setting the server is unchanged", () => {
-  test("off, broken, on", () => {
-    expect(leaseConfigFromEnv({})).toEqual({ kind: "off" });
-    expect(leaseConfigFromEnv({ TOPICS_PRIMARY_LEASE_BUCKET: "b" }).kind).toBe("broken");
-    expect(leaseConfigFromEnv({ TOPICS_PRIMARY_LEASE_ENDPOINT: "http://x", TOPICS_PRIMARY_LEASE_BUCKET: "b", TOPICS_PRIMARY_LEASE_CREDENTIALS_SECRET: "c" }).kind).toBe("broken");
-    expect(leaseConfigFromEnv({ TOPICS_PRIMARY_LEASE_ENDPOINT: "https://s3.example/", TOPICS_PRIMARY_LEASE_BUCKET: "b", TOPICS_PRIMARY_LEASE_CREDENTIALS_SECRET: "c" })).toEqual({
-      kind: "on", settings: { endpoint: "https://s3.example", bucket: "b", key: "primary-lease.json", region: "auto", credentialsSecret: "c" },
-    });
-  });
-
-  test("no setting: no lease at all; Windows: a lease that never reads the store", async () => {
-    let secretsRead = 0;
-    const readSecret = async () => { secretsRead += 1; return null; };
-    expect(createPrimaryLeaseFromEnv({ machineId: "m", readSecret, env: {} })).toBeNull();
-    const env = { TOPICS_PRIMARY_LEASE_ENDPOINT: "https://s3.example", TOPICS_PRIMARY_LEASE_BUCKET: "b", TOPICS_PRIMARY_LEASE_CREDENTIALS_SECRET: "c" };
-    const alarms: LeaseAlarm[] = [];
-    const win = createPrimaryLeaseFromEnv({ machineId: "pc", readSecret, env, platform: "win32", onAlarm: (a) => alarms.push(a) })!;
-    await win.tick();
-    expect(win.isPrimary()).toBe(false);
-    expect(secretsRead).toBe(0);
-    expect(alarms.map((a) => a.kind)).toEqual(["no_clock"]);
-  });
-});

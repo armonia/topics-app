@@ -93,6 +93,14 @@ async function beginTransfer(deps: Omit<ClaimDeps, "sleep">, ifMatch: string, ne
  * `finish` landed the done state.
  */
 export class LeaseTransfer {
+  /**
+   * Per body, the mark of the FIRST send of it that got no answer. A retry of the same body
+   * that finds it on the store adopts it from this mark, never from its own later one: the
+   * body may have landed with the first send, and a lease that looks younger than it is lets
+   * a third node claim while this one still believes it is the primary.
+   */
+  private readonly unanswered = new Map<string, ClockMark>();
+
   constructor(
     private readonly deps: Omit<ClaimDeps, "sleep">,
     private lease: LeaseObject,
@@ -135,18 +143,27 @@ export class LeaseTransfer {
     const res = await callStore(clocks, timeout, (s) => this.deps.store.write(next, { ifMatch: this.etag }, s));
     let etag: string | null = res.ok && res.value.kind === "written" ? res.value.etag : null;
     if (!res.ok) {
+      const key = bodyKey(next);
+      if (!this.unanswered.has(key)) this.unanswered.set(key, mark);
       // No answer in time: the write may have landed. The exact body we sent, at our epoch
       // and under our machine, means it did and nobody wrote after it; anything else, it did not.
       const read = await callStore(clocks, timeout, (s) => this.deps.store.read(s));
       if (read.ok && read.value.kind === "found" && sameLease(read.value.lease, next)) etag = read.value.etag;
     }
     if (etag === null) return null;
+    // The mark taken before the write, or before the first unanswered send of this same body:
+    // the lease started no later than that.
+    const started = this.unanswered.get(bodyKey(next)) ?? mark;
+    this.unanswered.clear();
     this.lease = next;
     this.etag = etag;
-    // The mark taken before the write: the lease started no later than that.
-    this.mark = mark;
-    return mark;
+    this.mark = started;
+    return started;
   }
+}
+
+function bodyKey(l: LeaseObject): string {
+  return JSON.stringify([l.epoch, l.machineId, l.state, l.seq, l.from ?? null]);
 }
 
 function sameLease(a: LeaseObject, b: LeaseObject): boolean {

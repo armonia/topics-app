@@ -1,14 +1,15 @@
 /**
- * MACHINE-26 (track T22): the two pieces under the primary lease, alone. The
- * S3-compatible store (SigV4, conditional writes, parsing) and the local
- * clocks the lease counts its elapsed time on. The scenarios live in
- * `primary-lease.test.ts`.
+ * MACHINE-26 (track T22): the pieces under the primary lease, alone. The
+ * S3-compatible store (SigV4, conditional writes, parsing), the local clocks
+ * the lease counts its elapsed time on, and the settings that turn it on. The
+ * scenarios live in `primary-lease.test.ts`.
  *
  * @covers MACHINE-26
  */
 import { describe, expect, test } from "bun:test";
 import { clocksFor, systemClocks } from "./primary-lease-clocks";
-import { createS3LeaseStore, parseLeaseObject, signS3Request } from "./primary-lease-store";
+import { createPrimaryLeaseFromEnv, type LeaseAlarm } from "./primary-lease";
+import { createS3LeaseStore, leaseConfigFromEnv, parseLeaseObject, signS3Request } from "./primary-lease-store";
 
 /** Linux `clock_gettime` id, written here as the kernel defines it, not imported: the module's constant is under test. */
 const CLOCK_BOOTTIME = 7;
@@ -76,5 +77,29 @@ describe("clocks", () => {
     const d = clocks.suspendAwareMs() - a;
     expect(d).toBeGreaterThanOrEqual(15);
     expect(d).toBeLessThan(2_000);
+  });
+});
+
+describe("settings: with no lease setting the server is unchanged", () => {
+  test("off, broken, on", () => {
+    expect(leaseConfigFromEnv({})).toEqual({ kind: "off" });
+    expect(leaseConfigFromEnv({ TOPICS_PRIMARY_LEASE_BUCKET: "b" }).kind).toBe("broken");
+    expect(leaseConfigFromEnv({ TOPICS_PRIMARY_LEASE_ENDPOINT: "http://x", TOPICS_PRIMARY_LEASE_BUCKET: "b", TOPICS_PRIMARY_LEASE_CREDENTIALS_SECRET: "c" }).kind).toBe("broken");
+    expect(leaseConfigFromEnv({ TOPICS_PRIMARY_LEASE_ENDPOINT: "https://s3.example/", TOPICS_PRIMARY_LEASE_BUCKET: "b", TOPICS_PRIMARY_LEASE_CREDENTIALS_SECRET: "c" })).toEqual({
+      kind: "on", settings: { endpoint: "https://s3.example", bucket: "b", key: "primary-lease.json", region: "auto", credentialsSecret: "c" },
+    });
+  });
+
+  test("no setting: no lease at all; Windows: a lease that never reads the store", async () => {
+    let secretsRead = 0;
+    const readSecret = async () => { secretsRead += 1; return null; };
+    expect(createPrimaryLeaseFromEnv({ machineId: "m", readSecret, env: {} })).toBeNull();
+    const env = { TOPICS_PRIMARY_LEASE_ENDPOINT: "https://s3.example", TOPICS_PRIMARY_LEASE_BUCKET: "b", TOPICS_PRIMARY_LEASE_CREDENTIALS_SECRET: "c" };
+    const alarms: LeaseAlarm[] = [];
+    const win = createPrimaryLeaseFromEnv({ machineId: "pc", readSecret, env, platform: "win32", onAlarm: (a) => alarms.push(a) })!;
+    await win.tick();
+    expect(win.isPrimary()).toBe(false);
+    expect(secretsRead).toBe(0);
+    expect(alarms.map((a) => a.kind)).toEqual(["no_clock"]);
   });
 });
