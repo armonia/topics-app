@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { mount } from '../test/reactHarness';
 import { boardApi, type BoardTask } from '../lib/board';
 import { dispatchLifecycle } from '../lib/wsFrameBus';
-import { useBoardFeed, type BoardFeed } from './useBoardFeed';
+import { BOARD_DONE_LIMIT, useBoardFeed, type BoardFeed } from './useBoardFeed';
 import { __resetBoardTasks, patchBoardTask, setBoardTasks } from '../lib/boardTasksStore';
 
 /**
@@ -42,7 +42,8 @@ const src = (rel: string) => readFileSync(join(dir, rel), 'utf8');
 interface Pending {
   projectId: string;
   archived: boolean;
-  resolve: (rows: BoardTask[]) => void;
+  doneLimit: number | undefined;
+  resolve: (rows: BoardTask[], doneTotal?: number) => void;
   reject: (e: Error) => void;
 }
 
@@ -52,7 +53,7 @@ function task(id: string): BoardTask {
   return { id, text: id } as unknown as BoardTask;
 }
 
-const realList = boardApi.list;
+const realListPage = boardApi.listPage;
 let pending: Pending[] = [];
 
 /** Fa girare le micro-task in coda (le `then` del `latestWins`) senza timer. */
@@ -64,15 +65,18 @@ beforeEach(() => {
   __resetBoardTasks();
   jest.useFakeTimers();
   pending = [];
-  boardApi.list = ((projectId: string, _status?: unknown, _labels?: unknown, opts?: { archived?: boolean }) =>
+  boardApi.listPage = ((projectId: string, opts: { archived?: boolean; doneLimit?: number }) =>
     new Promise((resolve, reject) => {
-      pending.push({ projectId, archived: opts?.archived === true, resolve, reject });
-    })) as typeof boardApi.list;
+      pending.push({
+        projectId, archived: opts.archived === true, doneLimit: opts.doneLimit, reject,
+        resolve: (rows, doneTotal) => resolve({ tasks: rows, doneTotal: doneTotal ?? null }),
+      });
+    })) as typeof boardApi.listPage;
 });
 
 afterEach(() => {
   jest.useRealTimers();
-  boardApi.list = realList;
+  boardApi.listPage = realListPage;
 });
 
 /**
@@ -393,5 +397,38 @@ describe('il feed globale ha un lettore solo', () => {
     expect(prop![1]!.trim()).toMatch(/^[A-Za-z_$][\w$]*$/);
     // E quel nome è memoizzato dove è dichiarato.
     expect(s).toContain(`const ${prop![1]!.trim()} = useCallback(`);
+  });
+});
+
+describe('useBoardFeed: a live board loads its recent closed cards, the rest on request', () => {
+  const closed = (id: string): BoardTask => ({ id, text: id, status: 'done' }) as unknown as BoardTask;
+
+  test('the live read is capped, says how many closed cards stayed behind, and showAllDone lifts the cap', async () => {
+    const f = mountFeed({ projectId: 'board-A' });
+    expect(pending[0]!.doneLimit).toBe(BOARD_DONE_LIMIT);
+    pending[0]!.resolve([task('open'), closed('d1'), closed('d2')], 50);
+    await settle();
+    expect(f.now().olderDone).toBe(48);
+
+    f.now().showAllDone();
+    await settle();
+    // Gone on the click, not on the answer: the button must not be pressed twice.
+    expect(f.now().olderDone).toBe(0);
+    jest.advanceTimersByTime(400);
+    const full = pending[pending.length - 1]!;
+    expect(full.doneLimit).toBeUndefined();
+    full.resolve([task('open'), closed('d1'), closed('d2')]);
+    await settle();
+    expect(f.now().olderDone).toBe(0);
+    // The rows of the capped answer stayed on screen while the full one travelled.
+    expect(f.now().loading).toBe(false);
+    f.unmount();
+  });
+
+  test('the archive is never capped', async () => {
+    const f = mountFeed({ projectId: 'board-A', showArchived: true });
+    expect(pending[0]!.archived).toBe(true);
+    expect(pending[0]!.doneLimit).toBeUndefined();
+    f.unmount();
   });
 });

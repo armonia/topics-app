@@ -10,7 +10,9 @@
  * of a delegated run (the ids; the NAMES, which the card shows, stay), and
  * stamps nobody draws. On 150 cards they were 27 KB of 259 KB.
  *
- * Only the FEED drops them. `svc.get`, the project board and the server's own
+ * The two board lists drop them: the global feed and, since a project board
+ * answered 5.2 MB for 2,102 rows (2026-12-15), the project list too
+ * (`server/routes/board-list.ts`). `svc.get` and the server's own
  * readers keep the whole Task, and so does every `task:updated` frame on the
  * wire: the store of the feed passes frames and local patches through
  * `toFeedTask` too (`client/src/lib/boardTasksStore.ts`), so a row it absorbed
@@ -24,15 +26,23 @@ export const FEED_OMITTED_TASK_FIELDS = [
   "chatId",
   "checksCommit",
   "claudeTaskId",
+  "createdSource",
   "delegatedStartCapabilityId",
   "deployCommandAtPropose",
   "dispatchAttempts",
   "dispatchDeferredUntil",
   "dispatchWeight",
   "doneActor",
+  "landIntent",
+  "landIntentCommit",
   "landingCheckedAt",
   "modelEffort",
+  "overflowSkipMachine",
+  "overflowSkipMachines",
+  "pastDeliveryBranches",
   "previewRejected",
+  "priorBranch",
+  "priorCommit",
   "runInitiatorDeviceId",
   "runInitiatorPersonId",
   "urlProbeCheckedAt",

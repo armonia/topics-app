@@ -61,6 +61,7 @@ import { effectiveDensity, useBoardViewState } from './useBoardViewState';
 import { draftLaneOf } from './draftPreview';
 import { useCollapsedProjects } from './useCollapsedProjects';
 import { OriginFilterBar } from './OriginFilterBar';
+import { OlderDoneNote } from './OlderDoneNote';
 import { WorkflowView } from './WorkflowView';
 import { BoardTable } from './BoardTable';
 import { ownerLabel } from './ownerChip';
@@ -402,7 +403,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // `useGlobalBoard`) e in modalità progetto raffredda la raffica e scarta le
   // risposte superate. Vedi l'intestazione dell'hook per i numeri.
   const {
-    tasks: feedTasks, loading, refetch, patchTask, beginDrag, endDrag, flushDeferredRead,
+    tasks: feedTasks, loading, refetch, patchTask, beginDrag, endDrag, flushDeferredRead, olderDone, showAllDone,
   } = useBoardFeed({ mode, projectId, showArchived, onError: setError });
   // The room under the last card, measured against the composer that floats
   // over the columns (KANBAN-MOBILE-04, see `columnClearance.ts`).
@@ -1417,6 +1418,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       <div ref={drawerHostRef} className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {detail !== 'workflow' && <OriginFilterBar tasks={tasks} filters={filters} onChange={setFilters} personName={personName} />}
+          {detail !== 'workflow' && showDone && <OlderDoneNote tasks={tasks} hidden={olderDone} onShowAll={showAllDone} />}
           {detail === 'workflow' ? (
             <WorkflowView columns={boardColumns} tasks={tasks} rules={workflow?.rules ?? null} onOpenKanban={() => setDetail('grid')} onOpenSettings={hasProject ? toggleSettings : undefined} />
           ) : detail === 'table' ? (
