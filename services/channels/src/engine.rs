@@ -2427,7 +2427,9 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     let none = Default::default();
     let (mcp, mcp_names) = mcp_config(if t.meta.walled { &t.meta.mcp } else { &none })?;
     if t.meta.walled {
-        let tools = tools_dir();
+        // the real path: claude's sandbox and node compare real paths, and a hook command through a link (a state folder
+        // under /tmp, i.e. /private/tmp) failed to load wall.mjs, so the hook failed without blocking (16/12)
+        let tools = tools_dir().canonicalize().map_err(|e| format!("cartella degli strumenti del muro {}: {e}", tools_dir().display()))?;
         let sc = scope.as_ref().ok_or("turno murato senza cartelle")?;
         let gcfg = guest_cfg.clone().ok_or("turno murato senza configurazione isolata")?;
         std::fs::create_dir_all(gcfg.join("tmp")).map_err(|e| format!("configurazione del gruppo: {e}"))?;
@@ -2485,8 +2487,10 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
             env_clear: false,
         });
         // l'indirizzo del ponte lo conosce solo il sorvegliante, che lo mette al posto del segnaposto
+        // `|| exit 2`: a hook that fails in any other way (node or wall.mjs that does not load) does not block, and the tool
+        // would run unchecked; exit 2 is Claude Code's «deny». wall.mjs itself always ends with 0
         let hook = [String::from("node"), tools.join("wall.mjs").display().to_string(), "v3".into(), crate::detach_run::BRIDGE_URL.to_string()]
-            .iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" ");
+            .iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" ") + " || exit 2";
         settings["hooks"] = json!({"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook}]}]});
         reap_mark = Some(mark.display().to_string());
         sandbox_profile = Some((profile, claude_real, gcfg));

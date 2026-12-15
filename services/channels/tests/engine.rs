@@ -98,7 +98,11 @@ async fn walled_cli() {
     let policy = fake_home.join("Projects/Jarvis/group-guard/policy.js");
     write_file(&policy, "export function seatbeltProfile(dirs) { return 'profilo:' + dirs.join(','); }\n");
     let tools = home.join("strumenti");
-    write_file(&tools.join("wall.mjs"), "// finto: qui non lo si esegue mai, serve solo il percorso nel comando dell'hook\n");
+    write_file(&tools.join("wall.mjs"), "// finto: finisce con 0 senza dire niente, come wall.mjs quando lascia passare\n");
+    // the engine sees the tools through a link, as with a state folder under /tmp (/private/tmp): the hook command must
+    // name the real path (16/12: through the link wall.mjs did not load and the hook failed without blocking)
+    let tools_link = home.join("strumenti collegati");
+    std::os::unix::fs::symlink(&tools, &tools_link).unwrap();
     // il ponte scrive il profilo di claude (qui: tutto ammesso salvo il canarino, così il claude finto dice se gira nel
     // profilo del ponte), stampa il suo indirizzo e quello del proxy, e resta vivo finché il turno non chiude stdin
     let canary = home.join("canarino.txt");
@@ -115,7 +119,7 @@ async fn walled_cli() {
     unsafe {
         std::env::set_var("CLAUDE_BIN", &fake);
         std::env::set_var("REG", &reg);
-        std::env::set_var("JARVIS_CHANNELS_TOOLS", &tools);
+        std::env::set_var("JARVIS_CHANNELS_TOOLS", &tools_link);
         std::env::set_var("ANTHROPIC_BASE_URL", "http://127.0.0.1:9");
     }
 
@@ -172,6 +176,17 @@ async fn walled_cli() {
     let hook = shlex(serde_json::from_str::<Value>(&value_after(&args, "--settings")).unwrap()["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap());
     assert_eq!((hook.first().map(String::as_str), hook.get(2).map(String::as_str), hook.get(3).map(String::as_str)), (Some("node"), Some("v3"), Some("http://127.0.0.1:9/ponte")),
         "il comando del muro regge gli spazi nei percorsi: {hook:?}");
+    let real_wall = std::fs::canonicalize(tools.join("wall.mjs")).unwrap();
+    assert_eq!(hook.get(1).map(String::as_str), Some(real_wall.to_str().unwrap()), "the hook names wall.mjs by its real path, not through the link: {hook:?}");
+    // the hook as claude runs it (`sh -c`): 0 when wall.mjs runs, 2 (deny) when it does not load, never another failure
+    // that lets the tool through
+    let command = serde_json::from_str::<Value>(&value_after(&args, "--settings")).unwrap()["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().to_string();
+    let run_hook = || Command::new("/bin/sh").args(["-c", &command]).stdin(std::process::Stdio::null()).output().unwrap().status.code();
+    assert_eq!(run_hook(), Some(0), "wall.mjs that loads: {command}");
+    std::fs::rename(tools.join("wall.mjs"), tools.join("wall.mjs.via")).unwrap();
+    let missing = run_hook();
+    std::fs::rename(tools.join("wall.mjs.via"), tools.join("wall.mjs")).unwrap();
+    assert_eq!(missing, Some(2), "wall.mjs that does not load: the hook denies (exit 2): {command}");
     let bridge_env = std::fs::read_to_string(reg.with_extension("bridge")).unwrap_or_default();
     assert!(bridge_env.contains(&format!("JARVIS_GUEST_DIRS={}", work.display())), "anche il ponte, per `send --file`: {bridge_env}");
     let sessions: Value = serde_json::from_str(&std::fs::read_to_string(home.join("sessions.json")).unwrap()).unwrap();
