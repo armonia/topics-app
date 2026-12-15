@@ -41,7 +41,7 @@ import { installationOrgId, actingPersonId } from "../lib/orgs";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { isAbsoluteServerPath } from "../lib/absolute-path";
 import { stripCtrl } from "../lib/strip-ctrl";
-import { forgetSharedProjectQuota, projectQuota, sharedProjectQuota } from "../usage/project-quota";
+import { forgetSharedProjectQuota, sharedProjectQuota } from "../usage/project-quota";
 import { projectPauseInfo, continueProject, pauseUntilTomorrow, reconcilePause } from "../services/project-pause";
 import { isLimitUnit, readProjectLimitSetting, type LimitUnit } from "../usage/project-limit";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -63,9 +63,14 @@ function limitAnswer(db: Database, projectId: string) {
   return { limit: s.limit, unit: s.unit, value: s.value, chosen: s.chosen };
 }
 
-/** What the brake weighs for one project right now (its unit, sessions outside Topics left out); a click, not a poll, so no cache. */
+/**
+ * What the brake weighs for one project (its unit, sessions outside Topics
+ * left out), from the shared reading: a fresh run would stall the loop for
+ * seconds, so a click gets the last reading and the sweep corrects within a
+ * minute or two. `null` when there is no reading yet.
+ */
 function currentPoints24h(db: Database, projectId: string): number | null {
-  try { return projectQuota(db).projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
+  try { return sharedProjectQuota(db)?.data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
 }
 
 /**
@@ -74,7 +79,7 @@ function currentPoints24h(db: Database, projectId: string): number | null {
  * socket reconnect, so this is a poll, not a click.
  */
 function shownPoints24h(db: Database, projectId: string): number | null {
-  try { return sharedProjectQuota(db).data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
+  try { return sharedProjectQuota(db)?.data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
 }
 
 const NAME_MAX = 200;
