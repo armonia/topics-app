@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
+  closeKeptPartials,
   insertRestartNotification,
   runBootPartialSweep,
   RESTART_INTERRUPTED_MARKER,
@@ -184,6 +185,19 @@ describe("runBootPartialSweep", () => {
 
     // La sessione morta ha la notifica
     expect(rows(db, "sk:morta")).toHaveLength(2);
+  });
+
+  it("a kept partial is closed cut-by-restart when the chat accepts a new turn", () => {
+    db.run("INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order) VALUES ('p', 'sk:kept', 'assistant', 'half', 1, 't', 0)");
+    runBootPartialSweep(db, { listConfirmed: false, liveSessions: new Set() });
+    expect(rows(db, "sk:kept")[0].partial).toBe(1);
+
+    expect(closeKeptPartials(db, "sk:kept")).toBe(1);
+
+    const all = rows(db, "sk:kept");
+    expect(all).toHaveLength(1);
+    expect(all[0].partial).toBe(0);
+    expect(all[0].end_reason).toBe("cut-by-restart");
   });
 
   it("nessun messaggio partial → nessun cambiamento", () => {
