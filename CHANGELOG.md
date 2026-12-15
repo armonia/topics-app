@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.129 — 2026-12-14
+
+### Sotto il cofano
+- gli ospiti non allegano file del Mac, non leggono i terminali, non lasciano processi né vedono i segreti dell'ambiente (#3565)
+- topics/mild-cocoon (#3539)
+
 ## 2.5.128 — 2026-12-14
 
 ### Sotto il cofano

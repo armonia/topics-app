@@ -475,6 +475,13 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
     out
 }
 
+/// The turn `turn_id` (as `send` receives it) belongs to a guest behind the wall, running or closed.
+pub fn is_walled(db: &Db, turn_id: &str) -> bool {
+    let Ok(turn) = turn_id.parse::<i64>() else { return false };
+    let meta: Option<String> = db.lock().unwrap().query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok().flatten();
+    meta.and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
+}
+
 /// Il turno è di un ospite murato e lavora ancora (la riga si chiude a `done` o `failed` a fine turno).
 fn walled_and_running(db: &Db, turn: i64) -> bool {
     let row: Option<(String, Option<String>)> = db.lock().unwrap().query_row("SELECT status, meta FROM turns WHERE id = ?1", [turn], |r| Ok((r.get(0)?, r.get(1)?))).ok();
