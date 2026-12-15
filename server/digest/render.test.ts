@@ -21,20 +21,17 @@ describe("render the digest", () => {
       item({ key: "job:j1", source: "job", title: "Nightly backup", question: null, options: [], recommended: null, taskId: null, group: "Automations" }),
     ], opts);
     expect(text).toBe([
-      "Digest 09/12 14:00 · 2 decisions · 2 queued",
+      "Punto (nuovo, da Topics) 09/12 14:00",
+      "Decisioni per te: rispondi col numero (2). In coda: 2.",
       "",
       "1 Alpha",
       "1.1 Ship the release: Land it now?",
-      "    1) Land it · 2) Wait for CI (recommended: Land it)",
+      "    1) Land it · 2) Wait for CI (consigliata: Land it)",
       "2 Beta",
       "2.1 Pick a name: Which name?",
-      "    1) Short · 2) Long (recommended: Short)",
+      "    1) Short · 2) Long (consigliata: Short)",
       "",
-      "Queued (2), reply with the number:",
-      "1.2 Review the docs · Alpha",
-      "3.1 Chat asks a question · Chats",
-      "",
-      "Automations failing: 1 (4.1 Nightly backup)",
+      "Automazioni in errore: 1 (4.1 Nightly backup)",
       REPLY_HINT,
     ].join("\n"));
     expect(map.map((e) => [e.n, e.kind])).toEqual([["1.1", "decision"], ["2.1", "decision"], ["1.2", "queued"], ["3.1", "queued"], ["4.1", "info"]]);
@@ -67,7 +64,16 @@ describe("render the digest", () => {
     const lines = text.split("\n");
     expect(lines.length).toBeLessThanOrEqual(12);
     expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(170);
-    expect(text).toContain("more in the app");
+    expect(text).toContain("In coda: 40");
+    expect(text).not.toContain("xxxx");
     expect(lines.at(-1)).toBe(REPLY_HINT);
+  });
+
+  test("no project id or slug ever shows in the text", () => {
+    const projectId = "topics-app-heb33m";
+    const { text } = renderDigest([item({ projectId, group: "Topics" })], opts);
+    expect(text).not.toContain(projectId);
+    expect(text).not.toMatch(/heb33m/);
+    expect(text).toContain("1 Topics");
   });
 });
