@@ -10,6 +10,7 @@
  *
  * The bar, in one run recorded on video (the .webm is the proof):
  *  - the row's text comes up in Italian, sentence by sentence;
+ *  - once the thinking is over the row stays open, and is translated there;
  *  - the «Originale» control gives the English back and the translation again;
  *  - from the settled live turn to 1.5 s after the loader has gone, the row, the
  *    answer and the meta row move 0 px (the same ruler as `chat-turn-end-still`);
@@ -93,8 +94,7 @@ test.describe("the reasoning shows in the language of the chat", () => {
     const frames = await framesOf(page);
     judge("translated", frames, { row: true });
 
-    // A settled row that a person opens is translated on demand.
-    await row.getByRole("button", { name: /Thinking/ }).first().click();
+    // A settled row stays open (THINK-07), and being on screen it is translated on demand.
     await expect(body).toContainText("Prima devo leggere il test che fallisce", { timeout: 15_000 });
     await expect(body).toContainText("Poi controllerò il file di migrazione per la nuova colonna.");
     await expect(body).toContainText("Dopo di che si può scrivere la risposta.");
@@ -118,9 +118,8 @@ test.describe("the reasoning shows in the language of the chat", () => {
     await expect(body).toContainText("Prima devo leggere il test che fallisce");
 
 
-    // Back in the chat later: the row opens in Italian again, from what was saved.
+    // Back in the chat later: the row, open, is in Italian again, from what was saved.
     await openChat(page, topic.name);
-    await page.getByTestId("reasoning-row").last().getByRole("button", { name: /Thinking/ }).first().click();
     await expect(page.getByTestId("reasoning-body").last()).toContainText("Prima devo leggere il test che fallisce", { timeout: 15_000 });
 
     await deleteTopic(request, topic.id).catch(() => {});
