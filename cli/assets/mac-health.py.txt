@@ -117,7 +117,7 @@ AGENTS_LONG_MIN = 15    # sotto e' una risposta, non un lavoro
 AGENTS_MIN_N = 5        # con meno lavori la percentuale non dice niente
 AGENTS_GAP_PTS = 10     # Topics che arriva in fondo 10 punti meno di Claude Code
 TOPICS_ORPHANS_MAX = 10 # il 24/10 erano 37, 27 server statici lasciati da un agente
-OPENCLAW_DB = Path(HOME) / ".topics/agents/jarvis/state/openclaw.sqlite"
+GATEWAY_DB = Path(os.environ.get("MAC_HEALTH_GATEWAY_DB") or (JARVIS / "state/gateway.sqlite"))
 TOPICS_DB = Path(HOME) / "Projects/Topics/topics-app/data/topics.db"
 
 # Dove un eseguibile non firmato non ha motivo di stare. Le cartelle nascoste
@@ -869,7 +869,7 @@ def agents(now):
     out = dict(claude=None, topics=None, orphans=None, gb=None)
     try:  # claude -p from a gateway: modello anthropic/*, runtime claude-cli
         n = ok = 0
-        for pj, in _ro(OPENCLAW_DB).execute("SELECT payload_json FROM subagent_runs WHERE created_at >= ?", (since * 1000,)):
+        for pj, in _ro(GATEWAY_DB).execute("SELECT payload_json FROM subagent_runs WHERE created_at >= ?", (since * 1000,)):
             r = json.loads(pj)
             if not str(r.get("model") or "").startswith("anthropic/"):
                 continue
