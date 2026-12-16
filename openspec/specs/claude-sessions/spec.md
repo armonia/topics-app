@@ -320,3 +320,11 @@ browser.
 #### Scenario: no token leaves the server
 - **GIVEN** a server configured with a token in argv, in a url query and in `env`
 - **THEN** none of those values SHALL appear in the answer
+
+### Requirement: AIMEM-01 — Throwaway runs in a temp directory do not report to ai-memory
+A Claude run whose working directory is a system temp directory SHALL be spawned with `AI_MEMORY_SKIP=1`, so the user hooks skip the ai-memory capture. Runs in worktrees and project folders SHALL NOT get it.
+
+#### Scenario: temp directory versus worktree
+- **GIVEN** a spawn with cwd in a temp directory and another in a worktree
+- **WHEN** the spawn environment is built
+- **THEN** only the first SHALL carry `AI_MEMORY_SKIP`
