@@ -2,6 +2,53 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.144 — 2026-12-16
+
+### Correzioni
+- congela il baseline delle dipendenze dopo la correzione di semver (#3731)
+
+### Sotto il cofano
+- topics/briny-atrium (card 6611de41) (#3739)
+- il cloud-first non perde la guardia sui file non committati e l'opt-out dei conti cloud (#3611) (#3724)
+- topics/idyllic-hatch (card e8165801) (#3742)
+- Project quota walk: skip re-stat of old transcripts (sync stall at the 5 minute sweep) (#3717)
+- chiuse le righe NON PARITÀ di mailwatch (sospetta, conferma dubbia, registrazione, prefiltro) (#3714)
+- topics/prime-chisel (card 4bcc7bcf) (#3719)
+
+## 2.5.143 — 2026-12-16
+
+### Sotto il cofano
+- topics/spectral-bough (card 8fbf0dc3) (#3688)
+- topics/gauzy-pier (card 4909faab) (#3709)
+
+## 2.5.142 — 2026-12-16
+
+### Sotto il cofano
+- install rifiuta se il test del muro è rosso (#3716)
+
+## 2.5.141 — 2026-12-16
+
+### Sotto il cofano
+- dal muro non si leggono più argomenti e ambiente dei processi del proprietario (#3713)
+- topics/timely-fawn (card 0f97cbaa) (#3715)
+
+## 2.5.140 — 2026-12-16
+
+### Sotto il cofano
+- il connettore del CRM nel muro, col gettone OAuth dell'agente nello stato del servizio (#3701)
+
+## 2.5.139 — 2026-12-16
+
+### Sotto il cofano
+- check-bloat (eccezioni scadute il 15/12) e dipendenze (semver) insieme, per sbloccare le PR (#3704)
+- intestazione del progetto aperto a filo della card, tre tessere allineate (#3698)
+
+## 2.5.138 — 2026-12-15
+
+### Sotto il cofano
+- la card diventa una chat con uno stato (#3694)
+- le card aperte da una chat tornano sotto quella chat (#3693)
+
 ## 2.5.137 — 2026-12-15
 
 ### Sotto il cofano

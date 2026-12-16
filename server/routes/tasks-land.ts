@@ -32,7 +32,7 @@ import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { sightOkHoldOf } from "../services/visual-ok-gate";
+import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -236,7 +236,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     noteStaleChecks: createStaleChecksNoter(svc),
     files: opts?.deliveryFiles,
     referenced: opts?.deliveryReferenced,
-    personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
+    personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths, sightDelegated: (taskId, projectId) => sightDelegatedNow(svc, projectId, taskId),
     // A board with a CI phase (before or after the land) does not wait for every open turn on the server: a
     // person's "Landa" never did, the reload resumes the turns it cuts, and waiting for zero turns on a
     // working board meant waiting forever (3 hours, then the card stayed in review). Others keep the wait.
@@ -592,7 +592,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // clearing row is what lets the automatic land's verdict say yes, for a card with the label or without.
       const reviewOn = scheduledMinutes(t.projectId) > 0;
       if (reviewOn && t.checksState === "pass") startScheduledPass(t);
-      if (!(reviewOn ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) continue;
+      if (!(reviewOn || sightDelegatedNow(svc, t.projectId, t.id) ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) continue;
       asked += 1;
       await autoLander.tryLand(t.projectId, t.id, { quiet: true });
     }
@@ -753,7 +753,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // The automatic land's verdict is asked again INSIDE `tryMerge` (`beforeMerge`), not here.
     // Backstop for every caller (auto-lander, board action, queue replay): a UI card with no person's
     // sight-ok never merges, whatever door asked.
-    const sightHold = await sightOkHoldOf(svc.get(taskId, { projectId }), taskId, opts?.deliveryFiles);
+    const sightHold = await sightOkHoldOf(svc.get(taskId, { projectId }), taskId, opts?.deliveryFiles, sightDelegationFor(svc, projectId, taskId));
     if (sightHold) throw new Error(`visual_ok_missing: ${sightHold}`);
     const toMerge = task.deliveryCommit ?? null;
     // A FAILED LAND DOES NOT REOPEN A CARD A HUMAN CLOSED.

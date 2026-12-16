@@ -309,12 +309,27 @@ install|installa)
   if [ -z "${JC_NEW:-}" ] && [ -z "${JC_DA_CARTELLA:-}" ]; then
     echo "install dalla cartella di lavoro rifiutato: usa tools/publish.sh [commit] (compila un commit pulito). Override: JC_DA_CARTELLA=\"motivo\"" >&2; exit 1
   fi
-  NEW=${JC_NEW:-$REPO/target/release/jarvis-channels}
+  NEW=${JC_NEW:-${CARGO_TARGET_DIR:-$REPO/target}/release/jarvis-channels}
   # install non compila: senza `cargo build --release` prima, rimetteva in servizio il binario di ore prima e diceva
   # «installato» (16/11, fix dei gruppi Discord dato per installato e non lo era). Un sorgente più nuovo del binario ferma tutto
   fresh_check "$NEW" || exit 1
   # gli accessori si controllano prima del cambio: un cp che fallisce dopo il mv lasciava binario nuovo su disco e vecchio in memoria
   for f in wall.mjs bridge.mjs quadra.mjs egress.mjs guest-policy.mjs broker.mjs run-client.mjs guest-paths.py; do [ -r "$REPO/tools/$f" ] || { echo "manca $REPO/tools/$f: niente cambiato" >&2; exit 1; }; done
+  # the wall's own test on the sources about to go into service (16/12). CI runs on Linux, without sandbox-exec, so a
+  # cure of the wall removed in a pull request would reach service with every check green; the install always runs on
+  # the Mac, and a red test stops it here, before anything changes. On Linux there is no Seatbelt wall to test.
+  if [ "$OS" = Darwin ]; then
+    [ -r "$REPO/tools/wall.test.mjs" ] || { echo "manca $REPO/tools/wall.test.mjs: niente cambiato" >&2; exit 1; }
+    NODE=$(command -v node 2>/dev/null || echo /opt/homebrew/bin/node)
+    [ -x "$NODE" ] || { echo "node non trovato: il test del muro non gira, niente cambiato" >&2; exit 1; }
+    WALL_LOG=$(mktemp "${TMPDIR:-/tmp}/jc-wall-test.XXXXXX")
+    echo "test del muro (tools/wall.test.mjs)…" >&2
+    if ! (cd "$REPO/tools" && "$NODE" --test --test-timeout=180000 wall.test.mjs) > "$WALL_LOG" 2>&1; then
+      tail -n 30 "$WALL_LOG" >&2
+      echo "test del muro rosso (uscita intera in $WALL_LOG): niente cambiato" >&2; exit 1
+    fi
+    rm -f "$WALL_LOG"
+  fi
   # on a machine that opens no channel on purpose (handed over, or `mac`) a binary that does not know roles would open
   # them all, whatever host-role says: refused before anything changes
   if no_channels_here && ! knows_roles "$NEW"; then
@@ -670,7 +685,7 @@ unpack|spacchetta)
   # il binario che install metterebbe in servizio, e che sia fresco, si controlla PRIMA di estrarre: dopo, lo stato sarebbe
   # già al suo posto e il ruolo scritto, con un install che esce 1 e nessun servizio riavviato (Difetto 3 del 30/11).
   # Sul Mac del ritorno JC_NEW è una copia fresca del binario che il Mac già esegue (cp senza -p: data di adesso)
-  UNPACK_BIN=${JC_NEW:-$REPO/target/release/jarvis-channels}
+  UNPACK_BIN=${JC_NEW:-${CARGO_TARGET_DIR:-$REPO/target}/release/jarvis-channels}
   [ -x "$UNPACK_BIN" ] || { echo "manca il binario: cargo build --release"; exit 1; }
   fresh_check "$UNPACK_BIN" || exit 1
   ARC=${2:?archivio}
