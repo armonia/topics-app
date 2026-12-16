@@ -19,6 +19,7 @@ import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
+import { DelegatedSightOkList } from './DelegatedSightOkList';
 import { NightModeCard } from './NightModeCard';
 import { ProjectFamilySettings } from './ProjectFamilySettings';
 import { useProjectFamily } from '../../hooks/useProjectFamily';
@@ -319,6 +320,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           <span>{tr('board.settings.delegateSightOk')}</span>
           <Switch checked={!!s.delegateSightOk} onChange={(v) => { void patch({ delegateSightOk: v }); }} label={tr('board.settings.delegateSightOk')} />
         </div>
+        <DelegatedSightOkList projectId={projectId} />
         <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
         <DeployCommandField
           value={s.deployCommand}
