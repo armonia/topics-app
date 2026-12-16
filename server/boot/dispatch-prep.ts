@@ -40,7 +40,7 @@ import { jobSubject } from "../../shared/attention";
 import { createExternalSessionsService } from "../services/external-sessions";
 import { type AgentWorktreeDeps } from "../services/worktree-for-agent";
 import { isChecksHold as isChecksHoldOf } from "../services/checks-lights";
-import { availableMemGB, probeVm, setAvailableMemReader } from "../services/dispatch-capacity";
+import { availableMemGB, localMemoryMeasurable, probeVm, setAvailableMemReader } from "../services/dispatch-capacity";
 import { createMemSignal, fileMemSampleStore } from "../services/mem-signal";
 import { OUR_APP_MARKERS } from "../services/memory-owners";
 import { createMemoryOwnersReader } from "../services/memory-owners-probe";
@@ -568,7 +568,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    */
   const memSignal = createMemSignal({
     probe: probeVm,
-    measurable: process.platform === "darwin",
+    measurable: localMemoryMeasurable(),
     store: fileMemSampleStore(runtimeStatePath(resolveStateDir(process.cwd()), "mem-samples.json")),
   });
 
