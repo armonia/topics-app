@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.147 — 2026-12-16
+
+### Sotto il cofano
+- topics/global-horse (card af4257b1) (#3711)
+
 ## 2.5.146 — 2026-12-16
 
 ### Sotto il cofano
