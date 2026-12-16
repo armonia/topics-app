@@ -237,6 +237,8 @@ export const chatApi = {
     try {
       return await request<{ ok: boolean; submittedAt: string }>('/chat/tool-response', {
         method: 'POST',
+        // The person's mark: an answer that names board cards is their ok on them only when it comes from the interface.
+        headers: { 'X-Topics-Action-Origin': 'interface' },
         body: JSON.stringify({ sessionKey, toolCallId, response }),
         signal: ac.signal,
       });
