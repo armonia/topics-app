@@ -275,6 +275,17 @@ describe("what the cures cannot clear opens one card", () => {
     expect(out).toEqual([{ key: "resources:local", outcome: "investigated" }]);
     expect(h.opened()).toHaveLength(1);
   });
+  test("a card that once waited on a floor but today waits for a package opens no resources investigation", () => {
+    const h = setup(); h.card("a");
+    const cures = createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false, resourceFloorActive: () => false });
+    expect(cures.run(sample([stuck("a", "resources")]), T, ON_BOARD)).toEqual([]);
+    expect(h.opened()).toHaveLength(0);
+  });
+  test("a floor that still holds, measured now, is investigated", () => {
+    const h = setup(); h.card("a");
+    const cures = createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false, resourceFloorActive: () => true });
+    expect(cures.run(sample([stuck("a", "resources")]), T, ON_BOARD)).toEqual([{ key: "resources:local", outcome: "investigated" }]);
+  });
   test("with no board chosen no card opens and nothing throws", () => {
     const h = setup(); h.card("m");
     expect(h.cures.run(sample([stuck("m", "memory")]), T, OFF)).toEqual([{ key: "memory:local", outcome: "off" }]);
