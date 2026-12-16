@@ -22,10 +22,11 @@ Decision (reviewer): only throwaway runs (cwd in a system temp directory) stop r
 ## Re-index after hand edits (watcher off)
 Hand edits of wiki files are no longer indexed on their own; writes through ai-memory (`write-page`, MCP, hooks) still are. To pick up hand edits, with the service stopped (macOS):
 
-    launchctl bootout gui/$UID/com.github.akitaonrails.ai-memory
+    # <ai-memory-label> is the label of the ai-memory LaunchAgent (see `launchctl list`)
+    launchctl bootout gui/$UID/<ai-memory-label>
     mv "$HOME/Library/Application Support/ai-memory/db" "$HOME/Library/Application Support/ai-memory/db.old"
     ai-memory init
     ai-memory reindex
-    launchctl bootstrap gui/$UID "$HOME/Library/LaunchAgents/com.github.akitaonrails.ai-memory.plist"
+    launchctl bootstrap gui/$UID "$HOME/Library/LaunchAgents/<ai-memory-label>.plist"
 
 `reindex` needs a freshly migrated, clean data dir: this loses what exists only in the database (sessions, observations), so keep `db.old` until the result is checked. Run `ai-memory backup` first.
