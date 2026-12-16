@@ -30,6 +30,11 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
     try {
       await resetPaneStore(ctx.request, [keepPane, closePane]);
       let page = await ctx.newPage();
+      // A pagehide beacon bypasses request routing and would deliver the close
+      // as the page dies; with the server away it must fail like any other write.
+      await page.addInitScript(() => {
+        navigator.sendBeacon = () => false;
+      });
       await page.routeWebSocket(/\/ws\/browser\//, () => { /* no real browser engine */ });
       await goToApp(page);
       await expect(tabFor(page, closePane).first()).toBeVisible({ timeout: 10000 });
