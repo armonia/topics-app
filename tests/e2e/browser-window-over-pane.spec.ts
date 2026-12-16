@@ -91,15 +91,22 @@ test.describe("floating browser window over a browser pane", () => {
 
     // The window sits over the pane: its bar is where the pane's page is.
     const bar = win.locator("> div").first();
+    const paneFrame = page.locator(`[data-browser-frame-for]:not([data-browser-frame-for="${ctx}"]) iframe`).first();
+    const center = (b: { x: number; y: number; width: number; height: number }) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    const inside = (pt: { x: number; y: number }, b: { x: number; y: number; width: number; height: number }) =>
+      pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height;
     const barBox = (await bar.boundingBox())!;
+    // The window floats inside its own chat pane, so it never reaches a
+    // neighbouring pane's page: the layout keeps the two apart.
+    expect(inside(center(barBox), (await paneFrame.boundingBox())!), "the bar and the pane's page do not share a point").toBe(false);
     const hit = await page.evaluate(({ x, y }) => {
       const el = document.elementFromPoint(x, y);
       return { inWindow: !!el?.closest('[data-testid="topic-browser-window"]'), tag: el?.tagName ?? "" };
     }, { x: barBox.x + barBox.width / 2, y: barBox.y + barBox.height / 2 });
-    expect(hit, "the window's bar answers, not the pane's page").toEqual({ inWindow: true, tag: expect.not.stringMatching(/IFRAME/) });
+    expect(hit, "the window's bar answers").toEqual({ inWindow: true, tag: expect.not.stringMatching(/IFRAME/) });
 
     // A real mouse click in the window's page, no keyboard.
-    await page.screenshot({ path: "test-results/browser-window-page-visible.png" });
+    await page.screenshot({ path: "test-results/visual-proof/browser-window-page-visible.png" });
     await page.frameLocator(`[data-browser-frame-for="${ctx}"] iframe`).locator("#go").click({ timeout: 15_000 });
     await expect(
       page.frameLocator(`[data-browser-frame-for="${ctx}"] iframe`).locator('body[data-clicked="1"]'),
