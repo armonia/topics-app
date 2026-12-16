@@ -1,3 +1,8 @@
+/**
+ * Sums the [LAG] ms of a server log per profile.
+ *
+ * @covers LOOPLAG-04
+ */
 import { describe, expect, test } from "bun:test";
 import { classify, isSleep, parseLagLog, summarize } from "./lag-by-profile";
 
