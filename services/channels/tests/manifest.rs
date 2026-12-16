@@ -36,6 +36,13 @@ impl Machine {
         for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs", "guest-policy.mjs", "broker.mjs", "run-client.mjs", "gws-guard", "guest-paths.py"] {
             std::fs::copy(format!("{SRC}/tools/{f}"), jc.join("tools").join(f)).unwrap();
         }
+        // the wall's test that `install` runs on the Mac before changing anything: a green stand-in (the real one needs
+        // sandbox-exec; riavvio.rs `install_refuses_when_the_wall_test_is_red` covers the red one), and node from the
+        // PATH of whoever runs the tests, linked where the bare PATH of the script finds it
+        std::fs::write(jc.join("tools").join("wall.test.mjs"), "process.exit(0);\n").unwrap();
+        let node = String::from_utf8(Command::new("/bin/sh").args(["-c", "command -v node"]).output().unwrap().stdout).unwrap();
+        assert!(!node.trim().is_empty(), "the install tests need node on the PATH");
+        std::os::unix::fs::symlink(node.trim(), root.join("fakebin/node")).unwrap();
         let new = jc.join("target/release/jarvis-channels");
         std::fs::hard_link(BIN, &new).or_else(|_| std::fs::copy(BIN, &new).map(|_| ())).unwrap();
         let fake = "#!/bin/sh\necho \"$@\" >> \"$FAKE_LOG\"\ncase \"$*\" in\n*disable*|*bootout*) touch \"$FAKE_LOG.stopped\" ;;\n*restart*|*kickstart*) rm -f \"$FAKE_LOG.stopped\" ;;\nesac\nif [ ! -e \"$FAKE_LOG.stopped\" ]; then\n[ \"$1\" != list ] || printf '4242\\t0\\tcom.jarvis.channels\\n'\n[ \"$2\" != show ] || echo 4242\nfi\nexit 0\n";
