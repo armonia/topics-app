@@ -75,11 +75,11 @@ export function registerFeatureWeightSources(): () => void {
     return { entries: tasks.length, bytes: roughBytes(tasks) };
   }));
 
-  // LE ANTEPRIME. Hanno un tetto dichiarato: si mostra anche quanto ci si e'
-  // vicini, perche' «198 su 200» e' un'informazione diversa da «198».
+  // LE ANTEPRIME. Il tetto vale SOLO per la copia salvata su disco: la memoria
+  // resta completa, quindi le voci possono superarlo e non e' un difetto.
   off.push(registerFeatureWeight('topic.previews', 'Anteprime dei topic', 'trattenuto', () => {
     const c = previewsCount();
-    return { entries: c.entries, detail: { tetto: c.max } };
+    return { entries: c.entries, detail: { tettoCopiaSalvata: c.max } };
   }));
 
   // LA CODA DEI TURNI. Quasi sempre vuota, quindi quasi sempre assente
