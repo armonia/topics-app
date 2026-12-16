@@ -2,7 +2,7 @@ import type { Page, BrowserContext, Browser } from "playwright-core";
 import { loadPlaywrightCore } from "./lib/playwright-loader";
 import { discoverChromiumEngines, pickChromiumEngine, type ChromiumEngine } from "./browser-chromium-sidecar";
 import { browserReapable } from "./lib/browser-idle-reap";
-import { connectBrowserOnPc, remoteBrowserEnabled } from "./lib/browser-remote-pc";
+import { connectBrowserOnPc, needsLocalEngine, remoteBrowserEnabled } from "./lib/browser-remote-pc";
 import { rewriteDomEventResources } from "./lib/dom-resource-rewrite";
 import { pushNetworkEntry, completeNetworkEntry, type NetworkEntry } from "./browser-network-log";
 import { existsSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync } from "fs";
@@ -131,6 +131,11 @@ interface BrowserServiceOptions {
   onDestroy?: (contextId: string) => void;
   /** Override Chromium executable path (highest priority). Falls back to env CHROMIUM_PATH, then chromium.executablePath(), then legacy macOS hardcoded path. */
   chromiumPath?: string;
+  /** Test seam for the PC engine: whether it is on, and how it connects. */
+  remoteEngine?: {
+    enabled: boolean;
+    connect?: (pw: any, launchOpts: { headless?: boolean; args?: string[] }) => Promise<Browser | null>;
+  };
   /** Finds Chromium-family browsers installed on the machine; last-resort executable when nothing else resolves. Defaults to the sidecar discovery. */
   discoverInstalledChromium?: () => ChromiumEngine[];
   /** Phase 30 BROWSER-CHAT-03 — broadcast a message to all WS clients
@@ -629,6 +634,13 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     return Math.min(dsf, 2);
   };
   let browser: Browser | null = null;
+  // Second engine, always on THIS machine, for the panes that open loopback
+  // addresses the PC browser cannot reach (browser-remote-pc.ts needsLocalEngine).
+  // A pane joins `localCtxIds` the first time it navigates to one and stays.
+  let localBrowser: Browser | null = null;
+  let localBrowserLaunching: Promise<Browser> | null = null;
+  const localCtxIds = new Set<string>();
+  const remoteOn = (): boolean => opts.remoteEngine?.enabled ?? (remoteBrowserEnabled() && !opts.chromiumPath);
   // Single-flight launch guard: in-flight chromium.launch() promise, shared by
   // all concurrent ensureBrowser() callers so a cold start spawns ONE Chromium.
   let browserLaunching: Promise<Browser> | null = null;
@@ -666,12 +678,20 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     // last (only that one is tracked by `browser`, so only it is reapable) — a
     // multi-hundred-MB leak on every concurrent boot.
     if (browserLaunching) return browserLaunching;
-    browserLaunching = launchBrowserOnce();
+    browserLaunching = launchBrowserOnce(false);
     try { return await browserLaunching; }
     finally { browserLaunching = null; }
   }
 
-  async function launchBrowserOnce(): Promise<Browser> {
+  async function ensureLocalBrowser(): Promise<Browser> {
+    if (localBrowser && localBrowser.isConnected()) return localBrowser;
+    if (localBrowserLaunching) return localBrowserLaunching;
+    localBrowserLaunching = launchBrowserOnce(true);
+    try { return await localBrowserLaunching; }
+    finally { localBrowserLaunching = null; }
+  }
+
+  async function launchBrowserOnce(forceLocal: boolean): Promise<Browser> {
     const pw = await loadPlaywrightCore();
 
     // Path resolution chain (priority order):
@@ -773,19 +793,21 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
     }
 
     // The PC first (server/lib/browser-remote-pc.ts); the Mac only if it is unreachable, logged.
-    const onPc = remoteBrowserEnabled() && !opts.chromiumPath
-      ? await connectBrowserOnPc(pw, {
+    const connectPc = opts.remoteEngine?.connect ?? connectBrowserOnPc;
+    const onPc = !forceLocal && remoteOn()
+      ? await connectPc(pw, {
           headless: true,
           args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", ...HEADLESS_AUTOMATION_ARGS],
         })
       : null;
+    let launched: Browser;
     if (onPc) {
-      browser = onPc;
+      launched = onPc;
       console.log("[BrowserService] Chromium connected on the PC (pw-remote run-server)");
     } else {
-    if (remoteBrowserEnabled() && !opts.chromiumPath) console.warn("[BrowserService] PC unreachable: launching Chromium on the Mac (see ~/.cache/offload/pw-offload.log)");
+    if (!forceLocal && remoteOn()) console.warn("[BrowserService] PC unreachable: launching Chromium on the Mac (see ~/.cache/offload/pw-offload.log)");
     console.log(`[BrowserService] Chromium path: ${chromiumPath}`);
-    browser = await pw.chromium.launch({
+    launched = await pw.chromium.launch({
       executablePath: chromiumPath,
       headless: true,
       // THE SERVER'S SIGNALS ARE NOT PLAYWRIGHT'S. By default `launch()` adds
@@ -808,7 +830,8 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         "--no-sandbox",
         "--disable-setuid-sandbox",
         "--disable-dev-shm-usage",
-        `--remote-debugging-port=${cdpPort}`,
+        // The second engine has no CDP port of its own: the first one holds it.
+        ...(forceLocal ? [] : [`--remote-debugging-port=${cdpPort}`]),
         // Il marchio. Chromium ignora gli switch che non conosce, `ps` invece
         // ce lo restituisce: è così che il prossimo avvio riconosce questo
         // processo come proprio se noi moriamo di SIGKILL e lui sopravvive.
@@ -819,8 +842,21 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         ...HEADLESS_AUTOMATION_ARGS,
       ],
     });
-    console.log(`[BrowserService] Chromium launched (CDP port: ${cdpPort})`);
+    console.log(`[BrowserService] Chromium launched (${forceLocal ? "local engine for loopback panes" : `CDP port: ${cdpPort}`})`);
     }
+    if (forceLocal) {
+      localBrowser = launched;
+      launched.on("disconnected", () => {
+        for (const id of Array.from(localCtxIds)) {
+          const e = contexts.get(id);
+          if (e) { try { e.autoSaveCleanup?.(); } catch { /* ignore */ } forgetContext(id); contexts.delete(id); targetIds.delete(id); screencastSessions.delete(id); }
+        }
+        if (localBrowser === launched) localBrowser = null;
+      });
+      lastActivityAt = Date.now();
+      return launched;
+    }
+    browser = launched;
     // A launch is a use: the reaper must not read the clock of the previous one.
     lastActivityAt = Date.now();
     // A fresh process starts in the normal band whatever the previous one was.
@@ -1179,6 +1215,11 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       // recompute per tick and spawns nothing unless the verdict moved.
       refreshBackgroundPriority("sweep");
 
+      if (localBrowser && !contexts.size && !pendingCreates.size && now - lastActivityAt > browserIdleTimeoutMs) {
+        const lb = localBrowser;
+        localBrowser = null;
+        lb.close().catch(() => {});
+      }
       if (browser && browserReapable({
         connected: browser.isConnected(),
         contexts: contexts.size,
@@ -1315,6 +1356,11 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         try { await browser.close(); } catch { /* browser may already be closed */ }
         browser = null;
       }
+      if (localBrowser) {
+        try { await localBrowser.close(); } catch { /* already closed */ }
+        localBrowser = null;
+      }
+      localCtxIds.clear();
       console.log("[BrowserService] Closed");
     },
 
@@ -1382,7 +1428,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         }
       }
 
-      const b = await ensureBrowser();
+      const b = localCtxIds.has(id) ? await ensureLocalBrowser() : await ensureBrowser();
       // Prefer the client's latest resize hint (real pane size + DPR) over the
       // caller viewport/default, so the FIRST-open render already matches the
       // pane and is HiDPI-sharp instead of the fixed 1280 letterbox.
@@ -1705,6 +1751,12 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       // One navigation per url at a time, and its outcome to every viewer
       // (browser-nav-flight.ts).
       return navFlight.run(id, url, async () => {
+        // A loopback address the PC browser cannot reach moves the pane to the
+        // engine on this machine (card 4f19a728): the context is rebuilt there.
+        if (remoteOn() && !localCtxIds.has(id) && needsLocalEngine(url)) {
+          localCtxIds.add(id);
+          await service.destroyContext(id);
+        }
         const entry = await service.getOrCreate(id);
         let navError: string | undefined;
         try {
