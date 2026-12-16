@@ -206,6 +206,7 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // Same shape: the `inherit-verdict` job runs `bun run scripts/ci-supersede.ts`,
   // and `scripts/ci-supersede.test.ts` imports what it tests.
   { file: "scripts/ci-supersede.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  { file: "scripts/ci-queue-report.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   // Same shape again: CI's `changes` job runs `bun run scripts/ci-changes.ts`
   // to plan the jobs, and `scripts/ci-changes.test.ts` imports what it tests.
   { file: "scripts/ci-changes.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
