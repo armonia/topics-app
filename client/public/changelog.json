@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.150",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-43ff321b-60b6-i8i72p (card 43ff321b) (#3778)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.149",
     "date": "2026-12-16",
     "sections": {
