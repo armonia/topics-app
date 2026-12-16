@@ -17,8 +17,7 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { Topic, SearchResult } from '../../types';
 import type { ClosedTabRecord } from '../../state/pane/adapters';
 import { searchApi } from '../../lib/api';
-import { chatApi } from '../../lib/apiChat';
-import { openTopicFromPalette } from './paletteOpenTopic';
+import { openTopicFromPalette, prefetchTopicTail } from './paletteOpenTopic';
 import { keepOrder, rankOf } from './paletteStableOrder';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { PANE_CONFIG, tabTargetForPane } from '../../state/pane/adapters';
@@ -419,7 +418,7 @@ export function CommandPalette({
           category: 'topic' as const,
           _ts: ts,
           action: () => openTopicFromPalette(topic, onOpenTopic, onClose),
-          prefetch: () => chatApi.prefetchHistory(topic.sessionKey),
+          prefetch: () => prefetchTopicTail(topic),
         };
       })
       .sort((a, b) => (b._ts || 0) - (a._ts || 0));

@@ -50,12 +50,17 @@ import { releaseNativeFocus } from '../../lib/shell/tauri';
 import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { chatApi } from '../../lib/apiChat';
+import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode } from './tabDensity';
 
 /** Start the first page of a chat's history while the pointer or the focus is
- *  still on its way to the tab: the click then adopts a read already in flight. */
-function prefetchChatTail(pane: { type: string; id: string }, topics: Parameters<typeof sessionKeyForPaneId>[1]): void {
-  if (pane.type !== 'chat') return;
+ *  still on its way to the tab: the click then adopts a read already in flight.
+ *  Only for a chat the click will MOUNT: the selected tab and a resident pane
+ *  already hold (or are reading) their history, and nobody would adopt a second
+ *  read. A reload under a resting pointer fires pointerenter on the selected tab. */
+function prefetchChatTail(pane: { type: string; id: string; stableKey?: string }, isSelected: boolean, topics: Parameters<typeof sessionKeyForPaneId>[1]): void {
+  if (pane.type !== 'chat' || isSelected) return;
+  if (isResident(pane.stableKey ?? pane.id)) return;
   const key = sessionKeyForPaneId(pane.id, topics);
   if (key) chatApi.prefetchHistory(key);
 }
@@ -1420,10 +1425,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             onPointerCancel={(e) => { if (e.pointerType !== 'touch') return; pointerOnTab.current = false; releasePressFocus(); }}
             // The sheet's body is a lazy chunk: warm it while the pointer is
             // on its way to the click, so the panel does not open empty.
-            onPointerEnter={() => { prefetchTabSheet(); prefetchChatTail(pane, topics); }}
+            onPointerEnter={() => { prefetchTabSheet(); prefetchChatTail(pane, isSelected, topics); }}
             onFocus={(e) => {
               prefetchTabSheet();
-              prefetchChatTail(pane, topics);
+              prefetchChatTail(pane, isSelected, topics);
               // A TAB TAKES THE FOCUS FROM THE KEYBOARD, NOT FROM THE POINTER.
               // It is focusable so Shift+F10 has a target and its sheet can give
               // the focus back; a click focusing it too would light the bar's

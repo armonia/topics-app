@@ -39,7 +39,7 @@ import {
 } from './scrollAuthority';
 import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
-import { useTopicPreview } from '../../state/topicPreviews';
+import { PreviewTail } from './PreviewTail';
 import { listPaintedAndWhole } from './listPaintedAndWhole';
 import { showsLocalCopyRows } from '../../state/localCopyRows';
 import { useListStateCache } from './listStateCache';
@@ -358,7 +358,6 @@ export function MessageList({
    * of a draft renames the list instead of opening it again.
    */
   const viewKey = conversationViewKey(topic.id);
-  const topicPreview = useTopicPreview(topic.id);
   const prevTopicIdRef = useRef(viewKey);
   const needsScrollRef = useRef(false);
   const prevLoadingRef = useRef(false);
@@ -708,10 +707,12 @@ export function MessageList({
    * Con `align: 'end'` si allinea la FINE dell'ultimo item al fondo della
    * viewport, che è il fondo vero a qualunque altezza.
    */
+  const initialIndex = initialTopMostIndexRef.current ?? Math.max(0, filteredMessages.length - 1);
   // Memoizzato per VALORE: la prop è un oggetto, e un'identità nuova a ogni
   // render la farebbe ri-applicare di continuo — è lo stesso difetto che il
   // congelamento dell'indice esiste per chiudere (la lista che si strappava al
   // fondo da sola).
+  const initialTopMostItemIndex = initialIndex;
   // Mounted from what it measured the last time, when that still describes it
   // (`listStateCache`): 6-8 skeleton frames instead of 14 after a group switch.
   const restoreFrom = useListStateCache(topic.id, filteredMessages.length, virtuosoRef, lastDistanceFromBottomRef);
@@ -2244,19 +2245,8 @@ export function MessageList({
       {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
         <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
-      {/* First frame from what the client already holds: the sidebar preview is
-          the last message of this chat. It sits at the bottom, where the real
-          last row will land, and goes away with the skeleton. */}
-      {topicPreview && ((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
-        <div
-          data-preview-tail
-          className={`absolute inset-x-0 z-10 flex pointer-events-none ${isMobile ? 'px-2' : 'px-4'} ${topicPreview.role === 'user' ? 'justify-end' : 'justify-start'}`}
-          style={{ bottom: inputAreaHeight + CHAT_BOTTOM_GUTTER_PX }}
-        >
-          <div className={`rounded-lg px-3 py-2 max-w-[85%] text-compact text-primary ${topicPreview.role === 'user' ? 'bg-primary/10' : 'bg-app-hover'}`}>
-            {topicPreview.text}
-          </div>
-        </div>
+      {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
+        <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
       {currentLoading && currentMessages.length === 0 ? null : filteredMessages.length === 0 ? (
         /* Niente. Il vuoto di una chat lo disegna `ChatEmptyState`, dentro il
@@ -2288,8 +2278,10 @@ export function MessageList({
           // La lista si rimonta a ogni cambio di topic (`key={topic.id}`),
           // quindi il valore congelato è sempre quello giusto per la chat che
           // stai guardando.
-          // No initialTopMostItemIndex: with it Virtuoso keeps its item list hidden for ~150 ms after
-          // mount. The opening pin (scroll-to-bottom below) lands the view behind the curtain instead.
+          // Mounted at the tail, not at the head. Without it Virtuoso measured the HEAD rows first and
+          // sized every row it had not drawn yet from them: a row entering near the bottom then
+          // corrected by tens of px under the reader (chat-scroll-down-jitter, refresh-cls red on CI).
+          initialTopMostItemIndex={restoreFrom ? undefined : initialTopMostItemIndex}
           restoreStateFrom={restoreFrom}
           // A list born from the empty state (a first send) draws its first row
           // in the commit that mounts it. Left to Virtuoso, the row waits for
