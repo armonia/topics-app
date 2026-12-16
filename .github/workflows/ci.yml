@@ -697,9 +697,9 @@ jobs:
       matrix:
         # THE macOS LEG OF A PULL REQUEST RUNS ONLY WHEN ITS FILES CHANGE. Measured on 40 runs
         # (11/12): this leg runs in 0-1 min when it gets a runner, but 5 times in 18 it was
-        # cancelled without one after 8-15 min (5 macOS slots in all). Merge group and push
-        # always run both legs: an empty `macos` answer (fail open) runs both too.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+        # cancelled without one after 8-15 min (5 macOS slots in all). Merge group is judged by the files the group adds to main (ci-changes.ts); push
+        # always runs both legs: an empty `macos` answer (fail open) runs both too.
+        os: ${{ fromJSON(github.event_name != 'push' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macos-latest
     # stays on GitHub (card e2e2c6c9: macOS and Windows are out of scope).
     runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}

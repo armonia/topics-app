@@ -340,10 +340,12 @@ export function mergeGroupGaps(text: string): string[] {
       if (!runs(doc, job, c)) gaps.push(`${event}: ${job} does not run`);
     }
     if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups without macOS`);
-    // Even with an answer that says "no macOS file", the queue runs the macOS leg.
+    // Push runs the macOS leg whatever the answer; the merge group follows the files it adds (ci-changes.ts).
     const noMac = ctx(event);
     (noMac.needs as { changes: { outputs: Record<string, string> } }).changes.outputs.macos = "false";
-    if (JSON.stringify(matrix(doc, "process-groups", noMac, "os")) !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups macOS follows the diff`);
+    const noMacLegs = JSON.stringify(matrix(doc, "process-groups", noMac, "os"));
+    if (event === "push" && noMacLegs !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups macOS follows the diff`);
+    if (event === "merge_group" && noMacLegs !== '["ubuntu-latest"]') gaps.push(`${event}: process-groups macOS runs on a group with no macOS file`);
     const shards = matrix(doc, "e2e", c, "shard");
     if (JSON.stringify(shards) !== JSON.stringify(FULL_SHARDS)) gaps.push(`${event}: e2e shards ${JSON.stringify(shards)}`);
     // The whole tier: the plan of prepare-e2e reduces only on a pull request.
@@ -738,10 +740,10 @@ describe("the queue holes the evergreen verifier found (M1, M3, M4, failed diff)
 });
 
 describe("macOS legs (5 slots in all)", () => {
-  it("mutation: the macOS leg cut on merge_group too, red", () => {
-    const m = TEXT.replace("github.event_name == 'pull_request' && needs.changes.outputs.macos == 'false'", "needs.changes.outputs.macos == 'false'");
+  it("mutation: the macOS leg cut on push too, red", () => {
+    const m = TEXT.replace("github.event_name != 'push' && needs.changes.outputs.macos == 'false'", "needs.changes.outputs.macos == 'false'");
     expect(m).not.toBe(TEXT);
-    expect(mergeGroupGaps(m)).toContain("merge_group: process-groups macOS follows the diff");
+    expect(mergeGroupGaps(m)).toContain("push: process-groups macOS follows the diff");
   });
 
   it("mutation: the macOS leg back on every PR, red", () => {
