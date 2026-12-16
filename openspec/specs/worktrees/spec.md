@@ -722,6 +722,11 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 - **WHEN** parte un agente su una worktree del progetto `p`
 - **THEN** il suo ambiente SHALL avere `CARGO_TARGET_DIR` uguale a `{radice}/_cache/cargo/p`
 
+#### Scenario: worktree fuori tabella
+- **GIVEN** `cargo_target_mode = shared` e una worktree sotto la radice creata con `git worktree add`, senza riga in `worktrees`
+- **WHEN** parte un agente con quella cartella come cwd
+- **THEN** il suo ambiente SHALL avere lo stesso `CARGO_TARGET_DIR` del progetto, riconosciuto dalla git common dir; un `CARGO_TARGET_DIR` già impostato dall'utente SHALL restare intatto
+
 ### Requirement: WORKTREE-STD-05 — Una worktree non è mai un progetto
 **Intersects:** TOPIC-WT-02
 

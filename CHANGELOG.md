@@ -2,6 +2,23 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.143 — 2026-12-16
+
+### Sotto il cofano
+- topics/spectral-bough (card 8fbf0dc3) (#3688)
+- topics/gauzy-pier (card 4909faab) (#3709)
+
+## 2.5.142 — 2026-12-16
+
+### Sotto il cofano
+- install rifiuta se il test del muro è rosso (#3716)
+
+## 2.5.141 — 2026-12-16
+
+### Sotto il cofano
+- dal muro non si leggono più argomenti e ambiente dei processi del proprietario (#3713)
+- topics/timely-fawn (card 0f97cbaa) (#3715)
+
 ## 2.5.140 — 2026-12-16
 
 ### Sotto il cofano
