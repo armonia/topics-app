@@ -21,6 +21,7 @@ import {
 import { realOffloadDeps, sweepOffloadOrphans } from "../lib/offload-orphans";
 import { startDevBundleReload } from "../lib/dev-bundle-reload";
 import { startBundleProbe } from "../lib/bundle-probe";
+import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRouters2 } from "./scope";
 
 export async function bootHeartbeat(scope: AfterRouters2) {
@@ -54,6 +55,8 @@ export async function bootHeartbeat(scope: AfterRouters2) {
   });
 
   let lastCloudOffline: string | null = null;
+  // Quiet mode keeps the local row fresh but asks no node and no cloud environment.
+  const probeOutside = !quietSkip("node and cloud heartbeat probes");
   function tickHeartbeat() {
     try {
       const local = ctx.machineStore.upsertLocal();
@@ -65,7 +68,7 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       // And only while the account has an active cloud environment: without one the node
       // answers but can start nothing (30/10: the Keychain login moved to an account with no
       // environments), and "online" sent cards there. Asked from here, at most every 5 minutes.
-      const cloud = cloudEnabled ? ctx.machineStore.getByHostname(CLOUD_NODE_HOST) : null;
+      const cloud = cloudEnabled && probeOutside ? ctx.machineStore.getByHostname(CLOUD_NODE_HOST) : null;
       if (cloud && isCloudBaseUrl(cloud.baseUrl)) {
         void cloudNode.probeEnvironment();
         void cloudNode.slots.measureIfDue();
@@ -84,7 +87,7 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       }
       // Each answer also counts toward the boot wait of a returning primary (track T9): the node
       // client hands its epoch headers to `primary-boot-hold.ts`.
-      void probeNodes();
+      if (probeOutside) void probeNodes();
       const flipped = ctx.machineStore.markStaleOffline(STALE_THRESHOLD_MS);
       for (const m of flipped) {
         ctx.broadcastToAll({ type: "machine:updated", machine: m, payload_version: 1 });
@@ -121,7 +124,7 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       execFile("git", ["-C", dir, "remote", "get-url", "origin"], { timeout: 5000 }, (err, stdout) => resolve(err ? null : stdout.trim()));
     });
   const projectDirOf = (repo: string) => findProjectDirForRepo(repo, listSelectableProjectDirs(), originOf);
-  startPrReviewTick(
+  if (!quietSkip("automatic PR review (GitHub)")) startPrReviewTick(
     readPrReviewConfig(process.env, ctx.APP_DATA_DIR),
     createPrReviewDeps({
       hasBoard: async (repo) => (await projectDirOf(repo)) !== null,
@@ -195,7 +198,8 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       }, SNAPSHOT_BROADCAST_DEBOUNCE_MS);
     });
     // Trigger an initial warm-up so clients connecting at startup get fresh data.
-    void snapMgr.refresh();
+    // The warm-up diagnoses every provider and lists its models, which reaches the vendors.
+    if (!quietSkip("provider snapshot warm-up")) void snapMgr.refresh();
   }
 
 

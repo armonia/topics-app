@@ -373,3 +373,33 @@ caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT
 - **THEN** ogni punto che decide «sono il principale» (dispatcher, card programmate, riassunti, hub, pulizie, intestazioni verso i nodi, ritiro su risposta di un nodo, `primary switch`, `reclaim` e `claim`) SHALL leggere solo `getPrimaryRole().isPrimary()` e non agire
 - **AND** `primary switch` e `reclaim` SHALL rifiutare finché il passaggio programmato non scrive la lease, e `primary claim` SHALL passare dalla lease (attesa dell'ETag fermo, `in_corso`, `fatto` solo dopo il ripristino)
 - **AND** un controllo statico SHALL fallire se compare una nuova lettura del ruolo fuori da `getPrimaryRole()`
+
+### Requirement: MACHINE-27 — Una copia del DB non agisce fuori: la ripresa dei turni solo dal principale con la lease, e un interruttore di quiete per le prove
+
+La ripresa automatica dei turni interrotti (all'avvio e nel giro ogni 5 minuti) SHALL partire
+solo se questo processo è il principale con la lease valida; senza lease configurata SHALL
+restare com'era. Il principale che prende la lease dopo l'avvio SHALL riprendere entro il giro
+anticipato (20 s), non al giro dei 5 minuti. Con `TOPICS_QUIET=1` il server SHALL partire, servire
+le API e scrivere il proprio DB, e SHALL NOT avviare niente verso l'esterno: ripresa dei turni,
+sveglie delle chat, dispatcher, card programmate, canali e notifiche, replica, lease, relay e
+tunnel, chiamate ai nodi, a GitHub e ai provider. Ogni avvio di questo tipo SHALL passare da
+`quietSkip()` (`server/lib/quiet-mode.ts`), e un interruttore che esiste già per uno di essi
+SHALL restare valido accanto a quello di quiete.
+
+MISURA: `bun test server/lib/resume-quiet-copy.test.ts` (lease configurata e non tenuta,
+quiete: 0 chiamate al router e 0 righe nuove; senza lease e da principale con la lease: riprende)
+e `bun test tests/integration/quiet-copy-boot.test.ts` (il server vero avviato su una copia con un
+turno interrotto: in quiete 0 richieste verso host non locali e 0 avvii di CLI di agenti, righe di
+`messages` invariate). Mutazioni: togliere il controllo della quiete o quello della lease in
+`resumeRefusal`, o la lettura di `mayResume` nel giro, fa rosso il test.
+
+#### Scenario: una copia avviata in quiete su un'altra macchina
+- **GIVEN** una copia del DB vero con turni interrotti, avviata con `TOPICS_QUIET=1`
+- **WHEN** il server parte
+- **THEN** SHALL rispondere alle API e SHALL fare 0 chiamate ai provider e 0 richieste verso host non locali, senza scrivere righe nuove in `messages`
+
+#### Scenario: una copia avviata senza la lease
+- **GIVEN** la lease configurata e tenuta da un'altra macchina (o non raggiungibile)
+- **WHEN** il server parte con turni interrotti
+- **THEN** SHALL NOT rimandarli, né svegliare le chat, né fare l'autocontrollo giornaliero o il triage del backlog (consumano token e scrivono): nessuna POST ai provider; quando la lease diventa sua SHALL avviarli come prima
+- **AND** come eccezione esplicita il riscaldamento dei provider (`GET /v1/models`, heartbeat → snapshot) SHALL restare permesso a un secondario: è una lettura senza costo né effetti e tiene veloce il passaggio a principale; in quiete resta spento come il resto
