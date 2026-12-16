@@ -101,6 +101,8 @@ export interface Task {
    */
   claudeTaskId?: string;
   assignedTopicId: string | null;
+  /** The card's own chat, kept across requeues and after done (KANBAN-150). Null = it never had one. */
+  topicId?: string | null;
   /** null = never dispatched; queued | starting | working | needs_input. */
   dispatchState: string | null;
   dispatchAttempts: number;
