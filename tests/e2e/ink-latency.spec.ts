@@ -174,14 +174,9 @@ test.describe("INK — click → ink on the three most frequent gestures", () =>
     //
     // Landing on A alone left the first measured sample as the first time B was
     // ever opened, and opening a chat for the first time is a DIFFERENT and much
-    // more expensive thing than switching between two open ones. It costs ~355ms
-    // against ~13ms, and the cost is deliberate: `MessageList.tsx` holds the list
-    // at `visibility:hidden` behind a skeleton for at least
-    // `LIST_REVEAL_FLOOR_MS` (320ms) so nobody watches react-virtuoso measure and
-    // re-anchor — a reflow worth a CLS of 0.296 on its own (`refresh-cls.spec.ts`).
-    // Probed 2026-08-14: the message is in the DOM at +39ms and painted at
-    // +357ms, with ZERO long tasks and every request answered inside 8ms. Nothing
-    // is slow; the curtain is closed on purpose.
+    // more expensive thing than switching between two open ones (it fetches
+    // history). The never-opened gesture is gated on its own as `topic-fresh`
+    // in ink-scale.spec.ts, so this warm-up keeps `tab` a pure switch.
     //
     // Averaging that in is the mistake this file already refuses to make for
     // `send` (see the note in `beforeAll`): one outlier that never changes would

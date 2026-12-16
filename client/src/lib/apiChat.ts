@@ -261,6 +261,16 @@ export const chatApi = {
     warmRead(historyReadKey(sessionKey, data), () => readHistory(sessionKey, data));
   },
 
+  /**
+   * Same read, started on intent (hover or focus of a tab, the highlighted
+   * palette result) and kept longer: the pointer rests on a row for a while
+   * before the click, and a keyboard highlight can wait seconds before Enter.
+   */
+  prefetchHistory(sessionKey: string): void {
+    const data = { limit: HISTORY_FIRST_PAGE };
+    warmRead(historyReadKey(sessionKey, data), () => readHistory(sessionKey, data), 15_000);
+  },
+
   async getHistory(sessionKey: string, data: HistoryRequest = {}): Promise<HistoryResponse> {
     const early = await adoptWarmRead<HistoryResponse>(historyReadKey(sessionKey, data));
     // A read taken while a turn was running is not adopted: the caller orders

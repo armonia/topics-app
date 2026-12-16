@@ -215,6 +215,10 @@ export function mount(element: React.ReactNode): Harness {
     useCallback<T>(fn: T, deps?: readonly unknown[]): T {
       return dispatcher.useMemo(() => fn, deps);
     },
+    // No concurrent scheduler in this harness: the deferred value is the value.
+    useDeferredValue<T>(value: T): T {
+      return value;
+    },
     useEffect: useEffectImpl,
     useLayoutEffect: useEffectImpl,
     useInsertionEffect: useEffectImpl,

@@ -16,6 +16,16 @@ function topicPaneIsResident(topic: Topic): boolean {
 }
 
 /**
+ * Warm the history of the highlighted row's chat, ahead of Enter. Only for a
+ * chat that has to mount: a resident one already holds its history, and its
+ * Enter would never adopt the read.
+ */
+export function prefetchTopicTail(topic: Topic): void {
+  if (topicPaneIsResident(topic)) return;
+  chatApi.prefetchHistory(topic.sessionKey);
+}
+
+/**
  * Open a chat chosen in the palette.
  *
  * A RESIDENT chat opens in the input task, as before: its switch is cheap, and
