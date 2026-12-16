@@ -75,8 +75,8 @@ export function registerFeatureWeightSources(): () => void {
     return { entries: tasks.length, bytes: roughBytes(tasks) };
   }));
 
-  // LE ANTEPRIME. Il tetto vale SOLO per la copia salvata su disco: la memoria
-  // resta completa, quindi le voci possono superarlo e non e' un difetto.
+  // PREVIEWS. The ceiling applies ONLY to the saved copy on disk: memory stays
+  // complete, so the entry count may exceed it and that is not a defect.
   off.push(registerFeatureWeight('topic.previews', 'Anteprime dei topic', 'trattenuto', () => {
     const c = previewsCount();
     return { entries: c.entries, detail: { tettoCopiaSalvata: c.max } };
