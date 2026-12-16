@@ -1836,6 +1836,8 @@ const IT: Dict = {
   // Done. The label names it for what it does, and the note a card receives
   // when the merge is skipped quotes this same sentence.
   'board.settings.autoMerge': 'Fondi su main quando la card arriva in Done',
+  'board.settings.delegateSightOk': "L'ok a vista lo può dare il revisore indipendente",
+  'board.settings.delegateSightOkTitle': "Una card UI atterra senza il tuo clic se ci sono CI verde, un verdetto «unire» di un revisore diverso da chi ha consegnato e prove visive. Resta a te se il brief chiede il tuo occhio su una scelta di prodotto o il revisore scrive «serve occhio umano». Ogni chiusura delegata lascia una traccia sulla card. Solo una persona può accenderlo.",
   'board.settings.autoMergeTitle': "Quando una card con un branch di consegna entra in Done (trascinata, spostata dal menu, o chiusa dal sistema), mergia il suo branch in main nel checkout principale. Merge pulito → landa in locale (niente push); conflitto → rimanda all'agent del task; checkout sporco o non su main → salta con un commento. Spento: la card si chiude e una nota nel thread dice dov'è rimasto il lavoro. Approva non fonde in nessuno dei due casi: per quello c'è il bottone «Landa su main». Richiede il worktree attivo.",
   'board.settings.fullMcp': 'Fleet MCP completa per gli agent',
   'board.settings.fullMcpTitle': "Bridge only: l'agent ha solo i tool di Topics (task + browser), quindi meno token per turno. Fleet completa: eredita tutti gli MCP dell'utente (exa, gateway e gli altri), utile solo se i task usano quei tool.",

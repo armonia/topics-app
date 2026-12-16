@@ -314,6 +314,10 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           <span>{tr('board.settings.autoMerge')}</span>
           <input type="checkbox" checked={s.dispatchAutoMerge} disabled={!s.dispatchUseWorktree} onChange={(e) => patch({ dispatchAutoMerge: e.target.checked })} className="h-3.5 w-3.5 accent-emerald-500 disabled:opacity-40" />
         </label>
+        <label className="flex min-h-6 cursor-pointer items-center justify-between coarse:min-h-11" title={tr('board.settings.delegateSightOkTitle')}>
+          <span>{tr('board.settings.delegateSightOk')}</span>
+          <input type="checkbox" checked={!!s.delegateSightOk} onChange={(e) => patch({ delegateSightOk: e.target.checked })} className="h-3.5 w-3.5 accent-emerald-500" />
+        </label>
         <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
         <DeployCommandField
           value={s.deployCommand}

@@ -14,8 +14,14 @@
  * it; empty means any person.
  */
 import { isPersonSpeech } from "../../shared/board";
+import { agentAuthor, canonicalAgentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID } from "../../shared/comment-author";
+
+export { sightDelegationFor } from "./sight-ok-delegation";
 
 export interface VisualOkComment {
+  id?: string | null;
+  content?: string | null;
+  media?: readonly string[] | null;
   author?: string | null;
   kind?: string | null;
   createdAt?: string | null;
@@ -82,19 +88,63 @@ export function hasSightOk(reviewAt: string | null | undefined, thread: Readonly
   return thread.some((c) => isPersonSpeech(c) && listed(c) && (!reviewAt || (!!c.createdAt && c.createdAt >= reviewAt)));
 }
 
+/** The brief (or a reviewer) asks for a person's own eye: a product choice no agent may settle. */
+const HUMAN_EYE_RE = /scelta di prodotto|decisione di prodotto|product (?:choice|decision)|occhio umano|human eye|(?:tuo|suo) occhio/i; // allow-italian: the words a brief or a reviewer writes
+const VERDICT_MERGE_RE = /\bverdetto\s*[:-]?\s*\**\s*unire\b|\bverdict\s*[:-]?\s*\**\s*merge\b/i; // allow-italian: the verdict word of the reviewer
+
+export interface DelegatedSightOk {
+  /** The reviewer's comment that carried the verdict. */
+  verdictId: string | null;
+  reviewer: string;
+  proofs: string[];
+}
+
+/**
+ * The sight-ok given by an independent reviewer, when the board allows it.
+ * It needs, together: a verdict "unire" written by an agent signature that is a real session and NOT one of the
+ * delivery's authors, visual proof on the thread (or the card preview), no request for a person's eye in the
+ * brief, and no reviewer saying a human eye is needed. CI stays the business of the land's other gates.
+ */
+export function delegatedSightOk(args: {
+  brief: string;
+  reviewAt?: string | null;
+  thread: ReadonlyArray<VisualOkComment>;
+  deliveryAuthors: ReadonlyArray<string | null | undefined>;
+  previewImage?: string | null;
+}): DelegatedSightOk | null {
+  if (HUMAN_EYE_RE.test(args.brief.replace(QUOTED_RE, " "))) return null;
+  const mine = new Set(args.deliveryAuthors.map((a) => canonicalAgentAuthor(a)).filter((a): a is string => !!a));
+  const after = args.thread.filter((c) => !args.reviewAt || (!!c.createdAt && c.createdAt >= args.reviewAt));
+  const reviewerOf = (c: VisualOkComment): string | null => {
+    const who = canonicalAgentAuthor(c.author);
+    if (!who || who === agentAuthor(UNKNOWN_AGENT_ID) || who === agentAuthor(UNIDENTIFIED_AGENT_ID)) return null;
+    return who;
+  };
+  const agentWords = after.filter((c) => reviewerOf(c) && c.kind !== "status" && c.kind !== "service");
+  if (agentWords.some((c) => !mine.has(reviewerOf(c)!) && HUMAN_EYE_RE.test(c.content ?? ""))) return null;
+  const verdict = agentWords.find((c) => !mine.has(reviewerOf(c)!) && VERDICT_MERGE_RE.test(c.content ?? ""));
+  if (!verdict) return null;
+  const proofs = after.flatMap((c) => c.media ?? []);
+  if (args.previewImage) proofs.push(args.previewImage);
+  if (proofs.length === 0) return null;
+  return { verdictId: verdict.id ?? null, reviewer: reviewerOf(verdict)!, proofs: [...new Set(proofs)] };
+}
+
 /** The reason to hold the land, or `null` when it may go ahead. */
 export function visualOkHold(args: {
   brief: string;
   files: readonly string[] | null;
   reviewAt?: string | null;
   thread: ReadonlyArray<VisualOkComment>;
+  delegate?: (() => DelegatedSightOk | null) | null;
 }): string | null {
   if (!needsSightOk(args.brief, args.files)) return null;
   if (hasSightOk(args.reviewAt, args.thread)) return null;
+  if (args.delegate?.()) return null;
   return "this card touches the interface or asks for a sight-ok: it stays in review until a person writes their ok on it";
 }
 
-interface HoldTask { status: string; text: string; description?: string | null; deliveryCommit?: string | null; reviewAt?: string | null; landIntent?: string | null }
+interface HoldTask { status: string; text: string; assignedTopicId?: string | null; previewImage?: string | null; description?: string | null; deliveryCommit?: string | null; reviewAt?: string | null; landIntent?: string | null }
 
 /**
  * The hold for a card in review, reading the delivered files itself. Every path that lands a card
@@ -105,6 +155,8 @@ export async function sightOkHoldOf(
   got: { task: HoldTask; comments?: ReadonlyArray<VisualOkComment> } | undefined | null,
   taskId: string,
   deliveryFiles?: (taskId: string, commit: string) => Promise<readonly string[] | null>,
+  /** The board's delegation: `enabled` is the person's switch; `trace` writes the audit note on the card. */
+  delegation?: { enabled: boolean; trace?: (d: DelegatedSightOk) => void },
 ): Promise<string | null> {
   if (!got || got.task.status !== "review") return null;
   // A person's decision already passed this gate (a green re-delivery after a red keeps it): not asked twice.
@@ -116,5 +168,16 @@ export async function sightOkHoldOf(
     files,
     reviewAt: got.task.reviewAt ?? null,
     thread: got.comments ?? [],
+    delegate: delegation?.enabled ? () => {
+      const found = delegatedSightOk({
+        brief: `${got.task.text}\n${got.task.description ?? ""}`,
+        reviewAt: got.task.reviewAt ?? null,
+        thread: got.comments ?? [],
+        deliveryAuthors: [agentAuthor(got.task.assignedTopicId), ...(got.comments ?? []).filter((c) => c.kind === "delivery").map((c) => c.author)],
+        previewImage: got.task.previewImage ?? null,
+      });
+      if (found) try { delegation.trace?.(found); } catch { /* the trace never blocks the land */ }
+      return found;
+    } : null,
   });
 }
