@@ -549,7 +549,7 @@ export function CommandPalette({
   const filteredProjects = useMemo(() => filterByQuery(projectItems), [projectItems, filterByQuery]);
   // Topic rows keep their order while the query stays the same; a new query
   // ranks them afresh (paletteStableOrder.ts).
-  const topicOrderRef = useRef<{ deferredQuery: string; rank: Map<string, number> } | null>(null);
+  const topicOrderRef = useRef<{ query: string; rank: Map<string, number> } | null>(null);
   const filteredMain = useMemo(() => {
     const frozen = topicOrderRef.current?.query === deferredQuery ? topicOrderRef.current.rank : null;
     const ordered = keepOrder(filterByQuery(topicItems), frozen);
