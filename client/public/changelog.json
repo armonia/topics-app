@@ -1,5 +1,50 @@
 [
   {
+    "version": "2.5.148",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "il sonno del Mac non conta come server irraggiungibile (#3776)",
+          "en": "",
+          "scope": "mcp",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Sblocca la coda di merge: Vite senza l'avviso critico e topic mai aperto sotto i 100 ms (#3794)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Uno stop a metà giro non fa più rifare al modello i tool già eseguiti (#3777)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.147",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/global-horse (card af4257b1) (#3711)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.146",
     "date": "2026-12-16",
     "sections": {

@@ -2,6 +2,20 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.148 — 2026-12-16
+
+### Correzioni
+- **mcp** · il sonno del Mac non conta come server irraggiungibile (#3776)
+
+### Sotto il cofano
+- Sblocca la coda di merge: Vite senza l'avviso critico e topic mai aperto sotto i 100 ms (#3794)
+- Uno stop a metà giro non fa più rifare al modello i tool già eseguiti (#3777)
+
+## 2.5.147 — 2026-12-16
+
+### Sotto il cofano
+- topics/global-horse (card af4257b1) (#3711)
+
 ## 2.5.146 — 2026-12-16
 
 ### Sotto il cofano

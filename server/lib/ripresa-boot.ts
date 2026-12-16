@@ -399,6 +399,8 @@ import { providerHoldKey } from "../../shared/provider-hold";
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
 import { waitingAskStartedAt } from "./waiting-ask";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "./subagent-store";
+import type { ResumeRefusal } from "./quiet-mode";
+import { sweepRefused } from "./resume-gate";
 
 /**
  * Does one of the chat's last rows carry a question still waiting for its
@@ -684,6 +686,8 @@ export interface CtxRipresa {
    *  `false` while the limit still stands, `true` when it is lifted, `null` when
    *  nobody can tell. Absent or `null` means no probe: the resend goes as before. */
   rateLimitFree?(): Promise<boolean | null>;
+  /** Why this process may not resend now (MACHINE-27, `resume-gate.ts`); absent = it may. */
+  mayResume?(): ResumeRefusal | null;
 }
 
 /** The blocks of the assistant rows after the user row `lastUserId`: the turn that answered it. */
@@ -1064,6 +1068,7 @@ export async function riprendiTurniInterrotti(
   // `fresh`: the resend is traced on a notice this sweep just wrote, which the
   // open windows have not seen yet.
   const candidati: Array<{ sessionKey: string; messaggio: string; idTurno: string; blocks: ContentBlock[]; chain: ResendChain; fresh?: { topicId: string; text: string } }> = [];
+  if (sweepRefused(ctx.mayResume?.() ?? null)) return;
   try {
     // L'ULTIMO messaggio di ogni chat, che è l'unico che possa essere
     // «interrotto»: più indietro è storia, e l'utente ci ha già parlato sopra.
