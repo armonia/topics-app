@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.141 — 2026-12-16
+
+### Sotto il cofano
+- dal muro non si leggono più argomenti e ambiente dei processi del proprietario (#3713)
+- topics/timely-fawn (card 0f97cbaa) (#3715)
+
 ## 2.5.140 — 2026-12-16
 
 ### Sotto il cofano
