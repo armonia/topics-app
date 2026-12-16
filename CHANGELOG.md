@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.140 — 2026-12-16
+
+### Sotto il cofano
+- il connettore del CRM nel muro, col gettone OAuth dell'agente nello stato del servizio (#3701)
+
 ## 2.5.139 — 2026-12-16
 
 ### Sotto il cofano
