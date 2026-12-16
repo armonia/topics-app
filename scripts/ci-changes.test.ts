@@ -277,6 +277,18 @@ describe("judgeEvent: the answer for a real event, and every way it can fail", (
     expect(forced.asked).toEqual([]);
   });
 
+  it("a merge group runs every job but the macOS legs follow the files it adds", async () => {
+    const payload = { merge_group: { base_sha: "bbb", head_sha: "aaa" } };
+    const api = (file: string) => fakeApi([{ match: "/compare/bbb...aaa", body: { status: "ahead", files: [{ filename: file }] } }]);
+    const server = await judgeEvent({ ...base, event: "merge_group", payload }, api("server/routes/tasks.ts").fetcher, new Set<string>());
+    expect(server.run).toEqual({ e2e: true, tauri: true, processGroups: true });
+    expect(server.macos).toBe(false);
+    expect(server.tauriSystems).toEqual(["ubuntu-latest"]);
+    const rust = await judgeEvent({ ...base, event: "merge_group", payload }, api("desktop-tauri/src-tauri/src/lib.rs").fetcher, new Set<string>());
+    expect(rust.macos).toBe(true);
+    expect(rust.tauriSystems.length).toBe(3);
+  });
+
   it("everything runs when there is nothing to judge by", async () => {
     const dead: Fetcher = async () => {
       throw new Error("network down");
