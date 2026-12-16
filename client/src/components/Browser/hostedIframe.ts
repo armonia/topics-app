@@ -44,6 +44,12 @@ import { fixedFrame } from '../../lib/fixedFrame';
  *  (`z-50` inside the root, over the panes): see `frameCover.ts`. */
 const LAYER_Z = 1;
 
+/** The second layer, for frames that live inside the floating browser window
+ *  (`z-30` in `TopicBrowserWindow`, portaled to body). It has to paint above that
+ *  window or the page is hidden behind its own frame; pane frames stay on the
+ *  low layer so a window dragged over a pane still covers the pane's page. */
+const FLOATING_LAYER_Z = 31;
+
 /** How long a frame outlives its last pane. A cross-group drag unmounts the old
  *  pane and mounts the new one in the same gesture; this window is what makes
  *  those two events one frame instead of two. Same value, same reason, as
@@ -95,6 +101,7 @@ interface Hosted {
   refs: number;
   url: string;
   steps: FrameSteps;
+  floating: boolean;
 }
 
 /** Fresh counters for a frame about to load an address WE chose. */
@@ -174,7 +181,7 @@ function navigateFrame(entry: Hosted, url: string): void {
 const hosted = new Map<string, Hosted>();
 const pendingRelease = new Map<string, ReturnType<typeof setTimeout>>();
 const pendingHide = new Map<string, ReturnType<typeof setTimeout>>();
-let layer: HTMLDivElement | null = null;
+const layers: Record<'pane' | 'floating', HTMLDivElement | null> = { pane: null, floating: null };
 
 /**
  * WHILE A PANE IS BEING DRAGGED, OR A TAB SHEET COVERS IT, THE LAYER STEPS ASIDE.
@@ -216,19 +223,29 @@ function armDragPassThrough(): void {
   document.addEventListener('drop', () => setFramesInteractive(true), true);
 }
 
-function hostLayer(): HTMLDivElement {
-  if (layer?.isConnected) return layer;
+function hostLayer(floating: boolean): HTMLDivElement {
+  const key = floating ? 'floating' : 'pane';
+  const current = layers[key];
+  if (current?.isConnected) return current;
   const el = document.createElement('div');
-  el.setAttribute(FRAME_LAYER_ATTR, '');
+  el.setAttribute(FRAME_LAYER_ATTR, key);
   // `pointer-events: none` on the layer, `auto` on each frame: the empty space
   // between frames must not eat clicks meant for the app underneath.
   el.style.cssText =
-    `position:fixed;inset:0;pointer-events:none;z-index:${LAYER_Z};`;
+    `position:fixed;inset:0;pointer-events:none;z-index:${floating ? FLOATING_LAYER_Z : LAYER_Z};`;
   if (framesCovered()) el.style.visibility = 'hidden';
   document.body.appendChild(el);
-  layer = el;
+  layers[key] = el;
   armDragPassThrough();
   return el;
+}
+
+function dropEmptyLayers(): void {
+  if (hosted.size > 0) return;
+  for (const key of ['pane', 'floating'] as const) {
+    layers[key]?.remove();
+    layers[key] = null;
+  }
 }
 
 /** Two spellings of one address (`https://a.b` and `https://a.b/`) are the
@@ -257,7 +274,7 @@ function sameAddress(a: string, b: string): boolean {
  * label and nothing else: the frame kept showing the first page, and ‹ looked
  * dead (`tests/e2e/browser-back.spec.ts`).
  */
-export function retainHostedFrame(contextId: string, url: string): HTMLIFrameElement {
+export function retainHostedFrame(contextId: string, url: string, floating = false): HTMLIFrameElement {
   for (const timers of [pendingRelease, pendingHide]) {
     const pending = timers.get(contextId);
     if (pending !== undefined) {
@@ -268,6 +285,12 @@ export function retainHostedFrame(contextId: string, url: string): HTMLIFrameEle
   const existing = hosted.get(contextId);
   if (existing) {
     existing.refs += 1;
+    if (existing.floating !== floating) {
+      // Moved between the window and a pane: re-parenting an iframe reloads it,
+      // which is acceptable for this rare gesture.
+      existing.floating = floating;
+      hostLayer(floating).appendChild(existing.wrapper);
+    }
     if (!sameAddress(existing.url, url)) navigateFrame(existing, url);
     return existing.iframe;
   }
@@ -291,10 +314,10 @@ export function retainHostedFrame(contextId: string, url: string): HTMLIFrameEle
   iframe.setAttribute('referrerpolicy', 'no-referrer-when-downgrade');
   iframe.src = url;
 
-  const entry: Hosted = { wrapper, iframe, refs: 1, url, steps: ownLoad() };
+  const entry: Hosted = { wrapper, iframe, refs: 1, url, steps: ownLoad(), floating };
   iframe.addEventListener('load', () => onFrameLoad(entry));
   wrapper.appendChild(iframe);
-  hostLayer().appendChild(wrapper);
+  hostLayer(floating).appendChild(wrapper);
   hosted.set(contextId, entry);
   return iframe;
 }
@@ -332,10 +355,7 @@ export function releaseHostedFrame(contextId: string): void {
       if (!current || current.refs > 0) return;
       current.wrapper.remove();
       hosted.delete(contextId);
-      if (hosted.size === 0 && layer?.isConnected) {
-        layer.remove();
-        layer = null;
-      }
+      dropEmptyLayers();
     }, RELEASE_GRACE_MS),
   );
 }
