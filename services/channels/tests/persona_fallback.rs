@@ -45,7 +45,7 @@ fn the_fallback_reads_rules_after_soul_and_keeps_them_from_guests() {
     // owner's personal data (13/12)
     let guest = Meta { walled: true, explicit_send_only: true, ..Default::default() };
     let g = identity(&ag, &turn("whatsapp:g", "group", &guest)).join("\n");
-    assert!(g.contains("who-the-agent-is"), "{g}");
+    assert!(g.contains("who-the-agent-is") && g.contains("<per-chi-lavori>"), "{g}");
     assert!(!g.contains("rules-moved-by-migration") && !g.contains("soul-text") && !g.contains("who-the-user-is"), "{g}");
 
     // a home without RULES.md is as before: nothing added, no empty block
