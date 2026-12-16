@@ -1,5 +1,15 @@
 [
   {
+    "component": "client/src/components/Board/FloatingTaskComposer.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
     "component": "client/src/components/Chat/ChatEmptyState.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -70,7 +80,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/Card.tsx",
+    "component": "client/src/app/AppDialogs.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -80,7 +90,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/FloatingTaskComposer.tsx",
+    "component": "client/src/components/Modals/ContextMenu.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -90,7 +100,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/KanbanBoardPane.tsx",
+    "component": "client/src/components/Sidebar/TopicItem.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -100,7 +110,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/OriginFilterBar.tsx",
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",

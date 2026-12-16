@@ -98,6 +98,9 @@ import { ProjectQuotaMenu } from './ProjectQuotaMenu';
 import { useFoldMergedProjects } from './useFoldMergedProjects';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
+import { useMoveChat } from '@/hooks/useMoveChat';
+import { useRefMirror } from '@/hooks/useRefMirror';
+import { chatsBelow } from '@/lib/chatMove';
 
 /**
  * Le sezioni della vista per STATO, nell'ordine in cui si leggono: il tier
@@ -811,6 +814,35 @@ export function TopicTree({
     onCancel: () => versoIFissati.current?.cancel(),
   }), [placeByFinger]);
 
+  /**
+   * MOVE BY DRAG (card 43ff321b): a chat dropped on the middle of another chat
+   * row goes under that chat. One object for the whole sidebar, like the finger
+   * transport above: the row is `memo` and always receives the same object.
+   */
+  const moveChat = useMoveChat();
+  const topicsRef = useRefMirror(topics);
+  const nestDrop = useMemo(() => {
+    const chatOf = (paneId: string | null) => {
+      if (!paneId) return null;
+      const id = paneId.startsWith('chat:') ? paneId.slice('chat:'.length) : paneId;
+      return topicsRef.current[id] ?? null;
+    };
+    return {
+      accepts: (paneId: string | null, targetId: string) => {
+        const dragged = chatOf(paneId);
+        const target = topicsRef.current[targetId];
+        if (!dragged || !target || dragged.id === target.id || dragged.isGlobalOrchestrator || target.archived) return false;
+        if ((dragged.subagentOf ?? dragged.adoptedBy) === target.sessionKey) return false;
+        return !chatsBelow(topicsRef.current, dragged.sessionKey).has(target.sessionKey);
+      },
+      onNest: (paneId: string, targetId: string) => {
+        const dragged = chatOf(paneId);
+        const target = topicsRef.current[targetId];
+        if (dragged && target) void moveChat(dragged, { parent: target.sessionKey }, target.name);
+      },
+    };
+  }, [moveChat, topicsRef]);
+
   const sfissaDalDito = useCallback((x: number, y: number): boolean => {
     const col = colonna.current;
     if (!col) return false;
@@ -1210,6 +1242,7 @@ export function TopicTree({
         // se non è GIÀ fissata: la sua tessera c'è, e il gesto sarebbe un
         // bersaglio che si accende senza rispondere.
         touchDrag={item.pinned ? undefined : ditoVersoIFissati}
+        nestDrop={nestDrop}
         onStopStreaming={!topic.isGlobalOrchestrator && stopSession ? async () => {
           // A native sub-agent's turn belongs to the session that spawned it:
           // the Stop button only shows while it streams, so it asks (SUBAGENT-20).

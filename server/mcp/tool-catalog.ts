@@ -625,6 +625,23 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
+  {
+    name: "move_chat",
+    description:
+      "Move a chat: under another chat, into another project, or back on its own. Under a chat (under:\"self\" for this one), that chat hears every turn the moved chat ends, exactly like the result of a sub-agent it spawned, and writes to it with send_to_agent(agent_id=<the moved chat's topic id>); the chat stays the person's and keeps its messages. " +
+      "You may move only a chat that is yours (this chat, or one you spawned or adopted) to a place that is yours, unless a person allowed this session to move chats: anything else is refused with a 403, so ask the person instead of retrying. The answer says how to undo the move.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic_id: { type: "string", description: "The chat to move: its topic id or session key." },
+        under: { type: "string", description: "The chat to place it under: a topic id, a session key, or \"self\" for this chat." },
+        project_path: { type: "string", description: "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project." },
+        detach: { type: "boolean", description: "true: the chat stands on its own again, no parent." },
+      },
+      required: ["topic_id"],
+    },
+    annotations: MODIFICA,
+  },
   // --- Sub-agent orchestration --------------------------------------------
   // Spawn and drive OTHER interactive Claude sessions as sub-agents, visible to
   // the user as terminal panes nested under this session. You can only ever

@@ -73,6 +73,7 @@ import { purgeTopicFromUiState, restoreTopicInUiState } from "./topics-ui-state"
 import { createTopicPreviews } from "./topics-preview";
 import { createProjectBinding } from "./topics-projects";
 import { createTopicUpdateRoutes } from "./topics-update";
+import { createChatMoveRoutes } from "./chat-move";
 import { createSessionControlRoutes } from "./topics-session-control";
 import { createChatAbortRoutes } from "./topics-abort";
 import { createToolResponseRoutes } from "./topics-tool-response";
@@ -440,6 +441,7 @@ export function createTopicsRouter(
     return { cwd, messages, anchors };
   }
 
+  const chatMoveRoutes = createChatMoveRoutes(ctx);
   const topicUpdateRoutes = createTopicUpdateRoutes(ctx, {
     resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses: extra.stopTopicProcesses,
   });
@@ -930,6 +932,8 @@ export function createTopicsRouter(
     }
 
     {
+      const moveResp = await chatMoveRoutes(req, url, pathname, method);
+      if (moveResp) return moveResp;
       const updateResp = await topicUpdateRoutes(req, url, pathname, method);
       if (updateResp) return updateResp;
     }
