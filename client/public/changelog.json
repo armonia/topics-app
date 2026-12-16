@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.5.149",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Una copia del DB non agisce fuori: ripresa turni solo dal principale con la lease, e TOPICS_QUIET (#3783)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.148",
     "date": "2026-12-16",
     "sections": {

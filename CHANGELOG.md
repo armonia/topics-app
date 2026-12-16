@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.149 — 2026-12-16
+
+### Sotto il cofano
+- Una copia del DB non agisce fuori: ripresa turni solo dal principale con la lease, e TOPICS_QUIET (#3783)
+
 ## 2.5.148 — 2026-12-16
 
 ### Correzioni
