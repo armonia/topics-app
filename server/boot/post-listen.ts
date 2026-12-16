@@ -2,6 +2,7 @@
  * What runs once the server listens: the banner, the daemon state, the orphan census and the planner stats.
  */
 import { join } from "node:path";
+import { whenResumeAllowed } from "../lib/resume-gate";
 import { refreshPlannerStats } from "../db";
 import { writeState } from "../services/daemon-state";
 import { probePort, verdictMessage, realProbeDeps } from "../lib/port-squatter";
@@ -196,9 +197,11 @@ export function bootPostListen(scope: AfterRelay) {
   // Once a day, one model reading of what the counts cannot see; independent of the round above, and off in the
   // e2e server, where the call would be paid.
   if (process.env.TOPICS_E2E !== "1") {
-    if (!quietSkip("daily self-check model reading")) startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body));
+    // Both spend tokens and write: never on a quiet copy, and with the lease configured only on the server
+    // holding it, as the resume of cut turns (MACHINE-27); a secondary that acquires it starts them then.
+    whenResumeAllowed("daily self-check model reading", () => startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body)));
     // Backlog triage: off per board by default; the model call is paid, so the e2e server skips it.
-    if (!quietSkip("backlog triage (model call)")) startBacklogTriage(ctx.db, dispatcherSvc);
+    whenResumeAllowed("backlog triage (model call)", () => startBacklogTriage(ctx.db, dispatcherSvc));
     // Hourly memory reading of the live install: one line an hour, one card over the threshold.
     startMemoryWatch(dispatcherSvc, (t) => taskDispatcher.emitTask(t));
   }

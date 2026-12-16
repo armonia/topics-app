@@ -38,7 +38,8 @@ const toldWaiting = new Set<string>();
 
 /**
  * The chat wakes (owed answers, process exits, mail, sub-agents, card outcomes,
- * goals) are provider turns too, so they follow the same rule as the resume:
+ * goals) and the paid model readings (daily self-check, backlog triage) spend
+ * tokens and write, so they follow the same rule as the resume:
  * started now when it may run, never on a quiet copy, and, on a server whose
  * lease is configured and not held, only once it acquires the lease
  * (`primaryAcquired`). Returns what `start` returned when it ran now.

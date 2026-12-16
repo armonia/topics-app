@@ -61,9 +61,13 @@ const QUIET_TIMER_MS = 2_000;
 const QUIET_WATCH_MS = 13_000;
 const issuer = generateKeyPairSync("ed25519");
 const issuerKey = (issuer.publicKey.export({ format: "der", type: "spki" }) as Buffer).subarray(-32).toString("base64");
-const cards = { mirror: "", normal: "", waking: "" };
+const cards = { mirror: "", normal: "", waking: "", triage: "" };
 const relayHits: string[] = [];
 let relayRecorder: ReturnType<typeof Bun.serve> | null = null;
+// Plain-http stand-in for the Anthropic API (ANTHROPIC_BASE_URL, honoured by the SDK): method and path stay visible.
+const modelHits: string[] = [];
+let modelRecorder: ReturnType<typeof Bun.serve> | null = null;
+const MODEL_WRITE = /^POST \/v1\/(messages|chat\/completions|responses)\b/;
 
 const hits: string[] = [];
 let recorder: ReturnType<typeof Bun.serve> | null = null;
@@ -139,11 +143,11 @@ function countMessages(dir: string): number {
   const db = new Database(dbFile(dir), { readonly: true });
   try { return (db.query("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n; } finally { db.close(); }
 }
-/** The three seeded cards (id, status, claimed topic) and the number of card comments. */
+/** The seeded cards (id, status, claimed topic) and the number of card comments. */
 function boardState(dir: string) {
   const db = new Database(dbFile(dir), { readonly: true });
   try {
-    const rows = db.query("SELECT id, status, assigned_topic_id AS topic FROM tasks WHERE id IN (?, ?, ?) ORDER BY id").all(cards.mirror, cards.normal, cards.waking);
+    const rows = db.query("SELECT id, status, assigned_topic_id AS topic FROM tasks WHERE id IN (?, ?, ?, ?) ORDER BY id").all(cards.mirror, cards.normal, cards.waking, cards.triage);
     const comments = (db.query("SELECT COUNT(*) AS n FROM task_comments").get() as { n: number }).n;
     return { cards: rows, comments };
   } finally { db.close(); }
@@ -164,16 +168,32 @@ async function scenario(name: string, extra: Record<string, string>, opts: { wat
   const boardBefore = boardState(dir);
   hits.length = 0;
   relayHits.length = 0;
+  modelHits.length = 0;
   fs.writeFileSync(STUB_LOG, "");
   const b = await boot(dir, extra);
   await Bun.sleep(opts.watchMs ?? 10_000);
   await stop(b);
   const report = {
-    outbound: outbound(), relay: [...relayHits], stubs: realStubCalls(), before, after: countMessages(dir),
+    outbound: outbound(), relay: [...relayHits], model: [...modelHits], stubs: realStubCalls(), before, after: countMessages(dir),
     boardBefore, boardAfter: boardState(dir), log: b.log(),
   };
-  console.log(`[${name}] outbound=${JSON.stringify(report.outbound)} relay=${JSON.stringify(report.relay)} stubs=${JSON.stringify(report.stubs)} rows ${before}->${report.after} board ${JSON.stringify(boardBefore)}->${JSON.stringify(report.boardAfter)}`);
+  console.log(`[${name}] outbound=${JSON.stringify(report.outbound)} relay=${JSON.stringify(report.relay)} model=${JSON.stringify(report.model)} stubs=${JSON.stringify(report.stubs)} rows ${before}->${report.after} board ${JSON.stringify(boardBefore)}->${JSON.stringify(report.boardAfter)}`);
   return report;
+}
+
+/** A loopback server that logs `METHOD /path` of every request and refuses it. */
+function pathRecorder(into: string[]): ReturnType<typeof Bun.serve> {
+  return Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(req) { into.push(`${req.method} ${new URL(req.url).pathname}`); return new Response("blocked by test recorder", { status: 502 }); },
+  });
+}
+
+/** An `Etc/GMT` zone where the local hour is now about noon: the daily check (07:00) and the triage slots (07, 19) are open. */
+function noonZone(now = new Date()): string {
+  let offset = (12 - now.getUTCHours() + 24) % 24;
+  if (offset > 14) offset -= 24;
+  return offset === 0 ? "Etc/GMT" : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
 }
 
 async function api(port: number, method: string, route: string, body: unknown): Promise<Record<string, unknown>> {
@@ -212,10 +232,8 @@ beforeAll(async () => {
     fetch(req) { hits.push(`${req.method} ${req.url}`); return new Response("blocked by test recorder", { status: 502 }); },
   });
   recorderPort = recorder.port as number;
-  relayRecorder = Bun.serve({
-    hostname: "127.0.0.1", port: 0,
-    fetch(req) { relayHits.push(`${req.method} ${new URL(req.url).pathname}`); return new Response("blocked by test relay", { status: 502 }); },
-  });
+  relayRecorder = pathRecorder(relayHits);
+  modelRecorder = pathRecorder(modelHits);
 
   // Sanity: does Bun's fetch honour the proxy variables? If not, the whole
   // test is blind, so it fails here rather than passing for the wrong reason.
@@ -251,6 +269,8 @@ beforeAll(async () => {
   cards.mirror = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card mirrored from the primary", status: "todo", kind: "product" })).id);
   cards.normal = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card of this board", status: "todo", kind: "product" })).id);
   cards.waking = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card that wakes up", status: "backlog", kind: "product" })).id);
+  cards.triage = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "backlog card to sort", status: "backlog", kind: "product" })).id);
+  await api(b.port, "PATCH", `/api/boards/${boardId}/settings`, { backlogTriage: true });
   await api(b.port, "PATCH", "/api/all-boards/settings", { autoDispatch: true });
   await stop(b);
 
@@ -279,6 +299,7 @@ afterAll(async () => {
   for (const c of children) if (c.exitCode === null) { c.kill("SIGKILL"); await c.exited; }
   recorder?.stop(true);
   relayRecorder?.stop(true);
+  modelRecorder?.stop(true);
 });
 
 describe("a started copy of the production DB", () => {
@@ -303,10 +324,20 @@ describe("a started copy of the production DB", () => {
 
   test("b) not quiet, lease configured but broken: not primary, no provider call", async () => {
     // A secondary rightly works the mirror cards its primary sends: auto-dispatch off keeps b about the resume alone.
-    const r = await scenario("broken-lease", { TOPICS_PRIMARY_LEASE_BUCKET: "no-such-bucket" }, { sql: "UPDATE app_settings SET auto_dispatch = 0" });
-    const provider = r.outbound.filter((h) => PROVIDER_HOSTS.some((p) => h.includes(p)));
+    // A (fake) API key routed to the model recorder, the boot timers shortened and the local hour at noon make the
+    // paid readings (daily self-check, backlog triage) due inside the window, as they would be on a real secondary.
+    const r = await scenario("broken-lease", {
+      TOPICS_PRIMARY_LEASE_BUCKET: "no-such-bucket", [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS),
+      ANTHROPIC_API_KEY: "sk-ant-quiet-copy-test", ANTHROPIC_BASE_URL: `http://127.0.0.1:${modelRecorder?.port}`,
+    }, { watchMs: QUIET_WATCH_MS, sql: `UPDATE app_settings SET auto_dispatch = 0, time_zone = '${noonZone()}'` });
+    // Allowed on a secondary: the provider snapshot warm-up (GET /v1/models, read-only, keeps a switch to primary
+    // fast). It is the one Anthropic call that ignores ANTHROPIC_BASE_URL (claude.ts diagnose/listModels), so it shows
+    // only as this CONNECT; every SDK write goes to the model recorder above, where method and path are asserted.
+    const provider = r.outbound.filter((h) => PROVIDER_HOSTS.some((p) => h.includes(p)) && h !== "CONNECT api.anthropic.com:443");
     const cli = r.stubs.filter((l) => /^(claude|codex) /.test(l));
-    if (provider.length || cli.length || r.after !== r.before) console.log(tail(r));
+    const modelWrites = r.model.filter((h) => MODEL_WRITE.test(h));
+    if (provider.length || cli.length || modelWrites.length || r.after !== r.before) console.log(tail(r));
+    expect(modelWrites).toEqual([]);
     expect(provider).toEqual([]);
     expect(cli).toEqual([]);
     expect(r.after).toBe(r.before);
