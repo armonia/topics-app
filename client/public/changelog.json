@@ -1,5 +1,45 @@
 [
   {
+    "version": "2.5.142",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "install rifiuta se il test del muro è rosso (#3716)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.141",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "dal muro non si leggono più argomenti e ambiente dei processi del proprietario (#3713)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/timely-fawn (card 0f97cbaa) (#3715)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.140",
     "date": "2026-12-16",
     "sections": {
