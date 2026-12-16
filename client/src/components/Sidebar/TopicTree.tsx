@@ -38,7 +38,7 @@ import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { BoardTileCounts } from './BoardTileCounts';
-import { TopicCardsNest } from './TopicCardsNest';
+import { TopicCardRows } from './TopicCardsNest';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
@@ -1214,6 +1214,12 @@ export function TopicTree({
     const subAgents = item.subAgents || [];
     const toggle = subAgents.length > 0 ? subagentsToggle(item.id, subAgents) : undefined;
 
+    // The open cards this chat opened: counted in a chip of the row itself,
+    // and drawn under it once the chip is opened, like its sub-agents.
+    const cards = cardsByTopic.get(topic.id);
+    const cardsKey = `cards:${topic.id}`;
+    const cardsOpen = !!cards && openedSubagents.has(cardsKey);
+
     const row = (
       <TopicItem
         key={item.id}
@@ -1262,6 +1268,7 @@ export function TopicTree({
         pinned={!!item.pinned}
         detachedWindowLabel={item.detachedWindowLabel}
         worktree={worktree}
+        cards={cards ? { cards, open: cardsOpen, onToggle: () => toggleSubagents(cardsKey) } : undefined}
         /* Niente `onTogglePin`: la riga chat non ha più un menu suo dove
            metterlo — il «...» apre il menu del tasto destro, che il «Fissa» ce
            l'ha già (glielo passa App). Continuare a passarla la teneva viva
@@ -1270,23 +1277,14 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    const cards = cardsByTopic.get(topic.id);
     if (!toggle && !cards) return row;
-    const cardsKey = `cards:${topic.id}`;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
       // collapses the two `my-[3px]` into 3).
       <div key={item.id} className="flex flex-col">
         {row}
         {toggle?.open && subAgents.map(child => renderSubAgentItem(child, depth + 1))}
-        {cards && (
-          <TopicCardsNest
-            cards={cards}
-            depth={depth + 1}
-            open={openedSubagents.has(cardsKey)}
-            onToggle={() => toggleSubagents(cardsKey)}
-          />
-        )}
+        {cardsOpen && <TopicCardRows cards={cards} depth={depth + 1} />}
       </div>
     );
   };

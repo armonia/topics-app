@@ -4684,9 +4684,12 @@ Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
 Le card aperte (in coda, in lavorazione, in revisione) che una chat ha aperto
-SHALL stare sotto la riga di quella chat, dentro la card del progetto, in un
-accordion chiuso che dice quante sono e se una è in lavorazione o aspetta; una card
-chiusa, parcheggiata o fallita non ci compare. Ogni riga apre la sua card sulla board.
+SHALL essere contate in un chip DENTRO la riga di quella chat, accanto al nome (dal
+17/12: la chat resta una riga sola, nessuna riga figlia «card»). Il chip dice quante
+sono e, col colore del suo glifo, se una è in lavorazione o aspetta; chiuso di
+partenza, al clic apre le card sotto la riga, un livello più in dentro come i
+sotto-agenti, dentro la card del progetto. Una card chiusa, parcheggiata o fallita
+non è contata. Ogni riga apre la sua card sulla board.
 L'intestazione di un progetto aperto SHALL stare a filo della sua card, senza
 margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
 bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
@@ -4710,6 +4713,7 @@ dal centro della sua voce.
 #### Scenario: una chat che ha aperto due card aperte e una chiusa
 
 - **GIVEN** la prima chat del progetto ha aperto una card in lavorazione, una in coda e una chiusa
-- **WHEN** la barra laterale si disegna e si apre l'accordion sotto quella chat
-- **THEN** c'è un solo nido di card in tutta la barra, sotto la riga di quella chat,
-  con le due card aperte e non quella chiusa, e nessuna riga esce dalla card del progetto
+- **WHEN** la barra laterale si disegna e si apre il chip delle card di quella chat
+- **THEN** c'è un solo chip di card in tutta la barra, nella riga di quella chat, che
+  conta 2; aperto, mostra sotto la riga le due card aperte e non quella chiusa, e
+  nessuna riga esce dalla card del progetto
