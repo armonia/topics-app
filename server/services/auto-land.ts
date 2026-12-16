@@ -124,6 +124,8 @@ export function autoLandVerdict(
   card: AutoLandCard,
   board: AutoLandBoard,
   thread: ReadonlyArray<AutoLandComment>,
+  /** An independent reviewer's delegated sight-ok stands (the board's switch is on): the card needs no `invisibile` label. */
+  delegated = false,
 ): AutoLandVerdict {
   const no = (reason: string): AutoLandVerdict => ({ ok: false, reason });
   if (card.status !== "review" || card.archived) return no("the card is not in review");
@@ -135,7 +137,9 @@ export function autoLandVerdict(
   const labels = card.labels.map((l) => l.label);
   if (board.scheduledReview) {
     // The review's own judgement stands in for the label: only a card a person must see is excluded.
-    if (labels.includes("visibile") || card.checksState !== "pass") return no("the card is visible or its bar is not green");
+    if ((labels.includes("visibile") && !delegated) || card.checksState !== "pass") return no("the card is visible or its bar is not green");
+  } else if (delegated) {
+    if (card.checksState !== "pass") return no("the bar is not green");
   } else if (whoCloses(labels, card.checksState) !== "conductor") return no("the card is not invisible with a green bar");
   // "Whole": every command the board declares has a row, and every row is ok. The review's row is not a declared one.
   const all = card.checks ?? [];
@@ -322,6 +326,8 @@ interface AutoLanderDeps {
    * turn: a question it writes right after would be cut before anyone read it.
    */
   cardTurnLive?: (taskId: string) => boolean;
+  /** Does the card carry a delegated sight-ok (switch on, independent reviewer, CI green, proofs)? Absent = no. */
+  sightDelegated?: (taskId: string, projectId: string) => boolean;
   /** The board's own paths a person must look at (its workflow rules); absent = the generic list only. */
   personPaths?: (projectId: string) => readonly PersonPath[];
   /** Does a server diff of this card wait for ZERO open turns? Absent = yes. */
@@ -370,15 +376,16 @@ export function createAutoLander(deps: AutoLanderDeps) {
   const maxWaitMs = deps.maxWaitMs ?? 3 * 60 * 60_000;
 
   /** The card as it is now and the verdict on it, in one snapshot (`got` and `board` are set when it could be read). */
-  function readVerdict(projectId: string, taskId: string): { verdict: AutoLandVerdict; commit: string; checksCommit: string | null } {
+  function readVerdict(projectId: string, taskId: string): { delegated?: boolean; verdict: AutoLandVerdict; commit: string; checksCommit: string | null } {
     let got: ReturnType<AutoLanderDeps["read"]>;
     let board: AutoLandBoard;
     try { got = deps.read(taskId, projectId); board = deps.board(projectId); }
     // Unreadable settings must not land "because we did not know".
     catch { return { verdict: { ok: false, reason: "the card or its board could not be read" }, commit: "", checksCommit: null }; }
     if (!got) return { verdict: { ok: false, reason: "the card is gone" }, commit: "", checksCommit: null };
-    const verdict = autoLandVerdict(got.task, board, got.comments);
-    return { verdict, commit: got.task.deliveryCommit ?? "", checksCommit: got.task.checksCommit ?? null };
+    const delegated = (() => { try { return deps.sightDelegated?.(taskId, projectId) ?? false; } catch { return false; } })();
+    const verdict = autoLandVerdict(got.task, board, got.comments, delegated);
+    return { delegated, verdict, commit: got.task.deliveryCommit ?? "", checksCommit: got.task.checksCommit ?? null };
   }
 
   /**
@@ -388,7 +395,7 @@ export function createAutoLander(deps: AutoLanderDeps) {
    * longer the land that was asked for, even if the new commit would pass.
    */
   async function decide(projectId: string, taskId: string, expected?: string): Promise<Decision> {
-    const { verdict, commit } = readVerdict(projectId, taskId);
+    const { verdict, commit, delegated } = readVerdict(projectId, taskId);
     if (!verdict.ok) return verdict;
     if (expected !== undefined && !sameCommit(expected, commit)) {
       return { ok: false, reason: `the card moved to another commit (${expected.slice(0, 8)} -> ${commit.slice(0, 8)}): it starts again from the new one` };
@@ -409,7 +416,9 @@ export function createAutoLander(deps: AutoLanderDeps) {
       judged = new Set(named);
     }
     const reading = classifyDelivery(files, judged, extra);
-    if (reading.tier === "person") {
+    // A delegated sight-ok lifts ONLY the interface place: security, money, the judge and the rest stay a person's.
+    const onlyInterface = reading.files.every((f) => personPlace(f, extra) === "interface" && !judged.has(f));
+    if (reading.tier === "person" && !(delegated && onlyInterface)) {
       return { ok: false, reason: `the delivery touches what a person must look at (${reading.files.slice(0, 3).join(", ")})` };
     }
     return { ok: true, files, commit };
