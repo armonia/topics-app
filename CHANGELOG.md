@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.142 — 2026-12-16
+
+### Sotto il cofano
+- install rifiuta se il test del muro è rosso (#3716)
+
 ## 2.5.141 — 2026-12-16
 
 ### Sotto il cofano
