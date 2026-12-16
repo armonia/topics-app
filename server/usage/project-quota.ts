@@ -221,6 +221,18 @@ export function sharedProjectQuota(db: Database, now: number = Date.now()): Read
   return hit;
 }
 
+/**
+ * A reading started after this call, for a click that must see what just
+ * changed (a limit set below the spend must open the pause at once). A run
+ * already in flight may predate the change, so it is waited out and a new one
+ * started. Computed in the Worker: the click waits, the loop does not.
+ */
+export async function freshProjectQuota(db: Database, now: number = Date.now()): Promise<Reading | null> {
+  const inFlight = slotOf(db).pending;
+  if (inFlight) await inFlight;
+  return refreshProjectQuota(db, now);
+}
+
 /** The shared reading, waiting for the first one if there is none yet. */
 export async function sharedProjectQuotaAsync(db: Database, now: number = Date.now()): Promise<Reading | null> {
   return sharedProjectQuota(db, now) ?? refreshProjectQuota(db, now);

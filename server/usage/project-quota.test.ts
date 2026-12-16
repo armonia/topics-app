@@ -15,7 +15,7 @@ import type { ProjectQuotaRow } from "../../shared/usage-shapes";
 import { createUsageRouter } from "../routes/usage";
 import { callWeight, listTranscripts } from "./project-calls";
 import { pointsPerHour, type QuotaHistorySample } from "./person-usage";
-import { PROJECT_QUOTA_TTL_MS, projectQuota, refreshProjectQuota, setProjectQuotaRunnerForTests, sharedProjectQuota, type ProjectQuotaRunner } from "./project-quota";
+import { PROJECT_QUOTA_TTL_MS, freshProjectQuota, projectQuota, refreshProjectQuota, setProjectQuotaRunnerForTests, sharedProjectQuota, type ProjectQuotaRunner } from "./project-quota";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
 
 const QUOTA_MIGRATION = PROJECT_QUOTA_SCHEMA;
@@ -460,6 +460,20 @@ describe("sharedProjectQuota", () => {
     expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS - 1)).toBe(first);
     expect(calls.n).toBe(1);
     expect(sharedProjectQuota(makeDb(), t0)).toBeNull();
+  });
+
+  test("a click waits out a run that predates it and gets one started after it", async () => {
+    // Setting a limit below the spend must open the pause at once: the route
+    // reads the spend, and a run already in flight was started before the change.
+    const db = makeDb();
+    const calls = { n: 0 };
+    setProjectQuotaRunnerForTests(slowRunner(calls, 30));
+    const t0 = 1_800_000_000_000;
+    const before = refreshProjectQuota(db, t0); // in flight when the click lands
+    const clicked = await freshProjectQuota(db, t0 + 1);
+    expect(calls.n).toBe(2);
+    expect(clicked?.at).toBe(t0 + 1);
+    expect((await before)?.at).toBe(t0);
   });
 
   test("the real Worker computes from a file database without touching the caller's thread", async () => {

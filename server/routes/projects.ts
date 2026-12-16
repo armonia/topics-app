@@ -41,7 +41,7 @@ import { installationOrgId, actingPersonId } from "../lib/orgs";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { isAbsoluteServerPath } from "../lib/absolute-path";
 import { stripCtrl } from "../lib/strip-ctrl";
-import { forgetSharedProjectQuota, sharedProjectQuota } from "../usage/project-quota";
+import { forgetSharedProjectQuota, freshProjectQuota, sharedProjectQuota } from "../usage/project-quota";
 import { projectPauseInfo, continueProject, pauseUntilTomorrow, reconcilePause } from "../services/project-pause";
 import { isLimitUnit, readProjectLimitSetting, type LimitUnit } from "../usage/project-limit";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -64,13 +64,13 @@ function limitAnswer(db: Database, projectId: string) {
 }
 
 /**
- * What the brake weighs for one project (its unit, sessions outside Topics
- * left out), from the shared reading: a fresh run would stall the loop for
- * seconds, so a click gets the last reading and the sweep corrects within a
- * minute or two. `null` when there is no reading yet.
+ * What the brake weighs for one project right now (its unit, sessions outside
+ * Topics left out). A click, not a poll: it waits for a reading computed after
+ * the click, in the Worker, so a limit set below the spend opens the pause at
+ * once without stalling the loop. `null` when the run failed.
  */
-function currentPoints24h(db: Database, projectId: string): number | null {
-  try { return sharedProjectQuota(db)?.data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
+async function currentPoints24h(db: Database, projectId: string): Promise<number | null> {
+  try { return (await freshProjectQuota(db))?.data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
 }
 
 /**
@@ -406,7 +406,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       }
       if (setProjectLimit(db, projectId, limit as number | null, unit).measureChanged) forgetSharedProjectQuota(db);
       // A raised or removed limit closes an open pause now, not at the next sweep.
-      const points = currentPoints24h(db, projectId);
+      const points = await currentPoints24h(db, projectId);
       const t = reconcilePause(db, projectId, points ?? 0);
       if (t !== null) broadcastQuotaState(ctx, projectId, points);
       if (t === "closed") fireProjectResumed(projectId);
@@ -429,7 +429,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/projects/:id/quota/continue");
       if (params && method === "POST") {
-        const points = currentPoints24h(db, params.id);
+        const points = await currentPoints24h(db, params.id);
         // Another part: one more of the project's own limit.
         continueProject(db, params.id, points, projectPauseInfo(db, params.id, points).limit);
         broadcastQuotaState(ctx, params.id, points);
@@ -449,7 +449,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         const pct = typeof body?.pct === "number" ? body.pct : Math.min(100, (before.unit === "pct" && before.value ? before.value : 10) + 10);
         if (!Number.isFinite(pct) || pct <= 0 || pct > 100) return errorResponse(400, "pct must be a number from 1 to 100");
         if (setProjectLimit(db, params.id, Math.round(pct), "pct").measureChanged) forgetSharedProjectQuota(db);
-        const points = currentPoints24h(db, params.id);
+        const points = await currentPoints24h(db, params.id);
         const t = reconcilePause(db, params.id, points ?? 0);
         broadcastQuotaState(ctx, params.id, points);
         if (t === "closed") fireProjectResumed(params.id);
@@ -463,7 +463,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       const params = matchRoute(pathname, "/api/projects/:id/quota/hold");
       if (params && method === "POST") {
         pauseUntilTomorrow(db, params.id);
-        broadcastQuotaState(ctx, params.id, currentPoints24h(db, params.id));
+        broadcastQuotaState(ctx, params.id, await currentPoints24h(db, params.id));
         return json({ paused: true });
       }
     }
