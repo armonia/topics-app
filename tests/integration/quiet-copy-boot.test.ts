@@ -39,6 +39,7 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { PROJECT_ROOT, freePort, spawnedServerHostEnv, testTmpDir } from "./helpers";
+import { gitEnv } from "../setup/bun-test-preload";
 import { RESTART_INTERRUPTED_MARKER } from "../../server/lib/boot-partial-sweep";
 import { BOOT_TIMER_ENV } from "../../server/lib/boot-timer-delay";
 import { projectIdForPath } from "../../shared/board-base";
@@ -193,7 +194,7 @@ function gitInit(dir: string): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "README.md"), "board of the quiet copy\n");
   for (const args of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "seed"]]) {
-    const r = Bun.spawnSync(["git", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    const r = Bun.spawnSync(["git", ...args], { cwd: dir, env: gitEnv(), stdout: "pipe", stderr: "pipe" });
     if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
   }
 }
