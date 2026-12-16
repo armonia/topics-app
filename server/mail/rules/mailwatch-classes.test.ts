@@ -50,7 +50,7 @@ describe("classi di mailwatch come regole", () => {
     });
   }
 
-  test("classi non offerte: il classificatore riceve solo `important`, quindi le altre non avvisano", async () => {
+  test("classi non offerte: il classificatore riceve solo le classi seminate, quindi le altre non avvisano", async () => {
     const db = fileDb().open();
     seedMailwatchClasses(db, BOX, NOW);
     for (const cls of ["confirmation", "resource", "offer", "application"]) {
@@ -64,7 +64,7 @@ describe("classi di mailwatch come regole", () => {
       });
       commitRound(db, { mailbox: "box", messages: [message(`m-${cls}`, T0)], cursor: null, now: NOW, isOwn: () => false, onStored: (rows) => engine.onStored(BOX, rows as never[]) });
       await engine.sweep();
-      expect(offered).toEqual([["important"]]);
+      expect(offered).toEqual([[...MAILWATCH_CLASSES]]);
       expect(alerts).toHaveLength(0);
     }
   });
@@ -80,5 +80,53 @@ describe("classi di mailwatch come regole", () => {
     commitRound(db, { mailbox: "box", messages: [message("m1", T0)], cursor: null, now: NOW, isOwn: () => false, onStored: (rows) => engine.onStored(BOX, rows as never[]) });
     await engine.sweep();
     expect(alerts).toHaveLength(0);
+  });
+
+  const run = async (patch: Partial<ReturnType<typeof message>>, answer: string | null, setup?: (db: ReturnType<ReturnType<typeof fileDb>["open"]>) => void) => {
+    const db = fileDb().open();
+    seedMailwatchClasses(db, BOX, NOW);
+    setup?.(db);
+    const alerts: InboxAlert[] = [];
+    const asked: unknown[] = [];
+    const engine = createMailRules({
+      db, mailboxes: () => [BOX], svc: svc(freshDb()), now: () => NOW,
+      classify: async (_b, m) => { asked.push(m.subject); return answer; }, alert: (a) => { alerts.push(a); return "sent"; }, draft: async () => "d",
+    });
+    commitRound(db, { mailbox: "box", messages: [message("m1", T0, patch)], cursor: null, now: NOW, isOwn: () => false, onStored: (rows) => engine.onStored(BOX, rows as never[]) });
+    await engine.sweep();
+    return { alerts, asked };
+  };
+
+  test("sospetta: l'avviso porta il testo di allarme in testa", async () => {
+    const { alerts } = await run({}, "suspicious");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.title).toContain("SUSPICIOUS, do not open links or attachments");
+  });
+
+  test("sospetta in risposta a una mail del proprietario: avviso normale, senza allarme", async () => {
+    const db = fileDb().open();
+    seedMailwatchClasses(db, BOX, NOW);
+    commitRound(db, { mailbox: "box", messages: [message("mine", T0, { messageId: "<mine@example.test>" })], cursor: null, now: NOW, isOwn: () => true });
+    const alerts: InboxAlert[] = [];
+    const engine = createMailRules({
+      db, mailboxes: () => [BOX], svc: svc(freshDb()), now: () => NOW,
+      classify: async () => "suspicious", alert: (a) => { alerts.push(a); return "sent"; }, draft: async () => "d",
+    });
+    commitRound(db, { mailbox: "box", messages: [message("re", T0, { inReplyTo: "<mine@example.test>" })], cursor: null, now: NOW, isOwn: () => false, onStored: (rows) => engine.onStored(BOX, rows as never[]) });
+    await engine.sweep();
+    expect(alerts.map((a) => a.title)).toEqual(["Mail on box: Class: important"]);
+  });
+
+  test("conferma dubbia e registrazione inattesa avvisano", async () => {
+    for (const cls of ["confirmation_doubt", "unexpected_registration"]) expect((await run({}, cls)).alerts).toHaveLength(1);
+  });
+
+  test("prefiltro: un no-reply non arriva al modello, uno critico sì", async () => {
+    const quiet = await run({ from: "no-reply@vendor.test" }, "important");
+    expect(quiet.asked).toEqual([]);
+    expect(quiet.alerts).toHaveLength(0);
+    const critical = await run({ from: "no-reply@vendor.test", subject: "Your quota was exceeded" }, "important");
+    expect(critical.asked).toHaveLength(1);
+    expect(critical.alerts).toHaveLength(1);
   });
 });
