@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.148",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il sonno del Mac non conta come server irraggiungibile (#3776)",
+          "scope": "mcp"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.144",
     "date": "2026-12-16",
     "sections": {
