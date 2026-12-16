@@ -36,6 +36,8 @@ export interface UserRowOrigin {
   hookNudge?: unknown;
   /** Set when this row is the one resume after our tool budget (`services/goal-continuation.ts`). */
   toolBudgetResume?: unknown;
+  /** True when an agent wrote the row, not a person: it is drawn as a message, with its markdown (CHAT-AGENTMSG-01). */
+  fromAgent?: boolean;
   /** True when the board drives this turn (`runHeadlessTurn`). */
   dispatched?: boolean;
   /** The card comments this envelope delivers, when it is a resume. */
@@ -158,6 +160,9 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
       blocks.push(mark.kind === "dispatched-envelope" ? { kind: "dispatched-envelope" } : withoutWake(mark));
     }
   }
+  // An agent's words: still a `user` row, the role a provider answers, but
+  // not the person's. Only on a row nothing else claimed.
+  if (!blocks.length && origin.fromAgent === true) blocks.push({ kind: "agent-message" });
   return blocks.length ? blocks : undefined;
 }
 
