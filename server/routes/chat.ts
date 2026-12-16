@@ -46,7 +46,7 @@ import { isInternalRequest } from "../lib/abort-cause";
 import { attendedBySteer, chatTurnOrigin, isMachineBody, steeredMark } from "../lib/chat-turn-origin";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { agentAuthOk } from "../lib/agent-auth";
-import { getSubagentBySessionKey } from "../lib/subagent-store";
+import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
 import { wireSavingHold } from "./chat-saving-hold";
 
@@ -914,9 +914,9 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         return json({ error: "messages array required" }, 400);
       }
       const subagentOfChat = getSubagentBySessionKey(ctx.db as never, sessionKey);
-      // A native sub-agent's chat: whoever writes (a person, the resume,
-      // send_to_agent), a message is the child's prompt, never a chat command.
-      const nativeChildChat = subagentOfChat?.runtime === "topics";
+      // A native sub-agent's chat: whoever writes (a person, the resume, send_to_agent), a message is the child's prompt, never a chat command.
+      // An adopted chat (card 43ff321b) is still a person's chat: commands and other agents' messages work there.
+      const nativeChildChat = subagentOfChat?.runtime === "topics" && !isAdoptedSubagent(ctx.db as never, subagentOfChat.id);
       turn.nativeChildChat = nativeChildChat;
       // It is driven by its parent through send_to_agent: an agent writing
       // here would open a turn nobody owns and a second result.

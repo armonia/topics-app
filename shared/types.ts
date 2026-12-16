@@ -1318,6 +1318,13 @@ export interface Topic {
    */
   subagentOf?: string;
   /**
+   * The session key of the chat this one was MOVED under by hand (card
+   * 43ff321b), when it was not spawned there. It nests like `subagentOf` and
+   * its parent hears every turn it ends, but it stays a person's chat: none
+   * of the rules for spawned chats apply to it.
+   */
+  adoptedBy?: string;
+  /**
    * ABSENT IN THE LIST. `GET /api/topics` omits it (255 KB across the topics of
    * this machine, for text no list draws) and `GET /api/topics/:id` carries it:
    * whoever EDITS or reads a prompt is looking at one topic. Use

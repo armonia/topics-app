@@ -1,0 +1,192 @@
+/**
+ * MOVE A CHAT (card 43ff321b): under another chat, into another project, or
+ * back on its own. One gesture for the menu, the sidebar drag and the agents'
+ * `move_chat` tool, answered here once.
+ *
+ * WHY. A chat opened by hand could not be placed under another one: a
+ * coordinator read it and wrote to it only from outside (`read_chat_messages`,
+ * `send_chat_message`), never heard its results at the end of a turn, and did
+ * not see it under itself in the sidebar. Only the chat that spawned a child
+ * could do that.
+ *
+ * HOW. Under a chat, the moved chat gets the row a native child has
+ * (`subagents`, runtime `topics`), marked adopted: the parent hears each turn
+ * it ends exactly as from a spawned child, and writes to it with
+ * `send_to_agent`. A chat that already is a child (spawned or adopted) just
+ * changes parent. Back on its own, the row goes: the chat, its messages, its
+ * session key and any card pointing at it are never touched.
+ *
+ * WHO. A person moves any chat. An agent moves only what is its own (itself or
+ * a chat below it) to a place that is its own, unless a person granted its
+ * session the right to move chats (`chat_move_grants`). Anything else is a 403.
+ * No session gets that right by its role, the coordinator included: a person
+ * gives it, from the chat's menu.
+ *
+ * UNDO. Every answer carries the move that puts the chat back where it was.
+ */
+import type { Database } from "bun:sqlite";
+import type { Topic } from "../types";
+import {
+  adoptChat, getSubagent, getSubagentBySessionKey, pendingResultsOf, releaseSubagentRow, reparentSubagent,
+} from "./subagent-store";
+
+type Db = Pick<Database, "query" | "run">;
+
+/**
+ * Where to put the chat. `parent`: a chat's session key or topic id to nest
+ * under, `null` to stand alone, absent to keep the parent it has.
+ * `projectPath`: the project folder (already canonical), `null` for no
+ * project, absent to keep it. A move into a project also takes the chat out
+ * from under its parent unless `parent` says otherwise: it is shown there.
+ */
+export interface ChatDestination {
+  parent?: string | null;
+  projectPath?: string | null;
+}
+
+/** Who asks. An agent is named by its own session key, the one its tools carry. */
+export type MoveActor = { kind: "person"; label: string } | { kind: "agent"; sessionKey: string };
+
+export type MoveAnswer =
+  | { ok: true; topic: Topic; undo: ChatDestination; changed: boolean }
+  | { ok: false; status: 400 | 403 | 404 | 409; error: string; code: string };
+
+export interface ChatMoveDeps {
+  db: Db;
+  getTopicById(id: string): Topic | null;
+  getTopicBySessionKey(sessionKey: string): Topic | null;
+  /** Persist a topic whose project changed. */
+  saveTopic(topic: Topic): void;
+  /** Tell every window the topic changed, re-read with its new placement. */
+  announce(topicId: string): void;
+  /** The global coordinator's session: it stays a top-level chat and is never moved. */
+  isGlobalCoordinator(sessionKey: string): boolean;
+  /** The working folder of a chat, for the row of a chat adopted with no project. */
+  cwdOf(topic: Topic): string;
+}
+
+// ── Grants ───────────────────────────────────────────────────────────────────
+
+/** Did a person allow this session to move chats that are not its own? False on a database without the table. */
+export function hasMoveGrant(db: Db, sessionKey: string): boolean {
+  try {
+    return db.query("SELECT 1 FROM chat_move_grants WHERE session_key = ? LIMIT 1").get(sessionKey) != null;
+  } catch {
+    return false;
+  }
+}
+
+/** Give or take back that right. Only a person's request reaches this (the route refuses an agent credential). */
+export function setMoveGrant(db: Db, sessionKey: string, granted: boolean, by: string, at = new Date().toISOString()): void {
+  if (granted) db.run("INSERT OR REPLACE INTO chat_move_grants (session_key, granted_by, granted_at) VALUES (?, ?, ?)", [sessionKey, by, at]);
+  else db.run("DELETE FROM chat_move_grants WHERE session_key = ?", [sessionKey]);
+}
+
+// ── The tree ─────────────────────────────────────────────────────────────────
+
+/** The parent of a session in the tree of children, adopted ones included; null at the top. */
+function parentOf(db: Db, sessionKey: string): string | null {
+  const row = getSubagent(db, sessionKey) ?? getSubagentBySessionKey(db, sessionKey);
+  return row?.parentSessionKey || null;
+}
+
+/** Is `sessionKey` the session `root` or a session somewhere below it? */
+export function isWithin(db: Db, sessionKey: string, root: string): boolean {
+  const seen = new Set<string>();
+  for (let key: string | null = sessionKey; key && !seen.has(key); key = parentOf(db, key)) {
+    if (key === root) return true;
+    seen.add(key);
+  }
+  return false;
+}
+
+/** Where the chat is now, said as the destination that would put it back there. */
+export function placementOf(db: Db, topic: Topic): Required<ChatDestination> {
+  return { parent: getSubagentBySessionKey(db, topic.sessionKey)?.parentSessionKey ?? null, projectPath: topic.projectPath ?? null };
+}
+
+// ── The move ─────────────────────────────────────────────────────────────────
+
+const refuse = (status: 400 | 403 | 404 | 409, code: string, error: string): MoveAnswer => ({ ok: false, status, code, error });
+
+/** A parent named by a session key or by a topic id. */
+function resolveParent(deps: ChatMoveDeps, ref: string): Topic | null {
+  return deps.getTopicBySessionKey(ref) ?? deps.getTopicById(ref);
+}
+
+/**
+ * Why `actor` may not make this move, or null. A person may make any move, and
+ * so may an agent a person granted it to. Any other agent only moves a chat
+ * that is its own (itself or below it) to a parent that is its own.
+ */
+export function moveRefusal(db: Db, actor: MoveActor, chat: Topic, parentKey: string | null | undefined): MoveAnswer | null {
+  if (actor.kind === "person") return null;
+  const caller = actor.sessionKey;
+  if (hasMoveGrant(db, caller)) return null;
+  if (!isWithin(db, chat.sessionKey, caller)) {
+    return refuse(403, "chat_move_forbidden", `this chat is not yours to move: only a chat you spawned or adopted (or this chat itself) can be moved without a person's permission`);
+  }
+  if (parentKey && !isWithin(db, parentKey, caller)) {
+    return refuse(403, "chat_move_forbidden", `you can place a chat only under yourself or a chat below you without a person's permission`);
+  }
+  return null;
+}
+
+export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, to: ChatDestination): MoveAnswer {
+  const { db } = deps;
+  const chat = deps.getTopicById(topicId) ?? deps.getTopicBySessionKey(topicId);
+  if (!chat) return refuse(404, "chat_not_found", `chat ${topicId} not found`);
+  if (to.parent === undefined && to.projectPath === undefined) return refuse(400, "no_destination", "say where: a parent chat, a project, or neither (stand alone)");
+  if (deps.isGlobalCoordinator(chat.sessionKey)) {
+    return refuse(403, "orchestrator_topic_invariant", "the global coordinator stays a top-level chat: it cannot be moved");
+  }
+
+  // A project move takes the chat out from under its parent unless told otherwise: it is shown there.
+  const wantParent: string | null | undefined = to.parent !== undefined ? to.parent : to.projectPath !== undefined ? null : undefined;
+  let parent: Topic | null = null;
+  if (wantParent) {
+    parent = resolveParent(deps, wantParent);
+    if (!parent) return refuse(404, "parent_not_found", `parent chat ${wantParent} not found`);
+    if (parent.id === chat.id) return refuse(400, "own_parent", "a chat cannot be placed under itself");
+    if (isWithin(db, parent.sessionKey, chat.sessionKey)) return refuse(400, "circular", "a chat cannot be placed under a chat that is below it");
+    if (parent.archived) return refuse(409, "parent_archived", `the chat "${parent.name}" is archived: restore it before placing chats under it`);
+  }
+
+  const refusal = moveRefusal(db, actor, chat, parent?.sessionKey ?? wantParent);
+  if (refusal) return refusal;
+
+  const before = placementOf(db, chat);
+  const row = getSubagentBySessionKey(db, chat.sessionKey);
+  const parentKey = wantParent === undefined ? undefined : parent?.sessionKey ?? null;
+  const parentChanges = parentKey !== undefined && parentKey !== before.parent;
+
+  // Standing alone, the row goes: a turn at work or a result on its way to the
+  // parent would be lost with it. Said, not done.
+  if (parentChanges && parentKey === null && row) {
+    if (row.state === "running") return refuse(409, "chat_at_work", `"${chat.name}" is working on a turn for its parent: detach it when the turn ends`);
+    if (pendingResultsOf(db, row.id).length > 0) return refuse(409, "results_pending", `"${chat.name}" has a result its parent has not read yet: detach it once it is delivered`);
+  }
+
+  const by = actor.kind === "person" ? actor.label : actor.sessionKey;
+  if (parentChanges) {
+    if (parentKey === null) releaseSubagentRow(db, row!.id);
+    else if (row) reparentSubagent(db, row.id, parentKey);
+    else if (!adoptChat(db, { id: chat.id, sessionKey: chat.sessionKey, parentSessionKey: parentKey, name: chat.name, cwd: deps.cwdOf(chat), adoptedBy: by })) {
+      return refuse(409, "adopt_failed", `"${chat.name}" could not be placed under "${parent!.name}"`);
+    }
+  }
+
+  const projectChanges = to.projectPath !== undefined && (to.projectPath ?? null) !== before.projectPath;
+  if (projectChanges) {
+    const fresh = deps.getTopicById(chat.id) ?? chat;
+    deps.saveTopic({ ...fresh, projectPath: to.projectPath ?? undefined, updatedAt: new Date().toISOString() });
+  }
+
+  const changed = parentChanges || projectChanges;
+  if (changed) deps.announce(chat.id);
+  const undo: ChatDestination = {};
+  if (parentChanges) undo.parent = before.parent;
+  if (projectChanges) undo.projectPath = before.projectPath;
+  return { ok: true, topic: deps.getTopicById(chat.id) ?? chat, undo, changed };
+}
+

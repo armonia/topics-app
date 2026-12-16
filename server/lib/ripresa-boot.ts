@@ -398,7 +398,7 @@ import { attemptsInChain, attemptsOnRow, chatHasCounts, recordResend, resendChai
 import { providerHoldKey } from "../../shared/provider-hold";
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
 import { waitingAskStartedAt } from "./waiting-ask";
-import { getSubagentBySessionKey } from "./subagent-store";
+import { getSubagentBySessionKey, isAdoptedSubagent } from "./subagent-store";
 
 /**
  * Does one of the chat's last rows carry a question still waiting for its
@@ -894,7 +894,8 @@ async function assessLastRow(ctx: CtxRipresa, found: LastRow, ora: number): Prom
   // or `send_to_agent` resumes it (SUBAGENT-19); a retired one has reported its
   // last turn, and a resend would be a second result.
   const child = getSubagentBySessionKey(ctx.db as never, r.sk);
-  if (child?.runtime === "topics" && child.state !== "running") return null;
+  // An adopted chat is a person's: its cut turn is resent like any chat's (card 43ff321b).
+  if (child?.runtime === "topics" && child.state !== "running" && !isAdoptedSubagent(ctx.db as never, child.id)) return null;
   let chain = resendChainOf(ctx.db, r.sk, lastUser.id) ?? uncountedChain(ctx.db, r.sk, { id: r.id, blocks }, lastUser.id);
   // A RESTART THAT CUT A TURN AT WORK SPENDS NO ATTEMPT. The cap is for the
   // message that crashes its turn every time; a turn that got through some

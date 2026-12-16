@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useT } from '../../hooks/useT';
-import { PenLine, Palette, Archive, ArchiveRestore, Pin, PinOff, ExternalLink, Link2, Square, X, PanelRight, PanelLeft, PanelBottom, PanelTop, LayoutPanelLeft, ChevronRight, type LucideIcon } from 'lucide-react';
+import { PenLine, Palette, Archive, ArchiveRestore, Pin, PinOff, ExternalLink, Link2, Square, X, PanelRight, PanelLeft, PanelBottom, PanelTop, LayoutPanelLeft, ChevronRight, FolderInput, CornerDownRight, Unlink, MessageSquare, Folder, type LucideIcon } from 'lucide-react';
 import type { SplitSide } from '@/lib/splitCommands';
 import { useTopicLoading } from '@/state/signals';
 import type { Topic, UpdateTopicRequest } from '@/types';
@@ -8,6 +8,9 @@ import { POPOVER_ITEM, POPOVER_ITEM_DANGER } from '@/lib/popoverStyles';
 import { useCopyTabLink } from '@/hooks/useCopyTabLink';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { TOPIC_COLOR_OPTIONS, topicColorInks } from '@/lib/topicColor';
+import { chatsBelow } from '@/lib/chatMove';
+import { familyLabelForPath, useBoardProjects } from '@/lib/boardProjectsStore';
+import { useMoveChat } from '@/hooks/useMoveChat';
 
 interface ContextMenuProps {
   x: number;
@@ -42,9 +45,15 @@ interface ContextMenuProps {
   /** Opens the chat beside what is on screen, on that side (lib/splitCommands).
    *  Absent where no split is drawn (the phone). */
   onSplit?: (side: SplitSide) => void;
+  /** The move menu (card 43ff321b): the chats it can go under and the projects it
+   *  can go into. Absent where the host has no list to offer. */
+  moveTargets?: { topics: Record<string, Topic>; projects: readonly string[] };
 }
 
-type SubMenu = 'none' | 'rename' | 'color' | 'confirm-delete' | 'layout';
+type SubMenu = 'none' | 'rename' | 'color' | 'confirm-delete' | 'layout' | 'move';
+
+/** How many chats the move list shows before asking to narrow it. */
+const MOVE_LIST_MAX = 12;
 
 const OPEN_SIDES: Array<{ side: SplitSide; icon: LucideIcon; key: string }> = [
   { side: 'right', icon: PanelRight, key: 'tab.menu.openRight' },
@@ -53,7 +62,7 @@ const OPEN_SIDES: Array<{ side: SplitSide; icon: LucideIcon; key: string }> = [
   { side: 'up', icon: PanelTop, key: 'tab.menu.openUp' },
 ];
 
-export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned, onTogglePin, unpinAlsoArchives, onPopOut, onStopStreaming, onSplit }: ContextMenuProps) {
+export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned, onTogglePin, unpinAlsoArchives, onPopOut, onStopStreaming, onSplit, moveTargets }: ContextMenuProps) {
   const tr = useT();
   const streaming = useTopicLoading(topic.id);
   const [subMenu, setSubMenu] = useState<SubMenu>('none');
@@ -82,6 +91,41 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
   const chosenColor = topicColorInks(topic.color)?.value ?? null;
 
   const handleDelete = async () => { await onDelete(topic.id); onClose(); };
+
+  const moveChat = useMoveChat();
+  const [moveFilter, setMoveFilter] = useState('');
+  const parentKey = topic.subagentOf ?? topic.adoptedBy ?? null;
+  const canMove = !!moveTargets && !topic.isGlobalOrchestrator;
+  const moveChats = (() => {
+    if (!moveTargets || subMenu !== 'move') return [];
+    const below = chatsBelow(moveTargets.topics, topic.sessionKey);
+    const needle = moveFilter.trim().toLowerCase();
+    return Object.values(moveTargets.topics)
+      .filter((t) => !t.archived && !t.isGlobalOrchestrator && !below.has(t.sessionKey) && t.sessionKey !== parentKey)
+      .filter((t) => !needle || t.name.toLowerCase().includes(needle))
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+  })();
+  // Every project Topics knows: the registered ones, the workspace folders the
+  // host passes, and those its chats already live in. Fetched only once the
+  // move list is open.
+  const registered = useBoardProjects(subMenu === 'move');
+  const moveProjects = (() => {
+    if (!moveTargets || subMenu !== 'move') return [];
+    const names = new Map<string, string>();
+    for (const p of registered ?? []) names.set(p.path, p.name);
+    for (const p of moveTargets.projects) if (!names.has(p)) names.set(p, familyLabelForPath(p));
+    for (const t of Object.values(moveTargets.topics)) {
+      if (t.projectPath && !t.standalone && !names.has(t.projectPath)) names.set(t.projectPath, familyLabelForPath(t.projectPath));
+    }
+    const needle = moveFilter.trim().toLowerCase();
+    return [...names.entries()]
+      .filter(([path, name]) => path !== topic.projectPath && (!needle || name.toLowerCase().includes(needle)))
+      .sort((a, b) => a[1].localeCompare(b[1]));
+  })();
+  const moveTo = (to: Parameters<typeof moveChat>[1], parentName: string | null = null) => {
+    onClose();
+    void moveChat(topic, to, parentName);
+  };
 
   // The shared cursor menu (CTXMENU-01): portal, placement flipped at the
   // edges and redone when a sub-view changes its height, one popover at a
@@ -133,6 +177,12 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
           {onSplit && (
             <MenuItem icon={LayoutPanelLeft} label={tr('tab.menu.layout')} trailing={ChevronRight} onClick={() => setSubMenu('layout')} />
           )}
+          {canMove && (
+            <MenuItem icon={FolderInput} label="Sposta" trailing={ChevronRight} onClick={() => setSubMenu('move')} />
+          )}
+          {canMove && parentKey && (
+            <MenuItem icon={Unlink} label="Stacca" onClick={() => moveTo({ parent: null })} />
+          )}
           {!topic.isGlobalOrchestrator && <>
             <div className="border-t border-app-border my-1" />
             {/* NON È UN CESTINO, e per tre anni lo ha detto: `Trash2` in rosso,
@@ -164,6 +214,45 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
             <MenuItem key={side} icon={icon} label={tr(key)} onClick={() => { onSplit(side); onClose(); }} />
           ))}
         </>
+      )}
+
+      {subMenu === 'move' && moveTargets && (
+        <div className="py-1 max-w-[320px]" data-testid="chat-move-menu">
+          <div className="px-3 pt-2 pb-1 text-mini font-semibold text-app-text-muted">Sposta «{topic.name}»</div>
+          <div className="px-3 pb-2">
+            <input
+              autoFocus
+              type="text"
+              value={moveFilter}
+              placeholder="Cerca una chat o un progetto"
+              aria-label="Cerca una chat o un progetto"
+              onChange={(e) => setMoveFilter(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+              className="w-full px-2 py-1.5 border border-app-border-light rounded-lg text-compact focus:outline-none focus:ring-2 focus:ring-primary bg-surface dark:bg-elevated text-app-text"
+            />
+          </div>
+          {parentKey && (
+            <MenuItem icon={Unlink} label="Stacca: torna da sola" onClick={() => moveTo({ parent: null })} />
+          )}
+          <div className="px-3 pt-1 pb-1 text-mini text-app-text-muted">Sotto una chat</div>
+          {moveChats.slice(0, MOVE_LIST_MAX).map((t) => (
+            <MenuItem key={t.id} icon={CornerDownRight} label={t.name} onClick={() => moveTo({ parent: t.sessionKey }, t.name)} />
+          ))}
+          {moveChats.length === 0 && <div className="px-3 py-1 text-compact text-app-text-tertiary">Nessuna chat</div>}
+          {moveChats.length > MOVE_LIST_MAX && (
+            <div className="px-3 py-1 text-compact text-app-text-tertiary">Altre {moveChats.length - MOVE_LIST_MAX}: scrivi per cercarle</div>
+          )}
+          {moveProjects.length > 0 && <>
+            <div className="border-t border-app-border my-1" />
+            <div className="px-3 pt-1 pb-1 text-mini text-app-text-muted">In un progetto</div>
+            {moveProjects.slice(0, MOVE_LIST_MAX).map(([path, name]) => (
+              <MenuItem key={path} icon={Folder} label={name} onClick={() => moveTo({ projectPath: path })} />
+            ))}
+          </>}
+          {topic.projectPath && (
+            <MenuItem icon={MessageSquare} label="Fuori dai progetti" onClick={() => moveTo({ projectPath: null })} />
+          )}
+        </div>
       )}
 
       {subMenu === 'rename' && (
