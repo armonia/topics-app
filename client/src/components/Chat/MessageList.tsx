@@ -1338,6 +1338,7 @@ export function MessageList({
       ultimaH = h;
       ultimoTop = top;
       const trascorso = performance.now() - inizio;
+      ((window as any).__inkTrace ??= []).push([Math.round(trascorso), ready ? 1 : 0, h, top, currentLoadingRef.current ? 1 : 0, fermi]); // TEMP-PROBE
       if (fermi >= LIST_REVEAL_STABLE_FRAMES || trascorso > LIST_REVEAL_HARD_CAP_MS) {
         setListSettled(true);
         return;
