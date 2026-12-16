@@ -35,6 +35,20 @@ export const MACH = [];
 // Comandi che non hanno motivo di girare in un gruppo: il sandbox li ferma comunque, questo dà un motivo leggibile.
 const BLOCKED_COMMANDS = ["security", "gws", "gws-mail", "edm", "osascript", "memgit", "memrecall", "himalaya", "gog"];
 
+// Other processes, in every profile of the wall: only those of the same sandbox. Argument and environment of a process
+// come out of `sysctl KERN_PROCARGS2` (python ctypes, perl syscall, any program the guest writes), and the keys of the
+// owner's long-lived processes sit there. Seatbelt on macOS 27.3 (measured 16/12 with a canary outside the wall) lets
+// that sysctl through if sysctl-read is open on `kern.procargs*` OR if process-info is not denied explicitly:
+// `(deny default)` does not cover it. Hence both: process-info denied, then reopened on the own sandbox (node, git and
+// the guest's own processes still read their children), and `kern.procargs*` closed after the open sysctl-read (the
+// last matching rule wins; a literal `kern.procargs2` does not match, the name carries the pid).
+const PROCESS_RULES = [
+  "(deny process-info*)",
+  "(allow process-info* (target same-sandbox))",
+  "(allow sysctl-read)",
+  '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
+];
+
 export const inside = (p, roots) => roots.some((r) => p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep));
 
 // Il percorso vero, o null se non si può sapere dove porta. Si risolve il prefisso più lungo che esiste (realpath) e
@@ -234,8 +248,7 @@ export function seatbeltProfile({ dirs, files = [], bin, ports = [], mark }) {
     "(deny default)",
     "(allow process-fork)",
     "(allow signal (target same-sandbox))",
-    "(allow process-info* (target same-sandbox))",
-    "(allow sysctl-read)",
+    ...PROCESS_RULES,
     `(allow file-read-metadata ${lit([...ancestors(roots), ...SYSTEM_LINKS])})`,
     // la radice si legge (dyld la apre all'avvio di ogni programma, senza abortisce): elenca solo /Applications, /Users, …
     `(allow file-read* (literal "/") ${sub(SYSTEM_READ)} ${lit(SYSTEM_READ_FILES)})`,
@@ -281,8 +294,7 @@ export function claudeProfile({ dirs, files = [], own, read = [], exec = [], por
     "(deny default)",
     "(allow process-fork)",
     "(allow signal (target same-sandbox))",
-    "(allow process-info* (target same-sandbox))",
-    "(allow sysctl-read)",
+    ...PROCESS_RULES,
     `(allow file-read-metadata ${lit([...ancestors(roots), ...SYSTEM_LINKS])})`,
     `(allow file-read* (literal "/") ${sub(SYSTEM_READ)} ${lit(SYSTEM_READ_FILES)} ${sub([...read, ...exec])})`,
     `(allow process-exec ${sub([...EXEC, ...exec])})`,
@@ -324,7 +336,7 @@ export function ghProfile({ dirs, state, gh = "/opt/homebrew/bin/gh" }) {
     "(version 1)",
     "(deny default)",
     "(allow process-fork)",
-    "(allow sysctl-read)",
+    ...PROCESS_RULES,
     "(allow signal (target self))",
     `(allow process-exec ${lit([gh, ghReal])})`,
     `(allow file-read-metadata ${lit([...ancestors(read), ...SYSTEM_LINKS])})`,

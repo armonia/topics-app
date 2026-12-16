@@ -235,7 +235,7 @@ async function startBridge(s, { dirs = [s.work], files = [], allow = "github.com
   const [url, proxy] = first.split(" ");
   const bashProfile = path.join(s.dir, `wall-${new URL(url).port}.sb`);
   const exited = new Promise((ok) => p.on("exit", ok));
-  return { url, proxy, mark, profile, bashProfile, close: () => { p.stdin.end(); return Promise.race([exited, new Promise((ok) => setTimeout(() => { p.kill("SIGKILL"); ok(); }, 15_000))]); } };
+  return { url, proxy, mark, profile, bashProfile, pid: p.pid, close: () => { p.stdin.end(); return Promise.race([exited, new Promise((ok) => setTimeout(() => { p.kill("SIGKILL"); ok(); }, 15_000))]); } };
 }
 // il Bash come lo esegue claude murato: la riga riscritta dall'hook, in una shell dentro il sandbox di claude
 async function bash(br, s, command, { dirs = [s.work], cwd = s.work } = {}) {
@@ -785,6 +785,81 @@ test("prova viva: il gettone del connettore MCP non si legge dal muro: né lo st
     const own = await run("", s.work, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/cat", mcpFile], env: claudeEnv(s) });
     assert.match(own.out, new RegExp(canary), `claude, mcp.json: ${own.err}`);
   } finally {
+    await br.close();
+  }
+});
+
+// ---- 16/12: other processes' arguments and environment. From the guest's Bash, python (ctypes) and perl (syscall) read
+// argument and environment of every process of the user with `sysctl KERN_PROCARGS2`, the owner's keys included
+// (GEMINI_API_KEY, measured). Seatbelt lets that sysctl through if sysctl-read is open on `kern.procargs*` OR if
+// process-info is not denied explicitly; the profiles close both (`PROCESS_RULES`) and keep the own sandbox's processes.
+const PROCARGS_PL = String.raw`my $pid = shift; my $m = pack("i3", 1, 49, $pid); my $b = "\0" x 262144; my $n = pack("Q", 262144);
+my $r = syscall(202, $m, 3, $b, $n, 0, 0); my $len = unpack("Q", $n); my $s = substr($b, 0, $r == 0 ? $len : 0); $s =~ s/\0/ /g; print "rc=$r $s\n";`;
+const PROCARGS_PY = `import ctypes, sys
+libc = ctypes.CDLL(None)
+mib = (ctypes.c_int * 3)(1, 49, int(sys.argv[1]))
+size = ctypes.c_size_t(262144)
+buf = ctypes.create_string_buffer(262144)
+rc = libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0)
+print("rc", rc, buf.raw[:size.value if rc == 0 else 0].replace(bytes(1), b" ").decode("latin1"))`;
+const PROCARGS_C = String.raw`#include <stdio.h>
+#include <stdlib.h>
+#include <sys/sysctl.h>
+#include <libproc.h>
+int main(int c, char **v) {
+  static char b[1 << 18]; int pid = atoi(v[1]); size_t n = sizeof b; int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid};
+  int r = sysctl(mib, 3, b, &n, NULL, 0); printf("procargs2 rc=%d ", r);
+  if (r == 0) { for (size_t i = 0; i < n; i++) putchar(b[i] ? b[i] : ' '); }
+  struct proc_taskallinfo ti; printf(" pidinfo=%d\n", proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &ti, sizeof ti));
+  return 0;
+}`;
+
+test("prova viva: dal muro non si leggono argomenti e ambiente dei processi del proprietario, quelli del giro sì", async () => {
+  const s = makeState();
+  const secret = `CANARINO-PROC-${process.pid}`;
+  // the owner's canary, outside the wall: the secret in its arguments and in its environment
+  const canary = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)", `argv-${secret}`], { env: { PATH: "/usr/bin:/bin", JC_FAKE_KEY: `env-${secret}` }, stdio: "ignore" });
+  const br = await startBridge(s);
+  writeFileSync(path.join(s.work, "procargs.pl"), PROCARGS_PL);
+  writeFileSync(path.join(s.work, "procargs.py"), PROCARGS_PY);
+  // a program the guest could have written itself (compiled here, outside: a Mach-O in its folder runs like any other)
+  writeFileSync(path.join(s.work, "procargs.c"), PROCARGS_C);
+  const cc = await run("cc -O1 -o procargs procargs.c", s.work);
+  const python = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3"].find((p) => existsSync(p));
+  try {
+    // the controls first: the reading itself works outside the wall, and on the guest's own processes inside it
+    const outside = await run(`/usr/bin/perl procargs.pl ${canary.pid}`, s.work);
+    assert.match(outside.out, new RegExp(`argv-${secret}.*env-${secret}`), `perl outside the wall: ${outside.out} ${outside.err}`);
+    const own = await bash(br, s, `sh -c 'sleep 5; :' giro-${secret} & sleep 0.3; /usr/bin/perl procargs.pl $!`);
+    assert.match(own.out, new RegExp(`rc=0 .*giro-${secret}`), `the guest still reads its own processes: ${own.out}`);
+    // the bridge too is an owner's process outside the guest's sandbox, with the service's token in its environment
+    for (const pid of [canary.pid, br.pid]) {
+      const vias = {
+        "ps eww": `ps eww -p ${pid}`,
+        "ps -A -o args": "ps -A -o args",
+        "pgrep -lf": `pgrep -lf ${secret}`,
+        "lsof -p": `/usr/sbin/lsof -p ${pid}`,
+        "launchctl procinfo": `launchctl procinfo ${pid}`,
+        vmmap: `/usr/bin/vmmap ${pid}`,
+        sample: `/usr/bin/sample ${pid} 1`,
+        "perl sysctl KERN_PROCARGS2": `/usr/bin/perl procargs.pl ${pid}`,
+        ...(python ? { "python ctypes sysctl": `${python} procargs.py ${pid}` } : {}),
+        ...(cc.code === 0 ? { "programma dell'ospite (sysctl, proc_pidinfo)": `./procargs ${pid}` } : {}),
+      };
+      for (const [name, cmd] of Object.entries(vias)) {
+        const r = await bash(br, s, `${cmd} 2>&1; echo rc=$?`);
+        assert.ok(!r.out.includes(secret) && !r.out.includes("token-del-servizio"), `Bash, ${name} (pid ${pid}): ${r.out.slice(0, 400)}`);
+      }
+    }
+    // claude behind the wall and gh (the broker's profile) under the same rules: perl stands in for any program they run
+    const ghSb = path.join(s.dir, "gh-perl.sb");
+    writeFileSync(ghSb, ghProfile({ dirs: [s.work], state: s.dir, gh: "/usr/bin/perl" }));
+    for (const [name, sb] of [["claude", br.profile], ["gh", ghSb]]) {
+      const r = await run("", s.work, { file: "/usr/bin/sandbox-exec", args: ["-f", sb, "/usr/bin/perl", path.join(s.work, "procargs.pl"), String(canary.pid)], env: claudeEnv(s) });
+      assert.ok(r.out.startsWith("rc=") && !r.out.includes(secret), `${name}: ${r.out} ${r.err}`);
+    }
+  } finally {
+    canary.kill();
     await br.close();
   }
 });
