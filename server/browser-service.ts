@@ -134,7 +134,7 @@ interface BrowserServiceOptions {
   /** Test seam for the PC engine: whether it is on, and how it connects. */
   remoteEngine?: {
     enabled: boolean;
-    connect?: (pw: any, launchOpts: { headless?: boolean; args?: string[] }) => Promise<Browser | null>;
+    connect?: (pw: Awaited<ReturnType<typeof loadPlaywrightCore>>, launchOpts: { headless?: boolean; args?: string[] }) => Promise<Browser | null>;
   };
   /** Finds Chromium-family browsers installed on the machine; last-resort executable when nothing else resolves. Defaults to the sidecar discovery. */
   discoverInstalledChromium?: () => ChromiumEngine[];
