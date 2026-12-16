@@ -137,6 +137,11 @@ Una persona, o la sessione di quella stessa chat, SHALL poter dare uno stato di 
 - **WHEN** l'agente chiama `create_task` con `chat_id` = C1
 - **THEN** la chiamata è rifiutata
 
+#### Scenario: una chat con uno stato si sposta come le altre
+- **GIVEN** una chat con stato todo, aperta a mano, e un'altra chat M
+- **WHEN** la persona la sposta sotto M con «Sposta» (CHAT-MOVE-01), e poi la stacca
+- **THEN** la sidebar la mostra sotto M col suo chip, poi di nuovo da sola, e `tasks.topic_id`, lo stato e i commenti della card non cambiano
+
 ### Requirement: KANBAN-157 — Aprire una card apre la sua chat
 
 Dalla board, una card con una chat SHALL aprire quella chat con la banda dello stato in alto (stato, barra, CI, decisione di review e land). I commenti e le consegne della card SHALL leggersi nella chat come righe di sistema, nello stesso ordine del drawer di oggi.
