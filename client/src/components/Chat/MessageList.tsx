@@ -243,7 +243,6 @@ interface MessageListProps {
   footerStrips?: ReactNode;
 }
 
-if (typeof window !== 'undefined') window.addEventListener('pointerdown', () => { (window as unknown as { __ptr?: number }).__ptr = performance.now(); }, true); // TEMP-PROBE
 export function MessageList({
   isMobile,
   topic,
@@ -705,13 +704,10 @@ export function MessageList({
    * Con `align: 'end'` si allinea la FINE dell'ultimo item al fondo della
    * viewport, che è il fondo vero a qualunque altezza.
    */
-  const initialIndex = initialTopMostIndexRef.current ?? Math.max(0, filteredMessages.length - 1);
   // Memoizzato per VALORE: la prop è un oggetto, e un'identità nuova a ogni
   // render la farebbe ri-applicare di continuo — è lo stesso difetto che il
   // congelamento dell'indice esiste per chiudere (la lista che si strappava al
   // fondo da sola).
-  const _initialTopMostItemIndex = initialIndex;
-  void _initialTopMostItemIndex; // EXPERIMENT
   // Mounted from what it measured the last time, when that still describes it
   // (`listStateCache`): 6-8 skeleton frames instead of 14 after a group switch.
   const restoreFrom = useListStateCache(topic.id, filteredMessages.length, virtuosoRef, lastDistanceFromBottomRef);
@@ -1285,7 +1281,6 @@ export function MessageList({
   const openedAtRef = useRef(performance.now());
   useEffect(() => {
     openedAtRef.current = performance.now();
-    ((window as unknown as { __inkTrace?: unknown[][]; __ptr?: number }).__inkTrace ??= []).push(['OPEN', Math.round(performance.now() - ((window as unknown as { __ptr?: number }).__ptr ?? 0))]); // TEMP-PROBE
     setListSettled(false);
   }, [viewKey]);
   /** Which rows play the entrance: only messages that arrived after the list
@@ -1343,7 +1338,6 @@ export function MessageList({
       if (ready && fromBottom === ultimaH) fermi += 1; else fermi = 0;
       ultimaH = fromBottom;
       const trascorso = performance.now() - inizio;
-      (((window as unknown as { __inkTrace?: unknown[][] }).__inkTrace) ??= []).push([Math.round(performance.now() - ((window as unknown as { __ptr?: number }).__ptr ?? 0)), Math.round(trascorso), ready ? 1 : 0, h, top, currentLoadingRef.current ? 1 : 0, fermi, (el.querySelector('[data-testid="virtuoso-item-list"]') as HTMLElement | null)?.style.visibility === 'hidden' ? 1 : 0, el.querySelectorAll('img:not([data-media-box])').length]); // TEMP-PROBE
       if (fermi >= LIST_REVEAL_STABLE_FRAMES || trascorso > LIST_REVEAL_HARD_CAP_MS) {
         setListSettled(true);
         return;
@@ -2276,7 +2270,8 @@ export function MessageList({
           // La lista si rimonta a ogni cambio di topic (`key={topic.id}`),
           // quindi il valore congelato è sempre quello giusto per la chat che
           // stai guardando.
-          initialTopMostItemIndex={undefined}
+          // No initialTopMostItemIndex: with it Virtuoso keeps its item list hidden for ~150 ms after
+          // mount. The opening pin (scroll-to-bottom below) lands the view behind the curtain instead.
           restoreStateFrom={restoreFrom}
           // A list born from the empty state (a first send) draws its first row
           // in the commit that mounts it. Left to Virtuoso, the row waits for

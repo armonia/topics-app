@@ -131,7 +131,6 @@ export const orchestratorSessionsApi = {
 const historyReadKey = (sessionKey: string, data: HistoryRequest): string => `history\n${sessionKey}\n${JSON.stringify(data)}`;
 
 function readHistory(sessionKey: string, data: HistoryRequest): Promise<HistoryResponse> {
-  ((window as unknown as { __inkTrace?: unknown[][]; __ptr?: number }).__inkTrace ??= []).push(['HS', Math.round(performance.now() - ((window as unknown as { __ptr?: number }).__ptr ?? 0))]); // TEMP-PROBE
   return request<HistoryResponse>(`/history/${encodeURIComponent(sessionKey)}`, {
     method: 'POST',
     body: JSON.stringify(data),
@@ -140,9 +139,6 @@ function readHistory(sessionKey: string, data: HistoryRequest): Promise<HistoryR
     // allows per host (measured 2026-09-05: 1.2 s of skeleton): the priority
     // hint tells Chromium to send it first. WebKit ignores it, harmlessly.
     priority: 'high',
-  }).then((r) => {
-    ((window as unknown as { __inkTrace?: unknown[][]; __ptr?: number }).__inkTrace ??= []).push(['HE', Math.round(performance.now() - ((window as unknown as { __ptr?: number }).__ptr ?? 0))]); // TEMP-PROBE
-    return r;
   });
 }
 

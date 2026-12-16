@@ -86,7 +86,6 @@ test.describe("INK: click to ink on a seeded workspace", () => {
       const freshSamples: InkSample[] = [];
       for (const t of fresh) {
         freshSamples.push(await measureInk(page, { gesture: "pointerdown", target: lastOf(t), act: () => tab(t.id).click() }));
-        console.error("TEMP-PROBE", JSON.stringify(await page.evaluate(() => { const w = window as unknown as { __inkTrace: unknown[][] }; const r = w.__inkTrace; w.__inkTrace = []; return r; })));
       }
 
       // cmdk-open and cmdk-filter.
