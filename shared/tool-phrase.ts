@@ -59,6 +59,7 @@ function knownTopicsPhrase(tool: string, a: Record<string, unknown>): Phrase | n
     case 'stop_agent': return { text: 'Ferma il sotto-agente', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'list_agents': return { text: 'Elenca gli agenti', category: 'read' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'move_session_to_project': return { text: 'Sposta la sessione', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
+    case 'move_chat': return { text: 'Sposta una chat', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'switch_topic': return { text: 'Cambia argomento', category: 'other' };
     case 'new_topic': return { text: 'Apre un argomento', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'create_project': return { text: 'Crea un progetto', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239

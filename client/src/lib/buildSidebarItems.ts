@@ -385,15 +385,18 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   }
   const terminalIds = new Set(terminalSessions.map((ts) => ts.id));
   const chatChildrenByParent = new Map<string, Topic[]>();
+  // A chat nests under the chat that spawned it, or the one a person (or an
+  // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
+  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy;
   for (const t of Object.values(topics)) {
-    const parent = t.subagentOf;
+    const parent = nestParentOf(t);
     if (!parent || parent === t.sessionKey) continue;
     if (!topicBySessionKey.has(parent) && !terminalIds.has(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
     chatChildrenByParent.set(parent, arr);
   }
-  const isNestedChat = (t: Topic) => !!t.subagentOf && chatChildrenByParent.get(t.subagentOf)?.includes(t) === true;
+  const isNestedChat = (t: Topic) => { const p = nestParentOf(t); return !!p && chatChildrenByParent.get(p)?.includes(t) === true; };
 
   for (const t of Object.values(topics)) {
     if (isNestedChat(t)) continue;
