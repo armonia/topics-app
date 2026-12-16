@@ -205,6 +205,44 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     } catch { return false; }
   };
 
+  /**
+   * The land after a person's ok is on the card: the same road as the land button. The card stays
+   * in review and the land closes it; a hold (red checks, a conflict) leaves a line on the card.
+   */
+  const landAfterPersonOk = async (projectId: string, taskId: string, origin: "interface" | "api"): Promise<{ landing?: LandingTicket; held?: string }> => {
+    const gated = await gateThenLoadBeforeLand({ svc, checksRedGate, json }, projectId, taskId, undefined);
+    if ("response" in gated) {
+      let why = "";
+      try { why = String(((await gated.response.clone().json()) as { error?: unknown })?.error ?? ""); } catch { /* the reason is optional */ }
+      try {
+        svc.addComment({
+          taskId, author: "system", kind: "service", projectId, origin,
+          content: `Ok a vista registrato: la card resta in review, ma il land è fermo${why ? `: ${why}` : "."}`, // allow-italian: line shown on the board
+        });
+      } catch { /* the line is an explanation: it never fails the saved comment */ }
+      const held = svc.get(taskId, { projectId })?.task;
+      if (held) broadcastToAll({ type: "task:updated", projectId, task: held });
+      return { held: why || "the land is held" };
+    }
+    const ticket = enqueueLand(projectId, taskId);
+    const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
+    broadcastToAll({ type: "task:updated", projectId, task: queued });
+    return { landing: ticket };
+  };
+
+  // A person's answer in a chat that names this card (lib/chat-card-approval.ts). The caller has
+  // already established that a PERSON answered; this writes the ok in their name and lands.
+  ctx.approveCardAsPerson = async ({ taskId, content }) => {
+    const card = svc.get(taskId)?.task;
+    if (!card) return { taskId, outcome: "not_found" };
+    if (card.status !== "review" || card.parentTaskId || isLandedWork(card) || card.archived) return { taskId, outcome: "not_in_review" };
+    svc.addComment({ taskId, author: PERSON_SIGNER, content, projectId: card.projectId, origin: "interface" });
+    const written = svc.get(taskId, { projectId: card.projectId })?.task;
+    if (written) broadcastToAll({ type: "task:updated", projectId: card.projectId, task: written });
+    const landed = await landAfterPersonOk(card.projectId, taskId, "interface");
+    return landed.landing ? { taskId, outcome: "landing" } : { taskId, outcome: "held", reason: landed.held };
+  };
+
   return async function boardRoutes(req: Request, pathname: string, method: string): Promise<Response | null> {
     // A recurrence body as sent: wrong types become empty values and the service refuses them.
     const scheduledBody = async () => {
@@ -1383,6 +1421,20 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const commentAuthor = signer;
         // Read BEFORE the comment is saved: the yes below has to know whether this card was still waiting for one.
         let sightOkWanted: string | null = null;
+        // AN AGENT'S YES ON A CARD IN REVIEW IS REFUSED, NOT SAVED. It can never be the sight-ok
+        // (only a person's word is), and saved as a plain comment it read as feedback: reject and
+        // resume. On 15/12 an "ok" typed from the browser pane sent seven cards back to their agents
+        // (card 0f97cbaa). An open question on the card is the exception: there the yes is an answer.
+        if (commentAuthor !== PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
+          const card = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
+          const target = (dispatcher ? svc.boundRootOf(bComments.taskId) : null)?.id ?? bComments.taskId;
+          if (card && card.status === "review" && !card.parentTaskId && !isLandedWork(card) && !card.archived && !pendingRoutedAsk(target)) {
+            return json({
+              error: "an ok written by an agent is not a person's sight-ok: nothing was saved and the card stays in review. Ask the person (ask_user_question with approve_task_ids on the option) or let them write it on the card",
+              code: "agent_ok_refused",
+            }, 403);
+          }
+        }
         if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
@@ -1524,24 +1576,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // re-delivery moves `review_at` past it, so the ok never counted (card afc2db15). Same path
         // as the land button: the card stays in review and the land closes it.
         if (sightOkWanted && task && task.status === "review" && !task.parentTaskId && !isLandedWork(task) && !task.archived) {
-          const gated = await gateThenLoadBeforeLand({ svc, checksRedGate, json }, bComments.projectId, bComments.taskId, undefined);
-          if ("response" in gated) {
-            let why = "";
-            try { why = String(((await gated.response.clone().json()) as { error?: unknown })?.error ?? ""); } catch { /* the reason is optional */ }
-            try {
-              svc.addComment({
-                taskId: bComments.taskId, author: "system", kind: "service", projectId: bComments.projectId, origin: actionOrigin,
-                content: `Ok a vista registrato: la card resta in review, ma il land è fermo${why ? `: ${why}` : "."}`, // allow-italian: line shown on the board
-              });
-            } catch { /* the line is an explanation: it never fails the saved comment */ }
-            const held = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
-            if (held) broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: held });
-            return json({ ...comment, delivery: 'note' }, 201);
-          }
-          const ticket = enqueueLand(bComments.projectId, bComments.taskId);
-          const queued = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task ?? gated.task;
-          broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: queued });
-          return json({ ...comment, delivery: 'note', landing: ticket }, 201);
+          const landed = await landAfterPersonOk(bComments.projectId, bComments.taskId, actionOrigin);
+          return json({ ...comment, delivery: 'note', ...(landed.landing ? { landing: landed.landing } : {}) }, 201);
         }
         if (deadQuestionClick) {
           try {
