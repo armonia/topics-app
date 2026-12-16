@@ -12,7 +12,12 @@ Each ended session makes the server write a summary page and a handoff. Measured
 
 Index check (schema read with `sqlite3 -readonly`): the tables a session end touches (`sessions`, `handoffs`, `pages`, `observations`, `session_consolidation_jobs`, `page_evidence`, `links`) all have an index on the lookup columns (`idx_sessions_open_owner`, `idx_handoffs_open_recent`, `idx_pages_latest_path`, `idx_observations_session`, `idx_session_consolidation_jobs_due`, primary keys on the others), and the FTS5 triggers (`pages_fts_*`) add reads for index segment merges. I could not capture the exact SQL: it is issued by the closed binary, and `EXPLAIN QUERY PLAN` needs the statement text. No missing index was found; the 6 MB per end looks like FTS5 write amplification, which no index fixes.
 
-Who produces the sessions: the user-level Claude Code hooks fire for every headless `claude` the app spawns (`--setting-sources user,project,local` loads the user settings, hooks included), so one-shot utility runs in temp directories each count as a session. The lever left is to stop those one-shot runs from reporting to ai-memory, or to batch them. That changes what ai-memory remembers, so it is left as a decision (see the card).
+Who produces the sessions: the user-level Claude Code hooks fire for every headless `claude` the app spawns (`--setting-sources user,project,local` loads the user settings, hooks included), so one-shot utility runs in temp directories each count as a session. 
+### Lever applied: throwaway runs skip ai-memory
+Decision (reviewer): only throwaway runs (cwd in a system temp directory) stop reporting; worktree agents and project chats keep writing.
+- Repo: `applyAiMemoryOptOut` in `server/providers/claude/cli-launch.ts` sets `AI_MEMORY_SKIP=1` in the env of a spawn whose cwd is a temp directory. It is the single point, used by both the chat spawn and the one-shot spawn. Test: `server/providers/claude/ai-memory-optout.test.ts`.
+- User settings: the ai-memory hook commands in `~/.claude/settings.json` already start with `[ -n "$OPENCLAW_GATEWAY_PORT" ] ||`; the same guard now also has `[ -n "$AI_MEMORY_SKIP" ] ||` (9 commands). `--setting-sources` still includes `user`.
+- Undo: remove the `[ -n "$AI_MEMORY_SKIP" ] ||` part from those commands (or restore the backup of the settings file), and drop the `applyAiMemoryOptOut` calls. Note: `ai-memory install-hooks --apply` rewrites the hook commands and would drop the guard: re-add it.
 
 ## Re-index after hand edits (watcher off)
 Hand edits of wiki files are no longer indexed on their own; writes through ai-memory (`write-page`, MCP, hooks) still are. To pick up hand edits, with the service stopped (macOS):
