@@ -8,6 +8,7 @@
  */
 import { describe, it, expect } from "bun:test";
 import { CARD, CLOUD, PC, PID, harness, settleTwoRounds } from "./task-dispatcher-overflow.harness";
+import { overflowEligible } from "./dispatch-overflow";
 import { createCloudQuotaReader, parseCloudQuota, CLOUD_QUOTA_MAX_AGE_MS } from "./cloud-quota";
 
 describe("cloud first: the dispatcher's real round", () => {
@@ -45,6 +46,25 @@ describe("cloud first: the dispatcher's real round", () => {
     await h.tick();
     expect(h.task(CARD).machineId).not.toBe(CLOUD);
     expect(h.created).toEqual([]);
+  });
+
+  it("(3b) eligibility alone: prior uncommitted files keep the card off every other machine", () => {
+    const base = { machineId: null };
+    expect(overflowEligible(base, {}, "mac")).toBe(true);
+    expect(overflowEligible({ ...base, priorUncommittedFiles: 2 }, {}, "mac")).toBe(false);
+    expect(overflowEligible({ ...base, deliveryUncommittedFiles: 2 }, {}, "mac")).toBe(false);
+  });
+
+  it("(4a) every placement account opted out of the cloud (verdict not ok): no cloud, the PC", async () => {
+    // The verdict as placement prints it when no account is cloud-enabled.
+    const h = harness({ cloudQuota: parseCloudQuota('{"ok":false,"why":"nessun account abilitato al cloud"}') });
+    h.seed(CARD);
+    await settleTwoRounds(h);
+    expect(h.task(CARD).machineId).toBe(PC);
+    const h2 = harness({ cloudQuota: parseCloudQuota('{"ok":false,"why":"no cloud account"}'), pcOnline: false });
+    h2.seed(CARD);
+    await settleTwoRounds(h2);
+    expect(h2.task(CARD).machineId).toBeNull();
   });
 
   it("(4) weekly verdict «over» (>= 90% or a reading older than 2 h): no cloud, the PC", async () => {
