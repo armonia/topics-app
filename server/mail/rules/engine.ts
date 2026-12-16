@@ -23,8 +23,9 @@ import type { StoredMessage } from "../inbox/store";
 import type { ChatWakeTarget } from "../waits/chat-wake";
 import { senderFits, senderVerified } from "../waits/store";
 import { chatMailText } from "./chat-text";
+import { skipsModel } from "./prefilter";
 import type { Classify } from "./classify";
-import { clearOwed, closeAction, listRules, messageFacts, oweMessages, owedMessages, pendingActions, planAction, planRow, sentIdsFor, type OwedMessage } from "./store";
+import { answersOwnMail, clearOwed, closeAction, listRules, messageFacts, oweMessages, owedMessages, pendingActions, planAction, planRow, sentIdsFor, type OwedMessage } from "./store";
 import { REPLY_RULE_ID, type MailRule, type RuleActionRow } from "./types";
 
 const BEAT_MS = 5_000;
@@ -98,7 +99,9 @@ export function createMailRules(options: RulesOptions) {
     for (const rule of rules) {
       if (rule.condition.messageClass && cls === undefined) {
         const classes = [...new Set(rules.map((candidate) => candidate.condition.messageClass).filter((c): c is string => !!c))];
-        cls = await options.classify(box, message, classes);
+        cls = skipsModel(message) ? null : await options.classify(box, message, classes);
+        // A reply to a mail the owner wrote is never suspicious: it stays an ordinary important mail.
+        if (cls === "suspicious" && answersOwnMail(db, message.mailbox, message.inReplyTo)) cls = "important";
       }
       if (!conditionFits(rule, box, message, cls ?? null)) continue;
       rule.actions.forEach((_, index) => { if (planAction(db, rule, message, index, now())) planned++; });
