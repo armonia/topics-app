@@ -86,6 +86,8 @@ export async function connectBrowserOnPc(
   for (const [k, v] of Object.entries(env)) if (v !== undefined) childEnv[k] = v;
   childEnv.PW_EXPOSE_PORTS = ports.join(",") || "9";
   delete childEnv.NODE_OPTIONS;
+  // The panel lives for hours: it must not hold the shared runs.lock that speed measurements wait on (card f2311940)
+  childEnv.PW_REMOTE_NO_RUNLOCK = "1";
   let logFd: number | "ignore" = "ignore";
   try {
     const lf = env.PW_OFFLOAD_LOG || path.join(os.homedir(), ".cache", "offload", "pw-offload.log");
