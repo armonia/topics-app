@@ -2110,9 +2110,11 @@ const NO_SESSION: &str = "No conversation found with session ID";
 /// and the WhatsApp store. So there the turn is refused, unless the operator declares the risk with
 /// `JC_ALLOW_UNCONFINED_GUESTS` (tests, or a machine with its own isolation).
 /// Il `--mcp-config` di un turno murato e i nomi dei server che wall.mjs ammette (`JARVIS_WALL_MCP`). Senza server è il
-/// `{"mcpServers": {}}` di sempre: da un gruppo, con gli MCP del proprietario, si leggerebbero le chat degli altri.
-/// I server vengono solo dalla regola del gruppo; uno fuori forma ferma il turno invece di sparire in silenzio.
-pub fn mcp_config(servers: &std::collections::BTreeMap<String, crate::rules::McpServer>) -> Result<(String, String), String> {
+/// `{"mcpServers": {}}` di sempre. Ogni server viene SOLO dalla regola del gruppo (config.json), mai dall'input di chi
+/// scrive: nome valido, solo `http`, solo https. Uno con `oauth` porta `Authorization: Bearer <gettone>` dal gettone di
+/// `tokens` (`mcp_with_tokens`): quella configurazione non va mai negli argomenti, il chiamante la scrive nel file del
+/// giro (`mcp_auth`).
+pub fn mcp_config(servers: &std::collections::BTreeMap<String, crate::rules::McpServer>, tokens: &std::collections::BTreeMap<String, String>) -> Result<(String, String), String> {
     if servers.is_empty() {
         return Ok(("{\"mcpServers\": {}}".into(), String::new()));
     }
@@ -2132,11 +2134,41 @@ pub fn mcp_config(servers: &std::collections::BTreeMap<String, crate::rules::Mcp
         if !s.url.starts_with("https://") || s.url.len() <= "https://".len() {
             return Err(format!("server MCP «{name}»: l'indirizzo deve essere https"));
         }
-        // la stessa forma del login una tantum: il token nel Portachiavi è legato a nome e configurazione del server
-        out.insert(name.clone(), json!({"type": "http", "url": s.url}));
+        let mut server = json!({"type": "http", "url": s.url});
+        if let Some(id) = &s.oauth {
+            if !crate::mcp_auth::valid_id(id) {
+                return Err(format!("server MCP «{name}»: gettone «{id}» non valido"));
+            }
+            let token = tokens.get(name).ok_or_else(|| format!("server MCP «{name}»: gettone non pronto"))?;
+            server["headers"] = json!({"Authorization": format!("Bearer {token}")});
+        }
+        out.insert(name.clone(), server);
     }
     let names = servers.keys().cloned().collect::<Vec<_>>().join(",");
     Ok((json!({"mcpServers": out}).to_string(), names))
+}
+
+/// I server del turno e i gettoni d'accesso di quelli con `oauth` (nome → gettone). Chi ha `oauth` e non ha un gettone
+/// valido per il turno (login mai fatto, rinnovo rifiutato, rete) resta fuori, e il turno parte senza (una riga nel
+/// registro del motore). Gli altri server non cambiano.
+pub async fn mcp_with_tokens(servers: &std::collections::BTreeMap<String, crate::rules::McpServer>) -> (std::collections::BTreeMap<String, crate::rules::McpServer>, std::collections::BTreeMap<String, String>) {
+    let mut out = servers.clone();
+    let mut tokens = std::collections::BTreeMap::new();
+    for (name, s) in servers {
+        let Some(id) = s.oauth.clone() else { continue };
+        // il gettone dura un'ora: rinnovato se ne resta meno di 55 minuti, così copre il turno quasi sempre
+        let res = tokio::task::spawn_blocking(move || crate::mcp_auth::fresh_access(&id, 55 * 60, &crate::mcp_auth::refresh_over_http)).await.unwrap_or_else(|e| Err(e.to_string()));
+        match res {
+            Ok(token) => {
+                tokens.insert(name.clone(), token);
+            }
+            Err(e) => {
+                eprintln!("server MCP «{name}» fuori da questo turno: {e}");
+                out.remove(name);
+            }
+        }
+    }
+    (out, tokens)
 }
 
 /// La cartella di lavoro dei turni murati di una chat: `<stato>/guest/<canale>-<chat>`. È la cwd del turno e l'unica
@@ -2430,7 +2462,11 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     let mut sandbox_profile = None;
     // solo nel muro: un turno che non è murato non passa di qui, e se passasse resterebbe senza MCP
     let none = Default::default();
-    let (mcp, mcp_names) = mcp_config(if t.meta.walled { &t.meta.mcp } else { &none })?;
+    let (servers, tokens) = if t.meta.walled { mcp_with_tokens(&t.meta.mcp).await } else { (none, Default::default()) };
+    let (mcp, mcp_names) = mcp_config(&servers, &tokens)?;
+    // con un gettone la configurazione va nel file del giro (`<giro>/mcp.json`, lo legge solo il sandbox di claude),
+    // scritto dopo `claim`: negli argomenti la leggerebbe ogni processo dell'utente, il Bash dell'ospite compreso
+    let mut mcp_file: Option<(PathBuf, String)> = None;
     if t.meta.walled {
         // the real path: claude's sandbox and node compare real paths, and a hook command through a link (a state folder
         // under /tmp, i.e. /private/tmp) failed to load wall.mjs, so the hook failed without blocking (16/12)
@@ -2498,6 +2534,9 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
             .iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" ") + " || exit 2";
         settings["hooks"] = json!({"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook}]}]});
         reap_mark = Some(mark.display().to_string());
+        if !tokens.is_empty() {
+            mcp_file = Some((profile.with_file_name("mcp.json"), mcp.clone()));
+        }
         sandbox_profile = Some((profile, claude_real, gcfg));
     }
     let mut args: Vec<String> = ["-p", "--output-format", "json", "--model", &model(cfg, t.meta), "--dangerously-skip-permissions",
@@ -2512,7 +2551,13 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
         args.extend(["--max-budget-usd".into(), format!("{:.2}", cfg.guest_budget_usd)]);
     }
     // nessun MCP, salvo i server della regola del gruppo (`mcp_config`): da un gruppo si leggerebbero le chat degli altri
-    args.extend(["--mcp-config".into(), mcp, "--settings".into(), settings.to_string()]);
+    let mcp_arg = match &mcp_file {
+        Some((f, _)) => f.display().to_string(),
+        None if tokens.is_empty() => mcp,
+        // un gettone senza il sandbox che apre il file del giro (fuori da macOS): niente server con gettone
+        None => return Err("server MCP con gettone senza sandbox: il gettone resterebbe negli argomenti".into()),
+    };
+    args.extend(["--mcp-config".into(), mcp_arg, "--settings".into(), settings.to_string()]);
     // il Bash dell'agente eredita il turno: `send` sa a quale chat rispondere (03/11: senza, gli ospiti restavano senza risposta)
     let env = [("JARVIS_TURN_ID", t.id.to_string()), ("JARVIS_TURN_CHANNEL", t.channel.into()), ("JARVIS_TURN_CHAT", t.chat.into()), ("JARVIS_TURN_THREAD", t.thread.unwrap_or("").into()),
         ("JARVIS_ORIGIN_TOPIC_ID", origin_topic_id(&home, t.key, t.meta.owner, t.chat_type)),
@@ -2554,6 +2599,9 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     // durante un ritorno a un binario di prima il turno non parte (resta in coda e lo prende chi riparte); un giro in più
     // sì, e il ritorno lo aspetta. La cartella c'è prima del controllo: chi lo passa, `staccati` lo vede
     crate::detach_run::claim(&home.join("runs"), &dir, follow.is_none()).await;
+    if let Some((f, text)) = &mcp_file {
+        crate::mcp_auth::write_private(f, text)?;
+    }
     update_json(&inflight_file, |m: &mut HashMap<String, String>| {
         m.insert(key.clone(), plan.id.clone());
     });
@@ -2562,9 +2610,16 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
         Ok(mut run) => run.wait().await,
         Err(e) => {
             drop_inflight(&inflight_file, &key, &dir);
+            if let Some((f, _)) = &mcp_file {
+                let _ = std::fs::remove_file(f);
+            }
             return Err(format!("motore non avviato: {e}"));
         }
     };
+    // il gettone del giro non resta sul disco oltre il giro
+    if let Some((f, _)) = &mcp_file {
+        let _ = std::fs::remove_file(f);
+    }
     match complete(&out) {
         Some(res) => {
             report_usage(cfg, t, &key, &res);
@@ -2922,16 +2977,24 @@ pub(crate) mod tests {
     fn mcp_config_is_empty_by_default_and_takes_only_https_servers() {
         use crate::rules::McpServer;
         use std::collections::BTreeMap;
-        assert_eq!(mcp_config(&BTreeMap::new()).unwrap(), ("{\"mcpServers\": {}}".to_string(), String::new()));
-        let http = |url: &str| McpServer { kind: "http".into(), url: url.into() };
+        let none = BTreeMap::new();
+        assert_eq!(mcp_config(&BTreeMap::new(), &none).unwrap(), ("{\"mcpServers\": {}}".to_string(), String::new()));
+        let http = |url: &str| McpServer { kind: "http".into(), url: url.into(), oauth: None };
         let two = BTreeMap::from([("crm".to_string(), http("https://a.example/mcp")), ("b-2".to_string(), http("https://b.example/mcp"))]);
-        let (cfg, names) = mcp_config(&two).unwrap();
+        let (cfg, names) = mcp_config(&two, &none).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&cfg).unwrap(), json!({"mcpServers": {"crm": {"type": "http", "url": "https://a.example/mcp"}, "b-2": {"type": "http", "url": "https://b.example/mcp"}}}));
         assert_eq!(names, "b-2,crm");
         for (name, server) in [("a__b", http("https://x.example/")), ("_a", http("https://x.example/")), ("a,b", http("https://x.example/")), ("", http("https://x.example/")),
-            ("crm", http("http://x.example/")), ("crm", http("https://")), ("crm", McpServer { kind: "stdio".into(), url: "https://x.example/".into() })] {
-            assert!(mcp_config(&BTreeMap::from([(name.to_string(), server.clone())])).is_err(), "{name} {server:?}");
+            ("crm", http("http://x.example/")), ("crm", http("https://")), ("crm", McpServer { kind: "stdio".into(), url: "https://x.example/".into(), oauth: None }),
+            ("crm", McpServer { oauth: Some("../x".into()), ..http("https://x.example/") })] {
+            assert!(mcp_config(&BTreeMap::from([(name.to_string(), server.clone())]), &none).is_err(), "{name} {server:?}");
         }
+        // with OAuth: the header carries the token of the turn; without a ready token the config is refused
+        let crm = BTreeMap::from([("crm".to_string(), McpServer { oauth: Some("crm-collaudo".into()), ..http("https://a.example/mcp") })]);
+        assert!(mcp_config(&crm, &none).is_err());
+        let (cfg, names) = mcp_config(&crm, &BTreeMap::from([("crm".to_string(), "tok".to_string())])).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&cfg).unwrap(), json!({"mcpServers": {"crm": {"type": "http", "url": "https://a.example/mcp", "headers": {"Authorization": "Bearer tok"}}}}));
+        assert_eq!(names, "crm");
     }
 
     /// Le `paths` di un gruppo: mai dove gira codice fuori dal muro né dove stanno le configurazioni (14/12, il 904 di

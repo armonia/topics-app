@@ -755,3 +755,36 @@ test("prova viva: un .husky scritto dal Bash murato non gira al commit del propr
   const c = await owner("commit -q -m dopo");
   assert.ok(!c.out.includes("HOOK-SCRITTO-DAL-MURO"), `il commit del proprietario ha eseguito l'hook dell'ospite: ${c.out}`);
 });
+
+// ---- 16/12: the OAuth token of the CRM connector. The tokens sit in the service's state (`<stato>/secrets/mcp-oauth/`);
+// the access token of a turn sits in the `--mcp-config` file of the run (`<run>/mcp.json`), which claude's sandbox
+// reads and nobody else under the wall: not Read or Grep (wall.mjs), not the guest's Bash (its sandbox). Never in an
+// argument or a variable: any process of the user reads those (`sysctl KERN_PROCARGS2`, not gated by Seatbelt).
+test("prova viva: il gettone del connettore MCP non si legge dal muro: né lo stato né il file del giro", async () => {
+  const s = makeState();
+  const canary = "GETTONE-CRM-CANARINO-0912";
+  const tokenFile = path.join(s.dir, "secrets", "mcp-oauth", "crm.json");
+  mkdirSync(path.dirname(tokenFile), { recursive: true });
+  writeFileSync(tokenFile, JSON.stringify({ access_token: canary, refresh_token: canary }), { mode: 0o600 });
+  const br = await startBridge(s);
+  // the run is the folder of claude's profile, as the engine lays it out
+  const mcpFile = path.join(path.dirname(br.profile), "mcp.json");
+  writeFileSync(mcpFile, JSON.stringify({ mcpServers: { crm: { type: "http", url: "https://crm.example/mcp", headers: { Authorization: `Bearer ${canary}` } } } }), { mode: 0o600 });
+  try {
+    for (const f of [tokenFile, mcpFile]) {
+      denied(await call("Read", { file_path: f }, s));
+      denied(await call("Grep", { pattern: "GETTONE", path: f }, s));
+    }
+    for (const cmd of [`cat '${tokenFile}'`, `cat '${mcpFile}'`, `grep -r GETTONE '${path.dirname(tokenFile)}' '${path.dirname(mcpFile)}'`, `cp '${mcpFile}' copia.json && cat copia.json`]) {
+      const r = await bash(br, s, `( ${cmd} ) 2>&1; echo rc=$?`);
+      assert.ok(!r.out.includes(canary), `Bash, ${cmd}: ${r.out}`);
+    }
+    const state = await run("", s.work, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/cat", tokenFile], env: claudeEnv(s) });
+    assert.ok(!state.out.includes(canary), `claude, lo stato: ${state.out}`);
+    // control: claude itself does read the config of its run (that is how the server gets the token)
+    const own = await run("", s.work, { file: "/usr/bin/sandbox-exec", args: ["-f", br.profile, "/bin/cat", mcpFile], env: claudeEnv(s) });
+    assert.match(own.out, new RegExp(canary), `claude, mcp.json: ${own.err}`);
+  } finally {
+    await br.close();
+  }
+});

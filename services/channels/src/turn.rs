@@ -4080,7 +4080,7 @@ mod merge_tests {
         assert_ne!(mergeable(&base), mergeable(&Meta { denied: vec!["Bash".into()], ..guest(Some("sonnet")) }));
         assert_ne!(mergeable(&base), mergeable(&Meta { explicit_send_only: false, ..guest(Some("sonnet")) }));
         // i server MCP sono un permesso: un turno con il CRM non si unisce a uno senza, né a uno con un altro server
-        let crm = |url: &str| std::collections::BTreeMap::from([("crm".to_string(), crate::rules::McpServer { kind: "http".into(), url: url.into() })]);
+        let crm = |url: &str| std::collections::BTreeMap::from([("crm".to_string(), crate::rules::McpServer { kind: "http".into(), url: url.into(), oauth: None })]);
         assert_ne!(mergeable(&base), mergeable(&Meta { mcp: crm("https://a.example/mcp"), ..guest(Some("sonnet")) }), "senza MCP e con MCP sono due turni");
         assert_ne!(mergeable(&Meta { mcp: crm("https://a.example/mcp"), ..guest(Some("sonnet")) }), mergeable(&Meta { mcp: crm("https://b.example/mcp"), ..guest(Some("sonnet")) }));
         // anche le cartelle: un turno con una cartella in più non si unisce a uno senza
