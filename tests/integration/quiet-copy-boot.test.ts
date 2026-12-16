@@ -159,11 +159,11 @@ beforeAll(async () => {
 
   // The same for https, which is most real traffic: it reaches the proxy as a
   // CONNECT and Bun.serve must hand it to the recorder.
-  const probeTls = Bun.spawn(["bun", "-e", "fetch('https://probe.invalid/x').catch(() => {})"], {
+  const probeHttps = Bun.spawn(["bun", "-e", "fetch('https://probe.invalid/x').catch(() => {})"], {
     env: { PATH: process.env.PATH ?? "", HTTPS_PROXY: `http://127.0.0.1:${recorderPort}`, https_proxy: `http://127.0.0.1:${recorderPort}` },
     stdout: "pipe", stderr: "pipe",
   });
-  await probeTls.exited;
+  await probeHttps.exited;
   if (!hits.some((h) => h.startsWith("CONNECT ") && h.includes("probe.invalid:443"))) {
     throw new Error(`the recorder did not see the https CONNECT; saw ${JSON.stringify(hits)}`);
   }

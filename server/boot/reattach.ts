@@ -3,7 +3,8 @@
  */
 import { join } from "path";
 import { wakeVerdict, runningTaskOwnsTopic, stoppedSubagentChat, launchingChatCanWake } from "../lib/wake-adoption";
-import { riprendiTurniInterrotti, serverResumeRefusal, type CtxRipresa } from "../lib/ripresa-boot";
+import { riprendiTurniInterrotti, type CtxRipresa } from "../lib/ripresa-boot";
+import { serverResumeRefusal } from "../lib/resume-gate";
 import { holdUntilLabel, onProviderHold, configureProviderHoldStore, onPlanUsage, isProviderHeld } from "../lib/provider-hold";
 import { wireHoldToResume } from "../lib/provider-hold-broadcast";
 import { resolveStateDir } from "../lib/data-dir";
