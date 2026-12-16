@@ -55,13 +55,14 @@ const realStubCalls = () => stubCalls().filter((l) => !/ (--version|-v)$/.test(l
 function childEnv(dataDir: string, port: number, extra: Record<string, string>): Record<string, string> {
   const home = path.join(ROOT, "home");
   const proxy = `http://127.0.0.1:${recorderPort}`;
-  const dirs = [home, path.join(ROOT, "app-data"), path.join(ROOT, "topics-home"), path.join(ROOT, "public")];
+  // TMPDIR too: the resumed turn of the control writes its MCP config under tmpdir(), never the real /tmp.
+  const dirs = [home, path.join(ROOT, "app-data"), path.join(ROOT, "topics-home"), path.join(ROOT, "public"), path.join(ROOT, "tmp")];
   for (const d of dirs) fs.mkdirSync(d, { recursive: true });
   return {
     PATH: `${BIN}:${process.env.PATH ?? ""}`,
     NO_TLS: "1", BUN_PORT: String(port), PORT: String(port),
     DATA_DIR: dataDir, TOPICS_DATA_DIR: dataDir,
-    HOME: home, APP_DATA_DIR: dirs[1]!, TOPICS_HOME: dirs[2]!, TOPICS_PUBLIC_DIR: dirs[3]!,
+    HOME: home, APP_DATA_DIR: dirs[1]!, TOPICS_HOME: dirs[2]!, TOPICS_PUBLIC_DIR: dirs[3]!, TMPDIR: dirs[4]!,
     TOPICS_BROWSER_SWEEP: "0", TOPICS_DISABLE_PTY_BRIDGE: "1",
     TOPICS_PTY_SOCKET: path.join(ROOT, "pty.sock"),
     TOPICS_AI_BRIDGE: "0", TOPICS_AI_BRIDGE_SOCKET: path.join(ROOT, "ai.sock"),
