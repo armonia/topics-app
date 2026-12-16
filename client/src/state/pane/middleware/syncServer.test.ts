@@ -69,6 +69,7 @@ const {
   __stopServerSyncForTests: stopServerSync,
 } = await import("./syncServer");
 const { usePaneStore } = await import("../store");
+const { PANE_STORE_OWED_KEY } = await import("./storageKeys");
 
 // The literal key the server stores the pane snapshot under (a rename is a wire change).
 const PANE_STORE_REMOTE_KEY = "pane-store-v2";
@@ -548,16 +549,33 @@ describe("syncServer — re-arm the push after a WS drop", () => {
     originalFetch = (globalThis as unknown as { fetch?: typeof fetch }).fetch;
     (globalThis as unknown as { fetch: unknown }).fetch = () => Promise.reject(new Error("down"));
     editLocally();
+    const editedPaneId = `terminal:drop-${paneCounter}`;
+    // Wait for the thing: the owed marker is written on the edit itself.
+    await waitFor(() => localStorage.getItem(PANE_STORE_OWED_KEY) === "1");
     await sleep(5000);
     // The page dies: in-memory flags go, localStorage stays.
     stopServerSync();
     __resetInflightForTests();
     restoreFetch();
-    installCountingFetch();
+    const bodies: string[] = [];
+    originalFetch = (globalThis as unknown as { fetch?: typeof fetch }).fetch;
+    (globalThis as unknown as { fetch: unknown }).fetch = (url: string, init?: RequestInit): Promise<Response> => {
+      if (String(url).includes(PANE_STORE_REMOTE_KEY)) bodies.push(String(init?.body ?? ""));
+      return Promise.resolve(
+        new Response(JSON.stringify({ server_seq: 2000 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    };
+    // The boot: the server has hydrated us, sync starts and must find the debt.
+    markServerHydrated();
     initServerSync();
-    await import("node:os");
-    await sleep(20);
-    await waitFor(() => putCount >= 1);
-    expect(putCount).toBe(1);
+    await waitFor(() => bodies.length >= 1);
+    expect(bodies.length).toBe(1);
+    // The re-push carries the local edit.
+    expect(bodies[0]).toContain(editedPaneId);
+    // Landed: nothing is owed any more.
+    expect(localStorage.getItem(PANE_STORE_OWED_KEY)).toBeNull();
   }, TEST_CEILING_MS);
 });

@@ -206,7 +206,12 @@ async function putWithRetry(
     // Terminal, never retried — the body we hold is exactly the stale snapshot
     // the server just refused, so re-sending it can only fail again (or, if the
     // row settles, succeed at overwriting fresher state, which is the bug).
-    if (res.status === 409) return;
+    if (res.status === 409) {
+      // The server holds a newer row: the next hydrate/WS merge reconciles it,
+      // and re-pushing this stale snapshot at every boot would only 409 again.
+      if (timer === null) setOwed(false);
+      return;
+    }
     if (attempt < MAX_RETRIES) {
       await backoffDelay(attempt, signal);
       if (signal.aborted) return;
