@@ -265,7 +265,7 @@ function main(): number {
     );
     return NOT_MEASURED;
   }
-  console.log("\nAll four under budget.");
+  console.log("\nAll gestures under budget.");
   return 0;
 }
 
