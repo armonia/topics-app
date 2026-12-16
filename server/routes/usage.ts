@@ -24,7 +24,7 @@ import { getSessionConsumption } from "../services/session-consumption-wiring";
 import type { SessionUsageResponse } from "../../shared/usage-shapes";
 import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
-import { sharedProjectQuota, withLimits } from "../usage/project-quota";
+import { sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
 import { weeklyBudgetsRoute } from "./weekly-budgets";
 import { backfillCardActions, readCardActions } from "../usage/card-actions";
 import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
@@ -234,7 +234,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
     // question, see the header of this file).
     if (method === "GET" && pathname === "/api/usage/projects/quota") {
       try {
-        const reading = sharedProjectQuota(db);
+        const reading = await sharedProjectQuotaAsync(db);
+        if (!reading) return ctx.errorResponse(503, "Project quota is still being computed");
         const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...withLimits(db, reading.data) };
         return json(body);
       } catch (err) {
