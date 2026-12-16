@@ -2,6 +2,12 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.139 — 2026-12-16
+
+### Sotto il cofano
+- check-bloat (eccezioni scadute il 15/12) e dipendenze (semver) insieme, per sbloccare le PR (#3704)
+- intestazione del progetto aperto a filo della card, tre tessere allineate (#3698)
+
 ## 2.5.138 — 2026-12-15
 
 ### Sotto il cofano
