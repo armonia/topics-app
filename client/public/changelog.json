@@ -1,5 +1,58 @@
 [
   {
+    "version": "2.5.144",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "congela il baseline delle dipendenze dopo la correzione di semver (#3731)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/briny-atrium (card 6611de41) (#3739)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il cloud-first non perde la guardia sui file non committati e l'opt-out dei conti cloud (#3611) (#3724)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/idyllic-hatch (card e8165801) (#3742)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Project quota walk: skip re-stat of old transcripts (sync stall at the 5 minute sweep) (#3717)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "chiuse le righe NON PARITÀ di mailwatch (sospetta, conferma dubbia, registrazione, prefiltro) (#3714)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/prime-chisel (card 4bcc7bcf) (#3719)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.143",
     "date": "2026-12-16",
     "sections": {
