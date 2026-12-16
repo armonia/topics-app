@@ -90,10 +90,10 @@ test.describe("INK: click to ink on a seeded workspace", () => {
 
       // cmdk-open and cmdk-filter.
       const palette = page.getByTestId("command-palette");
-      const cmdkOpen: InkSample[] = [];
-      const cmdkFilter: InkSample[] = [];
+      const paletteOpen: InkSample[] = [];
+      const paletteFilter: InkSample[] = [];
       for (let i = 0; i < SAMPLES; i++) {
-        cmdkOpen.push(
+        paletteOpen.push(
           await measureInk(page, {
             gesture: "keydown",
             target: { selector: '[data-testid="command-palette"]' },
@@ -101,7 +101,7 @@ test.describe("INK: click to ink on a seeded workspace", () => {
           }),
         );
         await expect(palette).toBeVisible();
-        cmdkFilter.push(
+        paletteFilter.push(
           await measureInk(page, {
             gesture: "keydown",
             target: { selector: '[data-testid="command-palette"] [role="option"]', text: `Bulk topic ${i}0${i} ` },
@@ -116,8 +116,8 @@ test.describe("INK: click to ink on a seeded workspace", () => {
       for (const [key, samples] of Object.entries({
         "topic-open": openSamples,
         "topic-fresh": freshSamples,
-        "cmdk-open": cmdkOpen,
-        "cmdk-filter": cmdkFilter,
+        "cmdk-open": paletteOpen,
+        "cmdk-filter": paletteFilter,
       })) {
         const ms = samples.map((s) => s.ms);
         gestures[key] = {
