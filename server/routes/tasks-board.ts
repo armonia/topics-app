@@ -417,9 +417,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "PATCH") {
         const body = (await readJSON(req)) as any;
-        // Delegating the sight-ok is a person's switch: an agent must not be able to widen its own authority.
+        // Delegating the sight-ok is meant for a person: an agent must not widen its own authority. Limit: a local
+        // curl carrying the interface mark still passes (same known limit as comments, closed by secure signing).
         if (body?.delegateSightOk !== undefined && resolveRequestSigner(req, ctx.db).kind !== "human") {
-          return json({ error: "only a person can turn the delegated sight-ok on or off", code: "person_only" }, 403);
+          return json({ error: "the delegated sight-ok is meant to be switched by a person, not an agent", code: "person_only" }, 403);
         }
         // Più check del tetto: si dice, non si tronca. Il 12/08 una board ha
         // dichiarato i suoi sei gate, ne sono stati salvati cinque, e il
