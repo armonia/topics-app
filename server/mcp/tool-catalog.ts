@@ -554,6 +554,11 @@ export const TOOLS = [
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",
                     },
+                    approve_task_ids: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option.",
+                    },
                   },
                   required: ["label"],
                 },

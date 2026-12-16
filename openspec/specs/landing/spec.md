@@ -812,3 +812,35 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **WHEN** il land decide se la card è unita
 - **THEN** SHALL prima scaricare da origin main e la testa della PR; se il fetch fallisce la card SHALL restare in attesa e il land SHALL riprovare, senza dirla unita né aprire una PR nuova
 - **AND** se il commit della card è nella testa o nel commit di unione la card SHALL risultare unita; se ha commit nuovi oltre la PR unita NON SHALL risultare unita e quei commit SHALL andare su una PR nuova
+
+### Requirement: LAND-24 — L'ok a vista dato in chat vale sulla card, quello di un agente no
+
+Una domanda in chat (`ask_user_question`) SHALL poter nominare, su un'opzione,
+le card che sceglierla approva (`approve_task_ids`). Quando una PERSONA risponde
+al pannello scegliendo quell'opzione (richiesta dell'interfaccia senza
+credenziale d'agente), il server SHALL scrivere su ogni card in review nominata
+un commento firmato dalla persona, che cita la domanda, la risposta e la chat, e
+SHALL mandare la card al land come un «ok» scritto sulla card. La stessa risposta
+inviata con una credenziale d'agente NON SHALL scrivere niente sulla card.
+Un «ok» (un sì nudo) scritto sul thread di una card in review da un agente
+(credenziale d'agente o richiesta senza marchio d'interfaccia) SHALL essere
+rifiutato con 403 `agent_ok_refused`, senza salvarlo: la card SHALL restare in
+review e NON SHALL tornare all'agente, salvo una domanda aperta sulla card, di cui
+quel sì è la risposta.
+
+#### Scenario: la persona approva in chat
+- **GIVEN** una card in review e una domanda in chat con un'opzione che la nomina in `approve_task_ids`
+- **WHEN** la persona sceglie quell'opzione dal pannello
+- **THEN** la card SHALL avere un commento firmato dalla persona che cita la domanda
+- **AND** il land della card SHALL partire, e la card NON SHALL tornare in lavorazione
+
+#### Scenario: un agente risponde al pannello
+- **GIVEN** la stessa domanda
+- **WHEN** la risposta arriva con una credenziale d'agente
+- **THEN** sulla card NON SHALL esserci nessun commento nuovo né land
+
+#### Scenario: un agente scrive «ok» sulla card
+- **GIVEN** una card in review senza domande aperte
+- **WHEN** un agente scrive «ok» sul suo thread
+- **THEN** la richiesta SHALL essere rifiutata con 403 `agent_ok_refused` e niente salvato
+- **AND** la card SHALL restare in review, senza ripresa dell'agente
