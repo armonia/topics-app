@@ -16,7 +16,7 @@ Who produces the sessions: the user-level Claude Code hooks fire for every headl
 ### Lever applied: throwaway runs skip ai-memory
 Decision (reviewer): only throwaway runs (cwd in a system temp directory) stop reporting; worktree agents and project chats keep writing.
 - Repo: `applyAiMemoryOptOut` in `server/providers/claude/cli-launch.ts` sets `AI_MEMORY_SKIP=1` in the env of a spawn whose cwd is a temp directory. It is the single point, used by both the chat spawn and the one-shot spawn. Test: `server/providers/claude/ai-memory-optout.test.ts`.
-- User settings: the ai-memory hook commands in `~/.claude/settings.json` already start with `[ -n "$OPENCLAW_GATEWAY_PORT" ] ||`; the same guard now also has `[ -n "$AI_MEMORY_SKIP" ] ||` (9 commands). `--setting-sources` still includes `user`.
+- User settings: the ai-memory hook commands in `~/.claude/settings.json` already start with an environment guard; now they also start with `[ -n "$AI_MEMORY_SKIP" ] ||` (9 commands). `--setting-sources` still includes `user`.
 - Undo: remove the `[ -n "$AI_MEMORY_SKIP" ] ||` part from those commands (or restore the backup of the settings file), and drop the `applyAiMemoryOptOut` calls. Note: `ai-memory install-hooks --apply` rewrites the hook commands and would drop the guard: re-add it.
 
 ## Re-index after hand edits (watcher off)
