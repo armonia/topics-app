@@ -13,7 +13,7 @@
  * agent's own subprocess is a rule the agent enforces on itself.
  */
 import { randomUUID } from "node:crypto";
-import { httpJson, HttpAnswerError, type ParsedArgs } from "./topics-http";
+import { createOutageClock, httpJson, HttpAnswerError, type ParsedArgs } from "./topics-http";
 
 /**
  * The annotations, written out instead of imported from the dispatcher.
@@ -154,7 +154,7 @@ async function pollOutbound(
   let hold: string | undefined;
 
   let transportFailures = 0;
-  let firstFailureAt: number | null = null;
+  const outage = createOutageClock(now);
   for (let leg = 0; leg < maxLegs; leg++) {
     let body: OutboundLegResponse | null | undefined;
     try {
@@ -166,7 +166,7 @@ async function pollOutbound(
         fetchImpl,
       );
       transportFailures = 0;
-      firstFailureAt = null;
+      outage.reset();
     } catch (err) {
       // AN ANSWER IS NEVER RE-SENT. The file said so and did the opposite: a
       // status outside 2xx throws out of `httpJson` exactly like a lost socket,
@@ -181,8 +181,7 @@ async function pollOutbound(
       // A dropped socket is retried; a server that has been unreachable for the
       // whole grace window is reported.
       transportFailures++;
-      if (firstFailureAt === null) firstFailureAt = now();
-      const downMs = now() - firstFailureAt;
+      const downMs = outage.fail();
       if (downMs > transportGraceMs) {
         throw new Error(
           `${tool}: lost contact with topics-app for ${Math.round(downMs / 1000)}s over ${transportFailures} attempts (${err instanceof Error ? err.message : String(err)})`,
