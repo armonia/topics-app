@@ -1,3 +1,8 @@
+/**
+ * Which pull requests get the click-to-ink budget.
+ *
+ * @covers GATE-22
+ */
 import { describe, expect, it } from "bun:test";
 import { touchesInk } from "./ci-ink-scope.ts";
 
