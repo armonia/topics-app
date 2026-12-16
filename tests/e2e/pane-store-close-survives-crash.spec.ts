@@ -31,6 +31,14 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await resetPaneStore(ctx.request, [keepPane, closePane]);
       const seeded = await serverPaneIds();
       let page = await ctx.newPage();
+      // The close also travels to the server as a /ws frame (close-marker): with
+      // the server away nothing the page sends reaches it, while it can still
+      // hear the server.
+      await page.routeWebSocket(/\/ws$/, (ws) => {
+        const server = ws.connectToServer();
+        server.onMessage((message) => ws.send(message));
+        ws.onMessage(() => { /* outage: client frames are lost */ });
+      });
       // A pagehide beacon bypasses request routing and would deliver the close
       // as the page dies; with the server away it must fail like any other write.
       await page.addInitScript(() => {
