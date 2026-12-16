@@ -499,10 +499,15 @@ export function availableMemGB(
     // procfs answers from the kernel without a fork: microseconds, not a loop stop.
     const text = readMeminfo();
     const mb = text ? parseLinuxMemory(text) : null;
-    return mb == null ? null : mb / 1024;
+    return mb == null ? null : mibToGB(mb);
   }
   const out = run();
   return out ? parseVmStat(out).availGB : null;
+}
+
+/** procfs counts in KiB (read here as MiB); every other reading in this file is decimal GB, as `vm_stat` is priced. */
+function mibToGB(mib: number): number {
+  return (mib * 1_048_576) / 1e9;
 }
 
 function readProcMeminfoSync(): string | null {
@@ -649,7 +654,7 @@ async function probeLinuxMemory(readMeminfo: () => Promise<string | null>): Prom
   const mb = text ? parseLinuxMemory(text) : null;
   if (mb == null) return null;
   return {
-    availGB: mb / 1024,
+    availGB: mibToGB(mb),
     swapins: null,
     compressorPages: null,
     pageSize: null,
