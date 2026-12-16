@@ -3,6 +3,7 @@
  */
 import { basename, join } from "path";
 import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { AUTO_PREVIEW_DIR } from "../../shared/media-kind";
 import { worktreeTouchesInterface } from "../services/chat-preview-diff";
 import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync } from "fs";
@@ -358,7 +359,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
       const n = dispatcherSvc.sweepReviewPreviews();
       if (n) console.log(`[preview] spazzata d'avvio: ${n} card in review hanno di nuovo un'anteprima`);
     } catch (err) { console.error("[preview] spazzata delle anteprime in review fallita", err); }
-  }, 8_000).unref?.();
+  }, bootTimerDelay(8_000)).unref?.();
 
 
   setTimeout(() => {

@@ -35,6 +35,7 @@ import { computePresenceCounts } from "../services/profile-stats";
 import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
 import { legacyNodeCheckRoot, sweepScratch } from "../services/worktree-scratch";
 import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
 
@@ -245,7 +246,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
       // The sweep lands, pushes and asks `gh` about pull requests: quiet mode arms neither timer.
       if (quietSkip("auto-land sweep")) return;
-      setTimeout(sweep, 90_000).unref?.();
+      setTimeout(sweep, bootTimerDelay(90_000)).unref?.();
       setInterval(sweep, 10 * 60_000).unref?.();
     },
     // Main dentro il ramo PRIMA dei check, come fa il land prima di fondere: il

@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { buildSafeEnv, resolveCliPath } from "../providers/claude/cli-launch";
 import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { RESUME_PROMPT, runExternalLimitResume, type StoppedSession } from "../services/external-limit-resume";
 
 const EVERY_MS = 10 * 60_000;
@@ -32,5 +33,5 @@ export function startExternalLimitResume(deps: { appDataDir: string; knownSessio
     resume: resumeWithCli,
     log: (m) => console.log("[external-limit-resume] " + m),
   }).catch((err) => console.warn("[external-limit-resume] round failed:", (err as Error).message));
-  setTimeout(() => { round(); setInterval(round, EVERY_MS).unref?.(); }, 2 * 60_000).unref?.();
+  setTimeout(() => { round(); setInterval(round, EVERY_MS).unref?.(); }, bootTimerDelay(2 * 60_000)).unref?.();
 }

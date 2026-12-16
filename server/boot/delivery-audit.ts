@@ -19,12 +19,13 @@ import { defaultRunGit } from "../services/own-commits";
 import { readBranchLives, sweepFinishedBranchesOnOrigin } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterReattach } from "./scope";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
   const { HOLD_RECHECK_MS, activeStreams, auditWiring, broadcastToAll, ctx, dispatcherSvc, listSelectableProjectDirs, turnLedger, worktreeGc } = scope;
-  function scheduleHoldRecheck(): void {
+  function scheduleHoldRecheck(delay = HOLD_RECHECK_MS): void {
     const t = setTimeout(() => {
       void (async () => {
         try {
@@ -48,13 +49,13 @@ export function bootDeliveryAudit(scope: AfterReattach) {
           scheduleHoldRecheck();
         }
       })();
-    }, HOLD_RECHECK_MS);
+    }, delay);
     t.unref?.();
   }
 
   // Both rechecks ask the provider's usage endpoint and the account engine: quiet mode arms neither.
   const recheckHold = !quietSkip("provider hold recheck (usage endpoint)");
-  if (recheckHold) scheduleHoldRecheck();
+  if (recheckHold) scheduleHoldRecheck(bootTimerDelay(HOLD_RECHECK_MS));
 
   // A plan hold just set is asked to the account engine at once, not at the
   // next 90 s tick: a hold read off one spent account would otherwise stop
@@ -171,7 +172,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
 
 
   // Offset from the GC pass so the two git sweeps don't collide on the same repo.
-  const landingAuditBoot = setTimeout(runLandingAudit, 180_000);
+  const landingAuditBoot = setTimeout(runLandingAudit, bootTimerDelay(180_000));
 
   const landingAuditTimer = setInterval(runLandingAudit, LANDING_AUDIT_INTERVAL_MS);
 
@@ -246,7 +247,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   }
 
   if (!quietSkip("unpushed lands sweep (git push)")) {
-    setTimeout(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, 240_000).unref?.();
+    setTimeout(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, bootTimerDelay(240_000)).unref?.();
     setInterval(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, 10 * 60_000).unref?.();
   }
 

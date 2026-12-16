@@ -12,7 +12,18 @@
  * a recording forward proxy (HTTP(S)_PROXY) sees every outbound request, and
  * stub binaries on PATH (claude, codex, gh, ...) log every invocation.
  *
- *   a) quiet                      -> nothing outside, DB untouched
+ * The seed also configures what the boot gates act on, or they would have
+ * nothing to do and the test could not tell a gate from an idle server: a
+ * board with auto-dispatch on holding a MIRROR card (`node-run:`) and a normal
+ * card in todo plus a backlog card whose wake time has passed (the scheduler
+ * releases it, on the primary only), a licence with remote access plus a relay URL, and a paired
+ * node with a token at a non-loopback address. The relay speaks WebSocket,
+ * which Bun opens without the proxy variables, so the relay URL points at a
+ * second local recorder. In quiet mode the first delay of the boot timers is
+ * shortened (`TOPICS_TEST_BOOT_TIMER_MS`) so minute-long timers fire inside
+ * the watch window.
+ *
+ *   a) quiet                      -> nothing outside, DB and cards untouched
  *   b) not quiet, broken lease    -> not primary: no provider call, no CLI run
  *   c) CONTROL, no quiet, no lease -> today's behaviour: the turn IS resumed
  *      (without a red-able control a) and b) would prove nothing)
@@ -29,6 +40,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { PROJECT_ROOT, freePort, spawnedServerHostEnv, testTmpDir } from "./helpers";
 import { RESTART_INTERRUPTED_MARKER } from "../../server/lib/boot-partial-sweep";
+import { BOOT_TIMER_ENV } from "../../server/lib/boot-timer-delay";
+import { projectIdForPath } from "../../shared/board-base";
+import { generateKeyPairSync, sign } from "node:crypto";
 
 const ROOT = testTmpDir("quiet-copy-boot");
 const BIN = path.join(ROOT, "bin");
@@ -37,6 +51,18 @@ const SEED_DATA = path.join(ROOT, "seed-data");
 const STUBS = ["claude", "codex", "gh", "cloudflared", "ssh", "litestream", "tailscale", "curl", "jcode"];
 const PROVIDER_HOSTS = ["anthropic.com", "openai.com", "160.79.104.10"];
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[?::1\]?)(:\d+)?$/;
+const BOARD_REPO = path.join(ROOT, "board-repo");
+const NODE_ID = "quiet-copy-node";
+const NODE_URL = "http://10.255.255.1:3333";
+const MIRROR_KEY = "node-run:quiet-copy-mirror";
+// The quiet scenario caps every first boot-timer delay at 2 s and watches 13 s: the timers fire inside it.
+const QUIET_TIMER_MS = 2_000;
+const QUIET_WATCH_MS = 13_000;
+const issuer = generateKeyPairSync("ed25519");
+const issuerKey = (issuer.publicKey.export({ format: "der", type: "spki" }) as Buffer).subarray(-32).toString("base64");
+const cards = { mirror: "", normal: "", waking: "" };
+const relayHits: string[] = [];
+let relayRecorder: ReturnType<typeof Bun.serve> | null = null;
 
 const hits: string[] = [];
 let recorder: ReturnType<typeof Bun.serve> | null = null;
@@ -66,6 +92,9 @@ function childEnv(dataDir: string, port: number, extra: Record<string, string>):
     TOPICS_BROWSER_SWEEP: "0", TOPICS_DISABLE_PTY_BRIDGE: "1",
     TOPICS_PTY_SOCKET: path.join(ROOT, "pty.sock"),
     TOPICS_AI_BRIDGE: "0", TOPICS_AI_BRIDGE_SOCKET: path.join(ROOT, "ai.sock"),
+    // The licence below verifies against this key; the relay URL is the second recorder.
+    TOPICS_LICENSE_PUBKEYS: `quiet-test:${issuerKey}`,
+    TOPICS_RELAY_URL: `http://127.0.0.1:${relayRecorder?.port}`,
     HTTPS_PROXY: proxy, HTTP_PROXY: proxy, https_proxy: proxy, http_proxy: proxy,
     NO_PROXY: "localhost,127.0.0.1,::1", no_proxy: "localhost,127.0.0.1,::1",
     ...spawnedServerHostEnv(),
@@ -109,28 +138,64 @@ function countMessages(dir: string): number {
   const db = new Database(dbFile(dir), { readonly: true });
   try { return (db.query("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n; } finally { db.close(); }
 }
+/** The three seeded cards (id, status, claimed topic) and the number of card comments. */
+function boardState(dir: string) {
+  const db = new Database(dbFile(dir), { readonly: true });
+  try {
+    const rows = db.query("SELECT id, status, assigned_topic_id AS topic FROM tasks WHERE id IN (?, ?, ?) ORDER BY id").all(cards.mirror, cards.normal, cards.waking);
+    const comments = (db.query("SELECT COUNT(*) AS n FROM task_comments").get() as { n: number }).n;
+    return { cards: rows, comments };
+  } finally { db.close(); }
+}
 
-/** A fresh copy of the seeded DB folder, one per scenario. */
-function copySeed(name: string): string {
+/** A fresh copy of the seeded DB folder, one per scenario; `sql` adjusts the copy before boot. */
+function copySeed(name: string, sql?: string): string {
   const dir = path.join(ROOT, `copy-${name}`);
   fs.cpSync(SEED_DATA, dir, { recursive: true });
+  if (sql) { const db = new Database(dbFile(dir)); try { db.run(sql); } finally { db.close(); } }
   return dir;
 }
 
 /** Boot a scenario, let the post-listen resume chain run, stop, return what it saw. */
-async function scenario(name: string, extra: Record<string, string>) {
-  const dir = copySeed(name);
+async function scenario(name: string, extra: Record<string, string>, opts: { watchMs?: number; sql?: string } = {}) {
+  const dir = copySeed(name, opts.sql);
   const before = countMessages(dir);
+  const boardBefore = boardState(dir);
   hits.length = 0;
+  relayHits.length = 0;
   fs.writeFileSync(STUB_LOG, "");
   const b = await boot(dir, extra);
-  await Bun.sleep(10_000);
+  await Bun.sleep(opts.watchMs ?? 10_000);
   await stop(b);
   const report = {
-    outbound: outbound(), stubs: realStubCalls(), before, after: countMessages(dir), log: b.log(),
+    outbound: outbound(), relay: [...relayHits], stubs: realStubCalls(), before, after: countMessages(dir),
+    boardBefore, boardAfter: boardState(dir), log: b.log(),
   };
-  console.log(`[${name}] outbound=${JSON.stringify(report.outbound)} stubs=${JSON.stringify(report.stubs)} rows ${before}->${report.after}`);
+  console.log(`[${name}] outbound=${JSON.stringify(report.outbound)} relay=${JSON.stringify(report.relay)} stubs=${JSON.stringify(report.stubs)} rows ${before}->${report.after} board ${JSON.stringify(boardBefore)}->${JSON.stringify(report.boardAfter)}`);
   return report;
+}
+
+async function api(port: number, method: string, route: string, body: unknown): Promise<Record<string, unknown>> {
+  const res = await fetch(`http://127.0.0.1:${port}${route}`, {
+    method, headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${await res.text()}`);
+  return (await res.json()) as Record<string, unknown>;
+}
+
+/** A licence with remote access for this installation, signed by the test issuer (same shape as the real one). */
+function licenseFor(installationId: string): string {
+  const load = Buffer.from(JSON.stringify({ v: 1, iid: installationId, plan: "team", seats: 3, exp: 4_000_000_000_000 }), "utf8").toString("base64url");
+  return `${load}.${sign(null, Buffer.from(load, "ascii"), issuer.privateKey).toString("base64url")}`;
+}
+
+function gitInit(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "README.md"), "board of the quiet copy\n");
+  for (const args of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "seed"]]) {
+    const r = Bun.spawnSync(["git", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  }
 }
 const tail = (r: { log: string }) => r.log.split("\n").slice(-60).join("\n");
 
@@ -146,6 +211,10 @@ beforeAll(async () => {
     fetch(req) { hits.push(`${req.method} ${req.url}`); return new Response("blocked by test recorder", { status: 502 }); },
   });
   recorderPort = recorder.port as number;
+  relayRecorder = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(req) { relayHits.push(`${req.method} ${new URL(req.url).pathname}`); return new Response("blocked by test relay", { status: 502 }); },
+  });
 
   // Sanity: does Bun's fetch honour the proxy variables? If not, the whole
   // test is blind, so it fails here rather than passing for the wrong reason.
@@ -170,17 +239,31 @@ beforeAll(async () => {
   }
   hits.length = 0;
 
-  // Seed: boot once quiet, create a topic, stop, then plant a turn cut by a restart.
+  // Seed: boot once quiet, create a topic, a project board with three cards and auto-dispatch on,
+  // stop, then plant a turn cut by a restart, the mirror key, a paired node and the licence.
   fs.mkdirSync(SEED_DATA, { recursive: true });
+  gitInit(BOARD_REPO);
   const b = await boot(SEED_DATA, { TOPICS_QUIET: "1" });
-  const res = await fetch(`http://127.0.0.1:${b.port}/api/topics`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Copia quieta" }),
-  });
-  if (res.status !== 201) throw new Error(`create topic: ${res.status} ${await res.text()}`);
-  sessionKey = ((await res.json()) as { sessionKey: string }).sessionKey;
+  sessionKey = String((await api(b.port, "POST", "/api/topics", { name: "Copia quieta" })).sessionKey);
+  const project = await api(b.port, "POST", "/api/projects", { name: "quiet-board", path: BOARD_REPO });
+  const boardId = projectIdForPath(String(project.path));
+  cards.mirror = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card mirrored from the primary", status: "todo", kind: "product" })).id);
+  cards.normal = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card of this board", status: "todo", kind: "product" })).id);
+  cards.waking = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card that wakes up", status: "backlog", kind: "product" })).id);
+  await api(b.port, "PATCH", "/api/all-boards/settings", { autoDispatch: true });
   await stop(b);
 
+  const installationIdFile = [path.join(SEED_DATA, ".topics-secrets", "installation-id"), path.join(SEED_DATA, "installation-id")].find((f) => fs.existsSync(f));
+  if (!installationIdFile) throw new Error("the seed boot wrote no installation-id");
+  fs.writeFileSync(path.join(SEED_DATA, "license-token"), licenseFor(fs.readFileSync(installationIdFile, "utf8").trim()) + "\n");
+  fs.mkdirSync(path.join(SEED_DATA, "nodes"), { recursive: true });
+  fs.writeFileSync(path.join(SEED_DATA, "nodes", `${NODE_ID}.token`), "quiet-copy-node-token-0123456789\n", { mode: 0o600 });
+
   const db = new Database(dbFile(SEED_DATA));
+  const now = new Date().toISOString();
+  db.run("UPDATE tasks SET claude_task_id = ? WHERE id = ?", [MIRROR_KEY, cards.mirror]);
+  db.run("UPDATE tasks SET wake_at = ? WHERE id = ?", [new Date(Date.now() - 60_000).toISOString(), cards.waking]);
+  db.run("INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, base_url, created_at, updated_at) VALUES (?, 'quiet node', 'quiet-node.lan', '', '', '0.0.0', 'online', ?, ?, NULL, ?, ?, ?)", [NODE_ID, now, now, NODE_URL, now, now]);
   const at = (ago: number) => new Date(Date.now() - ago).toISOString();
   const blocks = JSON.stringify([
     { kind: "tool", toolCall: { id: "t-success", name: "bash", args: { command: "make" }, status: "success" } },
@@ -194,6 +277,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const c of children) if (c.exitCode === null) { c.kill("SIGKILL"); await c.exited; }
   recorder?.stop(true);
+  relayRecorder?.stop(true);
 });
 
 describe("a started copy of the production DB", () => {
@@ -204,18 +288,21 @@ describe("a started copy of the production DB", () => {
     expect(resumed).toBe(true);
   }, 90_000);
 
-  test("a) TOPICS_QUIET=1: nothing goes out, the DB is untouched", async () => {
-    const r = await scenario("quiet", { TOPICS_QUIET: "1" });
+  test("a) TOPICS_QUIET=1: nothing goes out, the DB and the cards are untouched", async () => {
+    const r = await scenario("quiet", { TOPICS_QUIET: "1", [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, { watchMs: QUIET_WATCH_MS });
     const quietLines = r.log.split("\n").filter((l) => l.includes("[quiet] "));
-    if (r.outbound.length || r.stubs.length || r.after !== r.before || !quietLines.length) console.log(tail(r));
+    if (r.outbound.length || r.relay.length || r.stubs.length || r.after !== r.before || !quietLines.length) console.log(tail(r));
     expect(quietLines.length).toBeGreaterThan(0);
     expect(r.outbound).toEqual([]);
+    expect(r.relay).toEqual([]);
     expect(r.stubs).toEqual([]);
     expect(r.after).toBe(r.before);
+    expect(r.boardAfter).toEqual(r.boardBefore);
   }, 90_000);
 
   test("b) not quiet, lease configured but broken: not primary, no provider call", async () => {
-    const r = await scenario("broken-lease", { TOPICS_PRIMARY_LEASE_BUCKET: "no-such-bucket" });
+    // A secondary rightly works the mirror cards its primary sends: auto-dispatch off keeps b about the resume alone.
+    const r = await scenario("broken-lease", { TOPICS_PRIMARY_LEASE_BUCKET: "no-such-bucket" }, { sql: "UPDATE app_settings SET auto_dispatch = 0" });
     const provider = r.outbound.filter((h) => PROVIDER_HOSTS.some((p) => h.includes(p)));
     const cli = r.stubs.filter((l) => /^(claude|codex) /.test(l));
     if (provider.length || cli.length || r.after !== r.before) console.log(tail(r));
