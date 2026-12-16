@@ -1335,8 +1335,12 @@ export function MessageList({
       const ready = (!currentLoadingRef.current || showsLocalCopyRows(topic.sessionKey)) && listPaintedAndWhole(el);
       const h = el.scrollHeight;
       const top = Math.round(el.scrollTop);
-      if (ready && h === ultimaH && top === ultimoTop) fermi += 1; else fermi = 0;
-      ultimaH = h;
+      // Still means the distance from the bottom holds, not that both numbers do: Virtuoso
+      // re-measures rows above the tail and corrects height and top by the same amount while
+      // the tail rows stay put on screen, so nothing visible moves (card a6139b10).
+      const fromBottom = h - top;
+      if (ready && fromBottom === ultimaH) fermi += 1; else fermi = 0;
+      ultimaH = fromBottom;
       ultimoTop = top;
       const trascorso = performance.now() - inizio;
       (((window as unknown as { __inkTrace?: number[][] }).__inkTrace) ??= []).push([Math.round(trascorso), ready ? 1 : 0, h, top, currentLoadingRef.current ? 1 : 0, fermi, (el.querySelector('[data-testid="virtuoso-item-list"]') as HTMLElement | null)?.style.visibility === 'hidden' ? 1 : 0, el.querySelectorAll('img:not([data-media-box])').length]); // TEMP-PROBE
