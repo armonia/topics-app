@@ -9,6 +9,7 @@ import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { applyJobQuota } from "./agent-job-quota";
 import { TERMINAL_SESSIONS_DDL } from "../db/test-schema";
 
@@ -27,8 +28,8 @@ function setup() {
   process.env.TOPICS_WORKTREES_DIR = root;
   process.env.TOPICS_JOB_QUOTA_DIR = join(base, "quota");
   const git = (cwd: string, ...args: string[]) =>
-    execFileSync("git", ["-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { stdio: "ignore" });
-  execFileSync("git", ["init", "-q", repo]);
+    execFileSync("git", ["-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { stdio: "ignore", env: gitEnv() });
+  execFileSync("git", ["init", "-q", repo], { env: gitEnv() });
   git(repo, "commit", "--allow-empty", "-qm", "init");
   const loose = join(root, "acme", "loose-wt");
   git(repo, "worktree", "add", "-q", "-b", "loose", loose);
