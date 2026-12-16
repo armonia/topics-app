@@ -20,7 +20,7 @@ import { releaseBootHoldForLease, startLeaseBootHold } from "./primary-boot-hold
 import type { PrimaryLease, PrimaryLeaseDeps } from "./primary-lease";
 import { isProcessAlive, LEASE_HOLDER_FILE, predecessorNonce, recordLeaseHolder } from "./primary-lease-instance";
 import type { PrimaryRole } from "./primary-role";
-import { nudgeResumeSoon } from "./resume-sweep-clock";
+import { primaryAcquired } from "./resume-gate";
 
 /** What the wiring hands to the lease it asks for. */
 export type LeaseHooks = Required<Pick<PrimaryLeaseDeps, "onAlarm" | "onAcquired" | "onRetired">> & Pick<PrimaryLeaseDeps, "predecessorNonce">;
@@ -36,7 +36,7 @@ export interface PrimaryLeaseWiringDeps {
   onHoldChange: (hold: PrimaryHoldStatus) => void;
   log?: (line: string) => void;
   alive?: (pid: number) => boolean;
-  /** Called once the lease is held and the boot wait released; defaults to an early resume sweep. */
+  /** Called once the lease is held and the boot wait released; defaults to starting the waiting wakes and an early resume sweep. */
   onPrimary?: () => void;
 }
 
@@ -52,8 +52,8 @@ export function wirePrimaryLease(deps: PrimaryLeaseWiringDeps): PrimaryLease | n
       if (lease) recordLeaseHolder(holderFile, lease.nonce, process.pid, log);
       deps.role.followLease({ epoch, machineId: deps.machineId });
       releaseBootHoldForLease();
-      // The cut turns waited for the lease (MACHINE-27): sweep them now, not at the next five-minute tick.
-      (deps.onPrimary ?? nudgeResumeSoon)();
+      // The cut turns and the chat wakes waited for the lease (MACHINE-27): now, not at the next five-minute tick.
+      (deps.onPrimary ?? primaryAcquired)();
     },
     onRetired: (by) => deps.role.followLease({ epoch: by.epoch, machineId: by.machineId }),
   });

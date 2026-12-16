@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { riprendiTurniInterrotti } from "./ripresa-boot";
-import { serverResumeRefusal } from "./resume-gate";
+import { primaryAcquired, serverResumeRefusal, whenResumeAllowed } from "./resume-gate";
 import { initPrimaryRole, releaseBootHold } from "./primary-role";
 import { QUIET_ENV } from "./quiet-mode";
 import { RESEND_COUNTS_DDL } from "../db/test-schema";
@@ -122,5 +122,43 @@ describe("MACHINE-27 the resume of cut turns on a copy of the DB", () => {
     expect((await sweep()).routed).toBe(0);
     lease.valid = true;
     expect((await sweep()).routed).toBe(1);
+  });
+});
+
+describe("MACHINE-27 the chat wakes follow the same rule", () => {
+  test("without the lease configured they start at once", () => {
+    liveRole(null);
+    let started = 0;
+    expect(whenResumeAllowed("test wakes", () => ++started)).toBe(1);
+    expect(started).toBe(1);
+  });
+
+  test("with the lease configured and not held they wait, and start when the lease is acquired", () => {
+    const lease = { valid: false };
+    liveRole(lease);
+    let started = 0;
+    const log = console.log; console.log = () => {};
+    try {
+      whenResumeAllowed("test wakes", () => ++started);
+      primaryAcquired();
+      expect(started).toBe(0);
+      lease.valid = true;
+      primaryAcquired();
+      expect(started).toBe(1);
+      primaryAcquired();
+      expect(started).toBe(1);
+    } finally { console.log = log; }
+  });
+
+  test("on a quiet copy they never start, lease or not", () => {
+    process.env[QUIET_ENV] = "1";
+    liveRole({ valid: true });
+    let started = 0;
+    const log = console.log; console.log = () => {};
+    try {
+      whenResumeAllowed("test wakes", () => ++started);
+      primaryAcquired();
+    } finally { console.log = log; }
+    expect(started).toBe(0);
   });
 });
