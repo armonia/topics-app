@@ -74,16 +74,9 @@ test.describe("floating browser window over a browser pane", () => {
     // the LEFT: the window floats at the bottom right, over the pane.
     await page.getByTestId("pane-add-menu-trigger").first().click();
     await page.getByTestId("pane-add-menu-browser").click();
-    const address = page
-      .locator('[data-browser-pane]:not([data-testid="topic-browser-window"] [data-browser-pane])')
-      .first()
-      .getByRole("textbox")
-      .first();
-    // The pane remounts once while the topic settles: retry the whole entry.
-    await expect(async () => {
-      await address.fill(PANE_URL, { timeout: 3_000 });
-      await address.press("Enter", { timeout: 3_000 });
-    }).toPass({ timeout: 20_000 });
+    // The stubbed context already reports its page, so no address is typed:
+    // the pane loads it by itself.
+    await expect(page.locator(`[data-browser-frame-for]:not([data-browser-frame-for="${ctx}"]) iframe`)).toBeAttached({ timeout: 15_000 });
 
     const row = page.locator(`[role="treeitem"][aria-label="${topicName}"]`).first();
     await row.click({ button: "right" });
