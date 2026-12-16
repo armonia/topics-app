@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.5.142",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "install rifiuta se il test del muro è rosso (#3716)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.141",
     "date": "2026-12-16",
     "sections": {
