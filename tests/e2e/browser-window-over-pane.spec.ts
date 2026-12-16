@@ -1,0 +1,103 @@
+import { test, expect } from "./fixtures/browser-v2.fixture";
+import { goToApp, openTopic } from "./helpers";
+import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { E2E_BASE } from "./helpers/test-server";
+import { hermetic } from "./fixtures/hermetic";
+
+hermetic(test);
+
+/**
+ * THE CHAT'S FLOATING BROWSER WINDOW SHOWS ITS PAGE, AND STILL COVERS A BROWSER PANE.
+ *
+ * Two frame layers: the page of a pane sits on the low one, the page of the
+ * floating window on one above the window. A single high layer would paint the
+ * pane's page over the window and its resize handles; a single low one hides
+ * the window's own page behind the window. The window is opened over a browser
+ * pane in the split, then the screen is asked who answers:
+ *  - the window's title bar (over the pane's page) answers itself, not a frame;
+ *  - the window's page answers a real mouse click, no keyboard.
+ *
+ * @covers CHAT-BROWSER-05
+ */
+const WIN_URL = "https://window-page.test/";
+const PANE_URL = "https://pane-page.test/";
+const PAGE = (label: string): string =>
+  `<!doctype html><body style="margin:0"><button id="go" style="width:100%;height:100%;font-size:32px" onclick="document.title='clicked'">${label}</button>`;
+
+test.describe("floating browser window over a browser pane", () => {
+  test.use({ viewport: { width: 1100, height: 760 } });
+  let topicId = "";
+  let topicName = "";
+  const ctx = `winpane-${Date.now()}`;
+
+  test.beforeAll(async ({ request }) => {
+    topicName = `win-over-pane-${Date.now()}`;
+    topicId = (await createTopic(request, topicName)).id;
+  });
+  test.afterAll(async ({ request }) => {
+    await closeAllBrowserContexts(request).catch(() => {});
+    if (topicId) await deleteTopic(request, topicId).catch(() => {});
+  });
+
+  test("the window's bar beats the pane's page, and a real click reaches the window's page", async ({ page, browserProcessPageV2, request }) => {
+    await resetPaneStore(request, [topicId]);
+    const res = await request.put(`${E2E_BASE}/api/ui-state/topic-browser:${topicId}`, {
+      ignoreHTTPSErrors: true,
+      data: {
+        mode: "exp", minPos: { right: 24, bottom: 24 }, expandedWidth: null,
+        tabs: [{ contextId: ctx, url: WIN_URL, title: "Window", openedBy: "agent" }],
+        activeContextId: ctx, promoted: [],
+      },
+    });
+    expect(res.ok()).toBeTruthy();
+
+    await browserProcessPageV2.mockBrowserWs({ framesPerSecond: 15 });
+    await browserProcessPageV2.mockBrowserContexts([]);
+    await browserProcessPageV2.mockRemoteBrowserPane({ connected: true, url: WIN_URL, title: "Window", hasScreenshot: true });
+    await page.route(/\/api\/browsers\/[^/]+$/, (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const id = new URL(route.request().url()).pathname.split("/").pop();
+      if (id === "framable") return route.fallback();
+      const url = id === ctx ? WIN_URL : PANE_URL;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url, title: "Page", connected: true }) });
+    });
+    await page.route(/\/api\/browsers\/framable/, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ framable: true }) }));
+    await page.route(`${WIN_URL}**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: PAGE("window page") }));
+    await page.route(`${PANE_URL}**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: PAGE("pane page") }));
+
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await openTopic(page, new RegExp(topicName));
+
+    // A browser pane in the split, with its page loaded.
+    await page.getByTestId("pane-add-menu-trigger").first().click();
+    await page.getByTestId("pane-add-menu-browser").click();
+    const address = page.locator("[data-browser-pane]").first().getByRole("textbox").first();
+    await address.fill(PANE_URL);
+    await address.press("Enter");
+
+    const win = page.locator('[data-testid="topic-browser-window"]');
+    await expect(win).toBeVisible({ timeout: 15_000 });
+    const winFrame = page.locator(`[data-browser-frame-for="${ctx}"] iframe`);
+    await expect(winFrame).toBeAttached({ timeout: 15_000 });
+    await expect(page.locator('[data-browser-frame-for]:not([data-browser-frame-for="' + ctx + '"]) iframe')).toBeAttached({ timeout: 15_000 });
+
+    // The window sits over the pane: its bar is where the pane's page is.
+    const bar = win.locator("> div").first();
+    const barBox = (await bar.boundingBox())!;
+    const hit = await page.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return { inWindow: !!el?.closest('[data-testid="topic-browser-window"]'), tag: el?.tagName ?? "" };
+    }, { x: barBox.x + barBox.width / 2, y: barBox.y + barBox.height / 2 });
+    expect(hit, "the window's bar answers, not the pane's page").toEqual({ inWindow: true, tag: expect.not.stringMatching(/IFRAME/) });
+
+    // A real mouse click in the window's page, no keyboard.
+    await page.screenshot({ path: "test-results/browser-window-page-visible.png" });
+    await winFrame.click({ timeout: 15_000 });
+    await expect.poll(
+      () => winFrame.evaluate((f) => (f as HTMLIFrameElement).contentDocument?.title ?? "").catch(() => ""),
+      { timeout: 10_000 },
+    ).toBe("clicked");
+  });
+});
