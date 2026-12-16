@@ -14,7 +14,7 @@ import { closeDatabase, getDatabase, initDatabase } from "../db";
 import type { AppContext, StoredMessage, Topic } from "../types";
 import { createChatMoveRoutes } from "./chat-move";
 import { moveChat, type ChatMoveDeps } from "../lib/chat-move";
-import { getSubagentBySessionKey, insertSubagent, isAdoptedChatSession } from "../lib/subagent-store";
+import { getSubagentBySessionKey, insertSubagent, isAdoptedSubagent } from "../lib/subagent-store";
 import { configureNativeSubagents, _resetNativeSubagents } from "../lib/native-subagents";
 import { configureSubagentRuntime } from "../lib/subagent-runtime";
 import type { SubAgentExitInfo } from "./subagent-exit";
@@ -176,7 +176,8 @@ describe("an adopted chat", () => {
     });
     const moved = moveChat(deps(), { kind: "person", label: "human" }, "hand", { parent: "coord" });
     expect(moved).toMatchObject({ ok: true, undo: { parent: null } });
-    expect(isAdoptedChatSession(getDatabase(), "topic:hand")).toBe(true);
+    const adopted = getSubagentBySessionKey(getDatabase(), "topic:hand");
+    expect(adopted && isAdoptedSubagent(getDatabase(), adopted.id)).toBe(true);
     expect(nativeSubagentToolPolicy("topic:hand")).toBeNull();
 
     messages.set("topic:hand", [

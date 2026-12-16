@@ -422,11 +422,6 @@ export function isAdoptedSubagent(db: Db, id: string): boolean {
   });
 }
 
-/** The same question asked by the chat's session key: an adopted chat is keyed by it like a native child. */
-export function isAdoptedChatSession(db: Db, sessionKey: string): boolean {
-  return attempt(false, () => db.query("SELECT 1 FROM subagents WHERE session_key = ? AND adopted_at IS NOT NULL LIMIT 1").get(sessionKey) != null);
-}
-
 /**
  * Put a chat that has no row under `parentSessionKey`. Born `retired`: it holds
  * no slot, and the next turn its chat opens sets it to work (`onNativeChildChatTurnStart`).

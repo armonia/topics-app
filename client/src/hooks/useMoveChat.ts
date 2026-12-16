@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useToast } from '../components/Shared/Toast';
+import { useT } from './useT';
 import { moveChatRequest, movedSentence, type ChatDestination } from '../lib/chatMove';
 import { familyLabelForPath } from '../lib/boardProjectsStore';
 import type { Topic } from '../types';
@@ -12,29 +13,30 @@ import type { Topic } from '../types';
  */
 export function useMoveChat(): (topic: Pick<Topic, 'id' | 'name'>, to: ChatDestination, parentName?: string | null) => Promise<boolean> {
   const toast = useToast();
+  const tr = useT();
   return useCallback(async (topic, to, parentName = null) => {
     try {
       const res = await moveChatRequest(topic.id, to);
       if (!res.changed) {
-        toast.info(`«${topic.name}» è già lì`);
+        toast.info(tr('chatMove.notice.alreadyThere', { name: topic.name }));
         return true;
       }
       const projectName = to.projectPath ? familyLabelForPath(to.projectPath) : null;
       // Moved into a project: it opens there, where the person sent it.
       const landed = res.topic.projectPath;
       if (to.projectPath && landed) window.dispatchEvent(new CustomEvent('topics:open-moved-chat', { detail: { topicId: topic.id, projectPath: landed } }));
-      toast.success(movedSentence(topic.name, to, parentName, projectName), 8000, {
-        label: 'Annulla',
+      toast.success(movedSentence(tr, topic.name, to, parentName, projectName), 8000, {
+        label: tr('chatMove.notice.undo'),
         onClick: () => {
           void moveChatRequest(topic.id, res.undo)
-            .then(() => toast.info(`«${topic.name}» è tornata dov'era`))
-            .catch((err: unknown) => toast.error(`Non riesco ad annullare: ${err instanceof Error ? err.message : String(err)}`));
+            .then(() => toast.info(tr('chatMove.notice.back', { name: topic.name })))
+            .catch((err: unknown) => toast.error(tr('chatMove.notice.undoFailed', { error: err instanceof Error ? err.message : String(err) })));
         },
       });
       return true;
     } catch (err) {
-      toast.error(`Non riesco a spostare «${topic.name}»: ${err instanceof Error ? err.message : String(err)}`);
+      toast.error(tr('chatMove.notice.moveFailed', { name: topic.name, error: err instanceof Error ? err.message : String(err) }));
       return false;
     }
-  }, [toast]);
+  }, [toast, tr]);
 }

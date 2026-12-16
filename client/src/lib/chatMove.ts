@@ -6,6 +6,8 @@
 import type { Topic } from '../types';
 import { request } from './apiBase';
 
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
 export type { ChatDestination } from '../../../shared/chat-move';
 import type { ChatDestination } from '../../../shared/chat-move';
 
@@ -46,11 +48,11 @@ export function chatsBelow(topics: Record<string, Pick<Topic, 'sessionKey' | 'su
   return out;
 }
 
-/** What the notice says about a move that went through. */
-export function movedSentence(name: string, to: ChatDestination, parentName: string | null, projectName: string | null): string {
-  if (to.parent === null && to.projectPath === undefined) return `«${name}» ora è da sola`;
-  if (typeof to.parent === 'string') return `«${name}» ora è sotto «${parentName ?? 'la chat'}»`;
-  if (to.projectPath) return `«${name}» ora è nel progetto ${projectName ?? to.projectPath}`;
-  if (to.projectPath === null) return `«${name}» ora è fuori dai progetti`;
-  return `«${name}» è tornata dov'era`;
+/** What the notice says about a move that went through, in the language `tr` speaks. */
+export function movedSentence(tr: Translate, name: string, to: ChatDestination, parentName: string | null, projectName: string | null): string {
+  if (to.parent === null && to.projectPath === undefined) return tr('chatMove.notice.alone', { name });
+  if (typeof to.parent === 'string') return tr('chatMove.notice.under', { name, parent: parentName ?? tr('chatMove.notice.theChat') });
+  if (to.projectPath) return tr('chatMove.notice.inProject', { name, project: projectName ?? to.projectPath });
+  if (to.projectPath === null) return tr('chatMove.notice.outOfProjects', { name });
+  return tr('chatMove.notice.back', { name });
 }

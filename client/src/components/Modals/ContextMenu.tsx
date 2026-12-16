@@ -178,10 +178,10 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
             <MenuItem icon={LayoutPanelLeft} label={tr('tab.menu.layout')} trailing={ChevronRight} onClick={() => setSubMenu('layout')} />
           )}
           {canMove && (
-            <MenuItem icon={FolderInput} label="Sposta" trailing={ChevronRight} onClick={() => setSubMenu('move')} />
+            <MenuItem icon={FolderInput} label={tr('chatMove.menu.move')} trailing={ChevronRight} onClick={() => setSubMenu('move')} />
           )}
           {canMove && parentKey && (
-            <MenuItem icon={Unlink} label="Stacca" onClick={() => moveTo({ parent: null })} />
+            <MenuItem icon={Unlink} label={tr('chatMove.menu.detach')} onClick={() => moveTo({ parent: null })} />
           )}
           {!topic.isGlobalOrchestrator && <>
             <div className="border-t border-app-border my-1" />
@@ -218,39 +218,39 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
 
       {subMenu === 'move' && moveTargets && (
         <div className="py-1 max-w-[320px]" data-testid="chat-move-menu">
-          <div className="px-3 pt-2 pb-1 text-mini font-semibold text-app-text-muted">Sposta «{topic.name}»</div>
+          <div className="px-3 pt-2 pb-1 text-mini font-semibold text-app-text-muted">{tr('chatMove.picker.title', { name: topic.name })}</div>
           <div className="px-3 pb-2">
             <input
               autoFocus
               type="text"
               value={moveFilter}
-              placeholder="Cerca una chat o un progetto"
-              aria-label="Cerca una chat o un progetto"
+              placeholder={tr('chatMove.picker.search')}
+              aria-label={tr('chatMove.picker.search')}
               onChange={(e) => setMoveFilter(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
               className="w-full px-2 py-1.5 border border-app-border-light rounded-lg text-compact focus:outline-none focus:ring-2 focus:ring-primary bg-surface dark:bg-elevated text-app-text"
             />
           </div>
           {parentKey && (
-            <MenuItem icon={Unlink} label="Stacca: torna da sola" onClick={() => moveTo({ parent: null })} />
+            <MenuItem icon={Unlink} label={tr('chatMove.picker.detach')} onClick={() => moveTo({ parent: null })} />
           )}
-          <div className="px-3 pt-1 pb-1 text-mini text-app-text-muted">Sotto una chat</div>
+          <div className="px-3 pt-1 pb-1 text-mini text-app-text-muted">{tr('chatMove.picker.underChat')}</div>
           {moveChats.slice(0, MOVE_LIST_MAX).map((t) => (
             <MenuItem key={t.id} icon={CornerDownRight} label={t.name} onClick={() => moveTo({ parent: t.sessionKey }, t.name)} />
           ))}
-          {moveChats.length === 0 && <div className="px-3 py-1 text-compact text-app-text-tertiary">Nessuna chat</div>}
+          {moveChats.length === 0 && <div className="px-3 py-1 text-compact text-app-text-tertiary">{tr('chatMove.picker.noChats')}</div>}
           {moveChats.length > MOVE_LIST_MAX && (
-            <div className="px-3 py-1 text-compact text-app-text-tertiary">Altre {moveChats.length - MOVE_LIST_MAX}: scrivi per cercarle</div>
+            <div className="px-3 py-1 text-compact text-app-text-tertiary">{tr('chatMove.picker.more', { n: moveChats.length - MOVE_LIST_MAX })}</div>
           )}
           {moveProjects.length > 0 && <>
             <div className="border-t border-app-border my-1" />
-            <div className="px-3 pt-1 pb-1 text-mini text-app-text-muted">In un progetto</div>
+            <div className="px-3 pt-1 pb-1 text-mini text-app-text-muted">{tr('chatMove.picker.inProject')}</div>
             {moveProjects.slice(0, MOVE_LIST_MAX).map(([path, name]) => (
               <MenuItem key={path} icon={Folder} label={name} onClick={() => moveTo({ projectPath: path })} />
             ))}
           </>}
           {topic.projectPath && (
-            <MenuItem icon={MessageSquare} label="Fuori dai progetti" onClick={() => moveTo({ projectPath: null })} />
+            <MenuItem icon={MessageSquare} label={tr('chatMove.picker.outOfProjects')} onClick={() => moveTo({ projectPath: null })} />
           )}
         </div>
       )}
