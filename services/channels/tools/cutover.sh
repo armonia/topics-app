@@ -309,7 +309,7 @@ install|installa)
   if [ -z "${JC_NEW:-}" ] && [ -z "${JC_DA_CARTELLA:-}" ]; then
     echo "install dalla cartella di lavoro rifiutato: usa tools/publish.sh [commit] (compila un commit pulito). Override: JC_DA_CARTELLA=\"motivo\"" >&2; exit 1
   fi
-  NEW=${JC_NEW:-$REPO/target/release/jarvis-channels}
+  NEW=${JC_NEW:-${CARGO_TARGET_DIR:-$REPO/target}/release/jarvis-channels}
   # install non compila: senza `cargo build --release` prima, rimetteva in servizio il binario di ore prima e diceva
   # «installato» (16/11, fix dei gruppi Discord dato per installato e non lo era). Un sorgente più nuovo del binario ferma tutto
   fresh_check "$NEW" || exit 1
@@ -685,7 +685,7 @@ unpack|spacchetta)
   # il binario che install metterebbe in servizio, e che sia fresco, si controlla PRIMA di estrarre: dopo, lo stato sarebbe
   # già al suo posto e il ruolo scritto, con un install che esce 1 e nessun servizio riavviato (Difetto 3 del 30/11).
   # Sul Mac del ritorno JC_NEW è una copia fresca del binario che il Mac già esegue (cp senza -p: data di adesso)
-  UNPACK_BIN=${JC_NEW:-$REPO/target/release/jarvis-channels}
+  UNPACK_BIN=${JC_NEW:-${CARGO_TARGET_DIR:-$REPO/target}/release/jarvis-channels}
   [ -x "$UNPACK_BIN" ] || { echo "manca il binario: cargo build --release"; exit 1; }
   fresh_check "$UNPACK_BIN" || exit 1
   ARC=${2:?archivio}
