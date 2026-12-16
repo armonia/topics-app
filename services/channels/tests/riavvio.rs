@@ -1229,9 +1229,9 @@ fn install_writes_the_guest_paths_into_the_config_in_service_or_changes_nothing(
     let c = Cutover::new("paths");
     let state = c.bin().parent().unwrap().to_path_buf();
     // the config in service, with a rule added after the list was written ("nuova") and its own format (no final newline)
-    let config = "{\n  \"channels\": {\n    \"discord\": {}\n  },\n  \"rules\": {\n    \"groups\": [\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"1\",\n        \"system\": \"gruppo uno\"\n      },\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"nuova\"\n      }\n    ]\n  }\n}";
+    let config = "{\n  \"channels\": {\n    \"discord\": {}\n  },\n  \"rules\": {\n    \"groups\": [\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"1\",\n        \"system\": \"gruppo uno\"\n      },\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"nuova\"\n      },\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"crm\",\n        \"mcp\": {\n          \"crm\": {\n            \"type\": \"http\",\n            \"url\": \"https://crm.example/mcp\",\n            \"oauth\": \"crm-collaudo\"\n          }\n        }\n      }\n    ]\n  }\n}";
     std::fs::write(state.join("config.json"), config).unwrap();
-    std::fs::write(state.join("guest-paths.json"), r#"{"rules": [{"channel": "discord", "chat": "1", "paths": ["~/Projects/uno"]}]}"#).unwrap();
+    std::fs::write(state.join("guest-paths.json"), r#"{"rules": [{"channel": "discord", "chat": "1", "paths": ["~/Projects/uno"]}, {"channel": "discord", "chat": "crm", "paths": ["~/Projects/crm"]}]}"#).unwrap();
     let out = c.run(&["install"]);
     assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let now: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(state.join("config.json")).unwrap()).unwrap();
@@ -1240,6 +1240,9 @@ fn install_writes_the_guest_paths_into_the_config_in_service_or_changes_nothing(
     assert_eq!(groups[0]["system"], "gruppo uno");
     assert_eq!(groups[1]["chat"], "nuova", "the rule added after the list stays");
     assert_eq!(now["channels"], serde_json::json!({"discord": {}}));
+    // the CRM connector of its channel survives the install that writes the paths (16/12)
+    assert_eq!(groups[2]["mcp"], serde_json::json!({"crm": {"type": "http", "url": "https://crm.example/mcp", "oauth": "crm-collaudo"}}), "the install dropped the group's MCP server");
+    assert_eq!(groups[2]["paths"], serde_json::json!(["~/Projects/crm"]));
     let copies: Vec<_> = std::fs::read_dir(&state).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("config.json.prima-paths-")).collect();
     assert_eq!(copies.len(), 1, "the config in service stays as a dated copy");
     assert_eq!(std::fs::read_to_string(copies[0].path()).unwrap(), config);
