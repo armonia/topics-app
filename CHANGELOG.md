@@ -2,6 +2,19 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.144 — 2026-12-16
+
+### Correzioni
+- congela il baseline delle dipendenze dopo la correzione di semver (#3731)
+
+### Sotto il cofano
+- topics/briny-atrium (card 6611de41) (#3739)
+- il cloud-first non perde la guardia sui file non committati e l'opt-out dei conti cloud (#3611) (#3724)
+- topics/idyllic-hatch (card e8165801) (#3742)
+- Project quota walk: skip re-stat of old transcripts (sync stall at the 5 minute sweep) (#3717)
+- chiuse le righe NON PARITÀ di mailwatch (sospetta, conferma dubbia, registrazione, prefiltro) (#3714)
+- topics/prime-chisel (card 4bcc7bcf) (#3719)
+
 ## 2.5.143 — 2026-12-16
 
 ### Sotto il cofano
