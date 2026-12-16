@@ -243,6 +243,7 @@ interface MessageListProps {
   footerStrips?: ReactNode;
 }
 
+if (typeof window !== 'undefined') window.addEventListener('pointerdown', () => { (window as unknown as { __ptr?: number }).__ptr = performance.now(); }, true); // TEMP-PROBE
 export function MessageList({
   isMobile,
   topic,
@@ -1341,7 +1342,7 @@ export function MessageList({
       if (ready && fromBottom === ultimaH) fermi += 1; else fermi = 0;
       ultimaH = fromBottom;
       const trascorso = performance.now() - inizio;
-      (((window as unknown as { __inkTrace?: number[][] }).__inkTrace) ??= []).push([Math.round(trascorso), ready ? 1 : 0, h, top, currentLoadingRef.current ? 1 : 0, fermi, (el.querySelector('[data-testid="virtuoso-item-list"]') as HTMLElement | null)?.style.visibility === 'hidden' ? 1 : 0, el.querySelectorAll('img:not([data-media-box])').length]); // TEMP-PROBE
+      (((window as unknown as { __inkTrace?: number[][] }).__inkTrace) ??= []).push([Math.round(performance.now() - ((window as unknown as { __ptr?: number }).__ptr ?? 0)), Math.round(trascorso), ready ? 1 : 0, h, top, currentLoadingRef.current ? 1 : 0, fermi, (el.querySelector('[data-testid="virtuoso-item-list"]') as HTMLElement | null)?.style.visibility === 'hidden' ? 1 : 0, el.querySelectorAll('img:not([data-media-box])').length]); // TEMP-PROBE
       if (fermi >= LIST_REVEAL_STABLE_FRAMES || trascorso > LIST_REVEAL_HARD_CAP_MS) {
         setListSettled(true);
         return;
