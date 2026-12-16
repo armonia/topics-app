@@ -44,8 +44,12 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       // Every write dies, not only the pane-store PUT: a browser close also
       // travels as a tombstone write and a context DELETE that would otherwise
       // let the server drop the pane without ever seeing the pane-store push.
+      const blocked: string[] = [];
       await ctx.route(/\/api\//, async (route) => {
-        if (route.request().method() !== "GET") return down(route);
+        if (route.request().method() !== "GET") {
+          blocked.push(`${route.request().method()} ${route.request().url()}`);
+          return down(route);
+        }
         return route.continue();
       });
 
@@ -61,7 +65,8 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await page.close({ runBeforeUnload: false });
 
       // Cause check: the server never heard about the close.
-      expect(await serverPaneIds()).toContain(closePane);
+      const heldByServer = await serverPaneIds();
+      expect(heldByServer, `blocked writes: ${blocked.join(" | ")}`).toContain(closePane);
 
       // Server back; reopen in the same profile.
       await ctx.unroute(/\/api\//);
