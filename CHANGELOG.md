@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.146 — 2026-12-16
+
+### Sotto il cofano
+- claude/card-3e96841e-540e-0q1344 (card 3e96841e) (#3771)
+
 ## 2.5.145 — 2026-12-16
 
 ### Sotto il cofano
