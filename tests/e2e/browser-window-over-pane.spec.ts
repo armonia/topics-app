@@ -78,8 +78,11 @@ test.describe("floating browser window over a browser pane", () => {
       .first()
       .getByRole("textbox")
       .first();
-    await address.fill(PANE_URL);
-    await address.press("Enter");
+    // The pane remounts once while the topic settles: retry the whole entry.
+    await expect(async () => {
+      await address.fill(PANE_URL, { timeout: 3_000 });
+      await address.press("Enter", { timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
 
     const win = page.locator('[data-testid="topic-browser-window"]');
     await expect(win).toBeVisible({ timeout: 15_000 });
