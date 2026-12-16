@@ -2481,6 +2481,38 @@ jobs:
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
           E2E_STOP_TOKEN: ${{ github.token }}
 
+      # CLICK -> INK ON A PULL REQUEST. The PR tier excludes `ink-latency` (it is
+      # nightly-only), and `gates` leaves the budget to the merge queue, so a PR
+      # that slowed a gesture used to reach main unmeasured. Here, in `e2e (0)`
+      # which already has the bundle and the browser and runs beside the shards,
+      # the budget is judged only when the diff touches the client source, the
+      # probe, the spec or the gate (scripts/ci-ink-scope.ts). Exit 1 = measured
+      # and over budget: red. Exit 2 = not measured: a warning, as in the queue.
+      - name: Does this PR touch what click-to-ink measures
+        id: ink-scope
+        if: ${{ needs.changes.outputs.e2e != 'false' && matrix.shard == 0 && github.event_name == 'pull_request' }}
+        run: |
+          # Same one-commit-deep checkout as the step above: the base is needed for the diff.
+          git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" || true
+          bun run scripts/ci-ink-scope.ts --base "origin/${{ github.base_ref }}"
+
+      - name: Click-to-ink budget (pull request)
+        if: ${{ steps.ink-scope.outputs.ink == 'true' && matrix.shard == 0 && github.event_name == 'pull_request' }}
+        shell: bash scripts/e2e-stop-on-red.sh {0}
+        run: |
+          set +e
+          bun run check:ink
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "::warning title=Click-to-ink non misurato::Il banco non ha prodotto nessun numero su questo runner. Questo verde NON dice niente sulla latenza click-to-ink."
+            exit 0
+          fi
+          exit "$rc"
+        env:
+          CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
+          E2E_STOP_TOKEN: ${{ github.token }}
+
       # LA PROVA DELLA BRINA, anche quando e' verde. Le asserzioni di
       # `swap-freeze-ice.spec.ts` sono numeriche (alpha sotto il testo, disegni
       # a riposo); come SIA fatta la brina lo dicono solo le immagini e la clip,
