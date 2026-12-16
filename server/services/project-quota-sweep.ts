@@ -28,7 +28,7 @@ export function resetPausePointsForTests(): void { pointsAtOpen.clear(); }
 
 export interface ProjectQuotaSweepDeps {
   /** Injected for tests; defaults to the real `projectQuota`. */
-  computeQuota?: (db: Database, opts: ProjectQuotaOptions) => ReturnType<typeof projectQuota>;
+  computeQuota?: (db: Database, opts: ProjectQuotaOptions) => ReturnType<typeof projectQuota> | null;
   /** Fired once, the instant a pause closes (window back under the limit, limit raised or removed, hold over). */
   onPauseClosed?: (projectId: string, points24h: number | null, projectPath: string | null) => void;
   /** Fired once, the instant a pause opens — the hook the outside-the-app alert (USAGE-30) hangs off. */
@@ -43,14 +43,16 @@ export function runProjectQuotaPauseSweep(db: Database, deps: ProjectQuotaSweepD
   // recomputed the whole quota once a minute, two full transcript walks per
   // minute (profiled 2026-12-04: ~15% of a core on an idle server). A reading at
   // most one sweep period old is what the sweep already tolerated.
-  const compute = deps.computeQuota ?? ((d: Database, o: ProjectQuotaOptions) => sharedProjectQuota(d, o.now).data);
-  let result: ReturnType<typeof projectQuota>;
+  const compute = deps.computeQuota ?? ((d: Database, o: ProjectQuotaOptions) => sharedProjectQuota(d, o.now)?.data ?? null);
+  let result: ReturnType<typeof projectQuota> | null;
   try {
     result = compute(db, { now });
   } catch (err) {
     log(`[project-quota] sweep skipped: ${(err as Error).message}`);
     return;
   }
+  // No reading yet (first run after boot, the Worker is still computing): the next round has one.
+  if (!result) return;
   const seen = new Set<string>();
   for (const row of result.projects) {
     if (!row.projectId) continue; // "outside projects": nothing to pause
