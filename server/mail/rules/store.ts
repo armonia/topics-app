@@ -147,6 +147,11 @@ export function sentIdsFor(db: Database, mailbox: string, inReplyTo: string): st
   return [...rows.map((row) => row.provider_id), inReplyTo];
 }
 
+/** True when `inReplyTo` is the `Message-ID` of a mail the mailbox owner wrote (a stored own message). */
+export function answersOwnMail(db: Database, mailbox: string, inReplyTo: string | null): boolean {
+  return !!inReplyTo && !!db.query("SELECT 1 FROM mail_messages WHERE mailbox = ? AND own = 1 AND message_id = ? LIMIT 1").get(mailbox, inReplyTo);
+}
+
 /** What a chat delivery says about a stored message. There is no body column: the excerpt is the provider's snippet. */
 export interface MessageFacts { mailbox: string; from: string; subject: string; snippet: string; receivedAt: string; providerId: string; authResults: string | null; inReplyTo: string | null }
 
