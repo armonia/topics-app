@@ -6,7 +6,7 @@
  * them in one list.
  */
 import type { Database } from "bun:sqlite";
-import type { DelegatedSightOk } from "./visual-ok-gate";
+import { delegatedSightOfCard, type DelegatedSightOk } from "./visual-ok-gate";
 
 export const DELEGATED_NOTE_HEAD = "Ok a vista delegato"; // allow-italian: the text a person reads on the card
 
@@ -32,6 +32,13 @@ export function sightDelegationFor(svc: DelegationSvc, projectId: string, taskId
       });
     },
   };
+}
+
+/** True when the board's switch is on and the card carries a delegated sight-ok right now (what auto-land asks). */
+export function sightDelegatedNow(svc: DelegationSvc & { get(taskId: string, o?: { projectId?: string }): { task?: never } | object | undefined | null }, projectId: string, taskId: string): boolean {
+  if (!sightDelegationFor(svc, projectId, taskId).enabled) return false;
+  const got = svc.get(taskId, { projectId }) as Parameters<typeof delegatedSightOfCard>[0] | undefined | null;
+  return !!got && !!delegatedSightOfCard(got);
 }
 
 export interface DelegatedSightOkRow { taskId: string; text: string; note: string; at: string }

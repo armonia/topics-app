@@ -16,7 +16,7 @@
 import { isPersonSpeech } from "../../shared/board";
 import { agentAuthor, canonicalAgentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID } from "../../shared/comment-author";
 
-export { sightDelegationFor } from "./sight-ok-delegation";
+export { sightDelegationFor, sightDelegatedNow } from "./sight-ok-delegation";
 
 export interface VisualOkComment {
   id?: string | null;
