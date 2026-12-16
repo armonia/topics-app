@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.139",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "check-bloat (eccezioni scadute il 15/12) e dipendenze (semver) insieme, per sbloccare le PR (#3704)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "intestazione del progetto aperto a filo della card, tre tessere allineate (#3698)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.138",
     "date": "2026-12-15",
     "sections": {
