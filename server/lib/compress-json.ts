@@ -13,6 +13,18 @@
  * On a LAN of ~20 effective Mbit those 3.8 MB less are about a second and a
  * half in which the chat is not there.
  *
+ * ## br before gzip
+ *
+ * Measured on 2026-12-15 on the real list of one board (5.19 MB) and the real
+ * `/api/all-boards/tasks` (677 KB), one encode each:
+ *
+ *   board list      gzip -6  835 KB  45 ms    brotli q4  722 KB  46 ms
+ *   all-boards      gzip -6  126 KB   4 ms    brotli q4  112 KB   4 ms
+ *
+ * Same CPU, about 13% fewer bytes: brotli wins whenever the client accepts it
+ * (every browser does over HTTPS, and so does `fetch` in Bun). Quality 4 is
+ * the knee: above it brotli costs several times the CPU for a few percent.
+ *
  * ## Why only for peers that are NOT local
  *
  * Compressing costs 60 ms of CPU on the biggest payload. Towards a loopback
@@ -36,12 +48,20 @@
  * · `text/event-stream`: it is the streaming of the chat. Compressing it would
  *   mean buffering it, that is, turning a stream into a block: the reason why
  *   it exists. Here we only look at `application/json`, and streaming is not.
+ *   The same holds for NDJSON (`application/x-ndjson`, the readable view).
+ *   The content type IS the guard: Bun shows a string body and a live stream
+ *   the same way (a `ReadableStream`, no `Content-Length`), so a route that
+ *   streams must never label itself `application/json`. The JSON bodies that are
+ *   streams today are finite proxied fetches (the hub, the browser resource
+ *   relay): reading them whole only waits for an end that is coming anyway.
  * · The responses already encoded (`Content-Encoding` present).
  * · `HEAD`: the body is emptied by `Bun.serve` itself, and a compressed length
  *   on an empty body would be a lie.
  * · Everything that sits under the threshold: one MTU. Below one packet you do
  *   not save a round trip, you only spend CPU.
  */
+
+import { brotliCompressSync, constants as zlib } from "node:zlib";
 
 /** One packet. Below it, compressing does not remove even one network round trip. */
 export const MIN_COMPRESS_BYTES = 1400;
@@ -52,6 +72,44 @@ export const MIN_COMPRESS_BYTES = 1400;
  * both.
  */
 type Bytes = Uint8Array<ArrayBuffer>;
+
+export type JsonEncoding = "br" | "gzip";
+
+/** What we can encode, in the order we prefer it when the client accepts both. */
+const ENCODING_PREFERENCE: readonly JsonEncoding[] = ["br", "gzip"];
+
+/**
+ * Which encoding to use for this `Accept-Encoding`, or `null` for none.
+ *
+ * Tokens, not substrings: `gzipx` is not gzip, `brotli` is not br, and `x-gzip`
+ * is another name for a scheme we do not promise here. A weight of zero is a
+ * refusal (`gzip;q=0` means "never gzip"), so it is parsed instead of matched;
+ * `*` stands for every encoding the client did not name. Among the accepted
+ * ones the server's preference wins, not the client's weights: they only say
+ * yes or no here, and br is the better deal at the same CPU (see the top).
+ */
+export function pickEncoding(acceptEncoding: string | null): JsonEncoding | null {
+  if (!acceptEncoding) return null;
+  const weights = new Map<string, number>();
+  for (const part of acceptEncoding.split(",")) {
+    const [rawToken = "", ...params] = part.split(";");
+    const token = rawToken.trim().toLowerCase();
+    if (!token) continue;
+    let q = 1;
+    for (const param of params) {
+      const m = /^\s*q\s*=\s*(\S*)\s*$/i.exec(param);
+      // An unreadable weight counts as a refusal: sending bytes the client may
+      // not decode is worse than sending them raw.
+      if (m) q = Number.isFinite(Number(m[1])) && m[1] !== "" ? Number(m[1]) : 0;
+    }
+    weights.set(token, q);
+  }
+  for (const encoding of ENCODING_PREFERENCE) {
+    const q = weights.get(encoding) ?? weights.get("*");
+    if (q !== undefined && q > 0) return encoding;
+  }
+  return null;
+}
 
 /** The statuses that by spec cannot have a body. */
 const BODYLESS_STATUSES = new Set([101, 204, 205, 304]);
@@ -87,11 +145,16 @@ export function shouldCompress(args: {
   if (args.status !== undefined && BODYLESS_STATUSES.has(args.status)) return false;
   if (args.contentEncoding) return false;
   if (!(args.contentType ?? "").toLowerCase().startsWith("application/json")) return false;
-  // `gzip` as a token, not as a substring: `Accept-Encoding: gzipx` is not gzip,
-  // and `x-gzip` is another name for the same scheme that we do not promise here.
-  if (!/(^|[\s,])gzip\s*(;|,|$)/i.test(args.acceptEncoding ?? "")) return false;
+  if (pickEncoding(args.acceptEncoding) === null) return false;
   if (args.bytes !== null && args.bytes < threshold) return false;
   return true;
+}
+
+/** Brotli at quality 4, told the size up front so it sizes its window once. */
+function brotli(raw: Bytes): Bytes {
+  return brotliCompressSync(raw, {
+    params: { [zlib.BROTLI_PARAM_QUALITY]: 4, [zlib.BROTLI_PARAM_SIZE_HINT]: raw.byteLength },
+  }) as Bytes;
 }
 
 /**
@@ -106,7 +169,7 @@ export async function compressJson(
   req: Request,
   res: Response,
   remote: boolean,
-  opts?: { threshold?: number; gzip?: (b: Bytes) => Bytes },
+  opts?: { threshold?: number; gzip?: (b: Bytes) => Bytes; brotli?: (b: Bytes) => Bytes },
 ): Promise<Response> {
   const firstPass = shouldCompress({
     method: req.method,
@@ -124,10 +187,16 @@ export async function compressJson(
   if (raw.byteLength < (opts?.threshold ?? MIN_COMPRESS_BYTES)) {
     return new Response(raw, { status: res.status, statusText: res.statusText, headers: res.headers });
   }
-  const gzip = opts?.gzip ?? ((b: Bytes) => Bun.gzipSync(b) as Bytes);
-  const compressed = gzip(raw);
+  // Not null: `shouldCompress` above already refused a client that accepts neither.
+  const encoding = pickEncoding(req.headers.get("accept-encoding")) ?? "gzip";
+  const compressed = encoding === "br"
+    ? (opts?.brotli ?? brotli)(raw)
+    : (opts?.gzip ?? ((b: Bytes) => Bun.gzipSync(b, { level: 6 }) as Bytes))(raw);
+  // The ETag stays as it is: `conditional-json.ts` hashes the UNcompressed body
+  // and compares `If-None-Match` against that, so changing it here would break
+  // every 304.
   const headers = new Headers(res.headers);
-  headers.set("Content-Encoding", "gzip");
+  headers.set("Content-Encoding", encoding);
   headers.set("Content-Length", String(compressed.byteLength));
   // Without `Vary`, an intermediate cache would serve the compressed response
   // to a client that cannot inflate it.

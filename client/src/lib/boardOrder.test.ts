@@ -160,6 +160,19 @@ describe('columnSlice', () => {
     expect(columnSlice('done', tasks, 75).hidden).toBe(0);
     expect(columnSlice('done', tasks, 75).rows.length).toBe(60);
   });
+
+  test('the closed cards left on the server count as hidden until they arrive', () => {
+    // A capped read: 120 of 300 closed cards loaded, 180 on the server.
+    const loaded = molte(120);
+    expect(columnSlice('done', loaded, COLUMN_PAGE, 180).hidden).toBe(300 - COLUMN_PAGE);
+    expect(columnSlice('done', loaded, 2 * COLUMN_PAGE, 180).hidden).toBe(300 - 2 * COLUMN_PAGE);
+    // Every loaded row drawn: the row stays, and says what the server still holds.
+    const all = columnSlice('done', loaded, 125, 180);
+    expect(all.rows.length).toBe(120);
+    expect(all.hidden).toBe(180);
+    // A working column never pages, whatever it is handed.
+    expect(columnSlice('todo', loaded, COLUMN_PAGE, 180).hidden).toBe(0);
+  });
 });
 
 describe('applyPendingWrites', () => {
