@@ -437,35 +437,43 @@ function cardCommentsFor(ids: readonly string[]): Map<string, CardComment[]> {
       // in SQL: tre copie della stessa regola sono gia' il difetto di
       // `hasMetaRow`, ma qui la terza serve a NON trasportare cio' che le altre
       // due poi scarterebbero.
+      //
+      // ONE SORT, NOT FOUR. Each of the four windows was a row_number() over its
+      // own partition (the card, plus the flag), so SQLite sorted every spoken
+      // comment of every listed card four times, the comment text riding along
+      // (6,197 rows on the biggest real board, 2026-12-16). One window in the
+      // card's order now counts the flagged rows met so far: a row is the newest
+      // of its kind exactly when it carries the flag and the count is 1, which
+      // is what `rn_<flag> = 1` said. Only the rows that pass go back to the
+      // table for their columns. Same rows, same order (`rn` is unique per card).
       rows = db.query(
-        `SELECT * FROM (
-           SELECT c.*,
-                  row_number() OVER (
-                    PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid DESC) AS rn,
-                  row_number() OVER (
-                    PARTITION BY c.task_id, ${SQL_PAROLA}
-                    ORDER BY c.created_at DESC, c.rowid DESC) AS rn_parola,
+        `SELECT c.*, w.rn AS rn
+           FROM (
+           SELECT c.rowid AS rid, c.task_id AS task_id,
+                  row_number() OVER card_order AS rn,
+                  ${SQL_PAROLA} AS parola,
+                  SUM(${SQL_PAROLA}) OVER card_order AS parole_so_far,
                   -- L'ULTIMA COSA CHE HO DETTO IO viaggia sempre, per quanto
                   -- indietro sia finita sotto le note della macchina.
-                  row_number() OVER (
-                    PARTITION BY c.task_id, ${SQL_MIA}
-                    ORDER BY c.created_at DESC, c.rowid DESC) AS rn_mia,
+                  ${SQL_MIA} AS mia,
+                  SUM(${SQL_MIA}) OVER card_order AS mie_so_far,
                   -- AND THE DECLARED DELIVERY, the row the card exists for:
                   -- the machine's notes pile up right underneath it.
-                  row_number() OVER (
-                    PARTITION BY c.task_id, ${SQL_IS_DELIVERY}
-                    ORDER BY c.created_at DESC, c.rowid DESC) AS rn_delivery,
                   ${SQL_IS_DELIVERY} AS delivery,
-                  ${SQL_MIA} AS mia,
-                  ${SQL_PAROLA} AS parola
+                  SUM(${SQL_IS_DELIVERY}) OVER card_order AS deliveries_so_far
              FROM task_comments c
             WHERE c.task_id IN (SELECT value FROM json_each(?))
               AND COALESCE(c.kind, 'comment') NOT IN ('status', 'service')
-         ) WHERE rn <= ${CARD_COMMENTS_DEPTH}
-              OR (parola = 1 AND rn_parola = 1)
-              OR (mia = 1 AND rn_mia = 1)
-              OR (delivery = 1 AND rn_delivery = 1)
-         ORDER BY task_id ASC, rn DESC`,
+           WINDOW card_order AS (
+             PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid DESC
+             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+         ) w
+           JOIN task_comments c ON c.rowid = w.rid
+          WHERE w.rn <= ${CARD_COMMENTS_DEPTH}
+              OR (w.parola = 1 AND w.parole_so_far = 1)
+              OR (w.mia = 1 AND w.mie_so_far = 1)
+              OR (w.delivery = 1 AND w.deliveries_so_far = 1)
+         ORDER BY w.task_id ASC, w.rn DESC`,
       ).all(idParam(ids)) as any[];
     } catch { return out; }
     // CHI RICEVE IL TESTO INTERO E' CHI LA CARD STAMPERA', e non è più «il più

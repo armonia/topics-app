@@ -103,6 +103,10 @@ function build(): Built {
   // migration files: a hand-copied subset left `task_comments` with none, and the
   // timing below measured full scans the real database never does.
   for (const ddl of migrationIndexStatements(["tasks", "task_comments", "task_labels"])) db.run(ddl);
+  // The collaborator identities the list resolves (`withSubtaskCounts`): without
+  // them its guest-writer read fails and is skipped, and its plan goes unseen.
+  db.run("CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT, person_id TEXT)");
+  db.run("CREATE TABLE people (id TEXT PRIMARY KEY, display_name TEXT)");
   const addProject = db.prepare("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?, ?, ?, ?, 't', 't')");
   addProject.run("row-big", "big-app", "big-app", BIG_PATH);
   addProject.run("row-child", "big-app-modules", "big-app-modules", CHILD_PATH);
@@ -359,5 +363,79 @@ describe("project board list query plans", () => {
     // Without the unary `+` the planner walks idx_tasks_parent or idx_tasks_archived,
     // a SEARCH over nearly every task: "no SCAN" alone would not see it.
     expect(taskSteps(rankPlan, "t")).toEqual(["SEARCH t USING INDEX idx_tasks_status (status=?)"]);
+  });
+});
+
+/** Every statement `fn` runs on `db` through `query`/`prepare`, with the values it was bound to. */
+function statementsOf(db: Database, fn: () => void): Array<{ sql: string; params: unknown[] }> {
+  const seen: Array<{ sql: string; params: unknown[] }> = [];
+  const wrap = (original: (sql: string) => any) => (sql: string) => {
+    const st = original(sql);
+    return new Proxy(st, {
+      get(target, prop) {
+        const v = Reflect.get(target, prop, target);
+        if (typeof v !== "function") return v;
+        if (prop === "all" || prop === "get" || prop === "values") return (...a: unknown[]) => { seen.push({ sql, params: a }); return v.apply(target, a); };
+        return v.bind(target);
+      },
+    });
+  };
+  const query = db.query.bind(db);
+  const prepare = db.prepare.bind(db);
+  (db as any).query = wrap(query);
+  (db as any).prepare = wrap(prepare);
+  try { fn(); } finally { (db as any).query = query; (db as any).prepare = prepare; }
+  return seen;
+}
+
+/**
+ * THE READS THAT WALKED A WHOLE SET TO KEEP A HANDFUL (2026-12-16, biggest real
+ * board: 49 ms on the Mac, of which these five took ~24). Each fix leaves the
+ * answer byte for byte the same, so only the plan can tell it is still there.
+ */
+describe("project board list: card facts read without walking every comment", () => {
+  let steps: Array<{ sql: string; params: unknown[] }> = [];
+  const OTHER = "other-3";
+  beforeAll(() => {
+    steps = statementsOf(built.db, () => {
+      boardListBody(built.s, query(DONE_LIMIT));
+      boardListBody(built.s, { ...query(DONE_LIMIT), projectId: OTHER });
+    });
+  });
+  const planOf = (needle: string, nth = 0): string[] => {
+    const hits = steps.filter((s) => s.sql.includes(needle));
+    expect(hits.length).toBeGreaterThan(nth);
+    return plan(built.db, hits[nth]!.sql, hits[nth]!.params);
+  };
+
+  test("the slides come off the partial media index, never off every comment", () => {
+    const p = planOf("media IS NOT NULL");
+    expect(p).toContain("SEARCH task_comments USING COVERING INDEX idx_task_comments_media (task_id=?)");
+  });
+
+  test("the last guest writer is found on the author index, not by loading each comment", () => {
+    const p = planOf("author LIKE 'guest:%'");
+    expect(p).toContain("SEARCH task_comments USING COVERING INDEX idx_task_comments_task_author_kind (task_id=?)");
+    expect(p.filter((d) => d.includes("idx_task_comments_task (task_id=?)"))).toEqual([]);
+  });
+
+  test("the comments a card draws are picked with one sort of the thread, not four", () => {
+    const p = planOf("OVER card_order");
+    // One sort for the window, one for the final order: four windows on four partitions made five.
+    expect(p.filter((d) => d.startsWith("USE TEMP B-TREE"))).toHaveLength(2);
+  });
+
+  test("a board alone takes its newest done cards already sorted, like a family", () => {
+    const list = steps.filter((s) => s.sql.startsWith("SELECT id, project_id") && s.params.includes(OTHER));
+    expect(list).toHaveLength(1);
+    expect(plan(built.db, list[0]!.sql, list[0]!.params)).toContain("SEARCH tasks USING INDEX idx_tasks_done_recency (status=?)");
+  });
+
+  test("the estimate history of each board stops at its HISTORY_CAP cards", () => {
+    const list = steps.find((s) => s.sql.startsWith("SELECT id, project_id") && s.params.includes(BIG))!;
+    const p = plan(built.db, list.sql, list.params);
+    // Once per board of the family, in order: no ROW_NUMBER() over all of them.
+    expect(p.filter((d) => d === "SEARCH tasks USING INDEX idx_tasks_agent_history (project_id=?)")).toHaveLength(2);
+    expect(list.sql).not.toContain("ROW_NUMBER");
   });
 });

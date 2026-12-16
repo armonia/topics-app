@@ -398,12 +398,17 @@ function baseName(p: string): string { return p.slice(p.lastIndexOf("/") + 1); }
      * scrivono. Il cricchetto sugli `any` (`check:any-budget`) mi ha preso
      * proprio qui, e aveva ragione — `r.media` su un `any` non avrebbe detto
      * niente se un domani la colonna cambiasse nome. */
+    /* Read off idx_task_comments_media (partial, covering): through
+     * idx_task_comments_task every comment of every card was loaded to find the
+     * 0.5% that carry media, 6.8 of the 49 ms of the biggest real board
+     * (2026-12-16). `rowid` makes explicit the tie order the old walk gave:
+     * that index handed a card's rows over by rowid, the partial one by media. */
     let rows: Array<{ task_id: string; media: string | null }>;
     try {
       rows = db.query(
         `SELECT task_id, media FROM task_comments
           WHERE task_id IN (SELECT value FROM json_each(?)) AND media IS NOT NULL
-          ORDER BY created_at ASC`,
+          ORDER BY created_at ASC, rowid ASC`,
       ).all(JSON.stringify(ids)) as Array<{ task_id: string; media: string | null }>;
     } catch { return out; }
     for (const r of rows) {
