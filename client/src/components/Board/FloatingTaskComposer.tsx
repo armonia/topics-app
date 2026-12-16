@@ -625,7 +625,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
             busy={submitting}
             failures={planFailures}
             onChange={(next) => setPlanRows(followParents(next))}
-            loadTasks={(pid) => boardApi.list(pid).then((ts) => ts.filter((t) => t.status !== 'done').map((t) => ({ id: t.id, text: t.text })))}
+            loadTasks={(pid) => boardApi.listPage(pid, { doneLimit: 0 }).then(({ tasks }) => tasks.filter((t) => t.status !== 'done').map((t) => ({ id: t.id, text: t.text })))}
             onConfirm={() => { void submit(); }}
             onSingle={() => { void submit(true); }}
             onCancel={cancelPlan}
