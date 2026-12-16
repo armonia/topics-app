@@ -172,6 +172,10 @@ test.describe("the machine's processes", () => {
     // hub's memory history is the pressure, named in the section's head instead.
     await expect(pane.getByTestId("machine-processes-mac").getByTestId("machine-gauge-history")).toHaveCount(2);
     await expect(pane.getByTestId("machine-processes-mac")).toContainText("tranquillo · pressione della memoria 62%");
+    // The pressure has its own bar like the other gauges, under the same colour scale (62% is below the 70% amber step).
+    await expect(pane.getByTestId("machine-gauge-pressure")).toContainText("62%");
+    await expect(pane.getByTestId("machine-gauge-pressure").locator("[data-level]")).toHaveAttribute("data-level", "ok");
+    await page.screenshot({ path: testInfo.outputPath("vero-processi-macchina-1440.png") });
     await expect(pane.getByTestId("machine-processes-pc").getByTestId("machine-gauge-history")).toHaveCount(4);
     await expect(pane.getByTestId("machine-processes-mac").getByTestId("machine-gauge-history").first()).toHaveAttribute("aria-label", /Ultime 24 ore, picco \d+%/);
 

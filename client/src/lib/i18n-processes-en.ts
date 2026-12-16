@@ -23,6 +23,7 @@ const PROCESSES_EN: Dict = {
   'processes.mac': 'Mac',
   'processes.cores': '{n} cores',
   'processes.pressure': 'memory pressure {n}%',
+  'processes.pressureLabel': 'Pressure',
   'processes.cpu': 'CPU',
   'processes.memory': 'Memory',
   'processes.ramLine': '{pct}% · {free} GB free of {total}',

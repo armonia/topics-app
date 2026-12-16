@@ -215,9 +215,10 @@ function MacSection({ gauges: g, rows, onStopped }: { gauges: MacGauges; rows: P
         <span className="text-compact font-semibold text-app-text-heading">{tr('processes.mac')}</span>
         <span className={`min-w-0 flex-1 truncate text-mini tabular-nums ${g.level > 0 ? (strained ? DANGER_TEXT : WARNING_TEXT) : FAINT}`}>{summary}{g.memPressurePct !== null && <>{summary ? ' · ' : ''}<span className={pressureClass} data-testid="machine-pressure" data-level={pressureLevel}>{tr('processes.pressure', { n: Math.round(g.memPressurePct) })}</span></>}</span>
       </div>
-      <div className="grid grid-cols-3 border-b border-app-border-subtle tabular-nums @3xl:grid-cols-6">
+      <div className="grid grid-cols-3 border-b border-app-border-subtle tabular-nums @3xl:grid-cols-7">
         <Gauge label={tr('processes.cpu')} value={formatPct(g.cpuPct)} share={g.cpuPct === null ? null : g.cpuPct / 100} history={g.history.cpu} note={g.notes.cpu} />
         <Gauge label={tr('processes.memory')} value={g.memUsedGB === null ? NOT_MEASURED : g.memUsedGB.toFixed(1).replace('.', ',')} unit={g.totalGB ? `/ ${Math.round(g.totalGB)} GB` : undefined} share={memShare} note={ram ? tr('processes.ramLine', { pct: ram.pct, free: ram.freeGB, total: ram.totalGB }) : null} />
+        <Gauge label={tr('processes.pressureLabel')} value={formatPct(g.memPressurePct)} share={g.memPressurePct === null ? null : g.memPressurePct / 100} testId="machine-gauge-pressure" />
         <Gauge label={tr('processes.swap')} value={g.swapUsedGB === null ? NOT_MEASURED : g.swapUsedGB.toFixed(1).replace('.', ',')} unit="GB" share={swapShare} warn={swapShare !== null && swapShare > 0.8} note={g.notes.swap} />
         <Gauge label={tr('processes.gpu')} value={formatPct(g.gpuPct)} share={g.gpuPct === null ? null : g.gpuPct / 100} history={g.history.gpu} />
         <Gauge label={tr('processes.net')} value={g.netInBps === null ? NOT_MEASURED : `↓${formatRate(g.netInBps)}`} unit={g.netOutBps === null ? undefined : `↑${formatRate(g.netOutBps)}`} share={null} />
