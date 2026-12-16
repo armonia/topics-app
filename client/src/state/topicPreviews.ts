@@ -243,6 +243,18 @@ export function applyMessagePreview(
   // `message:new` più recente. Il più vecchio non deve poter vincere.
   if (prev && prev.at > at) return;
   if (prev && prev.text === text && prev.role === role) return;
+  // The ceiling holds in memory too, not only in the persisted copy: a new
+  // topic past the cap evicts the oldest preview (or is dropped if it is older).
+  if (!prev && Object.keys(state).length >= CACHE_MAX_TOPICS) {
+    let oldestId = '';
+    let oldestAt = Infinity;
+    for (const id in state) {
+      if (state[id].at < oldestAt) { oldestAt = state[id].at; oldestId = id; }
+    }
+    if (oldestAt > at) return;
+    delete state[oldestId];
+    perTopic.emit(oldestId);
+  }
   state[topicId] = { text, role, at };
   scheduleCacheWrite();
   perTopic.emit(topicId);
