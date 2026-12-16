@@ -616,6 +616,47 @@ class ModelProbeSendsApiVersion(unittest.TestCase):
         self.assertIn('header = "anthropic-version: ', probe[0])
 
 
+class BrokenTunnelIsEnded(unittest.TestCase):
+    """A tunnel that stops answering is ended before a new one opens, even when the state lost its pid:
+    on 15/12 such an ssh spun at 85% CPU for 23 hours and kept every new tunnel from binding."""
+    def setUp(self):
+        self.saved = {k: getattr(np, k) for k in ("tunnel_alive", "close_tunnel", "known_file", "LPORT")}
+        np.close_tunnel = PRISTINE["close_tunnel"]
+        np.known_file = lambda ip: "/dev/null"
+        np.LPORT = 47000 + os.getpid() % 1000
+        self.sl = {"n": 1, "ip": "192.0.2.1", "server_id": 1, "tunnel_pid": 999999}
+        mark = f"127.0.0.1:{np.LPORT + 1}:127.0.0.1:3341"
+        # stands in for the orphaned ssh: a process whose argv carries this slot's -L
+        self.orphan = subprocess.Popen(["python3", "-c", "import time; time.sleep(60)", "-L", mark])
+        self.spawned = []
+        self._popen = np.subprocess.Popen
+        real = self._popen
+        # only the ssh is faked: subprocess.run (pgrep) goes through Popen too
+        np.subprocess.Popen = lambda argv, **k: (self.spawned.append(argv) or type("P", (), {"pid": 1})()) \
+            if argv[0] == "ssh" else real(argv, **k)
+        np.tunnel_alive = lambda sl: bool(self.spawned)
+
+    def tearDown(self):
+        np.subprocess.Popen = self._popen
+        for k, v in self.saved.items():
+            setattr(np, k, v)
+        if self.orphan.poll() is None:
+            self.orphan.kill()
+        self.orphan.wait()
+
+    def test_the_orphan_is_ended_before_the_new_ssh(self):
+        self.assertTrue(np.open_tunnel(self.sl))
+        self.assertIsNotNone(self.orphan.poll(), "the old ssh is still running next to the new one")
+        self.assertEqual(len(self.spawned), 1)
+
+    def test_the_tunnel_is_never_a_mux_master(self):
+        # a ControlPersist from ~/.ssh/config forks the ssh away: the pid we keep would exit at once
+        np.open_tunnel(self.sl)
+        self.assertIn("ControlPath=none", self.spawned[0])
+        self.assertIn("ControlPath=none", np.uplink_argv({**np.UPLINK_DEFAULTS, "ssh": "h", "listener_port": 1,
+                                                          "node_port": 2, "api_port": 3, "api_remote_port": 4}, False))
+
+
 class DeleteForgetsMachine(unittest.TestCase):
     """A deleted hourly server leaves no «Nodo cloud N» row behind; the permanent node keeps its own."""
     def setUp(self):
