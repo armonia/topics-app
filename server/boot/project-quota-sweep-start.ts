@@ -18,6 +18,7 @@ import { createDeliveryRegistry } from "../schedule/deliver/registry";
 import { createSender } from "../schedule/deliver/send";
 import { parseDeliverySettings } from "../schedule/deliver/settings";
 import type { AppContext } from "../types";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 const SWEEP_EVERY_MS = 60_000;
 const SWEEP_DELAY_MS = 45_000;
@@ -80,5 +81,5 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
     // The first reading is computed in a Worker: wait for it so the first round has something to read.
     void sharedProjectQuotaAsync(ctx.db).then(run, run);
     setInterval(run, SWEEP_EVERY_MS).unref?.();
-  }, SWEEP_DELAY_MS).unref?.();
+  }, bootTimerDelay(SWEEP_DELAY_MS)).unref?.();
 }
