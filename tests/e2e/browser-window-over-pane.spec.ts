@@ -73,7 +73,11 @@ test.describe("floating browser window over a browser pane", () => {
     // A browser pane in the split, with its page loaded.
     await page.getByTestId("pane-add-menu-trigger").first().click();
     await page.getByTestId("pane-add-menu-browser").click();
-    const address = page.locator("[data-browser-pane]").first().getByRole("textbox").first();
+    const address = page
+      .locator('[data-browser-pane]:not([data-testid="topic-browser-window"] [data-browser-pane])')
+      .first()
+      .getByRole("textbox")
+      .first();
     await address.fill(PANE_URL);
     await address.press("Enter");
 
