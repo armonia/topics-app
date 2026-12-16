@@ -63,7 +63,10 @@ test.describe("Command Palette, opening and typing", () => {
       const realFetch = window.fetch.bind(window);
       window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        if (w.__pal.enterAt !== undefined && w.__pal.historyAt === undefined && decodeURIComponent(url).includes(`/history/${target.sessionKey}`)) {
+        // The highlighted row warms its chat's history (prefetch), so the read
+        // may leave before Enter: counted from the moment the palette is open.
+        const asking = w.__pal.enterAt !== undefined || !!document.querySelector('[data-testid="command-palette"]');
+        if (asking && w.__pal.historyAt === undefined && decodeURIComponent(url).includes(`/history/${target.sessionKey}`)) {
           w.__pal.historyAt = performance.now();
           w.__pal.shellAtHistory = shell();
         }
@@ -93,6 +96,8 @@ test.describe("Command Palette, opening and typing", () => {
     test.info().annotations.push({ type: "Enter to first frame / to history request", description: `${ms(r.frameAt)} / ${ms(r.historyAt)}` });
     expect(r.paletteAtFrame, "the palette is gone on the first frame after Enter").toBe(false);
     expect(r.shellAtFrame, `the first frame after Enter is not held by the chat's render (frame at ${ms(r.frameAt)})`).toBe(false);
+    // It may be negative: the highlighted row asks for it ahead of Enter. What
+    // holds is that it leaves before the pane renders, never from its mount.
     expect(r.historyAt, "the chat's history was asked for").toBeDefined();
     expect(r.shellAtHistory, `the history request leaves before the pane renders, not from its mount effect (at ${ms(r.historyAt)})`).toBe(false);
   });

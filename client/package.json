@@ -67,8 +67,8 @@
     "globals": "^16.5.0",
     "tailwindcss": "^4.1.18",
     "typescript": "~5.9.3",
-    "typescript7": "npm:typescript@7.0.2",
     "typescript-eslint": "^8.46.4",
+    "typescript7": "npm:typescript@7.0.2",
     "unified": "^11.0.5",
     "vite": "^7.3.8"
   },
