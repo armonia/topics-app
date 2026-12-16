@@ -66,7 +66,7 @@ test.describe("INK: click to ink on a seeded workspace", () => {
 
       const panelOf = (name: string) => `[data-testid="chat-panel"][aria-label="${name} panel"]`;
       const lastOf = (t: { id: string; name: string }) => ({
-        selector: `${panelOf(t.name)} [data-message-id]`,
+        selector: `${panelOf(t.name)} [data-message-id], ${panelOf(t.name)} [data-preview-tail]`,
         text: `ink-last-${t.id}`,
       });
       const tab = (id: string) => page.locator(`[data-pane-id="${id}"]`).first();
