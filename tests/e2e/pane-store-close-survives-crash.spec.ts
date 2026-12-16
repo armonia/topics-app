@@ -22,6 +22,11 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
     const keepPane = `browser:e2e-crash-keep-${stamp}`;
 
     const ctx = await browser.newContext({ baseURL: E2E_BASE });
+    const serverPaneIds = async (): Promise<string[]> => {
+      const res = await ctx.request.get("/api/ui-state/pane-store-v2");
+      const body = (await res.json()) as { value?: { panes?: Record<string, unknown> } };
+      return Object.keys(body.value?.panes ?? {});
+    };
     try {
       await resetPaneStore(ctx.request, [keepPane, closePane]);
       let page = await ctx.newPage();
@@ -47,6 +52,9 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       // Page.crash takes the whole headless browser down with it on CI.)
       await page.close({ runBeforeUnload: false });
 
+      // Cause check: the server never heard about the close.
+      expect(await serverPaneIds()).toContain(closePane);
+
       // Server back; reopen in the same profile.
       await ctx.unroute(/pane-store-v2/);
       page = await ctx.newPage();
@@ -54,6 +62,10 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await goToApp(page);
       await expect(tabFor(page, keepPane).first()).toBeVisible({ timeout: 10000 });
       await expect(tabFor(page, closePane)).toHaveCount(0);
+      // The real cause: the reboot delivered the close, so the SERVER copy no
+      // longer holds the pane (hiding it locally is not enough).
+      await expect.poll(serverPaneIds, { timeout: 15000 }).not.toContain(closePane);
+      expect(await serverPaneIds()).toContain(keepPane);
     } finally {
       await ctx.close().catch(() => { /* best-effort */ });
     }
