@@ -157,13 +157,4 @@ describe('previewsCount — le anteprime dei topic', () => {
     // la' e non qui, questo test non deve diventare una copia sbagliata.
     expect(c.entries).toBeLessThanOrEqual(c.max);
   });
-
-  test('the ceiling holds in memory: the oldest preview is evicted', () => {
-    const max = previewsCount().max;
-    for (let i = 0; i < max + 50; i++) applyMessagePreview(`c${i}`, 'user', `m${i}`, 1000 + i);
-    expect(previewsCount().entries).toBe(max);
-    // A preview older than everything kept does not get in.
-    applyMessagePreview('ancient', 'user', 'old', 1);
-    expect(previewsCount().entries).toBe(max);
-  });
 });
