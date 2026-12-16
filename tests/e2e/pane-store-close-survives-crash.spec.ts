@@ -31,13 +31,14 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await resetPaneStore(ctx.request, [keepPane, closePane]);
       const seeded = await serverPaneIds();
       let page = await ctx.newPage();
+      const lost: string[] = [];
       // The close also travels to the server as a /ws frame (close-marker): with
       // the server away nothing the page sends reaches it, while it can still
       // hear the server.
-      await page.routeWebSocket(/\/ws$/, (ws) => {
+      await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
         const server = ws.connectToServer();
         server.onMessage((message) => ws.send(message));
-        ws.onMessage(() => { /* outage: client frames are lost */ });
+        ws.onMessage((frame) => { lost.push(String(frame).slice(0, 80)); });
       });
       // A pagehide beacon bypasses request routing and would deliver the close
       // as the page dies; with the server away it must fail like any other write.
@@ -76,7 +77,7 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
 
       // Cause check: the server never heard about the close.
       const heldByServer = await serverPaneIds();
-      expect(heldByServer, `seeded=${seeded.length} loaded=${loaded.length} blocked writes: ${blocked.join(" | ")}`).toContain(closePane);
+      expect(heldByServer, `seeded=${seeded.length} loaded=${loaded.length} lostFrames=${lost.filter((f) => !f.includes("ping")).join(" ; ")} blocked writes: ${blocked.join(" | ")}`).toContain(closePane);
 
       // Server back; reopen in the same profile.
       await ctx.unroute(/\/api\//);
