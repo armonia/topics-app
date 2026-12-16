@@ -29,6 +29,7 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
     };
     try {
       await resetPaneStore(ctx.request, [keepPane, closePane]);
+      const seeded = await serverPaneIds();
       let page = await ctx.newPage();
       // A pagehide beacon bypasses request routing and would deliver the close
       // as the page dies; with the server away it must fail like any other write.
@@ -39,6 +40,7 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await goToApp(page);
       await expect(tabFor(page, closePane).first()).toBeVisible({ timeout: 10000 });
 
+      const loaded = await serverPaneIds();
       // Server away for writes: every write dies at the network.
       const down = (route: { abort: () => Promise<void> }) => route.abort();
       // Every write dies, not only the pane-store PUT: a browser close also
@@ -66,7 +68,7 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
 
       // Cause check: the server never heard about the close.
       const heldByServer = await serverPaneIds();
-      expect(heldByServer, `blocked writes: ${blocked.join(" | ")}`).toContain(closePane);
+      expect(heldByServer, `seeded=${seeded.length} loaded=${loaded.length} blocked writes: ${blocked.join(" | ")}`).toContain(closePane);
 
       // Server back; reopen in the same profile.
       await ctx.unroute(/\/api\//);
