@@ -23,7 +23,7 @@ import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceE
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
 import { isSightOkYes } from "../services/visual-ok-gate";
-import { listDelegatedSightOks, sightOkDelegation, sightOkHoldOf } from "../services/sight-ok-delegation";
+import { listDelegatedCloses, sightOkDelegation, sightOkHoldOf } from "../services/sight-ok-delegation";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -385,7 +385,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
 
     // The cards the independent reviewer closed in a person's place, newest first (`*` = every board).
     const bDelegated = matchRoute(pathname, "/api/boards/:projectId/delegated-sight-oks");
-    if (bDelegated && method === "GET") { try { return json({ entries: listDelegatedSightOks(ctx.db, bDelegated.projectId) }); } catch (e) { return fail(e); } }
+    if (bDelegated && method === "GET") { try { return json({ entries: listDelegatedCloses(ctx.db, bDelegated.projectId) }); } catch (e) { return fail(e); } }
 
     const bSettings = matchRoute(pathname, "/api/boards/:projectId/settings");
     if (bSettings) {
