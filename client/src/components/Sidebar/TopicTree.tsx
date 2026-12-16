@@ -38,6 +38,8 @@ import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { BoardTileCounts } from './BoardTileCounts';
+import { TopicCardsNest } from './TopicCardsNest';
+import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows } from '@/state/attention';
@@ -614,6 +616,8 @@ export function TopicTree({
     }
     return counts;
   }, [boardTasks]);
+  // The open cards each chat opened: nested under its row, in their own accordion.
+  const cardsByTopic = useMemo(() => openCardsByTopic(boardTasks), [boardTasks]);
 
   const toggleProject = useCallback((projectId: string) => {
     onToggleProject(prev => {
@@ -1233,13 +1237,23 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    if (!toggle) return row;
+    const cards = cardsByTopic.get(topic.id);
+    if (!toggle && !cards) return row;
+    const cardsKey = `cards:${topic.id}`;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
       // collapses the two `my-[3px]` into 3).
       <div key={item.id} className="flex flex-col">
         {row}
         {toggle?.open && subAgents.map(child => renderSubAgentItem(child, depth + 1))}
+        {cards && (
+          <TopicCardsNest
+            cards={cards}
+            depth={depth + 1}
+            open={openedSubagents.has(cardsKey)}
+            onToggle={() => toggleSubagents(cardsKey)}
+          />
+        )}
       </div>
     );
   };
@@ -1426,9 +1440,11 @@ export function TopicTree({
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
     const hasKanban = kanbanOpenCards > 0;
     // Open, the project and its tabs are ONE card, like the panels of the
-    // project sidebar (`sectionIsland`). The rows inside keep their own 6px
-    // inset (ROW_INSET), and 3px of padding plus a row's 3px margin make the
-    // same 6px at the top and bottom edge: one gap all round the children.
+    // project sidebar (`sectionIsland`). Its header is flush with the card, no
+    // margin, the way a section header sits in its island there (card
+    // 76c69af7: same left, padding and height, pinned by the island e2e). The
+    // rows inside keep their 6px inset (ROW_INSET); 3px of padding at the
+    // bottom plus a row's 3px margin make 6px under the last child.
     const islandOpen = isExpanded && (children.length > 0 || hasKanban);
 
     return (
@@ -1436,7 +1452,7 @@ export function TopicTree({
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
-        style={islandOpen ? { paddingBlock: COLUMN_GAP / 2 } : undefined}
+        style={islandOpen ? { paddingBottom: COLUMN_GAP / 2 } : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
         {/* Project header: not a treeitem, so it says it is a row that
@@ -1463,7 +1479,7 @@ export function TopicTree({
             // dopo aver selezionato altro (prima tornava blu, perché la fase Claude
             // resta `awaiting-user` fino al turno dopo). `folderFilled` resta come
             // valvola per i figli che nessuna soglia può raggiungere.
-            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed' })
+            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed', inline: islandOpen })
           }`}
           data-attention={projTier ?? undefined}
           data-attention-fill={projectFill ?? undefined}
@@ -2146,9 +2162,12 @@ export function TopicTree({
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
                 own Board sub-tab now says whose tasks they are. */}
-            <span className="flex items-center gap-1">
+            {/* The counts hang off the glyph's right side, out of the flow: in
+                the flow they pushed the glyph off the tile's centre, away from
+                the other two (card 76c69af7). */}
+            <span className="relative flex">
               <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
-              <BoardTileCounts byStatus={boardByStatus} />
+              <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><BoardTileCounts byStatus={boardByStatus} /></span>
             </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />

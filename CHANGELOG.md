@@ -2,6 +2,99 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.144 — 2026-12-16
+
+### Correzioni
+- congela il baseline delle dipendenze dopo la correzione di semver (#3731)
+
+### Sotto il cofano
+- topics/briny-atrium (card 6611de41) (#3739)
+- il cloud-first non perde la guardia sui file non committati e l'opt-out dei conti cloud (#3611) (#3724)
+- topics/idyllic-hatch (card e8165801) (#3742)
+- Project quota walk: skip re-stat of old transcripts (sync stall at the 5 minute sweep) (#3717)
+- chiuse le righe NON PARITÀ di mailwatch (sospetta, conferma dubbia, registrazione, prefiltro) (#3714)
+- topics/prime-chisel (card 4bcc7bcf) (#3719)
+
+## 2.5.143 — 2026-12-16
+
+### Sotto il cofano
+- topics/spectral-bough (card 8fbf0dc3) (#3688)
+- topics/gauzy-pier (card 4909faab) (#3709)
+
+## 2.5.142 — 2026-12-16
+
+### Sotto il cofano
+- install rifiuta se il test del muro è rosso (#3716)
+
+## 2.5.141 — 2026-12-16
+
+### Sotto il cofano
+- dal muro non si leggono più argomenti e ambiente dei processi del proprietario (#3713)
+- topics/timely-fawn (card 0f97cbaa) (#3715)
+
+## 2.5.140 — 2026-12-16
+
+### Sotto il cofano
+- il connettore del CRM nel muro, col gettone OAuth dell'agente nello stato del servizio (#3701)
+
+## 2.5.139 — 2026-12-16
+
+### Sotto il cofano
+- check-bloat (eccezioni scadute il 15/12) e dipendenze (semver) insieme, per sbloccare le PR (#3704)
+- intestazione del progetto aperto a filo della card, tre tessere allineate (#3698)
+
+## 2.5.138 — 2026-12-15
+
+### Sotto il cofano
+- la card diventa una chat con uno stato (#3694)
+- le card aperte da una chat tornano sotto quella chat (#3693)
+
+## 2.5.137 — 2026-12-15
+
+### Sotto il cofano
+- topics/vexing-sapling (card 87663958) (#3687)
+- muro degli ospiti a negazione di default, Claude chiuso nel sandbox, cartelle per gruppo (#3621)
+
+## 2.5.136 — 2026-12-15
+
+### Sotto il cofano
+- topics/mysterious-thimble (card 2049556e) (#3501)
+
+## 2.5.135 — 2026-12-15
+
+### Sotto il cofano
+- topics/magic-stable (card 1a943ed3) (#3685)
+
+## 2.5.134 — 2026-12-15
+
+### Sotto il cofano
+- Limiti dei progetti in %: base fissa sulla settimana di un account (#3682)
+
+## 2.5.133 — 2026-12-15
+
+### Sotto il cofano
+- Revert "board: topics/limpid-hedge (card 8366b92b) (#3641)" (#3647)
+- Il ruolo del principale ha una sola fonte, la lease quando è configurata (T23) (#3639)
+- topics/hushed-guild (card 5f572718) (#3645)
+- Card senza progetto: una chat senza progetto le crea, «Sposta su…» offre «Senza progetto» (#3634)
+- topics/limpid-crane (card 84e17126) (#3626)
+- topics/shaggy-flint (card c3e35f8a) (#3654)
+- topics/winter-finch (card 14c58dfd) (#3661)
+- topics/arctic-totem (card 5837be63) (#3591)
+- topics/small-finch (card 4c74a3e9) (#3666)
+- topics/meager-puzzle (card 31f9b46b) (#3662)
+- topics/lustrous-scribble (card b3a53f78) (#3646)
+- WhatsApp, Discord e cron del principale seguono la lease su R2 (T23) (#3665)
+- Broker offload JIT, tunnel ssh e dead man's switch dietro machines.offload_config (#3643)
+- topics/vibrant-lyre (card aeb2c71f) (#3651)
+- topics/lambent-pillar (card fe2cb986) (#3671)
+- topics/meek-fin (#3585)
+- Lo sweep di origin non cancella più un ramo riusato da lavoro vivo (#3681)
+- un lavoro in corso non attira più nel suo thread ogni messaggio della stessa persona (#3683)
+- topics/hushed-mantle (card 1e158148) (#3637)
+- misura F0.4, il cx53 fisso conviene (24 h di campioni) (#3684)
+- topics/slender-queen (card b1931ea3) (#3655)
+
 ## 2.5.132 — 2026-12-15
 
 ### Sotto il cofano

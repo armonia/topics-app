@@ -62,6 +62,12 @@ pub struct Meta {
     pub system: Option<String>,
     #[serde(alias = "negati")]
     pub denied: Vec<String>,
+    /// I server MCP del turno murato, dalla regola del gruppo (`rules::Group::mcp`); vuoto = nessun MCP.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mcp: std::collections::BTreeMap<String, crate::rules::McpServer>,
+    /// Le cartelle in più del turno murato, dalla regola del gruppo (`rules::Group::paths`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
     #[serde(alias = "muro")]
     pub walled: bool,
     #[serde(alias = "solo_invio_esplicito")]
@@ -274,14 +280,14 @@ pub fn follow_give_up_line(hours: i64) -> String {
 /// La chiave di unione: tutto ciò che decide COSA il turno può fare. Agente, titolare, muro, divieti e invio esplicito sono i
 /// permessi e non si allentano mai. Anche modello e istruzioni di sistema ci sono: vengono dalla regola della persona, e un
 /// turno unito ne ha uno solo; il primo non deve valere per un altro, quindi chi ha un modello diverso fa un turno a parte.
-type MergeKey = (String, bool, bool, Option<String>, Option<String>, Vec<String>, bool);
+type MergeKey = (String, bool, bool, Option<String>, Option<String>, Vec<String>, std::collections::BTreeMap<String, crate::rules::McpServer>, Vec<String>, bool);
 
 /// Chi può stare nello stesso turno: stesso agente e stessi permessi, messaggio fresco (non una ripresa né un turno di sistema).
 /// L'unità è la chat, non la persona (20/11: due persone sulla stessa richiesta erano due turni e tre risposte): il mittente
 /// non fa parte della chiave, e chi scrive resta nel testo del turno (`merged_text`) e in `Meta::authors`.
 fn mergeable(m: &Meta) -> Option<MergeKey> {
     (m.retry == 0 && m.held_since.is_none() && !m.internal && !m.single_reply)
-        .then(|| (m.agent.clone(), m.owner, m.walled, m.model.clone(), m.system.clone(), m.denied.clone(), m.explicit_send_only))
+        .then(|| (m.agent.clone(), m.owner, m.walled, m.model.clone(), m.system.clone(), m.denied.clone(), m.mcp.clone(), m.paths.clone(), m.explicit_send_only))
 }
 
 /// Il testo di più messaggi uniti. Se li hanno scritti persone diverse ognuno porta il suo autore: chi chiede e chi
@@ -475,11 +481,25 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
     out
 }
 
-/// The turn `turn_id` (as `send` receives it) belongs to a guest behind the wall, running or closed.
-pub fn is_walled(db: &Db, turn_id: &str) -> bool {
-    let Ok(turn) = turn_id.parse::<i64>() else { return false };
-    let meta: Option<String> = db.lock().unwrap().query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok().flatten();
-    meta.and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
+/// L'origine di un messaggio («turno:<id>», «invio:<id>», «ripresa:<id>», …) viene da un turno murato. Le righe
+/// `MEDIA:<percorso>` di questi testi non diventano allegati: il percorso lo scrive l'ospite, e la coda lo allegava senza
+/// guardare le cartelle del turno (13/12, `jc s "MEDIA:~/.ssh/…"` in coda come allegato). I file degli ospiti passano
+/// solo da `send --file`, che il ponte controlla e copia.
+/// The number after the prefix is a turn only for the origins that a turn writes; `bg:<id>` carries the id of a
+/// background job, whose turn is `bg_jobs.turn_id` (until 16/12 the job id was read as a turn id: job 7 looked at turn
+/// 7, whatever turn had started it).
+pub fn origin_walled(db: &Db, origin: &str) -> bool {
+    let mut parts = origin.split(':');
+    let (Some(prefix), Some(Ok(id))) = (parts.next(), parts.next().map(str::parse::<i64>)) else { return false };
+    let c = db.lock().unwrap();
+    let turn = match prefix {
+        "turno" | "invio" | "ripresa" | "segue" | "rimando" | "manda" | "conferma" => Some(id),
+        "bg" => c.query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).ok(),
+        _ => None,
+    };
+    let Some(turn) = turn else { return false };
+    let meta: Option<Option<String>> = c.query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok();
+    meta.flatten().and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
 }
 
 /// Il turno è di un ospite murato e lavora ancora (la riga si chiude a `done` o `failed` a fine turno).
@@ -1565,6 +1585,8 @@ impl TurnQueue {
                 model: a.model,
                 system: a.system,
                 denied: a.denied,
+                mcp: a.mcp,
+                paths: a.paths,
                 walled: a.walled,
                 explicit_send_only: a.explicit_send_only,
                 owner: a.owner,
@@ -3900,6 +3922,58 @@ mod voice_send_tests {
         db.lock().unwrap().execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, meta) VALUES (?1, 'k', 'whatsapp', 'c', ?2, 'ciao', 'pending', 0, ?3)", (id, chat_type, meta)).unwrap();
     }
 
+    /// Una riga `MEDIA:` di un turno murato resta testo, in ogni strada verso la coda (invio, testo finale, giri in più):
+    /// il percorso lo sceglie l'ospite. Fuori dal muro resta l'allegato di sempre (13/12, `jc s "MEDIA:~/.ssh/…"`).
+    #[test]
+    fn media_lines_from_a_walled_turn_never_become_attachments() {
+        let db = crate::store::open(":memory:").unwrap();
+        let secret = std::env::temp_dir().join(format!("jc-media-{}.txt", std::process::id()));
+        std::fs::write(&secret, "segreto").unwrap();
+        let walled = serde_json::to_string(&Meta { walled: true, ..Default::default() }).unwrap();
+        let owner = serde_json::to_string(&Meta { owner: true, ..Default::default() }).unwrap();
+        for (id, meta) in [(7, &walled), (8, &owner)] {
+            db.lock().unwrap().execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, meta) VALUES (?1, 'k', 'discord', '123456789012345678', 'group', 'ciao', 'pending', 0, ?2)", (id, meta)).unwrap();
+        }
+        let out = crate::outbox::Outbox::writer(db.clone());
+        let text = format!("eccolo\nMEDIA:{}", secret.display());
+        for origin in ["invio:7", "turno:7", "ripresa:7", "invio:8"] {
+            out.enqueue(crate::outbox::Message { channel: "discord", chat: "123456789012345678", thread: None, text: &text, origin, media: None });
+        }
+        let rows: Vec<(String, Option<String>)> = db.lock().unwrap().prepare("SELECT origin, media FROM outbox ORDER BY id").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        std::fs::remove_file(&secret).unwrap();
+        for (origin, media) in &rows {
+            if origin == "invio:8" {
+                assert!(media.is_some(), "fuori dal muro la riga MEDIA è l'allegato: {rows:?}");
+            } else {
+                assert!(media.is_none(), "{origin}: dal muro nessun allegato da una riga MEDIA: {rows:?}");
+            }
+        }
+        assert!(origin_walled(&db, "turno:7") && !origin_walled(&db, "turno:8") && !origin_walled(&db, "cron:x") && !origin_walled(&db, "turno:99"));
+    }
+
+    /// `bg:<id>` is a background job: walled or not is the turn that started it, never the turn with the job's number.
+    #[test]
+    fn a_background_job_origin_follows_the_turn_that_started_the_job() {
+        let db = crate::store::open(":memory:").unwrap();
+        let walled = serde_json::to_string(&Meta { walled: true, ..Default::default() }).unwrap();
+        let owner = serde_json::to_string(&Meta { owner: true, ..Default::default() }).unwrap();
+        let c = db.lock().unwrap();
+        for (id, meta) in [(3, &walled), (4, &owner)] {
+            c.execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, meta) VALUES (?1, 'k', 'discord', '1', 'group', 'ciao', 'pending', 0, ?2)", (id, meta)).unwrap();
+        }
+        // job 4 started by the walled turn 3, job 3 by the owner's turn 4: the numbers cross on purpose
+        for (job, turn) in [(4, 3), (3, 4)] {
+            c.execute("INSERT INTO bg_jobs (id, turn_id, key, channel, chat, chat_type, kind, ref, label, meta, started) VALUES (?1, ?2, 'k', 'discord', '1', 'group', 'cmd', ?3, 'l', '{}', 0)", (job, turn, format!("r{job}"))).unwrap();
+        }
+        drop(c);
+        assert!(origin_walled(&db, "bg:4:esito"), "job 4 comes from the walled turn 3");
+        assert!(!origin_walled(&db, "bg:3:esito"), "job 3 comes from the owner's turn 4, not from turn 3");
+        assert!(!origin_walled(&db, "bg:99:esito"), "an unknown job is not a walled turn");
+        assert!(origin_walled(&db, "invio:3") && origin_walled(&db, "segue:3") && !origin_walled(&db, "manda:4"));
+        assert!(!origin_walled(&db, "cron:3") && !origin_walled(&db, "lavoro:3"), "other origins carry no turn");
+    }
+
     /// Quando un `invia` si legge a voce: solo un privato nato da un vocale, con un testo che le regole d'uscita non toccano.
     /// (Il percorso intero di `send`, col binario, lo prova tests/voice_send.rs.)
     #[test]
@@ -4005,6 +4079,12 @@ mod merge_tests {
         assert_ne!(mergeable(&base), mergeable(&Meta { walled: false, ..guest(Some("sonnet")) }));
         assert_ne!(mergeable(&base), mergeable(&Meta { denied: vec!["Bash".into()], ..guest(Some("sonnet")) }));
         assert_ne!(mergeable(&base), mergeable(&Meta { explicit_send_only: false, ..guest(Some("sonnet")) }));
+        // i server MCP sono un permesso: un turno con il CRM non si unisce a uno senza, né a uno con un altro server
+        let crm = |url: &str| std::collections::BTreeMap::from([("crm".to_string(), crate::rules::McpServer { kind: "http".into(), url: url.into(), oauth: None })]);
+        assert_ne!(mergeable(&base), mergeable(&Meta { mcp: crm("https://a.example/mcp"), ..guest(Some("sonnet")) }), "senza MCP e con MCP sono due turni");
+        assert_ne!(mergeable(&Meta { mcp: crm("https://a.example/mcp"), ..guest(Some("sonnet")) }), mergeable(&Meta { mcp: crm("https://b.example/mcp"), ..guest(Some("sonnet")) }));
+        // anche le cartelle: un turno con una cartella in più non si unisce a uno senza
+        assert_ne!(mergeable(&base), mergeable(&Meta { paths: vec!["~/Projects/x".into()], ..guest(Some("sonnet")) }), "cartelle diverse sono due turni");
     }
 
     #[test]

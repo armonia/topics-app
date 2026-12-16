@@ -15,6 +15,7 @@ pub mod detached;
 #[cfg(feature = "whatsapp")]
 pub mod whatsapp_import;
 pub mod markup;
+pub mod mcp_auth;
 pub mod media;
 pub mod migrate;
 pub mod engine;
@@ -22,6 +23,7 @@ pub mod fuso;
 pub mod outbox;
 pub mod owner_beat;
 pub mod policy;
+pub mod primary_lease;
 pub mod promises;
 pub mod quota;
 pub mod route;
