@@ -101,8 +101,9 @@ test.describe("floating browser window over a browser pane", () => {
     // A real mouse click in the window's page, no keyboard.
     await page.screenshot({ path: "test-results/browser-window-page-visible.png" });
     await winFrame.click({ timeout: 15_000 });
+    // Cross-origin page: read its title through Playwright's frame, not contentDocument.
     await expect.poll(
-      () => winFrame.evaluate((f) => (f as HTMLIFrameElement).contentDocument?.title ?? "").catch(() => ""),
+      async () => (await page.frames().find((f) => f.url() === WIN_URL)?.title()) ?? "",
       { timeout: 10_000 },
     ).toBe("clicked");
   });
