@@ -1,5 +1,28 @@
 [
   {
+    "version": "2.5.143",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/spectral-bough (card 8fbf0dc3) (#3688)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/gauzy-pier (card 4909faab) (#3709)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.142",
     "date": "2026-12-16",
     "sections": {
