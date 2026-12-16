@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Dead man's switch of the maintainer loop: alarms when its beat file goes stale.
+  A TEMPLATE, filled in by the installer (the values come from the environment):
+    TOPICS_DMS_BEAT_FILE=<state.json.beat> [TOPICS_DMS_MAX_MINUTES=30] bun scripts/install-db-snapshot.ts --job offload-dms
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.armonia.topics-offload-dms</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__BUN__</string>
+		<string>scripts/offload-broker.ts</string>
+		<string>dms</string>
+		<string>__BEAT_FILE__</string>
+		<string>--max-minutes</string>
+		<string>__MAX_MINUTES__</string>
+		<string>--watch</string>
+		<string>5</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__REPO__</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>__HOME__</string>
+		<key>PATH</key>
+		<string>/usr/bin:/bin:/usr/sbin:/opt/homebrew/bin</string>
+	</dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>__LOG__</string>
+	<key>StandardErrorPath</key>
+	<string>__LOG__</string>
+</dict>
+</plist>

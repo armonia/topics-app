@@ -518,6 +518,10 @@ export interface DispatcherDeps {
   classifyLocalFiles?: (task: { text: string; description?: string | null }) => Promise<boolean | null>;
   /** Does the Claude plan have credit for a cloud run? Absent = no Claude provider hold. */
   cloudCredit?: () => boolean;
+  /** Is the cloud over its spending pace for this card (not urgent)? Absent = never. */
+  cloudPaced?: (task: Task) => boolean;
+  /** The sentence that says why the cloud pace holds this card, or null. */
+  cloudPaceReason?: (task: Task) => string | null;
   /** The weekly cloud verdict (`cloud-quota.ts`); absent = the real `placement --cloud-quota` reader. */
   cloudQuota?: () => import("./cloud-quota").CloudQuota;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */

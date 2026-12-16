@@ -4683,6 +4683,10 @@ aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
+Le card aperte (in coda, in lavorazione, in revisione) che una chat ha aperto
+SHALL stare sotto la riga di quella chat, dentro la card del progetto, in un
+accordion chiuso che dice quante sono e se una è in lavorazione o aspetta; una card
+chiusa, parcheggiata o fallita non ci compare. Ogni riga apre la sua card sulla board.
 
 #### Scenario: un progetto con quattro chat e tre task, uno senza task
 
@@ -4691,3 +4695,10 @@ si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
 - **THEN** nessuna figlia esce dalla card del suo progetto, la freccia sta a destra
   del titolo, la sotto-tab Board c'è solo nel primo, e le tre voci di
   navigazione stanno alla stessa altezza, ognuna almeno 44x44
+
+#### Scenario: una chat che ha aperto due card aperte e una chiusa
+
+- **GIVEN** la prima chat del progetto ha aperto una card in lavorazione, una in coda e una chiusa
+- **WHEN** la barra laterale si disegna e si apre l'accordion sotto quella chat
+- **THEN** c'è un solo nido di card in tutta la barra, sotto la riga di quella chat,
+  con le due card aperte e non quella chiusa, e nessuna riga esce dalla card del progetto

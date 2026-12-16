@@ -61,11 +61,18 @@ export function sessionKeyOfBridgeThread(threadId: string, path: string = bridge
   let data: unknown;
   try { data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null; } catch { return null; }
   if (!data || typeof data !== "object") return null;
+  // The same id can appear under several bridges (`discord:`, `jarvis:discord:`, a scoped one) with different
+  // session keys. The plain `discord:` entries win; two distinct keys at the same level are an ambiguity: refused.
+  const plain = new Set<string>();
+  const scoped = new Set<string>();
   for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
     // Exact match on the last id of the key (the thread, or the channel of a `discord:<channel>:` entry): a channel id must not hit the first thread under it.
     if (key.split(":").filter(Boolean).pop() !== threadId || !value) continue;
     const v = typeof value === "string" ? { id: value } : (value as Record<string, unknown>);
-    for (const ref of [v.session_key, v.sessionKey, v.id]) if (typeof ref === "string" && ref) return ref;
+    const ref = [v.session_key, v.sessionKey, v.id].find((r): r is string => typeof r === "string" && !!r);
+    if (ref) (key.startsWith("discord:") ? plain : scoped).add(ref);
   }
+  const pool = plain.size ? plain : scoped;
+  if (pool.size === 1) return [...pool][0];
   return null;
 }

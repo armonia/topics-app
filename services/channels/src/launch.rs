@@ -153,7 +153,7 @@ impl Probe for HttpProbe {
         let sessions: std::collections::HashMap<String, String> =
             std::fs::read_to_string(self.home.join("sessions.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let sid = sessions.get(key).ok_or_else(|| "il turno non ha una sessione".to_string())?;
-        let found = std::fs::read_dir(crate::engine::exp("~/.claude/projects")).into_iter().flatten().flatten().map(|d| d.path().join(format!("{sid}.jsonl"))).find(|p| p.exists());
+        let found = crate::engine::transcript_file(sid);
         std::fs::read_to_string(found.ok_or_else(|| "trascrizione non trovata".to_string())?).map_err(|e| e.to_string())
     }
 }

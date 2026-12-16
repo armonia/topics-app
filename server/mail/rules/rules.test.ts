@@ -390,10 +390,10 @@ describe("MAIL-10: la risposta a una mail mandata da una chat torna in quella ch
   });
 });
 
-// ---- MAIL-11: the chat action names a topic or a Discord thread, with the owner's brief ---------------------------
+// ---- MAIL-13: the chat action names a topic or a Discord thread, with the owner's brief ---------------------------
 
-describe("MAIL-11: azione chat verso un thread con il brief del proprietario", () => {
-  test("@covers MAIL-11 il thread mappato diventa la chat, il brief sta fuori dal dato, nessun corpo", async () => {
+describe("MAIL-13: azione chat verso un thread con il brief del proprietario", () => {
+  test("@covers MAIL-13 il thread mappato diventa la chat, il brief sta fuori dal dato, nessun corpo", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bridge-map-"));
     const mapPath = join(dir, "topics.json");
     writeFileSync(mapPath, JSON.stringify({ "discord:1234567890:9876543210": { topic_id: "t1", session_key: "chat-thread" } }));
@@ -421,7 +421,7 @@ describe("MAIL-11: azione chat verso un thread con il brief del proprietario", (
     }
   });
 
-  test("@covers MAIL-11 l'id di un canale non cade nel primo thread, un id non mappato e' rifiutato", () => {
+  test("@covers MAIL-13 l'id di un canale non cade nel primo thread, un id non mappato e' rifiutato", () => {
     const dir = mkdtempSync(join(tmpdir(), "bridge-map-"));
     const mapPath = join(dir, "topics.json");
     writeFileSync(mapPath, JSON.stringify({ "discord:1111111111:9876543210": { topic_id: "t1", session_key: "chat-threadA" } }));
@@ -436,6 +436,19 @@ describe("MAIL-11: azione chat verso un thread con il brief del proprietario", (
       writeFileSync(mapPath, JSON.stringify({ "discord:1111111111:7777777777": { topic_id: "t-only" } }));
       resetBridgeTopicMapCacheForTests();
       expect(() => add(db, "r-topic-only", { actions: [{ kind: "chat", topic: "7777777777" } as never] })).toThrow(RuleRefused);
+      // Several bridges map the same thread: the plain `discord:` one wins, two different plain keys are refused.
+      writeFileSync(mapPath, JSON.stringify({
+        "discord:1111111111:8888888888": { session_key: "chat-main" },
+        "jarvis:discord:1111111111:8888888888": { session_key: "chat-visione" },
+      }));
+      resetBridgeTopicMapCacheForTests();
+      expect(add(db, "r-two", { actions: [{ kind: "chat", topic: "8888888888" } as never] }).actions).toEqual([{ kind: "chat", sessionKey: "chat-main" }]);
+      writeFileSync(mapPath, JSON.stringify({
+        "discord:1111111111:8888888888": { session_key: "chat-main" },
+        "discord:2222222222:8888888888": { session_key: "chat-other" },
+      }));
+      resetBridgeTopicMapCacheForTests();
+      expect(() => add(db, "r-ambiguous", { actions: [{ kind: "chat", topic: "8888888888" } as never] })).toThrow(RuleRefused);
       expect(add(db, "r-key", { actions: [{ kind: "chat", topic: "some-chat-key" } as never] }).actions).toEqual([{ kind: "chat", sessionKey: "some-chat-key" }]);
     } finally {
       if (prior === undefined) delete process.env.JARVIS_CHANNELS_TOPICS; else process.env.JARVIS_CHANNELS_TOPICS = prior;
@@ -444,7 +457,7 @@ describe("MAIL-11: azione chat verso un thread con il brief del proprietario", (
     }
   });
 
-  test("@covers MAIL-11 la tabella dei lavori diventa regole, l'interruttore e' il flag attivo", () => {
+  test("@covers MAIL-13 la tabella dei lavori diventa regole, l'interruttore e' il flag attivo", () => {
     const rules = clientJobsToRules([
       { senders: ["a@client.test", "@pec.test"], subject: "Job 7", thread: "9876543210", active: true, brief: "B" },
       { senders: ["c@client.test"], thread: "5555555555", active: false },

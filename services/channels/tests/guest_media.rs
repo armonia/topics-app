@@ -1,10 +1,12 @@
 #![cfg(unix)]
 //! 14/12: a guest's `jc s "MEDIA:<path>"` became an attachment with only a `canonicalize`: a canary in `~/.ssh` ended in
-//! the queue as the file of the message, and the channel reads the file at delivery. In a walled turn a `MEDIA:` line now
-//! attaches only a file of the turn's folders or one of its attachments, as a copy made at once; the others are dropped,
-//! told to the guest and logged. The owner's `send` is unchanged. Runs the real binary on a database on file.
+//! the queue as the file of the message, and the channel reads the file at delivery. In a walled turn a `MEDIA:` line
+//! never attaches anything, not even a file of the turn's folders: `send` drops it, tells the guest and logs it (the
+//! queue would attach it otherwise). A guest's files leave only by
+//! `send --file`, which the bridge checks and copies. The owner's `send` is unchanged. Runs the real binary on a database
+//! on file.
 use jarvis_channels::store::{self, Db};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_jarvis-channels");
@@ -54,30 +56,24 @@ fn queued(db: &Db) -> Vec<(String, Option<String>)> {
     q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
 }
 
-fn logged(db: &Db, what: &str) -> i64 {
-    db.lock().unwrap().query_row("SELECT COUNT(*) FROM log WHERE what = ?1", [what], |r| r.get(0)).unwrap()
-}
-
-fn content(p: &str) -> String {
-    std::fs::read_to_string(p).unwrap()
+/// Nothing in the queue carries a file, and every dropped line was logged.
+fn nothing_attached(db: &Db, dropped: i64) {
+    let q = queued(db);
+    assert!(q.iter().all(|(_, m)| m.is_none()), "{q:?}");
+    let logged: i64 = db.lock().unwrap().query_row("SELECT COUNT(*) FROM log WHERE what = 'allegato_dal_muro_tolto'", [], |r| r.get(0)).unwrap();
+    assert_eq!(logged, dropped, "{q:?}");
 }
 
 #[test]
-fn a_guest_media_line_outside_the_turn_is_dropped_and_logged() {
+fn a_guest_media_line_outside_the_turn_attaches_nothing() {
     let s = setup("fuori");
     let (code, out) = send(&s, &format!("ecco\nMEDIA:{}", s.outside.display()), true);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("muro: allegato tolto") && out.contains("fuori dalle cartelle di questo turno"), "the guest is told: {out}");
-    assert_eq!(queued(&s.db), [("ecco".to_string(), None)], "the text leaves, the file does not");
-    assert_eq!(logged(&s.db, "allegato_fuori_dal_muro"), 1);
-}
-
-#[test]
-fn a_guest_media_line_alone_and_outside_sends_nothing() {
-    let s = setup("solo");
+    assert!(out.contains("muro: allegato tolto"), "the guest is told: {out}");
+    assert_eq!(queued(&s.db), [("ecco".to_string(), None)], "the text leaves, the file and its path do not");
     let (code, out) = send(&s, &format!("MEDIA:{}", s.outside.display()), true);
-    assert_eq!(code, 2, "{out}");
-    assert!(queued(&s.db).is_empty());
+    assert_eq!(code, 2, "a MEDIA line alone sends nothing: {out}");
+    nothing_attached(&s.db, 2);
 }
 
 #[test]
@@ -92,21 +88,17 @@ fn a_link_or_a_second_name_inside_the_folder_does_not_carry_a_file_from_outside(
         assert_eq!(code, 0, "{out}");
         assert!(out.contains("muro: allegato tolto"), "{}: {out}", p.display());
     }
-    assert!(queued(&s.db).iter().all(|(_, m)| m.is_none()), "{:?}", queued(&s.db));
+    nothing_attached(&s.db, 2);
 }
 
 #[test]
-fn a_file_of_the_turn_leaves_as_a_copy_made_at_once() {
+fn even_a_file_of_the_turn_does_not_leave_by_a_media_line() {
     let s = setup("dentro");
-    for (p, body) in [(s.work.join("dentro.txt"), "dentro"), (s.attachment.clone(), "foto del turno")] {
-        let (code, out) = send(&s, &format!("MEDIA:{}", p.display()), true);
+    for p in [s.work.join("dentro.txt"), s.attachment.clone()] {
+        let (code, out) = send(&s, &format!("eccolo\nMEDIA:{}", p.display()), true);
         assert_eq!(code, 0, "{out}");
-        let (_, media) = queued(&s.db).pop().unwrap();
-        let media = media.expect("attached");
-        assert_ne!(Path::new(&media), p.as_path(), "a copy, not the file the guest can still replace");
-        assert!(media.starts_with(&s.home.join("media").join("muro").display().to_string()), "{media}");
-        assert_eq!(content(&media), body);
     }
+    nothing_attached(&s.db, 2);
 }
 
 #[test]
@@ -115,7 +107,8 @@ fn a_walled_turn_without_the_scope_attaches_nothing() {
     s.db.lock().unwrap().execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, meta) VALUES (77, 'k', 'discord', '1564', 'group', 'x', 'done', 0, ?1)", [r#"{"walled":true}"#]).unwrap();
     let (code, out) = send(&s, &format!("ciao\nMEDIA:{}", s.work.join("dentro.txt").display()), false);
     assert_eq!(code, 0, "{out}");
-    assert_eq!(queued(&s.db), [("ciao".to_string(), None)], "the turn row says walled: no scope, no file");
+    assert_eq!(queued(&s.db), [("ciao".to_string(), None)], "the turn row says walled: no file");
+    nothing_attached(&s.db, 1);
 }
 
 #[test]

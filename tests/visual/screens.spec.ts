@@ -150,6 +150,8 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
 const TOLERANCE: Record<string, number> = {
   // The presence badge on the Profile door: 3 px measured, inside its 17x17 box.
   "home-square": 10,
+  // The Hetzner Cloud / Token API row sits on a sub-pixel boundary and flips by 1 px between runs (~570 px measured).
+  "settings-nodes": 800,
 };
 
 /** The phone opens its screens from the bottom bar; the desktop from the address. */
