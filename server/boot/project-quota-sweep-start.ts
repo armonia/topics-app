@@ -8,7 +8,7 @@ import { recordSystemNotice } from "../attention/system-notices";
 import { sendOwnerAlert, parseOwnerAlertCommand } from "../services/project-pause-alerts";
 import { announcePauseOpened } from "../services/project-pause-announce";
 import { sendPushToAll } from "../push-service";
-import { projectQuota } from "../usage/project-quota";
+import { sharedProjectQuota } from "../usage/project-quota";
 import { projectPauseInfo } from "../services/project-pause";
 import { runProjectQuotaPauseSweep } from "../services/project-quota-sweep";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -34,7 +34,7 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
   };
 
   const topChatsOf = (projectId: string) => {
-    const row = projectQuota(ctx.db).projects.find((p) => p.projectId === projectId);
+    const row = sharedProjectQuota(ctx.db).data.projects.find((p) => p.projectId === projectId);
     return (row?.topChats ?? []).slice(0, 2).map((c) => ({ title: c.title, surface: c.surface, points24h: c.points24h, model: c.model ?? null }));
   };
 
