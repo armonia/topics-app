@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures/browser-v2.fixture";
-import { goToApp, openTopic } from "./helpers";
+import { goToApp } from "./helpers";
 import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
@@ -68,9 +68,10 @@ test.describe("floating browser window over a browser pane", () => {
 
     await goToApp(page);
     await page.keyboard.press("Escape");
-    await openTopic(page, new RegExp(topicName));
 
-    // A browser pane in the split, with its page loaded.
+    // A browser pane first (a browser opened inside a chat goes to the chat's
+    // window, so the pane is made before the chat), then the chat beside it on
+    // the LEFT: the window floats at the bottom right, over the pane.
     await page.getByTestId("pane-add-menu-trigger").first().click();
     await page.getByTestId("pane-add-menu-browser").click();
     const address = page
@@ -83,6 +84,11 @@ test.describe("floating browser window over a browser pane", () => {
       await address.fill(PANE_URL, { timeout: 3_000 });
       await address.press("Enter", { timeout: 3_000 });
     }).toPass({ timeout: 20_000 });
+
+    const row = page.locator(`[role="treeitem"][aria-label="${topicName}"]`).first();
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
+    await page.getByRole("menuitem", { name: /sinistra|left/i }).click();
 
     const win = page.locator('[data-testid="topic-browser-window"]');
     await expect(win).toBeVisible({ timeout: 15_000 });
