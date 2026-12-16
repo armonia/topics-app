@@ -53,7 +53,7 @@ export function createTopicUpdateRoutes(
         // One topic by id, not `loadTopics()`: that rebuilt every topic with
         // its relations (~470 ms in production) to change one, and under CPU
         // contention it held the loop past 1 s (`[LAG]` 16/12/2026,
-        // loadTopics@topics-update.ts:50). The cycle check below walks only
+        // `loadTopics` in topics-update.ts:50). The cycle check below walks only
         // the `parent_id` column, one indexed row per ancestor.
         const topic = getTopicById(params.id);
         if (!topic) return json({ error: "not found" }, 404);

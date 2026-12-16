@@ -1521,7 +1521,7 @@ only, one row per level, and SHALL stop on a cycle already in the data. An
 unknown id SHALL still answer 404, and the broadcast after the change SHALL
 carry the topic as before.
 
-On 16/12/2026 `loadTopics@topics-update.ts:50` was in the profiles of the stalls
+On 16/12/2026 `loadTopics` in `topics-update.ts:50` was in the profiles of the stalls
 at load1 6-63: the PATCH rebuilt every topic, about 470 ms in production, to
 change one.
 
