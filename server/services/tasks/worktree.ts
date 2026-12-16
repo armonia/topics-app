@@ -53,7 +53,7 @@ taskForTopic(topicId) {
         : null;
     },
 
-bindTopic(this: TaskService, { taskId, topicId, freshSession }): Task {
+bindTopic(this: TaskService, { taskId, topicId, freshSession, ownChat }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
       // UNA SESSIONE NUOVA E' UN TENTATIVO NUOVO, e il budget riparte da zero.
@@ -209,6 +209,14 @@ bindTopic(this: TaskService, { taskId, topicId, freshSession }): Task {
           (freshSession ? ", dispatch_attempts = 1" : "") +
           ", updated_at = ? WHERE id = ?",
       ).run(topicId, topicId, now(), taskId);
+      // The card's own chat follows its latest own run and is never cleared: a requeue or a
+      // park empties `assigned_topic_id`, not this. A chat another card already owns is not
+      // taken (one chat, one card: idx_tasks_topic_id), it stays only the running binding.
+      if (ownChat) {
+        db.prepare(
+          "UPDATE tasks SET topic_id = ?1 WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM tasks WHERE topic_id = ?1 AND id <> ?2)",
+        ).run(topicId, taskId);
+      }
       markSystemChat(db, topicId, "task");
       return rowToTask(getTaskRow(taskId));
     },

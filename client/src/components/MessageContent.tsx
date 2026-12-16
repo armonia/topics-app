@@ -693,6 +693,11 @@ function ProseBlock({ text, components, streaming = false }: { text: string; com
   );
 }
 
+/** A `user` row an agent wrote (`send_chat_message`, `send_to_agent`), not the person. */
+function writtenByAgent(blocks: readonly import('../types').ContentBlock[] | undefined): boolean {
+  return !!blocks?.some((b) => b.kind === 'agent-message' || (b.kind === 'steered' && b.byAgent === true));
+}
+
 interface MessageContentProps {
   content: string;
   role: 'user' | 'assistant' | 'system';
@@ -1068,6 +1073,12 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             chiamata a un tool che non c'è stata. */}
         {cleanText && slashInvocation ? (
           <SlashCommandChip command={slashInvocation.command} args={slashInvocation.args} />
+        ) : cleanText && writtenByAgent(blocks) ? (
+          // An agent's message (CHAT-AGENTMSG-01): it is written in markdown,
+          // like any answer, so it is read as one and not as raw text.
+          <div data-testid="agent-message" className="prose prose-sm max-w-none prose-p:my-0.5 prose-headings:my-1.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1.5 prose-blockquote:my-1">
+            <ChatMarkdown components={markdownComponents}>{cleanText}</ChatMarkdown>
+          </div>
         ) : (
           cleanText && renderUserText(cleanText)
         )}
