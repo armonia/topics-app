@@ -12,6 +12,7 @@
  *
  * USAGE (needs `gh` logged in)
  *   bun run scripts/ci-queue-report.ts [--hours 24] [--json]
+ *   --alarm  exit 1 when PR verdict p50 > 15 min (run hourly over 6 h by ci-slow-alarm.yml)
  *   --bar  exit 1 when job wait p50 > 2 min, job wait p90 > 10 min or PR verdict p50 > 25 min
  */
 
@@ -91,6 +92,13 @@ export function barFailures(r: Report): string[] {
   return out;
 }
 
+/** Tripwire so slowness cannot creep back unseen: PR verdict p50 above this (minutes) over the window. */
+export const ALARM_VERDICT_P50_MIN = 15;
+export function alarmFailures(r: Report): string[] {
+  if (r.prVerdictP50 === null) return [];
+  return r.prVerdictP50 > ALARM_VERDICT_P50_MIN ? [`PR verdict p50 ${r.prVerdictP50} min > ${ALARM_VERDICT_P50_MIN}`] : [];
+}
+
 const ts = (s: string | null | undefined) => (s ? Date.parse(s) : null);
 
 function gh(args: string[]): string {
@@ -135,6 +143,11 @@ if (import.meta.main) {
     console.log(`CI, last ${hours} h: ${r.runs} runs, ${r.jobsRun} jobs run, ${r.queuedNeverStarted} cancelled before getting a runner`);
     console.log(`job wait p50 ${r.waitP50} min, p90 ${r.waitP90} min; job run p50 ${r.execP50} min; runners busy on average ${r.busyAvg}`);
     console.log(`PR verdict p50 ${r.prVerdictP50} min, p90 ${r.prVerdictP90} min; red ${r.prRunsRed} of ${r.prRunsDone}`);
+  }
+  if (argv.includes("--alarm")) {
+    const fails = alarmFailures(r);
+    for (const f of fails) console.error(`ALARM: ${f}`);
+    process.exit(fails.length ? 1 : 0);
   }
   if (argv.includes("--bar")) {
     const fails = barFailures(r);
