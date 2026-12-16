@@ -24,6 +24,12 @@ function isBoardAgentTopic(db: import("bun:sqlite").Database, topicId: string): 
   }
 }
 
+/** The parent of a topic, by primary key; `null` for a root or a missing row. */
+export function parentIdOf(db: import("bun:sqlite").Database, topicId: string): string | null {
+  const row = db.query("SELECT parent_id FROM topics WHERE id = ?").get(topicId) as { parent_id: string | null } | null;
+  return row?.parent_id || null;
+}
+
 /** PATCH /api/topics/:id and the archive / unarchive gestures that ride on it. */
 export function createTopicUpdateRoutes(
   ctx: AppContext,
@@ -35,7 +41,7 @@ export function createTopicUpdateRoutes(
   },
 ): RouteHandler {
   const { resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses } = deps;
-  const { broadcastToAll, loadTopics, saveSingleTopic, getTopicById, loadUnread, readJSON, json, matchRoute, slugify, worktreeStore, db } = ctx;
+  const { broadcastToAll, saveSingleTopic, getTopicById, loadUnread, readJSON, json, matchRoute, slugify, worktreeStore, db } = ctx;
 
   return async function topicUpdateRoutes(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // PATCH /api/topics/:id
@@ -44,11 +50,12 @@ export function createTopicUpdateRoutes(
       if (params && method === "PATCH") {
         const body = await readJSON(req);
         if (!body) return json({ error: "body required" }, 400);
-        // Loads all topics: the parent/ancestor cycle check below walks
-        // `data.topics[ancestorId]` across the tree, so a single indexed read
-        // would not suffice here.
-        const data = loadTopics();
-        const topic = data.topics[params.id];
+        // One topic by id, not `loadTopics()`: that rebuilt every topic with
+        // its relations (~470 ms in production) to change one, and under CPU
+        // contention it held the loop past 1 s (`[LAG]` 16/12/2026,
+        // loadTopics@topics-update.ts:50). The cycle check below walks only
+        // the `parent_id` column, one indexed row per ancestor.
+        const topic = getTopicById(params.id);
         if (!topic) return json({ error: "not found" }, 404);
         // The model of a board card's agent is the card's, not something the
         // agent declares about itself: the thread shows it next to the agent's
@@ -121,7 +128,7 @@ export function createTopicUpdateRoutes(
               if (ancestorId === params.id) {
                 return json({ error: "circular reference: topic cannot be nested under its own descendant" }, 400);
               }
-              ancestorId = data.topics[ancestorId]?.parentId || null;
+              ancestorId = parentIdOf(db, ancestorId);
             }
           }
           topic.parentId = newParentId;
@@ -250,7 +257,10 @@ export function createTopicUpdateRoutes(
         }
         topic.updatedAt = new Date().toISOString();
         saveSingleTopic(topic);
-        broadcastToAll({ type: "topic:updated", topic });
+        // The registry marker `loadTopics()` used to set comes from the same
+        // projection the response uses, so subscribers see what they saw.
+        const presented = presentGlobalOrchestratorTopic(db, topic);
+        broadcastToAll({ type: "topic:updated", topic: presented });
         // Effort tier AND model/provider are fixed at CLI spawn time — drop the
         // idle pooled process so the next turn respawns with the new `--effort`
         // / `--model`. Fire-and-forget: failures are non-fatal (the change still
@@ -267,7 +277,7 @@ export function createTopicUpdateRoutes(
           try { broadcastContextForModelChange(topic); }
           catch (err) { console.warn(`[topics] context re-broadcast failed for ${topic.sessionKey}:`, err); }
         }
-        return json(presentGlobalOrchestratorTopic(db, topic));
+        return json(presented);
       }
 
       if (params && method === "DELETE") {
