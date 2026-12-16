@@ -22,7 +22,7 @@ hermetic(test);
 const WIN_URL = "https://window-page.test/";
 const PANE_URL = "https://pane-page.test/";
 const PAGE = (label: string): string =>
-  `<!doctype html><body style="margin:0"><button id="go" style="width:100%;height:100%;font-size:32px" onclick="document.title='clicked'">${label}</button>`;
+  `<!doctype html><body style="margin:0"><button id="go" style="width:100%;height:100%;font-size:32px" onclick="document.body.dataset.clicked='1'">${label}</button>`;
 
 test.describe("floating browser window over a browser pane", () => {
   test.use({ viewport: { width: 1100, height: 760 } });
@@ -101,10 +101,8 @@ test.describe("floating browser window over a browser pane", () => {
     // A real mouse click in the window's page, no keyboard.
     await page.screenshot({ path: "test-results/browser-window-page-visible.png" });
     await winFrame.click({ timeout: 15_000 });
-    // Cross-origin page: read its title through Playwright's frame, not contentDocument.
-    await expect.poll(
-      async () => (await page.frames().find((f) => f.url() === WIN_URL)?.title()) ?? "",
-      { timeout: 10_000 },
-    ).toBe("clicked");
+    await expect(
+      page.frameLocator(`[data-browser-frame-for="${ctx}"] iframe`).locator('body[data-clicked="1"]'),
+    ).toBeAttached({ timeout: 10_000 });
   });
 });
