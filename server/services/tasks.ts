@@ -32,14 +32,15 @@ import { MAX_FANOUT, isAgentWorking } from "../../shared/board";
 
 // Il vocabolario delle etichette e la regola che le deriva: una sola
 // dichiarazione, letta anche dal client e dalla derivazione alla consegna.
-import { CLOSER_LABELS, KIND_LABELS, deriveCloser, deriveKind, isCloserLabel, isKindLabel, isTaskLabel, normalizeLabels, type TaskLabel, type TaskLabelRow } from "../../shared/task-labels";
+import { CLOSER_LABELS, KIND_LABELS, deriveCloser, deriveKind, isCloserLabel, isKindLabel, normalizeLabels, type TaskLabel, type TaskLabelRow } from "../../shared/task-labels";
 import { findNeighbours, normalizeTaskText, type Neighbour } from "../../shared/task-similarity";
 import type { BoardSettings, BoardSettingsPatch } from "../../shared/board";
 
 import { allWideRows } from "../lib/wide-rows";
 import type { Task, CreateTaskInput, ListTasksInput } from "./task-shapes";
-import { inheritedSettingsBoardId, mergedBoardIds } from "../../shared/project-family";
+import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
+import { createListQueries } from "./tasks/list-filter";
 import { readBoardSettingsRow } from "./board-settings-row";
 
 import { withCardAttention } from "../attention/card-sync";
@@ -228,6 +229,8 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     } catch { return null; } // reduced schema without the column: no rule
   }
 
+  const listQueries = createListQueries(db, idParam);
+
   const service: TaskService = {
     ...createCommentsMethods(db, opts, shared),
     ...createLandMethods(db, opts, shared),
@@ -363,110 +366,20 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     },
 
     list(input: ListTasksInput): Task[] {
-      const clauses: string[] = [input.archived === true ? "archived = 1" : "archived = 0"];
-      const params: any[] = [];
-      if (input.scope === "project") {
-        if (!input.projectId) throw new TaskServiceError("invalid_input", "scope=project requires projectId");
-        const family = input.includeChildBoards ? mergedBoardIds(loadFamilyRows(db), input.projectId) : [input.projectId];
-        if (family.length > 1) {
-          clauses.push("project_id IN (SELECT value FROM json_each(?))");
-          params.push(idParam(family));
-        } else {
-          clauses.push("project_id = ?");
-          params.push(input.projectId);
-        }
-      }
-      // UNO STATO CHE NON ESISTE È UN ERRORE, NON UNA BOARD VUOTA. Le rotte
-      // passavano `?status=` così com'era arrivato (`as any`), quindi
-      // `?status=in-progress` finiva in SQL come un letterale che non matcha
-      // niente e il client riceveva 200 con zero card: una board vuota è una
-      // risposta plausibile, quindi il refuso non si vedeva. Il cancello sta
-      // QUI, non sulle tre rotte, perché è l'unica porta che tutte attraversano.
-      if (input.status !== undefined) {
-        if (!STATUSES.includes(input.status)) {
-          throw new TaskServiceError("invalid_input", `invalid status "${input.status}"`);
-        }
-        clauses.push("status = ?");
-        params.push(input.status);
-      }
-      // L'AUTORIZZAZIONE ARRIVA FINO A SQL. Il feed dell'ospite idratava OGNI
-      // task del DB per poi tenere i due condivisi: il predicato che decide cosa
-      // può vedere stava in JS, a valle del lavoro. Insieme vuoto = nessuna riga,
-      // e si esce senza nemmeno interrogare: `IN ()` non è SQL valido, e un
-      // `WHERE 0` costerebbe comunque un giro.
-      if (input.ids) {
-        if (input.ids.length === 0) return [];
-        clauses.push("id IN (SELECT value FROM json_each(?))");
-        params.push(idParam(input.ids));
-      }
-      // «Radici» vuol dire tre cose diverse a seconda di chi chiede, e le tre
-      // convivono qui perché il taglio è uno solo.
-      //
-      //  - ARCHIVIO: un task senza padre è una radice; ma anche uno step
-      //    archiviato da solo, sotto un genitore ancora vivo, è la radice di ciò
-      //    che è stato archiviato — e con il filtro letterale
-      //    `parent_task_id IS NULL` sarebbe l'unica riga che nessuna lista
-      //    mostra più, né la board né l'archivio. I figli di un archiviato
-      //    restano fuori: li riporta indietro il ripristino del padre.
-      //  - FEED della board (`includeOrphanSubtasks`): le radici PIÙ gli step
-      //    che non sono più la checklist di nessuno. «Nessuno» è una sola
-      //    condizione, letta sul padre diretto: chiuso, archiviato, o la riga
-      //    non c'è più. Lo step già `done` resta fuori — un passo finito non è
-      //    un vicolo cieco, è cronaca.
-      //  - DISPATCHER: il filtro letterale, e resta letterale. Lì `rootsOnly` è
-      //    una regola di sicurezza, non di lettura.
-      //
-      // L'archivio per primo perché è una VISTA diversa, non il feed: quando si
-      // guardano le lines archiviate, un padre chiuso non è un orfano da
-      // ripescare, è il contesto di ciò che si sta guardando.
-      if (input.rootsOnly) {
-        clauses.push(
-          input.archived === true
-            ? "(parent_task_id IS NULL OR parent_task_id IN (SELECT id FROM tasks WHERE archived = 0))"
-            : input.includeOrphanSubtasks
-            ? `(parent_task_id IS NULL OR (status != 'done' AND NOT EXISTS (
-                 SELECT 1 FROM tasks p
-                  WHERE p.id = tasks.parent_task_id AND p.archived = 0 AND p.status != 'done')))`
-            : "parent_task_id IS NULL",
-        );
-      }
-      // Etichette in AND. Un JOIN sull'indice `idx_task_labels_label`, non una
-      // `LIKE '%bugfix%'` su una stringa: `bugfix-ui` non matcha `bugfix`, ed è
-      // esattamente il motivo per cui le etichette sono lines e non una colonna.
-      const wantedLabels = (input.labels ?? []).filter(isTaskLabel);
-      if (wantedLabels.length) {
-        clauses.push(
-          `id IN (SELECT task_id FROM task_labels WHERE label IN (${wantedLabels.map(() => "?").join(", ")})
-                   GROUP BY task_id HAVING COUNT(DISTINCT label) = ?)`,
-        );
-        params.push(...wantedLabels, wantedLabels.length);
-      }
-      // The cap on `done` (see ListTasksInput.doneLimit) is a subselect and not
-      // a slice in JS: rows dropped here are rows SQLite never hydrates and the
-      // wire never carries. The subselect repeats the archived/project cut so it
-      // picks the N most recent among the ones this same list would return.
-      if (input.doneLimit !== undefined && input.doneLimit >= 0) {
-        const doneClauses = [input.archived === true ? "archived = 1" : "archived = 0", "status = 'done'"];
-        const doneParams: unknown[] = [];
-        if (input.scope === "project" && input.projectId) {
-          doneClauses.push("project_id = ?");
-          doneParams.push(input.projectId);
-        }
-        clauses.push(
-          `(status != 'done' OR id IN (
-              SELECT id FROM tasks WHERE ${doneClauses.join(" AND ")}
-               ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?))`,
-        );
-        params.push(...doneParams, input.doneLimit);
-      }
-      const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-      // project scope → board order (status then kanban_order); global feed → recency.
-      const order = input.scope === "all" ? "updated_at DESC" : "kanban_order ASC";
+      const query = listQueries.list(input);
+      if (!query) return [];
       // `allWideRows` and not `.all()`: the projection is wider than the 62
       // columns past which bun:sqlite builds each row object four times slower.
       const { sql: columns, names } = listColumns(input.withDescription === true);
-      const rows = allWideRows(db.query(`SELECT ${columns} FROM tasks ${where} ORDER BY ${order}`), names, ...params) as any[];
+      const rows = allWideRows(db.query(`SELECT ${columns} FROM tasks ${query.where} ORDER BY ${query.order}`), names, ...query.params) as any[];
       return withSubtaskCounts(rowsToTasks(rows));
+    },
+
+    countDone(input: ListTasksInput): number {
+      const query = listQueries.countDone(input);
+      if (!query) return 0;
+      const row = db.query(`SELECT COUNT(*) AS n FROM tasks ${query.where}`).get(...query.params) as { n: number } | null;
+      return row?.n ?? 0;
     },
 
     findDuplicates({ projectId, text, excludeTaskId, limit, rootsOnly }): Neighbour[] {

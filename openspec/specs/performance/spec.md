@@ -1349,6 +1349,41 @@ same order with the same values.
 - **AND** a field in that list SHALL have no reader in `client/src`, its `BoardTask` declaration aside
 - **AND** a `task:updated` frame the store absorbs SHALL leave the row with the keys the feed brings, so re-reading an unchanged board publishes nothing
 
+### Requirement: FEEDCOST-02 — A project board answers for what it draws
+
+`GET /api/boards/:projectId/tasks?doneLimit=N` SHALL send every open card of
+the board (merged child boards included) and only the N most recently closed
+ones, with `doneTotal` counting every closed card. The board asks for 120 only
+while no view draws a closed card: Done hidden (the default), outside the
+workflow view. There the origin chips (owners, channels, «Needs you») count only
+what their choice would show, so without the closed cards. With Done on screen,
+and in the workflow view, the board SHALL read the whole list as before, one
+request without `doneLimit` when it opens: filters, search and chips see every
+closed card. Turning Done on over a capped answer SHALL send one full read, and
+until it lands the flat Done column adds the missing cards to its count and to
+its "show more". Past the N most recent, the capped list SHALL still carry the
+closed cards the board reads with Done hidden: those whose delivery never reached
+main (the Delivery control), the closed parents of its open steps, and each
+project's last 50 closed cards with agent time (the countdown estimate).
+Without `doneLimit` the route answers every closed card, as before.
+Its rows SHALL drop the fields listed in `shared/board-feed.ts`, like the global
+feed. Measured on 2026-12-15 against the real database: the topics-app board
+answered 5.19 MB for 2,102 rows, 2,041 of them closed, and its compressed
+answer still took 858 ms at the 95th percentile from a remote primary.
+
+#### Scenario: a board the size of the real one stays light
+- **GIVEN** a synthetic database of 9,000 tasks with the production indexes, one board holding 2,040 closed and 60 open root cards plus a merged child board
+- **WHEN** the route body is built with `doneLimit=120`
+- **THEN** every open card SHALL be in it, the closed ones SHALL be the 120 most recent, and `doneTotal` SHALL count them all
+- **AND** no row SHALL carry a field listed in `shared/board-feed.ts`
+- **AND** the answer SHALL be at most 512 KB raw and 300 KB gzip
+- **AND** the list and its done count SHALL reach the tasks table through the project indexes, never a full scan, and the queue rank SHALL start from the `todo` rows (EXPLAIN QUERY PLAN)
+
+The time is not asserted here: on a loaded runner the same build measured ten
+times its idle figure, so a time bar in CI would fail at random. The latency is
+measured end to end, from the client to a remote primary, by F0.2 of the
+`nodo-principale-a-mano` change.
+
 ### Requirement: DBSLOW-01 — A statement that holds the loop names itself in the log
 
 Every statement the server runs through `query`, `prepare` or `run` SHALL be
