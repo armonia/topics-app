@@ -36,3 +36,5 @@ push: process-groups step Setup Node (node-pty native bridge used by route impor
 push: process-groups step actions/checkout@v5 changed
 merge_group: verdict step Red when a blocking job failed or was cancelled changed
 push: verdict step Red when a blocking job failed or was cancelled changed
+merge_group: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+push: gates step Click-to-ink budget (spec-flow check-perf) runs differently
