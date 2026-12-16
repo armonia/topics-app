@@ -239,13 +239,29 @@ async fn main() {
         }
         Some("cron-list" | "cron-elenco") => println!("{}", jarvis_channels::topics_cron::merged_listing(&home(), jarvis_channels::cron::listing(&db(&home()), &load_jobs(&home()), chrono::Utc::now()))),
         Some("cron-runs" | "cron-giri") if args.len() >= 2 => {
-            let lim = args.get(2).and_then(|n| n.parse().ok()).unwrap_or(20);
-            let file = jarvis_channels::cron::runs_json(&db(&home()), &args[1], lim);
+            use jarvis_channels::{cron, topics_cron as tc};
+            let (h, lim) = (home(), args.get(2).and_then(|n| n.parse().ok()).unwrap_or(20));
+            let (db, base) = (db(&h), tc::base(&h));
+            // the id is resolved like `cron list` shows it (a prefix is enough) among everything that may have runs:
+            // the file, the registry (removed jobs keep their history) and the native Topics jobs
+            let mut known: Vec<serde_json::Value> = serde_json::to_value(load_all_jobs(&h)).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            known.extend(cron::run_job_ids(&db).into_iter().map(|id| serde_json::json!({"id": id})));
+            known.extend(base.as_deref().and_then(|b| tc::fetch(b).ok()).unwrap_or_default());
+            let mut seen = std::collections::HashSet::new();
+            known.retain(|j| seen.insert(j["id"].as_str().unwrap_or_default().to_string()));
+            let id = match cron::find_job(&known, &args[1]) {
+                Ok(i) => known[i]["id"].as_str().unwrap_or_default().to_string(),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1)
+                }
+            };
+            let file = cron::runs_json(&db, &id, lim);
             // a native Topics job has no rows in the old registry: its runs come from Topics
             let native = file["entries"].as_array().is_some_and(|e| e.is_empty())
-                .then(|| jarvis_channels::topics_cron::base(&home()))
+                .then_some(base)
                 .flatten()
-                .and_then(|b| jarvis_channels::topics_cron::runs(&b, &args[1], lim).ok())
+                .and_then(|b| tc::runs(&b, &id, lim).ok())
                 .filter(|v| v["entries"].as_array().is_some_and(|e| !e.is_empty()));
             println!("{}", native.unwrap_or(file))
         }
