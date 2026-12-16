@@ -135,7 +135,8 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
   const textContent = useMemo(() => getTextContent(children), [children]);
   const runTarget = useContext(CommandRunContext);
   const runner = useCommandRun(runTarget, language, textContent, blockOffset);
-  const lines = useMemo(() => textContent.split('\n'), [textContent]);
+  // A trailing newline closes the last line, it does not open a new one.
+  const lines = useMemo(() => textContent.replace(/\n$/, '').split('\n'), [textContent]);
   const lineCount = lines.length;
   const isLong = lineCount > 20;
   const PREVIEW_LINES = 10;
@@ -149,11 +150,8 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
     }
   }, [textContent, toast, tr]);
 
-  const displayContent = isLong && collapsed
-    ? lines.slice(0, PREVIEW_LINES).join('\n')
-    : textContent;
-
-  const displayLines = displayContent.split('\n');
+  const displayLines = isLong && collapsed ? lines.slice(0, PREVIEW_LINES) : lines;
+  const displayContent = displayLines.join('\n');
 
   // chat-rendering-parity CHAT-RND-01 — syntax colors. Safe innerHTML by
   // construction: hljs ESCAPES the source and only wraps tokens in class-only
