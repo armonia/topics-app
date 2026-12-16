@@ -39,6 +39,7 @@ import {
 } from './scrollAuthority';
 import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
+import { useTopicPreview } from '../../state/topicPreviews';
 import { listPaintedAndWhole } from './listPaintedAndWhole';
 import { showsLocalCopyRows } from '../../state/localCopyRows';
 import { useListStateCache } from './listStateCache';
@@ -357,6 +358,7 @@ export function MessageList({
    * of a draft renames the list instead of opening it again.
    */
   const viewKey = conversationViewKey(topic.id);
+  const topicPreview = useTopicPreview(topic.id);
   const prevTopicIdRef = useRef(viewKey);
   const needsScrollRef = useRef(false);
   const prevLoadingRef = useRef(false);
@@ -2241,6 +2243,20 @@ export function MessageList({
           (UI audit 2026-09-29, core:F07). */}
       {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
         <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+      )}
+      {/* First frame from what the client already holds: the sidebar preview is
+          the last message of this chat. It sits at the bottom, where the real
+          last row will land, and goes away with the skeleton. */}
+      {topicPreview && ((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
+        <div
+          data-preview-tail
+          className={`absolute inset-x-0 z-10 flex pointer-events-none ${isMobile ? 'px-2' : 'px-4'} ${topicPreview.role === 'user' ? 'justify-end' : 'justify-start'}`}
+          style={{ bottom: inputAreaHeight + CHAT_BOTTOM_GUTTER_PX }}
+        >
+          <div className={`rounded-lg px-3 py-2 max-w-[85%] text-compact text-primary ${topicPreview.role === 'user' ? 'bg-primary/10' : 'bg-app-hover'}`}>
+            {topicPreview.text}
+          </div>
+        </div>
       )}
       {currentLoading && currentMessages.length === 0 ? null : filteredMessages.length === 0 ? (
         /* Niente. Il vuoto di una chat lo disegna `ChatEmptyState`, dentro il

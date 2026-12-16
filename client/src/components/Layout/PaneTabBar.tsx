@@ -49,7 +49,16 @@ import { browserTabLabel, browserTabSubtitle, NEW_TAB_LABEL } from '../../lib/br
 import { releaseNativeFocus } from '../../lib/shell/tauri';
 import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { useActiveTabInView } from '../../hooks/useActiveTabInView';
+import { chatApi } from '../../lib/apiChat';
 import { tabDensity, type TabDensityMode } from './tabDensity';
+
+/** Start the first page of a chat's history while the pointer or the focus is
+ *  still on its way to the tab: the click then adopts a read already in flight. */
+function prefetchChatTail(pane: { type: string; id: string }, topics: Parameters<typeof sessionKeyForPaneId>[1]): void {
+  if (pane.type !== 'chat') return;
+  const key = sessionKeyForPaneId(pane.id, topics);
+  if (key) chatApi.prefetchHistory(key);
+}
 
 /** The width of a tab, in px. Fixed on purpose: tabs that resize with their
  *  own content make the tab under the pointer move while you are aiming at it. */
@@ -1411,9 +1420,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             onPointerCancel={(e) => { if (e.pointerType !== 'touch') return; pointerOnTab.current = false; releasePressFocus(); }}
             // The sheet's body is a lazy chunk: warm it while the pointer is
             // on its way to the click, so the panel does not open empty.
-            onPointerEnter={prefetchTabSheet}
+            onPointerEnter={() => { prefetchTabSheet(); prefetchChatTail(pane, topics); }}
             onFocus={(e) => {
               prefetchTabSheet();
+              prefetchChatTail(pane, topics);
               // A TAB TAKES THE FOCUS FROM THE KEYBOARD, NOT FROM THE POINTER.
               // It is focusable so Shift+F10 has a target and its sheet can give
               // the focus back; a click focusing it too would light the bar's

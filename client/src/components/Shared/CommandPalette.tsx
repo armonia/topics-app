@@ -17,6 +17,7 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { Topic, SearchResult } from '../../types';
 import type { ClosedTabRecord } from '../../state/pane/adapters';
 import { searchApi } from '../../lib/api';
+import { chatApi } from '../../lib/apiChat';
 import { openTopicFromPalette } from './paletteOpenTopic';
 import { keepOrder, rankOf } from './paletteStableOrder';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
@@ -52,6 +53,8 @@ export interface CommandAction {
   category: 'project' | 'topic' | 'action' | 'command' | 'file' | 'message' | 'recent-closed' | 'recent-file';
   shortcut?: string;
   action: () => void;
+  /** Cheap warm-up run when the row is highlighted, ahead of Enter. */
+  prefetch?: () => void;
   /** Raw content for highlight rendering in message results */
   _rawContent?: string;
   /** Sort timestamp used when mixing topics with recently-closed in the main list. */
@@ -416,6 +419,7 @@ export function CommandPalette({
           category: 'topic' as const,
           _ts: ts,
           action: () => openTopicFromPalette(topic, onOpenTopic, onClose),
+          prefetch: () => chatApi.prefetchHistory(topic.sessionKey),
         };
       })
       .sort((a, b) => (b._ts || 0) - (a._ts || 0));
@@ -617,6 +621,9 @@ export function CommandPalette({
   // copy (lib/exitGhost) instead of vanishing in one frame.
   const rootRef = useRef<HTMLDivElement>(null);
   useExitGhost(rootRef, isOpen, 'modal');
+
+  // The highlighted result warms its chat tail, so Enter finds the read done.
+  useEffect(() => { allItems[selectedIndex]?.prefetch?.(); }, [allItems, selectedIndex]);
 
   // Keyboard navigation
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
