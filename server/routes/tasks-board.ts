@@ -23,7 +23,7 @@ import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceE
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
 import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
-import { listDelegatedSightOks } from "../services/sight-ok-delegation";
+import { listDelegatedSightApprovals } from "../services/sight-ok-delegation";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -386,7 +386,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
 
     // Every close given by an independent reviewer, for a person to reread.
     const bDelegated = matchRoute(pathname, "/api/boards/:projectId/delegated-sight-oks");
-    if (bDelegated && method === "GET") return json({ items: listDelegatedSightOks(ctx.db, bDelegated.projectId) });
+    if (bDelegated && method === "GET") return json({ items: listDelegatedSightApprovals(ctx.db, bDelegated.projectId) });
 
     const bSettings = matchRoute(pathname, "/api/boards/:projectId/settings");
     if (bSettings) {

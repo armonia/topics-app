@@ -2,7 +2,7 @@
  * The audit trail of a sight-ok given by an independent reviewer instead of a person.
  *
  * Every delegated close leaves ONE review-note on the card, starting with `DELEGATED_NOTE_HEAD`, naming the
- * reviewer, the verdict and the proofs. `listDelegatedSightOks` reads them back so a person can reread all of
+ * reviewer, the verdict and the proofs. `listDelegatedSightApprovals` reads them back so a person can reread all of
  * them in one list.
  */
 import type { Database } from "bun:sqlite";
@@ -37,7 +37,7 @@ export function sightDelegationFor(svc: DelegationSvc, projectId: string, taskId
 export interface DelegatedSightOkRow { taskId: string; text: string; note: string; at: string }
 
 /** Every delegated close of a board, newest first. */
-export function listDelegatedSightOks(db: Database, projectId: string): DelegatedSightOkRow[] {
+export function listDelegatedSightApprovals(db: Database, projectId: string): DelegatedSightOkRow[] {
   const rows = db.prepare(
     `SELECT t.id AS taskId, t.text AS text, c.content AS note, c.created_at AS at
        FROM task_comments c JOIN tasks t ON t.id = c.task_id
