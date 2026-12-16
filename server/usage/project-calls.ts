@@ -238,11 +238,25 @@ function collectRecords(db: Database, owners: Owners, o: CollectOptions, push: P
   }
 }
 
+const OLD_FILE_AGE_MS = 9 * 24 * HOUR_MS;
+const OLD_STAT_REFRESH_MS = 6 * HOUR_MS;
+const oldStats = new Map<string, number>();
+let oldStatsResetAt = 0;
+
 /** Every transcript under `~/.claude/projects`, a session's own file and its nested `subagents/` files. */
 export function listTranscripts(root: string = join(homedir(), ".claude", "projects")): TranscriptFile[] {
   const out: TranscriptFile[] = [];
+  const now = Date.now();
+  if (now - oldStatsResetAt > OLD_STAT_REFRESH_MS) { oldStats.clear(); oldStatsResetAt = now; }
   const add = (path: string, sessionId: string, nested: boolean) => {
-    try { out.push({ path, mtimeMs: statSync(path).mtimeMs, sessionId, nested }); } catch { /* raced with a delete */ }
+    // A file far older than the window is not stat'ed again for a while: ~19k stats were most of the sync stall (LAG-PROFILE 2026-12-16).
+    const known = oldStats.get(path);
+    if (known !== undefined) { out.push({ path, mtimeMs: known, sessionId, nested }); return; }
+    try {
+      const mtimeMs = statSync(path).mtimeMs;
+      if (mtimeMs < now - OLD_FILE_AGE_MS) oldStats.set(path, mtimeMs);
+      out.push({ path, mtimeMs, sessionId, nested });
+    } catch { /* raced with a delete */ }
   };
   /** The `.jsonl` files under a session's folder, at any depth. */
   const walk = (dir: string, sessionId: string, depth: number) => {

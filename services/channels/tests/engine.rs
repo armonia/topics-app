@@ -62,7 +62,7 @@ fn value_after(args: &[String], flag: &str) -> String {
 fn walled_env(c: &mut Command) -> &mut Command {
     c.env("JC_ALLOW_UNCONFINED_GUESTS", "1").env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
         .env("CLAUDE_CODE_MESSAGING_TOKEN", "token-che-non-deve-passare").env("GIT_AUTHOR_NAME", "Proprietario Vero")
-        .env_remove("CLAUDE_CODE_DISABLE_FILE_MENTIONS").env_remove("ENABLE_TOOL_SEARCH")
+        .env_remove("CLAUDE_CODE_DISABLE_FILE_MENTIONS").env_remove("ENABLE_TOOL_SEARCH").env_remove("JC_SECRETS_DIR")
 }
 
 /// Un giro col binario: stdout più ciò che il `claude` finto ha registrato (argv riga per riga, stdin, cwd).
@@ -114,7 +114,7 @@ async fn walled_cli() {
     let reg = home.join("reg");
     // il claude finto riceve solo l'ambiente che fissa il motore (niente REG): il percorso dei registri è scritto qui
     let fake = home.join("claude");
-    executable(&fake, &format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo '2.1.339 (Claude Code)'; exit 0; }}\nREG='{reg}'\n{{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; }} > \"$REG.args\"\ncat > \"$REG.stdin\"\npwd > \"$REG.cwd\"\nenv | grep -E '^(JARVIS_(TURN|WALL|GUEST)_|CLAUDE_CODE_DISABLE_FILE_MENTIONS=|ENABLE_TOOL_SEARCH=)' > \"$REG.env\"\nenv > \"$REG.allenv\"\nif cat '{canary}' >/dev/null 2>&1; then echo letto; else echo negato; fi > \"$REG.sandbox\"\nprintf '%s' \"$JARVIS_GUEST_DIRS\" > \"$REG.dirs\"\nprintf '{{\"session_id\":\"s1\",\"result\":\"risposta\",\"is_error\":false}}\\n'\n", reg = reg.display(), canary = canary.display()));
+    executable(&fake, &format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo '2.1.339 (Claude Code)'; exit 0; }}\nREG='{reg}'\n{{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; }} > \"$REG.args\"\nfor a in \"$@\"; do case \"$a\" in */mcp.json) cat \"$a\" > \"$REG.mcp\" 2>/dev/null || echo negato > \"$REG.mcp\"; stat -c %a \"$a\" > \"$REG.mcp-mode\" 2>/dev/null || stat -f %Lp \"$a\" > \"$REG.mcp-mode\";; esac; done\ncat > \"$REG.stdin\"\npwd > \"$REG.cwd\"\nenv | grep -E '^(JARVIS_(TURN|WALL|GUEST)_|CLAUDE_CODE_DISABLE_FILE_MENTIONS=|ENABLE_TOOL_SEARCH=)' > \"$REG.env\"\nenv > \"$REG.allenv\"\nif cat '{canary}' >/dev/null 2>&1; then echo letto; else echo negato; fi > \"$REG.sandbox\"\nprintf '%s' \"$JARVIS_GUEST_DIRS\" > \"$REG.dirs\"\nprintf '{{\"session_id\":\"s1\",\"result\":\"risposta\",\"is_error\":false}}\\n'\n", reg = reg.display(), canary = canary.display()));
     // le chiamate dirette a motore::run leggono l'ambiente del processo; i figli lo ereditano
     unsafe {
         std::env::set_var("CLAUDE_BIN", &fake);
@@ -218,22 +218,39 @@ async fn walled_cli() {
     let project = fake_home.join("Projects").join("progetto del gruppo");
     std::fs::create_dir_all(&project).unwrap();
     write_file(&cfg, &json!({"rules": {"owners": ["discord:921"], "groups": [
-        {"channel": "discord", "chat": "c-crm", "active": true, "mention": true, "mcp": {"crm": {"type": "http", "url": "https://crm.example/mcp"}},
+        {"channel": "discord", "chat": "c-crm", "active": true, "mention": true, "mcp": {"crm": {"type": "http", "url": "https://crm.example/mcp", "oauth": "crm-prova"}},
          "paths": [project.display().to_string(), fake_home.join("Projects/non-c-e").display().to_string()]},
         {"channel": "discord", "chat": "c-casa", "active": true, "paths": ["~"]},
         {"channel": "discord", "chat": "c-strumenti", "active": true, "paths": [policy.parent().unwrap().display().to_string()]},
         {"channel": "discord", "chat": "c-projects", "active": true, "paths": ["~/Projects"]},
         {"channel": "discord", "chat": "c-ospiti", "active": true, "mention": true},
+        {"channel": "discord", "chat": "c-crm-senza", "active": true, "mention": true, "mcp": {"crm": {"type": "http", "url": "https://crm.example/mcp", "oauth": "mai-fatto"}}},
         {"channel": "discord", "chat": "c-stdio", "active": true, "mcp": {"locale": {"type": "stdio", "url": "https://x.example/"}}}]}}).to_string());
     let group_turn = |chat: &str| walled_env(Command::new(BIN).args(["test-turn", &format!("prova:{chat}:"), "group", "--config", cfg.to_str().unwrap(), "--group-chat", &format!("discord:{chat}"), "ciao"])
         .env("JARVIS_CHANNELS_HOME", &home).env("HOME", &fake_home)).output().unwrap();
     let reg_args = || std::fs::read_to_string(reg.with_extension("args")).unwrap().lines().map(str::to_string).collect::<Vec<_>>();
     let reg_env = || std::fs::read_to_string(reg.with_extension("env")).unwrap_or_default();
+    let all_env = || std::fs::read_to_string(reg.with_extension("allenv")).unwrap_or_default();
+    // the OAuth tokens of the server, in the service's state as `tools/mcp-oauth.py login` leaves them: valid for an hour
+    let canary = "GETTONE-CANARINO-4711";
+    write_file(&home.join("secrets/mcp-oauth/crm-prova.json"), &json!({"token_url": "https://crm.example/token", "client_id": "c1", "refresh_token": "r1",
+        "access_token": canary, "expires_at": jarvis_channels::store::now_ms() / 1000 + 3600}).to_string());
     let out = group_turn("c-crm");
     assert!(out.status.success(), "turno del canale CRM: {}", String::from_utf8_lossy(&out.stderr));
     let args = reg_args();
-    let mcp: Value = serde_json::from_str(&value_after(&args, "--mcp-config")).unwrap();
-    assert_eq!(mcp, json!({"mcpServers": {"crm": {"type": "http", "url": "https://crm.example/mcp"}}}), "solo il server della regola: {args:?}");
+    // with a token the config is a file of the run, readable by claude (here the fake reads it from its sandbox), 0600;
+    // the token is in no argument, no variable and no other file of the run (spec.json): any process of the user reads
+    // arguments and environment (sysctl KERN_PROCARGS2), the guest's Bash included
+    let mcp_path = PathBuf::from(value_after(&args, "--mcp-config"));
+    assert!(mcp_path.ends_with("mcp.json") && mcp_path.starts_with(std::fs::canonicalize(home.join("runs")).unwrap()), "{args:?}");
+    let mcp: Value = serde_json::from_str(&std::fs::read_to_string(reg.with_extension("mcp")).unwrap()).unwrap();
+    assert_eq!(mcp, json!({"mcpServers": {"crm": {"type": "http", "url": "https://crm.example/mcp", "headers": {"Authorization": format!("Bearer {canary}")}}}}), "solo il server della regola, letto da claude: {args:?}");
+    assert_eq!(std::fs::read_to_string(reg.with_extension("mcp-mode")).unwrap().trim(), "600", "the file of the run is private");
+    assert!(!mcp_path.exists(), "the token of the run does not stay on disk after the run");
+    assert!(!args.iter().any(|a| a.contains(canary)), "token in the arguments: {args:?}");
+    assert!(!all_env().contains(canary), "token in claude's environment: {}", all_env());
+    let in_runs = Command::new("grep").args(["-rl", "--exclude=mcp.json", canary, home.join("runs").to_str().unwrap()]).output().unwrap();
+    assert!(String::from_utf8_lossy(&in_runs.stdout).trim().is_empty(), "token in the run folder: {}", String::from_utf8_lossy(&in_runs.stdout));
     assert!(args.contains(&"--strict-mcp-config".to_string()) && args.contains(&"--setting-sources".to_string()) && value_after(&args, "--setting-sources").is_empty(), "nessun altro MCP né impostazione: {args:?}");
     assert!(value_after(&args, "--settings").contains("wall.mjs") && args.contains(&"--max-budget-usd".to_string()), "il muro e il tetto restano: {args:?}");
     assert!(reg_env().lines().any(|l| l == "JARVIS_WALL_MCP=crm"), "il muro ammette solo crm: {}", reg_env());
@@ -251,6 +268,12 @@ async fn walled_cli() {
     let out = group_turn("c-ospiti");
     assert!(out.status.success(), "turno di un altro gruppo: {}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(value_after(&reg_args(), "--mcp-config"), "{\"mcpServers\": {}}", "un gruppo senza `mcp` resta come oggi");
+    assert!(!value_after(&reg_args(), "--mcp-config").contains("mcp.json") && !all_env().contains(canary), "another group never gets the token: {}", all_env());
+    // a server whose login was never done stays out of the turn, and the turn goes on without it
+    let out = group_turn("c-crm-senza");
+    assert!(out.status.success(), "turno senza gettone: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(value_after(&reg_args(), "--mcp-config"), "{\"mcpServers\": {}}", "senza gettone il server resta fuori");
+    assert!(reg_env().lines().any(|l| l == "JARVIS_WALL_MCP="), "{}", reg_env());
     assert!(reg_env().lines().any(|l| l == "JARVIS_WALL_MCP=") && !reg_env().contains("ENABLE_TOOL_SEARCH"), "{}", reg_env());
     assert!(reg_env().lines().any(|l| l == "CLAUDE_CODE_DISABLE_FILE_MENTIONS=1"), "anche nel gruppo senza MCP: {}", reg_env());
     // un server stdio girerebbe fuori dal sandbox: il turno si ferma prima di lanciare claude

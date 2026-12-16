@@ -126,9 +126,9 @@
   - **Nella chat della card, su una card in review**: un sì semplice (`isSightOkYes`) firmato da una persona entra nella strada di un commento «ok» (`tasks-board.ts:1386-1392`). Il server scrive un commento della persona con `message_id` = il messaggio e `origin = 'chat'`; il cancello legge il thread come oggi.
   - **Un messaggio della persona che non è un sì** è un parere: la card torna in lavorazione. Il turno che quel messaggio apre **è** la ripresa, quindi l'agente non si sveglia una seconda volta.
   - **In un'altra chat**: conta solo la risposta a `ask_user_question` con `task_ids` (nuovo campo, validato dal server), firmata dalla persona. Scrive un commento della persona su ognuna delle card nominate, legato al messaggio (Decisione 2). Vale anche per le card che girano su un nodo, che sul principale non hanno chat. Un agente può fare la domanda, non risponderla.
-- **Nella chat di una card solo un messaggio firmato da una persona muove lo stato.** Un messaggio d'agente lì dentro (`send_chat_message`, che scrive «as the user» in qualunque chat, `tool-catalog.ts:762-769`) è un turno d'automazione e resta un parere per l'agente della card: non sposta la card, non scrive commenti di persona. Se è un sì su una card in review, la rotta della chat risponde 409, come quella dei commenti.
+- **Nella chat di una card solo un messaggio firmato da una persona muove lo stato.** Un messaggio d'agente lì dentro (`send_chat_message`, che scrive «as the user» in qualunque chat, `tool-catalog.ts:762-769`) è un turno d'automazione e resta un parere per l'agente della card: non sposta la card, non scrive commenti di persona. Se è un sì su una card in review, la rotta della chat risponde 403, come quella dei commenti.
 - **Chi non firma.**
-  - Un «ok» con firma d'agente su una card in review **non è un parere**: la rotta dei commenti risponde 409 con «solo una persona dà l'ok» e la card non si muove. Oggi la rigetta e risveglia l'agente (0f97cbaa: 7 card rimandate, 2 delle quali su un nodo, dove questo 409 vale lo stesso perché la rotta è sul principale).
+  - Un «ok» con firma d'agente su una card in review **non è un parere**: la rotta dei commenti risponde 403 `agent_ok_refused` (LAND-24) e la card non si muove. Oggi la rigetta e risveglia l'agente (0f97cbaa: 7 card rimandate, 2 delle quali su un nodo, dove questo 403 vale lo stesso perché la rotta è sul principale).
   - Un ospite non firma (Decisione 3).
 - **F2: la credenziale della persona, che un agente non legge.** Oggi il segno dell'interfaccia è un'intestazione che ogni processo locale può mandare, e il token del daemon sta in `daemon-state.json`, leggibile da ogni agente. Sulla stessa macchina l'ok di un commento è quindi fabbricabile da un `curl`, già oggi. La F2 lo chiude per commenti e chat insieme:
   - **La shell si associa come un dispositivo.** Al primo avvio la shell Tauri fa lo stesso abbinamento di un telefono (`device-auth`), con l'approvazione a sei caratteri già esistente o, sul Mac, con la conferma dentro la shell stessa. Riceve un **segreto di dispositivo suo**.
@@ -144,7 +144,7 @@
 
 ### Nodi remoti
 - **Oggi una card su un nodo non ha una chat sul principale**, e F1a non gliene dà una. Per quelle card l'ok passa:
-  - dal commento sulla card (F1a, con il 409 all'ok d'agente);
+  - dal commento sulla card (F1a, con il 403 all'ok d'agente);
   - dalla risposta a una domanda con le card allegate (F1b, 1.5).
 - Da F3 la chat della card sul principale è uno **specchio**: mostra i commenti rispecchiati, come oggi, e un collegamento alla chat sul nodo.
 - Le parole della persona nello specchio vanno al nodo come commenti, come oggi.

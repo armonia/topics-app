@@ -30,9 +30,9 @@ I file segnati (nuovo) nascono con la loro fase. Ogni comando esce non-zero se l
 - Dare la stessa chat a due card.
 - Scrivere `topic_id` quando si riusa la chat della card bloccante, anche quando nessuno la possiede ancora.
 - Non scriverlo al lancio con una chat nuova.
-- Far tornare in lavorazione una card su un «ok» d'agente invece di rispondere 409.
+- Far tornare in lavorazione una card su un «ok» d'agente invece di rispondere 403.
 - Salvare quel commento.
-- Esentare dal 409 una card che gira su un nodo.
+- Esentare dal 403 una card che gira su un nodo.
 
 ### F2
 - Firmare la persona col solo segno dell'interfaccia, anche dal loopback.

@@ -3,6 +3,8 @@
  * On 15/12 an "ok" typed from the browser panel was signed `agent:unknown`,
  * read as a correction, and sent 7 cards back to the agents (card 0f97cbaa).
  *
+ * The guard is LAND-24's (card 0f97cbaa, #3715): one guard, 403 `agent_ok_refused`.
+ *
  * @covers KANBAN-153
  */
 import { test, expect, beforeEach } from "bun:test";
@@ -37,22 +39,22 @@ const AGENTS = [
 ] as const;
 
 for (const a of AGENTS) {
-  test(`${a.name}: "ok" on a card in review gets 409, is not saved, and the card stays in review`, async () => {
+  test(`${a.name}: "ok" on a card in review gets 403, is not saved, and the card stays in review`, async () => {
     const { router, id } = await cardIn("review");
     const res = await call(router, "POST", `/api/boards/${PID}/tasks/${id}/comments`, { content: "ok" }, a.headers);
-    expect(res!.status).toBe(409);
+    expect(res!.status).toBe(403);
     const body = await res!.json();
-    expect(body.code).toBe("agent_cannot_approve");
-    expect(body.error).toMatch(/Only a person/);
+    expect(body.code).toBe("agent_ok_refused");
+    expect(body.error).toMatch(/not a person's sight-ok/);
     expect(statusOf(id)).toBe("review");
     expect(saved(id, "ok")).toBe(false);
   });
 }
 
-test("the refusal holds for a quiet agent note too: nothing an agent writes is a person's yes", async () => {
+test("a quiet agent note saying yes stays an annotation: saved, and the card does not move", async () => {
   const { router, id } = await cardIn("review");
   const res = await call(router, "POST", `/api/boards/${PID}/tasks/${id}/comments`, { content: "va bene", quiet: true }, {});
-  expect(res!.status).toBe(409);
+  expect(res!.status).toBe(201);
   expect(statusOf(id)).toBe("review");
 });
 
@@ -70,10 +72,10 @@ test("an agent's ok on a card that is not in review is an ordinary comment", asy
   expect(saved(id, "ok")).toBe(true);
 });
 
-test("the person's ok on a card in review still lands the yes path, not a 409", async () => {
+test("the person's ok on a card in review still takes the yes path, not the refusal", async () => {
   const { router, id } = await cardIn("review");
   const res = await call(router, "POST", `/api/boards/${PID}/tasks/${id}/comments`, { content: "ok" }, INTERFACE);
-  expect(res!.status).not.toBe(409);
+  expect(res!.status).not.toBe(403);
   expect(saved(id, "ok")).toBe(true);
 });
 
@@ -82,6 +84,6 @@ test("a card that runs on a paired node is refused the same: the route is on the
   db.run("INSERT OR IGNORE INTO machines (id) VALUES ('node-1')");
   db.run("UPDATE tasks SET machine_id = 'node-1' WHERE id = ?", [id]);
   const res = await call(router, "POST", `/api/boards/${PID}/tasks/${id}/comments`, { content: "ok" }, {});
-  expect(res!.status).toBe(409);
+  expect(res!.status).toBe(403);
   expect(statusOf(id)).toBe("review");
 });
