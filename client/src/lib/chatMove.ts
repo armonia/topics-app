@@ -30,9 +30,9 @@ export function chatsBelow(topics: Record<string, Pick<Topic, 'sessionKey' | 'su
   for (const t of Object.values(topics)) {
     const parent = t.subagentOf ?? t.adoptedBy;
     if (!parent) continue;
-    const arr = childrenOf.get(parent) ?? [];
-    arr.push(t.sessionKey);
-    childrenOf.set(parent, arr);
+    const children = childrenOf.get(parent) ?? [];
+    children.push(t.sessionKey);
+    childrenOf.set(parent, children);
   }
   const out = new Set<string>([rootKey]);
   const stack = [rootKey];
