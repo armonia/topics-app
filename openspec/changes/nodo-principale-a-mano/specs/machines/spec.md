@@ -306,6 +306,8 @@ caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT
 - **GIVEN** l'orologio di sistema del Mac avanti di 10 s rispetto al server
 - **WHEN** il Mac fa `primary claim`
 - **THEN** SHALL aspettare lo stesso ETag fermo per lease più margine sul proprio tempo trascorso, e il server SHALL aver smesso di agire prima che il Mac inizi
+- **AND** chi fa `claim` SHALL contare l'ETag fermo da quando la sua lettura ha risposto, non da quando è partita, e SHALL aspettare che lease più margine siano passati su tutti e due i suoi orologi (quello che conta la sospensione e quello di sistema); se i due divergono di oltre 5 s, SHALL ripartire da capo
+- **AND** la stessa regola SHALL valere per il principale dimesso che riprende da solo e per quello che riprende un passaggio fermo: la finestra passata su tutti e due gli orologi, non sul solo massimo
 
 #### Scenario: sospensione del guest oltre la lease
 - **GIVEN** il sistema del principale sospeso per 10 minuti, mentre `CLOCK_MONOTONIC` non avanza
@@ -359,3 +361,15 @@ caso per scenario. Mutazioni: `isPrimary()` dalla cache fa rosso SIGSTOP/SIGCONT
 #### Scenario: canali e cron
 - **GIVEN** jarvis-channels e il motore dei cron su una macchina senza lease valida
 - **THEN** SHALL non aprire il dispositivo WhatsApp, non rispondere su Discord e non eseguire cron con `host: principale`
+
+#### Scenario: due processi della stessa macchina
+- **GIVEN** due processi con lo stesso `machineId` (un server di prova su una copia del DB), uno dei quali tiene la lease
+- **WHEN** l'altro parte, o scrive l'oggetto
+- **THEN** l'oggetto SHALL portare il `nonce` del processo che l'ha scritto, «è mio» SHALL valere solo per macchina e `nonce` insieme, e al più uno dei due SHALL essere principale
+- **AND** un riavvio dello stesso server (stessa cartella dati, processo precedente terminato) SHALL riprendere la propria lease subito, senza aspettare la finestra
+
+#### Scenario: una sola fonte del ruolo
+- **GIVEN** la lease configurata e scaduta
+- **THEN** ogni punto che decide «sono il principale» (dispatcher, card programmate, riassunti, hub, pulizie, intestazioni verso i nodi, ritiro su risposta di un nodo, `primary switch`, `reclaim` e `claim`) SHALL leggere solo `getPrimaryRole().isPrimary()` e non agire
+- **AND** `primary switch` e `reclaim` SHALL rifiutare finché il passaggio programmato non scrive la lease, e `primary claim` SHALL passare dalla lease (attesa dell'ETag fermo, `in_corso`, `fatto` solo dopo il ripristino)
+- **AND** un controllo statico SHALL fallire se compare una nuova lettura del ruolo fuori da `getPrimaryRole()`

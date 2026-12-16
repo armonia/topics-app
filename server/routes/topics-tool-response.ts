@@ -11,6 +11,8 @@ import { markAnswerOwed } from "../lib/owed-answers";
 import { isPlanApprovalAnswer } from "../lib/plan-approval";
 import { decodeCol } from "../../shared/message-blob";
 import { getSavingHold } from "../services/saving-hold";
+import { approvalComment, approvalsInAnswer, type CardApprovalOutcome } from "../lib/chat-card-approval";
+import { resolveRequestSigner } from "../lib/request-signer";
 
 /** POST /api/chat/tool-response: resume a paused AskUserQuestion / MCP elicitation. */
 export function createToolResponseRoutes(
@@ -235,9 +237,23 @@ export function createToolResponseRoutes(
             content: answerAsNextMessage(questionTexts(asked), late),
           });
         };
+        // A PERSON'S ANSWER THAT NAMES CARDS IS THEIR OK ON THEM (card 0f97cbaa). Only when the
+        // request is the person's (the interface, no agent credential): an agent answering its own
+        // panel delivers the answer, never an approval. Best effort: the answer is delivered anyway.
+        const approveNamedCards = async (): Promise<CardApprovalOutcome[]> => {
+          const approve = ctx.approveCardAsPerson;
+          if (!asked || !approve || resolveRequestSigner(req, db).kind !== "human") return [];
+          const outcomes: CardApprovalOutcome[] = [];
+          for (const a of approvalsInAnswer(asked.args, answers)) {
+            try { outcomes.push(await approve({ taskId: a.taskId, content: approvalComment(a, topic?.name) })); }
+            catch (err) { outcomes.push({ taskId: a.taskId, outcome: "held", reason: err instanceof Error ? err.message : String(err) }); }
+          }
+          return outcomes;
+        };
         if (route === 'message') {
           deliverAsMessage(answers);
-          return json({ ok: true, submittedAt, deliveredAs: 'message' });
+          const cardApprovals = await approveNamedCards();
+          return json({ ok: true, submittedAt, deliveredAs: 'message', ...(cardApprovals.length ? { cardApprovals } : {}) });
         }
         // Unblock the bridge handler → it returns the answers as its tool
         // result → the CLI resumes the turn. Bound to this panel and its
@@ -275,7 +291,8 @@ export function createToolResponseRoutes(
           status: 'running',
           userResponse: normalised,
         });
-        return json({ ok: true, submittedAt });
+        const cardApprovals = await approveNamedCards();
+        return json({ ok: true, submittedAt, ...(cardApprovals.length ? { cardApprovals } : {}) });
       }
 
       // --- Approvazione di un piano ---

@@ -8,7 +8,7 @@ import { recordSystemNotice } from "../attention/system-notices";
 import { sendOwnerAlert, parseOwnerAlertCommand } from "../services/project-pause-alerts";
 import { announcePauseOpened } from "../services/project-pause-announce";
 import { sendPushToAll } from "../push-service";
-import { projectQuota } from "../usage/project-quota";
+import { sharedProjectQuota, sharedProjectQuotaAsync } from "../usage/project-quota";
 import { projectPauseInfo } from "../services/project-pause";
 import { runProjectQuotaPauseSweep } from "../services/project-quota-sweep";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -30,11 +30,11 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
   };
   const broadcast = (projectId: string, points24h: number | null): void => {
     const info = projectPauseInfo(ctx.db, projectId, points24h);
-    ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, dayQuotaPoints: info.dayQuotaPoints, dayQuotaAccounts: info.dayQuotaAccounts, measureUnit: info.measureUnit });
+    ctx.broadcastToAll({ type: "project:quota", projectId, paused: info.paused, reason: info.reason, limit: info.limit, points24h: info.points24h, measureUnit: info.measureUnit });
   };
 
   const topChatsOf = (projectId: string) => {
-    const row = projectQuota(ctx.db).projects.find((p) => p.projectId === projectId);
+    const row = sharedProjectQuota(ctx.db)?.data.projects.find((p) => p.projectId === projectId);
     return (row?.topChats ?? []).slice(0, 2).map((c) => ({ title: c.title, surface: c.surface, points24h: c.points24h, model: c.model ?? null }));
   };
 
@@ -50,7 +50,6 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
             baseUrl,
             nameOf,
             limitOf: (id, points) => projectPauseInfo(ctx.db, id, points).limit,
-            dayQuotaOf: () => projectPauseInfo(ctx.db, projectId, null).dayQuotaPoints,
             unitOf: (id) => projectPauseInfo(ctx.db, id, null).measureUnit,
             topChats: topChatsOf,
             recordNotice: recordSystemNotice,
@@ -78,7 +77,8 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
   }
 
   setTimeout(() => {
-    run();
+    // The first reading is computed in a Worker: wait for it so the first round has something to read.
+    void sharedProjectQuotaAsync(ctx.db).then(run, run);
     setInterval(run, SWEEP_EVERY_MS).unref?.();
   }, SWEEP_DELAY_MS).unref?.();
 }

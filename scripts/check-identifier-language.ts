@@ -86,6 +86,13 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // mailwatch: the name of the legacy mail watcher script whose importance classes become rules (`server/mail/rules/mailwatch-classes.ts`, change posta-in-tempo-reale step 7).
+  "mailwatch",
+  // boottime: Linux CLOCK_BOOTTIME, the clock that counts suspend, which the primary lease measures on (`server/lib/primary-lease-clocks.ts`, MACHINE-26).
+  "boottime",
+  // daticert: the provider's statement file inside a PEC envelope (`daticert.xml`), named in `server/mail/inbox/pec-verify.ts`.
+  // daticert: the provider's statement file inside a PEC envelope (`daticert.xml`), named in `scripts/mail-adapters/pec-verify.ts`.
+  "daticert",
   // etag: the HTTP entity tag header, cached for conditional GitHub reads (`server/services/ci-evidence.ts`).
   "etag",
   // firefox: the browser engine, named where the WebSocket compression differs per engine (`server/lib/ws-compression.test.ts`).
@@ -689,6 +696,9 @@ export const PROJECT_WORDS = new Set([
   // `imap`: the mail protocol the IMAP mailbox adapter speaks (`server/mail/inbox/imap-adapter.ts`); `uid` and `uids`
   // are its message identifiers (RFC 3501 UID), the word every IMAP client and library uses.
   "imap", "uid", "uids",
+  // `pubsub`: the product name of Google Pub/Sub, the transport of the Gmail `watch` (a pull subscription);
+  // its REST resource is literally `pubsub.googleapis.com`.
+  "pubsub",
   // `routable`: the regular adjective from `route`, same case as `scanned`
   // above. AICTRL-01's routing switch asks exactly this question of a
   // provider/model pair, and no other word says it (2026-09-22,

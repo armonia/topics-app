@@ -17,6 +17,7 @@ import { useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
+import { Switch } from '../Shared/Switch';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
 import { NightModeCard } from './NightModeCard';
 import { ProjectFamilySettings } from './ProjectFamilySettings';
@@ -314,6 +315,10 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           <span>{tr('board.settings.autoMerge')}</span>
           <input type="checkbox" checked={s.dispatchAutoMerge} disabled={!s.dispatchUseWorktree} onChange={(e) => patch({ dispatchAutoMerge: e.target.checked })} className="h-3.5 w-3.5 accent-emerald-500 disabled:opacity-40" />
         </label>
+        <div className="flex min-h-6 items-center justify-between coarse:min-h-11" title={tr('board.settings.delegateSightOkTitle')}>
+          <span>{tr('board.settings.delegateSightOk')}</span>
+          <Switch checked={!!s.delegateSightOk} onChange={(v) => { void patch({ delegateSightOk: v }); }} label={tr('board.settings.delegateSightOk')} />
+        </div>
         <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
         <DeployCommandField
           value={s.deployCommand}

@@ -140,7 +140,8 @@ describe("the sight-ok given on the card's thread, through the real comments rou
   test("an agent writing ok with the gateway token is not a person's ok: the land stays held", async () => {
     const { db, router, t } = await liveCard(["client/src/x.tsx"]);
     const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" }, { "X-Topics-Action-Origin": "interface", Authorization: "Bearer gateway-token" });
-    expect(r?.status).toBe(201);
+    // Refused outright since card 0f97cbaa: saved, it read as feedback and sent the card back.
+    expect(r?.status).toBe(403);
     expect((await r!.json()).landing).toBeUndefined();
     // Whatever the comment did to the card, put it back in review with the delivery's time: the land gate is what answers.
     db.prepare("UPDATE tasks SET status = 'review', delivery_branch = 'topics/x', delivery_commit = 'abc123456789', land_intent = NULL, review_at = '2026-12-06T03:00:00.000Z' WHERE id = ?").run(t.id);

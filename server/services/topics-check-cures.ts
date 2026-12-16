@@ -14,6 +14,9 @@ import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
 import { AGENT_ASSIGNEE, CAUSE_TEXT, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
+import { homedir } from "node:os";
+import { availableMemGB, DISPATCH_MEM_FLOOR_GB, freeDiskGB } from "./dispatch-capacity";
+import { resolveWorktreeDiskFloorGb } from "./app-settings";
 import { gateAutomationCard } from "./card-dedupe";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
 
@@ -38,6 +41,11 @@ export interface CureDeps {
   emit: (task: Task) => void;
   breaker?: Pick<typeof hangBreaker, "failure" | "isOpen">;
   now?: () => number;
+  /**
+   * Is a disk or RAM floor holding the queue RIGHT NOW? A card that once waited on a floor and today waits for
+   * something else (an npm package, say) must not open the `resources` investigation again. Absent = assume active.
+   */
+  resourceFloorActive?: () => boolean;
 }
 
 /** Author of the investigation cards for the automation gate (`cron:` + a fingerprint = monitored cause). */
@@ -70,6 +78,11 @@ export function cureDepsOf(
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
+    resourceFloorActive: () => {
+      const disk = freeDiskGB(homedir());
+      const mem = availableMemGB();
+      return (disk != null && disk < resolveWorktreeDiskFloorGb()) || (mem != null && mem < DISPATCH_MEM_FLOOR_GB);
+    },
   };
 }
 
@@ -192,7 +205,10 @@ export function createCures(deps: CureDeps) {
         // An `in_progress` step counts too when nobody holds it (no live turn, no person, no review stage).
         if ((task.status !== "todo" && task.status !== "in_progress") || !task.parentTaskId || runOpen || bound || task.blockedByTaskId || waitingOnSomeoneElse) return false;
         const parent = svc.get(task.parentTaskId)?.task;
-        if (!parent || (parent.status !== "review" && parent.status !== "done")) return false;
+        // A parent in backlog never starts by itself (a person moves it) and a missing one never will: both free the step too.
+        // A todo parent whose dispatch failed has spent its attempts: the dispatcher parked it for a person, so its steps never start either.
+        const parentGaveUp = !!parent && parent.status === "todo" && parent.dispatchState === "failed";
+        if (parent && parent.status !== "review" && parent.status !== "done" && parent.status !== "backlog" && !parentGaveUp) return false;
         const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { parentTaskId: null } });
         deps.emit(freed);
         note(task.id, "Il genitore non è più al lavoro: questo passo diventa una card a sé, così la coda lo prende."); // allow-italian: board comment
@@ -305,6 +321,8 @@ export function createCures(deps: CureDeps) {
         if (detached.has(raw.taskId) && (raw.cause === "offline" || raw.cause === "seats" || raw.cause === "hung-node")) continue;
         // A working card with no open run is shown in the voice and left where it is: a live agent may hold it.
         if (raw.cause === "working-idle") continue;
+        // A floor that no longer holds (measured now) is not the reason this card waits: no investigation about it.
+        if (raw.cause === "resources" && deps.resourceFloorActive && !deps.resourceFloorActive()) continue;
         const state = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!state || (raw.cause === "bounce" && state.task.status !== "todo")) continue;
