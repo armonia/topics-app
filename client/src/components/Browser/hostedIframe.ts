@@ -42,7 +42,7 @@ import { fixedFrame } from '../../lib/fixedFrame';
  *  z-index auto: whatever is drawn inside it paints under this layer, whatever
  *  its z-index there. The surface that meets this is the phone's list drawer
  *  (`z-50` inside the root, over the panes): see `frameCover.ts`. */
-const LAYER_Z = 1;
+const LAYER_Z = 31;
 
 /** How long a frame outlives its last pane. A cross-group drag unmounts the old
  *  pane and mounts the new one in the same gesture; this window is what makes
