@@ -39,10 +39,13 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await goToApp(page);
       await expect(tabFor(page, closePane).first()).toBeVisible({ timeout: 10000 });
 
-      // Server away for writes: every pane-store PUT dies at the network.
+      // Server away for writes: every write dies at the network.
       const down = (route: { abort: () => Promise<void> }) => route.abort();
-      await ctx.route(/pane-store-v2/, async (route) => {
-        if (route.request().method() === "PUT") return down(route);
+      // Every write dies, not only the pane-store PUT: a browser close also
+      // travels as a tombstone write and a context DELETE that would otherwise
+      // let the server drop the pane without ever seeing the pane-store push.
+      await ctx.route(/\/api\//, async (route) => {
+        if (route.request().method() !== "GET") return down(route);
         return route.continue();
       });
 
@@ -61,7 +64,7 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       expect(await serverPaneIds()).toContain(closePane);
 
       // Server back; reopen in the same profile.
-      await ctx.unroute(/pane-store-v2/);
+      await ctx.unroute(/\/api\//);
       page = await ctx.newPage();
       await page.routeWebSocket(/\/ws\/browser\//, () => { /* no real browser engine */ });
       await goToApp(page);
