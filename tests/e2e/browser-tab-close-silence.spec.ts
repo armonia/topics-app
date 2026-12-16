@@ -109,11 +109,10 @@ test.describe("closing a browser tab silences its page", () => {
         f.evaluate(() => Array.from(document.querySelectorAll("audio,video")).filter((m) => !(m as HTMLMediaElement).paused).length).catch(() => 0),
       )).then((n) => n.reduce((a, b) => a + b, 0));
 
-    // Real playback: a trusted key press on the button inside the first tab's
-    // page. A mouse click is hit-tested and the pane's frame slot sits over the
-    // iframe, so the keyboard (a real user gesture too) goes to the focused frame.
-    await page.frameLocator(`[data-browser-frame-for="${ctx}"] iframe`).locator("#go").focus({ timeout: 15_000 });
-    await page.keyboard.press("Enter");
+    // Real playback: a real mouse click on the button inside the page. The frame
+    // layer sits above the window, so the click lands in the frame, not on the slot.
+    await page.frameLocator(`[data-browser-frame-for="${ctx}"] iframe`).locator("#go").click({ timeout: 15_000 });
+    await page.screenshot({ path: "test-results/browser-window-page-visible.png" });
     await expect.poll(playing, { timeout: 15_000 }).toBe(1);
 
     const tab = (id: string) => page.locator(`[data-testid="topic-browser-tab"][data-context-id="${id}"]`);
