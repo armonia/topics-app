@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Shared/CommandPalette.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "Same palette, same rows: only the timing changes (deferred filtering, shorter search debounce). Diagram in proof.svg."
+  },
+  {
+    "component": "client/src/components/Chat/MessageList.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "Same list and skeleton: the curtain lifts as soon as the geometry holds still instead of after a fixed floor. Diagram in proof.svg."
+  }
+]
