@@ -104,8 +104,8 @@ test.describe("INK: click to ink on a seeded workspace", () => {
         paletteFilter.push(
           await measureInk(page, {
             gesture: "keydown",
-            target: { selector: '[data-testid="command-palette"] [role="option"]', text: `Bulk topic ${i}0${i} ` },
-            act: () => page.keyboard.type(`Bulk topic ${i}0${i} `),
+            target: { selector: '[data-testid="command-palette"] [role="option"]', text: `Bulk topic ${600 + i} ${stamp}` },
+            act: () => page.keyboard.type(`Bulk topic ${600 + i} ${stamp}`),
           }),
         );
         await page.keyboard.press("Escape");
