@@ -2271,7 +2271,7 @@ export function MessageList({
           // La lista si rimonta a ogni cambio di topic (`key={topic.id}`),
           // quindi il valore congelato è sempre quello giusto per la chat che
           // stai guardando.
-          initialTopMostItemIndex={restoreFrom ? undefined : initialTopMostItemIndex}
+          initialTopMostItemIndex={undefined}
           restoreStateFrom={restoreFrom}
           // A list born from the empty state (a first send) draws its first row
           // in the commit that mounts it. Left to Virtuoso, the row waits for
