@@ -140,11 +140,12 @@ describe("the sight-ok given on the card's thread, through the real comments rou
   test("an agent writing ok with the gateway token is not a person's ok: the land stays held", async () => {
     const { db, router, t } = await liveCard(["client/src/x.tsx"]);
     const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "ok" }, { "X-Topics-Action-Origin": "interface", Authorization: "Bearer gateway-token" });
-    // Refused outright since card 0f97cbaa: saved, it read as feedback and sent the card back.
+    // Refused outright since card 0f97cbaa: not saved, not read as feedback, so the card stays in review.
     expect(r?.status).toBe(403);
-    expect((await r!.json()).landing).toBeUndefined();
-    // Whatever the comment did to the card, put it back in review with the delivery's time: the land gate is what answers.
-    db.prepare("UPDATE tasks SET status = 'review', delivery_branch = 'topics/x', delivery_commit = 'abc123456789', land_intent = NULL, review_at = '2026-12-06T03:00:00.000Z' WHERE id = ?").run(t.id);
+    expect((await r!.json()).code).toBe("agent_ok_refused");
+    expect((db.prepare("SELECT status FROM tasks WHERE id = ?").get(t.id) as { status: string }).status).toBe("review");
+    // With the delivery's time on the card, the land gate still finds no person's ok.
+    db.prepare("UPDATE tasks SET delivery_branch = 'topics/x', delivery_commit = 'abc123456789', land_intent = NULL, review_at = '2026-12-06T03:00:00.000Z' WHERE id = ?").run(t.id);
     const land = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
     expect(land?.status).toBe(409);
     expect((await land!.json()).code).toBe("visual_ok_missing");

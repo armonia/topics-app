@@ -613,6 +613,8 @@ export interface BoardTask {
   updatedAt: string;
   /** Topic (chat tab) the dispatched agent works this task in, if any. */
   assignedTopicId: string | null;
+  /** The card's own chat, kept across requeues and after done (KANBAN-150). Absent on an older server. */
+  topicId?: string | null;
   /** Soft-deleted: off the board, kept for history. A drawer already open on
    *  it still gets a GET — this is how it finds out, since the status
    *  `archive()` leaves untouched (still e.g. `review`) would read as live. */
