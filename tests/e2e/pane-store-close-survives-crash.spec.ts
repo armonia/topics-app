@@ -40,7 +40,7 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await expect(tabFor(page, closePane)).toHaveCount(0, { timeout: 10000 });
 
       // Hold the outage for 30 s, past every retry the page makes.
-      await page.waitForTimeout(30_000);
+      await page.waitForFunction((from) => Date.now() - from >= 30_000, Date.now(), { polling: 1000, timeout: 45_000 });
 
       // The WebContent dies: in-memory retry state is gone, localStorage stays.
       const cdp = await ctx.newCDPSession(page);
