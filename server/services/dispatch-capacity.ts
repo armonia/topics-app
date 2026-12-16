@@ -49,7 +49,9 @@
 // due freni che prima o poi si contraddicono.
 
 import os from "node:os";
-import { statfsSync } from "node:fs";
+import { readFileSync, statfsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { parseLinuxMemory } from "../lib/available-memory";
 import { spawnSync } from "node:child_process";
 import type { Database } from "bun:sqlite";
 import { fleetLoadSync, fleetSessionCoreUnits, type FleetLoadReading } from "../lib/fleet-usage";
@@ -490,9 +492,21 @@ export const NATIVE_CHILD_FLOOR_GB = 1.5;
  */
 export function availableMemGB(
   run: () => string | null = readVmStatSync,
+  platform: NodeJS.Platform = process.platform,
+  readMeminfo: () => string | null = readProcMeminfoSync,
 ): number | null {
+  if (platform === "linux") {
+    // procfs answers from the kernel without a fork: microseconds, not a loop stop.
+    const text = readMeminfo();
+    const mb = text ? parseLinuxMemory(text) : null;
+    return mb == null ? null : mb / 1024;
+  }
   const out = run();
   return out ? parseVmStat(out).availGB : null;
+}
+
+function readProcMeminfoSync(): string | null {
+  try { return readFileSync("/proc/meminfo", "utf8"); } catch { return null; }
 }
 
 function readVmStatSync(): string | null {
@@ -603,7 +617,9 @@ export const SYSCTL_BIN = "/usr/sbin/sysctl";
 export async function probeVm(
   run: (argv: string[]) => Promise<string | null> = readCommand,
   platform: NodeJS.Platform = process.platform,
+  readMeminfo: () => Promise<string | null> = readProcMeminfo,
 ): Promise<Omit<MemSample, "at"> | null> {
+  if (platform === "linux") return probeLinuxMemory(readMeminfo);
   if (platform !== "darwin") return null;
   const [vm, swap] = await Promise.all([run([VM_STAT_BIN]), run([SYSCTL_BIN, "-n", "vm.swapusage"])]);
   if (!vm) return null;
@@ -617,6 +633,39 @@ export async function probeVm(
     swapTotalMB: swap ? parseSwapTotalMB(swap) : null,
     load1: os.loadavg()[0] ?? 0,
   };
+}
+
+/**
+ * THE MACHINE THE PRIMARY RUNS ON IS MEASURED, whatever it is (MACHINE-25).
+ * The primary may live on a Linux server: without this reading its memory was
+ * "not measurable" and no floor ever held a card there. `MemAvailable` is the
+ * kernel's own figure of what new work can take without swapping, read from
+ * procfs (no fork). The swap fields stay null on purpose: the swap verdict is
+ * calibrated on the macOS compressor, and a null term keeps it silent rather
+ * than judging a Linux box on a Mac scale.
+ */
+async function probeLinuxMemory(readMeminfo: () => Promise<string | null>): Promise<Omit<MemSample, "at"> | null> {
+  const text = await readMeminfo();
+  const mb = text ? parseLinuxMemory(text) : null;
+  if (mb == null) return null;
+  return {
+    availGB: mb / 1024,
+    swapins: null,
+    compressorPages: null,
+    pageSize: null,
+    swapUsedMB: null,
+    swapTotalMB: null,
+    load1: os.loadavg()[0] ?? 0,
+  };
+}
+
+async function readProcMeminfo(): Promise<string | null> {
+  try { return await readFile("/proc/meminfo", "utf8"); } catch { return null; }
+}
+
+/** Platforms whose local memory the dispatcher measures (MACHINE-25). */
+export function localMemoryMeasurable(platform: NodeJS.Platform = process.platform): boolean {
+  return platform === "darwin" || platform === "linux";
 }
 
 /**
