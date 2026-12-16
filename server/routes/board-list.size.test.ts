@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { Database } from "bun:sqlite";
 import { freshDb, svc } from "../services/tasks-test-db";
-import { migrationIndexStatements } from "../db/migration-indexes";
+import { migrationIndexStatements } from "../db/migration-indexes-test-support";
 import { refreshPlannerStats } from "../db";
 import type { TaskService } from "../services/tasks-service-types";
 import { boardIdOfRow } from "../../shared/project-family";
