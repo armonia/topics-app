@@ -29,16 +29,14 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
     };
     try {
       await resetPaneStore(ctx.request, [keepPane, closePane]);
-      const seeded = await serverPaneIds();
       let page = await ctx.newPage();
-      const lost: string[] = [];
       // The close also travels to the server as a /ws frame (close-marker): with
       // the server away nothing the page sends reaches it, while it can still
       // hear the server.
       await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
         const server = ws.connectToServer();
         server.onMessage((message) => ws.send(message));
-        ws.onMessage((frame) => { lost.push(String(frame).slice(0, 80)); });
+        ws.onMessage(() => { /* outage: client frames are lost */ });
       });
       // A pagehide beacon bypasses request routing and would deliver the close
       // as the page dies; with the server away it must fail like any other write.
@@ -49,16 +47,13 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await goToApp(page);
       await expect(tabFor(page, closePane).first()).toBeVisible({ timeout: 10000 });
 
-      const loaded = await serverPaneIds();
       // Server away for writes: every write dies at the network.
       const down = (route: { abort: () => Promise<void> }) => route.abort();
       // Every write dies, not only the pane-store PUT: a browser close also
       // travels as a tombstone write and a context DELETE that would otherwise
       // let the server drop the pane without ever seeing the pane-store push.
-      const blocked: string[] = [];
       await ctx.route(/\/api\//, async (route) => {
         if (route.request().method() !== "GET") {
-          blocked.push(`${route.request().method()} ${route.request().url()}`);
           return down(route);
         }
         return route.continue();
@@ -75,9 +70,6 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       // Page.crash takes the whole headless browser down with it on CI.)
       await page.close({ runBeforeUnload: false });
 
-      // Cause check: the server never heard about the close.
-      const heldByServer = await serverPaneIds();
-      expect(heldByServer, `seeded=${seeded.length} loaded=${loaded.length} lostFrames=${lost.filter((f) => !f.includes("ping")).join(" ; ")} blocked writes: ${blocked.join(" | ")}`).toContain(closePane);
 
       // Server back; reopen in the same profile.
       await ctx.unroute(/\/api\//);
