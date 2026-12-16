@@ -22,7 +22,8 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
-import { isSightOkYes, sightOkHoldOf } from "../services/visual-ok-gate";
+import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
+import { listDelegatedSightApprovals } from "../services/sight-ok-delegation";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -383,6 +384,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
     }
 
+    // Every close given by an independent reviewer, for a person to reread.
+    const bDelegated = matchRoute(pathname, "/api/boards/:projectId/delegated-sight-oks");
+    if (bDelegated && method === "GET") return json({ items: listDelegatedSightApprovals(ctx.db, bDelegated.projectId) });
+
     const bSettings = matchRoute(pathname, "/api/boards/:projectId/settings");
     if (bSettings) {
       const projectId = bSettings.projectId;
@@ -412,6 +417,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "PATCH") {
         const body = (await readJSON(req)) as any;
+        // Delegating the sight-ok is meant for a person; a local curl with the interface mark still passes (known limit, closed by secure signing).
+        if (body?.delegateSightOk !== undefined && resolveRequestSigner(req, ctx.db).kind !== "human") {
+          return json({ error: "the delegated sight-ok is meant to be switched by a person, not an agent", code: "person_only" }, 403);
+        }
         // Più check del tetto: si dice, non si tronca. Il 12/08 una board ha
         // dichiarato i suoi sei gate, ne sono stati salvati cinque, e il
         // troncato era `test:unit` — l'unico che quella notte trovava i rossi.
@@ -466,6 +475,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             dispatchEffort: typeof body?.dispatchEffort === "string" ? body.dispatchEffort : undefined,
             dispatchUseWorktree: typeof body?.dispatchUseWorktree === "boolean" ? body.dispatchUseWorktree : undefined,
             dispatchAutoMerge: typeof body?.dispatchAutoMerge === "boolean" ? body.dispatchAutoMerge : undefined,
+            delegateSightOk: typeof body?.delegateSightOk === "boolean" ? body.delegateSightOk : undefined,
             // Empty = off, same reading as `dispatchMcp`/`dispatchModel`: an
             // empty string is an EXPLICIT value ("no command"), not "leave
             // alone" — that one is `undefined`.
@@ -952,7 +962,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // A UI card (or one whose brief asks for a sight-ok) is not approved through the API until a person
         // wrote their ok in the thread: no header counts, any API client can send it.
         {
-          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles);
+          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles, sightDelegationFor(svc, bReview.projectId, bReview.taskId));
           if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
         }
         // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
@@ -1239,7 +1249,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const gate = await checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
         if (gate) return gate;
         // The land button is not a weaker approve: the same sight-ok gate holds here.
-        const sightHold = await sightOkHoldOf(svc.get(bLand.taskId, { projectId: bLand.projectId }), bLand.taskId, opts?.deliveryFiles);
+        const sightHold = await sightOkHoldOf(svc.get(bLand.taskId, { projectId: bLand.projectId }), bLand.taskId, opts?.deliveryFiles, sightDelegationFor(svc, bLand.projectId, bLand.taskId));
         if (sightHold) return json({ error: sightHold, code: "visual_ok_missing" }, 409);
         // ── L'ORDINE È IL DIFETTO ──────────────────────────────────────────
         //

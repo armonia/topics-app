@@ -13,7 +13,7 @@ import type { BoardSettings } from "../../lib/board";
 
 const SETTINGS = {
   projectId: "p1", autoDispatch: true, dispatchEffort: "medium", dispatchUseWorktree: true,
-  dispatchAutoMerge: false, deployCommand: "", dispatchTimeoutMin: 20, dispatchIdleMin: 5,
+  dispatchAutoMerge: false, delegateSightOk: false, deployCommand: "", dispatchTimeoutMin: 20, dispatchIdleMin: 5,
   dispatchMcp: "bridge-only", dispatchModel: "topics:claude-opus-5", dispatchFanOut: 1,
   dispatchPaused: false, dispatchTopicsRouting: null, reviewChecks: [], responseLanguage: null,
   nightMode: false, nightModeUntil: null, requireApprovalForDone: false, requireReviewBeforeDone: false,

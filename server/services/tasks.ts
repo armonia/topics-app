@@ -892,6 +892,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         dispatchEffort: r?.dispatch_effort ?? "medium",
         dispatchUseWorktree: r ? !!r.dispatch_use_worktree : true,
         dispatchAutoMerge: r ? !!r.dispatch_auto_merge : false,
+        delegateSightOk: r ? !!r.delegate_sight_ok : false,
         deployCommand: r?.deploy_command ?? "", // "" = off, the default
         dispatchTimeoutMin: r?.dispatch_timeout_min ?? 20,
         // Default 5: see `BoardSettings.dispatchIdleMin` in shared/board.ts —
@@ -961,6 +962,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // `setGlobalCap` sulla riga '*', ed è l'unico che decide qualcosa.
       if (patch.dispatchEffort !== undefined) { sets.push("dispatch_effort = ?"); params.push(patch.dispatchEffort); }
       if (patch.dispatchUseWorktree !== undefined) { sets.push("dispatch_use_worktree = ?"); params.push(patch.dispatchUseWorktree ? 1 : 0); }
+      if (patch.delegateSightOk !== undefined) { sets.push("delegate_sight_ok = ?"); params.push(patch.delegateSightOk ? 1 : 0); }
       if (patch.dispatchAutoMerge !== undefined) { sets.push("dispatch_auto_merge = ?"); params.push(patch.dispatchAutoMerge ? 1 : 0); }
       // "" is an explicit, valid value ("off"), not "leave alone".
       if (patch.deployCommand !== undefined) { sets.push("deploy_command = ?"); params.push(String(patch.deployCommand ?? "").trim()); }
