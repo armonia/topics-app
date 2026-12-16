@@ -8,6 +8,7 @@ import { POPOVER_ITEM, POPOVER_ITEM_DANGER } from '@/lib/popoverStyles';
 import { useCopyTabLink } from '@/hooks/useCopyTabLink';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { TOPIC_COLOR_OPTIONS, topicColorInks } from '@/lib/topicColor';
+import { TextField } from '@/ui/primitives/Field';
 import { chatsBelow } from '@/lib/chatMove';
 import { familyLabelForPath, useBoardProjects } from '@/lib/boardProjectsStore';
 import { useMoveChat } from '@/hooks/useMoveChat';
@@ -217,18 +218,16 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
       )}
 
       {subMenu === 'move' && moveTargets && (
-        <div className="py-1 max-w-[320px]" data-testid="chat-move-menu">
+        <div className="py-1 max-w-xs" data-testid="chat-move-menu">
           <div className="px-3 pt-2 pb-1 text-mini font-semibold text-app-text-muted">{tr('chatMove.picker.title', { name: topic.name })}</div>
           <div className="px-3 pb-2">
-            <input
+            <TextField
               autoFocus
-              type="text"
               value={moveFilter}
+              onChange={setMoveFilter}
               placeholder={tr('chatMove.picker.search')}
-              aria-label={tr('chatMove.picker.search')}
-              onChange={(e) => setMoveFilter(e.target.value)}
+              ariaLabel={tr('chatMove.picker.search')}
               onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
-              className="w-full px-2 py-1.5 border border-app-border-light rounded-lg text-compact focus:outline-none focus:ring-2 focus:ring-primary bg-surface dark:bg-elevated text-app-text"
             />
           </div>
           {parentKey && (
