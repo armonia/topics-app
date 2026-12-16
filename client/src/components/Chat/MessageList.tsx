@@ -1252,7 +1252,6 @@ export function MessageList({
    * Se un giorno il salto torna, torna anche questo numero — ma con la misura
    * accanto, non per prudenza.
    */
-  const LIST_REVEAL_FLOOR_MS = 80;
   /** Oltre questo, si alza comunque. Copre il caso in cui la geometria non stia
    *  ferma per un motivo legittimo (uno stream che scrive mentre apri): lì
    *  l'attesa non finirebbe mai, e vedere la lista muoversi è meglio che non
@@ -1280,22 +1279,10 @@ export function MessageList({
    *  al montaggio e a ogni cambio di topic — cioè in tutti e soli i momenti in
    *  cui «apertura» vuol dire qualcosa. */
   const openedAtRef = useRef(performance.now());
-  /**
-   * True se al momento dell'apertura (cambio topic.id) c'erano gia' messaggi
-   * in cache. Con la cache il contenuto e' gia' stabile: non serve aspettare
-   * 80ms per evitare il pop, bastano 2 frame stabili (LIST_REVEAL_FLOOR_MS=0).
-   * Senza cache (apertura a freddo) il pavimento rimane 80ms per coprire il
-   * primo assestamento dopo la fetch del server.
-   */
-  const hadCacheAtOpenRef = useRef(filteredMessages.length > 0);
   useEffect(() => {
     openedAtRef.current = performance.now();
-    // Legge filteredMessages.length PRIMA del render causato dal cambio topic:
-    // usa il valore sincronizzato al momento dell'effetto (post-render).
-    // Se i messaggi sono gia' presenti, il floor del sipario e' 0.
-    hadCacheAtOpenRef.current = filteredMessages.length > 0;
     setListSettled(false);
-  }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps -- filteredMessages.length letto in modo ref-safe
+  }, [viewKey]);
   /** Which rows play the entrance: only messages that arrived after the list
    *  settled (see `messageEntrance.ts`). Noted during render, before the rows
    *  of this render are drawn. */
@@ -1320,10 +1307,8 @@ export function MessageList({
       return;
     }
     const inizio = performance.now();
-    // Con messaggi gia' in cache all'apertura, il contenuto e' stabile fin
-    // dal primo render: il floor scenica 0 (bastano 2 frame fermi).
-    // Senza cache il floor rimane 80ms per coprire l'assestamento post-fetch.
-    const floorMs = hadCacheAtOpenRef.current ? 0 : LIST_REVEAL_FLOOR_MS;
+    // No fixed floor: the curtain lifts as soon as the geometry has held still
+    // for LIST_REVEAL_STABLE_FRAMES frames with painted, authoritative rows.
     let raf = 0;
     let ultimaH = -1;
     let ultimoTop = -1;
@@ -1351,7 +1336,7 @@ export function MessageList({
       ultimaH = h;
       ultimoTop = top;
       const trascorso = performance.now() - inizio;
-      if ((fermi >= LIST_REVEAL_STABLE_FRAMES && trascorso >= floorMs) || trascorso > LIST_REVEAL_HARD_CAP_MS) {
+      if (fermi >= LIST_REVEAL_STABLE_FRAMES || trascorso > LIST_REVEAL_HARD_CAP_MS) {
         setListSettled(true);
         return;
       }
