@@ -710,6 +710,7 @@ export function MessageList({
   // congelamento dell'indice esiste per chiudere (la lista che si strappava al
   // fondo da sola).
   const _initialTopMostItemIndex = initialIndex;
+  void _initialTopMostItemIndex; // EXPERIMENT
   // Mounted from what it measured the last time, when that still describes it
   // (`listStateCache`): 6-8 skeleton frames instead of 14 after a group switch.
   const restoreFrom = useListStateCache(topic.id, filteredMessages.length, virtuosoRef, lastDistanceFromBottomRef);
