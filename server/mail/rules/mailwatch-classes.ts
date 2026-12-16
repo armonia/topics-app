@@ -11,12 +11,21 @@ import { createRule, listRules } from "./store";
 import type { MailRule } from "./types";
 
 /**
- * The only class seeded as an owner notice. The old watcher's other classes are not ported as alerts: a confirmation
- * closes reminders (and alerts only when in doubt), resource, offer and application go to a chat channel or a standard
- * reply. The parity list says which of these are real gaps.
+ * The classes seeded as owner notices. `suspicious` carries the warning in the notice title. `confirmation_doubt`
+ * is a confirmation the model is unsure about, `unexpected_registration` an account sign-up nobody expected: the
+ * classifier command answers `null` for a confirmation it is sure of and for an expected registration (it owns the
+ * list of expected ones). Closing reminders, resource, offer and application stay outside (see the parity list).
  */
-export const MAILWATCH_CLASSES = ["important"] as const;
+export const MAILWATCH_CLASSES = ["important", "suspicious", "confirmation_doubt", "unexpected_registration"] as const;
 export type MailwatchClass = (typeof MAILWATCH_CLASSES)[number];
+
+/** The rule name is the notice title, so the warning leads it. */
+const RULE_NAMES: Record<MailwatchClass, string> = {
+  important: "Class: important",
+  suspicious: "SUSPICIOUS, do not open links or attachments",
+  confirmation_doubt: "Class: confirmation in doubt",
+  unexpected_registration: "Class: unexpected registration",
+};
 
 /** The id a seeded rule gets: stable, so seeding twice finds the rule instead of duplicating it. */
 export const classRuleId = (mailbox: string, cls: MailwatchClass) => `mailwatch-class-${cls}-${mailbox}`;
@@ -24,7 +33,7 @@ export const classRuleId = (mailbox: string, cls: MailwatchClass) => `mailwatch-
 /** The rules for one mailbox, in the order the classes are listed. Nothing stops the walk: a mail has one class. */
 export function mailwatchClassRules(mailbox: string) {
   return MAILWATCH_CLASSES.map((cls) => ({
-    mailbox, name: `Class: ${cls}`, condition: { messageClass: cls }, actions: [{ kind: "alert" }], stop: false,
+    mailbox, name: RULE_NAMES[cls], condition: { messageClass: cls }, actions: [{ kind: "alert" }], stop: false,
   }));
 }
 

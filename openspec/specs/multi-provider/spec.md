@@ -247,6 +247,15 @@ The agent environment SHALL carry the Windows system and profile variables (`APP
 - **WHEN** the agent environment is built from it
 - **THEN** `APPDATA` passes and `GH_TOKEN` does not.
 
+### Requirement: QUOTA-WALK-01 - The project quota walk does not stat old transcripts on every run
+
+The transcript listing that feeds the project quota SHALL NOT stat again, on each run, a transcript whose modification time is older than nine days: it keeps the first reading for six hours. A recent transcript SHALL be read fresh every run.
+
+#### Scenario: old file cached, recent file fresh
+- **GIVEN** a transcript touched 30 days ago and one touched now
+- **WHEN** both are touched again and the listing runs twice
+- **THEN** the old one reports its first time and the recent one its new time.
+
 ### Requirement: QUOTA-SAMPLER-01 — Topics writes the plan quota history itself
 
 The server SHALL append, every few minutes, one line `{t, s: {"claude|<account>|7d": pct}}` to the quota history file the points count reads, so a clean install has a history. The key carries the address of the login read at runtime, so one account is one series. A round SHALL be skipped when the file holds a reading of that series younger than the sampling gap, or when a writer with other keys wrote within the last hour, so a second writer never doubles the points.

@@ -839,7 +839,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         if (!picked) return json({ error: "attempt not found", code: "not_found" }, 404);
         const winner = picked.winner;
 
-        let task = svc.bindTopic({ taskId, topicId: winner.topicId! });
+        let task = svc.bindTopic({ taskId, topicId: winner.topicId!, ownChat: true });
 
         // La consegna è di ADESSO: branch e commit dell'audit sono quelli del
         // vincitore, non quelli del tentativo 1 a cui il task era legato un
