@@ -15,7 +15,7 @@ import type { ProjectQuotaRow } from "../../shared/usage-shapes";
 import { createUsageRouter } from "../routes/usage";
 import { callWeight, listTranscripts } from "./project-calls";
 import { pointsPerHour, type QuotaHistorySample } from "./person-usage";
-import { PROJECT_QUOTA_TTL_MS, projectQuota, sharedProjectQuota } from "./project-quota";
+import { PROJECT_QUOTA_TTL_MS, projectQuota, refreshProjectQuota, setProjectQuotaRunnerForTests, sharedProjectQuota, type ProjectQuotaRunner } from "./project-quota";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
 
 const QUOTA_MIGRATION = PROJECT_QUOTA_SCHEMA;
@@ -23,8 +23,8 @@ const QUOTA_MIGRATION = PROJECT_QUOTA_SCHEMA;
 const scratch = mkdtempSync(join(tmpdir(), "project-quota-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-function makeDb(): Database {
-  const db = new Database(":memory:");
+function makeDb(path = ":memory:"): Database {
+  const db = new Database(path);
   db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, slug TEXT NOT NULL DEFAULT '', path TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0)`);
   db.run(`CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, abs_path TEXT NOT NULL)`);
   db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', session_key TEXT NOT NULL, provider TEXT, project_path TEXT, model TEXT, icon TEXT)`);
@@ -420,18 +420,57 @@ describe("a run on a node counts in the project of its card", () => {
 });
 
 describe("sharedProjectQuota", () => {
-  // A reader that only shows the quota must not recompute it: one run walks every
-  // transcript on the event loop, and the pause route asks once per project on
-  // every socket reconnect (2026-12-02: 203 runs in an hour, 10 s stalls).
-  test("one reading per minute per database, a fresh one after the minute", () => {
+  // A reader that only shows the quota must never compute it on its own thread:
+  // one run walks every transcript (about 1.7 s) and was the top cause of
+  // `[LAG] loop stopped` (2026-12-15).
+  const slowRunner = (calls: { n: number }, ms: number): ProjectQuotaRunner => async () => {
+    calls.n++;
+    await new Promise((r) => setTimeout(r, ms));
+    return { quotaHistory: false, projects: [] };
+  };
+  afterAll(() => setProjectQuotaRunnerForTests());
+
+  test("an expired reading is served at once while the recompute runs behind it", async () => {
     const db = makeDb();
+    const calls = { n: 0 };
+    setProjectQuotaRunnerForTests(slowRunner(calls, 1_000));
     const t0 = 1_800_000_000_000;
-    const first = sharedProjectQuota(db, t0);
-    expect(sharedProjectQuota(db, t0 + 30_000)).toBe(first);
-    expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS - 1)).toBe(first);
-    const later = sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS);
-    expect(later).not.toBe(first);
-    expect(later.at).toBe(t0 + PROJECT_QUOTA_TTL_MS);
-    expect(sharedProjectQuota(makeDb(), t0)).not.toBe(later);
+    expect(sharedProjectQuota(db, t0)).toBeNull(); // cold start returns null
+    const first = await refreshProjectQuota(db, t0);
+    expect(first?.at).toBe(t0);
+    expect(calls.n).toBe(1);
+
+    const started = performance.now();
+    const served = sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS); // expired
+    expect(performance.now() - started).toBeLessThan(50);
+    expect(served).toBe(first); // the old reading, not a wait
+    expect(calls.n).toBe(2); // the recompute started
+    sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS + 1); // joins the one in flight
+    expect(calls.n).toBe(2);
+    await refreshProjectQuota(db, t0); // joins too, and waits for it
+    expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS + 2)?.at).toBe(t0 + PROJECT_QUOTA_TTL_MS);
   });
+
+  test("a fresh reading is reused, one per database", async () => {
+    const db = makeDb();
+    const calls = { n: 0 };
+    setProjectQuotaRunnerForTests(slowRunner(calls, 0));
+    const t0 = 1_800_000_000_000;
+    const first = await refreshProjectQuota(db, t0);
+    expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS - 1)).toBe(first);
+    expect(calls.n).toBe(1);
+    expect(sharedProjectQuota(makeDb(), t0)).toBeNull();
+  });
+
+  test("the real Worker computes from a file database without touching the caller's thread", async () => {
+    setProjectQuotaRunnerForTests(); // the default runner, a real Worker
+    const dir = mkdtempSync(join(tmpdir(), "quota-worker-"));
+    const file = join(dir, "t.db");
+    try {
+      const db = makeDb(file);
+      const reading = await refreshProjectQuota(db);
+      expect(Array.isArray(reading?.data.projects)).toBe(true);
+      db.close();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 30_000);
 });
