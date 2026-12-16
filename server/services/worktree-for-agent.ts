@@ -19,7 +19,8 @@ import type { GitRunner } from "./own-commits";
 import { carriedRef } from "./branch-on-origin";
 import type { Worktree } from "../types";
 import type { Database } from "bun:sqlite";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isInsideDir } from "../lib/path-containment";
 import { resolveCargoTargetMode } from "./app-settings";
 import { defaultWorktreeRootDir, worktreeRootDir } from "./worktree-root";
@@ -192,6 +193,36 @@ export function cargoTargetEnv(opts: { mode: CargoTargetMode; root: string; slug
   return { CARGO_TARGET_DIR: cargoTargetDir(opts.root, opts.slug) };
 }
 
+// Read from the files git itself writes, never by spawning git: this runs on the
+// server thread at every agent spawn, once per project, and 36 synchronous
+// `git rev-parse` under load stall the whole server for seconds.
+function gitCommonDir(dir: string): string | null {
+  try {
+    const dotGit = join(dir, ".git");
+    if (statSync(dotGit).isDirectory()) return realpathSync(dotGit);
+    // A linked worktree: `.git` is a file pointing at `<common>/worktrees/<name>`,
+    // which holds a `commondir` file relative to itself.
+    const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
+    if (!m) return null;
+    const gitDir = resolve(dir, m[1].trim());
+    const common = readFileSync(join(gitDir, "commondir"), "utf8").trim();
+    return realpathSync(resolve(gitDir, common));
+  } catch {
+    return null;
+  }
+}
+
+/** Slug of the project whose repository owns `dir` (same git common dir), or null. */
+function projectSlugByCommonDir(db: Database, dir: string): string | null {
+  const common = gitCommonDir(dir);
+  if (!common) return null;
+  const rows = db.prepare("SELECT slug, path FROM projects WHERE archived = 0").all() as Array<{ slug: string; path: string }>;
+  for (const r of rows) {
+    if (r.path && r.slug && gitCommonDir(r.path) === common) return r.slug;
+  }
+  return null;
+}
+
 /**
  * The cargo environment of the agent behind a session key: its topic's worktree,
  * when that worktree is one Topics made (under the root, the current one or the
@@ -210,10 +241,19 @@ export function worktreeCargoEnv(
          FROM topics t JOIN worktrees w ON w.id = t.worktree_id JOIN projects p ON p.id = w.project_id
         WHERE t.session_key = ? LIMIT 1`,
     ).get(sessionKey) as { absPath?: string; slug?: string } | undefined;
-    if (!row?.absPath || !row.slug) return {};
     const root = opts.root ?? worktreeRootDir();
-    if (!isInsideDir(row.absPath, root) && !isInsideDir(row.absPath, opts.defaultRoot ?? defaultWorktreeRootDir())) return {};
-    return cargoTargetEnv({ mode: opts.mode ?? resolveCargoTargetMode(), root, slug: row.slug });
+    const inRoots = (dir: string) => isInsideDir(dir, root) || isInsideDir(dir, opts.defaultRoot ?? defaultWorktreeRootDir());
+    const mode = opts.mode ?? resolveCargoTargetMode();
+    if (row?.absPath && row.slug) {
+      if (!inRoots(row.absPath)) return {};
+      return cargoTargetEnv({ mode, root, slug: row.slug });
+    }
+    // A worktree made with a plain `git worktree add` has no row: the topic's own
+    // folder is the only trace. The project that owns it is the one sharing its git common dir.
+    const loose = db.prepare("SELECT project_path AS dir FROM topics WHERE session_key = ? LIMIT 1").get(sessionKey) as { dir?: string } | undefined;
+    if (!loose?.dir || !inRoots(loose.dir)) return {};
+    const slug = projectSlugByCommonDir(db, loose.dir);
+    return slug ? cargoTargetEnv({ mode, root, slug }) : {};
   } catch {
     return {};
   }
