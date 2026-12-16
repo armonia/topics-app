@@ -67,6 +67,7 @@ tools/cutover.sh indietro "$HOME/Library/Application Support/jarvis-channels/jar
 ```
 
 `cutover.sh install` da solo rifiuta (compilerebbe la cartella di lavoro, con lavoro non committato): override `JC_DA_CARTELLA="motivo"`.
+Sul Mac `install` fa girare prima `tools/wall.test.mjs` sui sorgenti che installa e, se è rosso, si ferma senza toccare niente: è il cancello del muro, perché la CI gira su Linux senza `sandbox-exec` (`install_refuses_when_the_wall_test_is_red` in `tests/riavvio.rs`).
 `install` lascia il binario che sostituisce come `jarvis-channels.prima-<data>` (al più tre copie datate, nessuna nuova se
 quello in servizio è uguale all'ultima; un nome fatto a mano come `.prima-voce` non si tocca). Mai copiare a mano un `.prima-*` al posto
 del binario: un binario di prima non sa riagganciarsi ai giri staccati e li rifarebbe accanto a quelli vivi (due claude
