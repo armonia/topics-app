@@ -299,7 +299,9 @@ export function claudeProfile({ dirs, files = [], own, read = [], exec = [], por
   ];
   if (files.length) lines.push(`(allow file-read* ${lit(files)})`);
   if (mark) lines.push(`(allow file-read* ${lit([mark])})`);
-  if (run) lines.push(`(allow file-read* ${lit([path.join(run, "in")])})`, `(allow file-read* file-write* ${lit([path.join(run, "out"), path.join(run, "err")])})`);
+  // `mcp.json`: the `--mcp-config` of a turn with an OAuth server, token included (`src/mcp_auth.rs`): claude reads it,
+  // the guest's Bash (another sandbox) and Read (wall.mjs: outside the folders) do not
+  if (run) lines.push(`(allow file-read* ${lit([path.join(run, "in"), path.join(run, "mcp.json")])})`, `(allow file-read* file-write* ${lit([path.join(run, "out"), path.join(run, "err")])})`);
   if (CLAUDE_MACH.length) lines.push(`(allow mach-lookup ${CLAUDE_MACH.map((n) => `(global-name ${q(n)})`).join(" ")})`);
   lines.push("(allow system-socket)", `(allow network-outbound (literal "/private/var/run/mDNSResponder")${ports.map((p) => ` (remote ip "localhost:${p}")`).join("")})`);
   return lines.join("\n") + "\n";
