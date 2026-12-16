@@ -233,7 +233,7 @@ describe("il modello vede solo intestazioni ed estratto", () => {
 
   test("le chiavi della richiesta sono fisse", () => {
     expect(Object.keys(modelRequest(owed({ body: "BODY-TEXT" }) as never, ["invoice"])).sort())
-      .toEqual(["classes", "from", "op", "sentAt", "snippet", "subject", "to"]);
+      .toEqual(["classes", "critical", "from", "op", "sentAt", "snippet", "subject", "to"]);
   });
 
   test("lo stdin mandato al comando non contiene il corpo", async () => {
@@ -243,7 +243,7 @@ describe("il modello vede solo intestazioni ed estratto", () => {
     expect(answer).toBe("invoice");
     expect(calls).toHaveLength(1);
     expect(calls[0]!.stdin).not.toContain("BODY-TEXT");
-    expect(Object.keys(JSON.parse(calls[0]!.stdin) as object).sort()).toEqual(["classes", "from", "op", "sentAt", "snippet", "subject", "to"]);
+    expect(Object.keys(JSON.parse(calls[0]!.stdin) as object).sort()).toEqual(["classes", "critical", "from", "op", "sentAt", "snippet", "subject", "to"]);
   });
 
   test("senza modello configurato non parte nessun comando", async () => {
