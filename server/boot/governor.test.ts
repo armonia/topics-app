@@ -33,8 +33,8 @@ describe("the primary on a Linux server measures its own memory", () => {
     for (let i = 0; i < 14; i++) { t += 10_000; await signal.sample(); }
     const held = signal.held();
     expect(held.measurable).toBe(true);
-    expect(held.latestGB).toBeCloseTo(0.5, 5);
-    expect(held.heldGB).toBeCloseTo(0.5, 5);
+    expect(held.latestGB).toBeCloseTo(0.537, 3);
+    expect(held.heldGB).toBeCloseTo(0.537, 3);
     const working = { cardGB: 1, reservedGB: 0, reservedCards: 1, spendingHere: true, ourWorkRunning: true };
     const verdict = dispatchResourceVerdict("/w", () => 999, () => held, true, working);
     expect(verdict.kind).toBe("memory");
@@ -56,7 +56,7 @@ describe("the primary on a Linux server measures its own memory", () => {
 
   test("the synchronous fallback reads procfs too, with no fork", () => {
     const vmStat = () => { throw new Error("no vm_stat on Linux"); };
-    expect(availableMemGB(vmStat, "linux", () => meminfo(2 * 1024 * 1024))).toBeCloseTo(2, 5);
+    expect(availableMemGB(vmStat, "linux", () => meminfo(2 * 1024 * 1024))).toBeCloseTo(2.147, 3);
   });
 });
 
