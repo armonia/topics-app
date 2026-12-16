@@ -44,9 +44,11 @@ export function useHostedFrame(
   // a rectangle.
   useLayoutEffect(() => {
     if (!active || !url) return;
-    retainHostedFrame(contextId, url);
+    // A slot inside the floating window gets the layer that paints above it.
+    const floating = !!slotRef.current?.closest('[data-testid="topic-browser-window"]');
+    retainHostedFrame(contextId, url, floating);
     return () => releaseHostedFrame(contextId);
-  }, [contextId, url, active]);
+  }, [contextId, url, active, slotRef]);
 
   useLayoutEffect(() => {
     if (!active || !url) return;
