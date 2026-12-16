@@ -113,14 +113,21 @@ export function isPagedColumn(status: TaskStatus): boolean {
   return status === 'review' || status === 'done';
 }
 
-/** The drawn slice of a column and how many cards stay out (0 = all in). */
+/**
+ * The drawn slice of a column and how many cards stay out (0 = all in).
+ * `unloaded` = the column's cards the capped read left on the server (Done on a
+ * project board, `useBoardFeed`): they count as hidden, so the "show more" row
+ * says the same number it said when every closed card was on the wire.
+ */
 export function columnSlice<T>(
   status: TaskStatus,
   tasks: readonly T[],
   shown: number,
+  unloaded = 0,
 ): { rows: readonly T[]; hidden: number } {
-  if (!isPagedColumn(status) || tasks.length <= shown) return { rows: tasks, hidden: 0 };
-  return { rows: tasks.slice(0, shown), hidden: tasks.length - shown };
+  if (!isPagedColumn(status)) return { rows: tasks, hidden: 0 };
+  if (tasks.length <= shown) return { rows: tasks, hidden: unloaded };
+  return { rows: tasks.slice(0, shown), hidden: tasks.length - shown + unloaded };
 }
 
 /**
