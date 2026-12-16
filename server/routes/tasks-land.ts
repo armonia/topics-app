@@ -32,7 +32,7 @@ import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
+import { sightOkHoldOf, sightDelegationFor, delegatedSightOfCard } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -237,6 +237,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     files: opts?.deliveryFiles,
     referenced: opts?.deliveryReferenced,
     personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
+    sightDelegated: (taskId, projectId) => {
+      const got = svc.get(taskId, { projectId });
+      return !!got && sightDelegationFor(svc, projectId, taskId).enabled && !!delegatedSightOfCard(got);
+    },
     // A board with a CI phase (before or after the land) does not wait for every open turn on the server: a
     // person's "Landa" never did, the reload resumes the turns it cuts, and waiting for zero turns on a
     // working board meant waiting forever (3 hours, then the card stayed in review). Others keep the wait.
@@ -592,7 +596,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // clearing row is what lets the automatic land's verdict say yes, for a card with the label or without.
       const reviewOn = scheduledMinutes(t.projectId) > 0;
       if (reviewOn && t.checksState === "pass") startScheduledPass(t);
-      if (!(reviewOn ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) continue;
+      const delegatedSight = sightDelegationFor(svc, t.projectId, t.id).enabled && !!delegatedSightOfCard({ task: t, comments: svc.get(t.id, { projectId: t.projectId })?.comments });
+      if (!(reviewOn || delegatedSight ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) continue;
       asked += 1;
       await autoLander.tryLand(t.projectId, t.id, { quiet: true });
     }

@@ -1,6 +1,6 @@
 /**
  * @covers LAND-25
- * A board may let an independent reviewer give the sight-ok: the switch is a person's, the reviewer is never the
+ * A board may let an independent reviewer give the sight-ok: the switch is meant for a person (a local curl with the interface mark can still flip it, the known limit of the comments, closed by card-is-a-chat F2), the reviewer is never the
  * delivery author, and every delegated close leaves a trace a person can list.
  */
 import { describe, expect, test } from "bun:test";
@@ -25,14 +25,16 @@ const setup = async (brief = "card") => {
   const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: brief }))!.json();
   svc.updateBoardSettings(t.projectId, { dispatchAutoMerge: true, reviewChecks: [{ name: "unit-ci", cmd: "github-ci:unit" }] });
   db.run("INSERT INTO topics (id) VALUES ('author-topic')");
-  db.prepare("UPDATE tasks SET status = 'review', assigned_topic_id = 'author-topic', delivery_branch = 'topics/x', delivery_commit = 'abc123456789', review_at = '2026-12-06T03:00:00.000Z' WHERE id = ?").run(t.id);
+  db.prepare("UPDATE tasks SET status = 'review', assigned_topic_id = 'author-topic', delivery_branch = 'topics/x', delivery_commit = 'abc123456789', checks_state = 'pass', checks_commit = 'abc123456789', review_at = '2026-12-06T03:00:00.000Z' WHERE id = ?").run(t.id);
   const review = (author: string, content = VERDICT, media: string[] = ["/tmp/proof.png"]) => {
     const c = svc.addComment({ taskId: t.id, author, content, media });
     db.prepare("UPDATE task_comments SET created_at = '2026-12-06T04:00:00.000Z' WHERE id = ?").run(c.id);
   };
   const land = () => call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
   const turn = (on: boolean) => call(router, "PATCH", `/api/boards/${t.projectId}/settings`, { delegateSightOk: on }, person);
-  return { db, svc, router, t, review, land, turn };
+  const setChecks = (state: string | null, commit = "abc123456789") => db.prepare("UPDATE tasks SET checks_state = ?, checks_commit = ? WHERE id = ?").run(state, commit, t.id);
+  const forceLand = () => call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, { force: true });
+  return { db, svc, router, t, review, land, turn, setChecks, forceLand };
 };
 
 describe("delegated sight-ok", () => {
@@ -94,5 +96,53 @@ describe("delegated sight-ok", () => {
     expect(svc.getBoardSettings(t.projectId).delegateSightOk).toBe(false);
     const bare = await call(router, "PATCH", `/api/boards/${t.projectId}/settings`, { delegateSightOk: true });
     expect(bare?.status).toBe(403);
+  });
+
+  test("CI red, running or absent never lands, and force does not open the delegated way", async () => {
+    for (const state of ["fail", "running", null, "unknown"]) {
+      const { review, land, forceLand, turn, setChecks } = await setup();
+      await turn(true);
+      review("agent:reviewer-1");
+      setChecks(state);
+      expect((await land())?.status).toBe(409);
+      expect((await forceLand())?.status).toBe(409);
+    }
+  });
+
+  test("a green CI measured on another commit does not count", async () => {
+    const { review, forceLand, turn, setChecks } = await setup();
+    await turn(true);
+    review("agent:reviewer-1");
+    setChecks("pass", "deadbeef0000");
+    expect((await forceLand())?.status).toBe(409);
+  });
+
+  test("a later contrary verdict withdraws the earlier one", async () => {
+    const { review, land, turn } = await setup();
+    await turn(true);
+    review("agent:reviewer-1");
+    review("agent:reviewer-1", "Verdetto: rimandare. Manca un caso."); // allow-italian: the reviewer's verdict word
+    expect((await land())?.status).toBe(409);
+  });
+
+  test("a sentence that only mentions the verdict word is not a verdict", async () => {
+    const { review, land, turn } = await setup();
+    await turn(true);
+    review("agent:reviewer-1", "Non posso ancora dare verdetto: unire"); // allow-italian: the reviewer's words
+    expect((await land())?.status).toBe(409);
+  });
+
+  test("only an image or a video is a visual proof", async () => {
+    const { review, land, turn } = await setup();
+    await turn(true);
+    review("agent:reviewer-1", VERDICT, ["/tmp/run.log", "/tmp/notes.pdf"]);
+    expect((await land())?.status).toBe(409);
+  });
+
+  test("the unidentified signature is refused whatever its case", async () => {
+    const { review, land, turn } = await setup();
+    await turn(true);
+    review("agent:Unidentified");
+    expect((await land())?.status).toBe(409);
   });
 });
