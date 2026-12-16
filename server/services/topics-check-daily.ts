@@ -18,6 +18,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { getAppSettings } from "./app-settings";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { dayOf, zonedParts } from "../lib/device-time-zone";
@@ -271,5 +272,5 @@ export function startTopicsCheckDaily(db: Database, openCard: DailyDeps["openCar
   setTimeout(() => {
     safeRun();
     setInterval(safeRun, CHECK_EVERY_MS).unref?.();
-  }, 60_000).unref?.();
+  }, bootTimerDelay(60_000)).unref?.();
 }

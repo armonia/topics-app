@@ -13,6 +13,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { quietSkip } from "../lib/quiet-mode";
 
 /** Parses `TOPICS_OWNER_ALERT_COMMAND`: a JSON array of non-empty strings, or `null` (no alert configured). */
 export function parseOwnerAlertCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {
@@ -51,7 +52,7 @@ export interface SendOwnerAlertOptions {
  * belongs to the BRAKE, not the alert). Resolves when the child is gone: true when it exited 0, false when nothing was configured or it failed.
  */
 export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOwnerAlertOptions = {}): Promise<boolean> {
-  if (!argv) return Promise.resolve(false);
+  if (!argv || quietSkip("owner alert command")) return Promise.resolve(false);
   const spawn = opts.spawn ?? nodeSpawn;
   const resolve = opts.resolve ?? resolveExecutable;
   const [name, ...rest] = argv;

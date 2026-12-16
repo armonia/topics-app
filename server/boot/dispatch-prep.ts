@@ -71,6 +71,7 @@ import { credentialsFor } from "../providers/claude-cloud/creds";
 import { recordSystemNotice } from "../attention/system-notices";
 import { createMacBridgeWiring } from "./mac-bridge-wiring";
 import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, cloudCredentialsPresent, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
 
@@ -210,7 +211,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     },
   });
   late.mailRules = mailRules;
-  startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: (box, fresh) => { mailWaits.onStored(box, fresh); mailRules.onStored(box, fresh); }, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
+  if (!quietSkip("mail inbox polling")) startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: (box, fresh) => { mailWaits.onStored(box, fresh); mailRules.onStored(box, fresh); }, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
   const scheduleEngine = createScheduleEngine(ctx.db, {
     maxConcurrent: () => { const set = Number(process.env.TOPICS_SCHEDULE_MAX_COMMANDS); return Number.isInteger(set) && set > 0 ? set : DEFAULT_MAX_CONCURRENT; },
     executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
@@ -450,7 +451,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Every vdm account that can open cloud sessions, in priority order, each with its quota.
   // Dedicated login folders, or TOPICS_CLAUDE_CLOUD_ROTATION=0, keep the single-login path
   // (TOPICS_CLAUDE_CLOUD_ACCOUNT then still names it); with no vdm account the order is empty and that path runs too.
-  const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal()
+  const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal() && !quietSkip("Claude cloud account rotation")
     ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cachedQuotaReader(switcherAccountQuota), readingOf: (a) => claudeReadingOf(a) })
     : undefined;
   // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
@@ -502,7 +503,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     (name) => cloudRotation?.rows(() => 0).find((r) => r.account === name)?.label ?? name,
   );
 
-  const cloudEnabled = cloudCredentialsPresent();
+  // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
+  const cloudEnabled = cloudCredentialsPresent() && !quietSkip("Claude cloud node");
 
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
   setCloudCapacityReader(() => ({

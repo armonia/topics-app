@@ -16,6 +16,7 @@ import { resolveOwnerNames } from "./app-settings";
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { getAppSettings } from "./app-settings";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { runBounded } from "../lib/machine-security-env";
 import { NODE_UNREACHABLE_ERROR, statusEventEnters, WAITING_MEMORY_REASON, type QueueReason, type QueueReasonKind } from "../../shared/board";
 import { pausedBoardNotes } from "./topics-check-silent-nodes";
@@ -550,6 +551,6 @@ export function startTopicsCheck(db: Database, cure?: (sample: Sample, s: Topics
   setTimeout(() => {
     safeTick();
     setInterval(safeTick, SAMPLE_INTERVAL_MS).unref?.();
-  }, 30_000).unref?.();
+  }, bootTimerDelay(30_000)).unref?.();
   return round;
 }

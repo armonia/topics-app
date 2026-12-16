@@ -91,6 +91,7 @@ import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import type { RoundUsage } from "./turn-journal";
 import { getAiBridgeClient } from "../../lib/ai-bridge-client";
 import { createDelegationTracker, delegationPolicy } from "../../lib/delegation-policy";
+import { quietSkip } from "../../lib/quiet-mode";
 
 /**
  * The model we start from when nobody asks for one.
@@ -461,7 +462,8 @@ export class NativeProvider implements AIProvider {
     // answer the handshake would spend those ten seconds inside somebody's first
     // question. Started here it is almost always ready by then, and nothing waits
     // on it: a mount that fails leaves an empty fleet, not a broken start.
-    void ensureMcpFleet();
+    // Quiet mode does not warm it: mounting spawns MCP servers that reach their own services.
+    if (!quietSkip("MCP fleet warm-up")) void ensureMcpFleet();
     if (this.sweepTimer) return;
     this.sweepTimer = setInterval(() => {
       try { this.sweepIdleSessions(); } catch { /* meglio non sfrattare che rompere un turno */ }

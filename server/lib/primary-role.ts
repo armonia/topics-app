@@ -34,6 +34,7 @@ import { dirname } from "node:path";
 import type { Database } from "bun:sqlite";
 import { writeFileAtomic } from "./atomic-write";
 import { bestEffortWrite } from "../db";
+import { isQuietMode } from "./quiet-mode";
 
 export const PRIMARY_EPOCH_HEADER = "x-topics-primary-epoch";
 /** Sent with a pairing request: the machine id of the server asking to coordinate this one. */
@@ -82,6 +83,8 @@ export interface PrimaryRole {
   isPrimary(): boolean;
   /** Called once at boot when the lease is configured: from then on it gates `isPrimary`. */
   attachLease(lease: LeaseView | null): void;
+  /** True when a lease was attached at boot: the lease is configured on this server, valid or not. */
+  leaseAttached(): boolean;
   /**
    * The lease named a holder (acquired, resumed, retired by another machine or
    * process): adopt its epoch when it is above ours, so the epoch headers and
@@ -246,6 +249,7 @@ export function createPrimaryRole(deps: PrimaryRoleDeps): PrimaryRole {
     // Never cached: the lease answers from its clocks on every call.
     isPrimary: () => chosen() && (lease === null || lease.isPrimary()),
     attachLease(next) { lease = next; },
+    leaseAttached: () => lease !== null,
     followLease(holder) {
       if (holder.epoch < current.epoch || (holder.epoch === current.epoch && current.primaryMachineId === holder.machineId)) {
         if (holder.epoch < current.epoch) log(`[primary] the lease names ${holder.machineId} at epoch ${holder.epoch}, below this server's ${current.epoch}: the role keeps its epoch`);
@@ -427,7 +431,8 @@ export function isBootHoldActive(): boolean {
 }
 
 export function isThisServerPrimary(): boolean {
-  if (internalWritesFenced || bootHold) return false;
+  // A quiet copy (TOPICS_QUIET=1) runs no writer of its own: dispatcher, scheduled cards and digest stay off.
+  if (internalWritesFenced || bootHold || isQuietMode()) return false;
   return active ? active.isPrimary() : true;
 }
 
