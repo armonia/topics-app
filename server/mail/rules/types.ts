@@ -14,8 +14,8 @@ export type RuleAction =
   | { kind: "card"; projectId: string }
   /** An empty reply draft in the mailbox, only when the adapter answers `draft`. */
   | { kind: "draft" }
-  /** One turn in the chat with this session key: the mail's headers (and excerpt, if the sender is verified) as data. */
-  | { kind: "chat"; sessionKey: string };
+  /** One turn in the chat with this session key: the mail's headers (and excerpt, if the sender is verified) as data. `brief` is the owner's own instruction, written in the rule, never taken from the mail. */
+  | { kind: "chat"; sessionKey: string; brief?: string };
 
 export interface RuleCondition {
   /** An address (`a@example.com`) or a domain (`@example.com`); the sender must also be verified as in P4. */
