@@ -157,8 +157,8 @@ beforeAll(async () => {
   if (!hits.some((h) => h.includes("probe.invalid"))) throw new Error("Bun does not route fetch through HTTP_PROXY: the recorder would see nothing");
   hits.length = 0;
 
-  // The same for https, which is most real traffic: it reaches the proxy as a
-  // CONNECT and Bun.serve must hand it to the recorder.
+  // The same check over https, which is most real traffic: the proxy receives
+  // a CONNECT request, which the recorder has to see as well.
   const probeHttps = Bun.spawn(["bun", "-e", "fetch('https://probe.invalid/x').catch(() => {})"], {
     env: { PATH: process.env.PATH ?? "", HTTPS_PROXY: `http://127.0.0.1:${recorderPort}`, https_proxy: `http://127.0.0.1:${recorderPort}` },
     stdout: "pipe", stderr: "pipe",
