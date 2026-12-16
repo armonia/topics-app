@@ -399,6 +399,21 @@ import { providerHoldKey } from "../../shared/provider-hold";
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
 import { waitingAskStartedAt } from "./waiting-ask";
 import { getSubagentBySessionKey } from "./subagent-store";
+import { isQuietMode, resumeRefusal, type ResumeRefusal } from "./quiet-mode";
+import { getPrimaryRole, isThisServerPrimary } from "./primary-role";
+
+/**
+ * This server's answer to "may the cut turns be resent now?" (MACHINE-27): the
+ * quiet switch, then the lease when it is configured (`resumeRefusal`). The boot
+ * hands it to the sweep as `mayResume`.
+ */
+export function serverResumeRefusal(): ResumeRefusal | null {
+  return resumeRefusal({
+    quiet: isQuietMode(),
+    leaseConfigured: getPrimaryRole()?.leaseAttached() ?? false,
+    isPrimary: isThisServerPrimary,
+  });
+}
 
 /**
  * Does one of the chat's last rows carry a question still waiting for its
@@ -684,6 +699,11 @@ export interface CtxRipresa {
    *  `false` while the limit still stands, `true` when it is lifted, `null` when
    *  nobody can tell. Absent or `null` means no probe: the resend goes as before. */
   rateLimitFree?(): Promise<boolean | null>;
+  /** Why this process may not resend now (quiet copy, or the lease configured
+   *  and not held: MACHINE-27), or null. Read at the start of every sweep, so a
+   *  primary that acquires its lease later resumes on the next sweep. Absent
+   *  means the sweep runs, as before. */
+  mayResume?(): ResumeRefusal | null;
 }
 
 /** The blocks of the assistant rows after the user row `lastUserId`: the turn that answered it. */
@@ -1054,6 +1074,13 @@ function holdForPause(ctx: CtxRipresa, router: RouterChat, ceilings: ResumeCeili
  * Il rimando passa dalla STESSA route della chat: qui non si fabbrica un turno,
  * si rimanda il messaggio che era rimasto senza risposta.
  */
+const REFUSAL_REASON: Record<ResumeRefusal, string> = {
+  quiet: "quiet mode (TOPICS_QUIET=1)",
+  not_primary: "the primary lease is configured and this server does not hold it",
+};
+/** Said once per change, not on every five-minute sweep. */
+let lastRefusal: ResumeRefusal | null = null;
+
 export async function riprendiTurniInterrotti(
   ctx: CtxRipresa, router: RouterChat, ceilings: ResumeCeilings = {}, only?: string,
 ): Promise<void> {
@@ -1063,6 +1090,14 @@ export async function riprendiTurniInterrotti(
   // `fresh`: the resend is traced on a notice this sweep just wrote, which the
   // open windows have not seen yet.
   const candidati: Array<{ sessionKey: string; messaggio: string; idTurno: string; blocks: ContentBlock[]; chain: ResendChain; fresh?: { topicId: string; text: string } }> = [];
+  // Before reading anything: a refused sweep sends nothing and writes no notice either.
+  const refusal = ctx.mayResume?.() ?? null;
+  if (refusal) {
+    if (lastRefusal !== refusal) console.log(`[ripresa] cut turns are not resumed by this server: ${REFUSAL_REASON[refusal]}`);
+    lastRefusal = refusal;
+    return;
+  }
+  lastRefusal = null;
   try {
     // L'ULTIMO messaggio di ogni chat, che è l'unico che possa essere
     // «interrotto»: più indietro è storia, e l'utente ci ha già parlato sopra.

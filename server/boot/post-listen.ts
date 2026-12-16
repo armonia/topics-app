@@ -20,6 +20,7 @@ import { listTerminalSessionSnapshot, parkOrphanSessions } from "../routes/termi
 import { startExternalLimitResume } from "./external-limit-resume";
 import { startProjectQuotaSweep } from "./project-quota-sweep-start";
 import { bootProductionRelease } from "./production-release-wiring";
+import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
@@ -42,7 +43,8 @@ export function bootPostListen(scope: AfterRelay) {
   const daemonState = writeState(server.port ?? PORT);
 
   // The release after a land: its hook, and the end of one a restart interrupted.
-  void bootProductionRelease(scope);
+  // Quiet mode publishes nothing: a copy's settings still name the real production checkout.
+  if (!quietSkip("production release")) void bootProductionRelease(scope);
 
   console.log(`[Daemon] state written → pid=${daemonState.pid} port=${daemonState.port}`);
 
@@ -171,15 +173,17 @@ export function bootPostListen(scope: AfterRelay) {
   }, 60_000).unref?.();
 
   // Project daily limits: opens pauses and tells every window, the bell and the owner channel.
-  startProjectQuotaSweep(ctx, `${proto}://localhost:${server.port ?? PORT}`);
+  if (!quietSkip("project quota sweep (owner alerts)")) startProjectQuotaSweep(ctx, `${proto}://localhost:${server.port ?? PORT}`);
 
   // Machines' health for the tray: security probes, CPU and memory, cards of today.
-  startMachineHealth(ctx);
+  // Nodes over HTTP, ssh servers and the GitHub dependency audit: all outside.
+  if (!quietSkip("machine health and dependency audit")) startMachineHealth(ctx);
 
   // Self-check round: three voices in hours lost, every 5 minutes, no model calls.
   const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher));
   // The cures change real cards: the e2e server keeps them off.
-  startTopicsCheck(ctx.db, (sample, s) => {
+  // Off in quiet mode: the round pings the dead man's switch URL, and a copy pinging it hides a dead primary.
+  if (!quietSkip("self-check round (dead man's switch ping)")) startTopicsCheck(ctx.db, (sample, s) => {
     if (process.env.TOPICS_E2E === "1") return [];
     // The "this Mac only" sweep is a step of the same round: a pin born after boot is judged within minutes.
     try {
@@ -192,9 +196,9 @@ export function bootPostListen(scope: AfterRelay) {
   // Once a day, one model reading of what the counts cannot see; independent of the round above, and off in the
   // e2e server, where the call would be paid.
   if (process.env.TOPICS_E2E !== "1") {
-    startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body));
+    if (!quietSkip("daily self-check model reading")) startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body));
     // Backlog triage: off per board by default; the model call is paid, so the e2e server skips it.
-    startBacklogTriage(ctx.db, dispatcherSvc);
+    if (!quietSkip("backlog triage (model call)")) startBacklogTriage(ctx.db, dispatcherSvc);
     // Hourly memory reading of the live install: one line an hour, one card over the threshold.
     startMemoryWatch(dispatcherSvc, (t) => taskDispatcher.emitTask(t));
   }
@@ -209,5 +213,5 @@ export function bootPostListen(scope: AfterRelay) {
   startExternalLimitResume({ appDataDir: ctx.APP_DATA_DIR, knownSessionIds: () => scope.claudeSessionTracker.listSessions().map((x) => x.claudeSessionId) });
 
   // Quota history for the points count: without a writer the file never exists on a clean install (card 29aa4259).
-  if (process.env.TOPICS_E2E !== "1") startQuotaSampler();
+  if (process.env.TOPICS_E2E !== "1" && !quietSkip("quota sampler (usage endpoint)")) startQuotaSampler();
 }
