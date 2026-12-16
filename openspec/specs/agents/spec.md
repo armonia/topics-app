@@ -1115,6 +1115,39 @@ and used to end as HTTP 500.
 - **WHEN** the chat calls `spawn_agent`
 - **THEN** the answer is a 4xx naming the folder, not a 500
 
+### Requirement: CHAT-MOVE-01 — A chat moves under another chat, into another project, or back on its own
+
+One gesture, "Sposta", SHALL move a chat to one of three places, through one server decision (`server/lib/chat-move.ts`) for the menu, the sidebar drag and the agents' `move_chat` tool (`POST /api/topics/:id/move`, `POST /api/sessions/:sessionKey/move-chat`):
+- **under another chat**: a chat that is nobody's child gets the row of a native child marked adopted (`subagents.adopted_at`); one that already is a child changes parent. The parent SHALL hear every turn the moved chat ends as the result of one of its sub-agents, and SHALL write to it with `send_to_agent`. An adopted chat SHALL stay a person's chat: commands, other agents' messages, edits, its own tools and sub-agents, its quiet commands and the boot's resend SHALL work as before the move, it SHALL never be archived at the end of a turn or by `stop_agent`, it SHALL hold no slot of its parent, and a Stop on the parent SHALL not stop it;
+- **into another project**: its project changes and, unless a parent is named too, it leaves its parent, so it shows in that project;
+- **on its own**: its row goes, refused with 409 while it works a turn for its parent or a result of it is still owed.
+
+A move SHALL never delete or rewrite a message, the chat's session key or a card pointing at it, and every answer SHALL carry the move that puts the chat back (`undo`). A person SHALL move any chat. An agent SHALL move only a chat that is its own (its session, or one below it) under a chat that is its own; anything else SHALL answer 403, unless a person granted that session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant`, refused with 403 to an agent credential). A chat SHALL never go under itself or under a chat below it (400), nor under an archived chat (409), and the global coordinator SHALL never be moved.
+
+#### Scenario: An agent moves a chat that is not its own
+- **GIVEN** a chat opened by hand and an agent session that neither spawned nor adopted it, with no grant
+- **WHEN** the agent asks to place that chat under itself
+- **THEN** the answer is 403 and the chat has no parent
+
+#### Scenario: The parent hears the adopted chat's turn
+- **GIVEN** a chat a person moved under another chat
+- **WHEN** a turn of the moved chat ends
+- **THEN** the parent chat is woken with that turn's result, and the moved chat is not archived
+
+#### Scenario: Detach and undo
+- **GIVEN** an adopted chat with its messages
+- **WHEN** it is detached, and the answer's `undo` is sent back
+- **THEN** it stood alone with every message, and is under the same parent again
+
+### Requirement: CHAT-MOVE-02 — "Sposta" is in the chat's menu and in the sidebar drag, with an undo
+
+The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a project, "Stacca" when it has a parent), and dropping a chat row on the middle of another chat row in the sidebar SHALL place it under that chat. An adopted chat SHALL nest under its parent's row like a sub-agent. After a move the window SHALL show a notice with "Annulla", which sends the answer's `undo`. A refused move SHALL be said in that notice, never ignored.
+
+#### Scenario: Drag a chat under another and detach it
+- **GIVEN** two chats opened by hand
+- **WHEN** one is dragged onto the other, and then "Stacca" is chosen from its menu
+- **THEN** it showed nested under the other, and then stands alone again with all its messages
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.

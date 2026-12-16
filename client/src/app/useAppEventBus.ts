@@ -113,6 +113,27 @@ export function useAppEventBus({
     return () => window.removeEventListener('topics:tray-navigate', handler);
   }, [handleTopicClick, handleTerminalClick]);
 
+  // A chat moved into a project (card 43ff321b) opens in that project, as a
+  // click on its row would. It waits for the topic to carry its new project
+  // (the server's `topic:updated` may land after the move's answer), at most
+  // a few seconds, then gives up: the chat is in the project's list anyway.
+  useEffect(() => {
+    let frame = 0;
+    const handler = (e: Event) => {
+      const { topicId, projectPath } = (e as CustomEvent<{ topicId?: string; projectPath?: string }>).detail ?? {};
+      if (!topicId || !projectPath) return;
+      const until = Date.now() + 5_000;
+      cancelAnimationFrame(frame);
+      const look = () => {
+        if (topicsRef.current?.[topicId]?.projectPath === projectPath) { handleTopicClick(topicId); return; }
+        if (Date.now() < until) frame = requestAnimationFrame(look);
+      };
+      look();
+    };
+    window.addEventListener('topics:open-moved-chat', handler);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('topics:open-moved-chat', handler); };
+  }, [handleTopicClick, topicsRef]);
+
   // The tray's «Board» section: a status row opens THAT task (same deep-link as
   // the click on a notification, hence the same landing), the head of the
   // section opens the board from the SINGLE DOOR (`handleOpenBoard`), which is
