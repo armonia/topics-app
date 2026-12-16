@@ -1431,7 +1431,7 @@ export const boardApi = {
   setWorkflowRules: (projectId: string, patch: WorkflowRulesRow) =>
     req<BoardWorkflowView>(`/boards/${enc(projectId)}/workflow`, { method: 'PUT', body: JSON.stringify(patch) }),
   /** The cards an independent reviewer closed in a person's place, newest first. */
-  delegatedSightOks: (projectId: string) =>
+  delegatedCloses: (projectId: string) =>
     req<{ entries: DelegatedSightOkEntry[] }>(`/boards/${enc(projectId)}/delegated-sight-oks`),
   updateSettings: (projectId: string, patch: BoardSettingsPatch) =>
     req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', body: JSON.stringify(patch) }),

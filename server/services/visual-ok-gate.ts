@@ -129,7 +129,7 @@ export function briefAsksProductChoice(brief: string): boolean {
 }
 
 /** The agent id of an identified agent author, or `null` (a person, a role, a shared credential, an unmarked caller). */
-function identifiedAgent(author: string | null | undefined): string | null {
+function namedAgent(author: string | null | undefined): string | null {
   const canon = canonicalAgentAuthor(author);
   if (!canon || !canon.startsWith(AGENT_AUTHOR_PREFIX)) return null;
   const id = canon.slice(AGENT_AUTHOR_PREFIX.length);
@@ -180,7 +180,7 @@ export function delegatedSightOkOf(args: {
   const verdicts = after.filter((c) => MERGE_VERDICT_RE.test(c.content ?? "") || REJECT_VERDICT_RE.test(c.content ?? ""));
   const last = verdicts[verdicts.length - 1];
   if (!last || !MERGE_VERDICT_RE.test(last.content ?? "")) return { hold: "no reviewer verdict to merge after the delivery" };
-  const reviewer = identifiedAgent(last.author);
+  const reviewer = namedAgent(last.author);
   if (!reviewer) return { hold: "the reviewer is not identified (a shared credential): it must sign with its own session" };
   if (deliveryAuthors(card, args.thread).has(reviewer)) return { hold: "the reviewer is the author of the delivery" };
   const proofs = [

@@ -20,7 +20,7 @@ export function DelegatedSightOkControl({ projectId, on, onToggle }: {
   const toggleList = () => {
     const next = !open;
     setOpen(next);
-    if (next) boardApi.delegatedSightOks(projectId).then((r) => setEntries(r.entries)).catch(() => setEntries([]));
+    if (next) boardApi.delegatedCloses(projectId).then((r) => setEntries(r.entries)).catch(() => setEntries([]));
   };
   return (
     <div className="space-y-1">

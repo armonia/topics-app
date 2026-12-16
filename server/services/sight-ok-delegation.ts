@@ -47,7 +47,7 @@ export function sightOkDelegation(db: Database, svc: CommentWriter): SightOkDele
 
 
 /** Every delegated close of a board (all boards for the global scope), newest first. */
-export function listDelegatedSightOks(db: Database, projectId: string, limit = 200): DelegatedSightOkEntry[] {
+export function listDelegatedCloses(db: Database, projectId: string, limit = 200): DelegatedSightOkEntry[] {
   const all = projectId === GLOBAL_WORKFLOW_SCOPE;
   const rows = db.prepare(
     `SELECT c.task_id, c.content, c.media, c.created_at, t.text FROM task_comments c JOIN tasks t ON t.id = c.task_id
