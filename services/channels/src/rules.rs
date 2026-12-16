@@ -57,6 +57,10 @@ pub struct McpServer {
     #[serde(rename = "type")]
     pub kind: String,
     pub url: String,
+    // the OAuth tokens of this server in the service's state (`mcp_auth`, `<secrets>/mcp-oauth/<id>.json`), by id: the
+    // engine renews the access token and hands it to claude as a variable, never in the prompt nor to the guest
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -494,7 +498,7 @@ mod tests {
         let mut r = rules();
         r.trusted = vec!["discord:42".into()];
         let g: Group = serde_json::from_str(r#"{"channel":"discord","chat":"c-crm","active":true,"mcp":{"crm":{"type":"http","url":"https://crm.example/mcp"}}}"#).unwrap();
-        assert_eq!(g.mcp["crm"], McpServer { kind: "http".into(), url: "https://crm.example/mcp".into() });
+        assert_eq!(g.mcp["crm"], McpServer { kind: "http".into(), url: "https://crm.example/mcp".into(), oauth: None });
         r.groups.push(g);
         let guest = r.admit(&msg("discord", "default", "c-crm", "5", "group")).unwrap();
         assert!(guest.walled);
