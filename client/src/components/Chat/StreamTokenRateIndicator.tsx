@@ -25,6 +25,9 @@ function StreamTokenRateIndicatorComponent({ sessionKey }: StreamTokenRateIndica
   const getSnapshot = useCallback(() => getStreamTokenRate(sessionKey), [sessionKey]);
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   if (snapshot.mode === 'hidden' || snapshot.tokensPerSecond == null) return null;
+  // The chat's running turn shows its numbers without hovering (CHAT-LIVEBAR-01): a
+  // "0.0 tok/s" while the model thinks or a tool works reads as a fault, so it is not drawn.
+  if (snapshot.tokensPerSecond < 0.05) return null;
 
   const rate = formatRate(snapshot.tokensPerSecond);
   const seconds = (snapshot.elapsedMs / 1_000).toLocaleString(undefined, {

@@ -9,12 +9,18 @@
  *
  * @covers CHAT-USERROW-01
  * @covers CHAT-ENV-01
+ * @covers CHAT-AGENTMSG-01
  */
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { repeatedRowMarks, userRowMarks } from "./user-row-marks";
 
 describe("userRowMarks", () => {
+  test("an agent's message is marked as an agent's, and only on a row nothing else claimed", () => {
+    expect(userRowMarks({ fromAgent: true })).toEqual([{ kind: "agent-message" }]);
+    expect(userRowMarks({ fromAgent: false })).toBeUndefined();
+    expect(userRowMarks({ fromAgent: true, dispatched: true })).toEqual([{ kind: "dispatched-envelope" }]);
+  });
   test("the person's own words carry nothing", () => {
     expect(userRowMarks({})).toBeUndefined();
     expect(userRowMarks({ dispatched: false, goalNudge: 0 })).toBeUndefined();

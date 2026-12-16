@@ -17,6 +17,8 @@ import { partitionMarkers } from './partitionMarkers';
 import { loadSettings, SETTINGS_CHANGED_EVENT } from '../../lib/settings';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageBubble } from './MessageBubble';
+import { LiveTurnDock } from './LiveTurnDock';
+import { LIVE_TURN_DOCK_CLEARANCE_PX } from './liveTurnRow';
 import { clampScrollOffset } from '../../state/pane/adapters';
 import {
   SCROLL_TO_MESSAGE_EVENT,
@@ -2536,7 +2538,17 @@ export function MessageList({
       )}
 
       <div ref={messagesEndRef} />
-      <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight} />
+      <LiveTurnDock
+        messages={currentMessages}
+        streaming={_currentStreaming}
+        containerRef={chatContainerRef}
+        bottomInset={inputAreaHeight}
+        sessionKey={topic.sessionKey}
+        topicId={topic.id}
+        onMessage={onMessage}
+      />
+      {/* Scrolled up during a turn, the live dock sits on the bottom edge: the button goes above it. */}
+      <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0)} />
     </div>
     </ChatFooterContext.Provider></TranscriptDisclosureContext.Provider></TranscriptRowResizeContext.Provider>
   );
