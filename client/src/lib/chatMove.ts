@@ -1,20 +1,13 @@
 /**
- * "Sposta" (card 43ff321b): one request for the chat menu, the sidebar drag and
+ * Moving a chat (card 43ff321b): one request for the chat menu, the sidebar drag and
  * the undo of either. The server decides (`server/lib/chat-move.ts`) and answers
  * with the move that puts the chat back where it was.
  */
 import type { Topic } from '../types';
 import { request } from './apiBase';
 
-/**
- * Where to put a chat. `parent`: the session key (or topic id) of the chat to
- * nest under, `null` to stand alone. `projectPath`: the project folder, `null`
- * for none. An absent field keeps what the chat has.
- */
-export interface ChatDestination {
-  parent?: string | null;
-  projectPath?: string | null;
-}
+export type { ChatDestination } from '../../../shared/chat-move';
+import type { ChatDestination } from '../../../shared/chat-move';
 
 export interface ChatMoveAnswer {
   topic: Topic;

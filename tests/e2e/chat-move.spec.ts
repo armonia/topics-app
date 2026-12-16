@@ -1,7 +1,7 @@
 /**
- * "SPOSTA" (card 43ff321b): a chat opened by hand, dragged onto another chat
+ * MOVING A CHAT (card 43ff321b): a chat opened by hand, dragged onto another chat
  * in the sidebar, shows nested under it; when its turn ends the chat above it
- * receives the result like a sub-agent's; «Stacca» puts it back on its own
+ * receives the result like a sub-agent's; detaching puts it back on its own
  * with every message; moved into another project it shows there.
  *
  * Real pieces: the sidebar drag, the chat menu, the move route, a turn of the
@@ -109,7 +109,7 @@ test("a chat opened by hand: dragged under another, it reports to it, detaches w
     const before = await messagesOf(request, hand.id);
     expect(before.length).toBeGreaterThanOrEqual(14);
 
-    // 3. «Stacca»: on its own again, with every message.
+    // 3. Detached from the menu: on its own again, with every message.
     await menuOn(page, hand.name);
     await page.getByRole("menuitem", { name: "Stacca", exact: true }).click();
     await expect(page.getByText(`«${hand.name}» ora è da sola`)).toBeVisible({ timeout: 10_000 });

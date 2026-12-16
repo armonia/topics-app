@@ -5,7 +5,7 @@ import { familyLabelForPath } from '../lib/boardProjectsStore';
 import type { Topic } from '../types';
 
 /**
- * The gesture "Sposta" with its notice: the move, then «Annulla» in the same
+ * The move gesture with its notice: the move, then the undo button in the same
  * place, which sends back the undo the server answered. A refusal is said in
  * the notice too (CHAT-MOVE-02). The sidebar redraws from the server's
  * `topic:updated`, not from here.

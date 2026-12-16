@@ -1,5 +1,5 @@
 /**
- * The doors of "Sposta" (card 43ff321b), all answered by `lib/chat-move.ts`:
+ * The doors of the chat move (card 43ff321b), all answered by `lib/chat-move.ts`:
  *
  *   POST /api/topics/:id/move                   {parent?, projectPath?}
  *        The interface (menu, sidebar drag, undo). A request carrying the

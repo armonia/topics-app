@@ -1,5 +1,5 @@
 /**
- * "Sposta" (card 43ff321b): the server's half. The route answers an agent
+ * Moving a chat (card 43ff321b): the server's half. The route answers an agent
  * that moves a chat it does not own with a 403, a person's move nests the
  * chat as an adopted child whose turn reaches the parent like a sub-agent's
  * result, and every move carries the undo that puts the chat back.

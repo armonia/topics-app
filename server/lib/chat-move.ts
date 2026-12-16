@@ -32,17 +32,8 @@ import {
 
 type Db = Pick<Database, "query" | "run">;
 
-/**
- * Where to put the chat. `parent`: a chat's session key or topic id to nest
- * under, `null` to stand alone, absent to keep the parent it has.
- * `projectPath`: the project folder (already canonical), `null` for no
- * project, absent to keep it. A move into a project also takes the chat out
- * from under its parent unless `parent` says otherwise: it is shown there.
- */
-export interface ChatDestination {
-  parent?: string | null;
-  projectPath?: string | null;
-}
+export type { ChatDestination } from "../../shared/chat-move";
+import type { ChatDestination } from "../../shared/chat-move";
 
 /** Who asks. An agent is named by its own session key, the one its tools carry. */
 export type MoveActor = { kind: "person"; label: string } | { kind: "agent"; sessionKey: string };
