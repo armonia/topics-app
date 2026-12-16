@@ -8,6 +8,7 @@ import type { Dict } from './i18n-types';
 const CHAT_MOVE_EN: Dict = {
   'chatMove.menu.move': 'Move',
   'chatMove.menu.detach': 'Detach',
+  'chatMove.grant.label': 'Can move other chats',
   'chatMove.picker.title': 'Move “{name}”',
   'chatMove.picker.search': 'Search a chat or a project',
   'chatMove.picker.detach': 'Detach: stand on its own',

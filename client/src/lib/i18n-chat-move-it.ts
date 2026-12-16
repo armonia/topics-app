@@ -10,6 +10,7 @@ import type { Dict } from './i18n-types';
 const CHAT_MOVE_IT: Dict = {
   'chatMove.menu.move': 'Sposta',
   'chatMove.menu.detach': 'Stacca',
+  'chatMove.grant.label': 'Può spostare altre chat',
   'chatMove.picker.title': 'Sposta «{name}»',
   'chatMove.picker.search': 'Cerca una chat o un progetto',
   'chatMove.picker.detach': 'Stacca: torna da sola',
