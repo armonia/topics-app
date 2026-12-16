@@ -1199,7 +1199,9 @@ A script SHALL read a server log and sum the ms of the `[LAG]` lines per profile
 pairing each with the `[LAG-PROFILE]` line of the same instant and mapping its
 `under:` frames onto the known profiles (dispatcher, route, keep-awake/vacuum,
 topic update, ...), heaviest first. A specific profile SHALL win over the route
-table every request runs under. It SHALL leave out of the sums, and count apart,
+table every request runs under. The topics router SHALL have a profile of its
+own, apart from the other routes, below the specific ones (the topic update
+runs under it and keeps its name). It SHALL leave out of the sums, and count apart,
 the lines above a load ceiling (default 24), the stalls under a minimum (default
 1 s) and sleep: a stall of 10 s or more that burned under 2% of it in CPU is the
 machine asleep, not the server. Over a `--since`/`--until` window it SHALL print
@@ -1533,6 +1535,34 @@ change one.
 #### Scenario: nesting under a descendant
 - **WHEN** a topic is moved under its own grandchild, or under itself
 - **THEN** the PATCH SHALL refuse it, and a legal move SHALL pass
+
+### Requirement: DBSLOW-06 — The topics routes build only what they send
+
+`GET /api/topics` and `GET /api/topics?archived=1` SHALL build the list shape in
+the SQL: no `system_prompt` and no `browser_state` read, `hasSystemPrompt` from
+the row header, and no lazy prompt left on the topic for whoever drops the
+field to read back one row at a time. The live list SHALL read the relations
+(links, context files, pins, disabled sources, forks, sub-agents) of the live
+topics only. Creating a topic, and resuming a CLI session as one, SHALL take
+`sortOrder` from a count, not from building every topic; the bulk archive of a
+project SHALL read that project's topics only; the project lookups of the
+topics routes SHALL read the `project_path` column, not whole topics.
+
+On 16/12/2026 the router of the topics routes over `loadTopics` was the
+heaviest profile after the wake-up: 7.1 s over the 11 real stalls. The archive
+list read the prompt of each of its rows through the lazy getter it was
+dropping (36 ms against 16 ms for 3,000 topics at rest), the live list read
+the archive's relations (3 ms against 0.4 ms), the create built every topic to
+count them (14 ms against 0.1 ms).
+
+#### Scenario: the archive list
+- **WHEN** the archive list is asked for
+- **THEN** no topic of it SHALL carry a prompt getter, and a topic with a prompt SHALL say `hasSystemPrompt`
+
+#### Scenario: a new chat
+- **GIVEN** a full topic load that throws
+- **WHEN** a topic is created, or a project's topics are archived in bulk
+- **THEN** the route SHALL answer as before
 
 ### Requirement: STREAMB-04 — A streamed chunk costs the block being written, not the message
 

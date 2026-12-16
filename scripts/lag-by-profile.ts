@@ -34,8 +34,13 @@ export interface LagEntry {
   under: Map<string, number> | null;
 }
 
-/** A known profile: its name and the frame substrings that identify it. */
-export interface ProfileRule { name: string; markers: string[]; generic?: boolean }
+/**
+ * A known profile: its name and the frame substrings that identify it.
+ * `generic` marks a frame every request runs under; `router` one that a whole
+ * router runs under: it names the stall only when no specific rule matches,
+ * and wins over a generic one.
+ */
+export interface ProfileRule { name: string; markers: string[]; generic?: boolean; router?: boolean }
 
 export const PROFILE_RULES: ProfileRule[] = [
   { name: "dispatcher", markers: ["notifyMemoryQueue", "task-dispatcher-queue.ts", "task-dispatcher-tick.ts", "dispatch-memory-queue.ts"] },
@@ -48,6 +53,10 @@ export const PROFILE_RULES: ProfileRule[] = [
   { name: "machines-overview", markers: ["machines-overview.ts"] },
   { name: "system-health", markers: ["system-health.ts"] },
   { name: "restart rehydrate", markers: ["reattach.ts"] },
+  // `GET /api/topics` and the other topics routes (create, resume, bulk
+  // archive) that built every topic with `loadTopics`. The router frame also
+  // sits above the PATCH (topics-update.ts), which keeps its own name.
+  { name: "route: topics (loadTopics)", markers: ["topicsRouter", "routes/topics.ts", "loadTopics"], router: true },
   // Every HTTP request runs under the route table: it names a profile only
   // when nothing more specific does.
   { name: "route: other", markers: ["dispatchRouteTable", "route-table.ts"], generic: true },
@@ -92,16 +101,20 @@ export function parseLagLog(text: string): LagEntry[] {
   return entries;
 }
 
-/** The profile a stall belongs to: the specific rule with the highest share wins. */
+/**
+ * The profile a stall belongs to: the most specific rule wins (specific, then
+ * router, then generic), and among equals the one with the highest share.
+ */
 export function classify(under: Map<string, number> | null, rules: ProfileRule[] = PROFILE_RULES): string {
   if (!under) return "(no profile)";
-  let best: { name: string; pct: number; generic: boolean } | null = null;
+  const rank = (rule: ProfileRule) => (rule.generic ? 0 : rule.router ? 1 : 2);
+  let best: { name: string; pct: number; rank: number } | null = null;
   for (const rule of rules) {
     let pct = 0;
     for (const [label, share] of under) if (rule.markers.some((m) => label.includes(m))) pct = Math.max(pct, share);
     if (pct === 0) continue;
-    const generic = !!rule.generic;
-    if (!best || (best.generic && !generic) || (best.generic === generic && pct > best.pct)) best = { name: rule.name, pct, generic };
+    const r = rank(rule);
+    if (!best || r > best.rank || (r === best.rank && pct > best.pct)) best = { name: rule.name, pct, rank: r };
   }
   return best?.name ?? "(other)";
 }

@@ -53,6 +53,17 @@ describe("lag-by-profile", () => {
     expect(classify(new Map([["foo@bar.ts:1", 90]]))).toBe("(other)");
   });
 
+  test("the topics router has its own name, apart from route: other, and the PATCH keeps its own", () => {
+    // The frames of the 16:57, 17:06 and 17:08 stalls of 16/12: GET /api/topics.
+    const list = new Map([["dispatchRouteTable@server/route-table.ts:135", 96], ["topicsRouter@server/routes/topics.ts:451", 88], ["loadTopics@server/utils.ts:819", 80], ["timed@server/lib/db-slow-log.ts:57", 70]]);
+    expect(classify(list)).toBe("route: topics (loadTopics)");
+    // The PATCH runs under the same router: the specific frame still names it.
+    const patch = new Map([["dispatchRouteTable@server/route-table.ts:135", 96], ["topicsRouter@server/routes/topics.ts:451", 90], ["topicUpdateRoutes@server/routes/topics-update.ts:50", 60]]);
+    expect(classify(patch)).toBe("route: topics PATCH");
+    // A route of another router stays generic.
+    expect(classify(new Map([["dispatchRouteTable@server/route-table.ts:135", 90], ["projectsRouter@server/routes/projects-x.ts:9", 50]]))).toBe("route: other");
+  });
+
   test("sleep is a long stall with no CPU", () => {
     const e = parseLagLog(LOG);
     expect(isSleep(e.find((x) => x.lagMs === 305000)!)).toBe(true);
