@@ -2,6 +2,23 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.145 — 2026-12-16
+
+### Sotto il cofano
+- topics/marigold-queen (card 052130a8) (#3696)
+- topics/electric-nova (card 51d94416) (#3707)
+- topics/mammoth-scribble (card 1e5ff0d2) (#3754)
+- override semver in root, voce tolta dalla baseline (#3751)
+- topics/mottled-seam (card 686e522c) (#3729)
+- topics/prime-chisel (card 4bcc7bcf) (#3755)
+- topics/bashful-pinecone (card 5371def8) (#3656)
+- Browser panel on the PC does not hold the shared pw-remote runs.lock (card f2311940) (#3594)
+- jc cron runs: accetta l'id abbreviato invece di dare una lista vuota (#3619)
+- topics/quiet-comet (card e76100eb) (#3720)
+- topics/whispering-cobra (card 1e5ff0d2) (#3758)
+- la chat resta dopo la coda e un «ok» d'agente non rimanda più indietro la card (#3695)
+- Il controllo della CI si adatta alla RAM libera del nodo senza perdere il suo autotest (#3767)
+
 ## 2.5.144 — 2026-12-16
 
 ### Correzioni
