@@ -1,3 +1,6 @@
+/**
+ * @covers AIMEM-01
+ */
 import { describe, expect, test } from "bun:test";
 import { applyAiMemoryOptOut, AI_MEMORY_SKIP_ENV } from "./cli-launch";
 
