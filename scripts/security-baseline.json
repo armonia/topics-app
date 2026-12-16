@@ -37,20 +37,6 @@
         "url": "https://github.com/advisories/GHSA-238p-pmpm-9mq7"
       },
       {
-        "package": "semver",
-        "id": 1253088,
-        "severity": "moderate",
-        "title": "node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
-        "url": "https://github.com/advisories/GHSA-rfgr-cjwv-66j6"
-      },
-      {
-        "package": "semver",
-        "id": 1253089,
-        "severity": "moderate",
-        "title": "node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
-        "url": "https://github.com/advisories/GHSA-rfgr-cjwv-66j6"
-      },
-      {
         "package": "source-map-js",
         "id": 1241209,
         "severity": "high",
@@ -59,13 +45,6 @@
       }
     ],
     "landing": [
-      {
-        "package": "semver",
-        "id": 1253088,
-        "severity": "moderate",
-        "title": "node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
-        "url": "https://github.com/advisories/GHSA-rfgr-cjwv-66j6"
-      },
       {
         "package": "sharp",
         "id": 1241331,
