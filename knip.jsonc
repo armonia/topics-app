@@ -145,6 +145,8 @@
         // 24h and 7d with the split by surface, read-only, run by hand against a
         // COPY of the database. Imported by nobody.
         "scripts/project-quota-check.ts",
+        // Started as a Worker by URL (`quotaWorkerSpec` in server/usage/project-quota.ts), so no import reaches it.
+        "server/usage/project-quota-worker.ts",
         // `bun run scripts/terminal-attach-latency.ts` - how long a terminal
         // pane stays mute after a reload (socket open, `replay-end`, and the
         // server's roster warming window). Run by hand against its own server
@@ -257,6 +259,7 @@
         // imported except by its own bench.
         "scripts/test-junit.ts",
     "scripts/disk-report.ts",        // `bun run report:disk`
+    "scripts/mail-client-jobs-to-rules.ts", // `bun scripts/mail-client-jobs-to-rules.ts <jobs.json>`
     "scripts/test-placement-report.ts", // `bun scripts/test-placement-report.ts <runs.jsonl>`
     "scripts/maintainer.ts", // `bun run maintainer <state.json> [findings.json]`: one round of the supervision loop (imports maintainer-core)
     "scripts/offload-broker.ts", // `bun run offload:broker plan|tunnel|dms`: JIT runners, ssh tunnel and dead man switch, config from the machines table
