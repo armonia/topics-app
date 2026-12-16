@@ -417,8 +417,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "PATCH") {
         const body = (await readJSON(req)) as any;
-        // Delegating the sight-ok is meant for a person: an agent must not widen its own authority. Limit: a local
-        // curl carrying the interface mark still passes (same known limit as comments, closed by secure signing).
+        // Delegating the sight-ok is meant for a person; a local curl with the interface mark still passes (known limit, closed by secure signing).
         if (body?.delegateSightOk !== undefined && resolveRequestSigner(req, ctx.db).kind !== "human") {
           return json({ error: "the delegated sight-ok is meant to be switched by a person, not an agent", code: "person_only" }, 403);
         }
