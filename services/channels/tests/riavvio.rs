@@ -1119,6 +1119,13 @@ impl Cutover {
         for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs", "guest-policy.mjs", "broker.mjs", "run-client.mjs", "guest-paths.py"] {
             std::fs::copy(format!("{}/tools/{f}", env!("CARGO_MANIFEST_DIR")), root.join("repo/tools").join(f)).unwrap();
         }
+        // the wall's test that `install` runs on the Mac before changing anything: a green stand-in here (the real one
+        // needs sandbox-exec and minutes), `install_refuses_when_the_wall_test_is_red` writes a red one. node from the
+        // PATH of whoever runs the tests, linked where the bare PATH of `run` finds it
+        std::fs::write(root.join("repo/tools/wall.test.mjs"), "process.exit(0);\n").unwrap();
+        let node = String::from_utf8(Command::new("/bin/sh").args(["-c", "command -v node"]).output().unwrap().stdout).unwrap();
+        assert!(!node.trim().is_empty(), "the install tests need node on the PATH");
+        std::os::unix::fs::symlink(node.trim(), root.join("fakebin/node")).unwrap();
         // un collegamento rigido (il binario dei test pesa 100 MB): `install` ne fa la sua copia, questo non si modifica
         let new = root.join("repo/target/release/jarvis-channels");
         std::fs::hard_link(BIN, &new).or_else(|_| std::fs::copy(BIN, &new).map(|_| ())).unwrap();
@@ -1229,9 +1236,9 @@ fn install_writes_the_guest_paths_into_the_config_in_service_or_changes_nothing(
     let c = Cutover::new("paths");
     let state = c.bin().parent().unwrap().to_path_buf();
     // the config in service, with a rule added after the list was written ("nuova") and its own format (no final newline)
-    let config = "{\n  \"channels\": {\n    \"discord\": {}\n  },\n  \"rules\": {\n    \"groups\": [\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"1\",\n        \"system\": \"gruppo uno\"\n      },\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"nuova\"\n      }\n    ]\n  }\n}";
+    let config = "{\n  \"channels\": {\n    \"discord\": {}\n  },\n  \"rules\": {\n    \"groups\": [\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"1\",\n        \"system\": \"gruppo uno\"\n      },\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"nuova\"\n      },\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"crm\",\n        \"mcp\": {\n          \"crm\": {\n            \"type\": \"http\",\n            \"url\": \"https://crm.example/mcp\",\n            \"oauth\": \"crm-collaudo\"\n          }\n        }\n      }\n    ]\n  }\n}";
     std::fs::write(state.join("config.json"), config).unwrap();
-    std::fs::write(state.join("guest-paths.json"), r#"{"rules": [{"channel": "discord", "chat": "1", "paths": ["~/Projects/uno"]}]}"#).unwrap();
+    std::fs::write(state.join("guest-paths.json"), r#"{"rules": [{"channel": "discord", "chat": "1", "paths": ["~/Projects/uno"]}, {"channel": "discord", "chat": "crm", "paths": ["~/Projects/crm"]}]}"#).unwrap();
     let out = c.run(&["install"]);
     assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let now: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(state.join("config.json")).unwrap()).unwrap();
@@ -1240,6 +1247,9 @@ fn install_writes_the_guest_paths_into_the_config_in_service_or_changes_nothing(
     assert_eq!(groups[0]["system"], "gruppo uno");
     assert_eq!(groups[1]["chat"], "nuova", "the rule added after the list stays");
     assert_eq!(now["channels"], serde_json::json!({"discord": {}}));
+    // the CRM connector of its channel survives the install that writes the paths (16/12)
+    assert_eq!(groups[2]["mcp"], serde_json::json!({"crm": {"type": "http", "url": "https://crm.example/mcp", "oauth": "crm-collaudo"}}), "the install dropped the group's MCP server");
+    assert_eq!(groups[2]["paths"], serde_json::json!(["~/Projects/crm"]));
     let copies: Vec<_> = std::fs::read_dir(&state).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("config.json.prima-paths-")).collect();
     assert_eq!(copies.len(), 1, "the config in service stays as a dated copy");
     assert_eq!(std::fs::read_to_string(copies[0].path()).unwrap(), config);
@@ -1259,6 +1269,38 @@ fn install_writes_the_guest_paths_into_the_config_in_service_or_changes_nothing(
     assert_eq!(std::fs::read_to_string(state.join("config.json")).unwrap(), before);
     assert_eq!(std::fs::read(c.bin()).unwrap(), bin_before, "the binary in service stays");
     assert!(!state.join("config.json.paths").exists());
+}
+
+/// The wall's test is the gate of the install (16/12): CI runs on Linux and cannot run it, the install always runs on the
+/// Mac. A red `tools/wall.test.mjs` stops `install` before anything changes: the binary in service, the config, the
+/// tools of the wall and the dated copies stay as they were, and the service is not restarted.
+#[test]
+fn install_refuses_when_the_wall_test_is_red() {
+    let c = Cutover::new("muro");
+    let state = c.bin().parent().unwrap().to_path_buf();
+    std::fs::write(state.join("config.json"), "{\"rules\": {\"groups\": []}}").unwrap();
+    std::fs::write(state.join("guest-paths.json"), r#"{"rules": []}"#).unwrap();
+    c.put_bin("#!/bin/sh\necho detach-run\nexit 0\n");
+    std::fs::write(c.root.join("repo/tools/wall.test.mjs"), "console.log('una cura del muro tolta');\nprocess.exit(1);\n").unwrap();
+    let listing = || {
+        let mut v: Vec<String> = std::fs::read_dir(&state).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    let (files_before, bin_before, config_before) = (listing(), std::fs::read(c.bin()).unwrap(), std::fs::read(state.join("config.json")).unwrap());
+    let out = c.run(&["install"]);
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(!out.status.success(), "a red wall test let the install through: {said}");
+    assert!(said.contains("test del muro rosso") && said.contains("niente cambiato") && said.contains("una cura del muro tolta"), "{said}");
+    assert_eq!(std::fs::read(c.bin()).unwrap(), bin_before, "the binary in service stays");
+    assert_eq!(std::fs::read(state.join("config.json")).unwrap(), config_before, "the config stays");
+    assert_eq!(listing(), files_before, "no dated copy, no tools folder, nothing new in the state");
+    assert!(!c.launchctl().contains("kickstart"), "no restart: {}", c.launchctl());
+    // the same install with the test green goes through
+    std::fs::write(c.root.join("repo/tools/wall.test.mjs"), "process.exit(0);\n").unwrap();
+    let out = c.run(&["install"]);
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_ne!(std::fs::read(c.bin()).unwrap(), bin_before, "the new binary is in service");
 }
 
 /// The «only paths» check of guest-paths.py: a result that changes a rule beyond `paths` (here an `apply` that also
