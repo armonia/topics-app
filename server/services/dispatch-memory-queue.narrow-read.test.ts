@@ -4,6 +4,8 @@
  * cards waiting for memory: the `[LAG]` profile of 16/12/2026
  * (notifyMemoryQueue -> list -> all), over a second each under CPU contention.
  * With `waiterIds` it asks the board feed for those cards only.
+ *
+ * @covers DBSLOW-04
  */
 import { describe, expect, test } from "bun:test";
 import { createDispatchMemoryQueueSnapshot } from "./dispatch-memory-queue";

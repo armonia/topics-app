@@ -8,6 +8,8 @@
  *
  * Mutation: put `loadTopics()` back in the route and the first test fails on
  * the throwing stub; drop the ancestor walk and the cycle test returns 200.
+ *
+ * @covers DBSLOW-05
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
