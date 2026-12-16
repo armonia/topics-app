@@ -19,6 +19,8 @@ import type { SubagentResultBlock } from './machineRow';
 import { buildToolDisplayLabel } from './toolDetail';
 import { foregroundSpawnResult, reasonText, spawnCardState, spawnRefusal, useSubagentResult, type SpawnCardState } from './subagentResult';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { ChatMarkdown } from '../ChatMarkdown';
+import { COMPACT_MD_CLS } from '../Board/constants';
 
 const STATUS_ICON: Record<SubagentResultCard['status'], { icon: ComponentType<{ size?: number; className?: string }>; tone: string }> = {
   completed: { icon: CircleCheck, tone: STATUS_INK.ok },
@@ -67,7 +69,9 @@ export function SubAgentResultView({ card }: { card: SubagentResultCard }) {
       </div>
       {reason && <div className="italic text-app-text-muted">{reason}</div>}
       {card.status === 'completed'
-        ? <div data-testid="sub-agent-result" className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-app-hover/40 px-3 py-2 text-compact text-app-text">{text || tr('chat.subagent.noOutput')}</div>
+        // The child's answer is markdown like any answer (CHAT-AGENTMSG-01): drawn raw, its
+        // headings, lists and code read as punctuation.
+        ? <div data-testid="sub-agent-result" className={`max-h-72 overflow-auto break-words rounded-lg bg-app-hover/40 px-3 py-2 text-compact text-app-text ${COMPACT_MD_CLS}`}>{text ? <ChatMarkdown components={{}}>{text}</ChatMarkdown> : tr('chat.subagent.noOutput')}</div>
         : text && (
           <div>
             <div className="text-app-text-muted">{tr('chat.subagent.lastSeen')}</div>

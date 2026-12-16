@@ -239,6 +239,44 @@ fn cron_run_json_answers_like_openclaw() {
     assert_eq!(missing.status.code(), Some(1), "un job che non c'è non risulta partito");
 }
 
+/// `cron list` shows the first 8 characters of the id, so `cron runs` must take them too. On 14/12 `runs 6bd671c6`
+/// answered `{"entries":[]}` for a job that had run, and an empty list read as "never started".
+#[test]
+fn cron_runs_resolves_the_short_id_that_list_shows() {
+    let h = home("runs-prefisso");
+    let job = |id: &str, name: &str| json!({"id": id, "name": name, "paused": false, "schedule": {"kind": "every", "minutes": 30}, "run": {"kind": "command", "argv": ["/bin/true"]}, "deliver": Value::Null});
+    let full = "6bd671c6-a7e9-498c-be37-a6315d591eb9";
+    std::fs::write(h.join("jobs.json"), json!([job(full, "Riflessione"), job("abcd0001-x", "Uno"), job("abcd0002-y", "Due")]).to_string()).unwrap();
+    drop(jarvis_channels::store::open(h.join("channels.sqlite").to_str().unwrap()).unwrap());
+    let c = rusqlite::Connection::open(h.join("channels.sqlite")).unwrap();
+    // a removed job keeps its history in the registry: its short id must still reach it
+    for job in [full, "dead0000-gone"] {
+        c.execute("INSERT INTO cron_runs (job, start, end, status) VALUES (?1, 1000, 2000, 'ok')", [job]).unwrap();
+    }
+    drop(c);
+
+    let short = &full[..8];
+    let v: Value = serde_json::from_str(&out(&run(&h, &["cron", "runs", short]))).unwrap();
+    let entries = v["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "il prefisso trova le corse del job: {v}");
+    assert_eq!(entries[0]["jobId"], full, "la corsa porta l'id intero: {v}");
+    let v: Value = serde_json::from_str(&out(&run(&h, &["cron", "runs", "dead0000"]))).unwrap();
+    assert_eq!(v["entries"].as_array().map(Vec::len), Some(1), "un job tolto si legge ancora dal registro: {v}");
+
+    let missing = run(&h, &["cron", "runs", "ffff0000"]);
+    assert_eq!(missing.status.code(), Some(1), "un prefisso che non c'è è un errore, non una lista vuota");
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("id non trovato: ffff0000"), "{}", String::from_utf8_lossy(&missing.stderr));
+
+    let twice = run(&h, &["cron", "runs", "abcd"]);
+    let err = String::from_utf8_lossy(&twice.stderr);
+    assert_eq!(twice.status.code(), Some(1), "un prefisso ambiguo non sceglie");
+    assert!(err.contains("abcd0001-x") && err.contains("abcd0002-y"), "l'errore elenca i candidati: {err}");
+
+    // `run` went with the first prefix match: an ambiguous one must start nothing
+    let started = run(&h, &["cron", "run", "abcd", "--json"]);
+    assert_eq!(started.status.code(), Some(1), "run su un prefisso ambiguo non parte: {}", String::from_utf8_lossy(&started.stdout));
+}
+
 /// Un jobs.json rovinato non ferma il servizio: vale l'ultima copia buona.
 #[test]
 fn a_broken_jobs_file_falls_back_to_the_last_good_one() {
