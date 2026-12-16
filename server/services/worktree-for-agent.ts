@@ -20,8 +20,7 @@ import { carriedRef } from "./branch-on-origin";
 import type { Worktree } from "../types";
 import type { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
-import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isInsideDir } from "../lib/path-containment";
 import { resolveCargoTargetMode } from "./app-settings";
 import { defaultWorktreeRootDir, worktreeRootDir } from "./worktree-root";
@@ -194,10 +193,20 @@ export function cargoTargetEnv(opts: { mode: CargoTargetMode; root: string; slug
   return { CARGO_TARGET_DIR: cargoTargetDir(opts.root, opts.slug) };
 }
 
+// Read from the files git itself writes, never by spawning git: this runs on the
+// server thread at every agent spawn, once per project, and 36 synchronous
+// `git rev-parse` under load stall the whole server for seconds.
 function gitCommonDir(dir: string): string | null {
   try {
-    const out = execFileSync("git", ["-C", dir, "rev-parse", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
-    return out ? realpathSync(resolve(dir, out)) : null;
+    const dotGit = join(dir, ".git");
+    if (statSync(dotGit).isDirectory()) return realpathSync(dotGit);
+    // A linked worktree: `.git` is a file pointing at `<common>/worktrees/<name>`,
+    // which holds a `commondir` file relative to itself.
+    const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
+    if (!m) return null;
+    const gitDir = resolve(dir, m[1].trim());
+    const common = readFileSync(join(gitDir, "commondir"), "utf8").trim();
+    return realpathSync(resolve(gitDir, common));
   } catch {
     return null;
   }
