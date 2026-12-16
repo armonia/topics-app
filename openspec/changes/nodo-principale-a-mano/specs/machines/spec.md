@@ -401,4 +401,5 @@ turno interrotto: in quiete 0 richieste verso host non locali e 0 avvii di CLI d
 #### Scenario: una copia avviata senza la lease
 - **GIVEN** la lease configurata e tenuta da un'altra macchina (o non raggiungibile)
 - **WHEN** il server parte con turni interrotti
-- **THEN** SHALL NOT rimandarli; quando la lease diventa sua SHALL riprenderli come prima
+- **THEN** SHALL NOT rimandarli, né svegliare le chat, né fare l'autocontrollo giornaliero o il triage del backlog (consumano token e scrivono): nessuna POST ai provider; quando la lease diventa sua SHALL avviarli come prima
+- **AND** come eccezione esplicita il riscaldamento dei provider (`GET /v1/models`, heartbeat → snapshot) SHALL restare permesso a un secondario: è una lettura senza costo né effetti e tiene veloce il passaggio a principale; in quiete resta spento come il resto
