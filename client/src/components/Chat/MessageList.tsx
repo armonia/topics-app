@@ -745,7 +745,9 @@ export function MessageList({
    *  più «l'apertura». */
   const OPEN_HARD_STOP_MS = 5000;
   /** Quando ricontrollare che l'apertura sia finita DAVVERO in fondo. */
-  const OPEN_VERIFY_MS = useMemo(() => [250, 700, 1400], []);
+  // First check at 90 ms, not 250: a residual corrected at 250 moved the geometry after the
+  // curtain had held still, so the reveal waited for it (topic-fresh median ~297 ms, card a6139b10).
+  const OPEN_VERIFY_MS = useMemo(() => [90, 700, 1400], []);
   /** Quando abbiamo pinnato l'ultima volta: serve a distinguere «la vista è in
    *  fondo perché ce l'abbiamo portata noi» da «ci è saltata da sola». */
   const lastPinAtRef = useRef(0);
