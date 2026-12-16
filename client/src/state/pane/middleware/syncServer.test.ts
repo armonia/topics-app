@@ -542,4 +542,22 @@ describe("syncServer — re-arm the push after a WS drop", () => {
     expect(ourCalls().length).toBe(2);
     expect(ourCalls()[1].aborted).toBe(false);
   }, TEST_CEILING_MS);
+  test("an edit the server never received is re-pushed after a crash and reboot", async () => {
+    // Server away: every PUT fails until the retries give up.
+    restoreFetch();
+    originalFetch = (globalThis as unknown as { fetch?: typeof fetch }).fetch;
+    (globalThis as unknown as { fetch: unknown }).fetch = () => Promise.reject(new Error("down"));
+    editLocally();
+    await sleep(5000);
+    // The page dies: in-memory flags go, localStorage stays.
+    stopServerSync();
+    __resetInflightForTests();
+    restoreFetch();
+    installCountingFetch();
+    initServerSync();
+    await import("node:os");
+    await sleep(20);
+    await waitFor(() => putCount >= 1);
+    expect(putCount).toBe(1);
+  }, TEST_CEILING_MS);
 });
