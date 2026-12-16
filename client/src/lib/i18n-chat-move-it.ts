@@ -1,7 +1,7 @@
 /**
  * client/src/lib/i18n-chat-move-it.ts - the MOVE gesture's strings, in Italian (card 43ff321b).
  *
- * The chat menu's «Sposta» and «Stacca», the destination picker, and the notice
+ * The chat menu's move and detach entries, the destination picker, and the notice
  * that says where the chat went with its undo. A fragment of its own for the
  * reason `i18n-chat-it.ts` gives: both catalogues sit near their size ceiling.
  */
