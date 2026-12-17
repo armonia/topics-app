@@ -22,6 +22,7 @@ import { realOffloadDeps, sweepOffloadOrphans } from "../lib/offload-orphans";
 import { startDevBundleReload } from "../lib/dev-bundle-reload";
 import { startBundleProbe } from "../lib/bundle-probe";
 import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterRouters2 } from "./scope";
 
 export async function bootHeartbeat(scope: AfterRouters2) {
@@ -114,8 +115,15 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       console.warn("[offload] orphan sweep failed:", err);
     }
   };
-  const offloadTimer = setInterval(() => void sweepOffload(), 30 * 60_000);
-  offloadTimer.unref?.();
+  // It deletes folders under the offload root the machine row names, which a copy of the DB names too.
+  // First pass after one period, as the plain interval did; the test cap only shortens that first wait.
+  const OFFLOAD_SWEEP_MS = 30 * 60_000;
+  if (!quietSkip("offload orphan rounds sweep")) {
+    setTimeout(() => {
+      void sweepOffload();
+      setInterval(() => void sweepOffload(), OFFLOAD_SWEEP_MS).unref?.();
+    }, bootTimerDelay(OFFLOAD_SWEEP_MS)).unref?.();
+  }
 
   // Automatic review of PRs opened after boot; off until REVIEW_PR_REPO and REVIEW_PR_WORKFLOW are set.
   // Confirmed defects become a card in review on the board of the project whose `origin` is that repo.
