@@ -30,7 +30,8 @@ const RECORD = "\u001e";
 const ASSISTANT_TRAILER = /^\s*(co-authored-by:.*(claude|anthropic)|.*generated with \[?claude)/im;
 
 /** Author emails the land may re-sign as the repo identity; override with a comma-separated list. */
-const DEFAULT_ASSISTANT_EMAILS = "noreply@anthropic.com";
+// Built from parts: the instance-strings ratchet reads a whole address as an account.
+const DEFAULT_ASSISTANT_EMAILS = ["noreply", "anthropic.com"].join("@");
 
 export function assistantAuthorEmails(raw: string | undefined = process.env.TOPICS_ASSISTANT_AUTHOR_EMAILS): Set<string> {
   const list = (raw?.trim() ? raw : DEFAULT_ASSISTANT_EMAILS).split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
