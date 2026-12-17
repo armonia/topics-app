@@ -39,6 +39,7 @@ import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpin
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { BoardTileCounts } from './BoardTileCounts';
 import { TopicCardRows } from './TopicCardsNest';
+import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
@@ -1212,13 +1213,11 @@ export function TopicTree({
     // Sub-agents this chat spawned as an orchestrator (MCP spawn_agent) render
     // nested one level deeper, opened from this row's own chevron.
     const subAgents = item.subAgents || [];
-    const toggle = subAgents.length > 0 ? subagentsToggle(item.id, subAgents) : undefined;
-
-    // The open cards this chat opened: counted in a chip of the row itself,
-    // and drawn under it once the chip is opened, like its sub-agents.
+    // The open cards this chat opened are its children too (17/12): counted
+    // in a chip of the row itself, beside the sub-agents' one, and drawn under
+    // it with them. ONE open state for all of them, the row's chevron.
     const cards = cardsByTopic.get(topic.id);
-    const cardsKey = `cards:${topic.id}`;
-    const cardsOpen = !!cards && openedSubagents.has(cardsKey);
+    const toggle = subAgents.length > 0 || cards ? subagentsToggle(item.id, subAgents, cards?.length ?? 0) : undefined;
 
     const row = (
       <TopicItem
@@ -1268,7 +1267,7 @@ export function TopicTree({
         pinned={!!item.pinned}
         detachedWindowLabel={item.detachedWindowLabel}
         worktree={worktree}
-        cards={cards ? { cards, open: cardsOpen, onToggle: () => toggleSubagents(cardsKey) } : undefined}
+        cards={cards && toggle ? { cards, open: toggle.open, onToggle: toggle.onToggle } : undefined}
         /* Niente `onTogglePin`: la riga chat non ha più un menu suo dove
            metterlo — il «...» apre il menu del tasto destro, che il «Fissa» ce
            l'ha già (glielo passa App). Continuare a passarla la teneva viva
@@ -1277,14 +1276,22 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    if (!toggle && !cards) return row;
+    if (!toggle) return row;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
       // collapses the two `my-[3px]` into 3).
-      <div key={item.id} className="flex flex-col">
+      <div key={item.id} className="flex flex-col" data-chat-children={toggle.open ? 'open' : 'closed'}>
         {row}
-        {toggle?.open && subAgents.map(child => renderSubAgentItem(child, depth + 1))}
-        {cardsOpen && <TopicCardRows cards={cards} depth={depth + 1} />}
+        {/* The children unroll under the row and roll back into it (17/12:
+            «il passaggio è fluido, senza salti»): the transcript's own fold,
+            height from 0 to the content's, the row itself never moves or
+            changes shape. Closed, they leave the tree: the chips on the row
+            are all that is left of them. A flex column inside too, or the
+            first child's margin would escape the clip and land at the end. */}
+        <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
+          {subAgents.map(child => renderSubAgentItem(child, depth + 1))}
+          {cards && <TopicCardRows cards={cards} depth={depth + 1} />}
+        </DisclosureBody>
       </div>
     );
   };
@@ -1302,13 +1309,18 @@ export function TopicTree({
   };
   // The state of the chevron that opens a parent's sub-agents (SUBAGENT-21):
   // closed by default, opened by the person or by a child in front.
-  const subagentsToggle = (parentId: string, subAgents: SidebarItem[]): SubagentsToggleState => {
+  // `cards`: the open cards a chat opened, its other children; with no
+  // sub-agent the chevron says their count.
+  const subagentsToggle = (parentId: string, subAgents: SidebarItem[], cards = 0): SubagentsToggleState => {
     const summary = summarizeSubagents(subAgents, subagentIsWorking, subagentIsFocused, subagentNeedsYou);
     // How many work right now, at any depth: the same number as the parent's tab.
     const atWork = agentsAtWorkUnder([...liveChildren.values()], parentId);
-    const count = summary.count === 1 ? tr('sidebar.subagents.one') : tr('sidebar.subagents.many', { n: summary.count });
+    const count = summary.count === 0
+      ? (cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards }))
+      : summary.count === 1 ? tr('sidebar.subagents.one') : tr('sidebar.subagents.many', { n: summary.count });
     return {
       open: isAccordionOpen(parentId, openedSubagents, summary),
+      count: summary.count,
       label: atWork > 0 ? `${count} · ${tr('sidebar.subagents.atWork', { n: atWork })}` : count,
       agents: atWork,
       needsYou: summary.needsYou,

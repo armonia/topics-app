@@ -1,36 +1,94 @@
 /**
- * THE CARDS OF A CHAT LIVE IN ITS ROW, LIKE ITS SUB-AGENTS (17/12).
+ * THE CHILDREN OF A CHAT LIVE IN ITS ROW (17/12).
  *
  * Asked: «il numero di card forse si può mettere non sotto la tab ma
  * direttamente dentro la tab come se fosse un sotto agente?». The count of the
  * open cards a chat opened used to be a row of its own under the chat. Now the
- * chat is one row: the count sits in a chip beside the name, and the chip opens
- * the cards under the row, as the row's chevron opens its sub-agents.
+ * chat is one row: its sub-agents and its cards are counted in two chips of
+ * the same kind beside the name, and the chat opens and closes all its
+ * children together (the chevron, or either chip).
+ *
+ * And, same row, same night: a chat with children keeps the corner radius of
+ * its edge open or closed, the passage is smooth with no jump, and closed the
+ * children are gone, only their counts left in the chips.
  *
  * Real pieces: the board door (cards born with the chat as opener), the move
  * route that nests one chat under another (a sub-agent row), the sidebar.
  *
  * @covers LAYOUT-43
  */
-import { mkdirSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
 import { projectIdForPath } from "../../shared/board";
+import { videoAt } from "./video-evidence";
+import { waitForLayoutSettled } from "./helpers/layout";
 
 hermetic(test);
-test.use({ viewport: { width: 1440, height: 900 } });
+const VIEWPORT = { width: 1440, height: 900 };
+// The clip of the opening and the closing is part of the evidence the card asks for.
+// The motion IS the thing under test here: the suite turns it off by default
+// (playwright.config.ts), this spec turns it back on, like sidebar-motion.
+test.use({ viewport: VIEWPORT, video: videoAt("on", VIEWPORT), contextOptions: { reducedMotion: "no-preference" } });
 test.describe.configure({ timeout: 90_000 });
 
 const STAMP = Date.now();
 const PROJECT_PATH = `${canonicalTmpRoot()}/e2e-sidebar-cards-chip-${STAMP}`;
 
+/** A picture of the sidebar once nothing in it moves (the drawer, the fold). */
+async function shot(page: Page, name: string) {
+  // The pointer off every control, so no tooltip covers the row.
+  await page.mouse.move(150, page.viewportSize()!.height - 200);
+  await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+  await page.screenshot({ path: test.info().outputPath(name) });
+}
+
 const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
 
-test("a chat with two cards and a sub-agent is one row, the cards counted in a chip that opens them", async ({ page, request }) => {
+interface Frame { radius: string; height: number }
+
+/**
+ * Presses the row's chevron and reads, once per frame for half a second, the
+ * row's corner radius and the height of the row with its children: what a
+ * person sees while the children unroll or roll back.
+ */
+async function toggleAndSample(parentRow: Locator): Promise<Frame[]> {
+  return parentRow.evaluate(async (el) => {
+    const group = el.parentElement!;
+    const frames: { radius: string; height: number }[] = [];
+    const read = () => frames.push({ radius: getComputedStyle(el).borderRadius, height: group.getBoundingClientRect().height });
+    read();
+    (el.querySelector('[data-testid="subagents-accordion"]') as HTMLElement).click();
+    const end = performance.now() + 500;
+    while (performance.now() < end) {
+      await new Promise((r) => requestAnimationFrame(r));
+      read();
+    }
+    return frames;
+  });
+}
+
+/** The heights pass through the way between the two ends, never one step for all of it. */
+function expectSmooth(frames: Frame[], label: string) {
+  const first = frames[0].height;
+  const last = frames[frames.length - 1].height;
+  const span = Math.abs(last - first);
+  expect(span, `${label}: the group changes height`).toBeGreaterThan(40);
+  const between = new Set(frames.map((f) => Math.round(f.height)).filter((h) => h > Math.min(first, last) + 1 && h < Math.max(first, last) - 1));
+  expect(between.size, `${label}: frames between the two heights ${JSON.stringify(frames.map((f) => Math.round(f.height)))}`).toBeGreaterThanOrEqual(3);
+  let biggest = 0;
+  for (let i = 1; i < frames.length; i++) biggest = Math.max(biggest, Math.abs(frames[i].height - frames[i - 1].height));
+  expect(biggest, `${label}: no frame jumps more than half the way`).toBeLessThan(span / 2);
+  // The direction never turns back.
+  const sign = Math.sign(last - first);
+  for (let i = 1; i < frames.length; i++) expect(sign * (frames[i].height - frames[i - 1].height), `${label}: monotonic`).toBeGreaterThanOrEqual(-0.5);
+}
+
+test("a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
   mkdirSync(PROJECT_PATH, { recursive: true });
   const projectId = projectIdForPath(PROJECT_PATH);
@@ -52,32 +110,69 @@ test("a chat with two cards and a sub-agent is one row, the cards counted in a c
     await goToApp(page);
     await page.keyboard.press("Escape");
     const parentRow = row(page, parent.name);
+    const childRow = row(page, child.name);
+    const cardRows = page.getByTestId("topic-card-row");
     await expect(parentRow).toBeVisible({ timeout: 15_000 });
-    const chip = parentRow.getByTestId("topic-cards-chip");
-    await expect(chip, "the cards' count is not in the chat's row").toBeVisible({ timeout: 15_000 });
-    await expect(chip).toHaveAttribute("data-count", "2");
-    await expect(chip).toContainText("2");
-    // In the same row as the sub-agents' accordion, on the same line as the name.
-    const agents = parentRow.getByTestId("subagents-accordion");
-    await expect(agents).toBeVisible();
-    const name = parentRow.locator('[data-row-name="chat"]');
-    const [chipBox, nameBox, rowBox] = await Promise.all([chip.boundingBox(), name.boundingBox(), parentRow.boundingBox()]);
-    expect(chipBox!.y).toBeGreaterThanOrEqual(rowBox!.y);
-    expect(chipBox!.y + chipBox!.height).toBeLessThanOrEqual(rowBox!.y + rowBox!.height);
-    expect(chipBox!.x).toBeGreaterThan(nameBox!.x);
-    // No child row for the cards any more.
+
+    // CLOSED: one row; the children are gone, only their counts are left.
+    const cardsChip = parentRow.getByTestId("topic-cards-chip");
+    const agentsChip = parentRow.getByTestId("subagents-chip");
+    await expect(cardsChip, "the cards' count is not in the chat's row").toBeVisible({ timeout: 15_000 });
+    await expect(agentsChip, "the sub-agents' count is not in the chat's row").toBeVisible();
+    await expect(cardsChip).toHaveAttribute("data-count", "2");
+    await expect(cardsChip).toContainText("2");
+    await expect(agentsChip).toHaveAttribute("data-count", "1");
+    await expect(agentsChip).toContainText("1");
+    await expect(cardsChip).toHaveAttribute("aria-expanded", "false");
+    await expect(childRow, "closed, the sub-agent row is hidden").toHaveCount(0);
+    await expect(cardRows, "closed, no card row").toHaveCount(0);
     await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
     await expect(page.getByTestId("topic-cards-toggle")).toHaveCount(0);
-    await expect(page.getByTestId("topic-card-row")).toHaveCount(0);
-    await page.screenshot({ path: test.info().outputPath("after-1440.png") });
+    // The two chips are the same chip: same shape, same height, same type, same corner.
+    const shape = (l: Locator) => l.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { cls: el.className, h: el.getBoundingClientRect().height, radius: cs.borderRadius, font: cs.fontSize, bg: cs.backgroundColor };
+    });
+    expect(await shape(agentsChip)).toEqual(await shape(cardsChip));
+    // Both in the chat's row, on the line of its name, right of it.
+    const name = parentRow.locator('[data-row-name="chat"]');
+    const [rowBox, nameBox] = await Promise.all([parentRow.boundingBox(), name.boundingBox()]);
+    for (const chip of [agentsChip, cardsChip]) {
+      const box = (await chip.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(rowBox!.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(rowBox!.y + rowBox!.height);
+      expect(box.x).toBeGreaterThan(nameBox!.x);
+    }
+    const closedRadius = await parentRow.evaluate((el) => getComputedStyle(el).borderRadius);
+    expect(closedRadius).not.toBe("0px");
+    await shot(page, "after-1440.png");
 
-    // The chip opens the cards, under the row.
-    await chip.click();
-    await expect(chip).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByTestId("topic-card-row")).toHaveCount(2);
-    await page.screenshot({ path: test.info().outputPath("after-1440-open.png") });
-    await chip.click();
-    await expect(page.getByTestId("topic-card-row")).toHaveCount(0);
+    // OPENING: the children unroll, the row keeps its corners, no jump.
+    const opening = await toggleAndSample(parentRow);
+    expectSmooth(opening, "opening");
+    for (const f of opening) expect(f.radius, "the corner of the row while it opens").toBe(closedRadius);
+    await expect(childRow).toBeVisible();
+    await expect(cardRows).toHaveCount(2);
+    await expect(cardsChip).toHaveAttribute("aria-expanded", "true");
+    await expect(agentsChip).toHaveAttribute("aria-expanded", "true");
+    expect(await parentRow.evaluate((el) => getComputedStyle(el).borderRadius), "same corner open and closed").toBe(closedRadius);
+    await shot(page, "after-1440-open.png");
+
+    // CLOSING: they roll back, same corners, no jump, and leave the tree.
+    const closing = await toggleAndSample(parentRow);
+    expectSmooth(closing, "closing");
+    for (const f of closing) expect(f.radius, "the corner of the row while it closes").toBe(closedRadius);
+    await expect(childRow).toHaveCount(0);
+    await expect(cardRows).toHaveCount(0);
+    await expect(agentsChip).toHaveAttribute("data-count", "1");
+    await expect(cardsChip).toHaveAttribute("data-count", "2");
+
+    // The cards chip opens the cards.
+    await cardsChip.click();
+    await expect(cardsChip).toHaveAttribute("aria-expanded", "true");
+    await expect(cardRows).toHaveCount(2);
+    await cardsChip.click();
+    await expect(cardRows).toHaveCount(0);
 
     // On a phone the sidebar is a drawer, opened from the corner.
     await page.setViewportSize({ width: 375, height: 812 });
@@ -85,12 +180,21 @@ test("a chat with two cards and a sub-agent is one row, the cards counted in a c
     await expect(drawer).toBeVisible({ timeout: 10_000 });
     await drawer.click();
     await expect(parentRow).toBeVisible({ timeout: 10_000 });
-    await expect(chip).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath("after-375.png") });
+    await expect(cardsChip).toBeVisible();
+    await expect(agentsChip).toBeVisible();
+    await expect(childRow).toHaveCount(0);
+    await shot(page, "after-375.png");
+    await cardsChip.click();
+    await expect(cardRows).toHaveCount(2);
+    await expect(childRow).toBeVisible();
+    await shot(page, "after-375-open.png");
   } finally {
     for (const id of cardIds) await deleteTask(request, projectId, id).catch(() => {});
     await deleteTopic(request, child.id).catch(() => {});
     await deleteTopic(request, parent.id).catch(() => {});
     removeTmpDir(PROJECT_PATH);
+    const video = page.video();
+    await page.close();
+    if (video) copyFileSync(await video.path(), test.info().outputPath("open-close.webm"));
   }
 });

@@ -4685,10 +4685,16 @@ Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
 Le card aperte (in coda, in lavorazione, in revisione) che una chat ha aperto
 SHALL essere contate in un chip DENTRO la riga di quella chat, accanto al nome (dal
-17/12: la chat resta una riga sola, nessuna riga figlia «card»). Il chip dice quante
-sono e, col colore del suo glifo, se una è in lavorazione o aspetta; chiuso di
-partenza, al clic apre le card sotto la riga, un livello più in dentro come i
-sotto-agenti, dentro la card del progetto. Una card chiusa, parcheggiata o fallita
+17/12: la chat resta una riga sola, nessuna riga figlia «card»). I suoi sotto-agenti
+SHALL essere contati accanto, nello STESSO chip (stessa forma, altezza e tipo). Il
+chip dice quante sono e, col colore del suo glifo, se una è in lavorazione o aspetta.
+Sotto-agenti e card sono i figli della chat e si aprono e chiudono insieme, dalla
+freccia o da uno dei due chip: chiusa di partenza, la chat non mostra nessuna riga
+figlia e sulla riga restano solo i conteggi; aperta, li mostra sotto la riga, un
+livello più in dentro, dentro la card del progetto. Il passaggio SHALL essere
+continuo (l'altezza passa per i valori intermedi, nessun salto di più di metà
+strada in un frame) e la riga della chat SHALL tenere lo stesso raggio del bordo
+aperta, chiusa e durante il passaggio. Una card chiusa, parcheggiata o fallita
 non è contata. Ogni riga apre la sua card sulla board.
 L'intestazione di un progetto aperto SHALL stare a filo della sua card, senza
 margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
