@@ -600,8 +600,9 @@ test.describe("Una topic gia' visitata si apre gia' pronta", () => {
       const palette = page.getByTestId("command-palette");
       await page.keyboard.press("Meta+k");
       await expect(palette).toBeVisible();
+      // Enter straight after the last key, as a fast typist does: the palette
+      // must open the topic of the full query, not the first row of an earlier keystroke.
       await page.keyboard.type(fresh.name);
-      await expect(palette).toContainText(fresh.name);
       await page.keyboard.press("Enter");
       const shell = page.locator(`[data-pane-shell="${fresh.id}"]`);
       await expect(shell.locator('[data-testid="chat-message"]').filter({ hasText: "Fresh row #30." })).toBeVisible({ timeout: 20_000 });
