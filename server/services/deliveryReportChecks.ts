@@ -58,6 +58,9 @@ export interface RepoSearchContext {
   knownRoots?: readonly string[];
   /** Home used when a report names a path with `~` or a home-relative path. */
   homeDirectory?: string;
+  /** Task and topic ids of the board, lowercase with hyphens stripped: a token
+   *  contained in one is a card citation, not a commit claim. */
+  knownIds?: ReadonlySet<string>;
 }
 
 /** Everything this module needs from the repository. Injected so the checks
@@ -107,18 +110,18 @@ export interface RepoProbe {
 }
 
 /** The symbols a report declares: the ones `symbolInHistory` is asked about. */
-export function declaredSymbols(report: string): string[] {
-  return extractClaims(report).filter((c) => c.kind === "simbolo").map((c) => (c as { name: string }).name);
+export function declaredSymbols(report: string, knownIds?: ReadonlySet<string>): string[] {
+  return extractClaims(report, knownIds).filter((c) => c.kind === "simbolo").map((c) => (c as { name: string }).name);
 }
 
 /** What `checkReport` asks git about one report: the cited shas, whether it
  *  cites a file (the tracked list), and the declared symbols in order. */
-export function gitQuestions(report: string): { shas: string[]; citesFiles: boolean; symbols: string[] } {
-  const claims = extractClaims(report);
+export function gitQuestions(report: string, knownIds?: ReadonlySet<string>): { shas: string[]; citesFiles: boolean; symbols: string[] } {
+  const claims = extractClaims(report, knownIds);
   return {
     shas: claims.flatMap((c) => (c.kind === "sha" ? [c.value] : [])),
     citesFiles: claims.some((c) => c.kind === "file"),
-    symbols: declaredSymbols(report),
+    symbols: declaredSymbols(report, knownIds),
   };
 }
 
@@ -148,7 +151,7 @@ const NOT_SYMBOLS = new Set([
  * a hallucinated one costs a false accusation, which is far more expensive
  * because it teaches people to ignore the gate.
  */
-export function extractClaims(report: string): Claim[] {
+export function extractClaims(report: string, knownIds?: ReadonlySet<string>): Claim[] {
   const out: Claim[] = [];
   const seen = new Set<string>();
   const push = (c: Claim) => {
@@ -202,6 +205,15 @@ export function extractClaims(report: string): Claim[] {
     // A board/run label excludes a token only when it directly names that token.
     const preceding = report.slice(Math.max(0, start - 40), start).trimEnd();
     if (/(?:\b(?:run|cron|id|card|task|replay|case|caso|turno)\s*(?:[:=#]\s*)?|\bcaso\s+vero\s*)$/i.test(preceding)) continue;
+    // A board task or topic id is a UUID whose first hex groups read as a short
+    // sha: citing a card by its id is not claiming a commit. The token is looked
+    // for INSIDE the id, hyphens stripped, so a fully written id cannot leak its
+    // tail either. Errs toward silence, like the guards above.
+    if (knownIds) {
+      let isKnownId = false;
+      for (const id of knownIds) if (id.includes(v)) { isKnownId = true; break; }
+      if (isKnownId) continue;
+    }
     push({ kind: "sha", value: v });
   }
 
@@ -266,11 +278,11 @@ export function extractClaims(report: string): Claim[] {
  * Run the four checks. Empty result means every claim the report made checked
  * out; it does NOT mean the work is good.
  */
-export function checkReport(report: string, probe: RepoProbe): Finding[] {
-  const claims = extractClaims(report);
+export function checkReport(report: string, probe: RepoProbe, knownIds?: ReadonlySet<string>): Finding[] {
+  const claims = extractClaims(report, knownIds);
   const findings: Finding[] = [];
 
-  const symbols = declaredSymbols(report);
+  const symbols = declaredSymbols(report, knownIds);
 
   // 1. Every cited sha must resolve.
   //    WHAT THIS FINDING MEANS CHANGED, and only forward. Until the delivery ref
