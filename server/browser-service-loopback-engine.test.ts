@@ -14,7 +14,7 @@ import { chromium } from "playwright-core";
 import { createBrowserService } from "./browser-service";
 
 // Permissive stand-in: any method resolves, `goto`/`title`/`url` are supplied.
-function fakeBrowser(label: string, gotoError?: string, log: string[] = []) {
+function fakeBrowser(label: string, navigationError?: string, log: string[] = []) {
   const stub = (over: Record<string, unknown>): any =>
     new Proxy(over, {
       get: (t, k: string) => (k in t ? t[k] : k === "then" ? undefined : () => stub({})),
@@ -23,7 +23,7 @@ function fakeBrowser(label: string, gotoError?: string, log: string[] = []) {
   const page = stub({
     goto: async (url: string) => {
       log.push(`${label}:${url}`);
-      if (gotoError) throw new Error(`page.goto: ${gotoError} at ${url}`);
+      if (navigationError) throw new Error(`page.goto: ${navigationError} at ${url}`);
       current = url;
     },
     url: () => current,
