@@ -38,6 +38,7 @@ import { diffFocusPath } from './constants';
 import { autoGrow, taskCopyText } from './format';
 import { getSessionMessagesFromStore, subscribeSession } from '../../state/messageStore';
 import { taskSessionRuns } from './taskSessionRuns';
+import { taskSessionTopicId } from './taskSessionSource';
 import type { ChatMessage } from '../../types';
 import { holdTopic } from '../../state/topicSubscriptions';
 import { mergeTaskTimeline, type TimelineItem } from './taskTimeline';
@@ -1101,12 +1102,13 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
    * freezes RENDERS, not effects), and it has no business holding a topic open
    * on the wire while nobody can see it.
    */
-  const sessionKey = task?.assignedTopicId ? `topic:${task.assignedTopicId.slice(0, 8)}` : null;
+  // The run going on now, else the card's own chat: the transcript outlives a requeue and done (KANBAN-150).
+  const sessionTopicId = taskSessionTopicId(task);
+  const sessionKey = sessionTopicId ? `topic:${sessionTopicId.slice(0, 8)}` : null;
   const paneAlive = usePaneAlive();
-  const assignedTopicId = task?.assignedTopicId ?? null;
   useEffect(
-    () => (paneAlive && assignedTopicId ? holdTopic(assignedTopicId) : undefined),
-    [paneAlive, assignedTopicId],
+    () => (paneAlive && sessionTopicId ? holdTopic(sessionTopicId) : undefined),
+    [paneAlive, sessionTopicId],
   );
   const storeMessages = useSyncExternalStore(
     useCallback(

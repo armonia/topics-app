@@ -138,26 +138,112 @@ export function withLimits(db: Database, result: ProjectQuotaResult): ProjectQuo
  */
 export const PROJECT_QUOTA_TTL_MS = 5 * 60_000;
 
-const readings = new WeakMap<Database, { at: number; data: ProjectQuotaResult }>();
+interface Reading { at: number; data: ProjectQuotaResult }
+interface ReadingSlot { reading: Reading | null; stale: boolean; pending: Promise<Reading | null> | null }
 
-/**
- * `projectQuota` for readers that display it: one computation per TTL per
- * database, shared by every route.
- *
- * One run walks every transcript and scans the call tables on the event loop
- * (measured 2026-12-02: about 1.7 s). The pause route used to recompute it for
- * every project on every socket reconnect: 203 runs in one hour, the server
- * stalled 10 s at a time, sockets dropped, and each reconnect asked again.
- */
-export function sharedProjectQuota(db: Database, now: number = Date.now()): { at: number; data: ProjectQuotaResult } {
-  const hit = readings.get(db);
-  if (hit && now >= hit.at && now - hit.at < PROJECT_QUOTA_TTL_MS) return hit;
-  const fresh = { at: now, data: projectQuota(db, { now }) };
-  readings.set(db, fresh);
-  return fresh;
+const slots = new WeakMap<Database, ReadingSlot>();
+
+/** Computes a fresh `projectQuota` somewhere other than the caller's thread. */
+export type ProjectQuotaRunner = (db: Database, now: number) => Promise<ProjectQuotaResult>;
+
+const QUOTA_WORKER_TIMEOUT_MS = 120_000;
+
+/** Where the worker module lives: next to this file, or at the compiled binary's root. */
+export function quotaWorkerSpec(moduleUrl: string = import.meta.url, main: string = typeof Bun !== "undefined" ? Bun.main : ""): string {
+  if (/\$bunfs|~BUN|%7EBUN/i.test(moduleUrl) || /\$bunfs|~BUN/i.test(main)) return "./usage/project-quota-worker.ts";
+  return new URL("./project-quota-worker.ts", moduleUrl).href;
 }
 
-/** Drops the shared reading of `db`: after a project changed measure unit its cached number is in the old one. */
-export function forgetSharedProjectQuota(db: Database): void { readings.delete(db); }
+/** One short-lived Worker per run: its memory goes back as soon as the answer is in. */
+const workerRunner: ProjectQuotaRunner = (db, now) => {
+  const dbPath = db.filename;
+  // An in-memory database cannot be opened by another thread: only tests have one.
+  if (!dbPath || dbPath === ":memory:") return Promise.resolve().then(() => projectQuota(db, { now }));
+  return new Promise<ProjectQuotaResult>((resolve, reject) => {
+    const worker = new Worker(quotaWorkerSpec());
+    const done = (fn: () => void) => { clearTimeout(timer); worker.terminate(); fn(); };
+    const timer = setTimeout(() => done(() => reject(new Error("project quota worker timed out"))), QUOTA_WORKER_TIMEOUT_MS);
+    (worker as unknown as { unref?: () => void }).unref?.();
+    worker.onmessage = (e: MessageEvent<{ data?: ProjectQuotaResult; error?: string }>) => {
+      const m = e.data;
+      done(() => (m.data ? resolve(m.data) : reject(new Error(m.error ?? "project quota worker failed"))));
+    };
+    worker.onerror = (err) => done(() => reject(new Error((err as ErrorEvent).message ?? "project quota worker crashed")));
+    worker.postMessage({ id: 1, dbPath, now });
+  });
+};
+
+let runner: ProjectQuotaRunner = workerRunner;
+
+/** @internal Test seam: swaps the thing that computes a reading; call with no argument to restore. */
+export function setProjectQuotaRunnerForTests(r?: ProjectQuotaRunner): void { runner = r ?? workerRunner; }
+
+function slotOf(db: Database): ReadingSlot {
+  let s = slots.get(db);
+  if (!s) { s = { reading: null, stale: false, pending: null }; slots.set(db, s); }
+  return s;
+}
+
+/** Starts (or joins) the recomputation of `db`'s reading; never throws, resolves null when it failed. */
+export function refreshProjectQuota(db: Database, now: number = Date.now()): Promise<Reading | null> {
+  const slot = slotOf(db);
+  if (slot.pending) return slot.pending;
+  slot.pending = runner(db, now).then(
+    (raw) => {
+      // Limits are the main thread's to apply: its settings and agent-home knowledge are the live ones.
+      const reading = { at: now, data: withLimits(db, raw) };
+      slot.reading = reading;
+      slot.stale = false;
+      return reading;
+    },
+    (err) => { console.warn("[project-quota] recompute failed:", (err as Error).message); return null; },
+  ).finally(() => { slot.pending = null; });
+  return slot.pending;
+}
+
+/**
+ * `projectQuota` for readers that display it: the last reading, now, without
+ * ever computing on the caller's thread.
+ *
+ * One run walks every transcript and scans the call tables (about 1.7 s). Run
+ * on the event loop it was the top cause of `[LAG] loop stopped`, and the pause
+ * route once recomputed it on every socket reconnect (2026-12-02: 203 runs in
+ * an hour). Now a reading older than the TTL (or marked stale) is still served
+ * at once while a Worker recomputes behind it. Before the first reading
+ * exists the answer is `null`: callers show nothing, or wait for
+ * `refreshProjectQuota`.
+ */
+export function sharedProjectQuota(db: Database, now: number = Date.now()): Reading | null {
+  const slot = slotOf(db);
+  const hit = slot.reading;
+  const fresh = !!hit && !slot.stale && now >= hit.at && now - hit.at < PROJECT_QUOTA_TTL_MS;
+  if (!fresh) void refreshProjectQuota(db, now);
+  return hit;
+}
+
+/**
+ * A reading started after this call, for a click that must see what just
+ * changed (a limit set below the spend must open the pause at once). A run
+ * already in flight may predate the change, so it is waited out and a new one
+ * started. Computed in the Worker: the click waits, the loop does not.
+ */
+export async function freshProjectQuota(db: Database, now: number = Date.now()): Promise<Reading | null> {
+  const inFlight = slotOf(db).pending;
+  if (inFlight) await inFlight;
+  return refreshProjectQuota(db, now);
+}
+
+/** The shared reading, waiting for the first one if there is none yet. */
+export async function sharedProjectQuotaAsync(db: Database, now: number = Date.now()): Promise<Reading | null> {
+  return sharedProjectQuota(db, now) ?? refreshProjectQuota(db, now);
+}
+
+/** After a project changed measure unit its cached number is in the old one: re-apply the limits now, recompute behind. */
+export function forgetSharedProjectQuota(db: Database): void {
+  const slot = slots.get(db);
+  if (!slot?.reading) return;
+  slot.reading = { at: slot.reading.at, data: withLimits(db, slot.reading.data) };
+  slot.stale = true;
+}
 
 function round1(x: number): number { return Math.round(x * 10) / 10; }

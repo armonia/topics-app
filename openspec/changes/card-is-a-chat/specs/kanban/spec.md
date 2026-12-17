@@ -45,12 +45,12 @@ Su una card in review, un sì semplice scritto dal composer nella chat della car
 
 ### Requirement: KANBAN-158 — Nella chat di una card solo un messaggio firmato da una persona muove lo stato
 
-Un messaggio che un agente scrive nella chat di una card (anche con `send_chat_message`, «as the user») SHALL restare un parere per l'agente della card, e SHALL NOT muovere lo stato della card né scrivere un commento della persona. Se è un sì su una card in review, la rotta SHALL rispondere 409. Un sì di un ospite SHALL NOT valere come ok.
+Un messaggio che un agente scrive nella chat di una card (anche con `send_chat_message`, «as the user») SHALL restare un parere per l'agente della card, e SHALL NOT muovere lo stato della card né scrivere un commento della persona. Se è un sì su una card in review, la rotta SHALL rispondere 403. Un sì di un ospite SHALL NOT valere come ok.
 
 #### Scenario: ok scritto da un agente
 - **GIVEN** una card in review
 - **WHEN** un agente scrive «ok» nella chat della card
-- **THEN** la risposta è 409, la card resta in review e nessun commento della persona viene scritto
+- **THEN** la risposta è 403, la card resta in review e nessun commento della persona viene scritto
 
 #### Scenario: parere d'agente
 - **GIVEN** la stessa card
@@ -73,12 +73,12 @@ Una domanda per la persona (`ask_user_question`) SHALL poter portare gli id di c
 
 ### Requirement: KANBAN-153 — Un ok d'agente su una card in review è rifiutato, non letto come parere
 
-Quando un commento scritto con la firma di un agente è un sì semplice su una card in review, anche su una card che gira su un nodo, la rotta SHALL rispondere 409 con una spiegazione leggibile, e SHALL NOT salvare il commento, cambiare lo stato della card o risvegliare un agente.
+Quando un commento scritto con la firma di un agente è un sì semplice su una card in review, anche su una card che gira su un nodo, la rotta SHALL rispondere 403 `agent_ok_refused` (la guardia di LAND-24, una sola), e SHALL NOT salvare il commento, cambiare lo stato della card o risvegliare un agente. Le eccezioni sono quelle di LAND-24: una domanda aperta sulla card (il sì è la risposta), una nota `quiet` (si salva come annotazione e non muove la card), una sotto-card, una card già atterrata o archiviata.
 
 #### Scenario: ok dal pannello browser
 - **GIVEN** una card in review
 - **WHEN** arriva il commento «ok» con firma `agent:unknown`
-- **THEN** la risposta è 409, la card resta in review e nessun agente riparte
+- **THEN** la risposta è 403, la card resta in review e nessun agente riparte
 
 ### Requirement: KANBAN-154 — La firma della persona non si fabbrica da un processo locale
 
@@ -136,6 +136,11 @@ Una persona, o la sessione di quella stessa chat, SHALL poter dare uno stato di 
 - **GIVEN** una chat C1 e un agente nella chat C2
 - **WHEN** l'agente chiama `create_task` con `chat_id` = C1
 - **THEN** la chiamata è rifiutata
+
+#### Scenario: una chat con uno stato si sposta come le altre
+- **GIVEN** una chat con stato todo, aperta a mano, e un'altra chat M
+- **WHEN** la persona la sposta sotto M con «Sposta» (CHAT-MOVE-01), e poi la stacca
+- **THEN** la sidebar la mostra sotto M col suo chip, poi di nuovo da sola, e `tasks.topic_id`, lo stato e i commenti della card non cambiano
 
 ### Requirement: KANBAN-157 — Aprire una card apre la sua chat
 

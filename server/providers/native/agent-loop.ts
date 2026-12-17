@@ -1363,6 +1363,14 @@ export async function runAgentTurn(
       // Si esce SUBITO, con la prosa già scritta e la causa che viaggia nel
       // segnale: il cartello lo compone `cancelledNotice` a valle.
       if (opts.signal?.aborted) {
+        // The calls that already ran are facts a Stop does not undo (a delete
+        // stays deleted), so their results join the history before leaving.
+        // Left in this local array, the next turn's repair
+        // (`pruneDanglingToolUses`) dropped every call of the round and the
+        // model redid them from the first one: topic:a8e641bb, 2026-12-15,
+        // three Google writes sent twice. Calls that never started stay
+        // unanswered, and only those are pruned.
+        opts.history.push({ role: "user", content: results });
         const causa = stopCauseFromSignal(opts.signal);
         const end: TurnEndInfo = causa ? { end: "cancelled", cause: causa } : { end: "cancelled" };
         handler.onAborted?.({ result: finalText, turnEnd: end, usage: toProviderUsage(total) });

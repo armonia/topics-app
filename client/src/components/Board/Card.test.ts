@@ -45,8 +45,9 @@ describe('il corpo della colonna', () => {
 
   test('il contatore in testa resta il TOTALE, non la fetta', () => {
     // Il numero accanto al nome della colonna risponde a «quanti ce ne sono»,
-    // non a «quanti se ne vedono».
-    expect(src).toContain('{tasks.length}');
+    // non a «quanti se ne vedono». Closed cards left on the server count too:
+    // the mounted proof is in taskTopicsRoutingChip.test.tsx.
+    expect(src).toContain('{tasks.length + unloaded}');
   });
 });
 

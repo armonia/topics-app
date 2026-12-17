@@ -73,6 +73,7 @@ import { purgeTopicFromUiState, restoreTopicInUiState } from "./topics-ui-state"
 import { createTopicPreviews } from "./topics-preview";
 import { createProjectBinding } from "./topics-projects";
 import { createTopicUpdateRoutes } from "./topics-update";
+import { createChatMoveRoutes } from "./chat-move";
 import { createSessionControlRoutes } from "./topics-session-control";
 import { createChatAbortRoutes } from "./topics-abort";
 import { createToolResponseRoutes } from "./topics-tool-response";
@@ -440,6 +441,7 @@ export function createTopicsRouter(
     return { cwd, messages, anchors };
   }
 
+  const chatMoveRoutes = createChatMoveRoutes(ctx);
   const topicUpdateRoutes = createTopicUpdateRoutes(ctx, {
     resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses: extra.stopTopicProcesses,
   });
@@ -930,6 +932,8 @@ export function createTopicsRouter(
     }
 
     {
+      const moveResp = await chatMoveRoutes(req, url, pathname, method);
+      if (moveResp) return moveResp;
       const updateResp = await topicUpdateRoutes(req, url, pathname, method);
       if (updateResp) return updateResp;
     }
@@ -1288,7 +1292,13 @@ export function createTopicsRouter(
     if (method === "POST" && pathname === "/api/search") {
       const body = await readJSON(req);
       if (!body || !body.query) return json({ error: "query required" }, 400);
-      return json({ results: searchTranscripts(body.query, body.limit || 50) });
+      // The palette shows 80 characters and keeps 200: shipping whole messages
+      // made a 20-hit answer ~194 KB for nothing.
+      const results = searchTranscripts(body.query, body.limit || 50).map((r) => ({
+        ...r,
+        content: typeof r.content === "string" ? r.content.slice(0, 200) : r.content,
+      }));
+      return json({ results });
     }
 
     // STT (/api/stt) + TTS (/api/tts) live in server/routes/voice.ts now.
