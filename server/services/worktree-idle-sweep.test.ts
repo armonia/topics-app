@@ -292,6 +292,35 @@ describe("idle sweep on a synthetic tree", () => {
   });
 });
 
+describe("the question asked again right before a removal", () => {
+  it("keeps a worktree a card took between the round's first look and the removal", async () => {
+    const late = addWorktree("late");
+    commitAt(late, "late.txt", 8 * DAY);
+    git(late, "push", "-q", "origin", "topics/late");
+    age(late, 8 * DAY);
+    const entry = listWorktrees(repo).find((e) => e.path === late)!;
+    let asked = 0;
+    const removed: string[] = [];
+    const r = await runIdleSweep([entry], {
+      apply: true,
+      now: NOW,
+      policy: DEFAULT_IDLE_POLICY,
+      openPaths: [],
+      // Free at the first look, taken by a card at the second.
+      activeCardFor: () => (asked++ === 0 ? null : "card-late"),
+      landedByPr: () => false,
+      ownIgnored: () => Promise.resolve({ ok: true, path: null }),
+      slim: () => Promise.resolve({ removed: [], bytes: 0, refused: [], errors: [] }),
+      remove: (e) => { removed.push(e.path); return Promise.resolve(true); },
+    });
+    expect(asked).toBe(2);
+    expect(removed).toEqual([]);
+    expect(existsSync(late)).toBe(true);
+    expect(r.removed.count).toBe(0);
+    expect(r.removalBlocked["active-card"]).toBe(1);
+  });
+});
+
 describe("decideIdle", () => {
   const removable: IdleFacts = {
     path: "/w/x", repo: "/r", branch: "topics/x", isMain: false, locked: false, exists: true, gitOk: true,
