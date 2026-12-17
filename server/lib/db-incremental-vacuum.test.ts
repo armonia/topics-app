@@ -52,7 +52,7 @@ describe("runIncrementalVacuum", () => {
     const db = makeDb("INCREMENTAL", 200);
     const before = freePageCount(db);
     const steps = countSteps(db);
-    const outcome = await runIncrementalVacuum({ db, busy: () => null, stepPages: 16, maxPages: 64, log: () => {} });
+    const outcome = await runIncrementalVacuum({ load: () => 0, db, busy: () => null, stepPages: 16, maxPages: 64, log: () => {} });
     expect(outcome).toEqual({ action: "vacuumed", pages: 64, remaining: before - 64, stoppedBy: null });
     expect(steps).toEqual(Array(4).fill("PRAGMA incremental_vacuum(16)"));
     expect(freePageCount(db)).toBe(before - 64);
@@ -61,7 +61,7 @@ describe("runIncrementalVacuum", () => {
   test("fewer free pages than the cap: empties the freelist and stops", async () => {
     const db = makeDb("INCREMENTAL", 20);
     const before = freePageCount(db);
-    const outcome = await runIncrementalVacuum({ db, busy: () => null, stepPages: 16, maxPages: 1000, log: () => {} });
+    const outcome = await runIncrementalVacuum({ load: () => 0, db, busy: () => null, stepPages: 16, maxPages: 1000, log: () => {} });
     expect(outcome).toEqual({ action: "vacuumed", pages: before, remaining: 0, stoppedBy: null });
   });
 
@@ -69,7 +69,7 @@ describe("runIncrementalVacuum", () => {
     const db = makeDb("INCREMENTAL", 200);
     const before = freePageCount(db);
     let asked = 0;
-    const outcome = await runIncrementalVacuum({
+    const outcome = await runIncrementalVacuum({ load: () => 0,
       db,
       busy: async () => (asked++ === 0 ? null : "1 chat in streaming (topic:a)"),
       stepPages: 16,
@@ -82,7 +82,7 @@ describe("runIncrementalVacuum", () => {
   test("busy from the start: nothing runs", async () => {
     const db = makeDb("INCREMENTAL", 50);
     const steps = countSteps(db);
-    const outcome = await runIncrementalVacuum({ db, busy: () => "2 turno/i di card della board", log: () => {} });
+    const outcome = await runIncrementalVacuum({ load: () => 0, db, busy: () => "2 turno/i di card della board", log: () => {} });
     expect(outcome).toEqual({ action: "skipped", reason: "2 turno/i di card della board" });
     expect(steps).toEqual([]);
   });
@@ -90,7 +90,7 @@ describe("runIncrementalVacuum", () => {
   test("a database still in NONE mode is not touched", async () => {
     const db = makeDb("NONE", 50);
     const steps = countSteps(db);
-    const outcome = await runIncrementalVacuum({ db, busy: () => null, log: () => {} });
+    const outcome = await runIncrementalVacuum({ load: () => 0, db, busy: () => null, log: () => {} });
     expect(outcome.action).toBe("skipped");
     expect(steps).toEqual([]);
   });
@@ -100,8 +100,65 @@ describe("runIncrementalVacuum", () => {
     open.push(db);
     db.run("PRAGMA auto_vacuum = INCREMENTAL");
     db.run("CREATE TABLE t (x)");
-    const outcome = await runIncrementalVacuum({ db, busy: () => null, log: () => {} });
+    const outcome = await runIncrementalVacuum({ load: () => 0, db, busy: () => null, log: () => {} });
     expect(outcome).toEqual({ action: "skipped", reason: "no free pages" });
+  });
+
+  // The [LAG] profile of 16/12/2026 (load1 6-63): runIncrementalVacuum ->
+  // whatIsStillWorking before every step, on a machine whose cores were busy
+  // with other processes. Under load the round must cost nothing.
+  test("a loaded machine: no census, no query, no step", async () => {
+    const db = makeDb("INCREMENTAL", 50);
+    const steps = countSteps(db);
+    let censuses = 0;
+    let queries = 0;
+    const query = db.query.bind(db);
+    (db as unknown as { query: (sql: string) => unknown }).query = (sql: string) => { queries++; return query(sql); };
+    const outcome = await runIncrementalVacuum({
+      db,
+      load: () => 2.5,
+      busy: () => { censuses++; return null; },
+      log: () => {},
+    });
+    expect(outcome).toEqual({ action: "skipped", reason: "load 2.50 per core > 1" });
+    expect(censuses).toBe(0);
+    expect(queries).toBe(0);
+    expect(steps).toEqual([]);
+  });
+
+  test("a step that runs slow ends the round, keeping what it released", async () => {
+    const db = makeDb("INCREMENTAL", 200);
+    const before = freePageCount(db);
+    const steps = countSteps(db);
+    // Each clock read moves 80 ms: the first step measures 80 ms, over the 50 ms bound.
+    let t = 0;
+    const outcome = await runIncrementalVacuum({
+      db,
+      load: () => 0,
+      busy: () => null,
+      clock: () => (t += 80),
+      stepPages: 16,
+      maxPages: 1000,
+      log: () => {},
+    });
+    expect(outcome).toEqual({ action: "vacuumed", pages: 16, remaining: before - 16, stoppedBy: "slow step 80 ms" });
+    expect(steps).toHaveLength(1);
+  });
+
+  test("fast steps under the load bound run the whole round", async () => {
+    const db = makeDb("INCREMENTAL", 200);
+    const steps = countSteps(db);
+    const outcome = await runIncrementalVacuum({
+      db,
+      load: () => 0.9,
+      busy: () => null,
+      clock: () => 0,
+      stepPages: 16,
+      maxPages: 64,
+      log: () => {},
+    });
+    expect(outcome.action).toBe("vacuumed");
+    expect(steps).toHaveLength(4);
   });
 });
 
