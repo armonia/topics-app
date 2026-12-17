@@ -1,10 +1,9 @@
 /**
- * «Nuovo topic»: UNA chat nuova vuota alla volta, e sempre col fuoco.
+ * "New topic": ONE empty new chat at a time, always with the focus.
  *
- * «ho creato un nuovo topic e non usciva, ho creato il secondo e sono usciti
- * entrambi.. inoltre non ha senso perché la chat nuova vuota poi si chiude da
- * sola quando cambio tab, e ce ne deve essere 1 sola così non si creano vuote
- * a caso» (Attilio, 17/12).
+ * Reported on card 93647b59: the first new chat did not show up, the second
+ * click showed both, and an empty new chat must be unique so empty ones do
+ * not pile up.
  *
  * The path measured is the one that was reported: the sidebar's «New» menu,
  * then «New Chat», with the mouse. `draft-pane-lifecycle.spec.ts` covers the
