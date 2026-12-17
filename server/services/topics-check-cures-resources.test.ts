@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
 import { createTaskService } from "./tasks";
-import { createCures } from "./topics-check-cures";
+import { createCures, resourceFloorActiveNow } from "./topics-check-cures";
 import { DEFAULT_THRESHOLDS, type Sample } from "./topics-check";
 
 const NOW = Date.parse("2026-11-22T12:00:00.000Z");
@@ -34,5 +34,18 @@ describe("the resources cause", () => {
   });
   test("a floor that still holds, measured now, is investigated", () => {
     expect(run(true)).toEqual({ out: [{ key: "resources:local", outcome: "investigated" }], opened: 1 });
+  });
+});
+
+describe("the memory floor the cures read is the runtime's", () => {
+  const at = (memGB: number, runtime: string) => resourceFloorActiveNow({ diskGB: () => 500, diskFloorGB: () => 20, memGB: () => memGB, runtime: () => runtime });
+
+  test("native: 8 GB free is over its 6 GB floor, so no floor is holding", () => {
+    expect(at(8, "topics")).toBe(false);
+    expect(at(5, "topics")).toBe(true);
+  });
+
+  test("CLI: the same 8 GB is under its 12 GB floor", () => {
+    expect(at(8, "cli")).toBe(true);
   });
 });
