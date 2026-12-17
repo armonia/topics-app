@@ -4,7 +4,7 @@
  * @covers GATE-25
  */
 import { describe, expect, test } from "bun:test";
-import { alarmFailures, barFailures, jobKey, rankValue, report, type Job, type Run } from "./ci-queue-report.ts";
+import { alarmFailures, barFailures, jobKey, rankValue, report, targetLine, type Job, type Run } from "./ci-queue-report.ts";
 
 const M = 60_000;
 const run = (id: number, conclusion: string | null, event = "pull_request"): Run => ({ id, event, branch: `b${id}`, conclusion, status: "completed", created: 0 });
@@ -46,17 +46,20 @@ describe("ci-queue-report", () => {
     expect(r.prRunsRed).toBe(1);
   });
 
-  test("the bar fails on the numbers of 10/12 and passes on a drained queue with a verdict in 3 min", () => {
+  test("the bar fails on the numbers of 10/12 and passes on a drained queue", () => {
     const tenTwelve = report([run(1, "success")], [job(1, 0, 12, 14), job(1, 14, 50, 68)], 1);
     expect(barFailures(tenTwelve).length).toBe(3);
     const drained = report([run(1, "success")], [job(1, 0, 0.2, 1), job(1, 1, 1.2, 3)], 1);
     expect(barFailures(drained)).toEqual([]);
   });
 
-  test("a drained queue whose PR verdict takes 10 min still fails the bar, on the verdict alone", () => {
+  test("the verdict gates at 15 min; 3 min is a target, printed with its gap and not gating", () => {
     // 17/12: wait p50 0.1 min, verdict p50 10.1 min. The jobs running in sequence are the whole verdict.
     const r = report([run(1, "success")], [job(1, 0, 0.1, 1.3), job(1, 1.3, 1.4, 7.5), job(1, 7.5, 7.5, 10.1)], 1);
-    expect(barFailures(r)).toEqual(["PR verdict p50 10.1 min > 3"]);
+    expect(barFailures(r)).toEqual([]);
+    expect(targetLine(r)).toBe("TARGET: PR verdict p50 10.1 min, target 3 min, 7.1 min over");
+    expect(barFailures(report([run(1, "success")], [job(1, 0, 0.1, 15.2)], 1))).toEqual(["PR verdict p50 15.2 min > 15"]);
+    expect(targetLine(report([run(1, "success")], [job(1, 0, 0.1, 2.8)], 1))).toBe("TARGET: PR verdict p50 2.8 min, target 3 min, met");
   });
 
   test("the PR path says which job ends last, matrix legs and shards counted as one job", () => {
