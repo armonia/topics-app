@@ -1,0 +1,61 @@
+/**
+ * Pictures and clips a spec writes under `test-results/card-evidence/` are uploaded by the CI job
+ * as the `card-evidence-<shard>` artifact. A card delivered from a node whose agent cannot reach
+ * its own scratch folder would otherwise show none of them: this brings them onto the card.
+ */
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { basename, extname, join } from "node:path";
+import { tmpdir } from "node:os";
+
+export const CARD_EVIDENCE_ARTIFACT = "card-evidence-*";
+const EVIDENCE_EXT = new Set([".png", ".jpg", ".jpeg", ".webm", ".mp4"]);
+/** The comment cap of `addComment` is 8 files. */
+export const CARD_EVIDENCE_MAX_FILES = 8;
+export const CARD_EVIDENCE_MAX_BYTES = 25 * 1024 * 1024;
+
+type Run = (argv: string[], cwd: string) => Promise<{ code: number; out: string }>;
+
+/** Every evidence file under `dir`, sorted by name, bounded by count and size. */
+export function collectEvidenceFiles(dir: string): string[] {
+  const found: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      const st = statSync(p);
+      if (st.isDirectory()) walk(p);
+      else if (EVIDENCE_EXT.has(extname(name).toLowerCase()) && st.size > 0 && st.size <= CARD_EVIDENCE_MAX_BYTES) found.push(p);
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return found.sort().slice(0, CARD_EVIDENCE_MAX_FILES);
+}
+
+/**
+ * Downloads the evidence artifacts of the CI run of `sha` and copies the files to `outDir`.
+ * Best-effort: no run, no artifact, no `gh` all answer an empty list.
+ */
+export async function fetchCardEvidence(input: { cwd: string; sha: string; outDir: string; run: Run }): Promise<string[]> {
+  const { cwd, sha, outDir, run } = input;
+  const list = await run(["gh", "run", "list", "--commit", sha, "--workflow", "ci.yml", "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], cwd);
+  const id = list.out.trim();
+  if (list.code !== 0 || !/^\d+$/.test(id)) return [];
+  const tmp = mkdtempSync(join(tmpdir(), "card-evidence-"));
+  try {
+    const dl = await run(["gh", "run", "download", id, "-p", CARD_EVIDENCE_ARTIFACT, "-D", tmp], cwd);
+    if (dl.code !== 0) return [];
+    const files = collectEvidenceFiles(tmp);
+    if (!files.length) return [];
+    mkdirSync(outDir, { recursive: true });
+    const seen = new Set<string>();
+    return files.map((f, i) => {
+      let name = basename(f);
+      if (seen.has(name)) name = `${i}-${name}`;
+      seen.add(name);
+      const dest = join(outDir, name);
+      copyFileSync(f, dest);
+      return dest;
+    });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}

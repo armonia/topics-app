@@ -11,6 +11,10 @@ import { STAGE_CI, type CiPhaseMode } from "../../shared/workflow";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { topicsHome } from "../services/daemon-state";
+import { fetchCardEvidence } from "../services/ci-card-evidence";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
 import { findStalledCards, recordPathEvent, STALL_MINUTES } from "../services/landing-path";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
@@ -346,6 +350,21 @@ export function createCiPhase(deps: CiPhaseDeps) {
     try { return readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0; } catch { return false; }
   };
 
+  // Pictures and clips of the card's specs (artifact `card-evidence-*`) land in the card's file list, so a
+  // delivery from a node whose scratch folder nobody can reach still carries its proof. Best-effort.
+  const attachCardEvidence = async (taskId: string): Promise<void> => {
+    try {
+      const sha = deps.svc.get(taskId)?.task.deliveryCommit ?? null;
+      const cwd = deps.integrationRepo ? await deps.integrationRepo(taskId).catch(() => null) : null;
+      if (!sha || !cwd) return;
+      const outDir = join(topicsHome(), "media", "ci-evidence", taskId, sha.slice(0, 12));
+      if (existsSync(outDir)) return;
+      const files = await fetchCardEvidence({ cwd, sha, outDir, run: (argv, dir) => spawnCapped(argv, dir).then((r) => ({ code: r.code, out: r.out })) });
+      if (!files.length) return;
+      deps.svc.addComment({ taskId, author: "system", kind: "service", content: `Foto e video dei test della CI su ${sha.slice(0, 8)}.`, media: files });
+    } catch (err) { console.warn("[ci-card-evidence]", err); }
+  };
+
   const newsSink = {
     note: (taskId: string, text: string) => {
       deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: ["CI non misurata", "CI rossa su", "CI verde su"] });
@@ -353,7 +372,10 @@ export function createCiPhase(deps: CiPhaseDeps) {
     log: (line: string) => console.warn(line),
   };
   const integration = createIntegrationQueue({
-    onGreen: (taskId) => recordPathEvent(deps.db, taskId, "ci_green"),
+    onGreen: (taskId) => {
+      recordPathEvent(deps.db, taskId, "ci_green");
+      void attachCardEvidence(taskId);
+    },
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.

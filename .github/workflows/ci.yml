@@ -2716,6 +2716,18 @@ jobs:
           retention-days: 3
           overwrite: true
 
+      - name: Upload card evidence
+        # Pictures and clips a spec writes under test-results/card-evidence/: the board downloads
+        # them onto the card, so a delivery from a node with no reachable scratch still shows its proof.
+        if: ${{ always() && needs.changes.outputs.e2e != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: card-evidence-${{ matrix.shard }}
+          path: test-results/card-evidence/
+          if-no-files-found: ignore
+          retention-days: 3
+          overwrite: true
+
       - name: Upload visual proof shots
         # Screens a spec takes for the design-system gate (visual-proof.json), when the
         # surface exists only in the native shell and no review preview can photograph it.
