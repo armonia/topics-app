@@ -21,6 +21,8 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 
 hermetic(test);
+// File level: `video` forces a new worker, so it cannot sit inside a describe.
+test.use({ serviceWorkers: "block", viewport: { width: 430, height: 700 }, video: { mode: "on", size: { width: 430, height: 700 } } });
 
 let removeCli: (() => void) | null = null;
 
@@ -50,7 +52,6 @@ function record(scroller: Locator, ms: number): Promise<Sample[]> {
 
 test.describe("a running shell action", () => {
   test.describe.configure({ timeout: 150_000 });
-  test.use({ serviceWorkers: "block", viewport: { width: 430, height: 700 }, video: "on" });
   test.afterEach(() => { removeCli?.(); removeCli = null; });
 
   for (const where of ["middle", "bottom"] as const) {
