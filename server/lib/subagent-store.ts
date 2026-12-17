@@ -11,6 +11,7 @@
  *
  * Only `running` holds a slot in the limits (SUBAGENT-15).
  */
+import { scheduleSessionWorktreeReap } from "../services/worktree-session-reap";
 import type { Database } from "bun:sqlite";
 import { markSystemChat } from "./wake-adoption";
 import type { SubAgentResult } from "./subagent-result";
@@ -244,6 +245,14 @@ export function setSubagentState(db: Db, id: string, state: SubagentState, at = 
     db.run("UPDATE subagents SET state = ?, ended_at = CASE WHEN ? = 'running' THEN NULL ELSE ? END WHERE id = ?", [state, state, at, id]);
   });
   announceChildChange(db, id);
+  if (state === "stopped" || state === "retired") reapEndedChildWorktree(db, id);
+}
+
+/** A child that ended hands its worktree back at once; every safety check lives in the reap. */
+function reapEndedChildWorktree(db: Db, id: string): void {
+  if (!("prepare" in db)) return;
+  const row = getSubagent(db, id);
+  if (row?.cwd) scheduleSessionWorktreeReap(row.cwd, { db: db as Pick<Database, "prepare">, log: (l) => console.log(l) });
 }
 
 export function setSubagentSessionId(db: Db, id: string, claudeSessionId: string): void {

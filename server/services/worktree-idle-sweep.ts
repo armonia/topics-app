@@ -53,7 +53,7 @@
  * caller (`collectIdleFacts`); `runIdleSweep` applies it, asking the facts again
  * right before a removal.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { taskOfWorktree } from "./worktree-task-of";
@@ -245,6 +245,27 @@ export function openPathsProbe(): string[] | null {
   return r.stdout.split("\n").filter((l) => l.startsWith("n/")).map((l) => l.slice(1));
 }
 
+/** The same question as `openPathsProbe`, without blocking the event loop of the server that asks it. */
+export function openPathsProbeAsync(): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    let out = "";
+    let settled = false;
+    const done = (v: string[] | null) => { if (!settled) { settled = true; resolve(v); } };
+    try {
+      const child = spawn("lsof", ["-w", "-Fn"], { stdio: ["ignore", "pipe", "ignore"] });
+      const timer = setTimeout(() => { child.kill(); done(null); }, 120_000);
+      child.stdout.on("data", (b: Buffer) => { out += b.toString("utf8"); });
+      child.on("error", () => { clearTimeout(timer); done(null); });
+      child.on("close", () => {
+        clearTimeout(timer);
+        done(out ? out.split("\n").filter((l) => l.startsWith("n/")).map((l) => l.slice(1)) : null);
+      });
+    } catch {
+      done(null);
+    }
+  });
+}
+
 export interface FactsContext {
   now: number;
   policy: IdlePolicy;
@@ -350,6 +371,11 @@ export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsC
   } catch {
     return { activeCardFor: () => undefined, close: () => {} };
   }
+  return { activeCardFor: activeCardOver(db), close: () => db.close() };
+}
+
+/** `activeCardFor` over a database somebody else owns (the running server's). */
+export function activeCardOver(db: Pick<Database, "prepare">): FactsContext["activeCardFor"] {
   const active = (status: string | undefined, archived: unknown) => !!status && ACTIVE_CARD_STATUSES.has(status) && !archived;
   const activeCardFor = (path: string, branch: string | null): string | null | undefined => {
     try {
@@ -357,7 +383,7 @@ export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsC
       try { real = realpathSync(path); } catch { /* gone: the path as listed */ }
       const rows = db.prepare("SELECT id FROM worktrees WHERE abs_path IN (?, ?)").all(path, real) as Array<{ id: string }>;
       for (const r of rows) {
-        const t = taskOfWorktree(db, r.id);
+        const t = taskOfWorktree(db as Database, r.id);
         if (t.taskId && active(t.status, t.archived)) return t.taskId;
       }
       if (branch) {
@@ -373,7 +399,7 @@ export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsC
       return undefined;
     }
   };
-  return { activeCardFor, close: () => db.close() };
+  return activeCardFor;
 }
 
 // ── The round ─────────────────────────────────────────────────────────────
@@ -413,7 +439,7 @@ export interface SweepDeps extends FactsContext {
    * The lsof asked again right before each removal (default `openPathsProbe`):
    * the round's first answer can be minutes old by then.
    */
-  probeOpenPaths?: () => readonly string[] | null;
+  probeOpenPaths?: () => readonly string[] | null | Promise<readonly string[] | null>;
   /** Where the off switch is read: default `process.env` and `sweepReportDir()`. */
   env?: NodeJS.ProcessEnv;
   switchDir?: string;
@@ -493,7 +519,7 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
       } else {
         if (!deps.apply) { report.removed.count++; report.removed.paths.push(e.path); continue; }
         // Ask again right before, lsof included: a session may have walked in since the round started.
-        const again = decideIdle(await collectIdleFacts(e, { ...deps, openPaths: probeOpenPaths() }), deps.now, deps.policy);
+        const again = decideIdle(await collectIdleFacts(e, { ...deps, openPaths: await probeOpenPaths() }), deps.now, deps.policy);
         if (again.action !== "remove") {
           if (again.action === "skip") bump(report.skipped, again.reason);
           else if (again.action === "slim" && again.blocked) bump(report.removalBlocked, again.blocked);

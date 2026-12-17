@@ -9,6 +9,7 @@ import { createResumeSweepClock, registerResumeNudge } from "../lib/resume-sweep
 import type { WSData } from "../types";
 import { createTopicsRouter, purgeTopicFromUiState, reopenDepsFor } from "../routes/topics";
 import { createOrchestratorSessionsRouter } from "../routes/orchestrator-sessions";
+import { scheduleSessionWorktreeReap } from "../services/worktree-session-reap";
 import { archiveTopicFully, reopenTopicFully } from "../services/archive-topic";
 import { clearRetirement, recordRetirement, type ReconcileDeps } from "../services/retirement";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
@@ -471,6 +472,11 @@ export function bootRoutersFirst(scope: AfterTracker) {
         // The automatic sweep stops only the preview: work the session left detached survives.
         stopProcesses: reason === "finished-session" ? stopTopicPreview : stopTopicProcessesAndPreview,
       }, topicId);
+      // The chat is archived: a worktree that was its own goes now (every safety check is in the reap).
+      try {
+        const wt = ctx.db.prepare("SELECT w.abs_path AS p FROM topics t JOIN worktrees w ON w.id = t.worktree_id WHERE t.id = ?").get(topicId) as { p?: string } | null;
+        scheduleSessionWorktreeReap(wt?.p, { db: ctx.db, log: (l) => console.log(l) });
+      } catch { /* the registry is best-effort here: the idle sweep still covers it */ }
       // Nessuna risposta HTTP da restituire qui: la purge fallita si logga, non
       // può fermare il ritiro (il task è finito comunque).
       if (res.purgeError) {

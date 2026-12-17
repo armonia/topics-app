@@ -905,3 +905,23 @@ Ogni cartella che nasce dentro la radice da una porta che non è il `create` di 
 - **GIVEN** un nodo con la home `/data/home`
 - **WHEN** il primario gli manda come radice `/data/home`, `/data`, la sua cartella temporanea o `/data/home/Documents` non vuota senza sentinella
 - **THEN** la risposta SHALL essere 400 col codice del rifiuto e le impostazioni del nodo SHALL restare identiche
+
+### Requirement: WORKTREE-20 — A worktree goes as soon as the session that owned it ends
+
+When a session with a worktree of its own ends (a sub-agent stopped or retired, a chat
+archived), the server SHALL remove that worktree at once instead of waiting for the idle
+days of WORKTREE-19, and SHALL keep the branch. It reuses the checks of WORKTREE-19 with
+the clocks off: HEAD unreadable means keep, no change to tracked files, no untracked
+file, no commit that is on neither origin nor main, no ignored file of its own, no card in
+backlog, todo, in_progress or review, and lsof asked again right before the removal.
+It also keeps a worktree that has no row of its own, one an unarchived chat or a running
+sub-agent still owns, and the main checkout. A worktree that stays is logged with the
+reason, and the idle sweep still covers it. `TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
+
+#### Scenario: A clean, published worktree is removed when its session stops
+- **WHEN** a sub-agent working in a clean worktree already on origin or main is stopped
+- **THEN** the worktree SHALL be gone and its branch SHALL remain
+
+#### Scenario: Unsaved changes, a local-only commit or a live process keep it
+- **WHEN** the session ends and the worktree has an unsaved change, a commit only it holds, or a process with a file open inside
+- **THEN** the worktree SHALL stay and the reason SHALL be logged
