@@ -9,7 +9,7 @@
  */
 import type { Database } from "bun:sqlite";
 
-import type { OpenQuestion } from "../../shared/types";
+import type { OpenQuestion } from "../../shared/open-questions";
 export type { OpenQuestion };
 export type OpenQuestionOption = OpenQuestion["options"][number];
 

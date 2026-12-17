@@ -18,8 +18,8 @@ import type {
   ClaudeSessionState,
   WSProvidersSnapshotMessage,
   WSGoalUpdatedMessage,
-  WSOpenQuestionsUpdatedMessage,
 } from '../../../shared/types';
+import type { WSOpenQuestionsUpdatedMessage } from '../../../shared/open-questions';
 import type { NotificationRow } from '../../../shared/notification-log';
 import type { AttentionAnnounce, AttentionSnapshot } from '../../../shared/attention';
 
@@ -320,7 +320,8 @@ export interface SearchResult {
 // --- Snapshot / settings -----------------------------------------------------
 export type { WSProvidersSnapshotMessage } from '../../../shared/types';
 // 3.4 — il goal della chat: forma unica in shared/, niente copia qui.
-export type { WSGoalUpdatedMessage, WSOpenQuestionsUpdatedMessage, OpenQuestion, TopicGoal, GoalStepStatus } from '../../../shared/types';
+export type { WSGoalUpdatedMessage, TopicGoal, GoalStepStatus } from '../../../shared/types';
+export type { WSOpenQuestionsUpdatedMessage, OpenQuestion } from '../../../shared/open-questions';
 
 export interface WSGatewayStatusMessage {
   type: 'gateway:status';
