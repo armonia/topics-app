@@ -1130,3 +1130,24 @@ describe("buildSidebarItems — a chat created for the person (card 25abd7b7)", 
     expect(archived.find((i) => i.type === "project")).toBeUndefined();
   });
 });
+
+// ── Sub-topic nests under its parent (LAYOUT-USAB-09) ────────────────────────
+describe("buildSidebarItems — a sub-topic nests under its parent topic", () => {
+  /** @covers LAYOUT-USAB-09 */
+  const chat = (id: string, extra: Partial<Topic> = {}): Topic =>
+    ({ id, name: id, slug: id, parentId: null, links: [], sessionKey: `topic:${id}`, color: "#000", icon: "",
+      createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString(), archived: false, projectPath: PP, ...extra }) as Topic;
+
+  test("a child with parentId is nested under the parent, even bound to another project", () => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { par: chat("par"), kid: chat("kid", { parentId: "par", projectPath: "/work/other" }) },
+      terminalSessions: [],
+      openPanels: [projectPaneId, "par", "kid"],
+      projectOpenPanes: {},
+    });
+    const children = projectChildren(items);
+    expect(children.map((c) => c.id)).toEqual(["par"]);
+    expect(children[0].subAgents?.map((s) => s.id)).toEqual(["kid"]);
+  });
+});
