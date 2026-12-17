@@ -256,8 +256,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     emitReviewReadyEdge, titoloInSottofondo, resolveBoardId, sweepRemoteDelivery, captureDelivery, capturaConsegna,
     triggerUrlProbe, cutLiveTurn, enqueueLand, enqueueLandOnDone, enterCiPhase, landDirect, proposeDeployIfConfigured, runDeploy,
     publishProject, filterMedia, acceptPreview, rejectDeliveryPatch, asTaskStatus, fail, checksRedGate,
-    holdDoneForSilentCi,
-    boardOfSession: (sessionKey) => resolveSession(sessionKey)?.projectId ?? null,
+    holdDoneForSilentCi, boardOfSession: (sessionKey) => resolveSession(sessionKey)?.projectId ?? null,
   });
   const tasksRouter = async function tasksRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // An old board id (project folder moved, symlink left behind) is rewritten
