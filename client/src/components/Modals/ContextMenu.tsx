@@ -9,10 +9,9 @@ import { useCopyTabLink } from '@/hooks/useCopyTabLink';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { TOPIC_COLOR_OPTIONS, topicColorInks } from '@/lib/topicColor';
 import { TextField } from '@/ui/primitives/Field';
-import { chatsBelow } from '@/lib/chatMove';
+import { chatsBelow, getMoveGrant, setMoveGrant } from '@/lib/chatMove';
 import { familyLabelForPath, useBoardProjects } from '@/lib/boardProjectsStore';
 import { useMoveChat } from '@/hooks/useMoveChat';
-import { getMoveGrant, setMoveGrant } from '@/lib/chatMove';
 import { Switch } from '@/components/Shared/Switch';
 
 interface ContextMenuProps {
