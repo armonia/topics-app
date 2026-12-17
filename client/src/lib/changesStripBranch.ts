@@ -1,3 +1,6 @@
+import type { Topic } from '../types';
+import type { TopicChangesGit } from '../../../shared/topic-changes';
+
 /**
  * What the strip's summary is measured against: the worktree's base branch, or
  * the start of the turn when the topic writes in the project's own folder.
