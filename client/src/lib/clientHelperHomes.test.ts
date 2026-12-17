@@ -158,7 +158,10 @@ describe('one copy of each helper in the client', () => {
   test('the Files header of the project sidebar is one component, drawn from both columns', () => {
     const src = readFileSync(join(SRC, 'components/Project/ProjectSidebar.tsx'), 'utf8');
     expect(src.match(/data-testid="project-sidebar-files"/g)?.length).toBe(1);
-    expect(src.match(/explorerRef\.current\?\.newFile\(\)/g)?.length).toBe(1);
+    // The header's commands are one list (`projectSidebarMenus.ts`), read by its buttons and by its right-click menu.
+    const menus = readFileSync(join(SRC, 'components/Project/projectSidebarMenus.ts'), 'utf8');
+    expect((src + menus).match(/explorerRef\.current\?\.newFile\(\)/g)?.length).toBe(1);
+    expect((src + menus).match(/filesHeaderCommands\(explorerRef\)/g)?.length).toBe(2);
     expect(src.match(/<FilesSectionHeader\b/g)?.length).toBe(2);
   });
 });
