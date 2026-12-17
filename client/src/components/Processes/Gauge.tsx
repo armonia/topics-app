@@ -42,7 +42,7 @@ export function Gauge({ label, value, unit, share, warn: warnProp = false, histo
   return (
     <div className="min-w-0 border-r border-app-border-subtle px-2.5 pb-2.5 pt-2.25 last:border-r-0 @max-3xl:[&:nth-child(3)]:border-r-0 @max-3xl:[&:nth-child(n+4)]:border-t" data-testid={testId} title={note ?? undefined}>
       <div className={`text-mini uppercase tracking-[0.04em] ${FAINT}`}>{label}</div>
-      <div className="mt-0.5 whitespace-nowrap text-body-lg text-app-text @max-3xl:text-prose">
+      <div className="mt-0.5 whitespace-nowrap text-body-lg text-app-text @max-3xl:whitespace-normal @max-3xl:text-prose">
         {value}{unit && <span className={`text-mini ${FAINT}`}> {unit}</span>}
       </div>
       {note && <div className={`truncate text-mini ${warn ? WARNING_TEXT : FAINT}`} data-testid="machine-gauge-note">{note}</div>}

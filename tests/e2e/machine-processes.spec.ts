@@ -292,6 +292,9 @@ test.describe("the machine's processes", () => {
         await expect(mac.locator("i[data-level=\"hot\"]")).toHaveCount(2);
         await expect(mac.locator("i[data-level=\"warm\"]")).toHaveCount(2);
         await mac.scrollIntoViewIfNeeded();
+        // Nothing sticks out of the Mac section, the network figure included.
+        expect(await mac.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        expect(await mac.getByTestId("machine-gauge-net").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
         await page.screenshot({ path: testInfo.outputPath(`processi-macchina-soglie-${name}.png`) });
       }
     } finally {

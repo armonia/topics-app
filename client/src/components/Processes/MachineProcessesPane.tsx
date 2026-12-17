@@ -221,7 +221,7 @@ function MacSection({ gauges: g, rows, onStopped }: { gauges: MacGauges; rows: P
         <Gauge label={tr('processes.pressureLabel')} value={formatPct(g.memPressurePct)} share={g.memPressurePct === null ? null : g.memPressurePct / 100} testId="machine-gauge-pressure" />
         <Gauge label={tr('processes.swap')} value={g.swapUsedGB === null ? NOT_MEASURED : g.swapUsedGB.toFixed(1).replace('.', ',')} unit="GB" share={swapShare} warn={swapShare !== null && swapShare > 0.8} note={g.notes.swap} />
         <Gauge label={tr('processes.gpu')} value={formatPct(g.gpuPct)} share={g.gpuPct === null ? null : g.gpuPct / 100} history={g.history.gpu} />
-        <Gauge label={tr('processes.net')} value={g.netInBps === null ? NOT_MEASURED : `↓${formatRate(g.netInBps)}`} unit={g.netOutBps === null ? undefined : `↑${formatRate(g.netOutBps)}`} share={null} />
+        <Gauge label={tr('processes.net')} value={g.netInBps === null ? NOT_MEASURED : `↓${formatRate(g.netInBps)}`} unit={g.netOutBps === null ? undefined : `↑${formatRate(g.netOutBps)}`} share={null} testId="machine-gauge-net" />
         <Gauge label={tr('processes.disk')} value={formatPct(g.disk?.pct ?? null)} share={g.disk?.pct == null ? null : g.disk.pct / 100} warn={(g.disk?.pct ?? 0) >= 85} note={g.disk?.note ?? null} testId="machine-gauge-disk" />
       </div>
       {g.lines.map((line, i) => (
