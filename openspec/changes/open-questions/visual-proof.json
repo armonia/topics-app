@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Chat/OpenQuestionsBar.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "No earlier version: new strip under the goal bar, same CHAT_STRIP_NEUTRAL surface and Button primitives. Real shots come from tests/e2e/open-question.spec.ts on CI (390 and 1440). Diagram in proof.svg."
+  },
+  {
+    "component": "client/src/components/Chat/ChatPane.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "It only mounts the new strip next to the goal bar; nothing else moves. Diagram in proof.svg."
+  }
+]
