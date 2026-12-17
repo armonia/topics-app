@@ -170,6 +170,32 @@ test.describe("Open question pinned in chat", () => {
     expect(sent.at(-1)).toMatch(/domanda aperta|open question/);
   });
 
+  /** @covers OPENQ-03 */
+  test("with the agent mid-turn, two normal messages leave the question open and the strip answer closes it", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-03" });
+    // The first chat request is held open: the turn stays in progress.
+    let calls = 0;
+    await page.route(/\/api\/chat$/, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      calls += 1;
+      if (calls === 1) return;
+      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" });
+    });
+    expect((await pose(request, "Keep the old API?")).status()).toBe(201);
+    await openChat(page, chatPage);
+    const question = page.getByTestId("open-question");
+    await expect(question).toHaveCount(1, { timeout: 10_000 });
+    for (const text of ["working note one", "working note two", "working note three"]) {
+      await chatPage.messageInput.fill(text);
+      await chatPage.messageInput.press("Enter");
+    }
+    await expect.poll(() => calls).toBeGreaterThanOrEqual(1);
+    await expect(question).toHaveCount(1);
+    await expect(question).toBeInViewport();
+    await question.getByTestId("open-question-option").filter({ hasText: "Yes" }).click();
+    await expect(question).toHaveCount(0, { timeout: 10_000 });
+  });
+
   /** @covers OPENQ-04 */
   for (const width of [390, 1440]) {
     test(`ten questions fold into one row at ${width}`, async ({ page, request, chatPage }) => {
