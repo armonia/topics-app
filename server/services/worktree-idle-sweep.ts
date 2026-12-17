@@ -1,0 +1,479 @@
+/**
+ * The idle sweep: worktrees nobody touched for N days go, and before that their
+ * regenerable folders go.
+ *
+ * WHY. On 2026-12-16 the Mac was at 97% (33 GB free) and `~/.topics/worktrees`
+ * weighed ~215 GB across 253 worktrees. The nightly job
+ * (`com.armonia.topics-worktree-sweep`, `scripts/worktree-orphans.ts --apply`)
+ * reported "193 worktrees, 0 orphans": the orphan rule (WORKTREE-16) only looks at
+ * worktrees nobody owns, so a stale worktree with a branch and a card attached was
+ * never anybody's job. The declared rule ("the round removes worktrees idle for 7
+ * days") was implemented nowhere. This module is that rule.
+ *
+ * Two thresholds, both configurable:
+ *
+ * Activity is the latest of the last commit, the reflog of HEAD and the mtime of
+ * the changed or untracked files.
+ *
+ *   - after `slimAfterHours` (default 24) without activity, the regenerable folders
+ *     go (`slimWorktree`: node_modules that are not symlinks, .next, dist next to a
+ *     package.json, cargo's target, test-results, playwright-report, ...). The
+ *     worktree stays, and so does every file git knows about.
+ *   - after `removeAfterDays` (default 7) the whole worktree goes, with
+ *     `git worktree remove` (never `--force`), only when ALL of these hold:
+ *       - no change to tracked files and no untracked file;
+ *       - its HEAD is on origin: `origin/<branch>` is the same commit, or HEAD is
+ *         already in main;
+ *       - no card in todo / in_progress / review uses it;
+ *       - no process has a file open inside (cwd included);
+ *       - no ignored file of its own that `git worktree remove` would delete
+ *         without a word (`.env`, a local database: `own-ignored-file.ts`).
+ *     The branch stays.
+ *
+ * A worktree with commits that exist nowhere else (not on origin, not in main, no
+ * merged pull request with that tip) is NEVER touched, not even slimmed: it is only
+ * reported (`flagged`).
+ *
+ * Every round writes what it freed and what it skipped, with the reason, as counts
+ * (`SweepReport`), to `last.json` and `history.jsonl` in the report directory
+ * (`~/.topics/worktree-sweep`, or `TOPICS_WORKTREE_SWEEP_DIR`): plain files the hub
+ * reads without asking Topics.
+ *
+ * The decision (`decideIdle`) is pure; the facts it reads come from git and the
+ * caller (`collectIdleFacts`); `runIdleSweep` applies it, asking the facts again
+ * right before a removal.
+ */
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { taskOfWorktree } from "./worktree-task-of";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { isWorktreeJunk, realDirtPaths } from "./worktree-junk";
+import { directorySizeBytes, parseSlimSkip, slimWorktree, type SlimResult } from "./worktree-slim";
+import { findOwnIgnoredFile, type OwnIgnoredResult } from "../lib/own-ignored-file";
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+export interface IdlePolicy {
+  /** Idle days after which a clean, published worktree is removed. */
+  removeAfterDays: number;
+  /** Idle hours after which the regenerable folders of a worktree are freed. */
+  slimAfterHours: number;
+}
+
+export const DEFAULT_IDLE_POLICY: IdlePolicy = { removeAfterDays: 7, slimAfterHours: 24 };
+
+/**
+ * The policy of a run: `--idle-days N` / `--slim-hours N` on the command line win
+ * over `TOPICS_WORKTREE_IDLE_DAYS` / `TOPICS_WORKTREE_SLIM_HOURS`, which win over
+ * the defaults. A value that is not a positive number is ignored, never read as 0
+ * (0 would remove everything).
+ */
+export function idlePolicyFrom(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): IdlePolicy {
+  const pick = (flag: string, envName: string, fallback: number): number => {
+    const at = argv.indexOf(flag);
+    for (const raw of [at >= 0 ? argv[at + 1] : undefined, env[envName]]) {
+      const n = Number(raw);
+      if (raw !== undefined && raw !== "" && Number.isFinite(n) && n > 0) return n;
+    }
+    return fallback;
+  };
+  const removeAfterDays = pick("--idle-days", "TOPICS_WORKTREE_IDLE_DAYS", DEFAULT_IDLE_POLICY.removeAfterDays);
+  const slimAfterHours = Math.min(pick("--slim-hours", "TOPICS_WORKTREE_SLIM_HOURS", DEFAULT_IDLE_POLICY.slimAfterHours), removeAfterDays * 24);
+  return { removeAfterDays, slimAfterHours };
+}
+
+/** Why a worktree was left alone, or why it was slimmed and not removed. Stable codes: the report counts them. */
+export type SkipReason =
+  | "main-checkout"
+  | "locked"
+  | "missing-folder"
+  | "git-unreadable"
+  | "open-process"
+  | "process-probe-failed"
+  | "recently-active"
+  | "uncommitted-changes"
+  | "untracked-files"
+  | "card-probe-failed"
+  | "active-card"
+  | "not-on-origin"
+  | "own-ignored-file";
+
+export interface IdleFacts {
+  path: string;
+  /** The main checkout of the repository the worktree belongs to. */
+  repo: string;
+  branch: string | null;
+  isMain: boolean;
+  locked: boolean;
+  exists: boolean;
+  /** `git status` answered. When false nothing below about the tree can be trusted. */
+  gitOk: boolean;
+  /** A tracked file is modified, staged or deleted (tooling junk aside). */
+  dirty: boolean;
+  /** An untracked file that is not ignored (tooling junk aside). */
+  untracked: boolean;
+  /** HEAD is in main (origin/main or the local main). */
+  inMain: boolean;
+  /** `origin/<branch>` is exactly HEAD. */
+  sameAsOrigin: boolean;
+  /** HEAD holds commits found nowhere else: not on origin, not in main, no merged PR with that tip. */
+  unpublished: boolean;
+  /** The latest of the last commit, the reflog of HEAD and the changed files. */
+  lastActivityMs: number;
+  /** A process has a file open inside; null when the probe could not answer. */
+  openProcess: boolean | null;
+  /** The card in todo / in_progress / review using it; null when none; undefined when it could not be told. */
+  activeCard: string | null | undefined;
+  /** The worktree's own ignored file; null when not checked (only asked of removal candidates). */
+  ownIgnored: OwnIgnoredResult | null;
+}
+
+export type IdleDecision =
+  | { action: "flag"; reason: "unpublished-commits" }
+  | { action: "skip"; reason: SkipReason }
+  | { action: "slim"; blocked: SkipReason | null }
+  | { action: "remove" };
+
+/** The first reason that holds, in order: what the round does with one worktree. */
+export function decideIdle(f: IdleFacts, now: number, policy: IdlePolicy = DEFAULT_IDLE_POLICY): IdleDecision {
+  const skip = (reason: SkipReason): IdleDecision => ({ action: "skip", reason });
+  if (f.isMain) return skip("main-checkout");
+  if (f.locked) return skip("locked");
+  if (!f.exists) return skip("missing-folder");
+  if (!f.gitOk) return skip("git-unreadable");
+  // Before anything that could touch the folder: work that exists nowhere else is only reported.
+  if (f.unpublished) return { action: "flag", reason: "unpublished-commits" };
+  if (f.openProcess === null) return skip("process-probe-failed");
+  if (f.openProcess) return skip("open-process");
+  const idleMs = now - f.lastActivityMs;
+  if (idleMs < policy.slimAfterHours * HOUR_MS) return skip("recently-active");
+  if (idleMs < policy.removeAfterDays * DAY_MS) return { action: "slim", blocked: null };
+  const blocked = removalBlocker(f);
+  return blocked ? { action: "slim", blocked } : { action: "remove" };
+}
+
+function removalBlocker(f: IdleFacts): SkipReason | null {
+  if (f.dirty) return "uncommitted-changes";
+  if (f.untracked) return "untracked-files";
+  if (f.activeCard === undefined) return "card-probe-failed";
+  if (f.activeCard !== null) return "active-card";
+  if (!f.sameAsOrigin && !f.inMain) return "not-on-origin";
+  if (f.ownIgnored === null || !f.ownIgnored.ok) return "git-unreadable";
+  if (f.ownIgnored.path !== null) return "own-ignored-file";
+  return null;
+}
+
+// ── Facts ─────────────────────────────────────────────────────────────────
+
+export interface WorktreeEntry {
+  path: string;
+  repo: string;
+  branch: string | null;
+  isMain: boolean;
+  locked: boolean;
+}
+
+const GIT_TIMEOUT_MS = 30_000;
+
+function git(cwd: string, args: string[]): { out: string; code: number } {
+  const r = spawnSync("git", ["--no-optional-locks", "-C", cwd, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: GIT_TIMEOUT_MS,
+    maxBuffer: 64 << 20,
+  });
+  return { out: (r.stdout ?? "").trim(), code: r.error || r.signal ? 128 : (r.status ?? 128) };
+}
+
+/** `git worktree list --porcelain` of one repository, read as entries. */
+export function listWorktrees(repo: string): WorktreeEntry[] {
+  const r = git(repo, ["worktree", "list", "--porcelain"]);
+  if (r.code !== 0) return [];
+  const blocks = r.out.split("\n\n").filter(Boolean);
+  const main = blocks[0]?.split("\n")[0]?.slice("worktree ".length) ?? repo;
+  return blocks.map((block, i) => {
+    const lines = block.split("\n");
+    const field = (key: string) => lines.find((l) => l === key || l.startsWith(`${key} `))?.slice(key.length + 1);
+    return {
+      path: field("worktree")!,
+      repo: main,
+      branch: field("branch")?.replace(/^refs\/heads\//, "") ?? null,
+      isMain: i === 0,
+      locked: lines.some((l) => l === "locked" || l.startsWith("locked ")),
+    };
+  });
+}
+
+/**
+ * The paths every process has open, cwd included, read once per round. null when
+ * lsof could not answer: then no worktree can be called unused. lsof exits 1 when
+ * it could not look into some process, with a good answer on stdout.
+ */
+export function openPathsProbe(): string[] | null {
+  const r = spawnSync("lsof", ["-w", "-Fn"], { encoding: "utf8", maxBuffer: 512 << 20, timeout: 120_000 });
+  if (r.error || r.signal || !r.stdout) return null;
+  return r.stdout.split("\n").filter((l) => l.startsWith("n/")).map((l) => l.slice(1));
+}
+
+export interface FactsContext {
+  now: number;
+  policy: IdlePolicy;
+  /** From `openPathsProbe`, once per round. */
+  openPaths: readonly string[] | null;
+  /** The active card using this worktree, null when none, undefined when unknown. */
+  activeCardFor: (path: string, branch: string | null) => string | null | undefined;
+  /** True when a merged pull request had exactly `tip` as head (squash merges never put the tip in main). */
+  landedByPr?: (branch: string, tip: string, repo: string) => boolean;
+  /** The `own-ignored-file` check; injectable for tests. */
+  ownIgnored?: (path: string, repo: string) => Promise<OwnIgnoredResult>;
+}
+
+function mtimeMs(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+function isAncestor(cwd: string, a: string, b: string): boolean {
+  return git(cwd, ["merge-base", "--is-ancestor", a, b]).code === 0;
+}
+
+function revParse(cwd: string, ref: string): string | null {
+  const r = git(cwd, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
+  return r.code === 0 && r.out ? r.out : null;
+}
+
+/** The facts of one worktree, read from git. Read-only: `--no-optional-locks` keeps `status` from rewriting the index. */
+export async function collectIdleFacts(e: WorktreeEntry, ctx: FactsContext): Promise<IdleFacts> {
+  const base: IdleFacts = {
+    path: e.path, repo: e.repo, branch: e.branch, isMain: e.isMain, locked: e.locked,
+    exists: existsSync(e.path), gitOk: false, dirty: false, untracked: false, inMain: false,
+    sameAsOrigin: false, unpublished: false, lastActivityMs: ctx.now, openProcess: null,
+    activeCard: undefined, ownIgnored: null,
+  };
+  if (e.isMain || e.locked || !base.exists) return base;
+
+  const gitDir = git(e.path, ["rev-parse", "--absolute-git-dir"]);
+  if (gitDir.code !== 0) return base;
+  const status = git(e.path, ["status", "--porcelain=v1", "--untracked-files=normal"]);
+  if (status.code !== 0) return base;
+  const lines = status.out.split("\n").filter(Boolean);
+  const untracked = lines.some((l) => l.startsWith("?? ") && !isWorktreeJunk(l.slice(3).replace(/^"|"$/g, "")));
+  const dirty = realDirtPaths(lines.filter((l) => !l.startsWith("?? ")).join("\n")).length > 0;
+
+  // Activity: the last commit, the reflog of HEAD (commit, checkout, reset, rebase) and
+  // the files being worked on. Not the index (a read-only `git status` elsewhere can
+  // rewrite it) nor the folder (slimming it would restart the clock).
+  const commitSec = Number(git(e.path, ["log", "-1", "--format=%ct", "HEAD"]).out);
+  const lastActivityMs = Math.max(
+    Number.isFinite(commitSec) ? commitSec * 1000 : 0,
+    mtimeMs(join(gitDir.out, "logs", "HEAD")),
+    ...realDirtPaths(lines.join("\n")).slice(0, 200).map((rel) => mtimeMs(join(e.path, rel))),
+  );
+
+  const head = revParse(e.path, "HEAD");
+  const mains = ["refs/remotes/origin/main", "refs/heads/main"].filter((r) => revParse(e.path, r) !== null);
+  const inMain = head === null || mains.some((m) => isAncestor(e.path, head, m));
+  const originTip = e.branch ? revParse(e.path, `refs/remotes/origin/${e.branch}`) : null;
+  const sameAsOrigin = head !== null && originTip === head;
+  const onOrigin = sameAsOrigin || (head !== null && originTip !== null && isAncestor(e.path, head, originTip));
+  const unpublished = !inMain && !onOrigin && !(e.branch && head && ctx.landedByPr?.(e.branch, head, e.repo));
+
+  let real = e.path;
+  try { real = realpathSync(e.path); } catch { /* listed path only */ }
+  const inside = (p: string) => [e.path, real].some((w) => p === w || p.startsWith(`${w}/`));
+  const openProcess = ctx.openPaths === null ? null : ctx.openPaths.some(inside);
+  const facts: IdleFacts = {
+    ...base, gitOk: true, dirty, untracked, inMain, sameAsOrigin, unpublished, lastActivityMs,
+    openProcess, activeCard: ctx.activeCardFor(e.path, e.branch),
+  };
+  // The costly question (`status --ignored`) only for what would otherwise be removed.
+  if (decideIdle({ ...facts, ownIgnored: { ok: true, path: null } }, ctx.now, ctx.policy).action === "remove") {
+    facts.ownIgnored = await (ctx.ownIgnored ?? ((p, repo) => findOwnIgnoredFile(p, repo)))(e.path, e.repo);
+  }
+  return facts;
+}
+
+/** The card statuses that hold a worktree. */
+export const ACTIVE_CARD_STATUSES: ReadonlySet<string> = new Set(["todo", "in_progress", "review"]);
+
+/**
+ * `activeCardFor` over a database opened read-only: the card of the worktree's row
+ * (worktree -> topic -> task, else the latest attempt: `taskOfWorktree`), and any
+ * unarchived active card that delivers on the worktree's branch. Without a
+ * database every answer is "unknown", so nothing is removed (slimming still runs).
+ */
+export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsContext["activeCardFor"]; close: () => void } {
+  if (!dbPath) return { activeCardFor: () => undefined, close: () => {} };
+  let db: Database;
+  try {
+    db = new Database(dbPath, { readonly: true });
+  } catch {
+    return { activeCardFor: () => undefined, close: () => {} };
+  }
+  const active = (status: string | undefined, archived: unknown) => !!status && ACTIVE_CARD_STATUSES.has(status) && !archived;
+  const activeCardFor = (path: string, branch: string | null): string | null | undefined => {
+    try {
+      let real = path;
+      try { real = realpathSync(path); } catch { /* gone: the path as listed */ }
+      const rows = db.prepare("SELECT id FROM worktrees WHERE abs_path IN (?, ?)").all(path, real) as Array<{ id: string }>;
+      for (const r of rows) {
+        const t = taskOfWorktree(db, r.id);
+        if (t.taskId && active(t.status, t.archived)) return t.taskId;
+      }
+      if (branch) {
+        try {
+          const t = db.prepare(
+            "SELECT id, status, archived FROM tasks WHERE delivery_branch = ? AND status IN ('todo','in_progress','review') AND COALESCE(archived, 0) = 0 LIMIT 1",
+          ).get(branch) as { id?: string; status?: string; archived?: number } | null;
+          if (t?.id && active(t.status, t.archived)) return t.id;
+        } catch { /* an older database has no delivery_branch: the row is the only link */ }
+      }
+      return null;
+    } catch {
+      return undefined;
+    }
+  };
+  return { activeCardFor, close: () => db.close() };
+}
+
+// ── The round ─────────────────────────────────────────────────────────────
+
+export interface SweepReport {
+  version: 1;
+  startedAt: string;
+  finishedAt: string;
+  /** False on a dry run: nothing was touched, the counts say what would have been. */
+  apply: boolean;
+  policy: IdlePolicy;
+  worktrees: number;
+  removed: { count: number; bytes: number; paths: string[] };
+  slimmed: { worktrees: number; dirs: number; bytes: number };
+  /** removed.bytes + slimmed.bytes. */
+  freedBytes: number;
+  /** Worktrees left alone, by reason. */
+  skipped: Partial<Record<SkipReason, number>>;
+  /** Worktrees idle past the removal threshold that were slimmed but kept, by reason. */
+  removalBlocked: Partial<Record<SkipReason, number>>;
+  /** Worktrees with commits found nowhere else: never touched, only reported. */
+  flagged: { path: string; branch: string | null }[];
+  errors: { path: string; message: string }[];
+}
+
+export interface SweepDeps extends FactsContext {
+  apply: boolean;
+  /** Regenerable folders of one worktree; default `slimWorktree` with `dist` next to a package.json. */
+  slim?: (path: string) => Promise<SlimResult>;
+  /** Removes the worktree, never with `--force`; resolves false when git refused. */
+  remove?: (entry: WorktreeEntry) => Promise<boolean>;
+  log?: (line: string) => void;
+}
+
+function defaultRemove(e: WorktreeEntry): Promise<boolean> {
+  return Promise.resolve(git(e.repo, ["worktree", "remove", e.path]).code === 0);
+}
+
+function defaultSlim(path: string): Promise<SlimResult> {
+  return slimWorktree(path, parseSlimSkip(process.env.TOPICS_WORKTREE_SLIM_SKIP), { siblingProofs: true });
+}
+
+function bump(map: Partial<Record<SkipReason, number>>, reason: SkipReason): void {
+  map[reason] = (map[reason] ?? 0) + 1;
+}
+
+export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: SweepDeps): Promise<SweepReport> {
+  const log = deps.log ?? (() => {});
+  const slim = deps.slim ?? defaultSlim;
+  const remove = deps.remove ?? defaultRemove;
+  const report: SweepReport = {
+    version: 1, startedAt: new Date(deps.now).toISOString(), finishedAt: "", apply: deps.apply, policy: deps.policy,
+    worktrees: entries.length, removed: { count: 0, bytes: 0, paths: [] }, slimmed: { worktrees: 0, dirs: 0, bytes: 0 },
+    freedBytes: 0, skipped: {}, removalBlocked: {}, flagged: [], errors: [],
+  };
+
+  const doSlim = async (e: WorktreeEntry): Promise<void> => {
+    if (!deps.apply) { report.slimmed.worktrees++; return; }
+    const r = await slim(e.path);
+    if (r.removed.length > 0) {
+      report.slimmed.worktrees++;
+      report.slimmed.dirs += r.removed.length;
+      report.slimmed.bytes += r.bytes;
+      log(`slimmed ${e.path}: ${r.removed.map((d) => d.relPath).join(", ")} (${r.bytes} bytes)`);
+    }
+    for (const err of r.errors) report.errors.push({ path: join(e.path, err.relPath), message: err.message });
+  };
+
+  for (const e of entries) {
+    try {
+      const d = decideIdle(await collectIdleFacts(e, deps), deps.now, deps.policy);
+      if (d.action === "flag") {
+        report.flagged.push({ path: e.path, branch: e.branch });
+        log(`flagged ${e.path}: commits not on origin and not in main`);
+      } else if (d.action === "skip") {
+        bump(report.skipped, d.reason);
+      } else if (d.action === "slim") {
+        if (d.blocked) bump(report.removalBlocked, d.blocked);
+        await doSlim(e);
+      } else {
+        if (!deps.apply) { report.removed.count++; report.removed.paths.push(e.path); continue; }
+        // Ask again right before: a session may have walked in since the round started.
+        const again = decideIdle(await collectIdleFacts(e, deps), deps.now, deps.policy);
+        if (again.action !== "remove") {
+          if (again.action === "skip") bump(report.skipped, again.reason);
+          else if (again.action === "slim" && again.blocked) bump(report.removalBlocked, again.blocked);
+          continue;
+        }
+        const bytes = await directorySizeBytes(e.path);
+        if (await remove(e)) {
+          report.removed.count++;
+          report.removed.bytes += bytes;
+          report.removed.paths.push(e.path);
+          log(`removed ${e.path} (${bytes} bytes), branch ${e.branch ?? "(detached)"} kept`);
+        } else {
+          report.errors.push({ path: e.path, message: "git worktree remove refused" });
+        }
+      }
+    } catch (err) {
+      report.errors.push({ path: e.path, message: (err as Error)?.message ?? String(err) });
+    }
+  }
+  report.freedBytes = report.removed.bytes + report.slimmed.bytes;
+  report.finishedAt = new Date().toISOString();
+  return report;
+}
+
+/** Where the rounds leave their report: `TOPICS_WORKTREE_SWEEP_DIR`, else `~/.topics/worktree-sweep`. */
+export function sweepReportDir(env: NodeJS.ProcessEnv = process.env): string {
+  return env.TOPICS_WORKTREE_SWEEP_DIR || join(homedir(), ".topics", "worktree-sweep");
+}
+
+/** `last.json` (replaced whole, never half-written) and one line appended to `history.jsonl`. */
+export function writeSweepReport(report: SweepReport, dir: string = sweepReportDir()): string {
+  mkdirSync(dir, { recursive: true });
+  const last = join(dir, "last.json");
+  const tmp = `${last}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(report, null, 2)}\n`);
+  renameSync(tmp, last);
+  appendFileSync(join(dir, "history.jsonl"), `${JSON.stringify(report)}\n`);
+  return last;
+}
+
+/** One line for the log of the launchd job. */
+export function summarizeSweep(r: SweepReport): string {
+  const mb = (b: number) => `${(b / 1_048_576).toFixed(1)} MB`;
+  const counts = (m: Partial<Record<SkipReason, number>>) =>
+    Object.entries(m).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
+  return [
+    `idle sweep${r.apply ? "" : " (dry run)"}: ${r.worktrees} worktrees, idle > ${r.policy.removeAfterDays} d removes, > ${r.policy.slimAfterHours} h slims`,
+    `  removed ${r.removed.count} (${mb(r.removed.bytes)}), slimmed ${r.slimmed.worktrees} worktrees / ${r.slimmed.dirs} folders (${mb(r.slimmed.bytes)}), freed ${mb(r.freedBytes)}`,
+    `  skipped: ${counts(r.skipped)}`,
+    `  slimmed but kept: ${counts(r.removalBlocked)}`,
+    `  flagged (commits not published): ${r.flagged.length}${r.flagged.map((f) => `\n    ${f.path} ${f.branch ?? "(detached)"}`).join("")}`,
+    ...(r.errors.length ? [`  errors: ${r.errors.length}${r.errors.map((e) => `\n    ${e.path}: ${e.message}`).join("")}`] : []),
+  ].join("\n");
+}

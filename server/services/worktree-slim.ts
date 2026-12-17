@@ -43,8 +43,9 @@
  * «ignorato» da solo non basta: `.env`, `data/`, le credenziali di un progetto
  * sono ignorate esattamente come le dipendenze, e non si rigenerano.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readdir, rm, lstat } from "node:fs/promises";
+import { isPrecious } from "../lib/own-ignored-file";
 import { join, relative, sep } from "node:path";
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
 
@@ -88,6 +89,19 @@ export const SLIM_DIR_NAMES: ReadonlySet<string> = new Set([
  */
 export const SLIM_DIR_MARKERS: ReadonlyMap<string, string> = new Map([
   ["target", "CACHEDIR.TAG"],
+]);
+
+/**
+ * Ambiguous names that count only with a PROOF NEXT TO them, and only for callers
+ * that ask (`siblingProofs`: the idle sweep, `worktree-idle-sweep.ts`).
+ *
+ * `dist` is left out of `SLIM_DIR_NAMES` on purpose (see above): the name alone
+ * promises nothing. Next to a `package.json` it is a JS package's build output, and
+ * both git gates still apply. On top of that, no file with a precious name may sit
+ * inside (`dist/.env.local`): that is work, not output (`own-ignored-file.ts`).
+ */
+export const SLIM_DIR_SIBLING_PROOFS: ReadonlyMap<string, string> = new Map([
+  ["dist", "package.json"],
 ]);
 
 /** Quanto in profondità cercare. `desktop-tauri/src-tauri/target` sta a 3. */
@@ -197,7 +211,32 @@ function toPosix(p: string): string {
  * il filtro qui sotto li esclude entrambi i sensi. Un `node_modules` che è un
  * link (workspace pnpm/bun) non costa spazio suo: non è il nostro problema.
  */
-async function scanCandidates(root: string, skip: ReadonlySet<string>): Promise<string[]> {
+export interface SlimOptions {
+  /** Also the names of `SLIM_DIR_SIBLING_PROOFS`, when their proof sits next to them. */
+  siblingProofs?: boolean;
+}
+
+/** A file with a precious name somewhere below `dir`: such a folder is work, not output. */
+function containsPrecious(dir: string): boolean {
+  const stack = [dir];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(cur, { withFileTypes: true });
+    } catch {
+      return true; // unreadable is never "nothing inside"
+    }
+    for (const e of entries) {
+      const abs = join(cur, e.name);
+      if (e.isDirectory()) stack.push(abs);
+      else if (isPrecious(e.name)) return true;
+    }
+  }
+  return false;
+}
+
+async function scanCandidates(root: string, skip: ReadonlySet<string>, opts: SlimOptions = {}): Promise<string[]> {
   const found: string[] = [];
   async function walk(dir: string, depth: number): Promise<void> {
     let entries;
@@ -213,6 +252,11 @@ async function scanCandidates(root: string, skip: ReadonlySet<string>): Promise<
       if (isSlimmableDirName(e.name, (marker) => existsSync(join(abs, marker)), skip)) {
         found.push(toPosix(relative(root, abs)));
         continue; // pota: dentro un artefatto non c'è niente da cercare
+      }
+      const sibling = opts.siblingProofs && !skip.has(e.name) ? SLIM_DIR_SIBLING_PROOFS.get(e.name) : undefined;
+      if (sibling && existsSync(join(dir, sibling)) && !containsPrecious(abs)) {
+        found.push(toPosix(relative(root, abs)));
+        continue;
       }
       if (depth < MAX_DEPTH) await walk(abs, depth + 1);
     }
@@ -273,10 +317,10 @@ const EMPTY: SlimResult = { removed: [], bytes: 0, refused: [], errors: [] };
  * dentro e che nessuna anteprima viva ci si appoggia. Qui si guarda solo se è
  * SICURO, mai se è opportuno.
  */
-export async function slimWorktree(root: string, skip: ReadonlySet<string> = new Set()): Promise<SlimResult> {
+export async function slimWorktree(root: string, skip: ReadonlySet<string> = new Set(), opts: SlimOptions = {}): Promise<SlimResult> {
   if (!existsSync(root)) return EMPTY;
 
-  const candidates = await scanCandidates(root, skip);
+  const candidates = await scanCandidates(root, skip, opts);
   if (candidates.length === 0) return EMPTY;
 
   // Cancello 1 — git dichiara ignorato. `check-ignore` esce 1 quando nessun
