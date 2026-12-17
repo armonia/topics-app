@@ -1,0 +1,139 @@
+/**
+ * «Nuovo topic»: UNA chat nuova vuota alla volta, e sempre col fuoco.
+ *
+ * «ho creato un nuovo topic e non usciva, ho creato il secondo e sono usciti
+ * entrambi.. inoltre non ha senso perché la chat nuova vuota poi si chiude da
+ * sola quando cambio tab, e ce ne deve essere 1 sola così non si creano vuote
+ * a caso» (Attilio, 17/12).
+ *
+ * The path measured is the one that was reported: the sidebar's «New» menu,
+ * then «New Chat», with the mouse. `draft-pane-lifecycle.spec.ts` covers the
+ * same rules through ⌘T, which never goes through a menu, and that is exactly
+ * why it stayed green: the menu unmounts with the keyboard focus inside it, so
+ * when the second request REUSES the empty draft already in front (nothing
+ * changes in React, the composer's focus effect never runs) the focus fell on
+ * <body> and the first key typed went nowhere.
+ *
+ *   (a) first click: the chat appears at once and its field has the focus;
+ *   (b) second click while it is still empty: no second chat, focus on it;
+ *   (c) switching tab: the empty one goes away by itself;
+ *   (d) after the first message it is a real chat, and the next click opens
+ *       a new one.
+ *
+ * @covers LAYOUT-02
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { goToApp, ensureTopicVisible } from "./helpers";
+import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { mockChatStream, unmockChatStream } from "./helpers/sse-helpers";
+import { hermetic } from "./fixtures/hermetic";
+import { VIDEO_ON } from "./video-evidence";
+
+hermetic(test);
+test.use({ video: VIDEO_ON });
+
+/** The sidebar header's «New» menu → «New Chat», clicked like a person does. */
+async function clickNewChat(page: Page) {
+  await page.getByTestId("pane-add-menu-trigger").first().click();
+  await page.getByTestId("pane-add-menu-new-chat").first().click();
+}
+
+/** Tabs of chats that are still drafts (`draft:<uuid>`), i.e. never sent. */
+function draftTabs(page: Page) {
+  return page.locator('[data-testid="panel-tab-bar"] [data-pane-id^="draft:"]');
+}
+
+const draftComposer = (page: Page) =>
+  page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+
+test.describe("Nuovo topic · una sola chat vuota", () => {
+  let topicId = "";
+  const topicName = `Single Draft Host ${Date.now()}`;
+
+  test.beforeAll(async ({ request }) => {
+    topicId = (await createTopic(request, topicName)).id;
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (topicId) await deleteTopic(request, topicId);
+  });
+
+  test.beforeEach(async ({ request }) => {
+    await resetPaneStore(request, [topicId]);
+  });
+
+  /** The app with the host chat open, nothing on top. Returns its tab. */
+  async function openHost(page: Page) {
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await ensureTopicVisible(page, new RegExp(topicName));
+    const hostTab = page
+      .locator('[data-testid="panel-tab-bar"]')
+      .first()
+      .getByText(new RegExp(topicName))
+      .first();
+    await expect(hostTab).toBeVisible({ timeout: 10_000 });
+    return hostTab;
+  }
+
+  /** (a) as a step: one click, one draft, in front, with the caret. */
+  async function newChatAppearsFocused(page: Page): Promise<string> {
+    await clickNewChat(page);
+    await expect(draftTabs(page)).toHaveCount(1, { timeout: 5_000 });
+    await expect(draftComposer(page)).toBeVisible({ timeout: 5_000 });
+    await expect(draftComposer(page)).toBeFocused({ timeout: 5_000 });
+    return (await draftTabs(page).first().getAttribute("data-pane-id"))!;
+  }
+
+  test("(a) il clic su Nuovo topic mostra subito la chat, col fuoco", async ({ page }) => {
+    await openHost(page);
+    await newChatAppearsFocused(page);
+    // The focus is real: what is typed lands in the new chat.
+    await page.keyboard.type("x");
+    await expect(draftComposer(page)).toHaveValue("x");
+  });
+
+  test("(b) il secondo clic con la prima ancora vuota non ne crea un'altra e lascia il fuoco su quella", async ({ page }) => {
+    await openHost(page);
+    const first = await newChatAppearsFocused(page);
+    await clickNewChat(page);
+    await expect(draftComposer(page)).toBeFocused({ timeout: 5_000 });
+    await expect(draftTabs(page)).toHaveCount(1);
+    await expect(draftTabs(page).first()).toHaveAttribute("data-pane-id", first);
+    await page.keyboard.type("x");
+    await expect(draftComposer(page)).toHaveValue("x");
+  });
+
+  test("(c) cambiando tab la chat vuota sparisce", async ({ page }) => {
+    const hostTab = await openHost(page);
+    await newChatAppearsFocused(page);
+    // A draft looked at for less than DRAFT_MIN_LOOKED_AT_MS was never left,
+    // by design (the focus of a pane just born bounces). So no stopwatch here:
+    // leave it, and if it is still there it was too soon - go back to it with
+    // a plain click on its tab (a click on the TAB does not make it «touched»,
+    // a double click would) and leave it again.
+    await expect(async () => {
+      if ((await draftTabs(page).count()) > 0) await draftTabs(page).first().click();
+      await hostTab.click();
+      await expect(draftTabs(page)).toHaveCount(0, { timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    // Gone, not hidden: the host is in front and no draft composer is mounted.
+    await expect(draftComposer(page)).toHaveCount(0);
+  });
+
+  test("(d) dopo il primo messaggio il clic successivo crea una chat nuova", async ({ page }) => {
+    await openHost(page);
+    const first = await newChatAppearsFocused(page);
+    await mockChatStream(page, { chunks: ["ok"], userMessage: "primo messaggio" });
+    await page.keyboard.type("primo messaggio");
+    await page.keyboard.press("Enter");
+    // Promoted: the draft became a real topic, no draft is left.
+    await expect(draftTabs(page)).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText("primo messaggio").first()).toBeVisible({ timeout: 10_000 });
+
+    const second = await newChatAppearsFocused(page);
+    expect(second).not.toBe(first);
+    await expect(draftComposer(page)).toHaveValue("");
+    await unmockChatStream(page);
+  });
+});
