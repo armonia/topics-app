@@ -152,6 +152,7 @@ export function CommandPalette({
   // Row filtering runs on the deferred value so a keystroke paints the input first and the 1000-topic filters yield to it.
   const deferredQuery = useDeferredValue(query);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const pendingEnterRef = useRef(false);
   // The filters of the full history (HISTORY-03). They live here, next to the
   // query, because they reset with it every time the panel opens: a filter
   // left on from last time reads as history that went missing.
@@ -634,6 +635,12 @@ export function CommandPalette({
       setSelectedIndex(i => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      // The rows still belong to an earlier keystroke: Enter would open
+      // whatever that stale list had first. Wait for the rows of this query.
+      if (query !== deferredQuery) {
+        pendingEnterRef.current = true;
+        return;
+      }
       if (allItems[selectedIndex]) {
         allItems[selectedIndex].action();
       }
@@ -641,7 +648,14 @@ export function CommandPalette({
       e.preventDefault();
       onClose();
     }
-  }, [allItems, selectedIndex, onClose]);
+  }, [allItems, selectedIndex, onClose, query, deferredQuery]);
+
+  // Runs the Enter that came in while the rows were behind the typed query.
+  useEffect(() => {
+    if (!pendingEnterRef.current || query !== deferredQuery) return;
+    pendingEnterRef.current = false;
+    allItems[0]?.action();
+  }, [query, deferredQuery, allItems]);
 
   // A filter is picked with the pointer, and the keyboard carries on from the
   // field: ↑↓ and ↵ are handled there, and a focus left on the button would
