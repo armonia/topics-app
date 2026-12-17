@@ -47,29 +47,27 @@ export function OpenQuestionsBar({ questions, onAnswer }: Props) {
           >
             {/* On a phone a question starts as one row (icon, cut text, option
                 count, arrow) and opens on touch, like the goal bar above it. */}
-            <button
-              type="button"
-              onClick={() => toggle(q.id)}
-              aria-expanded={open}
-              data-testid="open-question-toggle"
-              className="flex min-w-0 items-start gap-2 text-left md:cursor-default md:pointer-events-none"
-            >
+            <div className="hidden min-w-0 items-start gap-2 md:flex">
               <MessageCircleQuestion size={13} className="mt-0.5 flex-shrink-0 text-app-text-secondary" aria-hidden="true" />
-              <span
-                className={`min-w-0 flex-1 text-compact leading-snug text-app-text ${open ? '' : 'truncate md:whitespace-normal'}`}
-                data-testid="open-question-text"
-              >
-                {q.question}
-              </span>
-              {q.options.length > 0 && (
-                <span className="flex-shrink-0 text-mini text-app-text-muted md:hidden" data-testid="open-question-count">{q.options.length}</span>
+              <span className="min-w-0 flex-1 text-compact leading-snug text-app-text" data-testid="open-question-text">{q.question}</span>
+            </div>
+            <Button
+              variant="ghost"
+              size="compact"
+              icon={MessageCircleQuestion}
+              expanded={open}
+              testId="open-question-toggle"
+              className="h-auto min-h-7 w-full min-w-0 justify-start py-1 text-left md:hidden"
+              onClick={() => toggle(q.id)}
+              trailing={(
+                <>
+                  {q.options.length > 0 && <span className="ml-auto text-mini text-app-text-muted" data-testid="open-question-count">{q.options.length}</span>}
+                  <ChevronRight size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '-rotate-90' : ''}`} aria-hidden="true" />
+                </>
               )}
-              <ChevronRight
-                size={13}
-                className={`mt-0.5 flex-shrink-0 text-app-text-muted transition-transform md:hidden ${open ? '-rotate-90' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
+            >
+              <span className={`min-w-0 flex-1 text-compact leading-snug text-app-text ${open ? 'whitespace-normal' : 'truncate'}`}>{q.question}</span>
+            </Button>
             {q.options.length > 0 && (
               <div className={`${open ? 'flex' : 'hidden md:flex'} flex-wrap gap-2`} data-testid="open-question-options">
                 {q.options.map((opt) => (
