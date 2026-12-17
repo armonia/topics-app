@@ -129,3 +129,25 @@ export async function resignBranchCommits(
   const moved = await runGit(repoPath, ["update-ref", `refs/heads/${branch}`, newTip, oldTip.stdout.trim()]);
   return moved.code === 0 ? newTip : null;
 }
+
+/**
+ * The land's check with its safety net: only a foreign AUTHOR (a node signing as
+ * itself) is re-signed with the repo identity, then read again. A trailer is never
+ * fixed here: that stays the agent's to rewrite.
+ */
+export async function findOrResignViolations(
+  repoPath: string,
+  branch: string,
+  base: string,
+  exclude: readonly string[],
+  runGit: RunGit,
+): Promise<{ violations: AttributionViolation[] | null; newTip?: string }> {
+  const range = `${base}..${branch}`;
+  const violations = await findAttributionViolations(repoPath, range, exclude, runGit);
+  if (!violations || violations.length === 0 || !violations.every((v) => v.kind === "author")) return { violations };
+  const name = (await runGit(repoPath, ["config", "user.name"])).stdout.trim();
+  const email = (await runGit(repoPath, ["config", "user.email"])).stdout.trim();
+  const newTip = await resignBranchCommits(repoPath, branch, range, exclude, { name, email }, runGit);
+  if (!newTip) return { violations };
+  return { violations: await findAttributionViolations(repoPath, range, exclude, runGit), newTip };
+}

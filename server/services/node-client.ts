@@ -83,7 +83,6 @@ export function isNodeError(err: unknown): err is NodeError {
 }
 
 /** The cookie name the node's `buildSessionCookie` uses (server/lib/device-auth.ts). */
-export const NODE_SESSION_COOKIE = "topics_device";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -171,12 +170,7 @@ export interface CreateRunBody {
    * way `BundleResult` brings the delivery back.
    */
   branchBundle?: string;
-  /**
-   * The identity the origin checkout signs commits with. A lane that cannot read
-   * it from a hook (the Claude cloud) is told it in its instructions, so its
-   * commits already carry it and the land has nothing to correct.
-   */
-  gitIdentity?: { name: string; email: string };
+  gitIdentity?: { name: string; email: string }; // origin's commit identity, for the cloud lane (no hook)
   /** The ORIGIN project is paused by its quota limit: the node starts nothing for it. */
   originPaused?: boolean;
 }
