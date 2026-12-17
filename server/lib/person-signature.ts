@@ -5,83 +5,115 @@
  * process of the user can add it to a curl. For the few actions where an agent
  * acting alone would skip a review or grant itself a permission, the desktop
  * app signs the request with an Ed25519 private key that lives in the system
- * keychain and that only the app reads. The server keeps the PUBLIC half only,
- * so reading the server's files gives an agent nothing to sign with.
+ * keychain and that only the app reads. The server keeps the PUBLIC half only
+ * (`person-key-store.ts` says where, and why macOS has no registration door).
  *
- * Enrollment is trust-on-first-use: the first public key the app registers is
- * kept; a later one replaces it only when the current key signs the change.
- * With no key enrolled (web, headless, a fresh install) the server falls back
- * to the interface mark, unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`.
+ * A request is the person's when it carries no agent credential AND comes
+ * through one of the channels an agent does not hold:
+ *   - the server itself (`internalRequest`: the digest replies, the board's own calls);
+ *   - a paired device of the owner (its cookie, not a screen, a node or a guest);
+ *   - the app, with a valid signature;
+ *   - anyone, while no key is registered (compat), unless
+ *     `TOPICS_REQUIRE_PERSON_SIGNATURE=1`.
+ *
+ * Signature v2 covers method, path with query, the body's digest, a time and a
+ * nonce usable once, so a header copied off one request signs nothing else.
  */
-import { createPublicKey, verify, type KeyObject } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createHash, verify, type KeyObject } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import { topicsHome } from "../services/daemon-state";
+import { isInternalRequest } from "./abort-cause";
+import { readSessionCookie } from "./device-auth";
+import { resolveIdentity } from "./identity";
+import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, toPublicKey } from "./person-key-store";
 import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
 /** A signature older (or newer) than this is a replay, not a gesture. */
 const SIGNATURE_WINDOW_MS = 60_000;
+const NONCE_SHAPE = /^[0-9a-f]{32}$/;
 
-const ED25519_KEY_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+/** Nonce to the time its entry may go: a nonce is usable once inside the window. */
+const usedNonces = new Map<string, number>();
 
-export type SignatureState = "valid" | "missing" | "invalid" | "not-enrolled";
-
-export function personKeyPath(home: string = topicsHome()): string {
-  return join(home, "person-key.pub");
+/** What the app signs, byte for byte (the client builds the same string). */
+function signedPayload(method: string, target: string, bodyDigest: string, ts: string, nonce: string): string {
+  return `v2\n${method.toUpperCase()}\n${target}\n${bodyDigest}\n${ts}\n${nonce}`;
 }
 
-/** The exact bytes the app signs: method, path without query, timestamp. */
-function signedPayload(method: string, pathname: string, ts: number | string): string {
-  return `${method.toUpperCase()}\n${pathname}\n${ts}`;
-}
-
-function toKey(rawBase64: string): KeyObject | null {
-  try {
-    const raw = Buffer.from(rawBase64.trim(), "base64");
-    if (raw.length !== 32) return null;
-    return createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
-  } catch { return null; }
-}
-
-function enrolledKey(home: string): { key: KeyObject; raw: string } | null {
-  const path = personKeyPath(home);
-  if (!existsSync(path)) return null;
-  try {
-    const raw = readFileSync(path, "utf8").trim();
-    const key = toKey(raw);
-    return key ? { key, raw } : null;
-  } catch { return null; }
-}
+const sha256Hex = (bytes: ArrayBuffer | Uint8Array): string => createHash("sha256").update(new Uint8Array(bytes as ArrayBuffer)).digest("hex");
 
 function checkSignature(key: KeyObject, payload: string, signatureBase64: string): boolean {
   try { return verify(null, Buffer.from(payload), key, Buffer.from(signatureBase64, "base64")); } catch { return false; }
 }
 
-function personSignatureState(req: Request, home: string = topicsHome(), now: number = Date.now()): SignatureState {
-  const enrolled = enrolledKey(home);
-  if (!enrolled) return "not-enrolled";
-  const header = req.headers.get(PERSON_SIGNATURE_HEADER)?.trim();
-  if (!header) return "missing";
-  const dot = header.indexOf(".");
-  if (dot < 1) return "invalid";
-  const ts = Number(header.slice(0, dot));
-  if (!Number.isFinite(ts) || Math.abs(now - ts) > SIGNATURE_WINDOW_MS) return "invalid";
-  const { pathname } = new URL(req.url);
-  return checkSignature(enrolled.key, signedPayload(req.method, pathname, header.slice(0, dot)), header.slice(dot + 1)) ? "valid" : "invalid";
+/**
+ * The body's digest, taken BEFORE a route reads the body (the front door calls this for any request that
+ * carries a signature). A route that reads first and asks later would otherwise find nothing to hash.
+ */
+const bodyDigests = new WeakMap<Request, Promise<string | null>>();
+export function rememberRequestBody(req: Request): Promise<string | null> {
+  let digest = bodyDigests.get(req);
+  if (!digest) {
+    digest = req.bodyUsed
+      ? Promise.resolve(null)
+      : req.clone().arrayBuffer().then(sha256Hex, () => null);
+    bodyDigests.set(req, digest);
+  }
+  return digest;
 }
 
-/**
- * Is this request the person's, for an action reserved to them? The interface
- * mark with no agent credential (`resolveRequestSigner`) AND, once the app has
- * enrolled its key, a valid signature.
- */
-export function isVerifiedPerson(req: Request, db: Database | null | undefined, home: string = topicsHome(), now: number = Date.now()): boolean {
+async function signatureIsValid(req: Request, key: KeyObject, now: number): Promise<boolean> {
+  const header = req.headers.get(PERSON_SIGNATURE_HEADER)?.trim();
+  if (!header) return false;
+  const parts = header.split(".");
+  if (parts.length !== 3) return false;
+  const [tsText, nonce, signature] = parts as [string, string, string];
+  if (!/^\d{1,16}$/.test(tsText) || !NONCE_SHAPE.test(nonce) || !signature) return false;
+  const ts = Number(tsText);
+  if (Math.abs(now - ts) > SIGNATURE_WINDOW_MS) return false;
+  const digest = await rememberRequestBody(req);
+  if (digest === null) return false;
+  const url = new URL(req.url);
+  if (!checkSignature(key, signedPayload(req.method, url.pathname + url.search, digest, tsText, nonce), signature)) return false;
+  // Consumed only by a VALID signature, and with no await between the check and the write.
+  if (usedNonces.has(nonce)) return false;
+  for (const [seen, until] of usedNonces) if (until <= now) usedNonces.delete(seen);
+  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
+  return true;
+}
+
+/** A request from a device the owner paired: its cookie names a live device that is not a screen, a node or a guest. */
+function isPairedOwnerDevice(req: Request, db: Database | null | undefined): boolean {
+  if (!db || !readSessionCookie(req.headers.get("cookie"))) return false;
+  try {
+    const identity = resolveIdentity(db, req.headers.get("cookie"), false);
+    return !!identity.device && !identity.confined && !identity.screen && !identity.node;
+  } catch { return false; }
+}
+
+async function decide(req: Request, db: Database | null | undefined, home: string, now: number): Promise<boolean> {
   if (resolveRequestSigner(req, db, home).kind !== "human") return false;
-  const state = personSignatureState(req, home, now);
-  if (state === "valid") return true;
-  return state === "not-enrolled" && process.env.TOPICS_REQUIRE_PERSON_SIGNATURE !== "1";
+  if (isInternalRequest(req) || isPairedOwnerDevice(req, db)) return true;
+  const registered = await currentPersonKey(home);
+  if (!registered) return process.env.TOPICS_REQUIRE_PERSON_SIGNATURE !== "1";
+  return signatureIsValid(req, registered.key, now);
+}
+
+/** One verdict per request: a second look would find the nonce already spent. */
+const verdicts = new WeakMap<Request, Promise<boolean>>();
+
+/**
+ * Is this request the person's, for an action reserved to them? No agent credential
+ * (`resolveRequestSigner`) AND one of the channels in the header of this file.
+ */
+export function isVerifiedPerson(req: Request, db: Database | null | undefined, home: string = topicsHome(), now: number = Date.now()): Promise<boolean> {
+  let verdict = verdicts.get(req);
+  if (!verdict) {
+    verdict = decide(req, db, home, now);
+    verdicts.set(req, verdict);
+  }
+  return verdict;
 }
 
 /** The 403 an agent gets on a reserved action: says why, and what is open to it instead. */
@@ -92,20 +124,26 @@ export function personOnlyBody(what: string): { error: string; code: string } {
 
 export type EnrollOutcome = { ok: true; replaced: boolean } | { ok: false; status: number; error: string };
 
-/** Registers the app's public key: first one wins, a change needs the current key's signature. */
-export function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown): EnrollOutcome {
-  if (typeof publicKey !== "string" || !toKey(publicKey)) return { ok: false, status: 400, error: "publicKey must be 32 raw bytes in base64" };
+/** Registers the app's public key where the server has a door at all: first one wins, a change needs the current key's signature. */
+export async function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown): Promise<EnrollOutcome> {
+  const store = personKeyStore(home);
+  if (!store.write) return { ok: false, status: 409, error: "on macOS the app registers its key in the system keychain" };
+  if (typeof publicKey !== "string" || !toPublicKey(publicKey)) return { ok: false, status: 400, error: "publicKey must be 32 raw bytes in base64" };
   const next = publicKey.trim();
-  const current = enrolledKey(home);
+  const current = await currentPersonKey(home);
   if (current && current.raw === next) return { ok: true, replaced: false };
   if (current) {
     if (typeof replaceSignature !== "string" || !checkSignature(current.key, `enroll\n${next}`, replaceSignature)) {
       return { ok: false, status: 403, error: "a key is already enrolled: replacing it needs a signature by the current one" };
     }
   }
-  const path = personKeyPath(home);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${next}\n`, { mode: 0o600 });
-  try { chmodSync(path, 0o600); } catch { /* best effort on filesystems without modes */ }
+  try { store.write(next, !!current); } catch { return { ok: false, status: 409, error: "a key was registered a moment ago: retry" }; }
+  observePersonKey(next);
   return { ok: true, replaced: !!current };
+}
+
+/** What the app may know about the registered key: whether there is one and its fingerprint, never the key. */
+export async function personKeyStatus(home: string): Promise<{ enrolled: boolean; fingerprint: string | null }> {
+  const current = await currentPersonKey(home);
+  return { enrolled: !!current, fingerprint: current ? keyFingerprint(current.raw) : null };
 }

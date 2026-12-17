@@ -20,6 +20,7 @@ import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-p
 import { answerRoutedAsk, pendingRoutedAsk, routedAskIsConfirmation, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
 import { PERSON } from "../services/turn-gate";
 import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
+import { isConfirmReply } from "../lib/outbound-gate";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
@@ -237,7 +238,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       if (method === "POST") {
         try {
           const { text, status, labels, cron, timeZone } = await scheduledBody();
-          return json(scheduledCards.create({ projectId, text, status, labels, cron, timeZone }), 201);
+          // Born off unless the person made it: a recurrence nobody verified runs only once they switch it on.
+          const enabled = (await isVerifiedPerson(req, ctx.db)) ? undefined : false;
+          return json(scheduledCards.create({ projectId, text, status, labels, cron, timeZone, enabled }), 201);
         } catch (error) { return error instanceof ScheduledCardsError ? json({ error: error.message }, error.status) : fail(error); }
       }
     }
@@ -247,7 +250,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       try {
         if (method === "PATCH") {
           const { onlyEnabled, enabled, text, status, labels, cron, timeZone } = await scheduledBody();
-          if (enabled === true && !isVerifiedPerson(req, ctx.db)) return json(personOnlyBody("switching a scheduled card on"), 403);
+          if (enabled === true && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("switching a scheduled card on"), 403);
           if (onlyEnabled) return json(scheduledCards.setEnabled(scheduleId, projectId, enabled === true));
           return json(scheduledCards.update(scheduleId, projectId, { text, status, labels, cron, timeZone, enabled }));
         }
@@ -425,7 +428,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "PATCH") {
         const body = (await readJSON(req)) as any;
-        if (body?.delegateSightOk !== undefined && !isVerifiedPerson(req, ctx.db)) {
+        if (body?.delegateSightOk === true && !(await isVerifiedPerson(req, ctx.db))) {
           return json(personOnlyBody("switching the delegated sight-ok"), 403);
         }
         // Più check del tetto: si dice, non si tronca. Il 12/08 una board ha
@@ -1409,8 +1412,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           }
         }
         if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
-          if (!isVerifiedPerson(req, ctx.db)) return json(personOnlyBody("the sight-ok"), 403);
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
+          // Only an ok that lands a card in review is the person's: elsewhere a plain yes stays a comment.
+          const landing = got?.task.status === "review" && !got.task.parentTaskId && !isLandedWork(got.task) && !got.task.archived;
+          if (landing && !pendingRoutedAsk((dispatcher ? svc.boundRootOf(bComments.taskId) : null)?.id ?? bComments.taskId) && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("the sight-ok"), 403);
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
           // A plain yes on a card in review is never feedback, whether or not the card waited for a sight-ok or a
           // person already decided its land: it lands the card instead of rejecting it and resuming the agent.
@@ -1489,18 +1494,19 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
           const open = pendingRoutedAsk(target);
           // A send or write confirmation is the person's, signed: an unsigned reply stays a plain comment.
-          const mayConfirm = isVerifiedPerson(req, ctx.db);
+          const text = typeof body?.content === "string" ? body.content : "";
+          const mayConfirm = !isConfirmReply(text) || (await isVerifiedPerson(req, ctx.db));
           // A MAIL WAITING IN THE REGISTER is answered from its row: after a
           // restart nobody polls for this question any more, and the yes still
           // belongs to the message it was asked about (lib/outbound-mail-ledger.ts).
-          if (mayConfirm && !open && answerPendingMailFromThread(answerTo, typeof body?.content === "string" ? body.content : "")) {
+          if (mayConfirm && !open && answerPendingMailFromThread(answerTo, text)) {
             return json({ ...comment, delivery: 'answered' });
           }
           if (!open && answerTo) {
             deadQuestionClick = pressedADeadQuickReply(
               svc.get(bComments.taskId, { projectId: bComments.projectId })?.comments,
               answerTo,
-              typeof body?.content === "string" ? body.content : "",
+              text,
             );
           }
           if (open && (mayConfirm || !routedAskIsConfirmation(target))) {

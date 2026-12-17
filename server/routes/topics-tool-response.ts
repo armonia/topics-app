@@ -13,7 +13,7 @@ import { decodeCol } from "../../shared/message-blob";
 import { getSavingHold } from "../services/saving-hold";
 import { approvalComment, approvalsInAnswer, cleanApproveTaskIds, type CardApprovalOutcome } from "../lib/chat-card-approval";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
-import { isOutboundConfirmationTool } from "../lib/outbound-gate";
+import { answersConfirm, isOutboundConfirmationTool, outboundHoldOfSession } from "../lib/outbound-gate";
 
 /** POST /api/chat/tool-response: resume a paused AskUserQuestion / MCP elicitation. */
 export function createToolResponseRoutes(
@@ -135,8 +135,10 @@ export function createToolResponseRoutes(
       // row" instead.
       const toolRowId = rowCarryingTool(recentRows, toolCallId, decodeCol);
       // THE CONFIRMATION OF A MAIL OR A GOOGLE WRITE IS THE PERSON'S, SIGNED: an agent that clicks its own
-      // confirm button would send what nobody read.
-      if (response.kind === 'questions' && toolRowId && isOutboundConfirmationTool(storedToolCall(recentRows, toolCallId, decodeCol)?.name) && !isVerifiedPerson(req, db)) {
+      // confirm button would send what nobody read. Cancelling, and any other answer, stays open to everyone.
+      const confirmsASend = response.kind === 'questions' && answersConfirm(response.answers)
+        && ((!!toolRowId && isOutboundConfirmationTool(storedToolCall(recentRows, toolCallId, decodeCol)?.name)) || outboundHoldOfSession(sessionKey));
+      if (confirmsASend && !(await isVerifiedPerson(req, db))) {
         return json(personOnlyBody("confirming a mail or a Google write"), 403);
       }
       // And in the timeline of the turn that asked, if it still writes: its
@@ -263,7 +265,7 @@ export function createToolResponseRoutes(
         // panel delivers the answer, never an approval. Best effort: the answer is delivered anyway.
         const approveNamedCards = async (): Promise<CardApprovalOutcome[]> => {
           const approve = ctx.approveCardAsPerson;
-          if (!asked || !approve || !isVerifiedPerson(req, db)) return [];
+          if (!asked || !approve || !(await isVerifiedPerson(req, db))) return [];
           const outcomes: CardApprovalOutcome[] = [];
           for (const a of approvalsInAnswer(asked.args, answers)) {
             try { outcomes.push(await approve({ taskId: a.taskId, content: approvalComment(a, topic?.name), sessionKey })); }

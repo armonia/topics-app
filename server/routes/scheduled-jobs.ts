@@ -48,7 +48,13 @@ export function createScheduledJobsRouter(
     try {
       if (parts.length === 0) {
         if (method === "GET") return json({ jobs: jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined }), ...state() });
-        if (method === "POST") { const input = await body(req); await checkModel(input); return json(jobs.create(input), 201); }
+        if (method === "POST") {
+          const input = await body(req);
+          // What runs by itself runs unseen: a job nobody verified is born off, and the person switches it on.
+          if (!(await isVerifiedPerson(req, ctx.db))) input.enabled = false;
+          await checkModel(input);
+          return json(jobs.create(input), 201);
+        }
         return null;
       }
       if (parts[0] === "starts" && parts.length === 2 && method === "POST") {
@@ -63,7 +69,7 @@ export function createScheduledJobsRouter(
         if (method === "PATCH") {
           const input = await body(req);
           // Switching a job ON is a control on the agents: what runs by itself runs unseen.
-          if (input.enabled === true && !isVerifiedPerson(req, ctx.db)) return json(personOnlyBody("switching a scheduled job on"), 403);
+          if (input.enabled === true && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("switching a scheduled job on"), 403);
           await checkModel(input); return json(jobs.update(id, input));
         }
         if (method === "DELETE") { jobs.remove(id); return json({ ok: true }); }
