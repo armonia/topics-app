@@ -8,7 +8,7 @@
 
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
-import { PERSON_SIGNATURE_HEADER, personSignatureHeader } from './personKey';
+import { PERSON_SIGNATURE_HEADER, enrollPersonKey, personSignatureHeader } from './personKey';
 
 // The data server (Bun) serves HTTPS/WSS with a local-CA ("Armonia Local CA")
 // certificate. WKWebView (the Tauri shell's engine) refuses that cert, so the
@@ -206,4 +206,6 @@ export function installNetShim(): void {
     }
     window.EventSource = ShimmedEventSource as typeof EventSource;
   }
+  // Hand the server the public half of the person's signing key (first one wins).
+  void enrollPersonKey(apiFetch);
 }
