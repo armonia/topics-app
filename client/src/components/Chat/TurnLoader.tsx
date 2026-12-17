@@ -42,7 +42,8 @@ export function TurnLoader({
       {...rest}
     >
       {icon}
-      <span className={phraseClassName} data-testid="turn-phrase">{phrase}</span>
+      {/* nowrap + shrink-0: the numbers on the right change width every second, and a phrase allowed to wrap flips the row between one and two lines, which moves the whole chat under the reader. The tool text is the one that truncates. */}
+      <span className={`${phraseClassName} shrink-0 whitespace-nowrap`} data-testid="turn-phrase">{phrase}</span>
       {tool && (
         <span className="min-w-0 truncate text-app-text-muted" data-testid="turn-running-tool" title={tool}>
           {runningLabel ?? 'Esegue:'} {tool}
