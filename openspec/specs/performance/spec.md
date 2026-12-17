@@ -1193,6 +1193,31 @@ reset the count: the silence of a sleeping machine is not a mute server.
 - **GIVEN** a mute tick followed by a gap of thirty minutes
 - **THEN** the count SHALL start again and no restart SHALL be requested
 
+### Requirement: LOOPLAG-04 - The stall time of a log SHALL be summed per profile
+
+A script SHALL read a server log and sum the ms of the `[LAG]` lines per profile,
+pairing each with the `[LAG-PROFILE]` line of the same instant and mapping its
+`under:` frames onto the known profiles (dispatcher, route, keep-awake/vacuum,
+topic update, ...), heaviest first. A specific profile SHALL win over the route
+table every request runs under. The topics router SHALL have a profile of its
+own, apart from the other routes, below the specific ones (the topic update
+runs under it and keeps its name). It SHALL leave out of the sums, and count apart,
+the lines above a load ceiling (default 24), the stalls under a minimum (default
+1 s) and sleep: a stall of 10 s or more that burned under 2% of it in CPU is the
+machine asleep, not the server. Over a `--since`/`--until` window it SHALL print
+how many real stalls remain; zero over an awake hour is the pass.
+
+On 16/12/2026 the cures were chosen from the share of a frame in one profile;
+the weight of a profile is the time it held the loop over the day.
+
+#### Scenario: a lid closed
+- **GIVEN** a `[LAG]` line of 305 s that burned almost no CPU
+- **THEN** it SHALL count as sleep and SHALL NOT enter any profile's sum
+
+#### Scenario: an hour with no real stall
+- **GIVEN** a window whose stalls are all sleep, overload or under 1 s
+- **THEN** the script SHALL report zero real stalls
+
 ### Requirement: TABSWITCH-01 — A switch to a resident pane is final on its first frame
 
 A pane kept alive behind another tab (mounted, `display: none`) SHALL show its
@@ -1467,6 +1492,77 @@ the 88 `[DB-SLOW]` lines of the day. With the indexes of migration 2026102412000
 - **GIVEN** the schema of all migrations, without statistics
 - **WHEN** the planner explains each of the six reads
 - **THEN** each plan SHALL name its partial index and none SHALL scan `tasks`
+
+### Requirement: DBSLOW-04 — The memory queue reads only the cards waiting for memory
+
+The snapshot of the memory queue, rebuilt after every dispatcher tick and every
+run that ends, SHALL ask the board feed only for the cards parked on memory, by
+id, and SHALL NOT hydrate every todo root of every board. With no card waiting
+the id set SHALL be empty and the feed SHALL answer it without a query. A narrow
+read that fails SHALL give an empty queue, as an unavailable feed always did.
+
+On 16/12/2026 the `[LAG-PROFILE]` lines of the stalls at load1 6-63 named
+`notifyMemoryQueue -> list -> all` under the dispatcher tick, over a second each
+under CPU contention, to keep the few cards waiting for memory.
+
+#### Scenario: one card waits for memory
+- **GIVEN** three queued todo cards, one of them parked on memory
+- **WHEN** the snapshot is rebuilt
+- **THEN** the feed SHALL be asked once, for that card's id only, and the queue SHALL hold it
+
+#### Scenario: nobody waits
+- **WHEN** no card is parked on memory
+- **THEN** the feed SHALL receive an empty id set and the queue SHALL be empty
+
+### Requirement: DBSLOW-05 — Changing one topic reads that topic, not all of them
+
+`PATCH /api/topics/:id` SHALL read the topic it changes by id and SHALL NOT
+rebuild every topic with its relations. The check that refuses to put a topic
+under itself or under one of its descendants SHALL walk the `parent_id` column
+only, one row per level, and SHALL stop on a cycle already in the data. An
+unknown id SHALL still answer 404, and the broadcast after the change SHALL
+carry the topic as before.
+
+On 16/12/2026 `loadTopics` in `topics-update.ts:50` was in the profiles of the stalls
+at load1 6-63: the PATCH rebuilt every topic, about 470 ms in production, to
+change one.
+
+#### Scenario: a rename
+- **GIVEN** a full topic load that throws
+- **WHEN** a topic is renamed
+- **THEN** the PATCH SHALL answer 200 and broadcast the renamed topic
+
+#### Scenario: nesting under a descendant
+- **WHEN** a topic is moved under its own grandchild, or under itself
+- **THEN** the PATCH SHALL refuse it, and a legal move SHALL pass
+
+### Requirement: DBSLOW-06 — The topics routes build only what they send
+
+`GET /api/topics` and `GET /api/topics?archived=1` SHALL build the list shape in
+the SQL: no `system_prompt` and no `browser_state` read, `hasSystemPrompt` from
+the row header, and no lazy prompt left on the topic for whoever drops the
+field to read back one row at a time. The live list SHALL read the relations
+(links, context files, pins, disabled sources, forks, sub-agents) of the live
+topics only. Creating a topic, and resuming a CLI session as one, SHALL take
+`sortOrder` from a count, not from building every topic; the bulk archive of a
+project SHALL read that project's topics only; the project lookups of the
+topics routes SHALL read the `project_path` column, not whole topics.
+
+On 16/12/2026 the router of the topics routes over `loadTopics` was the
+heaviest profile after the wake-up: 7.1 s over the 11 real stalls. The archive
+list read the prompt of each of its rows through the lazy getter it was
+dropping (36 ms against 16 ms for 3,000 topics at rest), the live list read
+the archive's relations (3 ms against 0.4 ms), the create built every topic to
+count them (14 ms against 0.1 ms).
+
+#### Scenario: the archive list
+- **WHEN** the archive list is asked for
+- **THEN** no topic of it SHALL carry a prompt getter, and a topic with a prompt SHALL say `hasSystemPrompt`
+
+#### Scenario: a new chat
+- **GIVEN** a full topic load that throws
+- **WHEN** a topic is created, or a project's topics are archived in bulk
+- **THEN** the route SHALL answer as before
 
 ### Requirement: STREAMB-04 — A streamed chunk costs the block being written, not the message
 
