@@ -32,7 +32,7 @@ export function childBasis(estimateMs: number | undefined, historyMs: number[] |
 export function workLine(tr: Translate, i: WorkLineInput): string {
   const parts: string[] = [];
   const c = taskCountdown({ basis: i.basis ?? null, elapsedMs: i.elapsedMs, stepsDone: i.stepsDone, stepsTotal: i.stepsTotal });
-  if (c) parts.push(countdownText(tr, c));
+  if (c) parts.push(countdownText(tr, c, i.elapsedMs));
   if (i.weight) {
     const w = sessionWeight({ ...i.weight });
     if (w.percent != null && w.usedTokens != null) parts.push(tr('workLine.context', { approx: w.estimated ? '≈ ' : '', pct: w.percent, used: fmtTok(w.usedTokens) }));
