@@ -8,12 +8,13 @@
  *        The agents' `move_chat` tool: `:sessionKey` is the caller, as on
  *        every `/api/sessions/:key/agents/*` route. Daemon token required.
  *   GET|PUT /api/sessions/:sessionKey/move-grant  {granted}
- *        A person lets a session move chats that are not its own. An agent
- *        credential is refused: an agent never grants itself.
+ *        A person lets a session move chats that are not its own. Only the
+ *        person's signature (`resolveRequestSigner`) grants: an agent never grants itself.
  */
 import { existsSync, statSync } from "node:fs";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import { agentAuthOk } from "../lib/agent-auth";
+import { resolveRequestSigner } from "../lib/request-signer";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { hasMoveGrant, moveChat, setMoveGrant, type ChatDestination, type ChatMoveDeps, type MoveActor } from "../lib/chat-move";
@@ -70,6 +71,9 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
             return json({ error: "an agent names its own session: callerSessionKey (string) is required", code: "caller_required" }, 400);
           }
           actor = { kind: "agent", sessionKey: body.callerSessionKey };
+        } else if (resolveRequestSigner(req, db).kind !== "human") {
+          // No valid agent token and no person's signature: an agent's bare curl. It used to move any chat as a person.
+          return json({ error: "a person's move comes from the interface; an agent uses its credential", code: "person_only" }, 403);
         }
         return answer(actor, decodeURIComponent(byTopic.id), to);
       }
@@ -88,7 +92,9 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
     if (grant && (method === "GET" || method === "PUT")) {
       const sessionKey = decodeURIComponent(grant.sessionKey);
       if (method === "GET") return json({ sessionKey, granted: hasMoveGrant(db, sessionKey) });
-      if (agentAuthOk(req)) return json({ error: "only a person can let a session move chats", code: "grant_forbidden" }, 403);
+      // Only the person's signature grants: an agent credential is refused, and so is a request
+      // with no credential and no interface mark (an agent's bare curl), which used to pass.
+      if (resolveRequestSigner(req, db).kind !== "human") return json({ error: "only a person can let a session move chats", code: "grant_forbidden" }, 403);
       const body = ((await readJSON(req).catch(() => null)) ?? {}) as Record<string, unknown>;
       if (typeof body.granted !== "boolean") return json({ error: "granted (boolean) is required" }, 400);
       setMoveGrant(db, sessionKey, body.granted, "human");
