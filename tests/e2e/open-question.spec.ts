@@ -74,14 +74,14 @@ test.describe("Open question pinned in chat", () => {
 
     await openChat(page, chatPage);
     const questions = page.getByTestId("open-question");
-    await expect(page.getByText("filler 19:")).toBeInViewport({ timeout: 15_000 });
+    await expect(page.getByTestId("virtuoso-item-list").getByText("filler 19:")).toBeInViewport({ timeout: 15_000 });
     await expect(questions).toHaveCount(2, { timeout: 10_000 });
     await expect(questions.first()).toBeInViewport();
     await expect(questions.last()).toBeInViewport();
 
     await page.reload();
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
-    await expect(page.getByText("filler 19:")).toBeInViewport({ timeout: 15_000 });
+    await expect(page.getByTestId("virtuoso-item-list").getByText("filler 19:")).toBeInViewport({ timeout: 15_000 });
     await expect(questions.first()).toBeInViewport({ timeout: 10_000 });
     await expect(questions.first()).toContainText("Which database should I use?");
     await page.screenshot({ path: "test-results/open-question-1440.png" });
