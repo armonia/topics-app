@@ -15,8 +15,12 @@ type RunGit = (cwd: string, args: string[], opts?: GitRunEnv) => Promise<GitRunR
 export interface AttributionViolation {
   sha: string;
   why: string;
-  /** `trailer` = the message credits an assistant; `author` = a foreign author (fixable by re-signing). */
-  kind: "trailer" | "author";
+  /**
+   * `trailer` = the message credits an assistant; `assistant` = the author is an
+   * assistant identity (fixable by re-signing); `author` = any other foreign
+   * author, a real person included (never re-signed: that would forge authorship).
+   */
+  kind: "trailer" | "assistant" | "author";
 }
 
 const FIELD = "\u001f";
@@ -24,6 +28,14 @@ const RECORD = "\u001e";
 
 /** `Co-Authored-By: <an assistant>` and the "Generated with" footer. */
 const ASSISTANT_TRAILER = /^\s*(co-authored-by:.*(claude|anthropic)|.*generated with \[?claude)/im;
+
+/** Author emails the land may re-sign as the repo identity; override with a comma-separated list. */
+const DEFAULT_ASSISTANT_EMAILS = "noreply@anthropic.com";
+
+export function assistantAuthorEmails(raw: string | undefined = process.env.TOPICS_ASSISTANT_AUTHOR_EMAILS): Set<string> {
+  const list = (raw?.trim() ? raw : DEFAULT_ASSISTANT_EMAILS).split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return new Set(list);
+}
 
 function norm(s: string): string {
   return s.trim().toLowerCase();
@@ -52,6 +64,7 @@ export async function findAttributionViolations(
   );
   if (log.code !== 0) return null;
 
+  const assistants = assistantAuthorEmails();
   const out: AttributionViolation[] = [];
   for (const record of log.stdout.split(RECORD)) {
     const [sha, an, ae, body] = record.trim().split(FIELD);
@@ -64,7 +77,8 @@ export async function findAttributionViolations(
     const foreignEmail = identity.email !== "" && norm(ae ?? "") !== identity.email;
     const foreignName = identity.email === "" && identity.name !== "" && norm(an ?? "") !== identity.name;
     if (foreignEmail || foreignName) {
-      out.push({ sha: short, why: `l'autore è '${an} <${ae}>', non l'identità del repo`, kind: "author" });
+      const kind = assistants.has(norm(ae ?? "")) ? "assistant" : "author";
+      out.push({ sha: short, why: `l'autore è '${an} <${ae}>', non l'identità del repo`, kind });
     }
   }
   return out;
@@ -99,6 +113,7 @@ export async function resignBranchCommits(
     exclude.length ? { stdin: excludeStdin(exclude) } : undefined,
   );
   if (list.code !== 0) return null;
+  const assistants = assistantAuthorEmails();
   const mapped = new Map<string, string>();
   for (const sha of list.stdout.split("\n").map((l) => l.trim()).filter(Boolean)) {
     const meta = await runGit(repoPath, ["log", "-1", `--format=%T${FIELD}%P${FIELD}%ae${FIELD}%aI${FIELD}%cI`, sha]);
@@ -108,7 +123,7 @@ export async function resignBranchCommits(
     if (msg.code !== 0 || !tree) return null;
     const oldParents = (parents ?? "").split(" ").filter(Boolean);
     const newParents = oldParents.map((p) => mapped.get(p) ?? p);
-    const foreign = norm(ae ?? "") !== norm(identity.email);
+    const foreign = assistants.has(norm(ae ?? ""));
     if (!foreign && newParents.every((p, i) => p === oldParents[i])) continue;
     const made = await runGit(
       repoPath,
@@ -131,7 +146,7 @@ export async function resignBranchCommits(
 }
 
 /**
- * The land's check with its safety net: only a foreign AUTHOR (a node signing as
+ * The land's check with its safety net: only an AUTHOR that is an assistant identity (a node signing as
  * itself) is re-signed with the repo identity, then read again. A trailer is never
  * fixed here: that stays the agent's to rewrite.
  */
@@ -144,7 +159,7 @@ export async function findOrResignViolations(
 ): Promise<{ violations: AttributionViolation[] | null; newTip?: string }> {
   const range = `${base}..${branch}`;
   const violations = await findAttributionViolations(repoPath, range, exclude, runGit);
-  if (!violations || violations.length === 0 || !violations.every((v) => v.kind === "author")) return { violations };
+  if (!violations || violations.length === 0 || !violations.every((v) => v.kind === "assistant")) return { violations };
   const name = (await runGit(repoPath, ["config", "user.name"])).stdout.trim();
   const email = (await runGit(repoPath, ["config", "user.email"])).stdout.trim();
   const newTip = await resignBranchCommits(repoPath, branch, range, exclude, { name, email }, runGit);

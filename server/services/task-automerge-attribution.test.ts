@@ -3,6 +3,7 @@
  */
 import { describe, test, expect } from "bun:test";
 import { createTaskAutoMerge, landFallout } from "./task-automerge";
+import { assistantAuthorEmails } from "./land-attribution-gate";
 import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -70,6 +71,27 @@ describe("land attribution gate", () => {
       rmSync(repo, { recursive: true, force: true });
     }
   }, TIMEOUT);
+
+  test("a real person's commit is never re-signed: the land refuses it as a foreign author", async () => {
+    const repo = repoWithBranch("add work", "Collega <collega@example.test>");
+    try {
+      const before = git(repo, "rev-parse", "main");
+      const tip = git(repo, "rev-parse", "topics/feature");
+      const res = await land(repo).tryMerge("t-5", "Feature");
+      expect(res.status).toBe("skipped");
+      if (res.status !== "skipped") return;
+      expect(res.code).toBe("attribution");
+      expect(git(repo, "rev-parse", "main")).toBe(before);
+      expect(git(repo, "rev-parse", "topics/feature")).toBe(tip);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }, TIMEOUT);
+
+  test("the assistant author list defaults to one address and is configurable", () => {
+    expect([...assistantAuthorEmails("")]).toEqual(["noreply@anthropic.com"]);
+    expect([...assistantAuthorEmails(" A@x.test, b@x.test ")]).toEqual(["a@x.test", "b@x.test"]);
+  });
 
   test("a clean branch lands", async () => {
     const repo = repoWithBranch("add work");
