@@ -82,4 +82,12 @@ describe("open questions", () => {
   test("a session with no topic is refused", async () => {
     expect((await call("POST", "/api/sessions/topic:zzzzzzzz/open-questions", { question: "A?" })).status).toBe(404);
   });
+
+  test("the bell reads every open question of every chat in one list", async () => {
+    db.run("INSERT INTO topics (id, session_key) VALUES ('t2', 'topic:bbbbbbbb')");
+    await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "A?" });
+    await call("POST", "/api/sessions/topic:bbbbbbbb/open-questions", { question: "B?" });
+    const all = (await call("GET", "/api/open-questions")).body.questions as Array<{ topicId: string }>;
+    expect(all.map((q) => q.topicId).sort()).toEqual(["t1", "t2"]);
+  });
 });

@@ -35,6 +35,9 @@ test.describe("Open question pinned in chat", () => {
 
   test.beforeEach(async ({ request }) => {
     await resetPaneStore(request, [topicId]);
+    // Each test starts with no open question left by the one before.
+    const left = await (await request.get(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`)).json();
+    for (const q of left.questions ?? []) await request.delete(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions/${q.id}`);
   });
 
   async function openChat(page: Page, chatPage: { messageInput: Locator }) {
@@ -117,5 +120,90 @@ test.describe("Open question pinned in chat", () => {
     await expect(options.last()).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: "test-results/open-question-390-open.png" });
+  });
+
+  async function stubChat(page: Page): Promise<string[]> {
+    const sent: string[] = [];
+    await page.route(/\/api\/chat$/, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      sent.push(String(route.request().postDataJSON()?.message ?? route.request().postData() ?? ""));
+      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" });
+    });
+    return sent;
+  }
+
+  const pose = (request: APIRequestContext, question: string, options: { label: string }[] = [{ label: "Yes" }, { label: "No" }]) =>
+    request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, { data: { question, options } });
+
+  /** @covers OPENQ-02 */
+  test("a free answer in the Other field reaches the agent and clears the question", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-02" });
+    const sent = await stubChat(page);
+    expect((await pose(request, "How should we name the module?")).status()).toBe(201);
+    await openChat(page, chatPage);
+    const question = page.getByTestId("open-question").first();
+    await expect(question).toBeVisible({ timeout: 10_000 });
+    await question.getByTestId("open-question-other").fill("call it harbor");
+    await question.getByTestId("open-question-other").press("Enter");
+    await expect(page.getByTestId("open-question")).toHaveCount(0, { timeout: 10_000 });
+    expect(sent.at(-1)).toContain("call it harbor");
+    await page.setViewportSize({ width: 390, height: 844 });
+  });
+
+  /** @covers OPENQ-03 */
+  test("composer messages leave the question open; the strip answer cites it", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-03" });
+    const sent = await stubChat(page);
+    expect((await pose(request, "Ship it today?")).status()).toBe(201);
+    await openChat(page, chatPage);
+    const question = page.getByTestId("open-question");
+    await expect(question).toHaveCount(1, { timeout: 10_000 });
+    for (const text of ["first note", "second note"]) {
+      await chatPage.messageInput.fill(text);
+      await chatPage.messageInput.press("Enter");
+    }
+    await expect.poll(() => sent.length).toBeGreaterThanOrEqual(2);
+    await expect(question).toHaveCount(1);
+    await question.getByTestId("open-question-option").filter({ hasText: "Yes" }).click();
+    await expect(question).toHaveCount(0, { timeout: 10_000 });
+    expect(sent.at(-1)).toContain("Ship it today?");
+    expect(sent.at(-1)).toMatch(/domanda aperta|open question/);
+  });
+
+  /** @covers OPENQ-04 */
+  for (const width of [390, 1440]) {
+    test(`ten questions fold into one row at ${width}`, async ({ page, request, chatPage }) => {
+      test.info().annotations.push({ type: "spec", description: "OPENQ-04" });
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      for (let i = 0; i < 10; i++) expect((await pose(request, `Question number ${i}?`)).status()).toBe(201);
+      await openChat(page, chatPage);
+      const summary = page.getByTestId("open-questions-summary");
+      await expect(summary).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId("open-question")).toHaveCount(0);
+      const folded = page.getByTestId("open-questions-folded");
+      expect((await folded.boundingBox())!.height).toBeLessThanOrEqual(48);
+      await page.screenshot({ path: `test-results/open-question-${width}-ten-closed.png` });
+      await summary.click();
+      await expect(page.getByTestId("open-question")).toHaveCount(10);
+      await page.screenshot({ path: `test-results/open-question-${width}-ten-open.png` });
+    });
+  }
+
+  /** @covers OPENQ-05 */
+  test("the bell lists the question with its chat and answering there empties the chat strip", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-05" });
+    const sent = await stubChat(page);
+    expect((await pose(request, "Which region?", [{ label: "EU" }, { label: "US" }])).status()).toBe(201);
+    await openChat(page, chatPage);
+    await expect(page.getByTestId("open-question")).toHaveCount(1, { timeout: 10_000 });
+    await page.getByTestId("inbox-button").click();
+    const row = page.getByTestId("inbox-panel").locator('[data-open-question]');
+    await expect(row).toHaveCount(1, { timeout: 10_000 });
+    await expect(row.getByTestId("bell-open-question-chat")).toContainText(topicName);
+    await page.screenshot({ path: "test-results/open-question-hub.png" });
+    await row.getByTestId("open-question-option").filter({ hasText: "EU" }).click();
+    await expect(row).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByTestId("open-question")).toHaveCount(0);
+    expect(sent.at(-1)).toContain("EU");
   });
 });

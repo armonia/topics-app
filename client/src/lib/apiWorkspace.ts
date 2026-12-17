@@ -641,6 +641,10 @@ export const goalApi = {
 };
 
 export const openQuestionApi = {
+  /** Every open question of every chat, for the bell. */
+  async listAll(): Promise<{ questions: OpenQuestion[] }> {
+    return request('/open-questions');
+  },
   async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
     return request(`/topics/${topicId}/open-questions`);
   },

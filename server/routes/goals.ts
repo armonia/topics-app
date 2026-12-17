@@ -25,6 +25,7 @@ import {
 import {
   askOpenQuestion,
   closeOpenQuestion,
+  listAllOpenQuestions,
   listOpenQuestions,
   normalizeOptions,
 } from "../services/open-questions";
@@ -86,6 +87,9 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
     // POST .../:qid/answer (the client also sends the answer as a chat message,
     // which is what reaches the agent); the agent asks and withdraws by session key.
     {
+      if (pathname === "/api/open-questions" && method === "GET") {
+        return json({ questions: listAllOpenQuestions(db) });
+      }
       const listParams = matchRoute(pathname, "/api/topics/:id/open-questions");
       if (listParams && method === "GET") {
         return json({ questions: listOpenQuestions(db, listParams.id) });

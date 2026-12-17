@@ -3,7 +3,7 @@
  * Read once, then kept live by `open-questions:updated`; the rows live on the
  * server, so a reload or a restart finds them again.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { OpenQuestion, WSMessage } from '../types';
 import { openQuestionApi } from '../lib/api';
 
@@ -34,13 +34,5 @@ export function useOpenQuestions(
     });
   }, [onMessage, topicId]);
 
-  const resolve = useCallback(
-    async (questionId: string) => {
-      if (!topicId) return;
-      await openQuestionApi.resolve(topicId, questionId);
-    },
-    [topicId],
-  );
-
-  return { questions, resolve };
+  return { questions };
 }

@@ -54,6 +54,14 @@ export function listOpenQuestions(db: Database, topicId: string): OpenQuestion[]
   return rows.map(mapRow);
 }
 
+/** Every open question of every chat, oldest first: what the hub lists. */
+export function listAllOpenQuestions(db: Database): OpenQuestion[] {
+  const rows = db
+    .prepare("SELECT * FROM open_questions WHERE status = 'open' ORDER BY created_at ASC, rowid ASC")
+    .all() as Record<string, unknown>[];
+  return rows.map(mapRow);
+}
+
 export function askOpenQuestion(
   db: Database,
   input: { topicId: string; question: string; options: OpenQuestionOption[] },
