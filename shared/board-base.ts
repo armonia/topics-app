@@ -333,6 +333,14 @@ export const VERSION_BUMP_RULE =
   "A VERSION BUMP IS ONE COMMAND, never the files by hand: the name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, `bun run bump sync` to realign). ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing.";
 
 /**
+ * spec-flow D24 (KANBAN-WORK-REF-01): work enters from a requirement. The CI `gates` job runs
+ * `spec-flow check-work-ref` on every pull request and merge group, so this line only says what
+ * that check wants; the check itself is the rule. Kept short: the kickoff has a byte ceiling.
+ */
+export const WORK_REF_RULE =
+  "WITH `openspec/`, end every commit message with `Req: <ID>` (a `### Requirement:`) or `Change: <name>` (an `openspec/changes/` folder): CI refuses work without one. None fits: write the requirement first.";
+
+/**
  * A card's acceptance bar (`tasks.bar`) as an AGENT reads it: in the kickoff, in
  * `get_task` and `get_global_task`, in what a node receives. One string, so it
  * meets the same words in the brief and when it reads the card again.
