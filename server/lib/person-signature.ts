@@ -22,7 +22,7 @@ import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
 /** A signature older (or newer) than this is a replay, not a gesture. */
-export const SIGNATURE_WINDOW_MS = 60_000;
+const SIGNATURE_WINDOW_MS = 60_000;
 
 const ED25519_KEY_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
@@ -33,7 +33,7 @@ export function personKeyPath(home: string = topicsHome()): string {
 }
 
 /** The exact bytes the app signs: method, path without query, timestamp. */
-export function signedPayload(method: string, pathname: string, ts: number | string): string {
+function signedPayload(method: string, pathname: string, ts: number | string): string {
   return `${method.toUpperCase()}\n${pathname}\n${ts}`;
 }
 
@@ -59,7 +59,7 @@ function checkSignature(key: KeyObject, payload: string, signatureBase64: string
   try { return verify(null, Buffer.from(payload), key, Buffer.from(signatureBase64, "base64")); } catch { return false; }
 }
 
-export function personSignatureState(req: Request, home: string = topicsHome(), now: number = Date.now()): SignatureState {
+function personSignatureState(req: Request, home: string = topicsHome(), now: number = Date.now()): SignatureState {
   const enrolled = enrolledKey(home);
   if (!enrolled) return "not-enrolled";
   const header = req.headers.get(PERSON_SIGNATURE_HEADER)?.trim();
@@ -85,7 +85,7 @@ export function isVerifiedPerson(req: Request, db: Database | null | undefined, 
 }
 
 /** The 403 an agent gets on a reserved action: says why, and what is open to it instead. */
-export const PERSON_ONLY_CODE = "person_only";
+const PERSON_ONLY_CODE = "person_only";
 export function personOnlyBody(what: string): { error: string; code: string } {
   return { error: `${what} is a control on the agents: only the person can do it, from the Topics app. An agent cannot, with any header`, code: PERSON_ONLY_CODE };
 }

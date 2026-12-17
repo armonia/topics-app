@@ -14,7 +14,7 @@ import { closeDatabase, getDatabase, initDatabase } from "../db";
 import type { AppContext, RouteHandler } from "../types";
 import { createChatMoveRoutes } from "./chat-move";
 import { createPersonKeyRoutes } from "./person-key";
-import { enrollPersonKey, isVerifiedPerson, personKeyPath, personSignatureState, PERSON_SIGNATURE_HEADER, signedPayload } from "../lib/person-signature";
+import { enrollPersonKey, isVerifiedPerson, personKeyPath, PERSON_SIGNATURE_HEADER } from "../lib/person-signature";
 
 const AGENT_TOKEN = "d".repeat(64);
 const INTERFACE = { "X-Topics-Action-Origin": "interface" };
@@ -27,6 +27,16 @@ function newKey(): { privateKey: KeyObject; raw: string } {
   // The last 32 bytes of the SPKI DER are the raw key the app registers.
   const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
   return { privateKey, raw };
+}
+
+/** The wire contract the app signs: method, path without query, time. */
+const signedPayload = (method: string, path: string, ts: number) => `${method.toUpperCase()}\n${path}\n${ts}`;
+
+/** What the server makes of a request: valid, missing or invalid, read through its public verdict. */
+function personSignatureState(req: Request, home: string): "valid" | "missing" | "invalid" {
+  const marked = new Request(req, { headers: { ...Object.fromEntries(req.headers), ...INTERFACE } });
+  if (isVerifiedPerson(marked, getDatabase(), home)) return "valid";
+  return req.headers.get(PERSON_SIGNATURE_HEADER) ? "invalid" : "missing";
 }
 
 function signHeader(key: KeyObject, method: string, path: string, ts: number = Date.now()): Record<string, string> {
