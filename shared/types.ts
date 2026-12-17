@@ -376,6 +376,16 @@ export interface ToolGrant {
   createdBySession: string | null;
 }
 
+/**
+ * One card an `ask_user_question` option names, as the panel shows it (card be52a064): the title
+ * only for a card of the chat's own board, so an option cannot read cards across boards.
+ */
+export interface ApprovableCardView {
+  taskId: string;
+  verdict: "approvable" | "not_found" | "not_in_review" | "other_project";
+  title?: string;
+}
+
 export interface AskUserQuestionItem {
   question: string;
   /** Short label, ≤ 12 chars by SDK convention. */
@@ -402,6 +412,12 @@ export interface AskUserQuestionItem {
      * onora la prima e ignora le altre — meglio un consiglio solo che tre.
      */
     recommended?: boolean;
+    /**
+     * Board cards that picking this option approves (`ask_user_question`, card 0f97cbaa). The
+     * panel lists them under the option, title and link, before the click (card be52a064): a
+     * label like "Sì, prosegui" alone does not say what it approves.
+     */
+    approve_task_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
