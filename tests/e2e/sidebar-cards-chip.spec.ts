@@ -97,7 +97,7 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
   const cardIds: string[] = [];
   try {
     await resetPaneStore(request, [parent.id, child.id]);
-    const moved = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { data: { parent: parent.id } });
+    const moved = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { parent: parent.id } });
     expect(moved.ok(), await moved.text()).toBe(true);
     for (const text of ["E2E card uno", "E2E card due"]) {
       const res = await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, {
