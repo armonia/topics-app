@@ -19,6 +19,8 @@ import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capa
 import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
 import { cardLiveTreeGB, cardMemPeakGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { cardLiveWeights } from "../lib/card-live-weight";
+import { heavyCheckQueue } from "../services/heavy-check-queue";
 import { machineCores } from "../lib/machine-cores";
 import { worktreeRealDirt } from "../services/task-automerge";
 import { branchStatusFromRepo, worktreeDiffStat } from "../services/branch-status";
@@ -205,6 +207,19 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     },
     cardCheckPeakGB: cardMemPeakGB,
     cardLiveTreeGB,
+    // The live weight of the card's session (sampled on the governor's beat)
+    // and the burst its local checks are measured to add: the admission's
+    // reserve is these two measures, not a price (MACHINE-38).
+    cardLiveGB: (taskId) => {
+      const w = cardLiveWeights.get(taskId);
+      return w ? { nowGB: w.memMB / 1024, peakGB: w.peakMB / 1024 } : null;
+    },
+    cardCheckBurstGB: (taskId) => {
+      const task = dispatcherSvc.get(taskId)?.task;
+      const board = task?.projectId ? dispatcherSvc.getBoardSettings(task.projectId) : null;
+      const burst = heavyCheckQueue.localBurstGB(board?.reviewChecks ?? []);
+      return burst ?? cardMemPeakGB(taskId);
+    },
     ...dispatchMemoryInputs,
     // Corse di check pre-review in volo: ogni barra vale uno slot nel freno.
     // Letto dalla closure: il checksGate nasce dentro `createTasksRouter`, che e'

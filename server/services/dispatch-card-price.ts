@@ -94,6 +94,22 @@ export function createCardPrices(deps: {
    * excludes these pages, so the reserve must not charge them a second time.
    */
   observedGB?(taskId: string): number | null;
+  /**
+   * The card's live weight (`card-live-weight.ts`): what its whole session
+   * holds now and the most it held, in GB, or null while it was never read.
+   * A measured card reserves only the growth back to its own peak: what it
+   * holds now is already out of the kernel's available memory, and the peak
+   * is the most it showed it can take again.
+   */
+  liveGB?(taskId: string): { nowGB: number; peakGB: number } | null;
+  /**
+   * The memory the card's pre-review checks will take ON THIS MACHINE, in GB,
+   * measured per check (`heavy-check-queue.ts`): zero when every heavy check
+   * goes to the remote queue, the recorded peak of the light ones that stay.
+   * A measured card reserves the larger of its headroom to its peak and this
+   * burst; null = a check stays here unmeasured (`unknownBurstGB` then).
+   */
+  burstGB?(taskId: string): number | null;
 }) {
   const safeBoard = (projectId: string | null | undefined): CardPriceBoard | null => {
     if (!projectId) return null;
@@ -129,12 +145,36 @@ export function createCardPrices(deps: {
    * What the local turns in flight have reserved, each at the price of its own
    * board and for the whole life of the turn (`reservedCost` says why).
    */
+  /**
+   * A check that stays here unmeasured: the median of the check peaks this
+   * machine recorded (a measure), and only with none recorded the card's price.
+   */
+  function unknownBurstGB(taskId: string): number {
+    const peaks = safePeaks().filter((g) => Number.isFinite(g) && g > 0).sort((a, b) => a - b);
+    if (peaks.length > 0) return peaks[Math.floor(peaks.length / 2)]!;
+    let task: CardPriceTask | null | undefined = null;
+    try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
+    return priceFor(task?.projectId, task?.dispatchWeight);
+  }
+
   function reservedMemGB(launches: readonly (readonly [taskId: string, at: number])[], now: number): number {
-    // Per card: its price minus what ITS OWN tree already shows in the measure,
-    // never below zero and never credited to another card. A card with no
-    // measured tree keeps its full price.
+    // Per card: a card whose session was read reserves its headroom to its own
+    // peak, no price involved. A card not read yet (the first beat after its
+    // start) keeps its price minus what ITS OWN check tree already shows, never
+    // below zero and never credited to another card.
     let total = 0;
     for (const [taskId, at] of launches) {
+      let live: { nowGB: number; peakGB: number } | null = null;
+      try { live = deps.liveGB?.(taskId) ?? null; } catch { /* unmeasured: priced below */ }
+      if (live && Number.isFinite(live.nowGB) && Number.isFinite(live.peakGB) && live.peakGB > 0) {
+        // MEASURED: the true sum is already in the kernel's reading; reserve the headroom back to the
+        // observed peak, or the burst its local checks are measured to add on top, whichever is larger.
+        let burst: number | null = null;
+        try { burst = deps.burstGB?.(taskId) ?? null; } catch { /* no burst known: priced below */ }
+        if (burst == null || !Number.isFinite(burst)) burst = unknownBurstGB(taskId);
+        total += Math.max(0, live.peakGB - live.nowGB, burst);
+        continue;
+      }
       let task: CardPriceTask | null | undefined = null;
       try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
       const price = priceFor(task?.projectId, task?.dispatchWeight);

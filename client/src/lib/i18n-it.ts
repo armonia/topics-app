@@ -2154,6 +2154,8 @@ const IT: Dict = {
   'board.gauge.agentsOfMax': '{running} agent al lavoro, massimo {max}',
   'board.gauge.agentsNoLimit': '{running} agent al lavoro, nessun tetto',
   'board.gauge.agentsPlain': '{running} agent al lavoro',
+  'board.liveWeight.title': 'Misurato ora: {mem} (picco {peak}), CPU {cpu}, disco {disk}',
+  'board.liveWeight.total': '{n} card in volo pesano {mem} (picco {peak}); misurarle costa {cost} della CPU',
   'board.gauge.details': 'Dettagli',
   // THE ONE NUMBER (24/09): how busy the whole Mac is, the larger of CPU%
   // and memory%. {pctAl}/{pctIl} carry the number WITH its article, so the

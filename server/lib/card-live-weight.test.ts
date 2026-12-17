@@ -1,0 +1,86 @@
+/**
+ * THE LIVE WEIGHT LEDGER: memory, CPU and disk per card, and what measuring costs.
+ *
+ * @covers MACHINE-37
+ */
+import { describe, it, expect } from "bun:test";
+import { createCardLiveWeights } from "./card-live-weight";
+
+function ledger(disk: Record<number, number | null> = {}) {
+  let t = 1_000_000;
+  const l = createCardLiveWeights({ now: () => t, diskBytes: (pid) => disk[pid] ?? null });
+  return { l, disk, tick: (ms: number) => { t += ms; } };
+}
+
+describe("card live weights", () => {
+  it("keeps the current memory and the peak of each card", () => {
+    const { l, tick } = ledger();
+    l.record([{ taskId: "a", memMB: 500, cpuPct: 2, pids: [] }]);
+    tick(10_000);
+    l.record([{ taskId: "a", memMB: 300, cpuPct: 5, pids: [] }]);
+    const w = l.get("a")!;
+    expect(w.memMB).toBe(300);
+    expect(w.peakMB).toBe(500);
+    expect(w.cpuPct).toBe(5);
+    expect(w.peakCpuPct).toBe(5);
+    expect(w.samples).toBe(2);
+  });
+
+  it("disk is a rate from the per-pid counter deltas; unknown counters read null, never zero", () => {
+    const { l, disk, tick } = ledger({ 10: 1_000, 11: 5_000 });
+    l.record([{ taskId: "a", memMB: 100, cpuPct: null, pids: [10, 11] }]);
+    expect(l.get("a")!.diskBps).toBeNull();
+    tick(2_000);
+    disk[10] = 3_000; disk[11] = 9_000;
+    l.record([{ taskId: "a", memMB: 100, cpuPct: null, pids: [10, 11] }]);
+    expect(l.get("a")!.diskBps).toBe(3_000);
+    const { l: blind } = ledger();
+    blind.record([{ taskId: "b", memMB: 100, cpuPct: null, pids: [1] }]);
+    blind.record([{ taskId: "b", memMB: 100, cpuPct: null, pids: [1] }]);
+    expect(blind.get("b")!.diskBps).toBeNull();
+  });
+
+  it("a card that left the table stays readable for a while, then is forgotten", () => {
+    const { l, tick } = ledger();
+    l.record([{ taskId: "a", memMB: 400, cpuPct: 1, pids: [] }]);
+    tick(10_000);
+    l.record([]);
+    expect(l.list()).toHaveLength(0);
+    expect(l.get("a")!.peakMB).toBe(400);
+    tick(11 * 60_000);
+    l.record([]);
+    expect(l.get("a")).toBeNull();
+  });
+
+  it("the sampling cost is the mean CPU per reading over the interval, per core and per machine", () => {
+    const { l, tick } = ledger();
+    expect(l.cost(16).cpuMsPerSample).toBeNull();
+    l.noteCost(20);
+    tick(10_000);
+    l.noteCost(40);
+    const c = l.cost(16);
+    expect(c.samples).toBe(2);
+    expect(c.cpuMsPerSample).toBe(30);
+    expect(c.coreSharePct).toBeCloseTo(0.3, 6);
+    expect(c.machinePct).toBeCloseTo(0.3 / 16, 3);
+  });
+});
+
+describe("the sampler on the beat", () => {
+  it("reads the consumption, hands the cards to the ledger and records the CPU it took", async () => {
+    const { sampleCardLiveWeights } = await import("../services/card-live-sampler");
+    const { l } = ledger();
+    let reads = 0;
+    let calls = 0;
+    const cpu = ((prev?: NodeJS.CpuUsage) => (prev ? { user: 3000, system: 1000 } : { user: 0, system: 0 })) as (prev?: NodeJS.CpuUsage) => NodeJS.CpuUsage;
+    await sampleCardLiveWeights(
+      { read: async () => { reads++; return null as never; }, cardLoads: () => { calls++; return [{ taskId: "a", memMB: 420, cpuPct: 1, pids: [] }]; } },
+      l,
+      cpu,
+    );
+    expect(reads).toBe(1);
+    expect(calls).toBe(1);
+    expect(l.get("a")!.memMB).toBe(420);
+    expect(l.cost(1).cpuMsPerSample).toBe(4);
+  });
+});

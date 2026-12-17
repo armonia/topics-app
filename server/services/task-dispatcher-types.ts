@@ -151,6 +151,10 @@ export interface DispatcherDeps {
   cardCheckPeakGB?: (taskId: string) => number | null;
   /** What the card's own process tree holds now in GB (null: not measured). */
   cardLiveTreeGB?: (taskId: string) => number | null;
+  /** The card's whole session now and at its peak, in GB (`card-live-weight.ts`); null = never read. */
+  cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number } | null;
+  /** The memory the card's pre-review checks will add on THIS machine, in GB (`heavy-check-queue.ts`); null = a local check is unmeasured. */
+  cardCheckBurstGB?: (taskId: string) => number | null;
   /** Delete a worktree we created (called when its attempt is discarded — requeue/park/setup-fail). */
   deleteWorktree?: (worktreeId: string) => Promise<void>;
   /**

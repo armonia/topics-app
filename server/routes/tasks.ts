@@ -19,12 +19,12 @@
  */
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { homedir } from "node:os";
+import { cpus, homedir } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
 import { readableTaskIds, levelFor, meetsLevel } from "../lib/grants-query";
 import { resolvePrincipals } from "../lib/principals";
 import { liveAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
-import { budgetShare, capMode, PARKED_WAITED_OUT, type DispatchAdmission, type DispatchMemoryQueueSnapshot, type GlobalDispatchCap } from "../../shared/board";
+import { budgetShare, capMode, PARKED_WAITED_OUT, type CardLiveWeightsAnswer, type DispatchAdmission, type DispatchMemoryQueueSnapshot, type GlobalDispatchCap } from "../../shared/board";
 import { toFeedTask } from "../../shared/board-feed";
 import { selectTaskSessionPeek } from "../../shared/task-session-peek";
 import { parseTaskPatch, unapplicableFieldsBody } from "./task-patch";
@@ -101,6 +101,7 @@ import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support";
 import { WaitRefused } from "../mail/waits/store";
 import { parseRequires } from "../services/machine-capabilities";
+import { cardLiveWeights } from "../lib/card-live-weight";
 
 /** The mirror-card sign is reserved: only the node-run handoff may mint it, never a caller-chosen key. */
 function reservedKeyRejection(body: { idempotency_key?: unknown } | null): { error: string; code: string } | null {
@@ -285,10 +286,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       || pathname.startsWith("/api/orchestrator-sessions/")
       || pathname === "/api/system/dispatch-capacity"
       || pathname === "/api/dispatch/memory-queue"
+      || pathname === "/api/dispatch/live-weights"
       || pathname === "/api/dispatch/brakes"
       || pathname === "/api/dispatch/brakes/lift";
     if (identita?.role === "guest" && miePath) {
-      if (pathname === "/api/dispatch/memory-queue" || pathname === "/api/dispatch/brakes" || pathname === "/api/dispatch/brakes/lift") {
+      if (pathname === "/api/dispatch/memory-queue" || pathname === "/api/dispatch/live-weights" || pathname === "/api/dispatch/brakes" || pathname === "/api/dispatch/brakes/lift") {
         return json({ error: "dispatch data is not available to guests", code: "guest_forbidden" }, 403);
       }
       const deviceId = identita.deviceId;
@@ -397,10 +399,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     const isAllBoards = pathname.startsWith("/api/all-boards/");
     const isCapacity = pathname === "/api/system/dispatch-capacity";
     const isMemoryQueue = pathname === "/api/dispatch/memory-queue";
+    const isLiveWeights = pathname === "/api/dispatch/live-weights";
     const isBrakes = pathname === "/api/dispatch/brakes";
     const isBrakeLift = pathname === "/api/dispatch/brakes/lift";
     const isMailWaits = pathname === "/api/mail-waits" || pathname.startsWith("/api/mail-waits/");
-    if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
+    if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isLiveWeights && !isBrakes && !isBrakeLift) return null;
 
     const brakesBody = () => ({
       brakes: dispatchBrakes(),
@@ -426,6 +429,13 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       // one: a wall that holds no card (every card on Automatic found another
       // runtime) is a wall the chip does not name as a brake.
       return json(brakesBody());
+    }
+
+    // GET /api/dispatch/live-weights: what every card in flight weighs, measured
+    // on the dispatcher's beat, and the CPU that measuring costs (MACHINE-41).
+    if (isLiveWeights && method === "GET") {
+      const body: CardLiveWeightsAnswer = { cards: cardLiveWeights.list(), cost: cardLiveWeights.cost(cpus().length || 1), intervalMs: 10_000 };
+      return json(body);
     }
 
     // GET /api/dispatch/memory-queue — the dispatcher's read-only memory view.
