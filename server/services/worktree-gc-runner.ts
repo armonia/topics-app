@@ -435,37 +435,54 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   /** Worktrees locked by somebody other than Topics, as of the last read of git's lists. */
   let lockedByOthers = new Set<string>();
 
-  /** A live terminal or sub-agent has its working directory in or under this folder (as written or as git spells it). */
-  const liveCwdInside = (absPath: string): boolean => {
-    const check = (path: string): boolean => {
-      try {
-        const since = new Date(Date.now() - SUBAGENT_GRACE_MS).toISOString();
-        const kids = deps.db.prepare(
-          "SELECT cwd FROM subagents WHERE state = 'running' OR ended_at IS NULL OR ended_at > ?",
-        ).all(since) as { cwd: string }[];
-        if (anyInsideDir(kids.map((k) => k.cwd), path, platform)) return true;
-      } catch { /* table absent in old hosts: nothing to protect */ }
-      return anyInsideDir(deps.liveCwds?.() ?? [], path, platform);
-    };
-    return check(absPath) || check(canonicalPath(absPath));
+  /**
+   * What a synchronous burst of questions would otherwise re-read per folder:
+   * the sub-agent cwds and the row index. `[LAG]` 17/12/2026 (card 63b071f3):
+   * the cap and root passes asked `busyInside` once per worktree, and each ask
+   * ran one SQL query twice plus a realpath of EVERY row, a quadratic walk of
+   * seconds on the loop. The memo lives until the end of the current
+   * microtask checkpoint, so a burst shares one read and nothing is ever
+   * stale across an `await`.
+   */
+  let burst: { kids?: string[]; index?: { exact: Map<string, string>; canon: Map<string, string> } } | null = null;
+  const inBurst = (): NonNullable<typeof burst> => {
+    if (!burst) { burst = {}; queueMicrotask(() => { burst = null; }); }
+    return burst;
+  };
+  const runningSubagentCwds = (): string[] => {
+    const b = inBurst();
+    if (b.kids) return b.kids;
+    try {
+      const since = new Date(Date.now() - SUBAGENT_GRACE_MS).toISOString();
+      const kids = deps.db.prepare(
+        "SELECT cwd FROM subagents WHERE state = 'running' OR ended_at IS NULL OR ended_at > ?",
+      ).all(since) as { cwd: string }[];
+      b.kids = kids.map((k) => k.cwd);
+    } catch { b.kids = []; /* table absent in old hosts: nothing to protect */ }
+    return b.kids;
   };
 
-  /** A chat topic bound to this row is mid-turn, or spoke in the last minutes. */
-  const chatOnRow = (rowId: string): boolean => {
-    if (!deps.chatActive) return false;
-    try {
-      const rows = deps.db.prepare("SELECT id FROM topics WHERE worktree_id = ?").all(rowId) as { id: string }[];
-      return rows.some((r) => deps.chatActive!(topicSessionKey(r.id)));
-    } catch { return false; }
+  /** A live terminal or sub-agent has its working directory in or under this folder (as written or as git spells it). */
+  const liveCwdInside = (absPath: string): boolean => {
+    const check = (path: string): boolean =>
+      anyInsideDir(runningSubagentCwds(), path, platform) || anyInsideDir(deps.liveCwds?.() ?? [], path, platform);
+    return check(absPath) || check(canonicalPath(absPath));
   };
 
   /** The row at this path, as written or as git spells it. */
   const rowIdAt = (absPath: string): string | null => {
-    const rows = deps.worktreeStore.list();
-    const exact = rows.find((w) => w.absPath === absPath);
-    if (exact) return exact.id;
-    const canon = canonicalPath(absPath);
-    return rows.find((w) => canonicalPath(w.absPath) === canon)?.id ?? null;
+    const b = inBurst();
+    if (!b.index) {
+      const exact = new Map<string, string>();
+      const canon = new Map<string, string>();
+      for (const w of deps.worktreeStore.list()) {
+        if (!exact.has(w.absPath)) exact.set(w.absPath, w.id);
+        const c = canonicalPath(w.absPath);
+        if (!canon.has(c)) canon.set(c, w.id);
+      }
+      b.index = { exact, canon };
+    }
+    return b.index.exact.get(absPath) ?? b.index.canon.get(canonicalPath(absPath)) ?? null;
   };
 
   /**
