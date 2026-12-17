@@ -237,3 +237,23 @@ describe("MACHINE-26 senza lease il cablaggio non tocca niente", () => {
     expect(existsSync(d.holderFile)).toBe(false);
   });
 });
+
+describe("MACHINE-27 the cut turns wait for the lease, then are swept at once", () => {
+  test("acquiring the lease releases the boot wait first and then asks for an early resume sweep", async () => {
+    const { bucket, server } = serverAtEpoch3();
+    const d = disk();
+    bootRole(d, "server").adopt({ primaryMachineId: "server", epoch: 3 });
+    const role = bootRole(d, "server");
+    const primaryAtNudge: boolean[] = [];
+    const lease = wirePrimaryLease({
+      role, machineId: "server", appDataDir: d.dir, onHoldChange: () => {}, log: () => {}, alive: () => false,
+      onPrimary: () => primaryAtNudge.push(isThisServerPrimary()),
+      createLease: (h) => new PrimaryLease({ store: bucket.view(server), clocks: server.clocks, machineId: "server", nonce: "N1", ...h }),
+    });
+    if (!lease) throw new Error("the lease was not created");
+    leases.push(lease);
+    await settle();
+    expect(lease.status()).toMatchObject({ phase: "holding", epoch: 3 });
+    expect(primaryAtNudge).toEqual([true]);
+  });
+});

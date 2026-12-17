@@ -90,6 +90,13 @@ export interface TaskService {
    */
   boardsWithQueuedTodos(): string[];
   /**
+   * The ids of the root cards waiting for memory (`queued` chip, error
+   * `waiting-memory`): the candidate rows of the dispatch memory queue, read
+   * through a partial index. Rebuilt after every tick, so it must not hydrate
+   * the other todos (`[LAG]` 16/12/2026, notifyMemoryQueue -> all).
+   */
+  memoryWaiterIds(): string[];
+  /**
    * The card a chat topic belongs to, or `null`.
    *
    * Two links, in this order, and the second one is why this lives here instead

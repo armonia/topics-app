@@ -17,6 +17,7 @@
 import type { Dict } from './i18n-types';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
+import CHAT_MOVE_EN from './i18n-chat-move-en';
 import FIND_EN from './i18n-find-en';
 import TASK_MODEL_EN from './i18n-task-model-en';
 import ATTENTION_EN from './i18n-attention-en';
@@ -27,6 +28,7 @@ import SECURITY_EN from './i18n-security-en';
 const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
+  ...CHAT_MOVE_EN,
   ...FIND_EN,
   ...TASK_MODEL_EN,
   ...ATTENTION_EN,
@@ -3982,6 +3984,44 @@ const EN = {
   'worktrees.machines.foreign': 'outside the root: {n}',
   'worktrees.machines.oldNode': 'older node: it does not report its worktrees',
   'worktrees.machines.notReported': 'no report yet',
+  'git.pullN': 'Pull {n} commits',
+  'git.pushN': 'Push {n} commits',
+  'objectMenu.open': 'Open',
+  'objectMenu.openInBoard': 'Open in board',
+  'objectMenu.openTask': 'Open task',
+  'objectMenu.openSession': 'Open session',
+  'objectMenu.openChat': 'Open chat',
+  'objectMenu.copyLink': 'Copy link',
+  'objectMenu.copyId': 'Copy ID',
+  'objectMenu.copyName': 'Copy name',
+  'objectMenu.copyText': 'Copy text',
+  'objectMenu.copyCommand': 'Copy command',
+  'objectMenu.copyPath': 'Copy path',
+  'objectMenu.markRead': 'Mark as read',
+  'objectMenu.archive': 'Archive',
+  'objectMenu.restore': 'Restore',
+  'objectMenu.mute': 'Mute',
+  'objectMenu.unmute': 'Unmute',
+  'objectMenu.close': 'Close',
+  'objectMenu.delete': 'Delete',
+  'objectMenu.edit': 'Edit',
+  'objectMenu.rename': 'Rename',
+  'objectMenu.run': 'Run',
+  'objectMenu.runNow': 'Run now',
+  'objectMenu.stop': 'Stop',
+  'objectMenu.pause': 'Pause',
+  'objectMenu.resume': 'Resume',
+  'objectMenu.retry': 'Retry',
+  'objectMenu.enable': 'Enable',
+  'objectMenu.disable': 'Disable',
+  'objectMenu.disconnect': 'Disconnect',
+  'objectMenu.details': 'Details',
+  'objectMenu.reply': 'Reply',
+  'objectMenu.expand': 'Expand',
+  'objectMenu.collapse': 'Collapse',
+  'objectMenu.showMore': 'Show more',
+  'objectMenu.copied': 'Copied',
+  'objectMenu.copyFailed': 'Copy failed',
 } satisfies Dict;
 
 export default EN;

@@ -7,6 +7,7 @@ import { currentMailboxes } from "../inbox/wiring";
 import type { ChatWakeTarget } from "../waits/chat-wake";
 import { commandClassifier } from "./classify";
 import { createMailRules } from "./engine";
+import { quietSkip } from "../../lib/quiet-mode";
 
 export interface RulesWiring {
   db: Database;
@@ -24,6 +25,7 @@ export function startMailRules(w: RulesWiring) {
     alert: (request) => w.alert({ subject: request.subject, scope: request.scope, title: request.title, body: request.body }),
     draft: (box, request) => commandDraft(box)(request),
   });
-  rules.start();
+  // Quiet mode builds the service (routes read it) but arms no round.
+  if (!quietSkip("mail rules (classifier and owner alerts)")) rules.start();
   return rules;
 }

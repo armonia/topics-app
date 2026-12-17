@@ -2,6 +2,25 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.150 — 2026-12-16
+
+### Sotto il cofano
+- claude/card-43ff321b-60b6-i8i72p (card 43ff321b) (#3778)
+
+## 2.5.149 — 2026-12-16
+
+### Sotto il cofano
+- Una copia del DB non agisce fuori: ripresa turni solo dal principale con la lease, e TOPICS_QUIET (#3783)
+
+## 2.5.148 — 2026-12-16
+
+### Correzioni
+- **mcp** · il sonno del Mac non conta come server irraggiungibile (#3776)
+
+### Sotto il cofano
+- Sblocca la coda di merge: Vite senza l'avviso critico e topic mai aperto sotto i 100 ms (#3794)
+- Uno stop a metà giro non fa più rifare al modello i tool già eseguiti (#3777)
+
 ## 2.5.147 — 2026-12-16
 
 ### Sotto il cofano

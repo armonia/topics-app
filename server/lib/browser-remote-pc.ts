@@ -57,6 +57,24 @@ export function writeBrowserLog(what: string, env: Record<string, string | undef
 }
 
 /**
+ * Does this URL name a loopback port the PC browser cannot reach? There
+ * `127.0.0.1` is the PC itself and only the exposed ports are tunnelled back to
+ * this machine, so anything else (the Topics server's own pages and media, an
+ * ad-hoc local service) fails with ERR_SOCKS_CONNECTION_FAILED or an SSL error
+ * from whatever else answers on that port. Such a page has to open in an engine
+ * that runs on this machine.
+ */
+export function needsLocalEngine(rawUrl: string, env: Record<string, string | undefined> = process.env): boolean {
+  let u: URL;
+  try { u = new URL(rawUrl); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (host !== "localhost" && host !== "::1" && !/^127\.\d+\.\d+\.\d+$/.test(host)) return false;
+  const port = u.port || (u.protocol === "https:" ? "443" : "80");
+  return !exposedPorts(env).includes(port);
+}
+
+/**
  * Connect to a fresh run-server on the PC. Returns null (after logging why)
  * when the PC is unreachable, so the caller launches on the Mac.
  */
