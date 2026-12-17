@@ -15,6 +15,8 @@ export const TAB_W_BROWSER = 200;
 export const TAB_W_BROWSER_ACTIVE = 300;
 /** A project's board tab: the label plus its three per-column numbers (LAYOUT-USAB-10). */
 export const TAB_W_KANBAN = 200;
+/** A project tab: the label plus its git, processes, files and budget indicators (LAYOUT-USAB-04). */
+export const TAB_W_PROJECT = 260;
 /** The tab in front drawn as the window's title: as wide as its name (a
  *  browser keeps its 300, for the address), never wider than the row (25/11, the owner: "the tab in the top bar should be bigger,
  *  now it is tiny"). */
