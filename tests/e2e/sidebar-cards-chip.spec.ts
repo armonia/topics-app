@@ -119,9 +119,9 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     const agentsChip = parentRow.getByTestId("subagents-chip");
     await expect(cardsChip, "the cards' count is not in the chat's row").toBeVisible({ timeout: 15_000 });
     await expect(agentsChip, "the sub-agents' count is not in the chat's row").toBeVisible();
-    await expect(cardsChip).toHaveAttribute("data-count", "2");
+    await expect(cardsChip.locator("[data-count]")).toHaveAttribute("data-count", "2");
     await expect(cardsChip).toContainText("2");
-    await expect(agentsChip).toHaveAttribute("data-count", "1");
+    await expect(agentsChip.locator("[data-count]")).toHaveAttribute("data-count", "1");
     await expect(agentsChip).toContainText("1");
     await expect(cardsChip).toHaveAttribute("aria-expanded", "false");
     await expect(childRow, "closed, the sub-agent row is hidden").toHaveCount(0);
@@ -164,8 +164,8 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     for (const f of closing) expect(f.radius, "the corner of the row while it closes").toBe(closedRadius);
     await expect(childRow).toHaveCount(0);
     await expect(cardRows).toHaveCount(0);
-    await expect(agentsChip).toHaveAttribute("data-count", "1");
-    await expect(cardsChip).toHaveAttribute("data-count", "2");
+    await expect(agentsChip.locator("[data-count]")).toHaveAttribute("data-count", "1");
+    await expect(cardsChip.locator("[data-count]")).toHaveAttribute("data-count", "2");
 
     // The cards chip opens the cards.
     await cardsChip.click();

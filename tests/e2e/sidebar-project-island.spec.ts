@@ -181,7 +181,7 @@ test.describe("sidebar: an open project is one card", () => {
       await expect(chip).toHaveCount(1, { timeout: 20_000 });
       const opener = page.getByRole("treeitem", { name: new RegExp(OPENER_CHAT) }).first();
       await expect(opener.getByTestId("topic-cards-chip"), "the chip sits in the row of the chat that opened the cards").toHaveCount(1);
-      await expect(chip).toHaveAttribute("data-count", "2");
+      await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", "2");
       await expect(page.getByTestId("topic-card-row")).toHaveCount(0);
       await chip.click();
       const cardRows = page.getByTestId("topic-card-row");
