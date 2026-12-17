@@ -3,6 +3,7 @@ import { test } from "./fixtures/chat.fixture";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { seedMessage } from "./helpers/seed-messages";
 
 hermetic(test);
 
