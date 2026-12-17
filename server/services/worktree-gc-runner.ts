@@ -469,6 +469,15 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     return check(absPath) || check(canonicalPath(absPath));
   };
 
+  /** A chat topic bound to this row is mid-turn, or spoke in the last minutes. */
+  const chatOnRow = (rowId: string): boolean => {
+    if (!deps.chatActive) return false;
+    try {
+      const rows = deps.db.prepare("SELECT id FROM topics WHERE worktree_id = ?").all(rowId) as { id: string }[];
+      return rows.some((r) => deps.chatActive!(topicSessionKey(r.id)));
+    } catch { return false; }
+  };
+
   /** The row at this path, as written or as git spells it. */
   const rowIdAt = (absPath: string): string | null => {
     const b = inBurst();
