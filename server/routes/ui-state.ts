@@ -241,7 +241,7 @@ export function dropVanishedProjectPanes(payload: unknown, key?: string): unknow
   // real id would close the real project on every client.
   const src = payload as Record<string, unknown>;
   const out = rewrite(payload) as Record<string, unknown>;
-  for (const k of ["tombstones", "tombstoneSeqs"]) {
+  for (const k of ["tombstones", "tombstoneSeqs", "tombstoneArchived"]) {
     const v = src[k];
     if (v && typeof v === "object" && !Array.isArray(v)) out[k] = { ...(v as Record<string, unknown>) };
   }

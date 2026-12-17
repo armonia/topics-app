@@ -225,3 +225,66 @@ describe("re-opening clears the tombstone", () => {
     expect(after.groups["group:default"].paneIds).toContain("browser:ctx1");
   });
 });
+
+describe("an archived closed row stays archived against a peer that still has its record", () => {
+  test("archive then hydrate a peer snapshot carrying the record: no record back", () => {
+    const s = blank();
+    openPane(s, "browser:task-aaaa-nsite");
+    closePane(s, "browser:task-aaaa-nsite");
+    const peer = overTheWire(selectLocalSnapshot(s));
+    paneReducer(s, { type: "CLEAR_CLOSED_RECORD", payload: { id: "browser:task-aaaa-nsite", archive: true } });
+    expect(s.closedStack).toHaveLength(0);
+    paneReducer(s, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...peer, server_seq: s.lastServerSeq + 5, seq: 0 } } });
+    expect(s.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(false);
+  });
+
+  test("a close newer than the archive is kept", () => {
+    const s = blank();
+    openPane(s, "browser:task-aaaa-nsite");
+    closePane(s, "browser:task-aaaa-nsite");
+    paneReducer(s, { type: "CLEAR_CLOSED_RECORD", payload: { id: "browser:task-aaaa-nsite", archive: true } });
+    const peer = blank();
+    openPane(peer, "browser:task-aaaa-nsite");
+    closePane(peer, "browser:task-aaaa-nsite");
+    peer.closedStack[0].closedAt = (s.tombstones["browser:task-aaaa-nsite"]?.at ?? 0) + 1000;
+    paneReducer(s, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(peer)), server_seq: s.lastServerSeq + 5, seq: 0 } } });
+    expect(s.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(true);
+  });
+
+  test("the archive crosses the wire: the peer drops its record, a fresh client never sees it", () => {
+    const a = blank();
+    openPane(a, "browser:task-aaaa-nsite");
+    closePane(a, "browser:task-aaaa-nsite");
+    const b = blank();
+    paneReducer(b, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(a)), server_seq: 1, seq: 0 } } });
+    expect(b.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(true);
+    a.lastSeq += 3;
+    paneReducer(a, { type: "CLEAR_CLOSED_RECORD", payload: { id: "browser:task-aaaa-nsite", archive: true } });
+    paneReducer(b, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(a)), server_seq: 9, seq: 0 } } });
+    expect(b.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(false);
+    const fresh = blank();
+    paneReducer(fresh, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(b)), server_seq: 20, seq: 0 } } });
+    expect(fresh.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(false);
+  });
+});
+
+describe("a plain close keeps its record through a hydrate", () => {
+  test("close, then hydrate a snapshot of itself: the record is still there", () => {
+    const s = blank();
+    openPane(s, "browser:ctx1");
+    closePane(s, "browser:ctx1");
+    paneReducer(s, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(s)), server_seq: s.lastServerSeq + 5, seq: 0 } } });
+    expect(s.closedStack.some((r) => r.id === "browser:ctx1")).toBe(true);
+  });
+
+  test("close, undo, close again: the record survives a hydrate", () => {
+    const s = blank();
+    openPane(s, "browser:ctx1");
+    closePane(s, "browser:ctx1");
+    paneReducer(s, { type: "UNDO_CLOSE" });
+    closePane(s, "browser:ctx1");
+    s.tombstones["browser:ctx1"].at += 5000;
+    paneReducer(s, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(s)), server_seq: s.lastServerSeq + 5, seq: 0 } } });
+    expect(s.closedStack.some((r) => r.id === "browser:ctx1")).toBe(true);
+  });
+});
