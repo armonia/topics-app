@@ -19,7 +19,7 @@
  * Network is NOT sampled per card, on purpose: no platform gives per-process
  * byte counters cheaply (macOS needs `nettop`, a spawned process per reading;
  * Linux `/proc/<pid>/net/dev` is the whole namespace, not the process). The
- * design (`openspec/changes/peso-vivo-per-card/design.md`) says why it is not
+ * design (`openspec/changes/card-live-weight/design.md`) says why it is not
  * worth its cost.
  *
  * In memory, like the check peaks: a restart empties it and a card with no

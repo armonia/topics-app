@@ -12,7 +12,7 @@
 - **Board**: chip «587 MB · 2,3% CPU» sulla riga di ogni card in corso (picco e disco nel tooltip), e nei dettagli del carico la somma delle card in volo con il costo della misura.
 
 ## Barra
-- `openspec validate peso-vivo-per-card --strict` esce 0.
+- `openspec validate card-live-weight --strict` esce 0.
 - Test di ammissione sulla somma misurata, rosso con il prezzo fisso (mutazione).
 - Sonda: un check pesante parte sulla coda e nessun `bun` nasce sul Mac (ps prima e durante), con il controllo senza coda.
 - Costo del campionamento sotto l'1% della CPU, misurato.
