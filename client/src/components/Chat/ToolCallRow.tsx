@@ -189,8 +189,7 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
 
 export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
-  const tr = useT();
-  const locale = useLocale();
+  const tr = useT(), locale = useLocale();
   const rowRef = useRef<HTMLDivElement>(null);
   const settledMetricClass = useSettledMetricClass('tool');
   // The row the failure badge opened the group on opens itself, so the error
