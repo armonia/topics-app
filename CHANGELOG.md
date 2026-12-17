@@ -2,6 +2,56 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.151 — 2026-12-17
+
+### Correzioni
+- **quiete** · una copia del DB non pulisce worktree, ref e cartelle del principale vero (#3805)
+
+### Prestazioni
+- **board** · lista della board senza scorrere ogni commento né ogni card chiusa (#3798)
+
+### Sotto il cofano
+- topics/papery-bridle (card 081b8508) (#3804)
+- topics/unwary-icicle (card 00c44a7c) (#3722)
+- topics/wild-glade (card 16176f31) (#3721)
+- Le tab anteprima di una card chiusa non restano come righe chiuse fantasma nella colonna (#3806)
+- Menu col tasto destro (e tocco lungo) su ogni oggetto dell'app: sidebar, notifiche, chat, board, impostazioni, git (#3760)
+- topics/shaggy-newt (card c627b21a) (#3818)
+- topics/robust-heath (card 0d83c2da) (#3761)
+- topics/soaring-warden (card 76f72581) (#3797)
+- topics/cloudy-stag (card 2049556e) (#3756)
+- claude/card-78197760-406e-pzy74c (card 78197760) (#3821)
+- topics/neutral-reed (card 5f828e59) (#3630)
+- topics/verily-cottage (card bc16fce8) (#3827)
+- una card fissata a una macchina senza i suoi requires la lascia; niente trailer Claude (prompt cloud + controllo CI) (#3825)
+- Invio subito dopo l'ultimo tasto apre il risultato della query intera, non la riga di una battuta precedente (#3830)
+- topics/haunted-apple (card 23c19e38) (#3820)
+- il banco dei server veri segue la porta su cui il server ascolta davvero (#3819)
+- il verdetto della revisione automatica firmato con la sessione conta, quello anonimo no (#3836)
+- topics/wild-glade (card 16176f31) (#3829)
+- topics/sandy-solstice (card eca06c84) (#3757)
+- topics/fragrant-tower (card f54edd6b) (#3835)
+- il conto delle card sta nella riga della chat (#3867)
+- e2e auto-merge intent: ogni caso crea la propria card (#3871)
+- topics/colossal-cove (card 3f8a6da3) (#3875)
+- topics/teal-foal (card 709a23c4) (#3841)
+- il principale su Linux misura la propria memoria, macOS invariato (T21, MACHINE-25) (#3822)
+- claude/card-6c7b841a-0001-3ze4rz (card 6c7b841a) (#3886)
+- topics/grand-bay (card b435ac9b) (#3850)
+- topics-check: una catena è parcheggiata solo attraverso card ancora in coda (#3893)
+- topics/limpid-crane (card 84e17126) (#3828)
+- ripiego su GitHub con la corsia in pausa e cancellazione dei run superati (#3896)
+- Una richiesta senza credenziali non vale come la persona per spostare le chat (#3848)
+- openspec usability-polish-chat-sidebar: allinea tasks, proposal e D24 al lavoro fatto (card bc16fce8) (#3903)
+- Tetto per card su tentativi e spesa: oltre il budget chiede a una persona (#3914)
+- show the cards an option approves (card be52a064) (#3910)
+- Un allarme ricorrente riapre la sua card invece di aprirne una nuova (#3907)
+- archivia 11 change finite e già su main (#3916)
+- Kickoff dimezzato: una regola vive in un posto solo (#3917)
+- claude/card-218c8517-04f1-n6t0n4 (card 218c8517) (#3882)
+- jarvis-channels: elenco delle menzioni Discord ad Attilio in sola lettura (#3925)
+- Il lavoro entra da un requisito: ogni PR nomina il requisito che cambia (spec-flow D24) (#3924)
+
 ## 2.5.150 — 2026-12-16
 
 ### Sotto il cofano
