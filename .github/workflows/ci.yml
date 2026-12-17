@@ -2006,17 +2006,23 @@ jobs:
   # the shards need and then looks at the booked runners: none online and idle for 90 s, and
   # the shards of the booking label go to GitHub (scripts/e2e-lane.sh has the rule).
   #
-  # Only when the run booked node runners for this attempt (the case at risk); otherwise
-  # skipped, and `e2e` reads the map of `e2e placement` as before. It continues on error and
-  # an empty output means that same map, so it can delay the shards (at most its timeout),
-  # never strand them or turn the run red. On ubuntu-latest, like `e2e placement`: it sees
+  # IT IS ALSO THE GATE OF THE SHARDS (second pass of the card): `e2e` no longer needs
+  # client-bundle, which runs on the booking label and was the one job a pause could still strand
+  # with the shards behind it (a job waits for its `needs` however long they stay queued). This
+  # check waits for client-bundle instead, and stops waiting when it is still queued on a lane
+  # closed for 90 s: the shards go to GitHub and build the bundle themselves. So it runs whenever
+  # client-bundle can (push, merge group, an e2e to run), booked or not; with nothing booked it
+  # only waits and prints the map unchanged. It continues on error and an empty output means
+  # the map of `e2e placement`, so it can delay the shards (at most its timeout), never strand
+  # them or turn the run red. On ubuntu-latest, like `e2e placement`: it sees
   # RUNNER_ADMIN_TOKEN and runs no code of the change but its two scripts. It starts with
   # prepare-e2e, so its own wait in GitHub's queue overlaps the prep instead of following it.
   e2e-lane:
     name: e2e lane check
-    needs: hcloud
+    needs: [changes, hcloud]
     # A re-run attempt needs no check of its own: `e2e` sends a re-run shard to GitHub (attempt guard).
-    if: ${{ !cancelled() && needs.hcloud.result == 'success' && needs.hcloud.outputs.runners != '' && needs.hcloud.outputs.runners != '0' }}
+    # The same condition as client-bundle, whose place in the shards' `needs` this job takes.
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
@@ -2128,7 +2134,9 @@ jobs:
     # The map of `e2e lane check` first (the same map, minus a lane the governor paused meanwhile),
     # that of `e2e placement` when the check was skipped or failed (empty output).
     runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.e2e-lane.outputs.placement || needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
-    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, e2e-lane]
+    # NOT client-bundle (card ba91c2b0): queued on a paused booking label it held the shards for the
+    # whole pause. `e2e lane check` waits for it instead, and lets go when that lane stays closed.
+    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane]
     # On a pull request prepare-e2e is skipped on purpose and the plan comes from `pr-e2e-plan`.
     if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}
     # WHEN NOTHING THE SHARDS READ HAS CHANGED the matrix is the single job `e2e (0)`
@@ -2362,7 +2370,9 @@ jobs:
       # before the step's own script runs.
       - name: Download the client bundle (built once by client-bundle)
         id: bundle
-        if: ${{ needs.changes.outputs.e2e != 'false' && needs.client-bundle.result == 'success' }}
+        # No `needs.client-bundle` any more: the artifact is there when the job uploaded it, and a
+        # missing one (job red, still queued on a paused lane) fails this step and the shard builds.
+        if: ${{ needs.changes.outputs.e2e != 'false' && github.event_name != 'pull_request' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:

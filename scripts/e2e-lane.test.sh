@@ -53,7 +53,7 @@ jobs() {  # <file> <"name:status:label" ...>
 }
 lane() {  # <runners file> <jobs file> [map]: the map the script prints
   rm -f "$tmp/calls" "$tmp/released"
-  RUNNERS=$1 JOBS=$2 bash -c "source '$tmp/fake.sh'; main '${3:-$MAP}' pn-9-1" 2>"$tmp/err"
+  RUNNERS=$1 JOBS=$2 bash -c "source '$tmp/fake.sh'; main '${3-$MAP}' pn-9-1" 2>"$tmp/err"
 }
 
 jobs "$tmp/done.json" "prepare-e2e:completed:pn-9-1-prep" "client-bundle:completed:pn-9-1"
@@ -84,9 +84,10 @@ ok "lane reopens within the threshold -> map unchanged" \
 : > "$tmp/none.json"
 ok "runners unreadable -> map unchanged" "$(lane "$tmp/none.json" "$tmp/done.json")" "$MAP"
 
-# Nothing on the booking label (the PC took every shard, or GitHub did): no API call at all.
-ok "no shard on the booking label -> map unchanged, no call" \
-  "$(lane "$tmp/paused.json" "$tmp/done.json" '{"s1":"pc-9-1","bundle":"pn-9-1"}')$(cat "$tmp/calls" 2>/dev/null | wc -l | tr -d ' ')" \
+# Nothing on the booking label (the PC took every shard, or GitHub did): the wait for the jobs
+# (this job is the shards' gate), then no runner call at all.
+ok "no shard on the booking label -> map unchanged, no runner call" \
+  "$(lane "$tmp/paused.json" "$tmp/done.json" '{"s1":"pc-9-1","bundle":"pn-9-1"}')$(grep -c runners "$tmp/calls" 2>/dev/null)" \
   '{"s1":"pc-9-1","bundle":"pn-9-1"}0'
 ok "empty map -> printed as is" "$(lane "$tmp/paused.json" "$tmp/done.json" '{}')" '{}'
 ok "garbage map -> empty (ci.yml then reads the map of e2e placement)" "$(lane "$tmp/paused.json" "$tmp/done.json" 'nope')" ''
@@ -102,6 +103,36 @@ ok "decides after prepare-e2e: the lane reopened while the prep ran -> unchanged
 jobs "$tmp/bundleq.json" "prepare-e2e:completed:pn-9-1-prep" "client-bundle:queued:pn-9-1"
 ok "bundle still on the label -> shards to GitHub, booking kept" \
   "$(WAIT_JOBS_S=30 lane "$tmp/paused.json" "$tmp/bundleq.json")$(cat "$tmp/released" 2>/dev/null | wc -l | tr -d ' ')" "${GH_MAP}0"
+
+# STRANDED (second pass): client-bundle queued on the paused label holds the shards for the whole
+# pause unless the wait lets go. Default WAIT_JOBS_S (1500 s): the shards must leave once the
+# lane has been closed for LANE_WAIT_S (90 s), not after the 1500 s wait.
+ok "bundle stranded on the paused lane -> shards to GitHub" \
+  "$(lane "$tmp/paused.json" "$tmp/bundleq.json")" "$GH_MAP"
+t=$(cat "$tmp/clock")
+if [ "$t" -ge 90 ] && [ "$t" -le 120 ]; then echo "ok   ... and within the threshold (${t}s on the fake clock)"; else echo "FAIL stranded bundle let go after ${t}s, want 90-120"; fail=1; fi
+ok "... the booking stays (the bundle still waits on it)" "$(cat "$tmp/released" 2>/dev/null | wc -l | tr -d ' ')" "0"
+
+# The lane reopens while the bundle is queued: the wait goes on, the bundle runs, map unchanged.
+ok "bundle queued, lane reopens -> wait goes on, map unchanged" \
+  "$(OPEN_AT=50 JOBS_DONE_AT=200 lane "$tmp/paused.json" "$tmp/bundleq.json")" "$MAP"
+runners "$tmp/paused.json" "offline:false:self-hosted,pn-9-1" "offline:false:self-hosted,pn-9-1"
+
+# A bundle queued on GitHub (no booking of the node): never stranded, the wait is the gate.
+jobs "$tmp/hostedq.json" "prepare-e2e:completed:ubuntu-24.04" "client-bundle:queued:ubuntu-24.04"
+ok "no booking: waits for the bundle however long, then the map as is" \
+  "$(JOBS_DONE_AT=600 lane "$tmp/paused.json" "$tmp/hostedq.json" '{"s1":"pc-9-1"}')" '{"s1":"pc-9-1"}'
+t=$(cat "$tmp/clock")
+if [ "$t" -ge 600 ]; then echo "ok   ... it waited for the bundle (${t}s)"; else echo "FAIL no-booking gate let go at ${t}s, before the bundle"; fail=1; fi
+ok "no placement at all (e2e placement skipped): waits, prints nothing" \
+  "$(JOBS_DONE_AT=100 lane "$tmp/paused.json" "$tmp/hostedq.json" '')$(cat "$tmp/clock")" "100"
+
+# Mutation: without the stranded exit, the stranded case waits the whole WAIT_JOBS_S.
+mut=$(sed 's/stranded=1; break/stranded=0/' "$here/e2e-lane.sh")
+echo "$mut" > "$tmp/mut2.sh"
+WAIT_JOBS_S=300 RUNNERS="$tmp/paused.json" JOBS="$tmp/bundleq.json" bash -c "$(sed "s#\$HERE/e2e-lane.sh#$tmp/mut2.sh#" "$tmp/fake.sh"); main '$MAP' pn-9-1" >/dev/null 2>&1
+t=$(cat "$tmp/clock")
+if [ "$t" -gt 120 ]; then echo "ok   mutation (no stranded exit) is caught (${t}s)"; else echo "FAIL mutation (no stranded exit) survived: ${t}s"; fail=1; fi
 
 # Mutation: if the lane check accepted any online runner, busy or not, the busy case goes red.
 mut=$(sed 's/(.busy | not) and any(.labels\[\]; .name == \$l)/any(.labels[]; .name == $l)/' "$here/e2e-lane.sh")

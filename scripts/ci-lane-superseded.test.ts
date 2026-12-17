@@ -27,7 +27,7 @@ describe("GATE-41: the shards leave a lane the governor keeps paused", () => {
     const r = bar("./e2e-lane.test.sh");
     expect(r.out).not.toContain("FAIL");
     expect(r.code).toBe(0);
-  });
+  }, 60_000);
   it("e2e waits for the check and reads its map first, the map of e2e placement when it is empty", () => {
     expect([e2e.needs ?? []].flat()).toContain("e2e-lane");
     expect(e2e["runs-on"]).toContain("needs.e2e-lane.outputs.placement || needs.hcloud.outputs.placement || '{}'");
@@ -39,8 +39,14 @@ describe("GATE-41: the shards leave a lane the governor keeps paused", () => {
     expect(lane["timeout-minutes"]).toBeLessThanOrEqual(30);
     // A skipped check must not skip the shards: their `if` carries a status function.
     expect(e2e.if).toContain("!cancelled()");
-    // Only when the node was booked for this attempt.
-    expect(lane.if).toContain("needs.hcloud.outputs.runners != '0'");
+    // Whenever client-bundle can run (it takes its place in the shards' needs), booked or not.
+    expect(lane.if).toBe(ci.jobs["client-bundle"]!.if!.replace(/\s+/g, " "));
+  });
+  it("the shards do not wait for client-bundle: a bundle queued on a paused lane must not hold them", () => {
+    expect([e2e.needs ?? []].flat()).not.toContain("client-bundle");
+    expect([lane.needs ?? []].flat()).toEqual(expect.arrayContaining(["changes", "hcloud"]));
+    // No step of the shards reads the result of a job they do not need.
+    expect(JSON.stringify(e2e)).not.toContain("needs.client-bundle");
   });
   it("the check sees the admin token only on a hosted runner, like e2e placement", () => {
     expect(lane["runs-on"]).toBe("ubuntu-latest");

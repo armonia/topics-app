@@ -1395,6 +1395,16 @@ la prenotazione solo se nessun job della run e' ancora su di essa. Una corsia ap
 la soglia o un'API illeggibile SHALL lasciare la mappa com'era; il job SHALL continuare sull'errore e la sua uscita
 vuota SHALL valere la mappa di `e2e placement`.
 
+`e2e lane check` SHALL essere anche il cancello delle shard: `e2e` NON SHALL dipendere (`needs`) da `client-bundle`,
+che gira sull'etichetta di prenotazione e in pausa tratterrebbe le shard per tutta la pausa. Il controllo SHALL girare
+ogni volta che puo' girare `client-bundle` (push, gruppo di merge, e2e da eseguire), prenotato o no, e SHALL smettere
+di aspettarlo quando e' ancora in coda sull'etichetta prenotata e la corsia resta chiusa per `LANE_WAIT_S` secondi: le
+shard vanno subito su GitHub e il bundle lo costruiscono da sole.
+
+#### Scenario: client-bundle bloccato sulla corsia in pausa
+- **GIVEN** `client-bundle` in coda sull'etichetta di prenotazione e nessun runner di quell'etichetta online e libero
+- **THEN** le shard SHALL andare su GitHub dopo `LANE_WAIT_S` secondi, senza aspettare `client-bundle`
+
 #### Scenario: corsia in pausa oltre la soglia
 - **GIVEN** i runner prenotati offline (in pausa) e `prepare-e2e` finito
 - **THEN** le shard di quell'etichetta SHALL andare su GitHub dopo `LANE_WAIT_S` secondi

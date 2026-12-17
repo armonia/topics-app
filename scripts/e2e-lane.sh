@@ -19,6 +19,12 @@
 # the booking label leaves the map (a shard missing from the map runs on ubuntu-24.04, see
 # ci.yml) and the booking is given back when no job of the run is left on it.
 #
+# A job the shards wait for can itself be stuck on the paused lane: client-bundle runs on the
+# booking label. So while it is still QUEUED there and the lane stays closed for LANE_WAIT_S,
+# the wait ends and the shards go to GitHub at once; they build the bundle themselves (ci.yml:
+# `e2e` does not need client-bundle, this job is their gate, and a missing bundle is built).
+# With no booking at all this job still runs as that gate: it waits, then prints the map as is.
+#
 # Fails open in both directions that cost nothing: anything unreadable leaves the map as it
 # was (the old behaviour), and the job running this continues on error (ci.yml), so its
 # empty output also means "the map of `e2e placement`".
@@ -66,21 +72,54 @@ lane_state() {  # <booking label>
   return 1
 }
 
+# True when a job the shards wait for is still queued on the booking label: it has not started,
+# and only a runner of that label can start it.
+needs_queued_on() {  # <jobs json> <booking label>
+  local name
+  for name in $WAIT_JOBS; do
+    jq -e --arg n "$name" --arg l "$2" 'any(.jobs[]?; .name == $n and .status == "queued" and any(.labels[]?; . == $l))' \
+      <<<"$1" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
 main() {
-  local map=${1:-} hz=${2:-} jobs t0 st
-  jq -e 'type == "object"' <<<"$map" >/dev/null 2>&1 || { echo ""; return 0; }
-  # Nothing of the map on the booking label: nothing to check.
-  if [ -z "$hz" ] || ! jq -e --arg l "$hz" 'any(to_entries[]; (.key | test("^s[0-9]+$")) and .value == $l)' <<<"$map" >/dev/null; then
-    echo "$map"; return 0
+  local map=${1:-} hz=${2:-} jobs t0 st booked=1 stranded=0 closed_at=
+  # This job is also the gate of the shards (ci.yml: `e2e` does not need client-bundle, see
+  # there), so it waits for the jobs the shards need even when there is nothing to check.
+  jq -e 'type == "object"' <<<"$map" >/dev/null 2>&1 || { map=""; booked=0; }
+  # Nothing of the map on the booking label: nothing to check after the wait.
+  if [ "$booked" = 1 ] && { [ -z "$hz" ] || ! jq -e --arg l "$hz" 'any(to_entries[]; (.key | test("^s[0-9]+$")) and .value == $l)' <<<"$map" >/dev/null; }; then
+    booked=0
   fi
   t0=$(now)
   while :; do
-    jobs=$(run_jobs 2>/dev/null) && needs_done "$jobs" && break
+    if jobs=$(run_jobs 2>/dev/null); then
+      needs_done "$jobs" && break
+      # STRANDED (card ba91c2b0, second pass): a job the shards wait for (client-bundle) queued on
+      # the booking label while the governor keeps that lane paused would hold the shards for as
+      # long as the pause lasts. Closed for LANE_WAIT_S while that job waits: the shards go now.
+      if [ "$booked" = 1 ] && needs_queued_on "$jobs" "$hz"; then
+        lane_state "$hz"; st=$?
+        if [ "$st" = 1 ]; then
+          closed_at=${closed_at:-$(now)}
+          if [ $(( $(now) - closed_at )) -ge "$LANE_WAIT_S" ]; then
+            echo "lane: a job the shards need is still queued on $hz, closed for ${LANE_WAIT_S}s" >&2
+            stranded=1; break
+          fi
+        else
+          closed_at=
+        fi
+      else
+        closed_at=
+      fi
+    fi
     [ $(( $(now) - t0 )) -lt "$WAIT_JOBS_S" ] || { echo "lane: jobs the shards need not over after ${WAIT_JOBS_S}s, checking the lane anyway" >&2; break; }
     pause "$POLL_S"
   done
+  [ "$booked" = 1 ] || { echo "$map"; return 0; }
   t0=$(now)
-  while :; do
+  while [ "$stranded" = 0 ]; do
     lane_state "$hz"; st=$?
     case $st in
       0) echo "lane: $hz open (a booked runner is online and idle), map unchanged" >&2; echo "$map"; return 0 ;;
@@ -89,6 +128,7 @@ main() {
     [ $(( $(now) - t0 )) -lt "$LANE_WAIT_S" ] || break
     pause "$POLL_S"
   done
+  # The `while` above ends by `break` when the lane stayed closed: the code below drops it.
   echo "::warning title=e2e lane paused::no runner of $hz online and idle for ${LANE_WAIT_S}s (ci-governor pause or node down): its shards go to GitHub" >&2
   # The booking goes back only when no job of this run is still on it (a queued or running
   # client-bundle, or prepare-e2e on the booked runners, would be stranded on a label nobody serves).

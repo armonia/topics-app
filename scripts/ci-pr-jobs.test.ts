@@ -783,7 +783,7 @@ describe("merge_group and push are the same as on main", () => {
   });
 
   it("mutation: the queue e2e waits for one more job, red", () => {
-    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, e2e-lane]", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, e2e-lane, gates]");
+    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane]\n", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane, gates]\n");
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
   });
 });
