@@ -12,12 +12,13 @@ import { TAB_W, TAB_W_PROJECT } from './tabWidths';
 import {
   PROJECT_TAB_DROP_ORDER,
   PROJECT_TAB_TITLE_MIN_PX,
+  budgetTone,
   fitProjectTabIndicators,
   indicatorWidthPx,
   projectTabChromePx,
   type ProjectTabIndicator,
-} from './projectTabIndicators';
-import { ProjectTabIndicatorsView, budgetTone } from './ProjectTabIndicators';
+} from './projectTabIndicatorFit';
+import { ProjectTabIndicatorsView } from './ProjectTabIndicators';
 import { countOpenFiles, projectOpenFiles, reportProjectOpenFiles } from '../../state/projectOpenFiles';
 
 const GIT: ProjectTabIndicator = { kind: 'git', text: '3', title: '3 files with uncommitted git changes' };
@@ -116,7 +117,7 @@ describe('ordered fall', () => {
     for (let i = 1; i < sequence.length; i++) {
       const gone = sequence[i - 1]!.filter((k) => !sequence[i]!.includes(k));
       expect(sequence[i]!.every((k) => sequence[i - 1]!.includes(k))).toBe(true);
-      const firstGone = PROJECT_TAB_DROP_ORDER.findIndex((k) => gone.includes(k as never));
+      const firstGone = PROJECT_TAB_DROP_ORDER.findIndex((k) => gone.includes(k));
       expect(PROJECT_TAB_DROP_ORDER.slice(0, firstGone).every((k) => !sequence[i]!.includes(k))).toBe(true);
     }
   });
