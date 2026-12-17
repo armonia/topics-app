@@ -31,7 +31,7 @@ import type { ProjectUsageResponse } from '../../../shared/usage-shapes';
 
 /** `pane-store-v2` as persistLocal writes it. Tombstones are left out: the reader
  * tolerates their absence and a fresh store has none. */
-export type PaneStoreSeed = Omit<ReturnType<typeof selectLocalSnapshot>, 'tombstones' | 'tombstoneSeqs'> & {
+export type PaneStoreSeed = Omit<ReturnType<typeof selectLocalSnapshot>, 'tombstones' | 'tombstoneSeqs' | 'tombstoneArchived'> & {
   server_seq: number;
   savedAt: number;
   senderId: string;
