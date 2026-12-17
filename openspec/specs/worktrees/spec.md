@@ -669,6 +669,52 @@ from main.
 - **WHEN** the agent declares a wait
 - **THEN** `prior_branch` SHALL keep its value
 
+### Requirement: WORKTREE-19 — A worktree idle for N days goes, and its regenerable folders go first
+
+On 2026-12-16 `~/.topics/worktrees` held ~215 GB across 253 worktrees while the
+nightly job reported "193 worktrees, 0 orphans": WORKTREE-16 only sweeps the
+worktrees nobody owns, so an idle worktree with a branch and a card attached was
+nobody's job. The same nightly pass (`scripts/worktree-orphans.ts --apply`) SHALL
+then read every worktree of every known repository and, by idle time (the latest
+of the last commit, the reflog of HEAD and the mtime of the changed files):
+
+- after `slimAfterHours` (default 24) SHALL free the regenerable folders
+  (`slimWorktree`: node_modules that are not symlinks, .next, `dist` next to a
+  `package.json` without precious files inside, cargo's `target`, test-results,
+  playwright-report), keeping the worktree and every file git knows. Cargo's
+  `target` next to a `Cargo.toml` SHALL go through `cargo clean --target-dir` when
+  cargo is found (`$CARGO`, PATH, then `~/.cargo/bin`, since launchd's PATH is
+  bare), and through `rm` when cargo is missing or fails; the report SHALL count
+  how many went through `cargo clean` (`slimmed.cargoCleaned`);
+- after `removeAfterDays` (default 7, `--idle-days` or `TOPICS_WORKTREE_IDLE_DAYS`)
+  SHALL remove it with `git worktree remove` (never `--force`, the branch stays)
+  only when: no change and no untracked file; `origin/<branch>` is the same commit
+  or HEAD is in main; no card in backlog / todo / in_progress / review uses it
+  (through its row or its delivery branch; backlog and todo are queued, as in
+  `worktree-gc.ts`); no process has a file open inside, asked again with a fresh
+  lsof right before the removal; no ignored file
+  of its own (`own-ignored-file.ts`). When one of these fails it SHALL be slimmed
+  and kept, and the reason counted.
+
+A worktree with commits found nowhere else (not on origin, not in main, no merged
+pull request with that tip) SHALL NOT be touched, not even slimmed, only reported.
+A probe that does not answer (lsof, git, the card database) SHALL count as a
+reason to keep; a HEAD git cannot resolve SHALL NOT be read as "in main", the
+worktree SHALL be left alone. The round SHALL be switched off, touching nothing,
+by `TOPICS_WORKTREE_IDLE_SWEEP=off` (or `0`, `false`, `no`) or by a file named
+`disabled` in the report directory, and its report SHALL say why (`off`). Every round SHALL write what it freed and what it skipped, with
+the reason, as counts, to `~/.topics/worktree-sweep/last.json` and
+`history.jsonl` (`TOPICS_WORKTREE_SWEEP_DIR`).
+
+#### Scenario: a synthetic tree of worktrees
+- **GIVEN** worktrees idle 8 days: one clean and published, one with unpublished
+  commits, one with an untracked file, one used by an active card, one with a
+  process holding a file inside; and one idle 2 days with regenerable folders
+- **WHEN** the round runs
+- **THEN** only the clean published one SHALL be gone, the unpublished one SHALL
+  be flagged and untouched, and the regenerable folders of the 2-day one SHALL be
+  gone with the worktree still there
+
 ### Requirement: WORKTREE-STD-01 — La radice delle worktree e i suoi tetti sono impostazioni della macchina
 **Intersects:** KANBAN-76
 

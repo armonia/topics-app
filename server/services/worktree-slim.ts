@@ -43,9 +43,10 @@
  * «ignorato» da solo non basta: `.env`, `data/`, le credenziali di un progetto
  * sono ignorate esattamente come le dipendenze, e non si rigenerano.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readdir, rm, lstat } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { isPrecious } from "../lib/own-ignored-file";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
 
 /**
@@ -88,6 +89,19 @@ export const SLIM_DIR_NAMES: ReadonlySet<string> = new Set([
  */
 export const SLIM_DIR_MARKERS: ReadonlyMap<string, string> = new Map([
   ["target", "CACHEDIR.TAG"],
+]);
+
+/**
+ * Ambiguous names that count only with a PROOF NEXT TO them, and only for callers
+ * that ask (`siblingProofs`: the idle sweep, `worktree-idle-sweep.ts`).
+ *
+ * `dist` is left out of `SLIM_DIR_NAMES` on purpose (see above): the name alone
+ * promises nothing. Next to a `package.json` it is a JS package's build output, and
+ * both git gates still apply. On top of that, no file with a precious name may sit
+ * inside (`dist/.env.local`): that is work, not output (`own-ignored-file.ts`).
+ */
+export const SLIM_DIR_SIBLING_PROOFS: ReadonlyMap<string, string> = new Map([
+  ["dist", "package.json"],
 ]);
 
 /** Quanto in profondità cercare. `desktop-tauri/src-tauri/target` sta a 3. */
@@ -197,7 +211,62 @@ function toPosix(p: string): string {
  * il filtro qui sotto li esclude entrambi i sensi. Un `node_modules` che è un
  * link (workspace pnpm/bun) non costa spazio suo: non è il nostro problema.
  */
-async function scanCandidates(root: string, skip: ReadonlySet<string>): Promise<string[]> {
+export interface SlimOptions {
+  /** Also the names of `SLIM_DIR_SIBLING_PROOFS`, when their proof sits next to them. */
+  siblingProofs?: boolean;
+  /**
+   * The cargo binary that empties a cargo `target` (`cargo clean`), for callers
+   * that ask (the idle sweep: `resolveCargo()` in worktree-idle-sweep.ts). `null` or absent: `rm`, as before.
+   */
+  cargo?: string | null;
+}
+
+/**
+ * `cargo clean` on ONE `target` folder, the way the card asks for it: cargo knows
+ * its own build directory. Only for a `target` with a `Cargo.toml` next to it; the
+ * target dir is passed explicitly so cargo never empties another one (a workspace
+ * root, `CARGO_TARGET_DIR`). True only when cargo exited 0 AND the folder is gone:
+ * anything else and the caller falls back to `rm`, which the scan already proved
+ * safe (`CACHEDIR.TAG` inside, ignored by git, nothing tracked).
+ */
+async function cargoClean(cargo: string, abs: string): Promise<boolean> {
+  const manifest = join(dirname(abs), "Cargo.toml");
+  if (basename(abs) !== "target" || !existsSync(manifest)) return false;
+  try {
+    const proc = spawnBounded([cargo, "clean", "--offline", "--manifest-path", manifest, "--target-dir", abs], {
+      cwd: dirname(abs),
+      stdout: "ignore",
+      stderr: "ignore",
+      timeoutMs: SPAWN_TIMEOUT.write,
+    });
+    const code = await proc.exited;
+    return code === 0 && !existsSync(abs);
+  } catch {
+    return false; // cargo did not start: rm will do
+  }
+}
+
+/** A file with a precious name somewhere below `dir`: such a folder is work, not output. */
+function containsPrecious(dir: string): boolean {
+  const stack = [dir];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(cur, { withFileTypes: true });
+    } catch {
+      return true; // unreadable is never "nothing inside"
+    }
+    for (const e of entries) {
+      const abs = join(cur, e.name);
+      if (e.isDirectory()) stack.push(abs);
+      else if (isPrecious(e.name)) return true;
+    }
+  }
+  return false;
+}
+
+async function scanCandidates(root: string, skip: ReadonlySet<string>, opts: SlimOptions = {}): Promise<string[]> {
   const found: string[] = [];
   async function walk(dir: string, depth: number): Promise<void> {
     let entries;
@@ -213,6 +282,11 @@ async function scanCandidates(root: string, skip: ReadonlySet<string>): Promise<
       if (isSlimmableDirName(e.name, (marker) => existsSync(join(abs, marker)), skip)) {
         found.push(toPosix(relative(root, abs)));
         continue; // pota: dentro un artefatto non c'è niente da cercare
+      }
+      const sibling = opts.siblingProofs && !skip.has(e.name) ? SLIM_DIR_SIBLING_PROOFS.get(e.name) : undefined;
+      if (sibling && existsSync(join(dir, sibling)) && !containsPrecious(abs)) {
+        found.push(toPosix(relative(root, abs)));
+        continue;
       }
       if (depth < MAX_DEPTH) await walk(abs, depth + 1);
     }
@@ -250,9 +324,12 @@ export async function directorySizeBytes(dir: string): Promise<number> {
   return total;
 }
 
+/** Who emptied a folder: `cargo clean` for a cargo `target` when cargo is there, `rm` otherwise. */
+export type SlimVia = "cargo clean" | "rm";
+
 export interface SlimResult {
-  /** Cartelle rimosse, con i byte liberati da ciascuna. */
-  removed: { relPath: string; bytes: number }[];
+  /** Cartelle rimosse, con i byte liberati da ciascuna e chi le ha tolte. */
+  removed: { relPath: string; bytes: number; via: SlimVia }[];
   /** Totale liberato. */
   bytes: number;
   /** Candidati fermati dal cancello di git (non si sono toccati). */
@@ -273,10 +350,10 @@ const EMPTY: SlimResult = { removed: [], bytes: 0, refused: [], errors: [] };
  * dentro e che nessuna anteprima viva ci si appoggia. Qui si guarda solo se è
  * SICURO, mai se è opportuno.
  */
-export async function slimWorktree(root: string, skip: ReadonlySet<string> = new Set()): Promise<SlimResult> {
+export async function slimWorktree(root: string, skip: ReadonlySet<string> = new Set(), opts: SlimOptions = {}): Promise<SlimResult> {
   if (!existsSync(root)) return EMPTY;
 
-  const candidates = await scanCandidates(root, skip);
+  const candidates = await scanCandidates(root, skip, opts);
   if (candidates.length === 0) return EMPTY;
 
   // Cancello 1 — git dichiara ignorato. `check-ignore` esce 1 quando nessun
@@ -302,15 +379,20 @@ export async function slimWorktree(root: string, skip: ReadonlySet<string> = new
 
   const { purge, refused } = pickSlimTargets(candidates, ignored, trackedUnder);
 
-  const removed: { relPath: string; bytes: number }[] = [];
+  const removed: SlimResult["removed"] = [];
   const errors: { relPath: string; message: string }[] = [];
   let bytes = 0;
   for (const relPath of purge) {
     const abs = join(root, relPath);
     const size = await directorySizeBytes(abs);
+    if (opts.cargo && await cargoClean(opts.cargo, abs)) {
+      removed.push({ relPath, bytes: size, via: "cargo clean" });
+      bytes += size;
+      continue;
+    }
     try {
       await rm(abs, { recursive: true, force: true });
-      removed.push({ relPath, bytes: size });
+      removed.push({ relPath, bytes: size, via: "rm" });
       bytes += size;
     } catch (err) {
       errors.push({ relPath, message: (err as Error)?.message ?? String(err) });
