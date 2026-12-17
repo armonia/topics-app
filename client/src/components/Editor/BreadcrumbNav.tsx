@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, Fragment } from 'react';
-import { ChevronRight, Folder } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Folder } from 'lucide-react';
+import { BreadcrumbSegmentButton, BreadcrumbTrail } from '../Shared/BreadcrumbTrail';
 import { filesApi } from '../../lib/api';
 import { getFileIconDef } from '../../lib/fileIcons';
 import { DropdownPortal } from '../Shared/DropdownPortal';
@@ -37,15 +38,7 @@ function BreadcrumbSegment({ segment, parentDir, currentChild, isLast, isOpen, o
 
   return (
     <>
-      <button
-        ref={btnRef}
-        onClick={onToggle}
-        className={`text-mini hover:text-primary hover:underline transition-colors flex-shrink-0 ${
-          isLast ? 'text-app-text-secondary' : 'text-app-text-muted'
-        }`}
-      >
-        {segment}
-      </button>
+      <BreadcrumbSegmentButton ref={btnRef} label={segment} isLast={!!isLast} onClick={onToggle} />
       <DropdownPortal open={isOpen} anchorRef={btnRef} onClose={onToggle} align="left">
         <div className="max-h-75 overflow-y-auto">
           {!sorted ? (
@@ -98,24 +91,21 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
 
   return (
     <div data-testid="breadcrumb-nav" className="flex items-center px-3 py-1 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0 overflow-hidden">
-      {segments.map((seg, i) => {
-        const parentDir = i === 0 ? projectPath : projectPath + '/' + segments.slice(0, i).join('/');
-        const isLast = i === segments.length - 1;
-        return (
-          <Fragment key={i}>
-            {i > 0 && <ChevronRight size={10} className="text-app-text-faint mx-0.5 flex-shrink-0" />}
-            <BreadcrumbSegment
-              segment={seg}
-              parentDir={parentDir}
-              currentChild={seg}
-              isLast={isLast}
-              isOpen={openSegmentIndex === i}
-              onToggle={() => setOpenSegmentIndex(prev => prev === i ? null : i)}
-              openFile={openFile}
-            />
-          </Fragment>
-        );
-      })}
+      {/* The shared trail (LAYOUT-USAB-03): each segment here also opens its folder's listing. */}
+      <BreadcrumbTrail
+        items={segments.map((seg, i) => ({ key: String(i), label: seg }))}
+        renderItem={(item, i, isLast) => (
+          <BreadcrumbSegment
+            segment={item.label}
+            parentDir={i === 0 ? projectPath : projectPath + '/' + segments.slice(0, i).join('/')}
+            currentChild={item.label}
+            isLast={isLast}
+            isOpen={openSegmentIndex === i}
+            onToggle={() => setOpenSegmentIndex(prev => prev === i ? null : i)}
+            openFile={openFile}
+          />
+        )}
+      />
 
       {actions && (
         <div className="ml-auto flex items-center gap-1 flex-shrink-0">
