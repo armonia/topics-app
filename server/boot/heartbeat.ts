@@ -114,8 +114,8 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       console.warn("[offload] orphan sweep failed:", err);
     }
   };
-  const offloadTimer = setInterval(() => void sweepOffload(), 30 * 60_000);
-  offloadTimer.unref?.();
+  // It deletes folders under the offload root the machine row names, which a copy of the DB names too.
+  if (!quietSkip("offload orphan rounds sweep")) setInterval(() => void sweepOffload(), 30 * 60_000).unref?.();
 
   // Automatic review of PRs opened after boot; off until REVIEW_PR_REPO and REVIEW_PR_WORKFLOW are set.
   // Confirmed defects become a card in review on the board of the project whose `origin` is that repo.

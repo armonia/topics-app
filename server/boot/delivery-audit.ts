@@ -85,9 +85,12 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     liveSessionKeys: () => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)],
   });
   const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); };
-  const worktreeGcBoot = setTimeout(gcRound, worktreeGc.bootDelayMs);
+  // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
+  // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
+  const sweepWorktreesOn = !quietSkip("worktree GC and native-chat checkout sweep");
+  const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
-  const worktreeGcTimer = setInterval(gcRound, worktreeGc.intervalMs);
+  const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
 
 
   const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;
@@ -165,7 +168,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
 
   const runLandingAudit = async () => {
     await runLandingAuditPass(auditWiring);
-    await pruneKeptDeliveries();
+    // Dropping delivery and land-carry refs writes into the project repos, outside the data dir.
+    if (!quietSkip("delivery and land-carry refs pruned in project repos")) await pruneKeptDeliveries();
     // Deleting branches on origin is a push: quiet mode keeps the local half of the pass only.
     if (!quietSkip("finished branches removed from origin")) await sweepFinishedBranches();
   };

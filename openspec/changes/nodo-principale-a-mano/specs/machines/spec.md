@@ -382,7 +382,10 @@ restare com'era. Il principale che prende la lease dopo l'avvio SHALL riprendere
 anticipato (20 s), non al giro dei 5 minuti. Con `TOPICS_QUIET=1` il server SHALL partire, servire
 le API e scrivere il proprio DB, e SHALL NOT avviare niente verso l'esterno: ripresa dei turni,
 sveglie delle chat, dispatcher, card programmate, canali e notifiche, replica, lease, relay e
-tunnel, chiamate ai nodi, a GitHub e ai provider. Ogni avvio di questo tipo SHALL passare da
+tunnel, chiamate ai nodi, a GitHub e ai provider, né le pulizie che scrivono su disco fuori dalla
+propria cartella dati (GC dei worktree e dei checkout delle chat native, potatura dei ref di consegna
+e di land-carry nei repo dei progetti, giri orfani dell'offload: i percorsi stanno nel DB copiato e
+sono quelli del principale vero sulla stessa macchina). Ogni avvio di questo tipo SHALL passare da
 `quietSkip()` (`server/lib/quiet-mode.ts`), e un interruttore che esiste già per uno di essi
 SHALL restare valido accanto a quello di quiete.
 
@@ -390,13 +393,20 @@ MISURA: `bun test server/lib/resume-quiet-copy.test.ts` (lease configurata e non
 quiete: 0 chiamate al router e 0 righe nuove; senza lease e da principale con la lease: riprende)
 e `bun test tests/integration/quiet-copy-boot.test.ts` (il server vero avviato su una copia con un
 turno interrotto: in quiete 0 richieste verso host non locali e 0 avvii di CLI di agenti, righe di
-`messages` invariate). Mutazioni: togliere il controllo della quiete o quello della lease in
-`resumeRefusal`, o la lettura di `mayResume` nel giro, fa rosso il test.
+`messages` invariate; un worktree registrato e scaduto in una cartella vera resta con la sua riga,
+mentre senza quiete la stessa copia lo rimuove come prima). Mutazioni: togliere il controllo della
+quiete o quello della lease in `resumeRefusal`, o la lettura di `mayResume` nel giro, o la quiete
+dall'avvio della GC dei worktree (`server/boot/delivery-audit.ts`), fa rosso il test.
 
 #### Scenario: una copia avviata in quiete su un'altra macchina
 - **GIVEN** una copia del DB vero con turni interrotti, avviata con `TOPICS_QUIET=1`
 - **WHEN** il server parte
 - **THEN** SHALL rispondere alle API e SHALL fare 0 chiamate ai provider e 0 richieste verso host non locali, senza scrivere righe nuove in `messages`
+
+#### Scenario: una copia avviata in quiete sulla stessa macchina del principale
+- **GIVEN** una copia del DB che registra un worktree chiuso, pulito e già su main, la cui cartella esiste ed è del principale vero
+- **WHEN** il server parte con `TOPICS_QUIET=1` e passa il momento della prima passata della GC
+- **THEN** la cartella SHALL esistere ancora e la riga del worktree SHALL restare invariata; senza quiete la stessa copia SHALL rimuoverli come prima
 
 #### Scenario: una copia avviata senza la lease
 - **GIVEN** la lease configurata e tenuta da un'altra macchina (o non raggiungibile)
