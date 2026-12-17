@@ -2556,6 +2556,10 @@ dice il falso SU SÉ STESSO costa più di un documento assente, perché lo si cr
 - **GIVEN** nessuna regola corrispondente nell'envelope
 - **THEN** il banco SHALL fallire
 
+#### Scenario: l'envelope torna a crescere
+- **GIVEN** un kickoff di una card tipica oltre 16.500 byte, o un fan-out oltre 7.000
+- **THEN** il banco SHALL fallire: una regola vive in un posto solo (un cancello, la descrizione di un tool, il documento) e l'envelope porta al più una riga di rinvio
+
 ### Requirement: KANBAN-60 — Un collegamento consegnato si SONDA, e il dubbio non lo mostra
 
 Un indirizzo consegnato SHALL essere SONDATO prima di essere mostrato come vivo.
@@ -4154,7 +4158,6 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 - **WHEN** il dispatcher la riprende per lo stesso nodo
 - **THEN** `DELETE /api/nodes/runs/<vecchia>` SHALL precedere la creazione
 
-
 ### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
 Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
@@ -5631,7 +5634,6 @@ una promessa a intuito.
 - **AND** chi legge `episodes` deve sapere che il primo e' garantito a ogni boot:
   e' la ragione per cui `since` e' esposto accanto al conteggio
 
-
 ### Requirement: KANBAN-98 - Il feed globale si rivalida invece di riscaricarsi
 
 Il feed globale (`GET /api/all-boards/tasks`) SHALL portare un ETag calcolato sul
@@ -6290,7 +6292,6 @@ In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, 
 - **WHEN** the column renders
 - **THEN** both are drawn after the cards that can move, and a card blocked by a done or archived card keeps its place
 
-
 ### Requirement: KANBAN-OTHER-BY-PROJECT-01 — Processes outside Topics' trees are attributed to a project by cwd
 
 The fleet summary SHALL attribute processes that sit outside every Topics-owned tree (dev servers, headless browsers, scripts) to the project whose directory holds their cwd, and `GET /api/system/dispatch-capacity` SHALL expose them as `otherByProject` with cores, MB and process count per project. This is measurement only: nothing is throttled or killed.
@@ -6407,3 +6408,111 @@ The Todo column SHALL show on top the cards the dispatcher can take, headed "Rea
 - **GIVEN** a Todo with one ready card and one card queued behind another
 - **WHEN** the board opens, the group is unfolded and the page reloads
 - **THEN** the ready card is on top, the queued card is hidden until the group is opened, and the open state survives the reload
+
+### Requirement: KANBAN-134 — La barra di una card arriva a chi la lavora
+
+Quando una card ha una barra (`tasks.bar`), il kickoff dell'agente SHALL mostrarla per intero,
+incorniciata come dato della card, e gli strumenti `get_task` e `get_global_task` SHALL stamparla.
+Quando la card la lavora un nodo, la barra SHALL viaggiare nella descrizione che il nodo riceve.
+Quando la barra manca, quei testi SHALL restare come prima, senza righe vuote.
+
+#### Scenario: card con barra
+- **GIVEN** una card con la barra `bun test x.test.ts esce 0`
+- **WHEN** il dispatcher prepara il kickoff
+- **THEN** il testo contiene quella barra dentro la cornice dei dati della card
+
+#### Scenario: la barra in get_task
+- **GIVEN** la stessa card
+- **WHEN** l'agente chiama `get_task`
+- **THEN** la risposta contiene la barra
+
+#### Scenario: card lavorata da un nodo
+- **GIVEN** la stessa card assegnata a un nodo
+- **WHEN** il dispatcher manda la corsa al nodo
+- **THEN** la descrizione che il nodo riceve contiene la barra, dopo quella della card e prima del thread
+
+#### Scenario: card senza barra
+- **GIVEN** una card senza barra
+- **WHEN** si prepara il kickoff, si chiama `get_task` o si manda la corsa a un nodo
+- **THEN** il testo è identico a quello di prima della regola
+
+### Requirement: KANBAN-135 — La barra della card si vede e si scrive dal drawer
+
+I dettagli di una card SHALL mostrare il testo della barra per intero e per primo, e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
+offrire di scriverla; una chiusa no. Quando una consegna aspetta una decisione, la barra SHALL
+leggersi accanto ai bottoni, senza aprire niente.
+
+#### Scenario: card con barra
+- **GIVEN** una card con la barra `bun test x.test.ts esce 0` e una descrizione lunga
+- **WHEN** la persona apre i dettagli
+- **THEN** legge la barra per intero senza scorrere
+
+#### Scenario: card senza barra
+- **GIVEN** una card aperta senza barra
+- **WHEN** la persona apre i dettagli e scrive una barra
+- **THEN** la barra è salvata e si legge riaprendo la card
+
+#### Scenario: card chiusa senza barra
+- **GIVEN** una card fatta senza barra
+- **WHEN** la persona apre i dettagli
+- **THEN** nessuna riga le chiede di scriverla
+
+#### Scenario: consegna da decidere
+- **GIVEN** una card con barra in review
+- **WHEN** la persona apre la card
+- **THEN** la barra si legge accanto ai bottoni di decisione
+
+#### Scenario: campo aperto e non toccato
+- **GIVEN** una persona che ha aperto il campo della barra, o della descrizione, senza scriverci
+- **WHEN** un agente scrive quel campo e poi la persona ne esce
+- **THEN** il testo dell'agente resta
+
+### Requirement: KANBAN-136 — L'agente prova la barra prima di consegnare
+
+Con la barra l'agente SHALL ricevere la regola di consegna: provarla prima di consegnare, riportarne
+l'esito, dichiarare non misurato ciò che lì non si può misurare, non consegnare come finita una prova
+rossa. Nel kickoff, nel fan-out e nella
+ripresa la regola SHALL stare fuori dalla cornice dei dati e non citare il testo della barra. Una card
+senza barra non la riceve.
+
+#### Scenario: card con barra
+- **GIVEN** una card con una barra
+- **WHEN** il dispatcher prepara il kickoff
+- **THEN** fuori dalla cornice il testo dice di provarla prima di consegnare
+
+#### Scenario: la card si riprende
+- **GIVEN** la stessa card, già lavorata
+- **WHEN** una persona scrive e il dispatcher prepara la ripresa
+- **THEN** il testo ripete la regola
+
+#### Scenario: card lavorata da un nodo
+- **GIVEN** la stessa card assegnata a un nodo
+- **WHEN** il dispatcher manda la corsa al nodo
+- **THEN** la regola viaggia accanto alla barra
+
+#### Scenario: card senza barra
+- **GIVEN** una card senza barra
+- **WHEN** si prepara il kickoff, la ripresa o la corsa di un nodo
+- **THEN** il testo non parla di barre
+
+### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
+
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body.
+
+#### Scenario: a pull request without a reference
+- **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
+- **WHEN** CI runs on the pull request or on its merge group
+- **THEN** the `gates` job SHALL fail with the missing reference, and the pull request SHALL NOT merge
+
+#### Scenario: a reference that does not resolve
+- **GIVEN** a pull request declaring `Req: KANBAN-9999`, which no spec defines
+- **WHEN** CI runs
+- **THEN** the `gates` job SHALL fail and name the nearest existing requirements, because a false link is worse than a missing one
+
+#### Scenario: the agent of a card is told
+- **GIVEN** a card dispatched to an agent
+- **WHEN** the agent reads its kickoff
+- **THEN** the kickoff SHALL ask for `Req: <ID>` or `Change: <name>` at the end of every commit message, and for the requirement to be written first when none exists
+
+> Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
+> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.

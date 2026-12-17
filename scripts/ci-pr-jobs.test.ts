@@ -365,10 +365,10 @@ export function mergeGroupGaps(text: string): string[] {
     if (!planFrom("true", "") || planFrom("false", "true")) gaps.push(`${event}: e2e plan not from prepare-e2e`);
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
     // gates and gates-2 walked step by step: every step runs here (setup included, so no
-    // measure is skipped behind it), except the PR share of gates that the queue runs elsewhere.
+    // measure is skipped behind it), except the PR share of gates and, on push, D24 (no unit of work).
     for (const job of ["gates", "gates-2"]) {
       for (const [name, go] of walkSteps(doc, job, c)) {
-        if (job === "gates" && PR_ONLY_GATES.includes(name)) continue;
+        if (job === "gates" && (PR_ONLY_GATES.includes(name) || (event === "push" && name.includes("(spec-flow D24)")))) continue;
         if (!go) gaps.push(`${event}: ${job} skips ${name}`);
       }
     }
@@ -614,7 +614,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(11);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(15);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
@@ -794,7 +794,7 @@ describe("merge_group and push are the same as on main", () => {
   });
 
   it("mutation: the queue e2e waits for one more job, red", () => {
-    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, gates]");
+    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane]\n", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane, gates]\n");
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
   });
 });

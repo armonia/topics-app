@@ -47,8 +47,15 @@ concurrency:
   # Everywhere else cancelling is still the right trade: only the tip of a
   # branch matters there, and the minutes are worth saving.
   group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'tip' }}
-  # A merge group has its own ref (gh-readonly-queue/main/pr-N-<sha>), so its own group;
-  # never cancelled here: the queue itself cancels the groups it invalidates.
+  # A merge group has its own ref (gh-readonly-queue/main/pr-N-<sha>), so its own group,
+  # never cancelled here. The queue does NOT cancel the runs of the groups it invalidates
+  # (17/12/2026: 5 cancelled by hand at 07:05Z, a group of #3820 from 06:24Z still queued at
+  # 08:30): ci-cancel-superseded.yml does, on every new group, on every closed PR and every
+  # 5 minutes. Not here, because the right key would be the PR number and an expression cannot
+  # cut it out of the ref; one key for all merge groups would cancel the valid groups the queue
+  # runs side by side. A pull request's runs keep cancel-in-progress per ref (refs/pull/N/merge),
+  # and a CLOSED pull request stops its run through this same group: ci-pr-closed.yml enters it
+  # on close (the group string there must stay identical to this one).
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
@@ -90,16 +97,19 @@ jobs:
     # median, 29 max, and every other job waits for them. Off until the runner exists
     # (rollout in openspec/changes/main-judges-its-tip): an absent label strands the run.
     runs-on: ${{ (vars.QUICK_RUNNER == '1' && (vars.PERMANENT_NODE_CI || '1') != '0' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
-    timeout-minutes: 3
+    # 3 minutes for the decision, plus the light lane check of a merge group (at most LANE_WAIT_S, 90 s).
+    timeout-minutes: 5
     if: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
     outputs:
-      label: ${{ steps.place.outputs.label }}
+      # The light lane check's answer when it ran and succeeded (empty = GitHub), the placement's otherwise.
+      label: ${{ steps.lane.outcome == 'success' && steps.lane.outputs.label || steps.lane.outcome != 'success' && steps.place.outputs.label || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
           sparse-checkout: |
             scripts/light-placement.sh
+            scripts/light-lane.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
           # Own directory: on node-0 (release PRs) the workspace is persistent, and a sparse
@@ -115,6 +125,23 @@ jobs:
           # A pull request never takes the overflow runners main books (light-placement.sh).
           EVENT_NAME: ${{ github.event_name }}
         run: echo "label=$(bash .placement/scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
+
+      # LIGHT LANE CHECK (card ba91c2b0, 17/12/2026): the decision above is made once, and a job's
+      # `runs-on` never changes after it is created. Merge groups #3848 and #3835 had their light jobs
+      # sent to `permanent-overflow` (a paused runner counts as free above) while the ci-governor kept
+      # those runners paused over its load cap: unit, gates and process-groups were still queued an hour
+      # later and the queue merged nothing. So a merge group keeps a self-hosted label only when a runner
+      # of it is online and idle within LANE_WAIT_S (90 s), GitHub otherwise (scripts/light-lane.sh).
+      # Continues on error: a failed or timed-out check keeps the label above (the job's `outputs`).
+      - name: Light lane still served?
+        id: lane
+        if: ${{ github.event_name == 'merge_group' && steps.place.outputs.label != '' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          LABEL: ${{ steps.place.outputs.label }}
+        run: echo "label=$(bash .placement/scripts/light-lane.sh "$LABEL")" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
   # scripts/ci-changes.ts; this job only runs it and hands the answer on.
@@ -911,6 +938,10 @@ jobs:
           fi
           bash scripts/e2e-stop-on-red.test.sh
           bash scripts/e2e-placement.test.sh
+          bash scripts/e2e-lane.test.sh
+          bash scripts/light-lane.test.sh
+          bash scripts/prep-lane.test.sh
+          bash scripts/ci-cancel-superseded.test.sh
           python3 deploy/permanent-node/ci-governor.py --selftest
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
@@ -1314,6 +1345,32 @@ jobs:
           git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
           MIGRATION_BASE_REF=refs/remotes/origin/main bun run check:migrations
 
+      # spec-flow D24, "work enters from a requirement": the commits of this unit of work SHALL carry
+      # `Req: <ID>` (a `### Requirement:` of openspec/specs/) or `Change: <name>` (a folder of
+      # openspec/changes/), and every reference SHALL resolve. Merges and release commits do not count.
+      # Commits only, never the PR body: a merge group has no body, so a reference written only there
+      # would pass the pull request and then fail in the queue. The squash message keeps the commit
+      # trailers (squash_merge_commit_message = COMMIT_MESSAGES), so the group sees what the PR saw.
+      # Measured before it blocked: 2 of the last 30 merged pull requests would have passed.
+      - name: Il lavoro dichiara il requisito che cambia (spec-flow D24)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          # A shallow checkout lists commits down to the shallow boundary, main's included: the
+          # whole history between the base and HEAD must be here before the range means anything.
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags --unshallow origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" "$GITHUB_SHA" 2>/dev/null \
+              || git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+            BASE="origin/$BASE_REF"
+          else
+            git fetch --no-tags --unshallow origin "$GITHUB_SHA" 2>/dev/null || git fetch --no-tags origin "$GROUP_BASE"
+            BASE="$GROUP_BASE"
+          fi
+          node_modules/.bin/spec-flow check-work-ref --base "$BASE"
+
       # Guards a real production contract: the dev-only pane mutation log must
       # never reach the shipped bundle. The script has existed since phase 30
       # and, like typecheck:e2e, had never been wired to a workflow — so the
@@ -1584,6 +1641,33 @@ jobs:
       - name: Posto degli shard e2e (e2e-placement)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e-placement.test.sh
+
+      # The second look at the shard map right before the shards exist (`e2e lane check`).
+      # The failure it guards: shards queued on a booked lane the ci-governor keeps paused,
+      # the merge queue stopped for 45 minutes (17/12). No network, under 1 s.
+      - name: Corsia degli shard e2e ancora viva (e2e-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e-lane.test.sh
+
+      # The same look for the light jobs of a merge group (`light job placement`, step `lane`).
+      # The failure it guards: unit, gates and process-groups of #3848 queued an hour on
+      # `permanent-overflow` while the ci-governor kept it paused (17/12). No network, under 1 s.
+      - name: Corsia dei job leggeri ancora viva (light-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/light-lane.test.sh
+
+      # The same look for prepare-e2e, last step of `e2e placement` (hcloud-runner.yml, step `prep`).
+      # The failure it guards: prepare-e2e queued on `<booking>-prep` while the ci-governor keeps the
+      # node paused, holding every shard and the verdict (review of 17/12). No network, under 1 s.
+      - name: Corsia di prepare-e2e ancora viva (prep-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/prep-lane.test.sh
+
+      # The cancel of superseded merge groups and closed PRs (ci-cancel-superseded.yml). The
+      # failure it guards: a live group or a merged one cancelled, or a dead one left running.
+      - name: Run superati annullati (ci-cancel-superseded)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-cancel-superseded.test.sh
 
       # The governor that pauses idle Listeners on the permanent node. The failure
       # it guards is a shard booked on a runner the governor keeps paused: GitHub
@@ -1974,6 +2058,64 @@ jobs:
     secrets:
       RUNNER_ADMIN_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
 
+  # THE SHARD MAP, CHECKED AGAIN WHEN THE SHARDS ARE ABOUT TO EXIST (card ba91c2b0).
+  #
+  # `e2e placement` books the node at the start of the run; the shards are created minutes
+  # later, when prepare-e2e and client-bundle end, and a job's `runs-on` never changes once it
+  # exists. On 17/12/2026 05:47-06:35Z the ci-governor paused the node's runners (load 27 over
+  # a cap of 16) after the merge groups had booked them, and their shards waited on the paused
+  # booking label: the queue merged nothing for ~45 minutes. This job waits for the two jobs
+  # the shards need and then looks at the booked runners: none online and idle for 90 s, and
+  # the shards of the booking label go to GitHub (scripts/e2e-lane.sh has the rule).
+  #
+  # IT IS ALSO THE GATE OF THE SHARDS (second pass of the card): `e2e` no longer needs
+  # client-bundle, which runs on the booking label and was the one job a pause could still strand
+  # with the shards behind it (a job waits for its `needs` however long they stay queued). This
+  # check waits for client-bundle instead, and stops waiting when it is still queued on a lane
+  # closed for 90 s: the shards go to GitHub and build the bundle themselves. So it runs whenever
+  # client-bundle can (push, merge group, an e2e to run), booked or not; with nothing booked it
+  # only waits and prints the map unchanged. It continues on error and an empty output means
+  # the map of `e2e placement`, so it can delay the shards (at most its timeout), never strand
+  # them or turn the run red. On ubuntu-latest, like `e2e placement`: it sees
+  # RUNNER_ADMIN_TOKEN and runs no code of the change but its two scripts. It starts with
+  # prepare-e2e, so its own wait in GitHub's queue overlaps the prep instead of following it.
+  e2e-lane:
+    name: e2e lane check
+    needs: [changes, hcloud]
+    # A re-run attempt needs no check of its own: `e2e` sends a re-run shard to GitHub (attempt guard).
+    # The same condition as client-bundle, whose place in the shards' `needs` this job takes.
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      placement: ${{ steps.lane.outputs.placement }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/e2e-lane.sh
+            scripts/ci-permanent-reserve.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Is the booked lane still served?
+        id: lane
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          JOBS_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PLACEMENT: ${{ needs.hcloud.outputs.placement }}
+          LABEL: ${{ needs.hcloud.outputs.label }}
+        run: |
+          map=$(bash scripts/e2e-lane.sh "$PLACEMENT" "$LABEL")
+          echo "placement=$map" >> "$GITHUB_OUTPUT"
+          echo "map: $map"
+
   # THE CLIENT BUNDLE, BUILT ONCE PER RUN.
   #
   # Every e2e shard built the same client (8-9 builds per run, 23/11/2026, card
@@ -2051,8 +2193,12 @@ jobs:
     # good for the attempt that made it: "Re-run failed jobs" keeps the outputs of
     # the green `hcloud` job, and a shard sent back to that run's label would wait
     # forever for runners already given back. A re-run shard goes to ubuntu-latest.
-    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
-    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]
+    # The map of `e2e lane check` first (the same map, minus a lane the governor paused meanwhile),
+    # that of `e2e placement` when the check was skipped or failed (empty output).
+    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.e2e-lane.outputs.placement || needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
+    # NOT client-bundle (card ba91c2b0): queued on a paused booking label it held the shards for the
+    # whole pause. `e2e lane check` waits for it instead, and lets go when that lane stays closed.
+    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane]
     # On a pull request prepare-e2e is skipped on purpose and the plan comes from `pr-e2e-plan`.
     if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}
     # WHEN NOTHING THE SHARDS READ HAS CHANGED the matrix is the single job `e2e (0)`
@@ -2286,7 +2432,9 @@ jobs:
       # before the step's own script runs.
       - name: Download the client bundle (built once by client-bundle)
         id: bundle
-        if: ${{ needs.changes.outputs.e2e != 'false' && needs.client-bundle.result == 'success' }}
+        # No `needs.client-bundle` any more: the artifact is there when the job uploaded it, and a
+        # missing one (job red, still queued on a paused lane) fails this step and the shard builds.
+        if: ${{ needs.changes.outputs.e2e != 'false' && github.event_name != 'pull_request' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
