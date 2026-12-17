@@ -66,11 +66,11 @@ test.describe("a running shell action", () => {
         await openTopic(page, new RegExp(topic.name));
         await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
         for (let i = 0; i < 6; i++) {
-          await chatPage.sendMessage(`filler ${i} ${"words ".repeat(40)}`);
-          await expect(page.getByText(`got: filler ${i}`)).toBeVisible({ timeout: 30_000 });
+          await chatPage.sendMessage("silent 1");
+          await expect(page.getByText("SILENT-TOOL-DONE")).toHaveCount(i + 1, { timeout: 30_000 });
         }
         await chatPage.sendMessage("silent 25");
-        const row = page.getByTestId("tool-call-row-toolu_silent");
+        const row = page.getByTestId("tool-call-row-toolu_silent").last();
         await expect(row.getByTestId("shell-silent-status")).toBeVisible({ timeout: 30_000 });
         const scroller = page.locator('[data-testid="virtuoso-scroller"], [data-virtuoso-scroller]').first();
         if (where === "middle") {
