@@ -15,7 +15,7 @@ import { test, expect } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { CHROME_BAR_H } from "../../client/src/lib/selectionStyles";
+import { CHROME_BAR_PHONE_H } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
@@ -60,7 +60,7 @@ test("MOBILE-CHROME-15 — titolo su due righe e sfumatura sotto il chrome", asy
   expect(Math.round(m.h / m.lh)).toBe(2);
   expect(String(m.clamp)).toBe("2");
   // The row keeps its height: two lines fit inside it, they never push it.
-  expect(m.barH).toBe(CHROME_BAR_H);
+  expect(m.barH).toBe(CHROME_BAR_PHONE_H);
   expect(m.h).toBeLessThanOrEqual(m.barH);
   // No slab behind the row: the mask below keeps the title legible.
   expect(m.barBg).toMatch(/transparent|rgba\(0, 0, 0, 0\)/);
