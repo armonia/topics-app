@@ -16,6 +16,7 @@ pub mod detached;
 pub mod whatsapp_import;
 pub mod markup;
 pub mod mcp_auth;
+pub mod mentions;
 pub mod media;
 pub mod migrate;
 pub mod engine;
