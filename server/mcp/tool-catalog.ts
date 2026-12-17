@@ -554,6 +554,11 @@ export const TOOLS = [
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",
                     },
+                    approve_task_ids: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option.",
+                    },
                   },
                   required: ["label"],
                 },
@@ -617,6 +622,23 @@ export const TOOLS = [
         project_path: { type: "string", description: "Absolute path of the target project (e.g. /Users/me/Projects/foo)." },
       },
       required: ["project_path"],
+    },
+    annotations: MODIFICA,
+  },
+  {
+    name: "move_chat",
+    description:
+      "Move a chat: under another chat, into another project, or back on its own. Under a chat (under:\"self\" for this one), that chat hears every turn the moved chat ends, exactly like the result of a sub-agent it spawned, and writes to it with send_to_agent(agent_id=<the moved chat's topic id>); the chat stays the person's and keeps its messages. " +
+      "You may move only a chat that is yours (this chat, or one you spawned or adopted) to a place that is yours, unless a person allowed this session to move chats: anything else is refused with a 403, so ask the person instead of retrying. The answer says how to undo the move.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic_id: { type: "string", description: "The chat to move: its topic id or session key." },
+        under: { type: "string", description: "The chat to place it under: a topic id, a session key, or \"self\" for this chat." },
+        project_path: { type: "string", description: "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project." },
+        detach: { type: "boolean", description: "true: the chat stands on its own again, no parent." },
+      },
+      required: ["topic_id"],
     },
     annotations: MODIFICA,
   },

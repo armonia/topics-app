@@ -88,6 +88,11 @@ The system SHALL provide an automatic worktree-name generator that produces dist
 - **THEN** after 5 collisions the generator SHALL append a 4-char hex suffix → `lyrical-cobra-3a7f`
 - **AND** the resulting string SHALL still match `^[a-z]+-[a-z]+(-[0-9a-f]{4})?$`
 
+#### Scenario: Generator skips a name whose branch already exists
+- **GIVEN** a card of the board, open or finished, once named the branch `topics/lyrical-cobra`, or the repository has that branch locally or as `origin/topics/lyrical-cobra`
+- **WHEN** the generator draws `lyrical-cobra`
+- **THEN** it SHALL count it as a collision and draw again
+
 #### Scenario: User can override the generated name at create time
 - **GIVEN** the generator suggests `mural-polio`
 - **WHEN** the user edits the name field to `feature-auth-redesign`
@@ -642,6 +647,10 @@ that was read.
 - **GIVEN** a branch on origin whose only card is done and whose tip is not in main
 - **THEN** a local archive tag SHALL be created, then the branch deleted with a lease on that tip
 
+#### Scenario: finished card's name reused by live work
+- **GIVEN** a branch on origin whose cards are all done, whose tip is not in main, is not a commit the cards recorded and was committed more than an hour after the last of them closed
+- **THEN** the branch SHALL stay on origin, untagged, like a branch no card owns
+
 ### Requirement: WORKTREE-18 — A card that declares a wait keeps the branch it worked on
 
 When an agent declares a wait, the card SHALL write the branch of its worktree
@@ -712,6 +721,11 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 - **GIVEN** `cargo_target_mode = shared`
 - **WHEN** parte un agente su una worktree del progetto `p`
 - **THEN** il suo ambiente SHALL avere `CARGO_TARGET_DIR` uguale a `{radice}/_cache/cargo/p`
+
+#### Scenario: worktree fuori tabella
+- **GIVEN** `cargo_target_mode = shared` e una worktree sotto la radice creata con `git worktree add`, senza riga in `worktrees`
+- **WHEN** parte un agente con quella cartella come cwd
+- **THEN** il suo ambiente SHALL avere lo stesso `CARGO_TARGET_DIR` del progetto, riconosciuto dalla git common dir; un `CARGO_TARGET_DIR` già impostato dall'utente SHALL restare intatto
 
 ### Requirement: WORKTREE-STD-05 — Una worktree non è mai un progetto
 **Intersects:** TOPIC-WT-02

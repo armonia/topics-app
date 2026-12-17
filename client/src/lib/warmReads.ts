@@ -9,19 +9,33 @@
  * only worth adopting across that gap.
  */
 const WARM_READ_TTL_MS = 2_000;
-const warm = new Map<string, { at: number; promise: Promise<unknown> }>();
+/**
+ * How old an ANSWER may be and still be adopted. A read held for long (an
+ * intent prefetch waits up to its ttl for the click or the Enter) answers early
+ * and then ages: a page answered seconds ago misses the rows and the turn that
+ * reached the chat since, and adopting it put that old page in place of the
+ * live one. Past this, it is dropped and the caller reads again.
+ */
+const WARM_ANSWER_FRESH_MS = 2_000;
+const warm = new Map<string, { at: number; ttl: number; answeredAt: number | null; promise: Promise<unknown> }>();
 
-/** Start `read` now under `key`, unless a fresh one is already in flight. */
-export function warmRead<T>(key: string, read: () => Promise<T>): void {
+function usable(held: { at: number; ttl: number; answeredAt: number | null }, now: number): boolean {
+  if (now - held.at >= held.ttl) return false;
+  return held.answeredAt === null || now - held.answeredAt < WARM_ANSWER_FRESH_MS;
+}
+
+/** Start `read` now under `key`, unless a fresh one is already held. */
+export function warmRead<T>(key: string, read: () => Promise<T>, ttlMs: number = WARM_READ_TTL_MS): void {
   const held = warm.get(key);
-  if (held && Date.now() - held.at < WARM_READ_TTL_MS) return;
+  if (held && usable(held, Date.now())) return;
   const promise = read();
+  const entry = { at: Date.now(), ttl: ttlMs, answeredAt: null as number | null, promise: promise as Promise<unknown> };
   // Nobody may ever adopt it: its failure must not surface as unhandled.
-  promise.catch(() => {});
-  warm.set(key, { at: Date.now(), promise });
+  promise.then(() => { entry.answeredAt = Date.now(); }, () => { entry.answeredAt = Date.now(); });
+  warm.set(key, entry);
   setTimeout(() => {
     if (warm.get(key)?.promise === promise) warm.delete(key);
-  }, WARM_READ_TTL_MS);
+  }, ttlMs);
 }
 
 /**
@@ -32,6 +46,6 @@ export async function adoptWarmRead<T>(key: string): Promise<T | null> {
   const held = warm.get(key);
   if (!held) return null;
   warm.delete(key);
-  if (Date.now() - held.at >= WARM_READ_TTL_MS) return null;
+  if (!usable(held, Date.now())) return null;
   return (await held.promise.catch(() => null)) as T | null;
 }

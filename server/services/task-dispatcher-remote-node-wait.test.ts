@@ -26,3 +26,14 @@ describe("a node run closed with a declared wait", () => {
     expect(row.open).toBe(0);
   });
 });
+
+describe("a card held by the cloud spending pace", () => {
+  it("shows the pace reason as the chip text, not the node-unreachable sentinel", async () => {
+    const h = harness({ cloudPaceHold: () => "pace: 3 pt/h over 1 allowed" });
+    h.seed();
+    await dispatch(h);
+    const row = h.db.query("SELECT status, dispatch_error AS err, dispatch_deferred_until AS until FROM tasks WHERE id = ?").get(TASK) as { status: string; err: string | null; until: string | null };
+    expect(row.err).toBe("pace: 3 pt/h over 1 allowed");
+    expect(row.until).not.toBeNull();
+  });
+});

@@ -541,6 +541,36 @@ pub fn listing(db: &Db, jobs: &[Job], now: DateTime<Utc>) -> serde_json::Value {
     serde_json::json!({ "jobs": list })
 }
 
+/// The one way a reference typed by a person becomes a job: the full id, a unique id prefix (the 8 characters
+/// `cron list` shows) or the exact name. Nothing matching and more than one matching are errors, never a guess:
+/// on 14/12 `cron runs 6bd671c6` looked for the literal prefix and answered an empty list, read as "never ran".
+pub fn find_job(jobs: &[serde_json::Value], r: &str) -> Result<usize, String> {
+    if r.is_empty() {
+        return Err("id mancante".into());
+    }
+    // a full id wins even when it is also the start of a longer one
+    if let Some(i) = jobs.iter().position(|j| j["id"] == r) {
+        return Ok(i);
+    }
+    let m: Vec<usize> = jobs
+        .iter()
+        .enumerate()
+        .filter(|(_, j)| j["id"].as_str().is_some_and(|id| id.starts_with(r)) || j["name"] == r)
+        .map(|(i, _)| i)
+        .collect();
+    match m.as_slice() {
+        [i] => Ok(*i),
+        [] => Err(format!("id non trovato: {r}")),
+        _ => Err(format!("id ambiguo: {r} (candidati: {})", m.iter().map(|&i| jobs[i]["id"].as_str().unwrap_or("?")).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// Every job that has a run in the registry, removed ones included: their history outlives their definition.
+pub fn run_job_ids(db: &Db) -> Vec<String> {
+    let c = db.lock().unwrap();
+    c.prepare("SELECT DISTINCT job FROM cron_runs").and_then(|mut q| q.query_map([], |r| r.get(0))?.collect()).unwrap_or_default()
+}
+
 /// I giri di un job nel formato di `openclaw cron runs --json`, dal più recente.
 pub fn runs_json(db: &Db, job: &str, limit: usize) -> serde_json::Value {
     let c = db.lock().unwrap();
@@ -577,6 +607,9 @@ pub struct Scheduler {
     bad_host: std::sync::Mutex<std::collections::HashSet<String>>,
     // quando è partito il processo (ms): il recupero conta il fermo fino a qui, la riga «avvio» arriva dopo i giri
     booted: std::sync::atomic::AtomicI64,
+    /// The primary lease (primary_lease.rs), set only when it is configured: a job with `host: principale` starts only
+    /// after a read of the lease confirms that this machine holds it.
+    pub lease: std::sync::OnceLock<Arc<crate::primary_lease::Reader>>,
 }
 
 /// An occurrence not ours waits this long for a cutover to make it ours (then it runs late, once).
@@ -585,7 +618,7 @@ pub const ROLE_POLL: Duration = Duration::from_secs(5);
 
 impl Scheduler {
     pub fn new(db: Db, outbox: Arc<Outbox>, turn_queue: Arc<TurnQueue>) -> Arc<Self> {
-        Arc::new(Self { db, outbox, turn_queue, tasks: Default::default(), main_chat: Default::default(), clock: Default::default(), running: Default::default(), role: std::sync::Mutex::new(Arc::new(RoleSource::Fixed(HostState::default()))), handover: std::sync::Mutex::new((HANDOVER_GRACE, ROLE_POLL)), bad_host: Default::default(), booted: std::sync::atomic::AtomicI64::new(now_ms()) })
+        Arc::new(Self { db, outbox, turn_queue, tasks: Default::default(), main_chat: Default::default(), clock: Default::default(), running: Default::default(), role: std::sync::Mutex::new(Arc::new(RoleSource::Fixed(HostState::default()))), handover: std::sync::Mutex::new((HANDOVER_GRACE, ROLE_POLL)), bad_host: Default::default(), booted: std::sync::atomic::AtomicI64::new(now_ms()), lease: Default::default() })
     }
 
     pub fn start(self: &Arc<Self>, jobs: &[Job]) -> usize {
@@ -811,6 +844,17 @@ impl Scheduler {
 
     /// Un giro a orario: come `fire`, e il giro ricorda l'occorrenza che serve (`served_before`).
     pub async fn fire_served(&self, j: &Job, served: Option<Served>) -> bool {
+        // a job of the main node confirms the lease on the store right before it starts (MACHINE-26)
+        if let Some(lease) = self.lease.get() {
+            if crate::host_role::job_host(j.host.as_deref()) == crate::host_role::JobHost::Principale {
+                if let Err(why) = lease.confirm(crate::primary_lease::Effect::Cron).await {
+                    let why = format!("senza lease del principale: {why}");
+                    run_skipped(&self.db, &j.id, &why, now_ms());
+                    note(&self.db, "cron_senza_lease", &format!("{}: {why}", j.name));
+                    return false;
+                }
+            }
+        }
         if matches!(j.run, Run::Agent { .. }) {
             // Claude senza quota: il giro non parte e non scrive errori, il prossimo parte al suo orario (06/11: il
             // coordinatore del Punto è fallito ogni 10 minuti per due ore). I job a comando non usano la quota.
@@ -862,7 +906,7 @@ impl Scheduler {
                 vars.push(("JARVIS_CRON_JOB".into(), j.id.clone()));
                 // the secrets of this machine's job-secrets reach the command as variables, resolved by the supervisor at spawn
                 let secret_env = crate::secrets::job_secret_refs();
-                let spec = crate::detach_run::Spec { main: crate::detach_run::Proc { program: expand_home(bin), args: args.iter().map(|a| expand_home(a)).collect(), env: vars, cwd: cwd.as_deref().map(expand_home), secret_env }, bridge: None, wall: None };
+                let spec = crate::detach_run::Spec { main: crate::detach_run::Proc { program: expand_home(bin), args: args.iter().map(|a| expand_home(a)).collect(), env: vars, cwd: cwd.as_deref().map(expand_home), secret_env, ..Default::default() }, ..Default::default() };
                 // il comando gira staccato, con l'uscita su file: un riavvio del servizio non lo uccide né lo fa ripartire
                 // da capo (mail e chiamate doppie), lo adotta il servizio nuovo (`adopt_interrupted`)
                 let path = self.db.lock().unwrap().path().map(str::to_string);

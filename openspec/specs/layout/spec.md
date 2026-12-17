@@ -4683,6 +4683,16 @@ aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
+Le card aperte (in coda, in lavorazione, in revisione) che una chat ha aperto
+SHALL stare sotto la riga di quella chat, dentro la card del progetto, in un
+accordion chiuso che dice quante sono e se una è in lavorazione o aspetta; una card
+chiusa, parcheggiata o fallita non ci compare. Ogni riga apre la sua card sulla board.
+L'intestazione di un progetto aperto SHALL stare a filo della sua card, senza
+margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
+bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
+navigazione glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
+SHALL essere larghe uguali, e un contatore o un badge non SHALL spostare il glifo
+dal centro della sua voce.
 
 #### Scenario: un progetto con quattro chat e tre task, uno senza task
 
@@ -4691,3 +4701,15 @@ si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
 - **THEN** nessuna figlia esce dalla card del suo progetto, la freccia sta a destra
   del titolo, la sotto-tab Board c'è solo nel primo, e le tre voci di
   navigazione stanno alla stessa altezza, ognuna almeno 44x44
+- **AND** l'intestazione del progetto aperto ha margine zero e sta a filo della
+  card in alto, a sinistra e a destra, con lo stesso padding e la stessa altezza
+  dell'intestazione «File» della sidebar di progetto
+- **AND** glifo e nome di Automazioni, Agenti e Board stanno alla stessa altezza
+  e il glifo di Board resta al centro della voce anche con i contatori
+
+#### Scenario: una chat che ha aperto due card aperte e una chiusa
+
+- **GIVEN** la prima chat del progetto ha aperto una card in lavorazione, una in coda e una chiusa
+- **WHEN** la barra laterale si disegna e si apre l'accordion sotto quella chat
+- **THEN** c'è un solo nido di card in tutta la barra, sotto la riga di quella chat,
+  con le due card aperte e non quella chiusa, e nessuna riga esce dalla card del progetto

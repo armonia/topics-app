@@ -67,11 +67,22 @@ export interface ContextMenuPortalProps {
    * guess.
    */
   anchor?: AnchorRect;
+  /**
+   * Keep the menu's own gestures inside it. A portal bubbles to its REACT
+   * parent, not to `<body>`: a menu mounted under the object it belongs to
+   * (a card, a row, a notification) would hand every click on an item to the
+   * object's `onClick` too, and every key to its `onKeyDown`, so «Copy link»
+   * also opened the card. With `contain` a click, a key, a pointer or a touch
+   * that starts in the menu stops at the menu (`ObjectMenu` sets it).
+   */
+  contain?: boolean;
 }
 
 const MARGIN = 8;
 
-export function ContextMenuPortal({ open, x, y, onClose, children, minWidth = 160, className = '', extraRefs, exclusive = true, testId, ariaLabel, anchor }: ContextMenuPortalProps) {
+const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+
+export function ContextMenuPortal({ open, x, y, onClose, children, minWidth = 160, className = '', extraRefs, exclusive = true, testId, ariaLabel, anchor, contain = false }: ContextMenuPortalProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
@@ -166,9 +177,14 @@ export function ContextMenuPortal({ open, x, y, onClose, children, minWidth = 16
         // Hidden for the one pre-measure pass so it never flashes unclamped.
         visibility: pos ? 'visible' : 'hidden',
       }}
-      onKeyDown={onKeyDown}
+      onKeyDown={(e) => { onKeyDown(e); if (contain) e.stopPropagation(); }}
       onMouseDown={(e) => e.stopPropagation()}
       onContextMenu={keepSystemMenuOffPanel}
+      onClick={contain ? stop : undefined}
+      onDoubleClick={contain ? stop : undefined}
+      onPointerDown={contain ? stop : undefined}
+      onTouchStart={contain ? stop : undefined}
+      onTouchEnd={contain ? stop : undefined}
     >
       {children}
     </div>,

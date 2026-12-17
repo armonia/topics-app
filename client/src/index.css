@@ -1713,6 +1713,15 @@ code {
 
 .user-bubble pre {
   background-color: var(--code-bg);
+  color: var(--code-text);
+}
+
+/* A code block in the bubble (an agent's markdown message) is not inline code:
+   without this, the inline rule above painted its plain tokens dark grey on the
+   dark block, and only the highlighted words could be read. */
+.user-bubble pre code {
+  background-color: transparent;
+  color: inherit;
 }
 
 .user-bubble a {

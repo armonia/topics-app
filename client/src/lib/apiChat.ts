@@ -237,6 +237,8 @@ export const chatApi = {
     try {
       return await request<{ ok: boolean; submittedAt: string }>('/chat/tool-response', {
         method: 'POST',
+        // The person's mark: an answer that names board cards is their ok on them only when it comes from the interface.
+        headers: { 'X-Topics-Action-Origin': 'interface' },
         body: JSON.stringify({ sessionKey, toolCallId, response }),
         signal: ac.signal,
       });
@@ -257,6 +259,16 @@ export const chatApi = {
    */
   warmHistory(sessionKey: string, data: HistoryRequest = { limit: HISTORY_FIRST_PAGE }): void {
     warmRead(historyReadKey(sessionKey, data), () => readHistory(sessionKey, data));
+  },
+
+  /**
+   * Same read, started on intent (hover or focus of a tab, the highlighted
+   * palette result) and kept longer: the pointer rests on a row for a while
+   * before the click, and a keyboard highlight can wait seconds before Enter.
+   */
+  prefetchHistory(sessionKey: string): void {
+    const data = { limit: HISTORY_FIRST_PAGE };
+    warmRead(historyReadKey(sessionKey, data), () => readHistory(sessionKey, data), 15_000);
   },
 
   async getHistory(sessionKey: string, data: HistoryRequest = {}): Promise<HistoryResponse> {

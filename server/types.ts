@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../shared/ws-outbound";
 import type { Principal } from "./lib/grants-query";
+import type { ApproveCardAsPerson } from "./lib/chat-card-approval";
 
 // Re-export so existing imports `from "./types"` keep resolving.
 export type { AskUserQuestionItem, UserInputSchema } from "../shared/types";
@@ -569,6 +570,12 @@ export interface AppContext {
     delegatedAuthorizationId?: string;
     delegatedCapabilityId?: string;
   } | null;
+  /**
+   * Writes a person's ok on a card in review and starts its land. Bound by the board routes when
+   * they are built; the chat's tool-response route calls it for a person's answer that approves
+   * named cards (lib/chat-card-approval.ts). Absent when no board routes run.
+   */
+  approveCardAsPerson?: ApproveCardAsPerson;
   broadcastToAll: (message: OutboundMessage) => void;
   /**
    * The three frames that carry a whole `projects` row. They do NOT go through
@@ -589,6 +596,10 @@ export interface AppContext {
   broadcastToTopic: (topicId: string, message: OutboundMessage, exclude?: ServerWebSocket<WSData>) => void;
   broadcastToTopicSubscribers: (topicId: string, message: OutboundMessage, exclude?: ServerWebSocket<WSData>) => void;
   loadTopics: (filter?: TopicsFilter) => TopicsData;
+  /** How many topics there are, archived included, without building any. */
+  countTopics: () => number;
+  /** The ids of the topics bound to one project folder, on `idx_topics_project_path`. */
+  topicIdsInProject: (projectPath: string) => string[];
   saveTopics: (data: TopicsData) => void;
   /**
    * Upsert a single topic without touching others. Prefer this over

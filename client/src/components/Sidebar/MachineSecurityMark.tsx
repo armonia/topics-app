@@ -6,11 +6,12 @@
  * the devices list scrolls and would clip a floating one.
  */
 import { useState, type ReactNode } from 'react';
-import { ShieldAlert, ShieldCheck, ShieldQuestion, ShieldX } from 'lucide-react';
+import { Copy, ShieldAlert, ShieldCheck, ShieldQuestion, ShieldX } from 'lucide-react';
 import type { MachineHealthEntry, SecurityCheck, SecurityStatus } from '../../../../shared/machine-health';
 import { STATUS_INK } from '@/lib/statusVisual';
 import { deviceWhen } from '@/lib/deviceAudit';
 import { useActiveLocale, useT } from '@/hooks/useT';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 
 const STALE_MS = 60 * 60 * 1000;
 
@@ -61,6 +62,16 @@ export function SecurityRow({ entry, name, measured = true, className, rowProps,
   const stale = at !== null && now - at > STALE_MS;
   const state = t(`security.status.${status}`);
   const label = at !== null ? t('security.mark', { name, status: state, age: deviceWhen(at, t, locale) }) : t('security.markNever', { name, status: state });
+  const copy = useCopyWithToast();
+  // A machine row is an object: its security checks and its name, from the right-click too.
+  const machineMenu = useObjectMenu({
+    label: name,
+    testId: 'machine-row-menu',
+    items: [
+      measured && { id: 'checks', label: t(open ? 'objectMenu.collapse' : 'objectMenu.details'), icon: Icon, run: () => setOpen((v) => !v) },
+      { id: 'copy-name', label: t('objectMenu.copyName'), icon: Copy, run: () => copy(name), separated: measured },
+    ],
+  });
   const mark = !measured ? null : (
     <button
       type="button"
@@ -78,7 +89,7 @@ export function SecurityRow({ entry, name, measured = true, className, rowProps,
   );
   return (
     <div>
-      <div {...rowProps} className={className}>{children(mark)}</div>
+      <div {...rowProps} {...machineMenu.target} className={className}>{children(mark)}{machineMenu.menu}</div>
       {open && measured && (
         <ul data-testid="machine-security-checks" className="space-y-0.5 px-3 pb-1.5 pl-8 text-mini leading-snug text-app-text-secondary">
           {(entry?.security.checks ?? []).length === 0 && <li>{t('security.noRound')}</li>}
