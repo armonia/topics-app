@@ -96,9 +96,11 @@ export function createOverflow(ctx: DispatcherCtx) {
     if (!pinned) return false;
     const now = clock();
     const mute = machineMute(pinned, now);
-    if (!(machineForbidden(pinned, nodeBlocked) || machineLacksModel(pinned, wantedModel) || mute)) return false;
+    // MACHINE-20: a card pinned before it declared what it needs must leave a machine that lacks it.
+    const lacksRequires = !machineFitsRequires(pinned, t.requires);
+    if (!(machineForbidden(pinned, nodeBlocked) || machineLacksModel(pinned, wantedModel) || lacksRequires || mute)) return false;
     // A mute machine keeps the cards that are bound to it, and the thread says why (once per card).
-    if (mute && !machineForbidden(pinned, nodeBlocked) && !machineLacksModel(pinned, wantedModel)) {
+    if (mute && !machineForbidden(pinned, nodeBlocked) && !machineLacksModel(pinned, wantedModel) && !lacksRequires) {
       const bound = pinBoundReason({ ...t, description: t.description ?? t.descriptionPreview }, pinned, machines.filter((m) => m.id !== pinned.id));
       if (bound) {
         if (!boundNoted.has(t.id)) {
