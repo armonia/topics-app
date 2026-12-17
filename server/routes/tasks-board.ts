@@ -129,6 +129,8 @@ export interface BoardRouteDeps {
   asTaskStatus: (raw: string | null | undefined) => TaskStatus | undefined;
   fail: (e: unknown) => Response;
   checksRedGate: (projectId: string, taskId: string, force: unknown) => Response | null | Promise<Response | null>;
+  /** The board a chat works on, for the cards its questions may approve (card be52a064). */
+  boardOfSession?: (sessionKey: string) => string | null;
 }
 
 export function createBoardRoutes(deps: BoardRouteDeps) {
@@ -165,6 +167,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     asTaskStatus,
     fail,
     checksRedGate,
+    boardOfSession,
   } = deps;
 
   const requestCardProcessStop = (cardId: string): void => {
@@ -208,9 +211,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     } catch { return false; }
   };
 
-  const { landAfterPersonOk, approveCardAsPerson } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll });
-  // A person's answer in a chat that names this card (lib/chat-card-approval.ts).
+  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
+  // A person's answer in a chat that names this card (lib/chat-card-approval.ts), and the panel's
+  // look at the same cards before the click.
   ctx.approveCardAsPerson = approveCardAsPerson;
+  ctx.approvableCards = approvableCards;
 
   return async function boardRoutes(req: Request, pathname: string, method: string): Promise<Response | null> {
     // A recurrence body as sent: wrong types become empty values and the service refuses them.
