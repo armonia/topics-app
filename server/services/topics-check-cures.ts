@@ -12,7 +12,7 @@ import type { Database } from "bun:sqlite";
 import { hangBreaker, WAKE_FAIL_THRESHOLD } from "./wake-breaker";
 import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
-import { AGENT_ASSIGNEE, CAUSE_TEXT, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
+import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 import { homedir } from "node:os";
 import { availableMemGB, DISPATCH_MEM_FLOOR_GB, freeDiskGB } from "./dispatch-capacity";
@@ -108,15 +108,14 @@ export function createCures(deps: CureDeps) {
   const cured = new Set<string>();
 
   /**
-   * When each bounced card was last cured, read from the pin the cure left in the database (it survives a restart):
-   * only the moves after that count against the cure.
+   * When each bounced card was last cured, read from the database (it survives a restart): only the moves after
+   * that count against the cure.
    */
   function curedAtOf(sample: Sample): Map<string, number> {
     const at = new Map<string, number>();
     for (const id of new Set(sample.moves.map((m) => m.id))) {
-      const row = db.query("SELECT stay_local_until AS until FROM tasks WHERE id = ? AND stay_local = 1 AND machine_id IS NULL").get(id) as { until: string | null } | null;
-      const pinnedAt = row?.until ? Date.parse(row.until) - EMPTY_RUN_PIN_MS : Number.NaN;
-      if (!Number.isNaN(pinnedAt)) at.set(id, pinnedAt);
+      const cured = bounceCuredAt(db, id);
+      if (cured > 0) at.set(id, cured);
     }
     return at;
   }
@@ -214,7 +213,7 @@ export function createCures(deps: CureDeps) {
         if (task.status !== "todo" || runOpen || bound || personPin || task.stayLocal) return false;
         const pinned = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { machineId: null, stayLocal: true, stayLocalUntil: new Date(now() + EMPTY_RUN_PIN_MS).toISOString() } });
         deps.emit(pinned);
-        note(task.id, "La card rimbalzava fra i nodi: la tengo qui, «solo Mac», per 6 ore."); // allow-italian: board comment
+        note(task.id, BOUNCE_CURE_NOTE);
         return true;
       }
       case "parent-idle": {
