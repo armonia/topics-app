@@ -36,7 +36,7 @@ import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
-import { DispatchLoadGauge } from './DispatchLoadGauge';
+import { DispatchLoadGauge } from './DispatchLoadGauge'; import { CardLiveWeightChip, LiveWeightTotal } from './LiveWeight';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { taskActionErrorMessage } from './taskActionError';
@@ -332,7 +332,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           {/* THE DISPATCHER LOAD, and only here: this is the column those agents
               are working in, so it is the one place where "why is nothing
               starting?" gets asked. Beside the count, never instead of it. */}
-          {status === 'in_progress' && !archived && <DispatchLoadGauge onOpenSettings={onOpenSettings} />}
+          {status === 'in_progress' && !archived && <><DispatchLoadGauge onOpenSettings={onOpenSettings} /><LiveWeightTotal /></>}
           <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length + unloaded}</span>
         </span>
       </div>
@@ -2106,7 +2106,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             description block to one letter per line and ran past the card's edge. Wraps, never overflows. */}
         {task.status === 'in_progress' && (
           <div data-testid="card-work-row" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-compact leading-4 md:text-mini">
-            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskCountdown basis={estimate} elapsedMs={task.agentMs} stepsDone={task.subtaskDoneCount} stepsTotal={task.subtaskCount} />}
+            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskCountdown basis={estimate} elapsedMs={task.agentMs} stepsDone={task.subtaskDoneCount} stepsTotal={task.subtaskCount} />}<CardLiveWeightChip taskId={task.id} />
           </div>
         )}
         {/* WHICH MACHINE it runs on, next to the model it runs with. Only when

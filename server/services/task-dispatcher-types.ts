@@ -151,6 +151,8 @@ export interface DispatcherDeps {
   cardCheckPeakGB?: (taskId: string) => number | null;
   /** What the card's own process tree holds now in GB (null: not measured). */
   cardLiveTreeGB?: (taskId: string) => number | null;
+  /** The live weight of the card's own processes (`server/lib/card-live-weight.ts`), or null while unread. */
+  cardLiveWeight?: (taskId: string) => { memGB: number; peakMemGB: number } | null;
   /** Delete a worktree we created (called when its attempt is discarded — requeue/park/setup-fail). */
   deleteWorktree?: (worktreeId: string) => Promise<void>;
   /**
@@ -673,6 +675,8 @@ export interface TaskDispatcher {
   dispatchWork?(): DispatchWork;
   /** One reading of the server's process tree in GB, on the `[memsig]` minute: it weighs the local cards in flight. */
   sampleCardWeight(treeGB: number | null): void;
+  /** The live peaks of the local cards in flight (`card-live-weight.ts`): each card's vote is its own peak, not a share of the tree. */
+  observeCardLiveWeights?(readings: readonly { taskId: string; peakMemGB: number }[]): void;
   /** Start one selected memory-waiting card, preserving all other admission gates. */
   startAnyway(projectId: string, taskId: string): Promise<{ ok: boolean; code?: string }>;
   /** Cancel all timers (test teardown / shutdown). */

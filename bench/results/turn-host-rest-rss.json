@@ -1,0 +1,15 @@
+{
+  "schema": "bench-turn-host-rest-rss-v1",
+  "measured_at": "2026-12-17",
+  "host": "cloud container (linux), RSS; the Mac measured 46-58 MB footprint for the same process",
+  "result": {
+    "platform": "linux",
+    "bun": "1.4.4",
+    "bareBunMB": 14.4,
+    "turnHostAtRestMB": 45.2,
+    "agentLoopImportedOnceMB": 44.3,
+    "workers1MB": 47.3,
+    "workers4MB": 89.6,
+    "marginalPerWorkerMB": 14.1
+  }
+}
