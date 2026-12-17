@@ -8,14 +8,16 @@
  * "ok", shows a long-lived toast with the remedy and its button. It also says
  * when the server's registered key changes (`person-key:changed`).
  *
- * Renders nothing: it only drives the toast outlet.
+ * It is a .ts on purpose and owns its own small toast root: it needs no change in
+ * the app's component tree, so the person's alarm cannot be lost to a refactor of it.
  */
-import { useEffect, useRef } from 'react';
+import { createElement, useEffect, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
 import { isTauri } from '@/lib/shell';
 import { readPersonKeyStatus, replacePersonKey, type PersonKeyStatus } from '@/lib/shell/personKey';
 import { subscribeFrames } from '@/lib/wsFrameBus';
 import { useT } from '@/hooks/useT';
-import { useToast } from './Shared/Toast';
+import { ToastOutlet, ToastProvider, useToast } from './Shared/Toast';
 
 /** A day: the alarm stays until the person acts or closes it. */
 const ALARM_MS = 24 * 60 * 60 * 1000;
@@ -27,7 +29,7 @@ const MESSAGE_KEY = {
   keychain_error: 'personKey.alarm.keychain',
 } as const;
 
-export function PersonKeyAlarm() {
+function PersonKeyAlarm() {
   const tr = useT();
   const { warning, info } = useToast();
   // The handlers below outlive a render: they read the latest of these.
@@ -68,4 +70,21 @@ export function PersonKeyAlarm() {
   }, []);
 
   return null;
+}
+
+let mounted = false;
+
+/** Mounts the alarm once, in a root of its own that holds a fixed toast outlet. */
+export function mountPersonKeyAlarm(): void {
+  if (mounted || typeof document === 'undefined') return;
+  mounted = true;
+  const start = () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    createRoot(host).render(
+      createElement(ToastProvider, null, createElement(PersonKeyAlarm), createElement(ToastOutlet, { fixed: true })),
+    );
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
 }

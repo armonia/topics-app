@@ -8,6 +8,7 @@
 
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
+import { mountPersonKeyAlarm } from '@/components/personKeyAlarm';
 import { PERSON_SIGNATURE_HEADER, enrollPersonKey, personSignatureHeader, requestBodyBytes } from './personKey';
 
 // The data server (Bun) serves HTTPS/WSS with a local-CA ("Armonia Local CA")
@@ -213,4 +214,6 @@ export function installNetShim(): void {
   // Hand the server the public half of the person's signing key (first one wins).
   // Where the shell publishes it itself (macOS keychain) this sends nothing.
   void enrollPersonKey(apiFetch);
+  // The alarm for that key lives in a root of its own, so no component tree has to carry it.
+  mountPersonKeyAlarm();
 }
