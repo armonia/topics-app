@@ -139,7 +139,13 @@ test.describe("a running shell action", () => {
             await page.mouse.wheel(0, -900);
             // Settled = the wheel has scrolled the view away from the bottom.
             await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 10_000 }).toBeGreaterThan(300);
-            await page.waitForTimeout(500);
+            // The wheel has stopped: scrollTop is the same five frames apart.
+            await expect.poll(() => scroller.evaluate((el) => new Promise<number>((done) => {
+              const from = el.scrollTop;
+              let n = 0;
+              const step = () => (++n < 5 ? requestAnimationFrame(step) : done(Math.abs(el.scrollTop - from)));
+              requestAnimationFrame(step);
+            })), { timeout: 10_000 }).toBe(0);
           }
           await watchSizes(page);
           const { samples, anchorIndex } = await record(scroller, 20_000);
