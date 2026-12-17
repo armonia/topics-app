@@ -25,8 +25,10 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import { dirname } from "node:path";
+import type { CardLiveWeight } from "../../shared/card-live-weight";
 import { getDescendantPids } from "./process-tree";
 import { procFootprintKB } from "./fleet-usage";
+import { cardUsage } from "./card-resource-sampler";
 
 /** How many cards the median runs over: enough that one pathological delivery
  *  is outvoted, few enough that a change in the kind of work shows up in a day. */
@@ -124,11 +126,12 @@ export function cardLiveTreeGB(taskId: string): number | null {
 }
 
 /** The live weight of every card with a measured tree, for the board. */
-export function cardWeightsSnapshot(): { taskId: string; memMB: number; peakMB: number }[] {
+export function cardWeightsSnapshot(): CardLiveWeight[] {
   return [...liveTrees].map(([taskId, gb]) => ({
     taskId,
     memMB: Math.round(gb * 1000),
     peakMB: Math.round((observedPeaks.get(taskId) ?? gb) * 1000),
+    ...(cardUsage(taskId) ?? {}),
   }));
 }
 
