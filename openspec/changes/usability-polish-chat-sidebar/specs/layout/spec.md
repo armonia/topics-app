@@ -119,3 +119,43 @@ il sotto-argomento compare come riga autonoma, staccata dal genitore (riquadro D
 - **WHEN** la sidebar è mostrata
 - **THEN** «Testata del turno» compare subito sotto il genitore, rientrato
 - **AND** il genitore mostra 1 figlio
+
+### Requirement: LAYOUT-USAB-10 — La tab della board di un progetto mostra i numeri per stato
+
+La tab della board di un progetto, in barra e in sidebar, SHALL mostrare quando c'è spazio le card
+per stato (da fare, in lavorazione, in review) con i colori della board globale; senza spazio i
+numeri SHALL tornare nel tooltip dello slot (TABSLOT-02), mai sotto la larghezza minima del titolo.
+Oggi la tab ha solo un numero nello slot e la riga in sidebar un totale «7» (riquadro P14).
+
+#### Scenario: Numeri per stato con spazio
+- **GIVEN** la board del progetto «topics-app» con 4 card da fare, 2 in lavorazione e 1 in review
+- **WHEN** la sua tab è aperta da sola nella barra a 1440 px
+- **THEN** la tab mostra «4», «2» e «1» con i colori degli stati della board globale, e ogni numero ha un tooltip con il nome dello stato
+- **AND** la riga della board del progetto nella sidebar mostra gli stessi tre numeri
+
+#### Scenario: Numeri che tornano nello slot
+- **GIVEN** la stessa tab con dieci tab accanto, a 375 px
+- **WHEN** lo spazio non basta per i tre numeri
+- **THEN** i numeri spariscono dalla tab, il titolo resta alla sua larghezza minima e i conteggi si leggono nel tooltip dello slot
+
+### Requirement: LAYOUT-USAB-11 — Il conteggio di una colonna filtrata dice che è filtrato
+
+Con un filtro attivo («Per te») il conteggio di una colonna della board SHALL dire quante card
+mostra e quante ne ha la colonna (es. «0 di 4»), con un tooltip che nomina il filtro. Oggi la
+colonna «Todo» dice «0» mentre il progetto ha 4 card da fare (riquadro D16).
+
+#### Scenario: Colonna vuota per il filtro
+- **GIVEN** la board del progetto con 4 card da fare, nessuna assegnata a te, e il filtro «Per te» attivo
+- **WHEN** la board è mostrata a 1440 px
+- **THEN** l'intestazione di «Todo» mostra «0 di 4» e il tooltip nomina il filtro «Per te»
+
+### Requirement: LAYOUT-USAB-12 — A 375 i filtri della board non sono tagliati al bordo
+
+A 375 px la barra dei filtri della board SHALL andare a capo o scorrere con un'indicazione visibile,
+senza tagliare un'etichetta a metà al bordo destro. Oggi il filtro «Progetto» si legge «Proge…»
+(riquadro D17).
+
+#### Scenario: Filtri interi a 375
+- **GIVEN** la board di un progetto aperta a 375 px
+- **WHEN** la barra dei filtri è mostrata
+- **THEN** ogni filtro è intero dentro la larghezza della pagina oppure la barra scorre e mostra che c'è altro a destra

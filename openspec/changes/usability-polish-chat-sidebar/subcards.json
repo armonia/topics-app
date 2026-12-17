@@ -56,7 +56,7 @@
     },
     {
       "key": "tab",
-      "title": "Tab e testata: titolo che usa lo spazio, breadcrumb, indicatori, stima prima → dopo",
+      "title": "Tab, testata e board: titolo che usa lo spazio, breadcrumb, indicatori, numeri per stato, stima prima → dopo",
       "area": "tab",
       "requirements": [
         "LAYOUT-USAB-01",
@@ -64,16 +64,22 @@
         "LAYOUT-USAB-03",
         "LAYOUT-USAB-04",
         "LAYOUT-USAB-06",
-        "LAYOUT-USAB-07"
+        "LAYOUT-USAB-07",
+        "LAYOUT-USAB-10",
+        "LAYOUT-USAB-11",
+        "LAYOUT-USAB-12"
       ],
       "before": [
         "P8",
         "P9",
         "D11",
-        "D12"
+        "D12",
+        "P14",
+        "D16",
+        "D17"
       ],
       "parentTaskId": "bc16fce8",
-      "acceptance": "openspec validate usability-polish-chat-sidebar --strict esce 0; ogni requisito fra LAYOUT-USAB-01, LAYOUT-USAB-02, LAYOUT-USAB-03, LAYOUT-USAB-04, LAYOUT-USAB-06, LAYOUT-USAB-07 ha un test che lo nomina ed è verde; prova prima/dopo a 375 e 1440 allegata per i riquadri P8, P9, D11, D12.",
+      "acceptance": "openspec validate usability-polish-chat-sidebar --strict esce 0; ogni requisito fra LAYOUT-USAB-01, LAYOUT-USAB-02, LAYOUT-USAB-03, LAYOUT-USAB-04, LAYOUT-USAB-06, LAYOUT-USAB-07, LAYOUT-USAB-10, LAYOUT-USAB-11, LAYOUT-USAB-12 ha un test che lo nomina ed è verde; prova prima/dopo a 375 e 1440 allegata per i riquadri P8, P9, D11, D12, P14, D16, D17.",
       "note": "Prima/dopo: la prova PRIMA è nei riquadri indicati di openspec/changes/usability-polish-chat-sidebar/tavola-1440.png e tavola-375.png; la consegna allega la prova DOPO, stessa schermata, a 375 e 1440 px, con gli stessi dati di esempio (scratch seed descritto in proposal.md)."
     },
     {

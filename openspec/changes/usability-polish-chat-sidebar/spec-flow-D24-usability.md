@@ -4,8 +4,9 @@
 > Nata dalla card bc16fce8 (rifinitura usabilità di topics-app, segnalazioni di Attilio del
 > 17/12/2026: «mi aspetto grosse cose, con cui definire un criterio grosso di usabilità da parte
 > dei nostri software, che magari può essere in specflow stesso»).
-> Questa sessione non può aprire la PR (accesso GitHub limitato a `armonia/topics-app`): il testo
-> qui sotto è il diff da applicare, così com'è.
+> Il testo è applicato a `STANDARD.md` sul ramo `usability-d24` di `armonia/spec-flow` (commit
+> pushato il 17/12); lì il livello è ROADMAP finché `check-usability.ts` non esiste, e c'è la
+> regola C24 per gli autori. Questo file resta come copia di lavoro.
 
 ## Dove va
 

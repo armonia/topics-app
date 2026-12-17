@@ -6,7 +6,7 @@
 - [x] 0.3 Registro delle segnalazioni (`usability-reports.json`)
 - [x] 0.4 Proposta di criterio di usabilità per spec-flow (`spec-flow-D24-usability.md`)
 - [ ] 0.5 Rilettura dei messaggi di Attilio degli ultimi 7 giorni nel DB vivo e aggiunta delle segnalazioni mancanti (serve una sessione che veda `data/topics.db`)
-- [ ] 0.6 PR su `armonia/spec-flow` con D24 (serve accesso a quel repository)
+- [ ] 0.6 PR su `armonia/spec-flow` con D24: ramo `usability-d24` pushato con la modifica a STANDARD.md, PR da aprire
 - [ ] 0.7 Creare le sottocard di `subcards.json` con parent bc16fce8
 
 ## 1. Chat: il turno e le sue azioni (sottocard «chat-turno»)
@@ -35,6 +35,9 @@
 - [ ] 3.4 LAYOUT-USAB-04 indicatori sulle tab
 - [ ] 3.5 LAYOUT-USAB-06 titolo fuori dal pulsante a 375
 - [ ] 3.6 LAYOUT-USAB-07 la testata dice il topic
+- [ ] 3.7 LAYOUT-USAB-10 numeri per stato sulla tab della board di progetto (punto 14)
+- [ ] 3.8 LAYOUT-USAB-11 conteggio di colonna che dice il filtro
+- [ ] 3.9 LAYOUT-USAB-12 filtri della board interi a 375
 
 ## 4. Sidebar (sottocard «sidebar»)
 - [ ] 4.1 LAYOUT-USAB-05 tre tile uguali

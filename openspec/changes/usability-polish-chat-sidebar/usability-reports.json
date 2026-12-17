@@ -181,6 +181,21 @@
       "openCard": "165d3ac3"
     },
     {
+      "id": "attilio-2026-12-17-P14",
+      "date": "2026-12-17",
+      "source": "Attilio (via regia, commento sulla card bc16fce8)",
+      "text": "Nella tab board per progetto si potrebbero vedere anche lì i numeri per stato.",
+      "closedBy": [
+        "LAYOUT-USAB-10"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P14",
+        "tavola-375.png#P14"
+      ],
+      "after": []
+    },
+    {
       "id": "pass-2026-12-17-D1",
       "date": "2026-12-17",
       "source": "passata sull'app vera (card bc16fce8)",
@@ -373,6 +388,34 @@
       "status": "specified",
       "before": [
         "tavola-1440.png#D15"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D16",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (board di progetto, punto 14)",
+      "text": "Board di progetto con il filtro «Per te»: la colonna Todo dice 0 mentre il progetto ha 4 card da fare, e il conteggio non dice che è filtrato.",
+      "closedBy": [
+        "LAYOUT-USAB-11"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D16"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D17",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (board di progetto, punto 14)",
+      "text": "Board a 375: il filtro «Progetto» è tagliato al bordo destro («Proge…»).",
+      "closedBy": [
+        "LAYOUT-USAB-12"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-375.png#D17"
       ],
       "after": []
     }
