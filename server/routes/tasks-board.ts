@@ -425,7 +425,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "PATCH") {
         const body = (await readJSON(req)) as any;
-        // The delegation switch is a control on the agents: the person's signature, not just the interface mark.
         if (body?.delegateSightOk !== undefined && !isVerifiedPerson(req, ctx.db)) {
           return json(personOnlyBody("switching the delegated sight-ok"), 403);
         }
@@ -1410,7 +1409,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           }
         }
         if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
-          // The sight-ok lands work nobody reviewed: it needs the person's signature, not just the interface mark.
           if (!isVerifiedPerson(req, ctx.db)) return json(personOnlyBody("the sight-ok"), 403);
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
@@ -1490,8 +1488,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const target = root?.id ?? bComments.taskId;
           const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
           const open = pendingRoutedAsk(target);
-          // THE YES TO A MAIL OR A GOOGLE WRITE IS THE PERSON'S, SIGNED: an unsigned reply stays a plain comment
-          // and never confirms. (An agent clicking its own "Conferma" would send what nobody read.)
+          // A send or write confirmation is the person's, signed: an unsigned reply stays a plain comment.
           const mayConfirm = isVerifiedPerson(req, ctx.db);
           // A MAIL WAITING IN THE REGISTER is answered from its row: after a
           // restart nobody polls for this question any more, and the yes still
