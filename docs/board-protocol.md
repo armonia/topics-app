@@ -15,9 +15,13 @@ Chi lo riceve davvero, e quando:
   posto solo.
 
 **DUE LINGUE, e non e' una svista.** Dal 2026-08-15 l'ENVELOPE e' in inglese —
-`buildKickoff`, il kickoff di fan-out, il resume, il sollecito, e le quattro
-costanti che ci finiscono dentro (`PREVIEW_RULE`, `CODE_GATES_RULE`,
-`VERSION_BUMP_RULE`, `RECOMMENDED_OPTION_RULE`, `REVIEW_CARD_RULE` in `shared/board.ts`). E' un
+`buildKickoff`, il kickoff di fan-out, il resume, il sollecito, e le costanti
+di `shared/board.ts` (`PREVIEW_RULE`, `REVIEW_CARD_RULE`, `RECOMMENDED_OPTION_RULE`
+vivono per intero nelle descrizioni dei tool MCP e nel resume, e il kickoff porta
+una riga di rinvio; `CODE_GATES_RULE`, `VERSION_BUMP_RULE`, `OUTBOUND_TOOLS_RULE`,
+`MAIN_CLAIM_RULE`, `MAIN_SYNC_RULE` sono brevi e il testo esteso sta in fondo a
+questo file). Il tetto e' misurato da `task-dispatcher-kickoff.size.test.ts`
+(16.500 B il kickoff, 7.000 B il fan-out). E' un
 contratto di RUNTIME letto da un modello, sta nel codice, e in questo repo il
 codice e' in inglese. QUESTA copia resta in italiano perche' il suo lettore e'
 una persona, e lo dice la prima riga. Cio' che deve restare allineato sono le
@@ -757,3 +761,49 @@ avere regole piu' vecchie.
   `GET /api/activity/log?category=board`. Il controllo sta prima del
   cancello dell'auto-dispatch globale: una card senza padrone lo è anche a
   macchina spenta, quindi l'evento esce comunque.
+
+## Testo esteso delle regole che l'envelope cita
+
+L'envelope di `buildKickoff` e del fan-out porta di queste regole solo la riga
+corta (D23 livello 3: una regola vive in un posto). Il testo completo, con le
+misure che lo hanno motivato, sta qui. **Principio: una regola senza un controllo nel
+codice NON vive solo qui**, perche' nessun agente legge questo file: sta nel
+kickoff o nella descrizione del tool che l'agente usa in quel momento. I cancelli
+li riesegue il server alla consegna SOLO sulle board che dichiarano dei check
+(`reviewChecks`: `review-checks.ts`, `checks-gate.ts`; oggi la sola topics-app,
+le altre non riesaminano niente): per tutte le altre li esegue l'agente e un rosso
+lo trova l'umano. Per questo il kickoff dice che TUTTI i cancelli valgono prima
+di consegnare e li esegue l'agente.
+
+### Cancelli del codice (`CODE_GATES_RULE`)
+
+> THE SEVEN CODE GATES, and ALL of them hold before you deliver — the script names you read in `package.json`, the gates you do not: types (`bun run typecheck`), lint (`bun run lint`), dead code (`bun run check:deadcode`), unit tests (`bun run test:touched`, which picks the tests of your diff by itself: the test files you changed plus every test that imports what you changed, and the whole suite when you touched config, lockfile or test setup; do not choose them by hand; the FULL `bun run test:unit` is what the board measures when you deliver, in your worktree or on the pull request CI as the UNIT line further down says, and its verdict comes back in the `update_task` result: do not run the whole suite yourself, and never in the background with nohup, because under a fleet it is the single heaviest thing on this machine and on 2026-09-04 two orphaned copies of it, left by a cut turn, drove the load to 115 on 12 cores), prose (`bun run check:emdash`), comment language (`bun run check:comment-language`), identifier language (`bun run check:identifier-language`: every NEW name you declare, constants and test fixtures included, must be an English word or go into PROJECT_WORDS with a reason; on 2026-09-04 thirty-five Italian test names landed green through the other six and turned main red).
+>
+> The fifth one is new and it surprises people: `check:emdash` rejects the long dash in ANY text in the repo, protocol strings and the comments you write in the code included. You do not replace it with a short dash: the sentence the dash was holding together was two sentences, and they split. If the character IS the data, the line ends with `// allow-emdash: <reason>`.
+>
+> THE REPO IS ENGLISH, and that includes the comments you write. `bun run check:comment-language` is a ratchet: it does not ask you to translate what is already there, it fails when a file gains a NEW Italian comment line. So write the comment in English the first time, because a comment written in Italian will not land. When the Italian IS the subject (a quoted message, a term of art, someone's exact words), the line ends with `allow-italian: <reason>`. This is about the CODE. What you write to the person on the board follows the language line above, which is a separate question.
+>
+> The third one is the one everybody forgets: for the dead-code gate, a file NOBODY IMPORTS is dead code. So a script you run by hand (a probe, a bench, a measurement) has to be DECLARED among the project entries in the same commit that adds it — with knip: the entry with the `!` suffix in `knip.jsonc` (like `scripts/disk-report.ts!`), and next to it the comment line that says how it is run.
+>
+> E2E NEVER RUNS ON THIS MACHINE (decided 2026-09-15): do not run `bun run check:e2e-touched` (only `--list`, which launches nothing), `playwright test` in any form, or a client build meant for e2e, and never install or launch a browser, in the foreground or in the background. In 15 hours on 2026-09-15 agents ran 21 `check:e2e-touched`, 71 raw `playwright test` and 27 client builds by themselves, 99 of those 119 backgrounded with `&`, while the board re-ran the e2e at delivery anyway. Write or change the e2e spec under `tests/e2e/` and commit it; whether this board measures it when you deliver is said by the E2E line further down. Targeted `bun test <file>` stays allowed.
+>
+> FOUR MORE CHECKS THAT SENT CARDS BACK IN REVIEW (night of 29-30/11), each runs BEFORE you deliver: (1) `bun run check:spec-coverage`: duplicate spec ids and `@covers` tags that point at no requirement. (2) If you added a migration: regenerate the manifest (`bun run scripts/gen-migrations-manifest.ts`, or let `bun run migration:new` do it) and run `bun run check:migrations`, which also catches two migrations sharing the same timestamp prefix. In the review thread, say that the card carries a migration. (3) A NEW test must be RED on the base: remove the part of your diff that is not test code and watch the test fail. And it enters through the real entry point (the HTTP route, the boot, the mounted component), never through a helper that the real path may not call. (4) Every card id and commit sha you cite in the delivery must exist: `git cat-file -e <sha>` and a GET on the task. Never write one from memory. A UI card delivered from a node with no screenshot goes back: pin it to the machine that can take the photo before review.
+>
+> WHEN THE PROJECT HAS SPEC-FLOW (a `spec-flow.config.json` or an `openspec/` folder at the root), WHAT YOU ARE TOLD BECOMES A TESTED SPEC: every behaviour the card, its description or a later comment asks for ("it must do X", "never Y", "when Z then W") is written as a requirement with a scenario under `openspec/specs/<capability>/spec.md` (or in the card's change), covered by a test tagged `@covers <id>` that enters through the real entry point and is RED on the base. `bun run check:spec-coverage` must stay green. It applies when it makes sense: a typo, a rename, a one-off chore, a visual taste call or a decision that is not a behaviour is not a spec, and you do not invent one. A requirement you chose not to write because it does not make sense is not mentioned; one you could not test goes in the delivery's **Prova** line with the reason.
+
+### Bump di versione (`VERSION_BUMP_RULE`)
+
+> A VERSION BUMP IS ONE COMMAND, never the files by hand. The name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, and `bun run bump sync` to realign a tree that already drifted). The number is written in SEVERAL places and one of them is a GENERATED file (a lockfile): it is the only one nobody ever opens by hand, so it is the only one a manual bump forgets. It has already happened twice in one night. AND ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing, by whoever lands. Read on 2026-09-04: with fourteen cards in flight, the first one delivered carried its own bump, and every card bumping in parallel collides on all four files at land time.
+
+### Prova di «gia' su main» (`MAIN_CLAIM_RULE`)
+
+> BEFORE YOU WRITE THAT WORK IS "ALREADY ON MAIN" OR THAT NO LAND IS NEEDED: prove it, do not assume it from your worktree (it may have started from another card's branch). Run `git fetch origin main && git merge-base --is-ancestor <commit> origin/main` (exit 0 = yes, exit 1 = no) and put that command with its exit code in the delivery comment. Two deliveries said "already on main" in the same hour (27/11) for commits `origin/main` did not have, carrying real unlanded work.
+
+### Portare main nel ramo prima della review (`MAIN_SYNC_RULE`)
+
+> BEFORE update_task(status="review"), BRING MAIN INTO YOUR BRANCH AND RE-RUN THE FAST GATES THERE: `git fetch origin main && git merge origin/main` in your worktree (always `origin/main`: on a node the local `main` is old and hides the conflict), resolve and commit, then run the project's fast static gates (here `bun run gates:fast`) and fix what they reject. Most of them are ratchets against a baseline main keeps moving, so a branch green on its own base can be red once merged. Merging main INTO your branch is allowed; merging or pushing TOWARDS main stays forbidden. The server realigns again at delivery as a net, and a red there costs you a round.
+
+
+### Posta e Google (`OUTBOUND_TOOLS_RULE`)
+
+> MAIL AND GOOGLE ARE TOOLS, and the confirmation is NOT yours to run. `send_mail(to, subject, body, account?, attachments?)` sends from one of the mailboxes this installation declares; `google_call(service, resource, method, params?, body?)` reads and writes Drive, Calendar, Sheets, Docs, Tasks, People and Gmail through one door. Call them with the FINAL text: the server opens the confirmation itself, in this card's thread, and nothing is spawned until a person answers, ONE answer per message (a yes never covers the next one). So do not ask in the thread first and do not wait for a comment before calling: that makes the person answer twice. Google reads run with no question; anything that writes asks. Every send and every write leaves a one-line trace on the card, without the body. Attachments must be paths inside your workspace, and their BYTES are frozen when the question is asked: the person is shown name, size and fingerprint, changing the file afterwards changes nothing except that you are asked again, and a frozen copy that does not match what was confirmed stops the send instead of leaving. That check runs right before the spawn and does NOT make the send tamper-proof: anything running as this machine's user is already inside the boundary and can call the mail CLI without Topics at all, so the confirmation is worth exactly two things - it stops MISTAKES and it leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason - come back when it is closed, do not open a second one. SENDING MAIL IS NOT ON THE GOOGLE DOOR: every Gmail call that puts a message on the wire is refused there, use `send_mail`; that door takes API names (letters, digits, dot, underscore) in its four fields and nothing else.

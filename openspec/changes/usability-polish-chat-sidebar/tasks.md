@@ -5,9 +5,9 @@
 - [x] 0.2 Un requisito con scenario per ciascuno dei punti 1-12 e per ogni difetto della passata
 - [x] 0.3 Registro delle segnalazioni (`usability-reports.json`)
 - [x] 0.4 Proposta di criterio di usabilità per spec-flow (`spec-flow-D24-usability.md`)
-- [ ] 0.5 Rilettura dei messaggi di Attilio degli ultimi 7 giorni nel DB vivo e aggiunta delle segnalazioni mancanti (serve una sessione che veda `data/topics.db`)
-- [ ] 0.6 PR su `armonia/spec-flow` con D24: ramo `usability-d24` pushato con la modifica a STANDARD.md, PR da aprire
-- [ ] 0.7 Creare le sottocard di `subcards.json` con parent bc16fce8
+- [x] 0.5 Rilettura dei messaggi di Attilio degli ultimi 7 giorni nel DB vivo: nessuna segnalazione grafica nuova su topics-app
+- [x] 0.6 PR su `armonia/spec-flow` con D24: ramo `usability-d24`, PR #37 (https://github.com/armonia/spec-flow/pull/37)
+- [x] 0.7 Sottocard create con parent bc16fce8: abcf591b, 67b79973, 95e14847, 417e8c5e, 6bf531bb
 
 ## 1. Chat: il turno e le sue azioni (sottocard «chat-turno»)
 - [ ] 1.1 CHAT-USAB-01 testata del turno

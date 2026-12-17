@@ -522,6 +522,15 @@ describe("the third review: hours of a parked chain, heavy holds, and what is no
     card(d, "kid", "todo", 20 * H, { blockedBy: "root" });
     expect(stuckOf(d)).toEqual([["kid", "chain-parked", 4]]);
   });
+  test("1: a chain whose middle card is at work is not parked: the walk stops at a card that is not itself waiting", () => {
+    const d = db();
+    card(d, "root", "backlog", 30 * H);
+    card(d, "mid", "in_progress", 20 * H, { blockedBy: "root" });
+    card(d, "kid", "todo", 20 * H, { blockedBy: "mid" });
+    expect(stuckOf(d).find((c) => c[0] === "kid")?.[1]).not.toBe("chain-parked");
+    set(d, "mid", { status: "review" });
+    expect(stuckOf(d).find((c) => c[0] === "kid")?.[1]).not.toBe("chain-parked");
+  });
   test("1: a card whose DIRECT blocker is already done is never \"chain-parked\": a cure that cleared it would have nothing to do", () => {
     const d = db();
     card(d, "root", "done", 30 * H);

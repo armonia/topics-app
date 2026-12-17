@@ -256,7 +256,10 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
     const events = db.query(PARKED_EVENTS_SQL).all(id) as { content: string; created_at: string }[];
     return ms(events.find((e) => statusEventEnters(e.content, "backlog"))?.created_at ?? createdAt);
   };
-  /** The card that holds a chain: the first one parked in backlog, or closed, along the blockers; `since` is when it was parked. */
+  /**
+   * The card that holds a chain: the first one parked in backlog, or closed, along the blockers, walking only
+   * through cards still queued in todo; `since` is when it was parked.
+   */
   const roots = new Map<string, { status: string; since: number } | null>();
   const chainRoot = (id: string | null): { status: string; since: number } | null => {
     if (!id) return null;
@@ -270,6 +273,9 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
         root = { status: k.status, since: k.status === "backlog" ? parkedAt(cur, k.created_at) : 0 };
         break;
       }
+      // Only a card that is itself still queued waits on its own blocker: one at work or in review moves the
+      // chain by itself, so a parked card further down does not hold whoever waits on it.
+      if (k.status !== "todo") break;
       cur = k.blocked_by_task_id;
     }
     roots.set(id, root);
