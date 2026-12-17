@@ -42,8 +42,24 @@ export function topicScanColumns(db: Database): string {
   return [...columns.map((name) => `"${name}"`), `octet_length(system_prompt) > 0 AS has_system_prompt`].join(", ");
 }
 
+/**
+ * The column list of the LIST shape (`GET /api/topics`): the scan columns
+ * without `browser_state` either. No list draws it, and on the archive half it
+ * is a JSON blob per row parsed only to be thrown away.
+ */
+export function topicListColumns(db: Database): string {
+  return topicScanColumns(db).split(", ").filter((column) => column !== `"browser_state"`).join(", ");
+}
+
 export function createAppStatements({ db }: { db: Database }) {
   const topicColumns = topicScanColumns(db);
+  const listColumns = topicListColumns(db);
+  // The relations of ONE half of the topics table (`buildTopicRelations` asks
+  // for the live half). The live list is ~20 rows: reading the links, files,
+  // pins, forks and sub-agents of the whole archive to keep the ones of those
+  // 20 was most of its cost.
+  const ofHalf = (column: string) => `${column} IN (SELECT id FROM topics WHERE archived = ?)`;
+  const sessionOfHalf = (column: string) => `${column} IN (SELECT session_key FROM topics WHERE archived = ?)`;
   // --- Prepared statements (created once for performance) ---
   const stmts = {
     // Topics
@@ -52,6 +68,10 @@ export function createAppStatements({ db }: { db: Database }) {
     // payload asks for the live half only: on this machine 19 of 1,554 topics.
     getLiveTopics: db.prepare(`SELECT ${topicColumns} FROM topics WHERE archived = 0`),
     getArchivedTopics: db.prepare(`SELECT ${topicColumns} FROM topics WHERE archived = 1`),
+    getLiveTopicList: db.prepare(`SELECT ${listColumns} FROM topics WHERE archived = 0`),
+    getArchivedTopicList: db.prepare(`SELECT ${listColumns} FROM topics WHERE archived = 1`),
+    countTopics: db.prepare(`SELECT COUNT(*) AS n FROM topics`),
+    getTopicIdsByProjectPath: db.prepare(`SELECT id FROM topics WHERE project_path = ?`),
     getTopicSystemPrompt: db.prepare(`SELECT system_prompt FROM topics WHERE id = ?`),
     getTopicById: db.prepare(`SELECT * FROM topics WHERE id = ?`),
     getTopicLinks: db.prepare(`SELECT target_id FROM topic_links WHERE source_id = ?`),
@@ -66,8 +86,13 @@ export function createAppStatements({ db }: { db: Database }) {
     getAllTopicContextFiles: db.prepare(`SELECT topic_id, file_path FROM topic_context_files`),
     getAllTopicPinnedMessages: db.prepare(`SELECT topic_id, message_id FROM topic_pinned_messages`),
     getAllTopicDisabledSources: db.prepare(`SELECT topic_id, source_id FROM topic_disabled_sources`),
+    getHalfTopicLinks: db.prepare(`SELECT source_id, target_id FROM topic_links WHERE ${ofHalf("source_id")}`),
+    getHalfTopicContextFiles: db.prepare(`SELECT topic_id, file_path FROM topic_context_files WHERE ${ofHalf("topic_id")}`),
+    getHalfTopicPinnedMessages: db.prepare(`SELECT topic_id, message_id FROM topic_pinned_messages WHERE ${ofHalf("topic_id")}`),
+    getHalfTopicDisabledSources: db.prepare(`SELECT topic_id, source_id FROM topic_disabled_sources WHERE ${ofHalf("topic_id")}`),
     // CHAT-FORK-05: where a branch came from. `parent_id` NULL = the original is gone.
     getAllChatForks: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id`),
+    getHalfChatForks: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id WHERE ${sessionOfHalf("f.session_key")}`),
     getChatFork: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id WHERE f.session_key = ?`),
 
     // True UPSERT, NOT `INSERT OR REPLACE`: in SQLite, REPLACE resolves the
