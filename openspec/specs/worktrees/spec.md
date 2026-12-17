@@ -906,22 +906,36 @@ Ogni cartella che nasce dentro la radice da una porta che non è il `create` di 
 - **WHEN** il primario gli manda come radice `/data/home`, `/data`, la sua cartella temporanea o `/data/home/Documents` non vuota senza sentinella
 - **THEN** la risposta SHALL essere 400 col codice del rifiuto e le impostazioni del nodo SHALL restare identiche
 
-### Requirement: WORKTREE-20 — A worktree goes as soon as the session that owned it ends
+### Requirement: WORKTREE-20 — A worktree goes once the session that owned it cannot be resumed
 
-When a session with a worktree of its own ends (a sub-agent stopped or retired, a chat
-archived), the server SHALL remove that worktree at once instead of waiting for the idle
-days of WORKTREE-19, and SHALL keep the branch. It reuses the checks of WORKTREE-19 with
-the clocks off: HEAD unreadable means keep, no change to tracked files, no untracked
-file, no commit that is on neither origin nor main, no ignored file of its own, no card in
-backlog, todo, in_progress or review, and lsof asked again right before the removal.
-It also keeps a worktree that has no row of its own, one an unarchived chat or a running
-sub-agent still owns, and the main checkout. A worktree that stays is logged with the
-reason, and the idle sweep still covers it. `TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
+A session that owned a worktree of its own and is over FOR GOOD hands it back without
+waiting for the idle days of WORKTREE-19, and the branch stays. Over for good means a
+sub-agent stopped on purpose, a sub-agent retired for longer than its 24-hour resume
+window, or a chat archived that is no sub-agent's. NOT the end of a turn: a native
+sub-agent is retired and its chat archived after every turn, and `send_to_agent`
+reopens it. The server runs a round every 30 minutes (never one per turn end), with no
+synchronous git or lsof in its process.
 
-#### Scenario: A clean, published worktree is removed when its session stops
-- **WHEN** a sub-agent working in a clean worktree already on origin or main is stopped
-- **THEN** the worktree SHALL be gone and its branch SHALL remain
+It reuses the checks of WORKTREE-19 with the clocks off: HEAD unreadable means keep,
+no change to tracked files, no untracked file, no commit that is on neither origin nor
+main, no ignored file of its own, no card in backlog, todo, in_progress or review, and
+lsof asked LAST, right before the removal; an lsof killed by a signal or ended with a
+bad code means "unknown", so keep. It also keeps: a folder outside the worktree root, a
+`reuse` row, an unregistered folder, the main checkout, and any worktree a live session
+owns BY PREFIX (a running or still-resumable sub-agent, or an unarchived chat, whose
+cwd or project folder is inside it). After the removal the row is deleted, so the
+chat's next turn runs in the project folder and resumes its session.
+`TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too. A worktree that stays is logged with the
+reason, and the idle sweep still covers it.
 
-#### Scenario: Unsaved changes, a local-only commit or a live process keep it
-- **WHEN** the session ends and the worktree has an unsaved change, a commit only it holds, or a process with a file open inside
+#### Scenario: A clean, published worktree of a stopped sub-agent is removed
+- **WHEN** a sub-agent working in a clean worktree already on origin or main is stopped and the round runs
+- **THEN** the worktree SHALL be gone, its branch SHALL remain and its row SHALL be deleted
+
+#### Scenario: The end of a turn does not remove it
+- **WHEN** a sub-agent is retired and its chat archived at the end of a turn
+- **THEN** the worktree SHALL stay
+
+#### Scenario: Unsaved changes, a local-only commit, a live process or a live owner keep it
+- **WHEN** the worktree has an unsaved change, a commit only it holds, a process with a file open inside, or a live session whose folder is inside it
 - **THEN** the worktree SHALL stay and the reason SHALL be logged

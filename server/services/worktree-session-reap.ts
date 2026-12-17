@@ -1,36 +1,57 @@
 /**
- * Session-end reap: when a session that owned a worktree of its own ends (a sub-agent
- * stopped or retired, a chat archived), that worktree goes right away instead of
- * waiting for the 7-day idle sweep (`worktree-idle-sweep.ts`).
+ * Session-end reap: a worktree that belonged to a session which can no longer be
+ * resumed goes right away, instead of waiting for the 7-day idle sweep of
+ * `worktree-idle-sweep.ts` (card 3b4b54a4: ~35 worktrees a day, ~100 GB at steady state).
  *
- * WHY. Agents, reviewers and chats left ~35 worktrees a day, ~100 GB at steady state,
- * on a disk that stops creating worktrees under 30 GB free (card 3b4b54a4).
+ * WHEN A SESSION IS OVER FOR GOOD. Not at the end of a turn: a native sub-agent is
+ * retired and its chat archived after EVERY turn, and `send_to_agent` reopens it for
+ * 24 hours. So the candidates are only:
+ *   - a sub-agent stopped on purpose (`stopped`);
+ *   - a sub-agent retired for longer than the resume window;
+ *   - a chat archived that is no sub-agent's (the person archived it).
  *
- * It is the idle sweep's own decision with the clocks switched off, so every safety
- * check is the same one: HEAD unreadable means keep, nothing unpublished (a commit on
- * neither origin nor main), no change or untracked file, no ignored file of its own,
- * no active card, lsof asked again right before the removal. On top of that, one
- * check only this path needs: the worktree must be REGISTERED (a row of its own) and
- * no other live session may still own it (an unarchived chat, a running sub-agent
- * with the same cwd). The branch stays. The main checkout is never touched.
- * A worktree that stays is logged with the reason; the idle sweep still covers it.
+ * HOW. A round every 30 minutes (`startSessionWorktreeReap`), never a reap per turn
+ * end, and no synchronous git or lsof in the server: the facts are the idle sweep's own
+ * (`collectIdleFacts`, async) with the clocks switched off, so every safety check is
+ * the same one: HEAD unreadable means keep, nothing unpublished, no change or untracked
+ * file, no ignored file of its own, no card in backlog / todo / in_progress / review,
+ * and lsof LAST, right before `git worktree remove`.
+ *
+ * On top of that, three checks only this path needs: the folder must sit inside the
+ * worktree root and its row must not be a `reuse` one (a registered project folder is
+ * never ours to remove); no live session may own it, by PREFIX (a running or
+ * still-resumable sub-agent, or an unarchived chat, whose cwd or project folder is
+ * inside it); and it must be registered. After the removal the row is deleted: the
+ * foreign key nulls the topic's worktree, and the chat's next turn runs in the project
+ * folder and resumes the same session (the same way the GC frees a checkout).
+ * The branch stays. The main checkout is never touched. A worktree that stays is
+ * logged with the reason, and the idle sweep still covers it.
  */
 import type { Database } from "bun:sqlite";
 import { realpathSync } from "node:fs";
+import { isInsideDir } from "../lib/path-containment";
+import { SUBAGENT_RESUME_WINDOW_MS } from "../lib/subagent-store";
+import { worktreeRootDir } from "./worktree-root";
 import {
-  activeCardOver, idleSweepOffReason, listWorktrees, openPathsProbeAsync, runIdleSweep,
+  activeCardOver, idleSweepOffReason, listWorktreesAsync, openPathsProbeAsync, runIdleSweep,
   type IdlePolicy, type SweepDeps,
 } from "./worktree-idle-sweep";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 
 /** Both clocks at minus infinity: "idle long enough" is always true, every other check is untouched. */
 const NO_WAIT: IdlePolicy = { removeAfterDays: Number.NEGATIVE_INFINITY, slimAfterHours: Number.NEGATIVE_INFINITY };
 
+export const SESSION_REAP_INTERVAL_MS = 30 * 60_000;
+
 export type SessionReapOutcome = { removed: true } | { removed: false; reason: string };
 
+type Db = Pick<Database, "prepare">;
+
 export interface SessionReapDeps {
-  db: Pick<Database, "prepare">;
+  db: Db;
   now?: number;
+  /** The folders that are Topics' own; default the live worktree root. */
+  roots?: readonly string[];
   /** Overrides for tests; defaults are the idle sweep's own. */
   probeOpenPaths?: SweepDeps["probeOpenPaths"];
   remove?: SweepDeps["remove"];
@@ -41,33 +62,46 @@ export interface SessionReapDeps {
   log?: (line: string) => void;
 }
 
-function topLevel(cwd: string): string | null {
-  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", timeout: 30_000 });
-  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+function topLevel(cwd: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 30_000 }, (err, out) => {
+      resolve(err || !String(out).trim() ? null : String(out).trim());
+    });
+  });
 }
 
-/** Why another live session still owns the worktree at `paths`, or null when nobody does. */
-function liveOwner(db: Pick<Database, "prepare">, paths: readonly string[]): string | null {
+function realOf(p: string): string {
+  try { return realpathSync(p); } catch { return p; }
+}
+
+/** The worktree paths of sessions that are over for good, deduplicated. */
+export function finishedSessionPaths(db: Db, now: number = Date.now()): string[] {
+  const since = new Date(now - SUBAGENT_RESUME_WINDOW_MS).toISOString();
+  const out = new Set<string>();
   try {
-    for (const p of paths) {
-      const row = db.prepare("SELECT id FROM worktrees WHERE abs_path = ?").get(p) as { id?: string } | null;
-      if (!row?.id) continue;
-      if (db.prepare("SELECT 1 AS x FROM topics WHERE worktree_id = ? AND COALESCE(archived, 0) = 0 LIMIT 1").get(row.id)) return "live-chat";
-    }
-    for (const p of paths) {
-      if (db.prepare("SELECT 1 AS x FROM subagents WHERE cwd = ? AND state = 'running' LIMIT 1").get(p)) return "live-subagent";
-    }
+    const kids = db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'stopped' OR (state = 'retired' AND ended_at < ?))").all(since) as Array<{ cwd: string }>;
+    for (const k of kids) out.add(k.cwd);
+    const chats = db.prepare(
+      `SELECT w.abs_path AS p FROM topics t JOIN worktrees w ON w.id = t.worktree_id
+       WHERE t.archived = 1 AND (t.session_key IS NULL OR t.session_key NOT IN (SELECT session_key FROM subagents WHERE session_key IS NOT NULL))`,
+    ).all() as Array<{ p: string }>;
+    for (const c of chats) out.add(c.p);
+  } catch { /* an older schema: nothing is a candidate */ }
+  return [...out];
+}
+
+/** Why a live session still owns the worktree `w` (by prefix, not by exact path), or null when none does. */
+function liveOwner(db: Db, rowId: string, names: readonly string[], now: number): string | null {
+  const inside = (p: string | null | undefined) => !!p && names.some((n) => isInsideDir(p, n));
+  try {
+    const since = new Date(now - SUBAGENT_RESUME_WINDOW_MS).toISOString();
+    const kids = db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR (state = 'retired' AND ended_at >= ?))").all(since) as Array<{ cwd: string }>;
+    if (kids.some((k) => inside(k.cwd) || inside(realOf(k.cwd)))) return "live-subagent";
+    const chats = db.prepare("SELECT worktree_id AS w, project_path AS p FROM topics WHERE COALESCE(archived, 0) = 0").all() as Array<{ w: string | null; p: string | null }>;
+    if (chats.some((c) => c.w === rowId || inside(c.p) || inside(c.p ? realOf(c.p) : null))) return "live-chat";
     return null;
   } catch {
     return "owner-probe-failed";
-  }
-}
-
-function registered(db: Pick<Database, "prepare">, paths: readonly string[]): boolean | null {
-  try {
-    return paths.some((p) => !!db.prepare("SELECT 1 AS x FROM worktrees WHERE abs_path = ? LIMIT 1").get(p));
-  } catch {
-    return null;
   }
 }
 
@@ -81,28 +115,38 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
   try {
     const off = idleSweepOffReason(deps.env, deps.switchDir);
     if (off) return keep("off");
-    const top = topLevel(cwd);
+    const top = await topLevel(cwd);
     if (!top) return keep("not-a-worktree");
-    const entry = listWorktrees(top).find((e) => e.path === top);
+    const entry = (await listWorktreesAsync(top)).find((e) => e.path === top);
     if (!entry || entry.isMain) return keep("main-checkout");
-    let real = top;
-    try { real = realpathSync(top); } catch { /* listed path only */ }
-    const paths = [...new Set([top, real, entry.path])];
-    const reg = registered(deps.db, paths);
-    if (reg === null) return keep("registry-unreadable");
-    if (!reg) return keep("not-registered");
-    const owner = liveOwner(deps.db, paths);
+    const names = [...new Set([top, realOf(top), entry.path])];
+    const roots = (deps.roots ?? [worktreeRootDir()]).flatMap((r) => [r, realOf(r)]);
+    if (!names.some((n) => roots.some((r) => isInsideDir(n, r) && n !== r))) return keep("outside-root");
+
+    let row: { id?: string; mode?: string } | null = null;
+    try {
+      for (const n of names) {
+        row = deps.db.prepare("SELECT id, mode FROM worktrees WHERE abs_path = ? LIMIT 1").get(n) as typeof row;
+        if (row?.id) break;
+      }
+    } catch { return keep("registry-unreadable"); }
+    if (!row?.id) return keep("not-registered");
+    if (row.mode === "reuse") return keep("reuse-row");
+    const now = deps.now ?? Date.now();
+    const owner = liveOwner(deps.db, row.id, names, now);
     if (owner) return keep(owner);
 
+    const probe = deps.probeOpenPaths ?? openPathsProbeAsync;
     const report = await runIdleSweep([entry], {
-      now: deps.now ?? Date.now(),
+      now,
       policy: NO_WAIT,
       apply: true,
-      openPaths: await (deps.probeOpenPaths ?? openPathsProbeAsync)(),
+      // The first decision does not need lsof: the sweep asks it LAST, right before the removal.
+      openPaths: [],
       activeCardFor: activeCardOver(deps.db),
       landedByPr: deps.landedByPr,
       ownIgnored: deps.ownIgnored,
-      probeOpenPaths: deps.probeOpenPaths ?? openPathsProbeAsync,
+      probeOpenPaths: probe,
       // Kept worktrees are not slimmed here: that stays the idle sweep's job.
       slim: async () => ({ removed: [], bytes: 0, refused: [], errors: [] }),
       remove: deps.remove,
@@ -110,22 +154,40 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
       switchDir: deps.switchDir,
     });
     if (report.removed.count > 0) {
+      try { deps.db.prepare("DELETE FROM worktrees WHERE id = ?").run(row.id); } catch { /* the GC clears a ghost row */ }
       log(`[worktree-reap] removed ${entry.path}, branch ${entry.branch ?? "(detached)"} kept`);
       return { removed: true };
     }
     if (report.flagged.length > 0) return keep("unpublished-commits");
     if (report.errors.length > 0) return keep(`error: ${report.errors[0].message}`);
-    const reason = Object.keys(report.skipped)[0] ?? Object.keys(report.removalBlocked)[0] ?? "kept";
-    return keep(reason);
+    return keep(Object.keys(report.skipped)[0] ?? Object.keys(report.removalBlocked)[0] ?? "kept");
   } catch (err) {
     return keep(`error: ${(err as Error)?.message ?? String(err)}`);
   }
 }
 
-let queue: Promise<unknown> = Promise.resolve();
+/** One round over the sessions that are over for good, one worktree at a time. */
+export async function runSessionReapRound(deps: SessionReapDeps): Promise<{ removed: number; kept: number }> {
+  let removed = 0;
+  let kept = 0;
+  for (const path of finishedSessionPaths(deps.db, deps.now)) {
+    const r = await reapSessionWorktree(path, deps);
+    if (r.removed) removed++; else kept++;
+  }
+  return { removed, kept };
+}
 
-/** Fire and forget, one at a time: lsof is heavy and two session ends are often a few ms apart. */
-export function scheduleSessionWorktreeReap(cwd: string | null | undefined, deps: SessionReapDeps): void {
-  if (!cwd) return;
-  queue = queue.then(() => reapSessionWorktree(cwd, deps)).catch(() => {});
+/** The 30-minute round, first one after `firstDelayMs`; the timers never hold the process open. */
+export function startSessionWorktreeReap(deps: SessionReapDeps, firstDelayMs: number, intervalMs: number = SESSION_REAP_INTERVAL_MS): () => void {
+  let running = false;
+  const round = () => {
+    if (running) return;
+    running = true;
+    void runSessionReapRound(deps).catch(() => {}).finally(() => { running = false; });
+  };
+  const first = setTimeout(round, firstDelayMs);
+  const every = setInterval(round, intervalMs);
+  first.unref?.();
+  every.unref?.();
+  return () => { clearTimeout(first); clearInterval(every); };
 }

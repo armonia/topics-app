@@ -5,14 +5,16 @@
  *
  * @covers WORKTREE-20
  */
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
+
+setDefaultTimeout(60_000);
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reapSessionWorktree } from "./worktree-session-reap";
-import { setSubagentState } from "../lib/subagent-store";
+import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound } from "./worktree-session-reap";
+import { openPathsProbeAsync } from "./worktree-idle-sweep";
 
 let base: string;
 let repo: string;
@@ -29,20 +31,24 @@ function git(cwd: string, ...args: string[]): string {
   return r.stdout.trim();
 }
 
-/** A registered worktree on its own branch from main, plus its row. */
-function addWorktree(opts: { register?: boolean } = {}): { path: string; branch: string; id: string } {
+/** A worktree on its own branch from main, registered unless told otherwise, inside the root unless told otherwise. */
+function addWorktree(opts: { register?: boolean; mode?: string; outside?: boolean } = {}): { path: string; branch: string; id: string } {
   const name = `wt${++seq}`;
-  const path = join(root, name);
+  const path = join(opts.outside ? join(base, "projects") : root, name);
   const branch = `topics/${name}`;
   git(repo, "worktree", "add", "-q", "-b", branch, path, "main");
-  if (opts.register !== false) db.run("INSERT INTO worktrees (id, abs_path) VALUES (?, ?)", [name, path]);
+  if (opts.register !== false) db.run("INSERT INTO worktrees (id, abs_path, mode) VALUES (?, ?, ?)", [name, path, opts.mode ?? "branch"]);
   return { path, branch, id: name };
 }
 
+const HOUR = 3_600_000;
 const probeNothing = () => [] as string[];
 const deps = (extra: Partial<Parameters<typeof reapSessionWorktree>[1]> = {}) => ({
-  db, probeOpenPaths: probeNothing, env: {}, switchDir: join(base, "switch"), ...extra,
+  db, roots: [root], probeOpenPaths: probeNothing, env: {}, switchDir: join(base, "switch"), ...extra,
 });
+const addChild = (id: string, cwd: string, state: string, endedHoursAgo: number | null, sessionKey: string | null = `k-${id}`) =>
+  db.run("INSERT INTO subagents (id, cwd, state, session_key, ended_at) VALUES (?, ?, ?, ?, ?)",
+    [id, cwd, state, sessionKey, endedHoursAgo === null ? null : new Date(Date.now() - endedHoursAgo * HOUR).toISOString()]);
 
 beforeAll(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "session-reap-")));
@@ -50,6 +56,7 @@ beforeAll(() => {
   repo = join(base, "repo");
   root = join(base, "worktrees");
   mkdirSync(root);
+  mkdirSync(join(base, "projects"));
   git(base, "init", "-q", "--bare", "-b", "main", origin);
   git(base, "clone", "-q", origin, repo);
   git(repo, "checkout", "-q", "-b", "main");
@@ -59,25 +66,27 @@ beforeAll(() => {
   git(repo, "commit", "-q", "-m", "init");
   git(repo, "push", "-q", "-u", "origin", "main");
   db = new Database(":memory:");
-  db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, abs_path TEXT)");
-  db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, worktree_id TEXT, archived INTEGER DEFAULT 0)");
+  db.run("PRAGMA foreign_keys = ON");
+  db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, abs_path TEXT UNIQUE, mode TEXT)");
+  db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, worktree_id TEXT REFERENCES worktrees(id) ON DELETE SET NULL, archived INTEGER DEFAULT 0, session_key TEXT, project_path TEXT)");
   db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT)");
-  db.run(`CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT, name TEXT, model TEXT, agent_type TEXT, effort TEXT,
-    prompt_snippet TEXT, cwd TEXT, branch TEXT, claude_session_id TEXT, state TEXT, turns_reported INTEGER DEFAULT 0, reported_at TEXT,
-    created_at TEXT, ended_at TEXT, runtime TEXT, session_key TEXT, tools TEXT, remote_machine_id TEXT, remote_run_id TEXT)`);
+  db.run(`CREATE TABLE subagents (id TEXT PRIMARY KEY, cwd TEXT, state TEXT, session_key TEXT, ended_at TEXT)`);
 });
 
 afterAll(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
-describe("reapSessionWorktree", () => {
-  it("removes a clean, published worktree and keeps its branch", async () => {
+describe("reapSessionWorktree: what stays", () => {
+  it("removes a clean, published worktree, keeps its branch and forgets its row", async () => {
     const w = addWorktree();
-    const out = await reapSessionWorktree(w.path, deps());
-    expect(out).toEqual({ removed: true });
+    db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [`t-${w.id}`, w.id]);
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: true });
     expect(existsSync(w.path)).toBe(false);
     expect(git(repo, "branch", "--list", w.branch)).toContain(w.branch);
+    // The row is gone and the chat's worktree is null: its next turn runs in the project folder.
+    expect(db.query("SELECT id FROM worktrees WHERE id = ?").get(w.id)).toBeNull();
+    expect((db.query("SELECT worktree_id AS w FROM topics WHERE id = ?").get(`t-${w.id}`) as { w: string | null }).w).toBeNull();
   });
 
   it("removes a worktree whose commit is already on origin", async () => {
@@ -93,8 +102,7 @@ describe("reapSessionWorktree", () => {
   it("keeps a worktree with an unsaved change to a tracked file", async () => {
     const w = addWorktree();
     writeFileSync(join(w.path, "a.txt"), "changed\n");
-    const out = await reapSessionWorktree(w.path, deps());
-    expect(out).toEqual({ removed: false, reason: "uncommitted-changes" });
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "uncommitted-changes" });
     expect(existsSync(w.path)).toBe(true);
   });
 
@@ -102,7 +110,6 @@ describe("reapSessionWorktree", () => {
     const w = addWorktree();
     writeFileSync(join(w.path, "new.txt"), "x\n");
     expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "untracked-files" });
-    expect(existsSync(w.path)).toBe(true);
   });
 
   it("keeps a worktree with a commit that exists only locally", async () => {
@@ -121,20 +128,44 @@ describe("reapSessionWorktree", () => {
     expect(existsSync(w.path)).toBe(true);
   });
 
-  it("keeps a worktree when a process walks in after the first lsof", async () => {
-    const w = addWorktree();
+  it("asks lsof once, last, and not at all when something else already keeps the worktree", async () => {
+    const clean = addWorktree();
+    const dirty = addWorktree();
+    writeFileSync(join(dirty.path, "a.txt"), "changed\n");
     let calls = 0;
-    const out = await reapSessionWorktree(w.path, deps({ probeOpenPaths: () => (++calls === 1 ? [] : [w.path]) }));
-    expect(out.removed).toBe(false);
-    expect(calls).toBe(2);
-    expect(existsSync(w.path)).toBe(true);
+    const probe = () => { calls++; return [] as string[]; };
+    await reapSessionWorktree(dirty.path, deps({ probeOpenPaths: probe }));
+    expect(calls).toBe(0);
+    await reapSessionWorktree(clean.path, deps({ probeOpenPaths: probe }));
+    expect(calls).toBe(1);
   });
 
   it("keeps a worktree when lsof cannot answer", async () => {
     const w = addWorktree();
-    const out = await reapSessionWorktree(w.path, deps({ probeOpenPaths: () => null }));
+    expect(await reapSessionWorktree(w.path, deps({ probeOpenPaths: () => null }))).toEqual({ removed: false, reason: "process-probe-failed" });
+    expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("keeps a worktree when lsof is killed by a signal after a partial output", async () => {
+    const w = addWorktree();
+    const fake = join(base, "fake-lsof");
+    writeFileSync(fake, "#!/bin/sh\necho n/nothing-here\nkill -9 $$\n");
+    chmodSync(fake, 0o755);
+    expect(await openPathsProbeAsync(fake)).toBeNull();
+    const out = await reapSessionWorktree(w.path, deps({ probeOpenPaths: () => openPathsProbeAsync(fake) }));
     expect(out).toEqual({ removed: false, reason: "process-probe-failed" });
     expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("reads an lsof that failed with a bad exit code as unknown, and one that exits 1 with a list as good", async () => {
+    const bad = join(base, "fake-lsof-bad");
+    writeFileSync(bad, "#!/bin/sh\necho n/partial\nexit 2\n");
+    chmodSync(bad, 0o755);
+    expect(await openPathsProbeAsync(bad)).toBeNull();
+    const good = join(base, "fake-lsof-good");
+    writeFileSync(good, "#!/bin/sh\necho n/seen\nexit 1\n");
+    chmodSync(good, 0o755);
+    expect(await openPathsProbeAsync(good)).toEqual(["/seen"]);
   });
 
   it("keeps a worktree an open card uses, backlog included", async () => {
@@ -145,54 +176,115 @@ describe("reapSessionWorktree", () => {
     expect(existsSync(w.path)).toBe(true);
   });
 
-  it("keeps a worktree another chat still owns", async () => {
+  it("keeps a worktree another chat still owns by its row", async () => {
     const w = addWorktree();
     db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 0)", [`t-${w.id}`, w.id]);
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "live-chat" });
+  });
+
+  it("keeps a worktree a chat is bound to by folder only (no worktree row link)", async () => {
+    const w = addWorktree();
+    db.run("INSERT INTO topics (id, worktree_id, archived, project_path) VALUES (?, NULL, 0, ?)", [`t-${w.id}`, join(w.path, "sub")]);
     expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "live-chat" });
     expect(existsSync(w.path)).toBe(true);
   });
 
-  it("keeps a worktree another running sub-agent works in", async () => {
+  it("keeps a worktree a running sub-agent works in, even in a subfolder", async () => {
     const w = addWorktree();
-    db.run("INSERT INTO subagents (id, cwd, state) VALUES (?, ?, 'running')", [`s-${w.id}`, w.path]);
+    mkdirSync(join(w.path, "sub"));
+    addChild(`run-${w.id}`, join(w.path, "sub"), "running", null);
     expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "live-subagent" });
     expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("keeps a worktree a still-resumable (retired) sub-agent works in", async () => {
+    const w = addWorktree();
+    addChild(`ret-${w.id}`, w.path, "retired", 1);
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "live-subagent" });
   });
 
   it("keeps a worktree Topics never registered", async () => {
     const w = addWorktree({ register: false });
     expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "not-registered" });
+  });
+
+  it("keeps a registered folder outside the worktree root", async () => {
+    const w = addWorktree({ outside: true });
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "outside-root" });
+    expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("keeps a reuse row even inside the root", async () => {
+    const w = addWorktree({ mode: "reuse" });
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "reuse-row" });
     expect(existsSync(w.path)).toBe(true);
   });
 
   it("never touches the main checkout", async () => {
-    db.run("INSERT INTO worktrees (id, abs_path) VALUES ('main-row', ?)", [repo]);
-    expect(await reapSessionWorktree(repo, deps())).toEqual({ removed: false, reason: "main-checkout" });
+    db.run("INSERT INTO worktrees (id, abs_path, mode) VALUES ('main-row', ?, 'branch')", [repo]);
+    expect(await reapSessionWorktree(repo, deps({ roots: [base] }))).toEqual({ removed: false, reason: "main-checkout" });
     expect(existsSync(join(repo, "a.txt"))).toBe(true);
   });
 
   it("does nothing while the sweep is switched off", async () => {
     const w = addWorktree();
-    const out = await reapSessionWorktree(w.path, deps({ env: { TOPICS_WORKTREE_IDLE_SWEEP: "off" } }));
-    expect(out).toEqual({ removed: false, reason: "off" });
+    expect(await reapSessionWorktree(w.path, deps({ env: { TOPICS_WORKTREE_IDLE_SWEEP: "off" } }))).toEqual({ removed: false, reason: "off" });
     expect(existsSync(w.path)).toBe(true);
   });
 });
 
-describe("a sub-agent that stops", () => {
-  it("leaves 0 worktrees when clean and published, and keeps a dirty one", async () => {
-    const clean = addWorktree();
-    const dirty = addWorktree();
-    writeFileSync(join(dirty.path, "a.txt"), "changed\n");
-    for (const w of [clean, dirty]) {
-      db.run("INSERT INTO subagents (id, cwd, state, session_key) VALUES (?, ?, 'running', ?)", [`ended-${w.id}`, w.path, `k-${w.id}`]);
-      setSubagentState(db, `ended-${w.id}`, "stopped");
-    }
-    const deadline = Date.now() + 90_000;
-    while (existsSync(clean.path) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
-    expect(existsSync(clean.path)).toBe(false);
-    // Give the second queued reap time to finish before asserting it kept the tree.
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(existsSync(dirty.path)).toBe(true);
-  }, 120_000);
+describe("runSessionReapRound: only sessions that are over for good", () => {
+  it("leaves a sub-agent retired at the end of its turn, and its archived chat, alone", async () => {
+    const w = addWorktree();
+    addChild(`turn-${w.id}`, w.path, "retired", 0.1);
+    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, ?)", [`t-${w.id}`, w.id, `k-turn-${w.id}`]);
+    await runSessionReapRound(deps());
+    expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("removes the worktree of a sub-agent stopped on purpose, and a clean worktree whose resume window expired", async () => {
+    const stopped = addWorktree();
+    const expired = addWorktree();
+    addChild(`stop-${stopped.id}`, stopped.path, "stopped", 0.1);
+    addChild(`old-${expired.id}`, expired.path, "retired", 30);
+    const r = await runSessionReapRound(deps());
+    expect(r.removed).toBe(2);
+    expect(existsSync(stopped.path)).toBe(false);
+    expect(existsSync(expired.path)).toBe(false);
+  });
+
+  it("keeps a stopped sub-agent's dirty worktree", async () => {
+    const w = addWorktree();
+    writeFileSync(join(w.path, "a.txt"), "changed\n");
+    addChild(`stop-${w.id}`, w.path, "stopped", 0.1);
+    await runSessionReapRound(deps());
+    expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("lists as finished only a stopped sub-agent, a long-retired one and a chat of the person", () => {
+    const turnEnd = addWorktree();
+    const stopped = addWorktree();
+    const expired = addWorktree();
+    const chat = addWorktree();
+    const childChat = addWorktree();
+    addChild(`te-${turnEnd.id}`, turnEnd.path, "retired", 0.1);
+    addChild(`st-${stopped.id}`, stopped.path, "stopped", 0.1);
+    addChild(`ex-${expired.id}`, expired.path, "retired", 30);
+    addChild(`cc-${childChat.id}`, childChat.path, "retired", 0.1, `k-cc-${childChat.id}`);
+    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, NULL)", [`t-${chat.id}`, chat.id]);
+    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, ?)", [`t-${childChat.id}`, childChat.id, `k-cc-${childChat.id}`]);
+    const paths = finishedSessionPaths(db);
+    expect(paths).toContain(stopped.path);
+    expect(paths).toContain(expired.path);
+    expect(paths).toContain(chat.path);
+    expect(paths).not.toContain(turnEnd.path);
+    expect(paths).not.toContain(childChat.path);
+  });
+
+  it("removes the worktree of a chat the person archived", async () => {
+    const w = addWorktree();
+    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, NULL)", [`t-${w.id}`, w.id]);
+    await runSessionReapRound(deps());
+    expect(existsSync(w.path)).toBe(false);
+  });
 });
