@@ -11,8 +11,8 @@ import { freshDb, PID } from "./tasks-test-db";
 import { createKickoff } from "./task-dispatcher-kickoff";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
-const KICKOFF_MAX_BYTES = 15_000;
-const FAN_OUT_MAX_BYTES = 6_500;
+const KICKOFF_MAX_BYTES = 16_500;
+const FAN_OUT_MAX_BYTES = 7_000;
 
 function build() {
   const db = freshDb();
@@ -35,5 +35,24 @@ describe("kickoff size budget", () => {
   test(`buildFanoutKickoff <= ${FAN_OUT_MAX_BYTES} B`, () => {
     console.log(`fanout bytes: ${Buffer.byteLength(fanout)}`);
     expect(Buffer.byteLength(fanout)).toBeLessThanOrEqual(FAN_OUT_MAX_BYTES);
+  });
+});
+
+describe("rules no code enforces live in the kickoff or in the tool the agent is using", () => {
+  const { kickoff } = build();
+  test("kickoff keeps the node-without-screenshot rule and the wide human_ask examples", () => {
+    expect(kickoff).toContain("pin it to the machine that can take the photo");
+    expect(kickoff).toContain("push notifications, Discord presence");
+  });
+  test("tool descriptions carry the wait and confirmation rules", async () => {
+    const { toolsForProfile } = await import("../mcp/tool-catalog");
+    const { OUTBOUND_TOOLS } = await import("../mcp/outbound-tools");
+    const wait = toolsForProfile("dispatch").find((t) => t.name === "wait_for_condition")!;
+    expect(wait.description).toContain("Ask the person only if the condition needs THEM");
+    for (const name of ["send_mail", "google_call"]) {
+      const d = OUTBOUND_TOOLS.find((t) => t.name === name)!.description;
+      expect(d).toContain("ONE CONFIRMATION PER CARD AT A TIME");
+      expect(d).toContain("do not wait for a comment before calling");
+    }
   });
 });

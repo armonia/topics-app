@@ -4471,7 +4471,7 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff();
     // I rami che devono essere davvero nel testo: senza questa riga il cancello
     // sotto passerebbe anche su un envelope a cui manca metà.
-    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "CODE GATES (names in", "comments and NEW identifiers in English", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
+    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "CODE GATES, ALL of them hold before you deliver", "comments and NEW identifiers in English", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
       expect(kickoff).toContain(ramo);
     }
     expect(italianRows(kickoff)).toEqual([]);
@@ -4612,8 +4612,8 @@ describe("l'envelope non parla italiano", () => {
   it("without the CI row too, the kickoff forbids local e2e and keeps targeted bun test (15/09/2026)", async () => {
     for (const fanOut of [undefined, 2]) {
       const { h, kickoff } = await envelopeDiKickoff(fanOut);
-      const rule = kickoff.split("\n").find((r) => r.includes("E2E NEVER RUNS HERE")) ?? "";
-      for (const word of ["check:e2e-touched", "--list", "playwright test", "e2e build", "browser install", "`test:touched` for your diff"]) {
+      const rule = kickoff.split("\n").find((r) => r.includes("E2E NEVER RUNS ON THIS MACHINE")) ?? "";
+      for (const word of ["check:e2e-touched", "--list", "playwright test", "client build", "install or launch a browser", "targeted `bun test <file>` stays allowed"]) {
         expect(rule).toContain(word);
       }
       // The VIDEO branch sends screenshots and clips to the e2e spec and forbids

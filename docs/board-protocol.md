@@ -21,7 +21,7 @@ vivono per intero nelle descrizioni dei tool MCP e nel resume, e il kickoff port
 una riga di rinvio; `CODE_GATES_RULE`, `VERSION_BUMP_RULE`, `OUTBOUND_TOOLS_RULE`,
 `MAIN_CLAIM_RULE`, `MAIN_SYNC_RULE` sono brevi e il testo esteso sta in fondo a
 questo file). Il tetto e' misurato da `task-dispatcher-kickoff.size.test.ts`
-(15.000 B il kickoff, 6.500 B il fan-out). E' un
+(16.500 B il kickoff, 7.000 B il fan-out). E' un
 contratto di RUNTIME letto da un modello, sta nel codice, e in questo repo il
 codice e' in inglese. QUESTA copia resta in italiano perche' il suo lettore e'
 una persona, e lo dice la prima riga. Cio' che deve restare allineato sono le
@@ -766,10 +766,14 @@ avere regole piu' vecchie.
 
 L'envelope di `buildKickoff` e del fan-out porta di queste regole solo la riga
 corta (D23 livello 3: una regola vive in un posto). Il testo completo, con le
-misure che lo hanno motivato, sta qui. Cio' che il server fa rispettare da solo
-(`review-checks.ts`, `checks-gate.ts`: typecheck, lint, deadcode, emdash,
-comment-language, identifier-language, spec-coverage, migrations, test:unit alla
-consegna; il realign su main alla consegna) l'envelope lo nomina e basta.
+misure che lo hanno motivato, sta qui. **Principio: una regola senza un controllo nel
+codice NON vive solo qui**, perche' nessun agente legge questo file: sta nel
+kickoff o nella descrizione del tool che l'agente usa in quel momento. I cancelli
+li riesegue il server alla consegna SOLO sulle board che dichiarano dei check
+(`reviewChecks`: `review-checks.ts`, `checks-gate.ts`; oggi la sola topics-app,
+le altre non riesaminano niente): per tutte le altre li esegue l'agente e un rosso
+lo trova l'umano. Per questo il kickoff dice che TUTTI i cancelli valgono prima
+di consegnare e li esegue l'agente.
 
 ### Cancelli del codice (`CODE_GATES_RULE`)
 

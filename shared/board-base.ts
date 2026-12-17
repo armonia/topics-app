@@ -257,7 +257,7 @@ export const MAIN_CLAIM_RULE =
  * commits behind). The agent does it first, in its own run: the server realign stays as a net.
  */
 export const MAIN_SYNC_RULE =
-  "BEFORE status=\"review\", run `git fetch origin main && git merge origin/main` (never the local `main`) and `bun run gates:fast`: green on its own base can be red once merged. Main INTO your branch is allowed, towards main never.";
+  "BEFORE status=\"review\", BRING MAIN INTO YOUR BRANCH: `git fetch origin main && git merge origin/main` (always `origin/main`: on a node the local `main` is old), resolve and commit, then run the project's fast static gates (here `bun run gates:fast`) and fix what they reject: a branch green on its own base can be red once merged. Main INTO your branch is allowed, towards main never.";
 
 /**
  * Cosa deve essere verde prima di consegnare codice, e la regola dello script
@@ -282,7 +282,7 @@ export const MAIN_SYNC_RULE =
  * per board (`reviewChecks`) — questa stringa non li sostituisce, li precede.
  */
 export const CODE_GATES_RULE =
-  "CODE GATES (names in `package.json`): `typecheck`, `lint`, `check:deadcode`, `check:emdash`, `check:comment-language`, `check:identifier-language`, `check:spec-coverage`, `check:migrations`, `test:touched` for your diff. The board re-runs them at delivery and refuses the review on red (never run the full `test:unit`). Nothing refuses these, so they are yours: (1) comments and NEW identifiers in English, no long dash (`// allow-emdash: <reason>`, `allow-italian: <reason>`); (2) a script you run by hand needs its knip entry (`scripts/x.ts!` in `knip.jsonc`) in the same commit; (3) a NEW test is RED on the base and enters through the real entry point; (4) a migration: `bun run migration:new`, said in the thread; (5) every sha and card id you cite exists; (6) E2E NEVER RUNS HERE: no `check:e2e-touched` (only `--list`), `playwright test`, e2e build or browser install; commit the spec under `tests/e2e/`; (7) WITH SPEC-FLOW (`spec-flow.config.json` or `openspec/`) WHAT YOU ARE TOLD BECOMES A TESTED SPEC: requirement + scenario in `openspec/specs/<capability>/spec.md`, test tagged `@covers <id>` RED on the base (not for typos, renames, chores, taste calls; untestable → **Prova**). Full text: docs/board-protocol.md.";
+  "CODE GATES, ALL of them hold before you deliver and YOU run them (names in `package.json`): `typecheck`, `lint`, `check:deadcode`, `check:emdash`, `check:comment-language`, `check:identifier-language`, `check:spec-coverage`, `check:migrations`, `test:touched` for your diff (never the full `test:unit`). A board with declared checks re-runs them at delivery and refuses the review on red; the others re-run nothing, so a red you leave is found by the human. Nothing else refuses these: (1) comments and NEW identifiers in English; no long dash in any text, and never swap it for a short one: the sentence it held together was two (`// allow-emdash: <reason>`); `check:comment-language` is a ratchet: do not translate what exists, but a new Italian comment will not land (`allow-italian: <reason>` when quoted); it covers the CODE, not what you write to the person; (2) a script you run by hand needs its knip entry (`scripts/x.ts!` in `knip.jsonc`) in the same commit; (3) a NEW test must be RED on the base: remove the part of your diff that is not test code and watch it fail, and it enters through the real entry point; (4) a migration: regenerate the manifest (`bun run migration:new`) and say so in the thread; (5) every card id and sha you cite exists: `git cat-file -e <sha>` and a GET on the task, never from memory; (6) E2E NEVER RUNS ON THIS MACHINE: no `check:e2e-touched` (only `--list`), `playwright test` in any form, e2e client build, and never install or launch a browser, foreground or background; commit the spec under `tests/e2e/`; targeted `bun test <file>` stays allowed; (7) WITH SPEC-FLOW (`spec-flow.config.json` or `openspec/`) WHAT YOU ARE TOLD BECOMES A TESTED SPEC: every behaviour the card or a LATER COMMENT asks for is a requirement + scenario in `openspec/specs/<capability>/spec.md`, test tagged `@covers <id>` RED on the base; not for typos, renames, chores, taste calls; one you chose not to write is not mentioned, one you could not test goes in **Prova**. Full text: docs/board-protocol.md.";
 
 // end-allow-emdash
 
@@ -330,7 +330,7 @@ export const OUTBOUND_TOOLS_RULE =
  * per release, at landing, by whoever lands.
  */
 export const VERSION_BUMP_RULE =
-  "A VERSION BUMP IS ONE COMMAND (`bun run bump [patch|X.Y.Z]`, `bun run bump sync` to realign), never the files by hand, and ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing.";
+  "A VERSION BUMP IS ONE COMMAND, never the files by hand: the name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, `bun run bump sync` to realign). ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing.";
 
 /**
  * A card's acceptance bar (`tasks.bar`) as an AGENT reads it: in the kickoff, in

@@ -2557,7 +2557,7 @@ dice il falso SU SÉ STESSO costa più di un documento assente, perché lo si cr
 - **THEN** il banco SHALL fallire
 
 #### Scenario: l'envelope torna a crescere
-- **GIVEN** un kickoff di una card tipica oltre 15.000 byte, o un fan-out oltre 6.500
+- **GIVEN** un kickoff di una card tipica oltre 16.500 byte, o un fan-out oltre 7.000
 - **THEN** il banco SHALL fallire: una regola vive in un posto solo (un cancello, la descrizione di un tool, il documento) e l'envelope porta al più una riga di rinvio
 
 ### Requirement: KANBAN-60 — Un collegamento consegnato si SONDA, e il dubbio non lo mostra

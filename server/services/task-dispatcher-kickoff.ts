@@ -15,7 +15,7 @@ import type { DispatcherCtx } from "./task-dispatcher-context";
 // The long rules (PREVIEW_RULE, REVIEW_CARD_RULE, RECOMMENDED_OPTION_RULE) live in the MCP tool
 // descriptions the agent reads when it fills the field; the kickoff only carries the gist.
 const PREVIEW_KICKOFF_LINE =
-  "- REVIEW EVIDENCE = a DURABLE PREVIEW: update_task(preview_image=<absolute path under ~/.topics/media/ or the task workspace>): a .png screenshot (≤1440×900) for a rendered surface; a ≤20s video when it takes TWO OR MORE STATES; a diagram when nothing is rendered (plan, architecture, migration), never a photo of a document. Take it from the project's e2e spec. Criteria: `preview_image` tool description."; // allow-italian: reserved labels quoted verbatim
+  "- REVIEW EVIDENCE = a DURABLE PREVIEW: update_task(preview_image=<absolute path under ~/.topics/media/ or the task workspace>): a .png screenshot (≤1440×900) for a rendered surface; a ≤20s video when it takes TWO OR MORE STATES; a diagram when nothing is rendered (plan, architecture, migration), never a photo of a document. Take it from the project's e2e spec. A UI card delivered from a node with no screenshot goes back: pin it to the machine that can take the photo before review. Criteria: `preview_image` tool description."; // allow-italian: reserved labels quoted verbatim
 const REVIEW_CARD_KICKOFF_LINE =
   `- THE DELIVERY SUMMARY IS THE REVIEW CARD: the \`summary\` of status="review" is five lines, each starting with its bold heading verbatim, in order: ${REVIEW_CARD_FIELDS.join(" · ")} ("${REVIEW_CARD_NO_DECISION}" on a technical card). The server refuses a review without it.`; // allow-italian: headings quoted verbatim
 const RECOMMENDED_OPTION_KICKOFF_LINE =
@@ -252,7 +252,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         `- ${MAIN_SYNC_RULE}`,
         `- DO NOT WAIT FOR THE CI AFTER YOUR WORK LANDS: deliver, say it in the comment and END YOUR TURN. A red comes back by itself (the card leaves \`done\`, with the log): fix FORWARD with a new commit, never a revert.`,
         `- IF you committed code offer in the delivery comment ONLY: comment_task(..., options=["${LAND_ACTION_LABEL}"]); the SYSTEM does the local merge when the human picks it. You NEVER merge or push by hand. Publishing is the human's separate step: do NOT propose it. No option without committed code.`,
-        `- If you have to WAIT for an external condition: do NOT sleep on a poller holding the slot. wait_for_condition(task_id="${task.id}", reason=<what>, minutes=<retry, default 15>) re-queues the task and the system re-dispatches it. It is NOT a delivery: never send it to review "empty".`,
+        `- If you have to WAIT for an external condition: do NOT sleep on a poller holding the slot. wait_for_condition(task_id="${task.id}", reason=<what>, minutes=<retry, default 15>) re-queues the task and the system re-dispatches it. Ask the person only if the condition needs them (a login, a spend, a real person). It is NOT a delivery: never send it to review "empty".`,
         // I cancelli del codice si nominano SEMPRE, board o no. Prima stavano
         // solo dentro il ramo `checks.length` qui sotto, cioè: nessuna board
         // dichiarava comandi → nessun kickoff nominava un cancello → tre card
@@ -277,7 +277,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         // delivered commit and nobody asked anything (`services/auto-land.ts`). The label comes from
         // the paths (`client/src` = visible), so a text a person reads outside it, or an effect no
         // path shows, is only caught if the agent says so: `human_ask` is that statement.
-        `- ATTACH \`human_ask\` WHEN A PERSON MUST LOOK: if your delivery spends money, goes public, touches real people's data, cannot be undone, needs a login, or changes a text a person reads (UI copy, notifications, messages, emails), move to review with update_task(task_id="${task.id}", status="review", human_ask=<what to look at or decide>). Without it a green delivery lands unread.`,
+        `- ATTACH \`human_ask\` WHEN A PERSON MUST LOOK: if your delivery spends money, goes public, touches real people's data, cannot be undone, needs a login, or changes a text a person reads (UI copy, push notifications, Discord presence, messages to channels, emails), move to review with update_task(task_id="${task.id}", status="review", human_ask=<what to look at or decide>). Without it a green delivery lands unread.`,
         // Agents closed nearly every delivery with an "ok?" (684 fences offering the land in two weeks), and a
         // question is what keeps a green technical card in review: say the work is done, do not ask for approval.
         "- A TECHNICAL DELIVERY DOES NOT ASK FOR APPROVAL: no \"ok?\", no \"va bene così?\", no \"Landa su main (consigliata)\" as a closing courtesy. Say what changed and the proof, then move to review; ask only through `human_ask`, or on a real doubt (name it).", // allow-italian: the courtesy phrases agents write are quoted verbatim so they recognise them
