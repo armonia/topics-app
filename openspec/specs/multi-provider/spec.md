@@ -256,6 +256,15 @@ The transcript listing that feeds the project quota SHALL NOT stat again, on eac
 - **WHEN** both are touched again and the listing runs twice
 - **THEN** the old one reports its first time and the recent one its new time.
 
+### Requirement: GC-BURST-01 - The worktree busy check reads shared state once per burst
+
+The worktree GC question "is somebody inside this folder?" SHALL read the sub-agent table and the worktree row index once for a synchronous burst of questions, not once per folder, and SHALL still honour a chat mid-turn on the row.
+
+#### Scenario: many folders in one burst
+- **GIVEN** a store with many worktrees
+- **WHEN** the busy check is asked for each folder in the same tick
+- **THEN** the sub-agent table and the row list are each read once.
+
 ### Requirement: QUOTA-SAMPLER-01 — Topics writes the plan quota history itself
 
 The server SHALL append, every few minutes, one line `{t, s: {"claude|<account>|7d": pct}}` to the quota history file the points count reads, so a clean install has a history. The key carries the address of the login read at runtime, so one account is one series. A round SHALL be skipped when the file holds a reading of that series younger than the sampling gap, or when a writer with other keys wrote within the last hour, so a second writer never doubles the points.

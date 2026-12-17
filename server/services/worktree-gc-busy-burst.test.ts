@@ -2,6 +2,8 @@
  * A burst of "is somebody inside?" questions shares one read of the sub-agent
  * cwds and one row index (`[LAG]` 17/12/2026, card 63b071f3: the cap pass paid
  * a SQL query and a realpath of every row for EACH worktree).
+ *
+ * @covers GC-BURST-01
  */
 import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
