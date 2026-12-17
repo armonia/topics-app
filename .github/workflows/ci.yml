@@ -97,16 +97,19 @@ jobs:
     # median, 29 max, and every other job waits for them. Off until the runner exists
     # (rollout in openspec/changes/main-judges-its-tip): an absent label strands the run.
     runs-on: ${{ (vars.QUICK_RUNNER == '1' && (vars.PERMANENT_NODE_CI || '1') != '0' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
-    timeout-minutes: 3
+    # 3 minutes for the decision, plus the light lane check of a merge group (at most LANE_WAIT_S, 90 s).
+    timeout-minutes: 5
     if: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
     outputs:
-      label: ${{ steps.place.outputs.label }}
+      # The light lane check's answer when it ran and succeeded (empty = GitHub), the placement's otherwise.
+      label: ${{ steps.lane.outcome == 'success' && steps.lane.outputs.label || steps.lane.outcome != 'success' && steps.place.outputs.label || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
           sparse-checkout: |
             scripts/light-placement.sh
+            scripts/light-lane.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
           # Own directory: on node-0 (release PRs) the workspace is persistent, and a sparse
@@ -122,6 +125,23 @@ jobs:
           # A pull request never takes the overflow runners main books (light-placement.sh).
           EVENT_NAME: ${{ github.event_name }}
         run: echo "label=$(bash .placement/scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
+
+      # LIGHT LANE CHECK (card ba91c2b0, 17/12/2026): the decision above is made once, and a job's
+      # `runs-on` never changes after it is created. Merge groups #3848 and #3835 had their light jobs
+      # sent to `permanent-overflow` (a paused runner counts as free above) while the ci-governor kept
+      # those runners paused over its load cap: unit, gates and process-groups were still queued an hour
+      # later and the queue merged nothing. So a merge group keeps a self-hosted label only when a runner
+      # of it is online and idle within LANE_WAIT_S (90 s), GitHub otherwise (scripts/light-lane.sh).
+      # Continues on error: a failed or timed-out check keeps the label above (the job's `outputs`).
+      - name: Light lane still served?
+        id: lane
+        if: ${{ github.event_name == 'merge_group' && steps.place.outputs.label != '' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          LABEL: ${{ steps.place.outputs.label }}
+        run: echo "label=$(bash .placement/scripts/light-lane.sh "$LABEL")" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
   # scripts/ci-changes.ts; this job only runs it and hands the answer on.
@@ -919,6 +939,7 @@ jobs:
           bash scripts/e2e-stop-on-red.test.sh
           bash scripts/e2e-placement.test.sh
           bash scripts/e2e-lane.test.sh
+          bash scripts/light-lane.test.sh
           bash scripts/ci-cancel-superseded.test.sh
           python3 deploy/permanent-node/ci-governor.py --selftest
           bash scripts/ci-permanent-reserve.test.sh
@@ -1600,6 +1621,13 @@ jobs:
       - name: Corsia degli shard e2e ancora viva (e2e-lane)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e-lane.test.sh
+
+      # The same look for the light jobs of a merge group (`light job placement`, step `lane`).
+      # The failure it guards: unit, gates and process-groups of #3848 queued an hour on
+      # `permanent-overflow` while the ci-governor kept it paused (17/12). No network, under 1 s.
+      - name: Corsia dei job leggeri ancora viva (light-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/light-lane.test.sh
 
       # The cancel of superseded merge groups and closed PRs (ci-cancel-superseded.yml). The
       # failure it guards: a live group or a merged one cancelled, or a dead one left running.

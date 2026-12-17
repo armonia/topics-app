@@ -1,5 +1,5 @@
 /**
- * @covers GATE-41, GATE-42
+ * @covers GATE-41, GATE-42, GATE-43
  *
  * The wiring of the two cures of 17/12/2026 (card ba91c2b0), on top of the bars of their
  * scripts (scripts/e2e-lane.test.sh, scripts/ci-cancel-superseded.test.sh, both run here):
@@ -9,7 +9,8 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-type Job = { needs?: string | string[]; if?: string; "runs-on"?: string; "continue-on-error"?: unknown; "timeout-minutes"?: number; outputs?: Record<string, string> };
+type Step = { id?: string; name?: string; if?: string; run?: string; env?: Record<string, string>; "continue-on-error"?: unknown; "timeout-minutes"?: number; with?: Record<string, string> };
+type Job = { steps?: Step[]; needs?: string | string[]; if?: string; "runs-on"?: string; "continue-on-error"?: unknown; "timeout-minutes"?: number; outputs?: Record<string, string> };
 type Doc = { on: Record<string, unknown>; jobs: Record<string, Job>; concurrency?: { group?: string; "cancel-in-progress"?: unknown } };
 const parse = (p: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
 const ci = parse("../.github/workflows/ci.yml");
@@ -85,5 +86,35 @@ describe("GATE-42: superseded runs cancel themselves", () => {
   });
   it("CI never cancels a merge group by concurrency (the valid groups run side by side)", () => {
     expect(String(ci.concurrency?.["cancel-in-progress"])).toContain("github.event_name != 'merge_group'");
+  });
+});
+
+describe("GATE-43: the light jobs of a merge group leave a lane the governor keeps paused", () => {
+  const place = ci.jobs["light-placement"]!;
+  const steps = place.steps ?? [];
+  const lane = steps.find((s) => s.id === "lane")!;
+  it("the bar of scripts/light-lane.sh holds", () => {
+    const r = bar("./light-lane.test.sh");
+    expect(r.out).not.toContain("FAIL");
+    expect(r.code).toBe(0);
+  });
+  it("the check runs after the decision, only for a merge group sent to a label of ours", () => {
+    expect(steps.findIndex((s) => s.id === "lane")).toBeGreaterThan(steps.findIndex((s) => s.id === "place"));
+    expect(lane.if).toContain("github.event_name == 'merge_group'");
+    expect(lane.if).toContain("steps.place.outputs.label != ''");
+    expect(lane.run).toContain("light-lane.sh");
+    expect(lane.env?.LABEL).toBe("${{ steps.place.outputs.label }}");
+    // The sparse checkout must carry the script, or the step fails and the label stays.
+    expect(JSON.stringify(steps[0]?.with)).toContain("scripts/light-lane.sh");
+  });
+  it("the job's label is the check's answer when it succeeded (empty = GitHub), the placement's otherwise", () => {
+    const out = place.outputs?.label ?? "";
+    expect(out).toContain("steps.lane.outcome == 'success' && steps.lane.outputs.label");
+    expect(out).toContain("steps.lane.outcome != 'success' && steps.place.outputs.label");
+  });
+  it("the check can delay the light jobs, never strand them: it continues on error, within the job's timeout", () => {
+    expect(lane["continue-on-error"]).toBe(true);
+    expect(lane["timeout-minutes"]).toBeGreaterThanOrEqual(2); // above LANE_WAIT_S (90 s)
+    expect(place["timeout-minutes"]).toBeGreaterThan(lane["timeout-minutes"]!);
   });
 });

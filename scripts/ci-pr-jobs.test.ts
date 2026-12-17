@@ -603,7 +603,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(13);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(14);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
