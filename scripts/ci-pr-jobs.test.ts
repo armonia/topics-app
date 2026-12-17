@@ -225,6 +225,12 @@ export const PR_ONLY_GATES = [
 ];
 
 /**
+ * The steps of gates that judge a unit of work (a pull request, a merge group) and so have
+ * nothing to judge on a push to main: what lands there is the squash the queue already judged.
+ */
+export const UNIT_OF_WORK_GATES = ["Il lavoro dichiara il requisito che cambia (spec-flow D24)"];
+
+/**
  * Walks a job step by step the way the runner does: each `if:` (default `success()`) is
  * evaluated with the outcomes of the steps before it, so a setup step that is skipped
  * skips everything gated on it. Every step that runs is taken as green.
@@ -369,6 +375,7 @@ export function mergeGroupGaps(text: string): string[] {
     for (const job of ["gates", "gates-2"]) {
       for (const [name, go] of walkSteps(doc, job, c)) {
         if (job === "gates" && PR_ONLY_GATES.includes(name)) continue;
+        if (job === "gates" && event === "push" && UNIT_OF_WORK_GATES.includes(name)) continue;
         if (!go) gaps.push(`${event}: ${job} skips ${name}`);
       }
     }
