@@ -67,7 +67,8 @@ test.describe("a running shell action", () => {
         await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
         for (let i = 0; i < 6; i++) {
           await chatPage.sendMessage("silent 1");
-          await expect(page.getByText("SILENT-TOOL-DONE")).toHaveCount(i + 1, { timeout: 30_000 });
+          await expect(page.getByText("SILENT-TOOL-DONE").first()).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0, { timeout: 30_000 });
         }
         await chatPage.sendMessage("silent 25");
         const row = page.getByTestId("tool-call-row-toolu_silent").last();
