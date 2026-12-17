@@ -8,8 +8,8 @@
  *        The agents' `move_chat` tool: `:sessionKey` is the caller, as on
  *        every `/api/sessions/:key/agents/*` route. Daemon token required.
  *   GET|PUT /api/sessions/:sessionKey/move-grant  {granted}
- *        A person lets a session move chats that are not its own. An agent
- *        credential is refused: an agent never grants itself.
+ *        A person lets a session move chats that are not its own. Only the
+ *        person's signature (`resolveRequestSigner`) grants: an agent never grants itself.
  */
 import { existsSync, statSync } from "node:fs";
 import type { AppContext, RouteHandler, Topic } from "../types";
@@ -71,6 +71,9 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
             return json({ error: "an agent names its own session: callerSessionKey (string) is required", code: "caller_required" }, 400);
           }
           actor = { kind: "agent", sessionKey: body.callerSessionKey };
+        } else if (resolveRequestSigner(req, db).kind !== "human") {
+          // No valid agent token and no person's signature: an agent's bare curl. It used to move any chat as a person.
+          return json({ error: "a person's move comes from the interface; an agent uses its credential", code: "person_only" }, 403);
         }
         return answer(actor, decodeURIComponent(byTopic.id), to);
       }
