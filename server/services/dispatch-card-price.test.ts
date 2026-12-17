@@ -413,4 +413,21 @@ describe("live measured weight: no fixed price once enough cards were weighed", 
     expect(p.weightFor("repo")).toBe("standard");
     expect(p.weightFor(null)).toBe("standard");
   });
+
+  it("a board with a measured weight of its own wins over the machine's 90th percentile", () => {
+    const withBoard = (boardGB: number | null) => createCardPrices({
+      peaks: () => [],
+      isCliRuntime: () => false,
+      board: (id) => board[id as "repo" | "quiet"],
+      taskOf: () => ({ projectId: "repo" }),
+      measured: () => boardGB,
+      measuredPeaks: () => [1, 1, 1],
+    });
+    // Heavy board at 5 GB is not priced 1 GB; a 0.6 GB board is not priced at the list.
+    expect(withBoard(5).priceFor("repo")).toBe(5);
+    expect(withBoard(0.6).priceFor("repo")).toBe(0.6);
+    // An unmeasured board takes the machine's figure, and with none the list stays.
+    expect(withBoard(null).priceFor("repo")).toBe(Math.max(NATIVE_NO_LOCAL_CHECK_RESERVATION_GB, 1));
+    expect(measuredPrices([]).priceFor("repo")).toBe(4);
+  });
 });

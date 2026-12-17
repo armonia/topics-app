@@ -22,7 +22,8 @@
  * need a migration applied to the live DB for a number that is stale within a
  * day anyway.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { totalmem } from "node:os";
 import { dirname } from "node:path";
 import { getDescendantPids } from "./process-tree";
 import { procFootprintKB } from "./fleet-usage";
@@ -34,6 +35,12 @@ export const CARD_PEAKS_KEPT = 9;
 /** A measurement older than this no longer describes the cards being admitted. */
 export const CARD_PEAK_MAX_AGE_MS = 72 * 60 * 60_000;
 
+/** A reading dated further ahead than this is a clock error, not a measurement. */
+export const CARD_PEAK_FUTURE_SLACK_MS = 5 * 60_000;
+
+/** No card can hold more than the machine has: a larger figure is garbage. */
+const maxPeakGB = (): number => totalmem() / 1e9;
+
 interface PeakEntry { taskId: string; gb: number; at: number }
 const peaks: PeakEntry[] = [];
 let storePath: string | null = null;
@@ -42,7 +49,10 @@ function persist(): void {
   if (!storePath) return;
   try {
     mkdirSync(dirname(storePath), { recursive: true });
-    writeFileSync(storePath, JSON.stringify(peaks));
+    // Write beside the target and rename: a crash mid-write never leaves a torn file.
+    const tmp = `${storePath}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(peaks));
+    renameSync(tmp, storePath);
   } catch { /* best effort: the gate falls back to the list, never throws */ }
 }
 
@@ -54,14 +64,14 @@ export function loadCardPeaksFile(path: string): void {
   storePath = path;
   try {
     const rows = JSON.parse(readFileSync(path, "utf8")) as PeakEntry[];
-    const clean = rows.filter((r) => r && typeof r.taskId === "string" && Number.isFinite(r.gb) && r.gb > 0 && Number.isFinite(r.at));
+    const clean = rows.filter((r) => r && typeof r.taskId === "string" && Number.isFinite(r.gb) && r.gb > 0 && r.gb <= maxPeakGB() && Number.isFinite(r.at) && r.at <= Date.now() + CARD_PEAK_FUTURE_SLACK_MS);
     peaks.splice(0, peaks.length, ...clean.slice(-CARD_PEAKS_KEPT));
   } catch { /* no file yet, or unreadable: start empty */ }
 }
 
 /** Record the peak of one COMPLETED check round of `taskId`, replacing that card's older one. */
 export function recordCardMemPeak(taskId: string, gb: number, at: number = Date.now()): void {
-  if (!taskId || !Number.isFinite(gb) || gb <= 0) return;
+  if (!taskId || !Number.isFinite(gb) || gb <= 0 || gb > maxPeakGB()) return;
   const i = peaks.findIndex((p) => p.taskId === taskId);
   if (i >= 0) peaks.splice(i, 1);
   peaks.push({ taskId, gb, at });
@@ -105,7 +115,7 @@ export function cardObservedPeakGB(taskId: string): number | null {
 
 /** The measured per-card peaks of COMPLETED rounds younger than `CARD_PEAK_MAX_AGE_MS`, oldest first. */
 export function measuredCardPeaksGB(now: number = Date.now()): number[] {
-  return peaks.filter((p) => now - p.at <= CARD_PEAK_MAX_AGE_MS).map((p) => p.gb);
+  return peaks.filter((p) => now - p.at <= CARD_PEAK_MAX_AGE_MS && p.at - now <= CARD_PEAK_FUTURE_SLACK_MS && p.gb <= maxPeakGB()).map((p) => p.gb);
 }
 
 /** What the card's own process tree holds now in GB, or null while none is measured. */

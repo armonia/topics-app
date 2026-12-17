@@ -14,10 +14,10 @@
  * @covers MACHINE-39
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
-import { CARD_PEAK_MAX_AGE_MS, _resetCardMemPeaks, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB, recordCardLiveTree, recordCardMemPeak, loadCardPeaksFile } from "./card-memory-peaks";
+import { CARD_PEAK_FUTURE_SLACK_MS, CARD_PEAK_MAX_AGE_MS, _resetCardMemPeaks, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB, recordCardLiveTree, recordCardMemPeak, loadCardPeaksFile } from "./card-memory-peaks";
 import { runReviewChecks } from "../services/review-checks";
 import { computeDispatchCapacity } from "../services/dispatch-capacity";
 
@@ -109,5 +109,41 @@ describe("the measured ledger behind the gate", () => {
     writeFileSync(file, "{not json");
     expect(() => loadCardPeaksFile(file)).not.toThrow();
     expect(measuredCardPeaksGB()).toEqual([]);
+  });
+});
+
+describe("the registry file and what it accepts", () => {
+  test("a write goes through a temporary file and a rename: no torn file, no leftover", () => {
+    const dir = mkdtempSync(join(tmpdir(), "peaks-atomic-"));
+    const file = join(dir, "peaks.json");
+    loadCardPeaksFile(file);
+    recordCardMemPeak("a", 1.5);
+    recordCardMemPeak("b", 2.5);
+    expect(JSON.parse(readFileSync(file, "utf8")).map((r: { taskId: string }) => r.taskId)).toEqual(["a", "b"]);
+    expect(readdirSync(dir)).toEqual(["peaks.json"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a reading dated in the future beyond a few minutes is not a measurement", () => {
+    const now = Date.now();
+    recordCardMemPeak("ok", 1, now + CARD_PEAK_FUTURE_SLACK_MS - 1000);
+    recordCardMemPeak("clock", 2, now + CARD_PEAK_FUTURE_SLACK_MS + 60_000);
+    expect(measuredCardPeaksGB(now)).toEqual([1]);
+  });
+
+  test("a figure above the machine's memory is refused, in memory and from the file", () => {
+    const huge = totalmem() / 1e9 + 1;
+    recordCardMemPeak("big", huge);
+    expect(recentCardMemPeaksGB()).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), "peaks-huge-"));
+    const file = join(dir, "peaks.json");
+    writeFileSync(file, JSON.stringify([
+      { taskId: "big", gb: huge, at: Date.now() },
+      { taskId: "future", gb: 1, at: Date.now() + 3_600_000 },
+      { taskId: "fine", gb: 1, at: Date.now() },
+    ]));
+    loadCardPeaksFile(file);
+    expect(recentCardMemPeaksGB()).toEqual([1]);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
