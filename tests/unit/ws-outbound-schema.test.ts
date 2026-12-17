@@ -248,6 +248,7 @@ describe('outbound registry contract', () => {
       'project:new',
       'project:quota',
       'project:updated',
+      'person-key:changed',
       'provider:hold',
       'provider:usage',
       'providers:snapshot',
@@ -460,8 +461,10 @@ describe('outbound registry contract', () => {
   // `/api/reasoning/translate`), not pushed by the server any more (card 6c40f660).
   // 112 -> 113: `server:restarting`, the restart notice the connection alarm
   // names (CONNECTION-PROGRESS-01).
-  test('all 113 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(113);
+  // 113 -> 114: `person-key:changed`, the signing key registered for the person
+  // changed (PERSON-SIG-04). Sender `server/lib/person-key-store.ts`.
+  test('all 114 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(114);
   });
 });
 
