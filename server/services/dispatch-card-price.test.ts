@@ -285,3 +285,32 @@ describe("priceFor senza board: il peso misurato sulla macchina al posto dei 4 G
     expect(prices({ machine: 0.5 }).priceFor("repo")).toBe(4);
   });
 });
+
+describe("reservedMemGB: two tiers, small at rest and full inside a heavy check", () => {
+  const NOW = 1_000_000;
+  const AT = NOW - 60_000;
+  const tiered = (running: Set<string>) => createCardPrices({
+    peaks: () => [], isCliRuntime: () => false,
+    board: () => ({ dispatchUseWorktree: true, reviewChecks: [] }),
+    taskOf: () => ({ projectId: "repo" }),
+    checkRunning: (id) => running.has(id),
+  });
+
+  it("four cards at rest reserve 0.4 GB, not 16", () => {
+    expect(tiered(new Set()).reservedMemGB([["a", AT], ["b", AT], ["c", AT], ["d", AT]], NOW)).toBeCloseTo(0.4, 6);
+  });
+
+  it("a card inside a check pays the full price, the others stay small", () => {
+    expect(tiered(new Set(["a", "b"])).reservedMemGB([["a", AT], ["b", AT], ["c", AT]], NOW)).toBeCloseTo(8.1, 6);
+  });
+
+  it("a gate that cannot answer reads as running: full price", () => {
+    const p = createCardPrices({
+      peaks: () => [], isCliRuntime: () => false,
+      board: () => ({ dispatchUseWorktree: true, reviewChecks: [] }),
+      taskOf: () => ({ projectId: "repo" }),
+      checkRunning: () => { throw new Error("gate down"); },
+    });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(4, 6);
+  });
+});

@@ -810,3 +810,31 @@ describe("the ramp across an awaited probe", () => {
     expect(h.svc.get("alpha-delivered")?.task.status).toBe("todo");
   });
 });
+
+describe("the memory price comes in two tiers: small at rest, full only inside a heavy check", () => {
+  async function startedAfterTicks(inCheck: (taskId: string) => boolean): Promise<number> {
+    const h = harness({
+      agentMemSamples: () => [4],
+      agentCostSamples: () => [0.1],
+      checksRunningFor: inCheck,
+    });
+    h.svc.setGlobalCap({ mode: "resources", budgetShare: 0.8 });
+    // 14 GB free, running 4: with 0 the first-agent exemption would admit whatever the memory says.
+    h.machine.sample = () => ({ ...QUIET, availableMemGB: 14, running: 4 });
+    for (let i = 0; i < 6; i++) seedTodo(h.db, `tier-${i}`);
+    const t0 = Date.now();
+    for (let poll = 0; poll < 6; poll++) {
+      setSystemTime(new Date(t0 + poll * 60_000));
+      await h.dispatcher.tick(PID);
+      await flush();
+    }
+    return h.startedAt.length;
+  }
+
+  it("cards at rest reserve almost nothing: the queue keeps starting; inside a check each holds the full price", async () => {
+    const atRest = await startedAfterTicks(() => false);
+    const inCheck = await startedAfterTicks(() => true);
+    expect(atRest).toBeGreaterThanOrEqual(5);
+    expect(inCheck).toBeLessThan(atRest);
+  });
+});

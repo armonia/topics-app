@@ -231,6 +231,15 @@ export function estimatedAgentCost(recentCoreUnits: readonly number[]): number {
 export const AGENT_COST_FLOOR_MEM_GB = 4;
 export const AGENT_COST_CEILING_MEM_GB = 6;
 
+/**
+ * THE FIRST TIER OF THE TWO-TIER PRICE. A card at rest or reasoning holds a bun
+ * process of ~50 MB plus its slice of the server session (measured live: three
+ * active cards at 46-58 MB each, whole server 848 MB with 4-5 sessions), so the
+ * reserve for a turn in flight is this small figure. The full price above is
+ * charged only while a heavy check of that card is really running.
+ */
+export const AGENT_IDLE_MEM_GB = 0.1;
+
 export function estimatedAgentMemCost(recentMemGB: readonly number[]): number {
   return clampedMedian(recentMemGB, AGENT_COST_FLOOR_MEM_GB, AGENT_COST_CEILING_MEM_GB);
 }

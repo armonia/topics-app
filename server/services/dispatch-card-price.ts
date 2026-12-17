@@ -39,7 +39,7 @@
  * last 72 hours prices the next one at what they measured. A heavy card still
  * pays the list.
  */
-import { estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
+import { AGENT_IDLE_MEM_GB, estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
 import { boardHasNoLocalChecks, reservationForRuntime } from "./dispatch-no-check-exemption";
 
 export type CardWeight = "light" | "standard";
@@ -94,6 +94,11 @@ export function createCardPrices(deps: {
    * excludes these pages, so the reserve must not charge them a second time.
    */
   observedGB?(taskId: string): number | null;
+  /**
+   * Is a heavy check of THIS card running right now (the checks gate knows)?
+   * Absent keeps the single full price for every turn in flight.
+   */
+  checkRunning?(taskId: string): boolean;
 }) {
   const safeBoard = (projectId: string | null | undefined): CardPriceBoard | null => {
     if (!projectId) return null;
@@ -137,7 +142,14 @@ export function createCardPrices(deps: {
     for (const [taskId, at] of launches) {
       let task: CardPriceTask | null | undefined = null;
       try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
-      const price = priceFor(task?.projectId, task?.dispatchWeight);
+      let price = priceFor(task?.projectId, task?.dispatchWeight);
+      // Two tiers: a card at rest or reasoning pays the small measured share,
+      // the full price only while its check really runs.
+      if (deps.checkRunning) {
+        let heavy = true;
+        try { heavy = deps.checkRunning(taskId); } catch { /* unknown: full price */ }
+        if (!heavy) price = Math.min(price, AGENT_IDLE_MEM_GB);
+      }
       let observed: number | null = null;
       try { observed = deps.observedGB?.(taskId) ?? null; } catch { /* unmeasured: full price */ }
       const seen = observed != null && Number.isFinite(observed) && observed > 0 ? observed : 0;

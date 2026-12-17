@@ -371,13 +371,18 @@ export const DISPATCH_MEM_FLOOR_NATIVE_GB = 6;
  * più il margine di sistema che gli sta intorno. È il numero che ha sempre
  * governato `byMem`, e per le CLI resta giusto.
  *
- * `NATIVE` — 0,25 GB: una sessione nativa è un array di messaggi dentro il
+ * `NATIVE` — 1,5 GB (era 0,25, vedi sotto): una sessione nativa è un array di messaggi dentro il
  * server già acceso, misurata **2,3 MB** marginali contro i 432 della CLI sulla
  * stessa macchina (`bench/results/session-memory.json`, 2026-08-16). Un quarto
  * di giga è più di cento volte il costo misurato: non stima la sessione, tiene
  * il margine perché il server intorno fa anche altro (i turni tengono la
  * conversazione, i tool leggono file). Prezzare a 2,3 MB darebbe posti
  * illimitati su qualunque macchina, e il tetto smetterebbe di essere un tetto.
+ *
+ * THE COMMENT ABOVE DESCRIBES THE OLD 0,25 FIGURE; THE CODE IS 1,5. This constant
+ * prices the structural seat count (`byMem`). The memory RESERVED per turn in
+ * flight is a different, two-tier figure (`AGENT_IDLE_MEM_GB` at rest, the full
+ * card price only while that card's heavy check runs: `dispatch-card-price.ts`).
  *
  * RAISED TO 1,5 FOR THE SAME REASON AS THE FLOOR ABOVE, and it is the same
  * mistake in the other parameter: a quarter of a giga was "a hundred times the

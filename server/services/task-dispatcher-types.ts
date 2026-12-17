@@ -244,6 +244,8 @@ export interface DispatcherDeps {
   /** The task's checks run gave its lane back and only waits on the pull request CI
    *  (KANBAN-84): its turn holds no memory here, so admission does not reserve any. */
   checksOffLane?: (taskId: string) => boolean;
+  /** A heavy check of this card is running now: only then its turn is reserved at the full memory price. */
+  checksRunningFor?: (taskId: string) => boolean;
   /** Drive ONE headless turn to completion; resolves when the turn ends. */
   /**
    * Drive ONE headless turn to completion; resolves when the turn ends.

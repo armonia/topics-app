@@ -212,6 +212,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // esiste: stesso pattern di `capturaConsegna`.
     checksRunning: () => late.checksGateRunningCount?.() ?? 0,
     checksOffLane: (taskId) => late.checksGateIsOffLane?.(taskId) ?? false,
+    // Before the gate exists nothing runs: a turn reserves the small share.
+    checksRunningFor: (taskId) => late.checksGateIsRunning?.(taskId) ?? false,
     // Don't drop an agent into a repo somebody is already working by hand.
     externalSessionsAt: (path) =>
       externalSessions.activeAt(path).map((s) => ({ cwd: s.cwd, branch: s.branch })),
