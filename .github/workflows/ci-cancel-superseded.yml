@@ -42,7 +42,7 @@ permissions:
 # A closed or dequeued PR has its own group, one per action: its cancel must not be evicted by a
 # burst of merge groups, nor the close by the dequeue that comes with it.
 concurrency:
-  group: ci-cancel-superseded-${{ github.event_name == 'pull_request_target' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.action) || 'sweep' }}
+  group: ci-cancel-superseded-${{ github.event.pull_request.number || 'sweep' }}-${{ github.event.pull_request.number && github.event.action || 'all' }}
   cancel-in-progress: false
 
 jobs:
