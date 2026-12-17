@@ -66,6 +66,7 @@ const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/boot/preview-delivery.ts", snippet: "const child = Bun.spawn(cmd, {", why: "a preview's dev server: lives until the preview is stopped" },
   { file: "server/providers/native/image-normalize.ts", snippet: "promisify(execFile)", why: "declaration; the `sips` call has `timeout`" },
   { file: "server/integrations/chrome-cookies.ts", snippet: "promisify(execFile)", why: "declaration; the calls have `timeout`" },
+  { file: "server/lib/worktree-discard.ts", snippet: "promisify(execFile)", why: "declaration; the rev-parse call has `timeout`" },
 ];
 
 function walk(dir: string, out: string[]): void {

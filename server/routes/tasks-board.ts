@@ -5,6 +5,7 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import { readFileSync } from "node:fs";
@@ -22,7 +23,8 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
-import { isSightOkYes, sightOkHoldOf } from "../services/visual-ok-gate";
+import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
+import { listDelegatedSightApprovals } from "../services/sight-ok-delegation";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
@@ -41,6 +43,7 @@ import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
+import { createPersonOkLand } from "../services/person-ok-land";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
@@ -204,6 +207,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       return !!ctx.machineStore?.get(card.machineId)?.baseUrl;
     } catch { return false; }
   };
+
+  const { landAfterPersonOk, approveCardAsPerson } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll });
+  // A person's answer in a chat that names this card (lib/chat-card-approval.ts).
+  ctx.approveCardAsPerson = approveCardAsPerson;
 
   return async function boardRoutes(req: Request, pathname: string, method: string): Promise<Response | null> {
     // A recurrence body as sent: wrong types become empty values and the service refuses them.
@@ -378,6 +385,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
     }
 
+    // Every close given by an independent reviewer, for a person to reread.
+    const bDelegated = matchRoute(pathname, "/api/boards/:projectId/delegated-sight-oks");
+    if (bDelegated && method === "GET") return json({ items: listDelegatedSightApprovals(ctx.db, bDelegated.projectId) });
+
     const bSettings = matchRoute(pathname, "/api/boards/:projectId/settings");
     if (bSettings) {
       const projectId = bSettings.projectId;
@@ -407,6 +418,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "PATCH") {
         const body = (await readJSON(req)) as any;
+        // Delegating the sight-ok is meant for a person; a local curl with the interface mark still passes (known limit, closed by secure signing).
+        if (body?.delegateSightOk !== undefined && resolveRequestSigner(req, ctx.db).kind !== "human") {
+          return json({ error: "the delegated sight-ok is meant to be switched by a person, not an agent", code: "person_only" }, 403);
+        }
         // Più check del tetto: si dice, non si tronca. Il 12/08 una board ha
         // dichiarato i suoi sei gate, ne sono stati salvati cinque, e il
         // troncato era `test:unit` — l'unico che quella notte trovava i rossi.
@@ -461,6 +476,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             dispatchEffort: typeof body?.dispatchEffort === "string" ? body.dispatchEffort : undefined,
             dispatchUseWorktree: typeof body?.dispatchUseWorktree === "boolean" ? body.dispatchUseWorktree : undefined,
             dispatchAutoMerge: typeof body?.dispatchAutoMerge === "boolean" ? body.dispatchAutoMerge : undefined,
+            delegateSightOk: typeof body?.delegateSightOk === "boolean" ? body.delegateSightOk : undefined,
             // Empty = off, same reading as `dispatchMcp`/`dispatchModel`: an
             // empty string is an EXPLICIT value ("no command"), not "leave
             // alone" — that one is `undefined`.
@@ -571,22 +587,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // di default resta i vivi. Stessa lettura dei progetti — un filtro,
         // non una colonna in più.
         const archived = params.get("archived") === "1" || params.get("archived") === "true";
-        // Root tasks only: a step never renders as its own card (drawer tree).
-        // PIÙ gli step orfani: un padre chiuso non ha più una checklist, e
-        // quello che ci era rimasto dentro non lo dispaccia nessuno e non lo
-        // apre più nessuno. Tenerlo fuori dalla colonna non lo rimanda, lo
-        // perde — è la metà opposta dello stesso difetto.
         try {
-          return json({
-            tasks: svc.list({
-              scope: "project", projectId, status: asTaskStatus(status), rootsOnly: true,
-              includeOrphanSubtasks: true,
-              // The parent's board also shows the projects merged into it (accorpa).
-              includeChildBoards: true,
-              labels: parseLabelsParam(params.get("labels")),
-              archived,
-            }),
-          });
+          return json(boardListBody(svc, {
+            projectId, status: asTaskStatus(status), labels: parseLabelsParam(params.get("labels")),
+            archived, doneLimit: parseDoneLimit(params.get("doneLimit")),
+          }));
         }
         catch (e) { return fail(e); }
       }
@@ -947,7 +952,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // A UI card (or one whose brief asks for a sight-ok) is not approved through the API until a person
         // wrote their ok in the thread: no header counts, any API client can send it.
         {
-          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles);
+          const hold = await sightOkHoldOf(svc.get(bReview.taskId, { projectId: bReview.projectId }), bReview.taskId, opts?.deliveryFiles, sightDelegationFor(svc, bReview.projectId, bReview.taskId));
           if (hold) return json({ error: hold, code: "visual_ok_missing" }, 409);
         }
         // A card in review with no delivery but a `prior_branch` (sent back to the queue, then returned to
@@ -1234,7 +1239,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const gate = await checksRedGate(bLand.projectId, bLand.taskId, landBody?.force);
         if (gate) return gate;
         // The land button is not a weaker approve: the same sight-ok gate holds here.
-        const sightHold = await sightOkHoldOf(svc.get(bLand.taskId, { projectId: bLand.projectId }), bLand.taskId, opts?.deliveryFiles);
+        const sightHold = await sightOkHoldOf(svc.get(bLand.taskId, { projectId: bLand.projectId }), bLand.taskId, opts?.deliveryFiles, sightDelegationFor(svc, bLand.projectId, bLand.taskId));
         if (sightHold) return json({ error: sightHold, code: "visual_ok_missing" }, 409);
         // ── L'ORDINE È IL DIFETTO ──────────────────────────────────────────
         //
@@ -1383,6 +1388,20 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const commentAuthor = signer;
         // Read BEFORE the comment is saved: the yes below has to know whether this card was still waiting for one.
         let sightOkWanted: string | null = null;
+        // AN AGENT'S YES ON A CARD IN REVIEW IS REFUSED, NOT SAVED. It can never be the sight-ok
+        // (only a person's word is), and saved as a plain comment it read as feedback: reject and
+        // resume. On 15/12 an "ok" typed from the browser pane sent seven cards back to their agents
+        // (card 0f97cbaa). An open question on the card is the exception: there the yes is an answer.
+        if (commentAuthor !== PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
+          const card = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
+          const target = (dispatcher ? svc.boundRootOf(bComments.taskId) : null)?.id ?? bComments.taskId;
+          if (card && card.status === "review" && !card.parentTaskId && !isLandedWork(card) && !card.archived && !pendingRoutedAsk(target)) {
+            return json({
+              error: "an ok written by an agent is not a person's sight-ok: nothing was saved and the card stays in review. Ask the person (ask_user_question with approve_task_ids on the option) or let them write it on the card",
+              code: "agent_ok_refused",
+            }, 403);
+          }
+        }
         if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
@@ -1524,24 +1543,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // re-delivery moves `review_at` past it, so the ok never counted (card afc2db15). Same path
         // as the land button: the card stays in review and the land closes it.
         if (sightOkWanted && task && task.status === "review" && !task.parentTaskId && !isLandedWork(task) && !task.archived) {
-          const gated = await gateThenLoadBeforeLand({ svc, checksRedGate, json }, bComments.projectId, bComments.taskId, undefined);
-          if ("response" in gated) {
-            let why = "";
-            try { why = String(((await gated.response.clone().json()) as { error?: unknown })?.error ?? ""); } catch { /* the reason is optional */ }
-            try {
-              svc.addComment({
-                taskId: bComments.taskId, author: "system", kind: "service", projectId: bComments.projectId, origin: actionOrigin,
-                content: `Ok a vista registrato: la card resta in review, ma il land è fermo${why ? `: ${why}` : "."}`, // allow-italian: line shown on the board
-              });
-            } catch { /* the line is an explanation: it never fails the saved comment */ }
-            const held = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
-            if (held) broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: held });
-            return json({ ...comment, delivery: 'note' }, 201);
-          }
-          const ticket = enqueueLand(bComments.projectId, bComments.taskId);
-          const queued = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task ?? gated.task;
-          broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: queued });
-          return json({ ...comment, delivery: 'note', landing: ticket }, 201);
+          const landed = await landAfterPersonOk(bComments.projectId, bComments.taskId, actionOrigin);
+          return json({ ...comment, delivery: 'note', ...(landed.landing ? { landing: landed.landing } : {}) }, 201);
         }
         if (deadQuestionClick) {
           try {

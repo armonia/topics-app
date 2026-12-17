@@ -25,6 +25,10 @@ import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import { isUtilityPanelId, parseUtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import type { Topic } from '../types';
 
+/** A card's preview browser: its context id is `task-<cardId>-…`. It belongs to
+ *  the card (TaskDetail lists it, closing the card parks it), never to the column. */
+const CARD_BROWSER_PREFIX = 'browser:task-';
+
 /** Utility pages that have a dedicated row of their own, or none at all: the
  *  same list the column skips for an open utility tab (buildSidebarItems §5b). */
 const UTILITY_PAGES_WITHOUT_ROW = new Set(['board', 'automations', 'agents', 'system-page', 'features']);
@@ -34,7 +38,8 @@ const UTILITY_PAGES_WITHOUT_ROW = new Set(['board', 'automations', 'agents', 'sy
  *
  * Out: tabs that are open again, records of tabs inside a project window, a
  * chat that is archived or unknown (the boot list holds the live chats only,
- * so an unknown one is archived or deleted), the global coordinator (its pane
+ * so an unknown one is archived or deleted), a card's preview browser (it would
+ * stay forever as a ghost row, never archived by anyone), the global coordinator (its pane
  * is local and never enters the close lifecycle), utility pages without a row.
  */
 export function closedRowRecords(
@@ -48,6 +53,7 @@ export function closedRowRecords(
     if (record.level !== 'app' || !record.pane) continue;
     const id = record.pane.id;
     if (!id || seen.has(id) || openIds.has(id)) continue;
+    if (record.pane.type === 'browser' && id.startsWith(CARD_BROWSER_PREFIX)) continue;
     if (record.pane.type === 'chat') {
       const topic = topics[record.pane.topicId ?? id];
       if (!topic || topic.archived || topic.isGlobalOrchestrator) continue;

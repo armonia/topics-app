@@ -1215,6 +1215,13 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true }
   /**
+   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
+   * `send_to_agent`): a `user` row because that is the role a provider
+   * answers. The client draws it as a message, with its markdown, instead of
+   * the person's plain text (CHAT-AGENTMSG-01).
+   */
+  | { kind: 'agent-message' }
+  /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
    * It is a `user` row because it wakes the agent, and the block is what makes
@@ -1317,6 +1324,13 @@ export interface Topic {
    * nests the topic under that chat instead of listing it on its own.
    */
   subagentOf?: string;
+  /**
+   * The session key of the chat this one was MOVED under by hand (card
+   * 43ff321b), when it was not spawned there. It nests like `subagentOf` and
+   * its parent hears every turn it ends, but it stays a person's chat: none
+   * of the rules for spawned chats apply to it.
+   */
+  adoptedBy?: string;
   /**
    * ABSENT IN THE LIST. `GET /api/topics` omits it (255 KB across the topics of
    * this machine, for text no list draws) and `GET /api/topics/:id` carries it:
@@ -1519,7 +1533,7 @@ export interface Machine {
   /** Cards this node may run at once, as declared (1-8). `null` = the default of its kind. */
   slots: number | null;
   /** The Cloud Claude row only: sessions alive, the seats measured against the account and why they last changed. */
-  cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null } | null;
+  cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null; pace?: { account: string; usedPct: number; ratePerHour: number; allowedPerHour: number; resetsAtMs: number | null; over: boolean }[] } | null;
   /** Coding model ids the node last reported it can run (heartbeat probe); absent = not reported yet. */
   models?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */

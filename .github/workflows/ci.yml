@@ -697,9 +697,9 @@ jobs:
       matrix:
         # THE macOS LEG OF A PULL REQUEST RUNS ONLY WHEN ITS FILES CHANGE. Measured on 40 runs
         # (11/12): this leg runs in 0-1 min when it gets a runner, but 5 times in 18 it was
-        # cancelled without one after 8-15 min (5 macOS slots in all). Merge group and push
-        # always run both legs: an empty `macos` answer (fail open) runs both too.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+        # cancelled without one after 8-15 min (5 macOS slots in all). Merge group is judged by the files the group adds to main (ci-changes.ts); push
+        # always runs both legs: an empty `macos` answer (fail open) runs both too.
+        os: ${{ fromJSON(github.event_name != 'push' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macos-latest
     # stays on GitHub (card e2e2c6c9: macOS and Windows are out of scope).
     runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
@@ -1467,6 +1467,18 @@ jobs:
             exit 0
           fi
           exit "$rc"
+
+      # The same budget read through spec-flow D12: blocking, and it also fails a
+      # gesture that was declared but never measured. Skipped when check:ink
+      # abstained, because no result file exists then and that is not a regression.
+      - name: Click-to-ink budget (spec-flow check-perf)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
+        run: |
+          if [ -f test-results/ink-latency.json ]; then
+            bunx spec-flow check-perf
+          else
+            echo "::warning title=check-perf non eseguito::check:ink non ha prodotto risultati su questo runner."
+          fi
 
       # WHAT A LONG SESSION ACCUMULATES: heap, DOM nodes and listeners after
       # fifty cycles of the same interaction (switch topic, close and reopen a
@@ -2495,6 +2507,20 @@ jobs:
           path: |
             test-results/countdown-shots/
             test-results/artifacts/*board-work-countdown*/video.webm
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
+      - name: Upload live turn evidence
+        # Card 5371def8: the clip and the three shots of a real turn (reasoning open during and after, status line in sight).
+        # Pull requests only: the evidence is for the review, the queue and main need none.
+        if: ${{ always() && github.event_name == 'pull_request' && needs.changes.outputs.e2e != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-turn-evidence-${{ matrix.shard }}
+          path: |
+            test-results/artifacts*/*chat-live-turn-evidence*/*.png
+            test-results/artifacts*/*chat-live-turn-evidence*/video.webm
           if-no-files-found: ignore
           retention-days: 14
           overwrite: true

@@ -88,7 +88,7 @@ async function waitFor(what: string, check: () => boolean, ms = 60_000): Promise
 const nums = (text: string) => text.split(",").map((s) => s.trim()).filter((s) => /^\d+$/.test(s)).map(Number);
 
 async function setup(label: string) {
-  const { setupTestDataDir, createTestAppContext, testTmpDir } = await import("./helpers");
+  const { setupTestDataDir, createTestAppContext, testTmpDir, endRoutesOfDeadServer } = await import("./helpers");
   dataRoot = testTmpDir(label);
   setupTestDataDir(dataRoot);
   const { createTopicsRouter } = await import("../../server/routes/topics");
@@ -119,6 +119,7 @@ async function setup(label: string) {
     providers.removeProvider("claude-code");
     bridge.__resetAiBridgeClientForTests();
     for (const sk of keys) ctx.activeStreams.delete(sk);
+    endRoutesOfDeadServer(keys.flatMap((sk) => rows(sk).map((r) => r.id)));
     return providers.registerProvider({ type: "claude-code", defaultWorkspace: tempDir } as never);
   };
   return { frames, topic, post, rows, store, restart, client: () => bridge.getAiBridgeClient() as any };
