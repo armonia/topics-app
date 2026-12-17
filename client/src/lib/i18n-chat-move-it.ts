@@ -11,6 +11,8 @@ const CHAT_MOVE_IT: Dict = {
   'chatMove.menu.move': 'Sposta',
   'chatMove.menu.detach': 'Stacca',
   'chatMove.grant.label': 'Può spostare altre chat',
+  'chatMove.grant.readFailed': 'Non riesco a leggere il permesso di spostamento: {error}',
+  'chatMove.grant.writeFailed': 'Non riesco a salvare il permesso di spostamento: {error}',
   'chatMove.picker.title': 'Sposta «{name}»',
   'chatMove.picker.search': 'Cerca una chat o un progetto',
   'chatMove.picker.detach': 'Stacca: torna da sola',

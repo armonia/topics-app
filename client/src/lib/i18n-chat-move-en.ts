@@ -9,6 +9,8 @@ const CHAT_MOVE_EN: Dict = {
   'chatMove.menu.move': 'Move',
   'chatMove.menu.detach': 'Detach',
   'chatMove.grant.label': 'Can move other chats',
+  'chatMove.grant.readFailed': 'Cannot read the move permission: {error}',
+  'chatMove.grant.writeFailed': 'Cannot save the move permission: {error}',
   'chatMove.picker.title': 'Move “{name}”',
   'chatMove.picker.search': 'Search a chat or a project',
   'chatMove.picker.detach': 'Detach: stand on its own',

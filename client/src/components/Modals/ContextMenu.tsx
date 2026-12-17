@@ -11,6 +11,7 @@ import { TOPIC_COLOR_OPTIONS, topicColorInks } from '@/lib/topicColor';
 import { TextField } from '@/ui/primitives/Field';
 import { chatsBelow, getMoveGrant, setMoveGrant } from '@/lib/chatMove';
 import { familyLabelForPath, useBoardProjects } from '@/lib/boardProjectsStore';
+import { useToast } from '@/components/Shared/Toast';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { Switch } from '@/components/Shared/Switch';
 
@@ -347,14 +348,22 @@ function MenuItem({ icon: Icon, label, onClick, danger, trailing: Trailing }: { 
 
 /** The person's switch for card 43ff321b: lets this chat's agent move chats that are not its own. */
 function MoveGrantItem({ sessionKey, label }: { sessionKey: string; label: string }) {
+  const toast = useToast();
+  const tr = useT();
   const [granted, setGranted] = useState<boolean | null>(null);
+  const said = (err: unknown) => err instanceof Error ? err.message : String(err);
   useEffect(() => {
     let live = true;
-    void getMoveGrant(sessionKey).then((g) => { if (live) setGranted(g); }).catch(() => {});
+    void getMoveGrant(sessionKey).then((g) => { if (live) setGranted(g); })
+      .catch((err: unknown) => { if (live) toast.error(tr('chatMove.grant.readFailed', { error: said(err) })); });
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionKey]);
   if (granted === null) return null;
-  const flip = (next: boolean) => { setGranted(next); void setMoveGrant(sessionKey, next).catch(() => setGranted(!next)); };
+  const flip = (next: boolean) => { setGranted(next); void setMoveGrant(sessionKey, next).catch((err: unknown) => {
+    setGranted(!next);
+    toast.error(tr('chatMove.grant.writeFailed', { error: said(err) }));
+  }); };
   return (
     <div className={`${POPOVER_ITEM} justify-between`} data-testid="move-grant-row">
       <span>{label}</span>
