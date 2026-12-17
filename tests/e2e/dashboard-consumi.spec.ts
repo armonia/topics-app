@@ -252,7 +252,9 @@ test.describe("consumi in the dashboard", () => {
     const detail = pane.getByTestId("hub-usage-project-detail");
     await expect(detail).toContainText(/9\.?231 rich\. · 257M token · ultima/);
     // The server's split: hand-driven sessions on one line, everything automatic on the other, no Jarvis entry.
-    await expect(detail.getByTestId("hub-usage-detail-personal")).toContainText(/Tuo \(sessioni a mano\) 0,4%/);
+    await expect(detail.getByTestId("hub-usage-detail-personal")).toContainText(/Tuo \(sessioni a mano\) 0,5%/);
+    // Codex sits with the person's own work on its own unit, never added to the 0,5% above.
+    await expect(detail.getByTestId("hub-usage-detail-codex")).toContainText(/Codex.*2%/);
     await expect(detail.getByTestId("hub-usage-detail-topics")).toContainText(/Topics \(lavoro automatico\) 15,4%/);
     await expect(detail).not.toContainText(/jarvis 0/i);
     await expect(detail).not.toContainText("jcode");

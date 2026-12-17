@@ -87,6 +87,7 @@ const HUB_USAGE_EN: Dict = {
   'hubUsage.carried': '{tokens} tokens · {money} at list price · {n} req.',
   'hubUsage.detail.line': '{n} req. · {tokens} tokens · last {when}',
   'hubUsage.detail.personal': 'Yours (hand-driven sessions)',
+  'hubUsage.detail.codex': "Yours · Codex (Codex's own quota, not added above)",
   'hubUsage.detail.topics': 'Topics (automatic work)',
   'hubUsage.detail.none': "The week's report does not have this project.",
   'hubUsage.curve.aria': 'Cumulative list price against the cost of the plans',
