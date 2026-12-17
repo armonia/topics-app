@@ -278,7 +278,11 @@ test.describe("the machine's processes", () => {
         await page.setViewportSize({ width, height });
         await page.emulateMedia({ colorScheme: "dark" });
         await goToApp(page);
-        await openFromMenu(page);
+        // The same event the menu row sends: the phone's sheet has no stable row to click.
+        await expect.poll(() => page.evaluate(() => {
+          window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "processes" } }));
+          return document.querySelector('[data-testid="machine-processes"]') !== null;
+        }), { timeout: 20_000 }).toBe(true);
         const mac = page.getByTestId("machine-processes-mac");
         await expect(mac.getByTestId("machine-gauge-pressure")).toContainText("74%", { timeout: 20_000 });
         await expect(mac.getByTestId("machine-gauge-pressure").locator("[data-level]")).toHaveAttribute("data-level", "warm");
