@@ -6,6 +6,8 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { tmpdir } from "node:os";
+import type { TaskService } from "./tasks";
+import { topicsHome } from "./daemon-state";
 
 export const CARD_EVIDENCE_ARTIFACT = "card-evidence-*";
 const EVIDENCE_EXT = new Set([".png", ".jpg", ".jpeg", ".webm", ".mp4"]);
@@ -58,4 +60,23 @@ export async function fetchCardEvidence(input: { cwd: string; sha: string; outDi
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** Pictures and clips of the card's specs land in the card's file list once its CI is green. Best-effort. */
+export async function attachCardEvidence(o: {
+  svc: Pick<TaskService, "get" | "addComment">;
+  repoOf?: (taskId: string) => Promise<string | null>;
+  taskId: string;
+  run: Run;
+}): Promise<void> {
+  try {
+    const sha = o.svc.get(o.taskId)?.task.deliveryCommit ?? null;
+    const cwd = o.repoOf ? await o.repoOf(o.taskId).catch(() => null) : null;
+    if (!sha || !cwd) return;
+    const outDir = join(topicsHome(), "media", "ci-evidence", o.taskId, sha.slice(0, 12));
+    if (existsSync(outDir)) return;
+    const files = await fetchCardEvidence({ cwd, sha, outDir, run: o.run });
+    if (!files.length) return;
+    o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Foto e video dei test della CI su ${sha.slice(0, 8)}.`, media: files });
+  } catch (err) { console.warn("[ci-card-evidence]", err); }
 }
