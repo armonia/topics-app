@@ -42,8 +42,8 @@ is wide, so the byte test is safe; the 570 B case is just a typical job.
 | Growth "x1,179" | no matching figure found in the repo; from 72 to 2974 lines it is x41 | not verifiable here |
 | `hcloud-runner.yml` wait | `pc_end = JOB_T0 + 120` and a `sleep 10` loop: the job waits up to 120 s for the PC runners to register before falling back to Hetzner | in repo |
 | macOS starvation in `merge_group` | the matrix runs `ubuntu-latest` + `macos-latest` unless the event is not a push and `changes.macos == 'false'` (`ci.yml` line 702); a merge_group event is not a push, so it skips macOS only when no macOS-relevant file changed | in repo |
-| WSL stopgaps | no WSL stopgap in workflows or scripts; only competitor docs mention WSL | in repo (absent) |
-| #3041, #3061 | not found in git history or docs of this checkout | not verifiable here |
+| WSL stopgaps | present: `scripts/test-touched.ts` installs bun on the PC's WSL on the fly and rebuilds the git tree in the offload copy (`.offload-manifest` commit) | in repo (present) |
+| #3041, #3061 | board draft PRs (`topics/woolen-fin`, `topics/precise-facet`), both closed unmerged on 2026-12-14 | verified with `gh pr view` |
 
 ## 3. What to do next (ordered by payoff)
 
