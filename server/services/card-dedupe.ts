@@ -168,7 +168,7 @@ export function isAutomationCreator(createdBy: string | null | undefined): boole
  * a quiet comment on it; otherwise the card must declare why it exists.
  */
 export function gateAutomationCard(
-  svc: Pick<TaskService, "findOpenTwin" | "findDuplicates" | "addComment" | "get"> & Partial<Pick<TaskService, "findClosedTwin" | "update" | "restore">>,
+  svc: Pick<TaskService, "findOpenTwin" | "findDuplicates" | "addComment" | "get"> & Partial<Pick<TaskService, "findClosedTwin" | "update">>,
   req: AutomationCardRequest,
   now: number = Date.now(),
 ): AutomationVerdict {
@@ -229,23 +229,17 @@ export function gateAutomationCard(
   return warning ? { kind: "proceed", warning, ...derived } : { kind: "proceed", ...derived };
 }
 
-type ReopenSvc = Pick<TaskService, "get" | "addComment" | "update" | "restore">;
+type ReopenSvc = Pick<TaskService, "get" | "addComment" | "update">;
 
-/** Puts a closed card back in todo and says the signal came back, and who had closed it. */
-function reopenRecurring(svc: ReopenSvc, closed: Task & { closedByPerson: boolean; wasArchived: boolean }, req: AutomationCardRequest, text: string): Task {
-  let previous: Array<{ content: string }> = [];
-  try { previous = svc.get(closed.id, { projectId: req.projectId })?.comments ?? []; } catch { previous = []; }
+/** Puts a done card back in todo and says the signal came back. */
+function reopenRecurring(svc: ReopenSvc, closed: Task, req: AutomationCardRequest, text: string): Task {
+  const previous = svc.get(closed.id, { projectId: req.projectId })?.comments ?? [];
   const times = previous.filter((c) => c.content.startsWith(RECURRENCE_NOTE_PREFIX)).length + 2;
-  const byPerson = closed.closedByPerson;
-  if (closed.wasArchived) svc.restore?.({ taskId: closed.id, projectId: req.projectId });
-  const reopened = closed.status === "done"
-    // A person's close is not reopened by an agent actor (`reopen_needs_human`); here the signal itself is the reason.
-    ? svc.update({ taskId: closed.id, actor: byPerson ? "human" : "agent", by: req.createdBy, projectId: req.projectId, patch: { status: "todo" } })
-    : closed;
+  const reopened = svc.update({ taskId: closed.id, actor: "agent", by: req.createdBy, projectId: req.projectId, patch: { status: "todo" } });
   const reason = (req.description ?? "").trim() || text;
   svc.addComment({
     taskId: closed.id, author: "system", kind: "service", projectId: req.projectId,
-    content: `${RECURRENCE_NOTE_PREFIX} (${times}° volta): ${reason.slice(0, REPEATED_DESCRIPTION_MAX_CHARS)}${byPerson ? "\nL'aveva chiusa una persona: riaperta comunque perché il segnale è tornato." : ""}`,
+    content: `${RECURRENCE_NOTE_PREFIX} (${times}° volta): ${reason.slice(0, REPEATED_DESCRIPTION_MAX_CHARS)}`,
   });
   return reopened;
 }

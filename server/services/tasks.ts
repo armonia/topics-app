@@ -430,16 +430,16 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       return hit ? rowToTask(getTaskRow(hit.id)) : null;
     },
 
-    findClosedTwin({ projectId, fingerprint, sinceMs, rootsOnly }): (Task & { closedByPerson: boolean; wasArchived: boolean }) | null {
+    findClosedTwin({ projectId, fingerprint, sinceMs, rootsOnly }): Task | null {
       const cause = (fingerprint ?? "").trim();
       if (!projectId || !cause) return null;
       const since = new Date(sinceMs).toISOString();
       const rootClause = rootsOnly ? " AND parent_task_id IS NULL" : "";
-      // Closed = done or archived; the newest one touched inside the window is the card the signal belongs to.
+      // Only a card an automation or agent closed, still on the board: a person's close and an archive are decisions.
       const row = db.prepare(
-        `SELECT id, done_actor, archived FROM tasks WHERE project_id = ? AND (archived = 1 OR status = 'done') AND fingerprint = ? AND updated_at >= ?${rootClause} ORDER BY updated_at DESC LIMIT 1`,
-      ).get(projectId, cause, since) as { id: string; done_actor: string | null; archived: number } | undefined;
-      return row ? { ...rowToTask(getTaskRow(row.id)), closedByPerson: row.done_actor === "human", wasArchived: row.archived === 1 } : null;
+        `SELECT id FROM tasks WHERE project_id = ? AND archived = 0 AND status = 'done' AND (done_actor IS NULL OR done_actor <> 'human') AND fingerprint = ? AND completed_at >= ?${rootClause} ORDER BY completed_at DESC LIMIT 1`,
+      ).get(projectId, cause, since) as { id: string } | undefined;
+      return row ? rowToTask(getTaskRow(row.id)) : null;
     },
 
     isArchived(taskId: string): boolean {

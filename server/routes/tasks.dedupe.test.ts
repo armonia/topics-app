@@ -166,7 +166,7 @@ describe("a recurring automation signal reopens its closed card", () => {
       fingerprint: opts.fingerprint === undefined ? "main-ci:p" : opts.fingerprint,
     } as never);
     const when = new Date(Date.now() - (opts.ageDays ?? 1) * DAY).toISOString();
-    db.run("UPDATE tasks SET status='done', done_actor=?, archived=?, updated_at=? WHERE id=?", [opts.doneActor ?? "system", opts.archived ? 1 : 0, when, t.id]);
+    db.run("UPDATE tasks SET status='done', done_actor=?, archived=?, completed_at=? WHERE id=?", [opts.doneActor ?? "system", opts.archived ? 1 : 0, when, t.id]);
     return t.id;
   };
   const signal = (createdBy = "cron:main-ci") =>
@@ -183,17 +183,16 @@ describe("a recurring automation signal reopens its closed card", () => {
     expect((db.prepare("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n).toBe(1);
   });
 
-  test("an archived twin comes back to the board", () => {
+  test("an archived card is a decision: a new card is allowed", () => {
     const id = closedCard({ archived: true });
-    expect(signal().kind).toBe("merged");
-    expect(rowOf(id)).toMatchObject({ status: "todo", archived: 0 });
+    expect(signal().kind).toBe("proceed");
+    expect(rowOf(id)).toMatchObject({ status: "done", archived: 1 });
   });
 
-  test("a card a person closed is reopened too, and the note says so", () => {
+  test("a card a person closed stays done: a new card is allowed", () => {
     const id = closedCard({ doneActor: "human" });
-    expect(signal().kind).toBe("merged");
-    expect(rowOf(id).status).toBe("todo");
-    expect(notes(id).some((n) => n.includes("persona"))).toBe(true);
+    expect(signal().kind).toBe("proceed");
+    expect(rowOf(id).status).toBe("done");
   });
 
   test("outside the window a new card is allowed", () => {
