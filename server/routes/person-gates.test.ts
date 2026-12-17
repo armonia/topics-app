@@ -208,7 +208,7 @@ describe("PERSON-SIG-06: the board's reserved controls", () => {
       };
       const session = topicSessionKey("top-ask");
       const ask = routeAskToTaskThread(deps, { sessionKey: session, questions: [{ key: "outbound:aaa", question: "Preventivo -> cliente@esempio.test. Confermi?", options: ["Conferma", "Annulla"] }] })!;
-      return { id: task.id, askId: ask.askId, session };
+      return { id: task.id, askId: ask.askId ?? "", session };
     }
     const reply = (id: string, content: string, askId: string, signed: boolean) =>
       enter(router, "POST", `/api/boards/${PID}/tasks/${id}/comments`, { body: { content, answerTo: askId }, signed });
