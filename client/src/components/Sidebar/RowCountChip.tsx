@@ -5,8 +5,8 @@ import { ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
 /**
  * THE COUNT OF A ROW'S CHILDREN, as a chip beside the row's name: a glyph that
  * says what they are, the number, and the glyph in the ink of their one signal.
- * A chat row draws one per kind of child (sub-agents, cards: 17/12, «come se
- * fosse un sotto agente»), so the two counts read as the same thing. Closed,
+ * A chat row draws one per kind of child (sub-agents, cards: 17/12, "as if it
+ * were a sub-agent"), so the two counts read as the same thing. Closed,
  * the chip is all that is left of the children on the row; pressed, it opens
  * and closes them like the row's chevron. Drawn in the shape of the row's
  * other chip (`WorktreeChip`).

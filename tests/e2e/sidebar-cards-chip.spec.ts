@@ -1,8 +1,8 @@
 /**
  * THE CHILDREN OF A CHAT LIVE IN ITS ROW (17/12).
  *
- * Asked: «il numero di card forse si può mettere non sotto la tab ma
- * direttamente dentro la tab come se fosse un sotto agente?». The count of the
+ * Asked: "could the number of cards go not under the tab but right inside
+ * the tab, as if it were a sub-agent?". The count of the
  * open cards a chat opened used to be a row of its own under the chat. Now the
  * chat is one row: its sub-agents and its cards are counted in two chips of
  * the same kind beside the name, and the chat opens and closes all its

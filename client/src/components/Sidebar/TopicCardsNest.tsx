@@ -23,8 +23,8 @@ export interface TopicCardsChipState {
 
 /**
  * The count of the open cards a chat opened, as a chip beside the chat's name
- * (asked on 17/12: «non sotto la tab ma direttamente dentro la tab come se
- * fosse un sotto agente»). The chat stays ONE row: the chip is the same one
+ * (asked on 17/12: "not under the tab but right inside the tab, as if it
+ * were a sub-agent"). The chat stays ONE row: the chip is the same one
  * that counts its sub-agents (`RowCountChip`), and like it opens the chat's
  * children under the row. Its glyph takes the ink of the one signal of the
  * cards: working while one is worked, the wait ink while one waits for review

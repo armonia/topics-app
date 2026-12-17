@@ -1283,7 +1283,7 @@ export function TopicTree({
       <div key={item.id} className="flex flex-col" data-chat-children={toggle.open ? 'open' : 'closed'}>
         {row}
         {/* The children unroll under the row and roll back into it (17/12:
-            «il passaggio è fluido, senza salti»): the transcript's own fold,
+            "the passage is smooth, with no jumps"): the transcript's own fold,
             height from 0 to the content's, the row itself never moves or
             changes shape. Closed, they leave the tree: the chips on the row
             are all that is left of them. A flex column inside too, or the
