@@ -6,7 +6,7 @@
  * server the chat went idle, a question it asked never lit amber and its end
  * never lit «finished» (23/11: 10 of 11 chats with a turn open had no row).
  *
- * @covers ATTN-02
+ * @covers ATTN-02, ATTN-17
  */
 import { describe, expect, test } from "bun:test";
 import { bootHeadlessTurns } from "./headless-turns";
