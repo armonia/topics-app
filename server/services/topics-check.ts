@@ -39,7 +39,7 @@ export const THREADS_SQL =
   "SELECT task_id, kind, content, created_at FROM task_comments WHERE task_id IN (SELECT value FROM json_each(?)) AND (kind = 'status' OR (kind = 'comment' AND author != 'system'))";
 export const PARKED_EVENTS_SQL = "SELECT content, created_at FROM task_comments WHERE task_id = ? AND kind = 'status' ORDER BY created_at DESC";
 export const MOVES_SQL = "SELECT task_id, content, created_at FROM task_comments WHERE content LIKE 'Spostata %' AND created_at >= ? ORDER BY created_at DESC LIMIT 200";
-/** The machine name a system move note (`Spostata su X:` / `Spostata da A a X:`) sent the card to; "" when none. */
+/** The machine name a system move note (`Spostata su X:` / `Spostata da A a X:`) sent the card to; "" when none. allow-italian: literal note text */
 export function moveTarget(content: string): string {
   return /^Spostata su ([^:]+):/.exec(content)?.[1] ?? /^Spostata da .+? a ([^:]+):/.exec(content)?.[1] ?? "";
 }
