@@ -5985,10 +5985,14 @@ La tab e la riga della sidebar di una chat il cui turno è chiuso e che aspetta
 lavoro SHALL dire che aspetta, e cosa: `data-waiting-on` sul glifo vale
 `subagent` (un figlio di `spawn_agent`), `process` (un `run_command` che la
 sveglierà), `job` (un compito della CLI: un Agent, un Bash, un Monitor) o
-`resuming` (un report la sta già svegliando), in quest'ordine. Il movimento è
-quello lento di `wait` e il tooltip dice cosa si aspetta e che la chat è libera.
-Con un turno aperto il glifo è quello di chi scrive (`data-waiting-on` assente);
-a lavoro finito non resta niente, né sulla tab né sulla riga.
+`resuming` (un report la sta già svegliando), in quest'ordine. Il lavoro che
+gira è lavoro (ATTN-02): il glifo è il loader del lavoro, col movimento di ciò
+che gira (`delegate` per i sottoagenti e gli Agent, `run` per un comando), MAI il
+movimento lento di `wait`, che resta a ciò che aspetta la persona (23/11: una
+chat con quattro agenti al lavoro sotto si leggeva come ferma). Il tooltip dice
+cosa gira, quanti agenti, e che la chat è libera. Con un turno aperto il glifo è
+quello di chi scrive (`data-waiting-on` assente); a lavoro finito non resta
+niente, né sulla tab né sulla riga.
 
 I figli di `spawn_agent` sono righe di `subagents` che né lo snapshot della CLI né
 il registro dei processi conoscono: lo stato di attenzione li SHALL avere come UN
@@ -6005,9 +6009,11 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
 - La cartella di progetto continua a contare la chat come «con lavoro dentro»
   (ATTN-12): questa clausola riguarda tab e riga.
 - La riga della sidebar SHALL dirlo anche a parole, al posto dell'ultimo
-  messaggio: «Aspetta un sottoagente», «Aspetta un processo», «Aspetta un
-  lavoro in background», «Sta per riprendere» (`topic-waiting-on`, con lo stesso
-  `data-waiting-on` del glifo). Con un turno aperto non c'è.
+  messaggio: «N sottoagenti al lavoro» quando ce n'è almeno uno al lavoro
+  (SUBAGENT-30, `data-agents`), «Aspetta un sottoagente» quando i figli devono
+  solo consegnare, «Processo in corso», «Lavoro in background in corso», «Sta
+  per riprendere» (`topic-waiting-on`, con lo stesso `data-waiting-on` del
+  glifo). Con un turno aperto non c'è.
 - Un figlio finito SHALL essere detto UNA volta: quando la sua card di esito è
   già nella trascrizione (`subagent-result-card`, che dice come è finito:
   «fermato prima di finire», «completato»), la striscia sotto la chat NON SHALL
