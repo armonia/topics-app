@@ -82,6 +82,7 @@ export function createQueueSignals(ctx: DispatcherCtx) {
     activeTaskIds: () => [...inFlight.entries()]
       .filter(([, slot]) => !slot.node && !isNodeSessionKey(slot.sessionKey))
       .map(([taskId]) => taskId),
+    waiterIds: () => deps.svc.memoryWaiterIds(),
     canWait: (task) => {
       if (task.dispatchError !== WAITING_MEMORY || task.dispatchState !== CHIP_QUEUED) return false;
       try {
