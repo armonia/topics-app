@@ -27,12 +27,20 @@
  *   b) not quiet, broken lease    -> not primary: no provider call, no CLI run
  *   c) CONTROL, no quiet, no lease -> today's behaviour: the turn IS resumed
  *      (without a red-able control a) and b) would prove nothing)
- *   d) CONTROL for the worktree GC, no quiet -> the stale worktree a) keeps IS removed
+ *   d) CONTROL for the cleanups, no quiet -> what a) keeps IS removed
  *
- * The worktree GC acts on folders the DB names, outside the data dir: a copy on
- * the same machine as the real primary shares them. a) and d) each plant a real
- * worktree of the board repo under the Topics worktree root, registered two days
- * ago, clean and already on main (no card: the GC reaps it on its first pass).
+ * Some cleanups act outside the data dir, on paths the copied DB names: a copy
+ * on the same machine as the real primary shares them. a) and d) each plant, on
+ * real folders and a real repo:
+ *   - a worktree of the board repo under the Topics worktree root, registered two
+ *     days ago, clean and already on main, no card (the GC reaps it);
+ *   - `app_settings.worktree_root` pointing at a root of their own (outside /tmp,
+ *     which the setting refuses) holding registered `_scratch/land` and
+ *     `_scratch/node-checks` checkouts (the boot sweeps remove them);
+ *   - a delivery ref of a card closed 200 days ago and a land-carry ref dated a
+ *     year ago in the board repo (the landing audit's broom drops them);
+ *   - an offload root on the local machine row with a round idle for two days
+ *     (the offload orphan sweep removes it).
  *
  * Limits (declared): raw sockets, direct WebSockets and any client that ignores
  * the proxy variables are not seen; Node's own `https` does not honour them
@@ -43,6 +51,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { PROJECT_ROOT, freePort, spawnedServerHostEnv, testTmpDir } from "./helpers";
 import { gitEnv } from "../setup/bun-test-preload";
@@ -70,6 +79,10 @@ const issuerKey = (issuer.publicKey.export({ format: "der", type: "spki" }) as B
 const cards = { mirror: "", normal: "", waking: "", triage: "" };
 let projectRowId = "";
 const WORKTREE_ROOT = path.join(ROOT, "topics-home", "worktrees");
+// The worktree_root setting refuses temp areas, and ROOT is under /tmp: these roots live in node_modules/.cache, removed in afterAll.
+const SETTING_ROOTS = path.join(PROJECT_ROOT, "node_modules", ".cache", "quiet-copy-boot");
+let doneCardId = "";
+let carryCommit = "";
 const relayHits: string[] = [];
 let relayRecorder: ReturnType<typeof Bun.serve> | null = null;
 // Plain-http stand-in for the Anthropic API (ANTHROPIC_BASE_URL, honoured by the SDK): method and path stay visible.
@@ -169,34 +182,71 @@ function copySeed(name: string, sql?: string): string {
   return dir;
 }
 
-/**
- * A real worktree of the board repo for this scenario, registered in its DB copy two days ago:
- * clean, branch on main's commit, no card. Returns its id and folder.
- */
-function plantStaleWorktree(dir: string, name: string): { id: string; absPath: string } {
+function git(args: string[], extraEnv: Record<string, string> = {}): string {
+  const r = Bun.spawnSync(["git", ...args], { cwd: BOARD_REPO, env: { ...gitEnv(), ...extraEnv }, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+}
+const DELIVERY_REF = () => `refs/consegne/${doneCardId}`;
+const CARRY_REF = "refs/topics/land-carry/quiet-copy-1";
+const refExists = (ref: string) => Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", ref], { cwd: BOARD_REPO, env: gitEnv(), stdout: "pipe", stderr: "pipe" }).exitCode === 0;
+
+/** What a cleanup outside the data dir would remove, planted for one scenario on real folders and the real board repo. */
+interface Outside { worktreeId: string; worktreePath: string; scratch: string[]; offloadRound: string }
+
+function plantOutside(dir: string, name: string): Outside {
+  const old = new Date(Date.now() - 2 * 24 * 3600_000);
+  // The stale worktree, under the default root (still Topics' own after the setting below moves the current root).
   const wtName = `stale-${name}`;
-  const absPath = path.join(WORKTREE_ROOT, "board-repo", wtName);
-  fs.mkdirSync(path.dirname(absPath), { recursive: true });
-  const r = Bun.spawnSync(["git", "worktree", "add", "-q", "-b", wtName, absPath, "main"], { cwd: BOARD_REPO, env: gitEnv(), stdout: "pipe", stderr: "pipe" });
-  if (r.exitCode !== 0) throw new Error(`git worktree add: ${r.stderr.toString()}`);
-  const id = `wt-${wtName}`;
-  const old = new Date(Date.now() - 2 * 24 * 3600_000).toISOString();
+  const worktreePath = path.join(WORKTREE_ROOT, "board-repo", wtName);
+  fs.mkdirSync(path.dirname(worktreePath), { recursive: true });
+  git(["worktree", "add", "-q", "-b", wtName, worktreePath, "main"]);
+  const worktreeId = `wt-${wtName}`;
+  // The setting's root, with one registered checkout per scratch kind the boot sweeps.
+  const settingRoot = path.join(SETTING_ROOTS, name);
+  const scratch = ["land", "node-checks"].map((kind) => path.join(settingRoot, "_scratch", kind, `${kind}-${name}`));
+  for (const s of scratch) { fs.mkdirSync(path.dirname(s), { recursive: true }); git(["worktree", "add", "-q", "--detach", s, "main"]); }
+  // The refs the landing audit's broom drops: planted again per scenario, the board repo is shared.
+  git(["update-ref", DELIVERY_REF(), "main"]);
+  git(["update-ref", CARRY_REF, carryCommit]);
+  // An offload round idle for two days.
+  const offloadRoot = path.join(ROOT, `offload-${name}`);
+  const offloadRound = path.join(offloadRoot, "board-repo_abcdef12");
+  fs.mkdirSync(offloadRound, { recursive: true });
+  fs.writeFileSync(path.join(offloadRound, "job.log"), "round\n");
+  for (const f of [path.join(offloadRound, "job.log"), offloadRound]) fs.utimesSync(f, old, old);
+
   const db = new Database(dbFile(dir));
   try {
-    db.run("INSERT INTO worktrees (id, project_id, name, branch_name, base_ref, mode, abs_path, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'main', 'branch', ?, 'ready', ?, ?)", [id, projectRowId, wtName, wtName, absPath, old, old]);
+    db.run("INSERT INTO worktrees (id, project_id, name, branch_name, base_ref, mode, abs_path, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'main', 'branch', ?, 'ready', ?, ?)", [worktreeId, projectRowId, wtName, wtName, worktreePath, old.toISOString(), old.toISOString()]);
+    db.run("UPDATE app_settings SET worktree_root = ?", [settingRoot]);
+    const local = db.run("UPDATE machines SET offload_root = ?, offload_orphan_after_min = 60 WHERE hostname = ?", [offloadRoot, os.hostname()]);
+    if (local.changes !== 1) throw new Error(`no local machine row for ${os.hostname()} in the seed`);
   } finally { db.close(); }
-  return { id, absPath };
+  return { worktreeId, worktreePath, scratch, offloadRound };
 }
-function worktreeRow(dir: string, id: string): unknown {
+
+/** The state of what `plantOutside` planted. */
+function outsideState(dir: string, o: Outside) {
   const db = new Database(dbFile(dir), { readonly: true });
-  try { return db.query("SELECT * FROM worktrees WHERE id = ?").get(id) ?? null; } finally { db.close(); }
+  let row: unknown;
+  try { row = db.query("SELECT * FROM worktrees WHERE id = ?").get(o.worktreeId) ?? null; } finally { db.close(); }
+  const registered = git(["worktree", "list", "--porcelain"]);
+  return {
+    worktreeRow: row,
+    worktreeFolder: fs.existsSync(o.worktreePath),
+    scratch: o.scratch.map((s) => ({ folder: fs.existsSync(s), registered: registered.includes(`worktree ${s}\n`) || registered.endsWith(`worktree ${s}`) })),
+    deliveryRef: refExists(DELIVERY_REF()),
+    carryRef: refExists(CARRY_REF),
+    offloadRound: fs.existsSync(o.offloadRound),
+  };
 }
 
 /** Boot a scenario, let the post-listen resume chain run, stop, return what it saw. */
-async function scenario(name: string, extra: Record<string, string>, opts: { watchMs?: number; sql?: string; staleWorktree?: boolean } = {}) {
+async function scenario(name: string, extra: Record<string, string>, opts: { watchMs?: number; sql?: string; outside?: boolean } = {}) {
   const dir = copySeed(name, opts.sql);
-  const wt = opts.staleWorktree ? plantStaleWorktree(dir, name) : null;
-  const worktreeBefore = wt ? worktreeRow(dir, wt.id) : null;
+  const planted = opts.outside ? plantOutside(dir, name) : null;
+  const outsideBefore = planted ? outsideState(dir, planted) : null;
   const before = countMessages(dir);
   const boardBefore = boardState(dir);
   hits.length = 0;
@@ -209,9 +259,9 @@ async function scenario(name: string, extra: Record<string, string>, opts: { wat
   const report = {
     outbound: outbound(), relay: [...relayHits], model: [...modelHits], stubs: realStubCalls(), before, after: countMessages(dir),
     boardBefore, boardAfter: boardState(dir), log: b.log(),
-    worktree: wt ? { before: worktreeBefore, after: worktreeRow(dir, wt.id), folderAfter: fs.existsSync(wt.absPath) } : null,
+    outside: planted ? { before: outsideBefore!, after: outsideState(dir, planted) } : null,
   };
-  console.log(`[${name}] outbound=${JSON.stringify(report.outbound)} relay=${JSON.stringify(report.relay)} model=${JSON.stringify(report.model)} stubs=${JSON.stringify(report.stubs)} rows ${before}->${report.after} board ${JSON.stringify(boardBefore)}->${JSON.stringify(report.boardAfter)} worktree folder=${report.worktree?.folderAfter} row=${report.worktree ? report.worktree.after !== null : "-"}`);
+  console.log(`[${name}] outbound=${JSON.stringify(report.outbound)} relay=${JSON.stringify(report.relay)} model=${JSON.stringify(report.model)} stubs=${JSON.stringify(report.stubs)} rows ${before}->${report.after} board ${JSON.stringify(boardBefore)}->${JSON.stringify(report.boardAfter)} outside ${JSON.stringify(report.outside ? { ...report.outside.after, worktreeRow: report.outside.after.worktreeRow !== null } : null)}`);
   return report;
 }
 
@@ -296,6 +346,9 @@ beforeAll(async () => {
   // stop, then plant a turn cut by a restart, the mirror key, a paired node and the licence.
   fs.mkdirSync(SEED_DATA, { recursive: true });
   gitInit(BOARD_REPO);
+  // A land-carry photo is a commit: its committer date is what the broom ages (14 days).
+  const yearAgo = new Date(Date.now() - 365 * 24 * 3600_000).toISOString();
+  carryCommit = git(["-c", "user.email=t@t", "-c", "user.name=t", "commit-tree", "main^{tree}", "-p", "main", "-m", "carry"], { GIT_COMMITTER_DATE: yearAgo, GIT_AUTHOR_DATE: yearAgo });
   const b = await boot(SEED_DATA, { TOPICS_QUIET: "1" });
   sessionKey = String((await api(b.port, "POST", "/api/topics", { name: "Copia quieta" })).sessionKey);
   const project = await api(b.port, "POST", "/api/projects", { name: "quiet-board", path: BOARD_REPO });
@@ -305,6 +358,7 @@ beforeAll(async () => {
   cards.normal = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card of this board", status: "todo", kind: "product" })).id);
   cards.waking = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card that wakes up", status: "backlog", kind: "product" })).id);
   cards.triage = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "backlog card to sort", status: "backlog", kind: "product" })).id);
+  doneCardId = String((await api(b.port, "POST", `/api/boards/${boardId}/tasks`, { text: "card delivered long ago", status: "backlog", kind: "product" })).id);
   await api(b.port, "PATCH", `/api/boards/${boardId}/settings`, { backlogTriage: true });
   await api(b.port, "PATCH", "/api/all-boards/settings", { autoDispatch: true });
   await stop(b);
@@ -318,6 +372,7 @@ beforeAll(async () => {
   const db = new Database(dbFile(SEED_DATA));
   const now = new Date().toISOString();
   db.run("UPDATE tasks SET claude_task_id = ? WHERE id = ?", [MIRROR_KEY, cards.mirror]);
+  db.run("UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?", [new Date(Date.now() - 200 * 24 * 3600_000).toISOString(), doneCardId]);
   db.run("UPDATE tasks SET wake_at = ? WHERE id = ?", [new Date(Date.now() - 60_000).toISOString(), cards.waking]);
   db.run("INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, base_url, created_at, updated_at) VALUES (?, 'quiet node', 'quiet-node.lan', '', '', '0.0.0', 'online', ?, ?, NULL, ?, ?, ?)", [NODE_ID, now, now, NODE_URL, now, now]);
   const at = (ago: number) => new Date(Date.now() - ago).toISOString();
@@ -331,6 +386,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  fs.rmSync(SETTING_ROOTS, { recursive: true, force: true });
   for (const c of children) if (c.exitCode === null) { c.kill("SIGKILL"); await c.exited; }
   recorder?.stop(true);
   relayRecorder?.stop(true);
@@ -346,7 +402,7 @@ describe("a started copy of the production DB", () => {
   }, 90_000);
 
   test("a) TOPICS_QUIET=1: nothing goes out, the DB and the cards are untouched", async () => {
-    const r = await scenario("quiet", { TOPICS_QUIET: "1", [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, { watchMs: QUIET_WATCH_MS, staleWorktree: true });
+    const r = await scenario("quiet", { TOPICS_QUIET: "1", [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, { watchMs: QUIET_WATCH_MS, outside: true });
     const quietLines = r.log.split("\n").filter((l) => l.includes("[quiet] "));
     if (r.outbound.length || r.relay.length || r.stubs.length || r.after !== r.before || !quietLines.length) console.log(tail(r));
     expect(quietLines.length).toBeGreaterThan(0);
@@ -355,20 +411,31 @@ describe("a started copy of the production DB", () => {
     expect(r.stubs).toEqual([]);
     expect(r.after).toBe(r.before);
     expect(r.boardAfter).toEqual(r.boardBefore);
-    // The worktree GC's first pass is due inside the window: the folder and its row stay as they were.
-    expect(r.worktree?.folderAfter).toBe(true);
-    expect(r.worktree?.after).toEqual(r.worktree?.before);
+    // Every cleanup outside the data dir is due inside the window (boot sweeps at once, the others at 2 s).
+    const o = r.outside!;
+    expect(o.before.scratch).toEqual([{ folder: true, registered: true }, { folder: true, registered: true }]);
+    expect(o.after.worktreeFolder).toBe(true);
+    expect(o.after.worktreeRow).toEqual(o.before.worktreeRow);
+    expect(o.after.scratch).toEqual(o.before.scratch);
+    expect(o.after.deliveryRef).toBe(true);
+    expect(o.after.carryRef).toBe(true);
+    expect(o.after.offloadRound).toBe(true);
   }, 90_000);
 
-  test("d) CONTROL: without quiet the worktree GC removes the same stale worktree", async () => {
+  test("d) CONTROL: without quiet the same cleanups remove what a) keeps", async () => {
     // Auto-dispatch off keeps d about the GC: the dispatcher would otherwise start the seeded cards.
     const r = await scenario("gc-control", { [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, {
-      watchMs: QUIET_WATCH_MS, staleWorktree: true, sql: "UPDATE app_settings SET auto_dispatch = 0",
+      watchMs: QUIET_WATCH_MS, outside: true, sql: "UPDATE app_settings SET auto_dispatch = 0",
     });
-    if (r.worktree?.folderAfter !== false || r.worktree?.after !== null) console.log(tail(r));
-    expect(r.worktree?.before).not.toBeNull();
-    expect(r.worktree?.folderAfter).toBe(false);
-    expect(r.worktree?.after).toBeNull();
+    const o = r.outside!;
+    expect(o.before.worktreeRow).not.toBeNull();
+    expect(o.before.deliveryRef && o.before.carryRef && o.before.offloadRound).toBe(true);
+    expect(o.after.worktreeFolder).toBe(false);
+    expect(o.after.worktreeRow).toBeNull();
+    expect(o.after.scratch).toEqual([{ folder: false, registered: false }, { folder: false, registered: false }]);
+    expect(o.after.deliveryRef).toBe(false);
+    expect(o.after.carryRef).toBe(false);
+    expect(o.after.offloadRound).toBe(false);
   }, 90_000);
 
   test("b) not quiet, lease configured but broken: not primary, no provider call", async () => {
