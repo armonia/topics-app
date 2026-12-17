@@ -243,7 +243,7 @@ describe("il checkout di produzione non cambia ramo", () => {
 });
 
 describe("RT-12: rm is judged on the parsed command and the real path", () => {
-  const TURN = "/tmp/topics-turn-rt12";
+  const TURN = "/tmp/topics-turn-rt12"; // allow-shared-tmp: a path the guard judges as text, never created on disk
   const inTurn = { tempDir: TURN, cwd: TURN };
   const allowed = (command: string, scope?: Parameters<typeof decide>[3]) =>
     decide("bash", { command }, "auto-apply", scope).allow;
