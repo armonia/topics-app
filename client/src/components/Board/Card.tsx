@@ -90,6 +90,7 @@ import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { readVirtualViewport, scrollParentOf } from '../../lib/boardVirtualViewport';
 import { SystemNoteFold } from './SystemNoteFold';
 import { VirtualizedCards } from './VirtualizedCards';
+import { ColumnCount } from './ColumnCount';
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the
@@ -162,9 +163,11 @@ export type ColumnProps = {
   inLane?: boolean;
   /** Done cards the capped read left on the server while the full read travels (`unloadedDone.ts`): counted as hidden. */
   unloaded?: number;
+  /** The column's cards without the «For you» filter, when it is on: the count then reads «shown of total» (LAYOUT-USAB-11). */
+  unfilteredCount?: number;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0 }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, unfilteredCount }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -334,7 +337,12 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
               are working in, so it is the one place where "why is nothing
               starting?" gets asked. Beside the count, never instead of it. */}
           {status === 'in_progress' && !archived && <DispatchLoadGauge onOpenSettings={onOpenSettings} />}
-          <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length + unloaded}</span>
+          <ColumnCount
+            testId={`kanban-column-count-${colKey}`}
+            shown={tasks.length + unloaded}
+            total={unfilteredCount === undefined ? undefined : unfilteredCount + unloaded}
+            filterName={tr('board.filters.forYou')}
+          />
         </span>
       </div>
       {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
