@@ -1570,3 +1570,49 @@ cosi' la review vede che il cancello cambia di proposito. Contano solo le righe 
 
 #### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
 - **THEN** il test SHALL diventare rosso
+
+### Requirement: QG-CI-QUARANTINE-01 - Solo un'instabilità provata su main entra in quarantena, e ne esce o fa rosso
+
+Un file di test SHALL entrare in quarantena solo da una run di main: rosso e poi verde a un retry dello stesso sha (instabile), o rosso, verde e di nuovo rosso su sha di main che non lo toccano (intermittente). Il rosso di una PR SHALL restare rosso e non aprire la quarantena. Sulle PR un file in quarantena SHALL girare fino a 3 volte e bloccare se è rosso 3 volte su 3; un file che il diff tocca SHALL bloccare sempre. Un file SHALL uscire dopo 5 verdi di fila su main, con un giro giornaliero sulla punta di main; oltre 10 voci o 14 giorni la CI di main SHALL essere rossa. Ogni voce SHALL avere un proprietario e una card.
+
+#### Scenario: rosso e poi verde sullo stesso commit di main
+- **WHEN** un file di test è rosso su main e il retry dello stesso sha è verde
+- **THEN** il file entra in quarantena con causa `flaky` e la run non è rossa per lui
+
+#### Scenario: il rosso di una PR
+- **WHEN** un file di test è rosso su una PR, anche se verde al retry
+- **THEN** la PR è rossa e lo stato della quarantena non cambia
+
+#### Scenario: una PR rompe un test in quarantena
+- **WHEN** un file in quarantena è rosso 3 volte su 3 su una PR
+- **THEN** la PR è rossa
+
+#### Scenario: oltre il tetto
+- **WHEN** la quarantena ha più di 10 voci o una più vecchia di 14 giorni
+- **THEN** `ci-quarantine.ts alarms` esce 1 e la CI di main è rossa
+
+### Requirement: QG-PR-OVERLAP-01 - Le PR aperte che si sovrappongono si vedono subito
+A ogni evento di una PR (apertura, push, pronta, bozza, chiusura) la CI SHALL ricalcolare le sovrapposizioni fra tutte le PR aperte non bozza per area (cartella del componente o della schermata, capability OpenSpec, altrimenti il file, rename compresi; file rumore esclusi; i file registro, come `ci.yml` o le liste dove ognuno aggiunge la sua riga, contano solo se le modifiche si toccano: stesso job, stessa riga o riga accanto a una riscritta; tutto dal file di config del repo) e per id di requisito aggiunto, e SHALL allineare label, commento e status su ogni PR coinvolta. La sola sovrapposizione d'area non blocca; lo stesso id aggiunto da due PR aperte SHALL dare status rosso su entrambe. Le letture SHALL costare, con N PR aperte, ceil(N/25) pagine GraphQL, una query per i testi delle spec e dei registri e una lettura REST per ogni PR non bozza con un rename o una modifica a un file registro.
+
+#### Scenario: Due PR sulla stessa cartella
+- **WHEN** una seconda PR viene aperta su un file della stessa cartella componente di una PR aperta
+- **THEN** entro un minuto entrambe hanno la label `sovrapposizione` e il commento
+
+#### Scenario: Due PR che aggiungono una riga allo stesso registro
+- **WHEN** due PR aggiungono ciascuna una riga in fondo alla stessa lista di `check-deadcode-blindspots.ts`, o step a job diversi di `ci.yml`
+- **THEN** quel file non le segnala; due PR sullo stesso job di `ci.yml` invece sì
+
+#### Scenario: Merge della prima
+- **WHEN** la PR A viene unita o chiusa
+- **THEN** la PR B, che si sovrapponeva solo con A, perde la label
+
+#### Scenario: Id doppio
+- **WHEN** due PR aperte aggiungono MOBILE-CHROME-14
+- **THEN** lo status `pr-overlap/req-id` è rosso su entrambe
+
+### Requirement: QG-REQ-IDS-01 - Gli id di requisito non collidono
+`check:req-ids` SHALL fallire se un id è definito due volte nelle spec o se una change attiva aggiunge un id già esistente o aggiunto da un'altra change.
+
+#### Scenario: Due change con lo stesso id
+- **WHEN** due change attive aggiungono MOBILE-CHROME-14
+- **THEN** `check:req-ids` esce 1 e nomina entrambe
