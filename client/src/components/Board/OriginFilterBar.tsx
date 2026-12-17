@@ -7,7 +7,8 @@
  *   [My work | All]  You 3 · Agents 54 · Jarvis 24 · Visione 1 · Chats 22 · Scheduled 17  [Channel ▾]  [Needs you 12]  [Hide in progress]
  *
  * Every count says how many cards that choice would show with the other
- * filters as they are, so a chip never reads 0 because of itself.
+ * filters as they are, so a chip never reads 0 because of itself. With Done
+ * hidden a choice shows no closed card, so none is counted.
  */
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, EyeOff, Hash, Sparkles } from 'lucide-react';
@@ -28,9 +29,11 @@ const chipBase = `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 whites
 const chipOn = 'border-primary bg-primary/15 text-app-text';
 const chipOff = 'border-app-border text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5';
 
-export function OriginFilterBar({ tasks, filters, onChange, personName }: {
+export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName }: {
   /** The board's cards before any filter. */
   tasks: readonly BoardTask[];
+  /** Closed cards are on screen (the Done toggle, or the archive): only then do they count. */
+  doneShown: boolean;
   filters: BoardFilters;
   onChange: (next: BoardFilters) => void;
   personName: string | null;
@@ -41,16 +44,17 @@ export function OriginFilterBar({ tasks, filters, onChange, personName }: {
 
   const { ownerCounts, tree, noChannel, needsMeCount } = useMemo(() => {
     const ctx = { personName };
-    const forOwners = tasks.filter((t) => taskMatchesFilters(t, filters, ctx, { owners: true }));
-    const forChannels = tasks.filter((t) => taskMatchesFilters(t, filters, ctx, { channels: true }));
-    const forNeeds = tasks.filter((t) => taskMatchesFilters(t, filters, ctx, { needsMe: true }));
+    const shown = doneShown ? tasks : tasks.filter((t) => t.status !== 'done');
+    const forOwners = shown.filter((t) => taskMatchesFilters(t, filters, ctx, { owners: true }));
+    const forChannels = shown.filter((t) => taskMatchesFilters(t, filters, ctx, { channels: true }));
+    const forNeeds = shown.filter((t) => taskMatchesFilters(t, filters, ctx, { needsMe: true }));
     return {
       ownerCounts: countOwners(forOwners, personName),
       tree: channelTree(forChannels),
       noChannel: forChannels.filter((t) => !channelPath(t)).length,
       needsMeCount: forNeeds.filter(taskWaitsOnPerson).length,
     };
-  }, [tasks, filters, personName]);
+  }, [tasks, doneShown, filters, personName]);
 
   // A selected owner stays on the row even when no card has it any more, so it can be taken off.
   const shownOwners = [...ownerCounts];

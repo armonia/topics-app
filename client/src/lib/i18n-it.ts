@@ -17,6 +17,7 @@
 import type { Dict } from './i18n-types';
 import SPEND_IT from './i18n-spend-it';
 import CHAT_IT from './i18n-chat-it';
+import CHAT_MOVE_IT from './i18n-chat-move-it';
 import FIND_IT from './i18n-find-it'; import TASK_MODEL_IT from './i18n-task-model-it';
 import ATTENTION_IT from './i18n-attention-it';
 import SYSTEM_HEALTH_IT from './i18n-system-health-it';
@@ -26,6 +27,7 @@ import SECURITY_IT from './i18n-security-it';
 const IT: Dict = {
   ...SPEND_IT,
   ...CHAT_IT,
+  ...CHAT_MOVE_IT,
   ...FIND_IT, ...TASK_MODEL_IT,
   ...ATTENTION_IT,
   ...SYSTEM_HEALTH_IT,
@@ -1838,6 +1840,9 @@ const IT: Dict = {
   'board.settings.autoMerge': 'Fondi su main quando la card arriva in Done',
   'board.settings.delegateSightOk': "L'ok a vista lo può dare il revisore indipendente",
   'board.settings.delegateSightOkTitle': "Una card UI atterra senza il tuo clic se ci sono CI verde, un verdetto «unire» di un revisore diverso da chi ha consegnato e prove visive. Resta a te se il brief chiede il tuo occhio su una scelta di prodotto o il revisore scrive «serve occhio umano». Ogni chiusura delegata lascia una traccia sulla card. Pensato per una persona: l'accensione da parte di un agente sarà bloccata con la firma sicura (in arrivo).",
+  'board.settings.delegatedList.title': "Chiusure delegate al revisore",
+  'board.settings.delegatedList.empty': "Nessuna chiusura delegata finora.",
+  'board.settings.delegatedList.loading': "Caricamento…",
   'board.settings.autoMergeTitle': "Quando una card con un branch di consegna entra in Done (trascinata, spostata dal menu, o chiusa dal sistema), mergia il suo branch in main nel checkout principale. Merge pulito → landa in locale (niente push); conflitto → rimanda all'agent del task; checkout sporco o non su main → salta con un commento. Spento: la card si chiude e una nota nel thread dice dov'è rimasto il lavoro. Approva non fonde in nessuno dei due casi: per quello c'è il bottone «Landa su main». Richiede il worktree attivo.",
   'board.settings.fullMcp': 'Fleet MCP completa per gli agent',
   'board.settings.fullMcpTitle': "Bridge only: l'agent ha solo i tool di Topics (task + browser), quindi meno token per turno. Fleet completa: eredita tutti gli MCP dell'utente (exa, gateway e gli altri), utile solo se i task usano quei tool.",
@@ -4324,6 +4329,44 @@ const IT: Dict = {
   'worktrees.machines.foreign': 'fuori radice: {n}',
   'worktrees.machines.oldNode': 'nodo vecchio: non riferisce i suoi worktree',
   'worktrees.machines.notReported': 'nessun riepilogo ancora',
+  'git.pullN': 'Scarica {n} commit',
+  'git.pushN': 'Invia {n} commit',
+  'objectMenu.open': 'Apri',
+  'objectMenu.openInBoard': 'Apri nella board',
+  'objectMenu.openTask': 'Apri task',
+  'objectMenu.openSession': 'Apri sessione',
+  'objectMenu.openChat': 'Apri chat',
+  'objectMenu.copyLink': 'Copia link',
+  'objectMenu.copyId': 'Copia ID',
+  'objectMenu.copyName': 'Copia nome',
+  'objectMenu.copyText': 'Copia testo',
+  'objectMenu.copyCommand': 'Copia comando',
+  'objectMenu.copyPath': 'Copia percorso',
+  'objectMenu.markRead': 'Segna come letta',
+  'objectMenu.archive': 'Archivia',
+  'objectMenu.restore': 'Ripristina',
+  'objectMenu.mute': 'Silenzia',
+  'objectMenu.unmute': 'Riattiva notifiche',
+  'objectMenu.close': 'Chiudi',
+  'objectMenu.delete': 'Elimina',
+  'objectMenu.edit': 'Modifica',
+  'objectMenu.rename': 'Rinomina',
+  'objectMenu.run': 'Esegui',
+  'objectMenu.runNow': 'Esegui ora',
+  'objectMenu.stop': 'Ferma',
+  'objectMenu.pause': 'Metti in pausa',
+  'objectMenu.resume': 'Riprendi',
+  'objectMenu.retry': 'Riprova',
+  'objectMenu.enable': 'Attiva',
+  'objectMenu.disable': 'Disattiva',
+  'objectMenu.disconnect': 'Disconnetti',
+  'objectMenu.details': 'Dettagli',
+  'objectMenu.reply': 'Rispondi',
+  'objectMenu.expand': 'Espandi',
+  'objectMenu.collapse': 'Comprimi',
+  'objectMenu.showMore': 'Mostra altri',
+  'objectMenu.copied': 'Copiato',
+  'objectMenu.copyFailed': 'Copia non riuscita',
 };
 
 

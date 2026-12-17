@@ -5,19 +5,25 @@ Lo stato lo dicono git e il test, non la casella. Ogni fase si unisce da sola e 
 Ordine: **F1a → F2 → F1b → F3 → F4 → F5 → F6**.
 
 ## F1a La chat della card resta, e un ok d'agente non rimanda indietro nessuna card
-Rende da sola e si unisce senza l'occhio di Attilio (niente UI nuova, solo dati che restano e un rifiuto). Il 409 della 1.6 da solo avrebbe evitato l'incidente del 15/12 (7 card rimandate). Risolve **in parte** 0f97cbaa: l'ok in chat arriva con la F1b.
-- [ ] 1.0 Copia del DB prima della migration (`VACUUM INTO` nella cartella delle copie), scritta dal passo di migration e verificata dal test.
-- [ ] 1.1 Migration: `tasks.topic_id`, indice unico parziale, e backfill nell'ordine:
+Rende da sola e si unisce senza l'occhio di Attilio (niente UI nuova, solo dati che restano e un rifiuto). Il 403 della 1.6 da solo avrebbe evitato l'incidente del 15/12 (7 card rimandate). Risolve **in parte** 0f97cbaa: l'ok in chat arriva con la F1b.
+- [x] 1.0 Copia del DB prima della migration, come vuole `docs/backup-pre-migration-policy.md`: `data/topics.db.bak-pre-card-topic-id` (più `-wal`), la cancella chi verifica la migration. La migration solo aggiunge (una colonna, il suo backfill, un indice): annullarla vuol dire smettere di leggerla. Provata prima su un DB sintetico (il test) e su una copia ridotta del DB vivo: 1.922 card ricevono la loro chat su 8.983, nessuna chat su due card, 59 ms.
+- [x] 1.1 Migration (`20261215223600-task-topic-id.sql`): `tasks.topic_id`, indice unico parziale, e backfill nell'ordine:
   1. `assigned_topic_id`;
   2. il tentativo con `selected_at`;
   3. il tentativo più recente per `created_at`.
 
-  Una chat già presa da un'altra card (`reuse_blocker_context`) resta a chi l'ha aperta per prima. Rigenerare `server/db/migrations-embedded.ts`.
-- [ ] 1.2 Il dispatcher scrive `topic_id` al primo lancio, se è vuoto (`task-dispatcher-launch.ts:249-269`).
-  - Se riusa la chat di un'altra card (`:109-110`), non lo scrive.
-  - Nessuno lo svuota: le UPDATE di `status.ts` e `delivery.ts` toccano solo `assigned_topic_id`.
-- [ ] 1.3 `TaskDetail.tsx` legge la sessione da `topicId ?? assignedTopicId`, quindi la trascrizione resta dopo il ritorno in coda, il parcheggio e `done`. «Giri precedenti» elenca le altre chat di `task_attempts`, caricate a richiesta. Il drawer cambia solo nella fonte, non nella forma.
-- [ ] 1.6 `tasks-board.ts` (comments): un sì con firma d'agente su una card in review risponde 409 con un testo per la persona. Il commento non si salva, la card resta in review e nessun agente riparte. Vale anche per le card che girano su un nodo: la rotta è sul principale.
+  Una chat già presa da un'altra card (`reuse_blocker_context`) resta a chi l'ha aperta per prima. Rigenerata `server/db/migrations-embedded.ts`.
+- [x] 1.2 `bindTopic({ ownChat })`. Scrivono `topic_id`:
+  - un lancio con una chat nuova (`task-dispatcher-launch.ts:329`);
+  - il tentativo scelto di un fan-out (`routes/tasks.ts`).
+
+  Fino alla F3 `topic_id` segue l'ultimo giro proprio della card. Non lo scrivono:
+  - la chat presa in prestito dalla bloccante (`:109-110`);
+  - una chat che è già di un'altra card.
+
+  Nessuno lo svuota: le UPDATE di `status.ts` e `delivery.ts` toccano solo `assigned_topic_id`.
+- [x] 1.3 `TaskDetail.tsx` legge la sessione da `assignedTopicId || topicId` (`taskSessionSource.ts`): mentre la card gira, il giro di adesso; dopo il ritorno in coda, il parcheggio o `done`, la chat della card. Del drawer cambia solo la fonte, non la forma. «Giri precedenti» (le altre chat di `task_attempts`) è UI nuova e passa alla 1.7 della F1b, con la skill `ui-design` e l'occhio di Attilio.
+- [x] 1.6 `tasks-board.ts` (comments): un sì con firma d'agente su una card in review risponde 403 (`agent_ok_refused`): è la guardia unica di LAND-24, arrivata su main con #3715, e questo ramo non ne aggiunge una seconda. Eccezioni di LAND-24: domanda aperta sulla card, nota `quiet` (si salva come annotazione e non muove la card), sotto-card, card già atterrata o archiviata. Il commento non si salva, la card resta in review e nessun agente riparte. Vale anche per le card che girano su un nodo, perché la rotta è sul principale.
 - **Barra**: le righe F1a di `specs/acceptance.md`.
 
 ## F2 La firma della persona non si fabbrica
@@ -39,7 +45,7 @@ Prima della F1b: l'ok in chat nasce già con una firma che un agente non legge.
 - [ ] 1.4b Nella chat della card in review:
   - un sì firmato da una persona scrive il commento della persona (`message_id`, `origin = 'chat'`, `quiet` per il dispatcher) e passa da `sightOkHoldOf` come un commento;
   - un altro testo della persona fa tornare la card in lavorazione, senza una seconda sveglia;
-  - un messaggio d'agente (`send_chat_message`, `fromAgent`) non muove lo stato e, se è un sì, riceve 409.
+  - un messaggio d'agente (`send_chat_message`, `fromAgent`) non muove lo stato e, se è un sì, riceve 403.
 - [ ] 1.5 `ask_user_question` accetta `task_ids`:
   - la risposta firmata da una persona scrive un commento della persona su ognuna delle card, legato al messaggio;
   - vale anche per le card che girano su un nodo, senza chat sul principale;

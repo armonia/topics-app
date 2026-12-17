@@ -17,6 +17,7 @@
 import type { Dict } from './i18n-types';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
+import CHAT_MOVE_EN from './i18n-chat-move-en';
 import FIND_EN from './i18n-find-en';
 import TASK_MODEL_EN from './i18n-task-model-en';
 import ATTENTION_EN from './i18n-attention-en';
@@ -27,6 +28,7 @@ import SECURITY_EN from './i18n-security-en';
 const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
+  ...CHAT_MOVE_EN,
   ...FIND_EN,
   ...TASK_MODEL_EN,
   ...ATTENTION_EN,
@@ -1672,6 +1674,9 @@ const EN = {
   'board.settings.autoMerge': 'Merge into main when a card reaches Done',
   'board.settings.delegateSightOk': "An independent reviewer may give the sight-ok",
   'board.settings.delegateSightOkTitle': "A UI card lands without your click when the CI is green, a reviewer other than the delivery author says to merge, and visual proof is attached. It stays with you when the brief asks for your eye on a product choice or the reviewer writes that a human eye is needed. Every delegated close leaves a trace on the card. Meant for a person: an agent turning it on will be blocked once secure signing ships (coming).",
+  'board.settings.delegatedList.title': "Closes delegated to the reviewer",
+  'board.settings.delegatedList.empty': "No delegated close so far.",
+  'board.settings.delegatedList.loading': "Loading…",
   'board.settings.autoMergeTitle': "When a card carrying a delivery branch enters Done (dragged, moved from the menu, or closed by the system), merges its branch into main in the primary checkout. Clean merge → lands locally (no push); conflict → sends it back to the task's agent; dirty checkout or not on main → skips with a comment. Off: the card closes and a note in the thread says where the work stayed. Approve never merges either way: the \"Landa su main\" button is what does that. Requires the worktree active.",
   'board.settings.fullMcp': 'Full Fleet MCP for the agents',
   'board.settings.fullMcpTitle': "Bridge only: the agent has only Topics' tools (task + browser), so fewer tokens per turn. Full fleet: inherits all of the user's MCPs (exa, gateway and the rest), useful only if the tasks use those tools.",
@@ -3979,6 +3984,44 @@ const EN = {
   'worktrees.machines.foreign': 'outside the root: {n}',
   'worktrees.machines.oldNode': 'older node: it does not report its worktrees',
   'worktrees.machines.notReported': 'no report yet',
+  'git.pullN': 'Pull {n} commits',
+  'git.pushN': 'Push {n} commits',
+  'objectMenu.open': 'Open',
+  'objectMenu.openInBoard': 'Open in board',
+  'objectMenu.openTask': 'Open task',
+  'objectMenu.openSession': 'Open session',
+  'objectMenu.openChat': 'Open chat',
+  'objectMenu.copyLink': 'Copy link',
+  'objectMenu.copyId': 'Copy ID',
+  'objectMenu.copyName': 'Copy name',
+  'objectMenu.copyText': 'Copy text',
+  'objectMenu.copyCommand': 'Copy command',
+  'objectMenu.copyPath': 'Copy path',
+  'objectMenu.markRead': 'Mark as read',
+  'objectMenu.archive': 'Archive',
+  'objectMenu.restore': 'Restore',
+  'objectMenu.mute': 'Mute',
+  'objectMenu.unmute': 'Unmute',
+  'objectMenu.close': 'Close',
+  'objectMenu.delete': 'Delete',
+  'objectMenu.edit': 'Edit',
+  'objectMenu.rename': 'Rename',
+  'objectMenu.run': 'Run',
+  'objectMenu.runNow': 'Run now',
+  'objectMenu.stop': 'Stop',
+  'objectMenu.pause': 'Pause',
+  'objectMenu.resume': 'Resume',
+  'objectMenu.retry': 'Retry',
+  'objectMenu.enable': 'Enable',
+  'objectMenu.disable': 'Disable',
+  'objectMenu.disconnect': 'Disconnect',
+  'objectMenu.details': 'Details',
+  'objectMenu.reply': 'Reply',
+  'objectMenu.expand': 'Expand',
+  'objectMenu.collapse': 'Collapse',
+  'objectMenu.showMore': 'Show more',
+  'objectMenu.copied': 'Copied',
+  'objectMenu.copyFailed': 'Copy failed',
 } satisfies Dict;
 
 export default EN;

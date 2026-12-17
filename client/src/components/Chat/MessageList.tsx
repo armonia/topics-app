@@ -17,6 +17,8 @@ import { partitionMarkers } from './partitionMarkers';
 import { loadSettings, SETTINGS_CHANGED_EVENT } from '../../lib/settings';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageBubble } from './MessageBubble';
+import { LiveTurnDock } from './LiveTurnDock';
+import { LIVE_TURN_DOCK_CLEARANCE_PX } from './liveTurnRow';
 import { clampScrollOffset } from '../../state/pane/adapters';
 import {
   SCROLL_TO_MESSAGE_EVENT,
@@ -37,6 +39,7 @@ import {
 } from './scrollAuthority';
 import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
+import { PreviewTail } from './PreviewTail';
 import { listPaintedAndWhole } from './listPaintedAndWhole';
 import { showsLocalCopyRows } from '../../state/localCopyRows';
 import { useListStateCache } from './listStateCache';
@@ -745,7 +748,9 @@ export function MessageList({
    *  più «l'apertura». */
   const OPEN_HARD_STOP_MS = 5000;
   /** Quando ricontrollare che l'apertura sia finita DAVVERO in fondo. */
-  const OPEN_VERIFY_MS = useMemo(() => [250, 700, 1400], []);
+  // First check at 90 ms, not 250: a residual corrected at 250 moved the geometry after the
+  // curtain had held still, so the reveal waited for it (topic-fresh median ~297 ms, card a6139b10).
+  const OPEN_VERIFY_MS = useMemo(() => [90, 700, 1400], []);
   /** Quando abbiamo pinnato l'ultima volta: serve a distinguere «la vista è in
    *  fondo perché ce l'abbiamo portata noi» da «ci è saltata da sola». */
   const lastPinAtRef = useRef(0);
@@ -1252,7 +1257,6 @@ export function MessageList({
    * Se un giorno il salto torna, torna anche questo numero — ma con la misura
    * accanto, non per prudenza.
    */
-  const LIST_REVEAL_FLOOR_MS = 80;
   /** Oltre questo, si alza comunque. Copre il caso in cui la geometria non stia
    *  ferma per un motivo legittimo (uno stream che scrive mentre apri): lì
    *  l'attesa non finirebbe mai, e vedere la lista muoversi è meglio che non
@@ -1280,22 +1284,10 @@ export function MessageList({
    *  al montaggio e a ogni cambio di topic — cioè in tutti e soli i momenti in
    *  cui «apertura» vuol dire qualcosa. */
   const openedAtRef = useRef(performance.now());
-  /**
-   * True se al momento dell'apertura (cambio topic.id) c'erano gia' messaggi
-   * in cache. Con la cache il contenuto e' gia' stabile: non serve aspettare
-   * 80ms per evitare il pop, bastano 2 frame stabili (LIST_REVEAL_FLOOR_MS=0).
-   * Senza cache (apertura a freddo) il pavimento rimane 80ms per coprire il
-   * primo assestamento dopo la fetch del server.
-   */
-  const hadCacheAtOpenRef = useRef(filteredMessages.length > 0);
   useEffect(() => {
     openedAtRef.current = performance.now();
-    // Legge filteredMessages.length PRIMA del render causato dal cambio topic:
-    // usa il valore sincronizzato al momento dell'effetto (post-render).
-    // Se i messaggi sono gia' presenti, il floor del sipario e' 0.
-    hadCacheAtOpenRef.current = filteredMessages.length > 0;
     setListSettled(false);
-  }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps -- filteredMessages.length letto in modo ref-safe
+  }, [viewKey]);
   /** Which rows play the entrance: only messages that arrived after the list
    *  settled (see `messageEntrance.ts`). Noted during render, before the rows
    *  of this render are drawn. */
@@ -1320,13 +1312,10 @@ export function MessageList({
       return;
     }
     const inizio = performance.now();
-    // Con messaggi gia' in cache all'apertura, il contenuto e' stabile fin
-    // dal primo render: il floor scenica 0 (bastano 2 frame fermi).
-    // Senza cache il floor rimane 80ms per coprire l'assestamento post-fetch.
-    const floorMs = hadCacheAtOpenRef.current ? 0 : LIST_REVEAL_FLOOR_MS;
+    // No fixed floor: the curtain lifts as soon as the geometry has held still
+    // for LIST_REVEAL_STABLE_FRAMES frames with painted, authoritative rows.
     let raf = 0;
     let ultimaH = -1;
-    let ultimoTop = -1;
     let fermi = 0;
     const guarda = () => {
       const el = scrollerElRef.current;
@@ -1347,11 +1336,14 @@ export function MessageList({
       const ready = (!currentLoadingRef.current || showsLocalCopyRows(topic.sessionKey)) && listPaintedAndWhole(el);
       const h = el.scrollHeight;
       const top = Math.round(el.scrollTop);
-      if (ready && h === ultimaH && top === ultimoTop) fermi += 1; else fermi = 0;
-      ultimaH = h;
-      ultimoTop = top;
+      // Still means the distance from the bottom holds, not that both numbers do: Virtuoso
+      // re-measures rows above the tail and corrects height and top by the same amount while
+      // the tail rows stay put on screen, so nothing visible moves (card a6139b10).
+      const fromBottom = h - top;
+      if (ready && fromBottom === ultimaH) fermi += 1; else fermi = 0;
+      ultimaH = fromBottom;
       const trascorso = performance.now() - inizio;
-      if ((fermi >= LIST_REVEAL_STABLE_FRAMES && trascorso >= floorMs) || trascorso > LIST_REVEAL_HARD_CAP_MS) {
+      if (fermi >= LIST_REVEAL_STABLE_FRAMES || trascorso > LIST_REVEAL_HARD_CAP_MS) {
         setListSettled(true);
         return;
       }
@@ -2253,6 +2245,9 @@ export function MessageList({
       {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
         <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
+      {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
+        <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+      )}
       {currentLoading && currentMessages.length === 0 ? null : filteredMessages.length === 0 ? (
         /* Niente. Il vuoto di una chat lo disegna `ChatEmptyState`, dentro il
            blocco del composer: i due si centrano insieme e scivolano insieme in
@@ -2283,6 +2278,9 @@ export function MessageList({
           // La lista si rimonta a ogni cambio di topic (`key={topic.id}`),
           // quindi il valore congelato è sempre quello giusto per la chat che
           // stai guardando.
+          // Mounted at the tail, not at the head. Without it Virtuoso measured the HEAD rows first and
+          // sized every row it had not drawn yet from them: a row entering near the bottom then
+          // corrected by tens of px under the reader (chat-scroll-down-jitter, refresh-cls red on CI).
           initialTopMostItemIndex={restoreFrom ? undefined : initialTopMostItemIndex}
           restoreStateFrom={restoreFrom}
           // A list born from the empty state (a first send) draws its first row
@@ -2536,7 +2534,17 @@ export function MessageList({
       )}
 
       <div ref={messagesEndRef} />
-      <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight} />
+      <LiveTurnDock
+        messages={currentMessages}
+        streaming={_currentStreaming}
+        containerRef={chatContainerRef}
+        bottomInset={inputAreaHeight}
+        sessionKey={topic.sessionKey}
+        topicId={topic.id}
+        onMessage={onMessage}
+      />
+      {/* Scrolled up during a turn, the live dock sits on the bottom edge: the button goes above it. */}
+      <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0)} />
     </div>
     </ChatFooterContext.Provider></TranscriptDisclosureContext.Provider></TranscriptRowResizeContext.Provider>
   );

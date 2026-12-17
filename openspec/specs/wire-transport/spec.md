@@ -75,6 +75,9 @@ spegnerlo.
 La disponibilità dichiarata dal client SHALL essere riconosciuta come TOKEN, mai
 come sottostringa: un nome che contiene il nostro non è il nostro, e comprimere
 per lui manda byte che non sa leggere.
+Un peso zero (`q=0`) SHALL valere come rifiuto, mai come disponibilità. Fra le
+codifiche accettate SHALL essere scelta brotli prima di gzip: a parità di CPU
+toglie circa il 13% di byte in più (misurato sulla lista vera di una board).
 
 SHALL esistere una soglia MINIMA pari a un pacchetto di rete: sotto, comprimere
 non toglie nemmeno un giro di andata e ritorno. La soglia SHALL essere LA STESSA
@@ -96,6 +99,10 @@ SHALL essere conservati.
 #### Scenario: il client non ha chiesto la compressione
 - **GIVEN** un client che non la dichiara
 - **THEN** la risposta NON SHALL essere compressa
+
+#### Scenario: il client rifiuta con peso zero
+- **GIVEN** un client che dichiara `gzip;q=0`
+- **THEN** la risposta NON SHALL essere compressa con gzip
 
 #### Scenario: uno stream
 - **GIVEN** una risposta in streaming
