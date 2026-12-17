@@ -460,6 +460,12 @@ export function pullRequestGaps(text: string): string[] {
     const st = step(doc, "gates", name);
     if (st && truthy(evaluate(String(st.if ?? "true"), prepared))) gaps.push(`gates runs ${name} on a PR`);
   }
+  // Click-to-ink on a PR: judged in `e2e (0)`, only when the diff touches what it measures.
+  const inkStep = step(doc, "e2e", "Click-to-ink budget (pull request)");
+  const inkAt = (ink: string, shard: number, event = "pull_request") => truthy(evaluate(String(inkStep?.if ?? "false"), { ...c, matrix: { shard }, github: { ...(c.github as object), event_name: event }, steps: { "ink-scope": { outputs: { ink } } } }));
+  if (!inkStep || !inkAt("true", 0) || !inkStep.run?.includes("check:ink")) gaps.push("e2e (0) does not judge click-to-ink on a PR that touches the client");
+  if (inkAt("false", 0)) gaps.push("e2e (0) judges click-to-ink on a PR that does not touch it");
+  if (inkAt("true", 3) || inkAt("true", 0, "merge_group")) gaps.push("click-to-ink runs outside e2e (0) of a PR");
   const browsers = step(doc, "gates", "browsers");
   if (browsers && truthy(evaluate(String(browsers.if ?? "true"), c))) gaps.push("gates installs the browsers on a PR");
   if (!step(doc, "gates", "Lint client + relay worker + server (eslint)")?.run?.includes("scripts/lint.ts touched")) gaps.push("gates lints the whole tree on a PR");
@@ -551,6 +557,11 @@ describe("a pull request takes the fast path", () => {
   it("mutation: gates runs the wide selection too (no --no-full), the touched tests run twice, red", () => {
     const m = TEXT.replace("--budget=600 --no-full", "--budget=600");
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a wide PR run in"))).toBe(true);
+  });
+
+  it("mutation: click-to-ink removed from the PR, or judged on a PR that does not touch it, red", () => {
+    expect(pullRequestGaps(TEXT.replace("- name: Click-to-ink budget (pull request)", "- name: gone"))).toContain("e2e (0) does not judge click-to-ink on a PR that touches the client");
+    expect(pullRequestGaps(TEXT.replace("steps.ink-scope.outputs.ink == 'true' && ", ""))).toContain("e2e (0) judges click-to-ink on a PR that does not touch it");
   });
 
   it("mutation: the shards also run on a narrow PR, the touched tests run twice, red", () => {
