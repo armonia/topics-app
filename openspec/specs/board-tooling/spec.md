@@ -206,6 +206,14 @@ un avvio e l'altro.
 - **WHEN** l'anteprima riparte sulla stessa porta
 - **THEN** il bundle già costruito nella cartella radice non viene toccato
 
+### Requirement: PREVIEW-DEPS-01 — L'anteprima installa le dipendenze mancanti, root compresa
+
+Una copia di lavoro senza `node_modules` (nata vuota o ripulita dallo svuotamento disco) deve poter avviare `preview:worktree`: il server importa dalla root, quindi si reinstalla la root prima del client, dalla cache del gestore di pacchetti.
+
+#### Scenario: copia di lavoro nuda
+- **WHEN** root e `client/` hanno un `package.json` ma nessun `node_modules`
+- **THEN** l'elenco delle cartelle da installare è root poi `client/`, e si accorcia man mano che compaiono
+
 ### Requirement: GREP-GUARD-01 — Una ricerca ricorsiva su una cartella enorme viene respinta
 
 L'hook Bash `scripts/guard-recursive-grep.ts` SHALL uscire non-zero (2) su un
