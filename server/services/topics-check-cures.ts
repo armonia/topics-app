@@ -366,13 +366,18 @@ export function createCures(deps: CureDeps) {
           // «Rimettilo in Todo» on its thread, and requeueing it here would defeat the retry cap. Only a person
           // decides whether it gets new attempts; an investigation card about it would only stay red.
           if (p.cause === "plan" || p.cause === "attempts") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
-          // A problem with its card open is waiting on it: the cure is not tried again.
-          if (inv.boardId && investigated(p, inv.boardId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // A problem with its card open still gets its cure, once: that card is where the cure gets fixed, and a
+          // cure it fixed must run to clear the red. Skipping it while the card was open left the cure unable to
+          // act until the card was closed, so the card stayed red and its fix could never be seen working
+          // (card 4d798b0b). `cured` keeps the try to one per streak (and per server start, i.e. per deploy).
+          const open = !!inv.boardId && investigated(p, inv.boardId);
           if (!cured.has(p.key) && cure(p, state)) { cured.add(p.key); reports.push({ key: p.key, outcome: "cured" }); continue; }
+          if (open) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           const outcome = investigate(p, inv);
-          // A capped problem keeps its cure marked as tried: otherwise the next round cures it again (a curable
-          // card would be moved every other round) and the self-check row shows the cap only half the time.
-          if (outcome !== "capped") cured.delete(p.key);
+          // An investigated or capped problem keeps its cure marked as tried: otherwise the next round cures it
+          // again (a curable card would be moved every other round) and the self-check row shows the cap only half
+          // the time. With no board ("off") nothing waits on a card, so the cure is tried again the next round.
+          if (outcome === "off") cured.delete(p.key);
           reports.push({ key: p.key, outcome });
         } catch (err) {
           console.warn("[topics-check] cure failed:", p.key, err instanceof Error ? err.message : err);
