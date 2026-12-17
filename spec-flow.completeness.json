@@ -41,7 +41,8 @@
         "server/services/dispatch-card-price.ts",
         "server/services/dispatch-card-weight.ts",
         "server/services/dispatch-topic-identity.ts",
-        "server/providers/native/permissions.ts"
+        "server/providers/native/permissions.ts",
+        "server/providers/native/rm-guard.ts"
       ],
       "tests": [
         "server/services/landing-verdict.test.ts",
@@ -49,7 +50,8 @@
         "server/services/dispatch-card-price.test.ts",
         "server/services/dispatch-card-weight.test.ts",
         "server/services/dispatch-topic-identity.test.ts",
-        "server/providers/native/permissions.test.ts"
+        "server/providers/native/permissions.test.ts",
+        "server/providers/native/permissions-regression.test.ts"
       ],
       "threshold": 0.9,
       "report": "reports/mutation/mutation.json",

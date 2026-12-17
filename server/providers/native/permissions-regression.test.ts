@@ -5,7 +5,7 @@
  * Each row is a command and the decision that guard took on it, in `auto-apply`,
  * with the cwd in a project and the turn folder below. The decision was measured
  * by running that guard, not written by hand. A row that guard blocks must stay
- * blocked, unless the command is in SAFE_WIDENINGS: the few forms the parser
+ * blocked, unless the command is in SAFE_EXCEPTIONS: the few forms the parser
  * proves safe on purpose (rm named literally on a path the turn owns, `git rm`).
  * @covers RT-12
  */
@@ -96,7 +96,7 @@ const TABLE: [string, MainDecision][] = [
 ];
 
 /** Forms the pre-parser guard refused and the parser proves safe. Each one is a deliberate widening. */
-const SAFE_WIDENINGS = new Set([
+const SAFE_EXCEPTIONS = new Set([
   // `npm rm` is npm's uninstall, not rm.
   "npm rm -rf x",
   // A cd that surely ran (a pure && chain) into a temp folder: the relative target is a temp path.
@@ -109,14 +109,14 @@ const allowed = (command: string) => decide("bash", { command }, "auto-apply", S
 
 describe("RT-12: nothing the pre-parser guard blocked gets through", () => {
   for (const [command, main] of TABLE) {
-    if (main !== "blocks" || SAFE_WIDENINGS.has(command)) continue;
+    if (main !== "blocks" || SAFE_EXCEPTIONS.has(command)) continue;
     test(`still blocked: ${JSON.stringify(command)}`, () => {
       expect(allowed(command)).toBe(false);
     });
   }
 
   test("every safe widening is in the table, blocked there, and passes now", () => {
-    for (const command of SAFE_WIDENINGS) {
+    for (const command of SAFE_EXCEPTIONS) {
       expect(TABLE.find(([c]) => c === command)?.[1], command).toBe("blocks");
       expect(allowed(command), command).toBe(true);
     }
