@@ -38,6 +38,7 @@ import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpe
 import { goToApp } from "./helpers";
 import { openPerfPanel } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
+import { strainedMacAnswers } from "./helpers/strained-mac";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -269,6 +270,30 @@ test.describe("the machine's processes", () => {
     await expect(page.getByTestId(PANE)).toBeVisible({ timeout: 20_000 });
   });
 
+
+  test("strained Mac: all seven gauges under the threshold colours, at desktop and phone width", async ({ page, request }, testInfo) => {
+    hub!.answersOverride = strainedMacAnswers();
+    try {
+      for (const [width, height, name] of [[1440, 900, "1440"], [375, 812, "375"]] as const) {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await goToApp(page);
+        await openFromMenu(page);
+        const mac = page.getByTestId("machine-processes-mac");
+        await expect(mac.getByTestId("machine-gauge-pressure")).toContainText("74%", { timeout: 20_000 });
+        await expect(mac.getByTestId("machine-gauge-pressure").locator("[data-level]")).toHaveAttribute("data-level", "warm");
+        await expect(mac.getByTestId("machine-gauge-disk").locator("[data-level]")).toHaveAttribute("data-level", "hot");
+        await expect(mac.getByTestId("machine-gauge-history").first()).toHaveAttribute("data-level", "hot");
+        // RAM (28 of 32 GB) and disk are the two red bars; swap is amber.
+        await expect(mac.locator("i[data-level=\"hot\"]")).toHaveCount(2);
+        await expect(mac.locator("i[data-level=\"warm\"]")).toHaveCount(2);
+        await mac.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath(`processi-macchina-soglie-${name}.png`) });
+      }
+    } finally {
+      hub!.answersOverride = {};
+    }
+  });
 
   test("hub down while the view is open: the band says so, the last numbers stay, Retry is there", async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 1100 });
