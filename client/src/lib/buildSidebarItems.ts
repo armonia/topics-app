@@ -387,7 +387,12 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   const chatChildrenByParent = new Map<string, Topic[]>();
   // A chat nests under the chat that spawned it, or the one a person (or an
   // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
-  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy;
+  // LAYOUT-USAB-09: a sub-topic (`parentId`, a topic id) nests under its parent
+  // too, whatever project either one is bound to. Resolved to the parent's
+  // session key, the key every nest here is indexed by.
+  const sessionKeyById = new Map<string, string>();
+  for (const t of Object.values(topics)) if (t.sessionKey) sessionKeyById.set(t.id, t.sessionKey);
+  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy ?? (t.parentId ? sessionKeyById.get(t.parentId) : undefined);
   for (const t of Object.values(topics)) {
     const parent = nestParentOf(t);
     if (!parent || parent === t.sessionKey) continue;

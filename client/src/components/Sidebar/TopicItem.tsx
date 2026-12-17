@@ -580,7 +580,10 @@ export const TopicItem = memo(function TopicItem({
           occupants for one position, and the slot changed width with every
           state (the ink of the time, then 36, then 28), so the button turned up
           at a different x every time. */}
-      <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0`}>
+      {/* LAYOUT-USAB-08: the trail rides the NAME line, not the middle of the
+          two-line block. The block is 30px centred in the row, so its first line
+          starts 2px down (7px on the 44px phone row) and is 14px tall. */}
+      <div data-testid="topic-row-trail" className={`${ROW_TRAIL} flex items-center self-start h-3.5 mt-[7px] md:mt-0.5 coarse:mt-[7px] ${ROW_GAP} flex-shrink-0`}>
         {trailDot}
         {/* Notification badge — hidden when focused so the user doesn't see a
             count for the topic they're actively looking at. */}
