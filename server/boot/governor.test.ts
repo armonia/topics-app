@@ -60,6 +60,47 @@ describe("the primary on a Linux server measures its own memory", () => {
   });
 });
 
+describe("macOS keeps reading vm_stat exactly as before", () => {
+  const vmStat = [
+    "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+    "Pages free:                                65536.",
+    "Pages speculative:                         65536.",
+    "Pages purgeable:                           65536.",
+    "File-backed pages:                         65536.",
+    "Swapins:                                 9123456.",
+    "Pages occupied by compressor:             476226.",
+  ].join("\n");
+  const neverReadMeminfo = () => { throw new Error("macOS must never read /proc/meminfo"); };
+
+  test("the synchronous reading is vm_stat's sum, procfs untouched", () => {
+    expect(availableMemGB(() => vmStat, "darwin", neverReadMeminfo)).toBeCloseTo(4.295, 3);
+  });
+
+  test("the window probe still runs vm_stat and sysctl and keeps the swap fields", async () => {
+    const asked: string[] = [];
+    const sample = await probeVm(async (argv) => {
+      asked.push(argv[0]!);
+      return argv[0] === "/usr/bin/vm_stat" ? vmStat : "total = 16384.00M  used = 2048.00M  free = 14336.00M  (encrypted)";
+    }, "darwin", async () => neverReadMeminfo());
+    expect(asked.sort()).toEqual(["/usr/bin/vm_stat", "/usr/sbin/sysctl"]);
+    expect(sample).toMatchObject({ swapins: 9123456, compressorPages: 476226, pageSize: 16384, swapTotalMB: 16384 });
+    expect(localMemoryMeasurable("darwin")).toBe(true);
+  });
+});
+
+describe("the swap brake calibrated on the Mac stays silent on Linux", () => {
+  test("memory falling hard on the server does not read as a swap storm", async () => {
+    let t = 1_000_000;
+    let availableKb = 30 * 1024 * 1024;
+    const signal = localMemSignal("linux", async () => meminfo(availableKb), () => t);
+    for (let i = 0; i < 30; i++) { t += 10_000; availableKb -= 1024 * 1024; await signal.sample(); }
+    const swap = signal.swap();
+    expect(swap.sustained).toBe(false);
+    expect(swap).toMatchObject({ pagesReadBackPerS: null, debtGBPerMin: null, swapPct: null });
+    expect(signal.held().measurable).toBe(true);
+  });
+});
+
 describe("the desktop as a node: its load is its report, never the local reading", () => {
   const now = 50_000_000;
   const desktop = (resourcesAtMs: number, status = "online") => overflowMachinesFrom({
