@@ -151,6 +151,10 @@ export interface DispatcherDeps {
   cardCheckPeakGB?: (taskId: string) => number | null;
   /** What the card's own process tree holds now in GB (null: not measured). */
   cardLiveTreeGB?: (taskId: string) => number | null;
+  /** Highest live reading of one card's tree, kept after the tree is gone. */
+  cardObservedPeakGB?: (taskId: string) => number | null;
+  /** Measured per-card peaks across the cards seen by this server. */
+  measuredCardPeaksGB?: () => number[];
   /** Delete a worktree we created (called when its attempt is discarded — requeue/park/setup-fail). */
   deleteWorktree?: (worktreeId: string) => Promise<void>;
   /**

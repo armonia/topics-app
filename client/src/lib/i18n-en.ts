@@ -2043,6 +2043,7 @@ const EN = {
   'board.card.subtasksDone': '{done}/{total} subtasks done',
   'board.card.subtasksToApprove': '{n} to approve',
   'board.card.subtasksToApproveTitle': 'Subtasks in review waiting on you: {n}',
+  'board.card.liveWeightTitle': 'Memory held now by the processes of this card; highest seen: {peak}',
   'board.card.lastUpdate': 'Last update: {when}',
   'board.card.openParentNamedTitle': 'Open the parent card: {title}',
   'board.card.parent': 'parent',

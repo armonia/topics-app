@@ -130,6 +130,20 @@ describe("nodo cloud", () => {
     expect(cloud.prompt()).toContain("non aggiungere mai righe `Co-Authored-By`");
   });
 
+  // card 3f8a6da3: the cloud signed as itself and the land refused every delivery.
+  test("il prompt porta l'identità git passata dall'origine, e senza identità non ne inventa una", async () => {
+    const cloud = fakeCloud();
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
+    await node.createRun({ body: { ...body, originTaskId: "1bda227eaaaa", originUrl: origin, gitIdentity: { name: "Repo Owner", email: "owner@example.test" } } });
+    expect(cloud.prompt()).toContain('git config user.name "Repo Owner"');
+    expect(cloud.prompt()).toContain('git config user.email "owner@example.test"');
+    expect(cloud.prompt()).toContain("GIT_AUTHOR_EMAIL");
+    const bare = fakeCloud();
+    const node2 = createCloudNodeClient({ api: bare.api, repoPathOfTask: () => checkout });
+    await node2.createRun({ body: { ...body, originTaskId: "2bda227eaaaa", originUrl: origin } });
+    expect(bare.prompt()).not.toContain("git config user.name");
+  });
+
   // card df5fd8c5, 30/10: moved to the cloud with a branch of its own, the session started from main
   // and the delivery lacked that branch's three commits (5 files in conflict at the land).
   test("una card con un ramo suo: la sessione parte da quel ramo, non dal default", async () => {
