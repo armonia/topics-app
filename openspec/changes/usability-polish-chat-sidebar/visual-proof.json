@@ -2,91 +2,151 @@
   {
     "component": "client/src/components/Board/BoardStatusTrail.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/Card.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/ColumnCount.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/InlineFilters.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/KanbanBoardPane.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/ProjectFilterPicker.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/TaskCountdown.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Editor/BreadcrumbNav.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Layout/BoardTabCounts.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Layout/KanbanTabStatusTrail.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PaneTabBar.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/StandaloneChatGroup.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/TabSlot.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Shared/BreadcrumbTrail.tsx",
     "widths": {
-      "375": "proof.svg",
-      "768": "proof.svg",
-      "1440": "proof.svg",
-      "3440": "proof.svg"
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
     },
-    "reference": "No earlier screenshot: layout polish measured by unit tests; before/after shots come from the CI e2e run. Diagram in proof.svg."
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   }
 ]
