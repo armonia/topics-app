@@ -843,6 +843,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           model: policy?.model ?? task.model ?? settings.model ?? null,
           effort: policy ? settings.effort : (settings.effort && settings.effort !== "auto" ? settings.effort : null),
           ...(baseBranch ? { baseBranch } : {}),
+          // Only a lane with no node-run hook to carry it (the cloud) gets the identity in the body.
+          ...(gitIdentity && node.skipsGitIdentity?.(baseUrl) ? { gitIdentity } : {}),
           // The origin's pause travels with the launch: the claim gate already
           // holds a paused card, this covers a pause that closed in between.
           ...(svc.projectPaused(task.projectId) ? { originPaused: true } : {}),
