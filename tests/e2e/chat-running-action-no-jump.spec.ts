@@ -75,7 +75,8 @@ test.describe("a running shell action", () => {
         if (where === "middle") {
           await scroller.hover();
           await page.mouse.wheel(0, -600);
-          await page.waitForTimeout(1500);
+          // Settled = the wheel has scrolled the view away from the bottom.
+          await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 10_000 }).toBeGreaterThan(100);
         }
         const samples = await record(scroller, 10_000);
         if (where === "middle") {
