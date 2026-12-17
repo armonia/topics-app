@@ -28,10 +28,21 @@ describe("resolveSubagentLaunch", () => {
     expect(l.args).toEqual(["--model", "sonnet", "--effort", "xhigh"]);
   });
 
-  test("without a model, a sonnet chat opens a sonnet child", () => {
-    const l = launch({});
-    expect(l).toMatchObject({ model: "claude-sonnet-5-5[1m]", modelSource: "parent" });
-    expect(l.args.slice(0, 2)).toEqual(["--model", "claude-sonnet-5-5[1m]"]);
+  test("without model or agent_type the child starts on plain sonnet, never [1m]", () => {
+    for (const parentModel of ["claude-opus-5-5", "claude-opus-5-5[1m]", "claude-sonnet-5-5[1m]"]) {
+      const l = launch({}, { model: parentModel, effort: "xhigh" });
+      expect(l).toMatchObject({ model: "sonnet", modelSource: "plain" });
+      expect(l.args.slice(0, 2)).toEqual(["--model", "sonnet"]);
+    }
+  });
+
+  test("an explicit inherit or opus keeps Opus; oracle keeps its profile's model", () => {
+    const opusParent = { model: "claude-opus-5-5", effort: "xhigh" };
+    expect(launch({ model: "inherit" }, opusParent)).toMatchObject({ model: "claude-opus-5-5", modelSource: "parent" });
+    expect(launch({ model: "opus" }, opusParent)).toMatchObject({ model: "opus", modelSource: "call" });
+    expect(launch({ agentType: "oracle" }, opusParent)).toMatchObject({ model: "claude-opus-5-5", modelSource: "parent" });
+    const verifier: AgentProfile = { name: "verifier", description: "Refute.", model: "opus", effort: "xhigh", source: "user", path: "/h/v.md" };
+    expect(launch({ agentType: "verifier" }, opusParent, new Map([["verifier", verifier]]))).toMatchObject({ model: "opus", modelSource: "profile" });
   });
 
   test("a parent on a GPT model hands nothing down, and says why", () => {
