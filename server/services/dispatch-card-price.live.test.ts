@@ -19,6 +19,7 @@ function prices(o: {
   live?: Record<string, { nowGB: number; peakGB: number }>;
   burst?: Record<string, number | null>;
   peaks?: number[];
+  extra?: Partial<Parameters<typeof createCardPrices>[0]>;
 } = {}) {
   const tasks: Record<string, CardPriceTask> = { a: { projectId: "repo" }, b: { projectId: "repo" } };
   return createCardPrices({
@@ -28,6 +29,7 @@ function prices(o: {
     taskOf: (id) => tasks[id],
     liveGB: (id) => o.live?.[id] ?? null,
     burstGB: (id) => (o.burst && id in o.burst ? o.burst[id]! : null),
+    ...o.extra,
   });
 }
 
@@ -46,9 +48,9 @@ describe("reservedMemGB with live weights", () => {
     expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(1.5, 6);
   });
 
-  it("an unmeasured local burst reads the median of the recorded check peaks, a measure", () => {
+  it("an unmeasured local burst reads the median of the recorded check peaks, never under the 4 GB floor", () => {
     const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: null }, peaks: [1, 2, 3] });
-    expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(2, 6);
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(4, 6);
   });
 
   it("a card never read keeps its price: the conservative answer on the first beat", () => {
@@ -69,5 +71,94 @@ describe("the per-board meter votes the session's live peak", () => {
     }
     // The tree saw 0.05 GB per card (floored at 0.4); the sessions peaked at 0.7.
     expect(meter.measuredGB("repo")).toBeCloseTo(0.7, 6);
+  });
+});
+
+describe("the burst of a card whose local checks were never measured", () => {
+  const unmeasured = (peaks: number[]) =>
+    prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: null }, peaks }).reservedMemGB([["a", AT]], NOW);
+
+  it("is the median of the usable peaks, sorted, with junk readings dropped", () => {
+    // Unsorted on purpose: the middle of the raw list is 4.2, the median of the sorted one 4.8.
+    expect(unmeasured([5.5, 4.2, 4.8])).toBeCloseTo(4.8, 6);
+    expect(unmeasured([Number.NaN, 0, -1, 5.5, 4.2, 4.8])).toBeCloseTo(4.8, 6);
+  });
+
+  it("a burst that is not a finite number is treated as unknown, not as zero", () => {
+    const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: Number.NaN }, peaks: [5, 5, 5] });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(5, 6);
+  });
+
+  it("with no check peak recorded it falls back to the card's own price", () => {
+    expect(unmeasured([])).toBeCloseTo(4, 6);
+  });
+
+  it("a card whose task is unknown reads standard", () => {
+    const p = createCardPrices({
+      peaks: () => [], isCliRuntime: () => true, board: () => REPO,
+      taskOf: () => { throw new Error("gone"); },
+      liveGB: () => ({ nowGB: 0.5, peakGB: 0.6 }), burstGB: () => null,
+    });
+    expect(p.reservedMemGB([["x", AT]], NOW)).toBeCloseTo(4, 6);
+  });
+
+  it("a measured reading with a zero peak is not a measurement", () => {
+    const p = prices({ live: { a: { nowGB: 0, peakGB: 0 } }, burst: { a: 0 } });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(4, 6);
+  });
+
+  it("a card not read yet is held at its own peak, minus what its tree shows now", () => {
+    const own = { ownPeakGB: (id: string) => (id === "a" ? 3 : Number.NaN), observedGB: () => 1 };
+    expect(prices({ extra: own }).reservedMemGB([["a", AT]], NOW)).toBeCloseTo(2, 6);
+    // A non-finite own peak is ignored: the price applies.
+    expect(prices({ extra: own }).reservedMemGB([["b", AT]], NOW)).toBeCloseTo(3, 6);
+    // Zero observed or negative: nothing is credited.
+    expect(prices({ extra: { ownPeakGB: () => 3, observedGB: () => 0 } }).reservedMemGB([["a", AT]], NOW)).toBeCloseTo(3, 6);
+    expect(prices({ extra: { ownPeakGB: () => 3, observedGB: () => Number.NaN } }).reservedMemGB([["a", AT]], NOW)).toBeCloseTo(3, 6);
+    expect(prices({ extra: { ownPeakGB: () => 0 } }).reservedMemGB([["a", AT]], NOW)).toBeCloseTo(4, 6);
+  });
+});
+
+describe("priceFor with measurements", () => {
+  it("a board's measured weight wins over the machine percentile, and junk is ignored", () => {
+    const peaks = [1, 1, 1, 1];
+    expect(prices({ peaks, extra: { measured: () => 0.7, measuredPeaks: () => peaks } }).priceFor("repo", null)).toBe(0.7);
+    for (const bad of [0, -1, Number.NaN, null]) {
+      expect(prices({ extra: { measured: () => bad } }).priceFor("repo", null)).toBe(4);
+    }
+    // A heavy card never reads the board's average.
+    expect(prices({ extra: { measured: () => 0.7 } }).priceFor("repo", "heavy")).toBe(4);
+  });
+
+  it("the machine percentile needs three measurements and interpolates the 90th", () => {
+    const at = (list: number[], w?: string) => prices({ extra: { measuredPeaks: () => list } }).priceFor("repo", w);
+    expect(at([2, 2])).toBe(4);
+    expect(at([5, 6, 7])).toBeCloseTo(6.8, 6);
+    expect(at([7, 5, 6, 0, Number.NaN, -3])).toBeCloseTo(6.8, 6);
+    expect(at([5, 6, 7, 9, 10])).toBeCloseTo(9.6, 6);
+    expect(at([5, 6, 7], "heavy")).toBe(7);
+    // Never under the agent's own floor.
+    expect(at([0.1, 0.1, 0.1])).toBe(0.42);
+  });
+
+  it("with no board in hand the machine's measure beats the list, never under the agent", () => {
+    const at = (m: number | null) => prices({ extra: { machineMeasured: () => m } }).priceFor(undefined, null);
+    expect(at(1.5)).toBe(1.5);
+    expect(at(0.1)).toBe(0.42);
+    for (const bad of [null, 0, -1, Number.NaN]) expect(at(bad)).toBe(4);
+  });
+
+  it("a throwing dependency degrades to the dearer price instead of throwing", () => {
+    const boom = () => { throw new Error("x"); };
+    const p = prices({ extra: { board: boom, peaks: boom, measured: boom, measuredPeaks: boom, machineMeasured: boom } });
+    expect(p.priceFor("repo", null)).toBe(4);
+    expect(p.priceFor(undefined, null)).toBe(4);
+  });
+
+  it("a card without a project has no board", () => {
+    let asked: string | null = null;
+    const p = prices({ extra: { board: (id) => { asked = id; return REPO; } } });
+    expect(p.weightFor(undefined, null)).toBe("standard");
+    expect(asked).toBeNull();
   });
 });

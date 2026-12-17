@@ -39,7 +39,7 @@
  * last 72 hours prices the next one at what they measured. A heavy card still
  * pays the list.
  */
-import { estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
+import { AGENT_COST_FLOOR_MEM_GB as AGENT_COST_FLOOR, estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
 import { boardHasNoLocalChecks, reservationForRuntime } from "./dispatch-no-check-exemption";
 
 /** Fewest completed measurements before the gate leaves the list for the measured price. */
@@ -185,7 +185,8 @@ export function createCardPrices(deps: {
    */
   function unknownBurstGB(taskId: string): number {
     const peaks = safePeaks().filter((g) => Number.isFinite(g) && g > 0).sort((a, b) => a - b);
-    if (peaks.length > 0) return peaks[Math.floor(peaks.length / 2)]!;
+    // Never under the 4 GB floor: a bare median of a few light rounds would reserve less than main did.
+    if (peaks.length > 0) return Math.max(AGENT_COST_FLOOR, peaks[Math.floor(peaks.length / 2)]!);
     let task: CardPriceTask | null | undefined = null;
     try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
     return priceFor(task?.projectId, task?.dispatchWeight);
