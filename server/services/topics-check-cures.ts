@@ -121,6 +121,18 @@ export function createCures(deps: CureDeps) {
     return at;
   }
 
+  /**
+   * Did the system's own last move put the card on the machine it sits on now? The dispatcher's reassignment
+   * (`reassignFromForbidden`) moves a card with a plain `machineId` patch, which clears `overflowed_at`: the card
+   * then reads as pinned by a person, and a card ping-ponging between two nodes that way was never pinned here
+   * (card 4d798b0b). The last move note naming the current machine says the pin is the system's.
+   */
+  function systemPlaced(sample: Sample, task: Task): boolean {
+    if (!task.machineId) return false;
+    const last = sample.moves.filter((m) => m.id === task.id).sort((a, b) => b.at - a.at)[0];
+    return !!last && sample.machines.some((m) => m.id === task.machineId && m.name === last.to);
+  }
+
   const note = (taskId: string, content: string) => svc.addComment({ taskId, author: "system", kind: "service", content });
 
   /** When a person (never this cure, never the dispatcher) last put the card back into `todo`: the moment the
@@ -323,9 +335,11 @@ export function createCures(deps: CureDeps) {
         if (raw.cause === "working-idle") continue;
         // A floor that no longer holds (measured now) is not the reason this card waits: no investigation about it.
         if (raw.cause === "resources" && deps.resourceFloorActive && !deps.resourceFloorActive()) continue;
-        const state = read(raw.taskId);
+        const read0 = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
-        if (!state || (raw.cause === "bounce" && state.task.status !== "todo")) continue;
+        if (!read0 || (raw.cause === "bounce" && read0.task.status !== "todo")) continue;
+        // A machine the system's own last move chose is not a person's pin: the bounce cure may take it back.
+        const state = raw.cause === "bounce" && read0.personPin && systemPlaced(sample, read0.task) ? { ...read0, personPin: false } : read0;
         // A hung node is one problem for the node, however many cards sit on it.
         // The memory and the disk/RAM floors are the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
         const key = raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`

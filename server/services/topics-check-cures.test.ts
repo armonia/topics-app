@@ -490,6 +490,23 @@ describe("a bounce", () => {
     expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'p'").get()).toEqual({ machine_id: "m1", stay_local: 0 });
     expect(h.emitted).toEqual([]);
   });
+  test("a card the dispatcher's reassignment put on its node (no overflowed_at) is pinned here", () => {
+    // `reassignFromForbidden` moves with a plain machineId patch, which clears overflowed_at: the card read as a
+    // person's pin and ping-ponged between two nodes, opening an investigation every time (card 4d798b0b).
+    const h = setup(); h.card("r", "m2", "todo", 0, false);
+    const machines = [{ id: "m1", name: "n1", online: true, slots: 1, cards: 0, heartbeatAt: NOW }, { id: "m2", name: "n2", online: true, slots: 1, cards: 0, heartbeatAt: NOW }];
+    const moves = Array.from({ length: 4 }, (_, i) => ({ id: "r", at: NOW - i * 60_000, to: i % 2 === 0 ? "n2" : "n1", silent: false }));
+    expect(h.cures.run({ ...sample([], moves), machines }, T, ON_BOARD)).toEqual([{ key: "bounce:r", outcome: "cured" }]);
+    expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'r'").get()).toEqual({ machine_id: null, stay_local: 1 });
+    expect(h.opened()).toHaveLength(0);
+  });
+  test("a person's pin on a machine the last move did not choose is still not touched", () => {
+    const h = setup(); h.card("p", "m1", "todo", 0, false);
+    const machines = [{ id: "m1", name: "n1", online: true, slots: 1, cards: 0, heartbeatAt: NOW }, { id: "m2", name: "n2", online: true, slots: 1, cards: 0, heartbeatAt: NOW }];
+    const moves = Array.from({ length: 4 }, (_, i) => ({ id: "p", at: NOW - i * 60_000, to: i % 2 === 0 ? "n2" : "n1", silent: false }));
+    h.cures.run({ ...sample([], moves), machines }, T, OFF);
+    expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'p'").get()).toEqual({ machine_id: "m1", stay_local: 0 });
+  });
   test("a card already held here is neither updated nor written on", () => {
     const h = setup(); h.card("l", null);
     h.db.run("UPDATE tasks SET stay_local = 1 WHERE id = 'l'");
