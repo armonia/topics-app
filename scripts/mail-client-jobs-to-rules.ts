@@ -2,17 +2,21 @@
  * Converts a table of client jobs into mail rules, printed as JSON.
  * Accepts the `ClientJob` array, the legacy watcher's client jobs table as it is, or its PEC map
  * (`PEC_THREADS` dumped as `{ "address": "thread" }`): see `legacyTableToJobs`.
- * Run: `bun scripts/mail-client-jobs-to-rules.ts <table.json> [label]`; save each rule through the rules route.
+ * Given the watcher's Python source (`mailwatch.py`), it reads `PEC_THREADS` from it directly, labelled `PEC`.
+ * Run: `bun scripts/mail-client-jobs-to-rules.ts <table.json | mailwatch.py> [label]`; save each rule through the rules route.
  */
 import { readFileSync } from "fs";
 import { isWholeAddress } from "../server/mail/inbox/mailboxes";
-import { clientJobsToRules, legacyTableToJobs } from "../server/mail/rules/client-jobs";
+import { clientJobsToRules, legacyTableToJobs, pythonDictConstant } from "../server/mail/rules/client-jobs";
 
 const file = process.argv[2];
-if (!file) { console.error("usage: bun scripts/mail-client-jobs-to-rules.ts <table.json> [label]"); process.exit(2); }
+if (!file) { console.error("usage: bun scripts/mail-client-jobs-to-rules.ts <table.json | mailwatch.py> [label]"); process.exit(2); }
 let rules;
 try {
-  rules = clientJobsToRules(legacyTableToJobs(JSON.parse(readFileSync(file, "utf8"))), process.argv[3]);
+  const text = readFileSync(file, "utf8");
+  const isPython = file.endsWith(".py");
+  const table = isPython ? pythonDictConstant(text, "PEC_THREADS") : JSON.parse(text);
+  rules = clientJobsToRules(legacyTableToJobs(table), process.argv[3] ?? (isPython ? "PEC" : undefined));
 } catch (error) {
   console.error(`cannot convert ${file}: ${(error as Error).message}`);
   process.exit(1);
