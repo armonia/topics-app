@@ -47,8 +47,13 @@ concurrency:
   # Everywhere else cancelling is still the right trade: only the tip of a
   # branch matters there, and the minutes are worth saving.
   group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'tip' }}
-  # A merge group has its own ref (gh-readonly-queue/main/pr-N-<sha>), so its own group;
-  # never cancelled here: the queue itself cancels the groups it invalidates.
+  # A merge group has its own ref (gh-readonly-queue/main/pr-N-<sha>), so its own group,
+  # never cancelled here. The queue does NOT cancel the runs of the groups it invalidates
+  # (17/12/2026: 5 cancelled by hand at 07:05Z, a group of #3820 from 06:24Z still queued at
+  # 08:30): ci-cancel-superseded.yml does, on every new group, on every closed PR and every
+  # 5 minutes. Not here, because the right key would be the PR number and an expression cannot
+  # cut it out of the ref; one key for all merge groups would cancel the valid groups the queue
+  # runs side by side. A pull request's runs keep cancel-in-progress per ref (refs/pull/N/merge).
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
@@ -911,6 +916,8 @@ jobs:
           fi
           bash scripts/e2e-stop-on-red.test.sh
           bash scripts/e2e-placement.test.sh
+          bash scripts/e2e-lane.test.sh
+          bash scripts/ci-cancel-superseded.test.sh
           python3 deploy/permanent-node/ci-governor.py --selftest
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
@@ -1585,6 +1592,19 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e-placement.test.sh
 
+      # The second look at the shard map right before the shards exist (`e2e lane check`).
+      # The failure it guards: shards queued on a booked lane the ci-governor keeps paused,
+      # the merge queue stopped for 45 minutes (17/12). No network, under 1 s.
+      - name: Corsia degli shard e2e ancora viva (e2e-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e-lane.test.sh
+
+      # The cancel of superseded merge groups and closed PRs (ci-cancel-superseded.yml). The
+      # failure it guards: a live group or a merged one cancelled, or a dead one left running.
+      - name: Run superati annullati (ci-cancel-superseded)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-cancel-superseded.test.sh
+
       # The governor that pauses idle Listeners on the permanent node. The failure
       # it guards is a shard booked on a runner the governor keeps paused: GitHub
       # sees it offline and the shard waits with no end (25/11, 21 minutes).
@@ -1974,6 +1994,58 @@ jobs:
     secrets:
       RUNNER_ADMIN_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
 
+  # THE SHARD MAP, CHECKED AGAIN WHEN THE SHARDS ARE ABOUT TO EXIST (card ba91c2b0).
+  #
+  # `e2e placement` books the node at the start of the run; the shards are created minutes
+  # later, when prepare-e2e and client-bundle end, and a job's `runs-on` never changes once it
+  # exists. On 17/12/2026 05:47-06:35Z the ci-governor paused the node's runners (load 27 over
+  # a cap of 16) after the merge groups had booked them, and their shards waited on the paused
+  # booking label: the queue merged nothing for ~45 minutes. This job waits for the two jobs
+  # the shards need and then looks at the booked runners: none online and idle for 90 s, and
+  # the shards of the booking label go to GitHub (scripts/e2e-lane.sh has the rule).
+  #
+  # Only when the run booked node runners for this attempt (the case at risk); otherwise
+  # skipped, and `e2e` reads the map of `e2e placement` as before. It continues on error and
+  # an empty output means that same map, so it can delay the shards (at most its timeout),
+  # never strand them or turn the run red. On ubuntu-latest, like `e2e placement`: it sees
+  # RUNNER_ADMIN_TOKEN and runs no code of the change but its two scripts. It starts with
+  # prepare-e2e, so its own wait in GitHub's queue overlaps the prep instead of following it.
+  e2e-lane:
+    name: e2e lane check
+    needs: hcloud
+    # A re-run attempt needs no check of its own: `e2e` sends a re-run shard to GitHub (attempt guard).
+    if: ${{ !cancelled() && needs.hcloud.result == 'success' && needs.hcloud.outputs.runners != '' && needs.hcloud.outputs.runners != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      placement: ${{ steps.lane.outputs.placement }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/e2e-lane.sh
+            scripts/ci-permanent-reserve.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Is the booked lane still served?
+        id: lane
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          JOBS_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PLACEMENT: ${{ needs.hcloud.outputs.placement }}
+          LABEL: ${{ needs.hcloud.outputs.label }}
+        run: |
+          map=$(bash scripts/e2e-lane.sh "$PLACEMENT" "$LABEL")
+          echo "placement=$map" >> "$GITHUB_OUTPUT"
+          echo "map: $map"
+
   # THE CLIENT BUNDLE, BUILT ONCE PER RUN.
   #
   # Every e2e shard built the same client (8-9 builds per run, 23/11/2026, card
@@ -2051,8 +2123,10 @@ jobs:
     # good for the attempt that made it: "Re-run failed jobs" keeps the outputs of
     # the green `hcloud` job, and a shard sent back to that run's label would wait
     # forever for runners already given back. A re-run shard goes to ubuntu-latest.
-    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
-    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]
+    # The map of `e2e lane check` first (the same map, minus a lane the governor paused meanwhile),
+    # that of `e2e placement` when the check was skipped or failed (empty output).
+    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.e2e-lane.outputs.placement || needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
+    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, e2e-lane]
     # On a pull request prepare-e2e is skipped on purpose and the plan comes from `pr-e2e-plan`.
     if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}
     # WHEN NOTHING THE SHARDS READ HAS CHANGED the matrix is the single job `e2e (0)`

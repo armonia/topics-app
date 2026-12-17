@@ -1383,6 +1383,51 @@ del nodo resta su GitHub. `prepare-e2e` SHALL andare sul runner di preparazione 
 #### Scenario: niente di nostro
 - **THEN** ogni shard su GitHub
 
+### Requirement: GATE-41 — Le shard e2e lasciano una corsia che il regolatore tiene in pausa
+
+Il 17/12/2026 fra le 05:47 e le 06:35 UTC ci-governor ha messo in pausa i runner del nodo permanente (load 27 contro un
+tetto di 16) dopo che i gruppi della merge queue li avevano prenotati: le loro shard e2e sono rimaste in coda
+sull'etichetta di prenotazione e la coda non ha unito niente per circa 45 minuti. Il job `e2e lane check` di ci.yml
+SHALL rileggere la mappa delle shard quando `prepare-e2e` e `client-bundle` sono finiti (subito prima che le shard
+esistano): con nessun runner dell'etichetta di prenotazione online e libero per `LANE_WAIT_S` secondi (90),
+`scripts/e2e-lane.sh` SHALL togliere dalla mappa le shard di quell'etichetta, che vanno su GitHub, e SHALL restituire
+la prenotazione solo se nessun job della run e' ancora su di essa. Una corsia aperta, una corsia che si riapre entro
+la soglia o un'API illeggibile SHALL lasciare la mappa com'era; il job SHALL continuare sull'errore e la sua uscita
+vuota SHALL valere la mappa di `e2e placement`.
+
+#### Scenario: corsia in pausa oltre la soglia
+- **GIVEN** i runner prenotati offline (in pausa) e `prepare-e2e` finito
+- **THEN** le shard di quell'etichetta SHALL andare su GitHub dopo `LANE_WAIT_S` secondi
+
+#### Scenario: un runner prenotato online ma occupato
+- **THEN** la corsia SHALL contare come chiusa
+
+#### Scenario: la corsia si riapre entro la soglia
+- **THEN** la mappa SHALL restare quella di `e2e placement`
+
+### Requirement: GATE-42 — I run superati si annullano da soli
+
+La merge queue non annulla i run dei gruppi che invalida (17/12/2026: 5 annullati a mano alle 07:05Z, un gruppo di
+#3820 delle 06:24Z ancora in coda alle 08:30) e le PR chiuse continuano a far girare la CI. Il workflow
+`ci-cancel-superseded.yml` SHALL girare a ogni nuovo gruppo (`merge_group`), a ogni PR chiusa
+(`pull_request_target: closed`) e ogni 5 minuti, e `scripts/ci-cancel-superseded.sh` SHALL annullare, fra i run in
+coda o in corso: il run CI di un gruppo quando lo stesso PR ha un gruppo piu' recente; il run CI di un gruppo il cui
+ref non esiste piu' e il cui commit non e' su main; i run di una PR chiusa; i run CI di una PR iniziati prima del
+gruppo vivo della stessa PR (i gruppi di merge hanno la precedenza sulle PR). Un gruppo vivo, un gruppo unito, i run
+di main e i run di altri workflow sullo stesso ref NON SHALL essere toccati; un'API illeggibile NON SHALL annullare
+niente per quella regola.
+
+#### Scenario: un gruppo invalidato
+- **GIVEN** il ref `gh-readonly-queue/main/pr-N-<sha>` cancellato e il commit fuori da main
+- **THEN** il suo run SHALL passare a cancelled
+
+#### Scenario: un gruppo unito
+- **GIVEN** il ref cancellato e il commit su main
+- **THEN** il run NON SHALL essere annullato
+
+#### Scenario: una PR chiusa
+- **THEN** i suoi run e i suoi gruppi SHALL essere annullati
+
 ### Requirement: GATE-35 — Un job affamato si rilancia, un rosso vero no
 
 `scripts/ci-rerun-starved.sh` SHALL rilanciare una run annullata solo se i suoi job annullati non hanno mai

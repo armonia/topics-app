@@ -1,0 +1,63 @@
+name: Cancel superseded CI runs
+
+# Runs of merge groups the queue has invalidated, and of closed pull requests, are cancelled
+# by scripts/ci-cancel-superseded.sh (the rules and the 17/12/2026 incident are in its header).
+#
+# When it runs:
+#  - merge_group: the queue builds new groups right when it invalidates old ones, so every new
+#    group is the moment an old one died (its ref is already gone). This is what keeps a dead
+#    group's run from holding runners: it is cancelled about as soon as its successor starts;
+#  - pull_request_target closed: a closed PR's runs, and its merge groups (closing dequeues it).
+#    pull_request_target, not pull_request: a fork's pull_request gets a read-only token that
+#    cannot cancel. Safe here: the checkout is the BASE branch's script (the default for this
+#    event), no code of the pull request runs, and the PR number is the only input;
+#  - schedule: the backstop for what no event announces (a PR dequeued by hand, a group the queue
+#    dropped without building a new one). GitHub may run it late under load; the events above
+#    are the fast path.
+#
+# Not a check anyone requires: it always ends green, and a sweep that cannot read the API
+# cancels nothing (the script never cancels on a guess).
+on:
+  merge_group:
+    types: [checks_requested]
+  pull_request_target:
+    types: [closed]
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+# One sweep at a time, one waiting: a sweep reads the whole state, so the waiting one covers
+# every event that arrived meanwhile (GitHub evicts older pending runs of the group, harmless).
+# A closed PR has its own group: its cancel must not be evicted by a burst of merge groups.
+concurrency:
+  group: ci-cancel-superseded-${{ github.event_name == 'pull_request_target' && format('pr-{0}', github.event.pull_request.number) || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: cancel superseded runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/ci-cancel-superseded.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Cancel the runs nobody will read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request_target ]; then
+            bash scripts/ci-cancel-superseded.sh pr "$PR_NUMBER" "$PR_SHA" || true
+          fi
+          bash scripts/ci-cancel-superseded.sh sweep || true

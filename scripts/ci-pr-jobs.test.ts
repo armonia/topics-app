@@ -603,7 +603,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(11);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(13);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
@@ -783,7 +783,7 @@ describe("merge_group and push are the same as on main", () => {
   });
 
   it("mutation: the queue e2e waits for one more job, red", () => {
-    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, gates]");
+    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, e2e-lane]", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, e2e-lane, gates]");
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
   });
 });
