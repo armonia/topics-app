@@ -39,7 +39,7 @@ test("the card stays on the hub, the only machine that reaches what it measured"
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("two red rounds make one card, green closes it, red again opens a new one", async () => {
+test("two red rounds make one card, green closes it, red again reopens the same card", async () => {
   const { round, cards } = setup(PID);
   await round(machines("problem"));
   await round(machines("problem"));
@@ -47,7 +47,7 @@ test("two red rounds make one card, green closes it, red again opens a new one",
   await round(machines("ok"));
   expect(cards().map((c) => c.status)).toEqual(["done"]);
   await round(machines("problem"));
-  expect(cards().map((c) => c.status)).toEqual(["done", "todo"]);
+  expect(cards().map((c) => c.status)).toEqual(["todo"]);
   rmSync(dir, { recursive: true, force: true });
 });
 

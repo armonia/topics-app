@@ -73,7 +73,8 @@ export function createSecurityAlertsRound(deps: AlertBoardDeps) {
       const taskId = idByKey.get(c.key);
       if (!taskId) continue;
       deps.svc.addComment({ taskId, author: "system", kind: "service", content: `Back to ok: ${c.outcome}`, projectId });
-      const task = deps.svc.update({ taskId, actor: "human", by: "system", projectId, patch: { status: "done" } });
+      // Signed as an agent so `done_actor` is not `human`: a person's close is a decision, this one is the check going green.
+      const task = deps.svc.update({ taskId, actor: "human", by: "agent:security-alerts", projectId, patch: { status: "done" } });
       deps.broadcast({ type: "task:updated", projectId, task });
     }
     await writeJsonAtomic(deps.statePath, plan.tracked);

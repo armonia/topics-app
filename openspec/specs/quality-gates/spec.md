@@ -1383,6 +1383,107 @@ del nodo resta su GitHub. `prepare-e2e` SHALL andare sul runner di preparazione 
 #### Scenario: niente di nostro
 - **THEN** ogni shard su GitHub
 
+### Requirement: GATE-41 — Le shard e2e lasciano una corsia che il regolatore tiene in pausa
+
+Il 17/12/2026 fra le 05:47 e le 06:35 UTC ci-governor ha messo in pausa i runner del nodo permanente (load 27 contro un
+tetto di 16) dopo che i gruppi della merge queue li avevano prenotati: le loro shard e2e sono rimaste in coda
+sull'etichetta di prenotazione e la coda non ha unito niente per circa 45 minuti. Il job `e2e lane check` di ci.yml
+SHALL rileggere la mappa delle shard quando `prepare-e2e` e `client-bundle` sono finiti (subito prima che le shard
+esistano): con nessun runner dell'etichetta di prenotazione online e libero per `LANE_WAIT_S` secondi (90),
+`scripts/e2e-lane.sh` SHALL togliere dalla mappa le shard di quell'etichetta, che vanno su GitHub, e SHALL restituire
+la prenotazione solo se nessun job della run e' ancora su di essa. Una corsia aperta, una corsia che si riapre entro
+la soglia o un'API illeggibile SHALL lasciare la mappa com'era; il job SHALL continuare sull'errore e la sua uscita
+vuota SHALL valere la mappa di `e2e placement`.
+
+`e2e lane check` SHALL essere anche il cancello delle shard: `e2e` NON SHALL dipendere (`needs`) da `client-bundle`,
+che gira sull'etichetta di prenotazione e in pausa tratterrebbe le shard per tutta la pausa. Il controllo SHALL girare
+ogni volta che puo' girare `client-bundle` (push, gruppo di merge, e2e da eseguire), prenotato o no, e SHALL smettere
+di aspettarlo quando e' ancora in coda sull'etichetta prenotata e la corsia resta chiusa per `LANE_WAIT_S` secondi: le
+shard vanno subito su GitHub e il bundle lo costruiscono da sole.
+
+Lo stesso SHALL valere per `prepare-e2e`, che le shard e `verdict` aspettano: l'ultimo passo di `e2e placement`
+(`hcloud-runner.yml`, step `prep`) SHALL eseguire `scripts/prep-lane.sh` sull'etichetta che `prepare-e2e` prenderebbe
+(`prep`, altrimenti `bundle`), subito prima che il job esista. Con nessun runner di quell'etichetta online e libero per
+`LANE_WAIT_S` secondi la mappa SHALL dire `"prep": "ubuntu-24.04"` (GitHub) e una prenotazione `-prep` del nodo
+permanente SHALL essere restituita; un'API illeggibile o un errore del passo SHALL lasciare la mappa della prenotazione.
+
+#### Scenario: prepare-e2e su una corsia in pausa
+- **GIVEN** il runner `-prep` prenotato offline (in pausa) o occupato per `LANE_WAIT_S` secondi
+- **THEN** `prepare-e2e` SHALL andare su GitHub, e le shard e `verdict` NON SHALL restare ad aspettarlo
+
+#### Scenario: client-bundle bloccato sulla corsia in pausa
+- **GIVEN** `client-bundle` in coda sull'etichetta di prenotazione e nessun runner di quell'etichetta online e libero
+- **THEN** le shard SHALL andare su GitHub dopo `LANE_WAIT_S` secondi, senza aspettare `client-bundle`
+
+#### Scenario: corsia in pausa oltre la soglia
+- **GIVEN** i runner prenotati offline (in pausa) e `prepare-e2e` finito
+- **THEN** le shard di quell'etichetta SHALL andare su GitHub dopo `LANE_WAIT_S` secondi
+
+#### Scenario: un runner prenotato online ma occupato
+- **THEN** la corsia SHALL contare come chiusa
+
+#### Scenario: la corsia si riapre entro la soglia
+- **THEN** la mappa SHALL restare quella di `e2e placement`
+
+### Requirement: GATE-42 — I run superati si annullano da soli
+
+La merge queue non annulla i run dei gruppi che invalida (17/12/2026: 5 annullati a mano alle 07:05Z, un gruppo di
+#3820 delle 06:24Z ancora in coda alle 08:30) e le PR chiuse continuano a far girare la CI. Il workflow
+`ci-cancel-superseded.yml` SHALL girare a ogni nuovo gruppo (`merge_group`), a ogni PR chiusa
+o uscita dalla coda (`pull_request_target: closed, dequeued`) e ogni 5 minuti, e `scripts/ci-cancel-superseded.sh` SHALL annullare, fra i run in
+coda o in corso: il run CI di un gruppo quando lo stesso PR ha un gruppo piu' recente; il run CI di un gruppo il cui
+ref non esiste piu' e il cui commit di sicuro non e' su main; i run `pull_request` di una PR chiusa creati prima della
+chiusura. Un run e' di una PR chiusa quando elenca solo quella PR, oppure quando non ne elenca nessuna (GitHub non
+elenca la PR sui run di una PR chiusa, ne' sui run di un fork) e la sua testa (repository, ramo, commit) e' quella
+della PR e nessuna PR aperta ha quella testa: mai per commit soltanto, mai per nome del ramo soltanto. Un gruppo vivo,
+un gruppo unito, i run di main, i run di altri workflow sullo stesso ref, i run di una PR aperta (anche se e' in coda:
+il run della sua testa e' il suo check) e i run nati dalla chiusura stessa NON SHALL essere toccati. Un'API illeggibile
+(confronto con main, ref, elenco delle PR) NON SHALL annullare niente per quella regola.
+
+#### Scenario: un gruppo invalidato
+- **GIVEN** il ref `gh-readonly-queue/main/pr-N-<sha>` cancellato e il commit fuori da main
+- **THEN** il suo run SHALL passare a cancelled
+
+#### Scenario: un gruppo unito
+- **GIVEN** il ref cancellato e il commit su main
+- **THEN** il run NON SHALL essere annullato
+
+#### Scenario: una PR chiusa
+- **THEN** i suoi run creati prima della chiusura e i suoi gruppi non uniti SHALL essere annullati
+- **AND** il run di `pr-overlap.yml` partito alla chiusura NON SHALL essere annullato
+- **AND** il suo run CI in corso SHALL fermarsi per concurrency: `ci-pr-closed.yml` entra alla chiusura nello stesso
+  gruppo di `ci.yml` (`ci-<ref>-tip`) con `cancel-in-progress`, senza far girare job
+
+#### Scenario: una riconsegna sullo stesso commit
+- **GIVEN** una PR nuova aperta su un altro ramo e la vecchia chiusa pochi secondi dopo sullo stesso commit
+- **THEN** i run della PR nuova NON SHALL essere annullati, quelli della vecchia si'
+
+#### Scenario: il confronto con main non si legge
+- **THEN** nessun gruppo di merge SHALL essere annullato per la regola del ref sparito, per la chiusura o per l'uscita
+  dalla coda
+
+#### Scenario: una PR uscita dalla coda
+- **GIVEN** `pull_request_target: dequeued`
+- **THEN** i run CI dei suoi gruppi di merge SHALL essere annullati, i suoi run di PR NO, un gruppo gia' su main NO
+
+### Requirement: GATE-43 — I job leggeri di un gruppo di merge lasciano una corsia in pausa
+
+Il 17/12/2026 fra le 08:10 e le 09:10 UTC i job leggeri dei gruppi di #3848 (run 50007438443) e #3835 (run
+50007175162) sono rimasti in coda su `permanent-overflow`: `light job placement` li ci aveva mandati contando come libero
+un runner in pausa, e ci-governor teneva quei runner in pausa sopra il suo tetto di carico, mentre GitHub aveva 2 job
+in coda. Per un gruppo di merge (`merge_group`) con un'etichetta self-hosted scelta, lo step `lane` di
+`light job placement` SHALL eseguire `scripts/light-lane.sh`, che SHALL tenere l'etichetta solo se un runner che la porta
+e' online e libero entro `LANE_WAIT_S` secondi (90), e altrimenti SHALL rispondere vuoto (GitHub). Un runner occupato
+SHALL contare come chiuso; un'API illeggibile SHALL lasciare l'etichetta. Lo step SHALL continuare sull'errore, e un
+errore o un timeout SHALL lasciare l'etichetta di `light-placement.sh`. Push e pull request NON SHALL cambiare.
+
+#### Scenario: corsia in pausa oltre la soglia
+- **GIVEN** i runner dell'etichetta scelta offline (in pausa) o occupati per `LANE_WAIT_S` secondi
+- **THEN** i job leggeri del gruppo SHALL andare su GitHub
+
+#### Scenario: un runner online e libero
+- **THEN** l'etichetta SHALL restare, senza attesa
+
 ### Requirement: GATE-35 — Un job affamato si rilancia, un rosso vero no
 
 `scripts/ci-rerun-starved.sh` SHALL rilanciare una run annullata solo se i suoi job annullati non hanno mai
@@ -1469,3 +1570,49 @@ cosi' la review vede che il cancello cambia di proposito. Contano solo le righe 
 
 #### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
 - **THEN** il test SHALL diventare rosso
+
+### Requirement: QG-CI-QUARANTINE-01 - Solo un'instabilità provata su main entra in quarantena, e ne esce o fa rosso
+
+Un file di test SHALL entrare in quarantena solo da una run di main: rosso e poi verde a un retry dello stesso sha (instabile), o rosso, verde e di nuovo rosso su sha di main che non lo toccano (intermittente). Il rosso di una PR SHALL restare rosso e non aprire la quarantena. Sulle PR un file in quarantena SHALL girare fino a 3 volte e bloccare se è rosso 3 volte su 3; un file che il diff tocca SHALL bloccare sempre. Un file SHALL uscire dopo 5 verdi di fila su main, con un giro giornaliero sulla punta di main; oltre 10 voci o 14 giorni la CI di main SHALL essere rossa. Ogni voce SHALL avere un proprietario e una card.
+
+#### Scenario: rosso e poi verde sullo stesso commit di main
+- **WHEN** un file di test è rosso su main e il retry dello stesso sha è verde
+- **THEN** il file entra in quarantena con causa `flaky` e la run non è rossa per lui
+
+#### Scenario: il rosso di una PR
+- **WHEN** un file di test è rosso su una PR, anche se verde al retry
+- **THEN** la PR è rossa e lo stato della quarantena non cambia
+
+#### Scenario: una PR rompe un test in quarantena
+- **WHEN** un file in quarantena è rosso 3 volte su 3 su una PR
+- **THEN** la PR è rossa
+
+#### Scenario: oltre il tetto
+- **WHEN** la quarantena ha più di 10 voci o una più vecchia di 14 giorni
+- **THEN** `ci-quarantine.ts alarms` esce 1 e la CI di main è rossa
+
+### Requirement: QG-PR-OVERLAP-01 - Le PR aperte che si sovrappongono si vedono subito
+A ogni evento di una PR (apertura, push, pronta, bozza, chiusura) la CI SHALL ricalcolare le sovrapposizioni fra tutte le PR aperte non bozza per area (cartella del componente o della schermata, capability OpenSpec, altrimenti il file, rename compresi; file rumore esclusi; i file registro, come `ci.yml` o le liste dove ognuno aggiunge la sua riga, contano solo se le modifiche si toccano: stesso job, stessa riga o riga accanto a una riscritta; tutto dal file di config del repo) e per id di requisito aggiunto, e SHALL allineare label, commento e status su ogni PR coinvolta. La sola sovrapposizione d'area non blocca; lo stesso id aggiunto da due PR aperte SHALL dare status rosso su entrambe. Le letture SHALL costare, con N PR aperte, ceil(N/25) pagine GraphQL, una query per i testi delle spec e dei registri e una lettura REST per ogni PR non bozza con un rename o una modifica a un file registro.
+
+#### Scenario: Due PR sulla stessa cartella
+- **WHEN** una seconda PR viene aperta su un file della stessa cartella componente di una PR aperta
+- **THEN** entro un minuto entrambe hanno la label `sovrapposizione` e il commento
+
+#### Scenario: Due PR che aggiungono una riga allo stesso registro
+- **WHEN** due PR aggiungono ciascuna una riga in fondo alla stessa lista di `check-deadcode-blindspots.ts`, o step a job diversi di `ci.yml`
+- **THEN** quel file non le segnala; due PR sullo stesso job di `ci.yml` invece sì
+
+#### Scenario: Merge della prima
+- **WHEN** la PR A viene unita o chiusa
+- **THEN** la PR B, che si sovrapponeva solo con A, perde la label
+
+#### Scenario: Id doppio
+- **WHEN** due PR aperte aggiungono MOBILE-CHROME-14
+- **THEN** lo status `pr-overlap/req-id` è rosso su entrambe
+
+### Requirement: QG-REQ-IDS-01 - Gli id di requisito non collidono
+`check:req-ids` SHALL fallire se un id è definito due volte nelle spec o se una change attiva aggiunge un id già esistente o aggiunto da un'altra change.
+
+#### Scenario: Due change con lo stesso id
+- **WHEN** due change attive aggiungono MOBILE-CHROME-14
+- **THEN** `check:req-ids` esce 1 e nomina entrambe
