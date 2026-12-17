@@ -11,7 +11,7 @@ import { markAnswerOwed } from "../lib/owed-answers";
 import { isPlanApprovalAnswer } from "../lib/plan-approval";
 import { decodeCol } from "../../shared/message-blob";
 import { getSavingHold } from "../services/saving-hold";
-import { approvalComment, approvalsInAnswer, type CardApprovalOutcome } from "../lib/chat-card-approval";
+import { approvalComment, approvalsInAnswer, cleanApproveTaskIds, type CardApprovalOutcome } from "../lib/chat-card-approval";
 import { resolveRequestSigner } from "../lib/request-signer";
 
 /** POST /api/chat/tool-response: resume a paused AskUserQuestion / MCP elicitation. */
@@ -27,7 +27,22 @@ export function createToolResponseRoutes(
   /** How far back an answer looks for its question when the short window misses it. */
   const QUESTION_LOOKBACK_ROWS = 400;
 
-  return async function toolResponseRoutes(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
+  return async function toolResponseRoutes(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
+    // --- The cards an option approves, seen before the click (card be52a064) ---
+    //
+    // An `ask_user_question` option may carry `approve_task_ids`; its label alone ("Yes, go ahead")
+    // does not say which cards picking it approves. The panel asks here, for the chat that asked,
+    // and lists each card under the option with its title and link. The verdict is the same check
+    // the answer runs before writing an ok, so a card the panel marks as not approvable is one the
+    // click will not approve either.
+    if (method === "GET" && pathname === "/api/chat/approvable-cards") {
+      const sessionKey = url.searchParams.get("sessionKey") ?? "";
+      const ids = cleanApproveTaskIds((url.searchParams.get("ids") ?? "").split(","));
+      if (!sessionKey) return errorResponse(400, "sessionKey required");
+      const check = ctx.approvableCards;
+      return json({ cards: check ? check(sessionKey, ids) : ids.map((taskId) => ({ taskId, verdict: "not_found" })) });
+    }
+
     // --- Tool response (resume a paused AskUserQuestion / MCP elicitation) ---
     //
     // Companion endpoint to the `onUserInputRequired` callback wired into
@@ -245,7 +260,7 @@ export function createToolResponseRoutes(
           if (!asked || !approve || resolveRequestSigner(req, db).kind !== "human") return [];
           const outcomes: CardApprovalOutcome[] = [];
           for (const a of approvalsInAnswer(asked.args, answers)) {
-            try { outcomes.push(await approve({ taskId: a.taskId, content: approvalComment(a, topic?.name) })); }
+            try { outcomes.push(await approve({ taskId: a.taskId, content: approvalComment(a, topic?.name), sessionKey })); }
             catch (err) { outcomes.push({ taskId: a.taskId, outcome: "held", reason: err instanceof Error ? err.message : String(err) }); }
           }
           return outcomes;
