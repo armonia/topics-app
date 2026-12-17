@@ -4076,6 +4076,8 @@ const IT: Dict = {
   'worktrees.abandon.hint': 'Giorni senza attività su un ramo mai unito.',
   'worktrees.quarantine': 'Le cartelle avanzate si cancellano dopo',
   'worktrees.quarantine.hint': 'La pulizia non cancella mai subito una cartella avanzata: la sposta in .quarantine nella cartella delle worktree, da dove si può rimettere a posto.',
+  'worktrees.deletable': 'Cartelle che gli agenti possono cancellare',
+  'worktrees.deletable.hint': 'Un prefisso di percorso per riga, ad esempio /srv/scratch/. Gli agenti possono fare rm -r di tutto ciò che sta sotto, anche in un comando ssh <host> rm -r. Vuoto = solo le cartelle rigenerabili (node_modules, dist, …) dentro un worktree.',
   'worktrees.finished': 'Archivia le chat finite',
   'worktrees.finished.hint': "Una frase per riga. Una chat il cui ultimo messaggio dell'assistente ne contiene una (senza negarla) viene archiviata dopo 30 minuti di quiete. Vuoto = quelle predefinite («you can close this», «puoi chiuderla»); scrivi off per spegnere.",
   'worktrees.cargo': 'Cartella di build di Rust',

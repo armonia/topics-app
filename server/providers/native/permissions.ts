@@ -60,7 +60,35 @@ export type TurnScope = {
    * topics/<card>` there and the server restarted on unmerged code.
    */
   productionRoot?: string;
+  /** Folder every Topics worktree lives in; regenerable folders inside a copy under it may be removed. */
+  worktreeRoot?: string;
+  /** The `agentDeletableFolders` setting: absolute path prefixes whose contents an agent may `rm -r`. */
+  deletableFolders?: readonly string[];
 };
+
+/** Folders a build or install brings back, so removing one inside a worktree loses nothing. */
+const REBUILDABLE_DIRS: ReadonlySet<string> = new Set(["node_modules", ".next", "dist", "target", "test-results", "playwright-report"]);
+
+/** True when `abs` is a regenerable folder inside a copy (at least `<copy>/<dir>`) under the worktree root. */
+function rebuildableInWorktree(abs: string, root: string | undefined): boolean {
+  if (!root || !isAbsolute(root)) return false;
+  const rel = relative(resolve(root), abs);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
+  const parts = rel.split("/");
+  return parts.length >= 2 && REBUILDABLE_DIRS.has(parts[parts.length - 1]!);
+}
+
+/** True when `abs` sits strictly under one of the configured prefixes (never the prefix itself, never `/`). */
+function underAllowedFolder(abs: string, prefixes: readonly string[] | undefined): boolean {
+  for (const raw of prefixes ?? []) {
+    if (!isAbsolute(raw)) continue;
+    const prefix = resolve(raw);
+    if (prefix === "/") continue;
+    const rel = relative(prefix, abs);
+    if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return true;
+  }
+  return false;
+}
 
 
 /** `/tmp/topics-turn-<id>`, one per call to `runAgentTurn`. */
@@ -142,11 +170,15 @@ const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders
  * `scope.cwd` a relative target still never qualifies: guessing one would be
  * the widening this guard exists to avoid.
  */
-function targetAllowed(target: string, scope?: TurnScope): boolean {
+function targetAllowed(target: string, scope?: TurnScope, remote = false): boolean {
   if (target.includes("..")) return false;
-  const abs = isAbsolute(target) ? resolve(target) : scope?.cwd ? resolve(scope.cwd, target) : null;
+  // A remote shell has its own cwd and its own worktrees: only absolute paths mean anything there.
+  const abs = isAbsolute(target) ? resolve(target) : !remote && scope?.cwd ? resolve(scope.cwd, target) : null;
   if (abs === null) return false;
   if (TEMP_ROOT.test(abs)) return true;
+  if (underAllowedFolder(abs, scope?.deletableFolders)) return true;
+  if (remote) return false;
+  if (rebuildableInWorktree(abs, scope?.worktreeRoot)) return true;
   if (scope?.tempDir && insideDir(abs, scope.tempDir)) return true;
   if (scope?.createdPaths?.has(abs)) return true;
   return false;
@@ -181,7 +213,8 @@ function rmReason(segment: string, scope?: TurnScope): string | null {
   const args = segment.slice(segment.search(/\brm\b/)).split(/\s+/).slice(1);
   const targets = rmTargets(args);
   const unquoted = targets.map((t) => t.replace(/^["']|["']$/g, ""));
-  const allOwned = unquoted.length > 0 && unquoted.every((t) => targetAllowed(t, scope));
+  const remote = /^\s*ssh\s/.test(segment);
+  const allOwned = unquoted.length > 0 && unquoted.every((t) => targetAllowed(t, scope, remote));
   if (allOwned) return null;
   return root ? "rm sulla radice o sulla home" : "rm ricorsivo o forzato";
 }

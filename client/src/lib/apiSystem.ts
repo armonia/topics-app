@@ -215,6 +215,7 @@ export interface AppBehaviorSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
+  agentDeletableFolders: string | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;
