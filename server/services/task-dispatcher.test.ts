@@ -2648,7 +2648,7 @@ describe("task-dispatcher", () => {
     const kickoff = h.turns[0].content;
     for (const gate of ["typecheck", "lint", "check:deadcode", "test:unit"]) expect(kickoff).toContain(gate);
     expect(kickoff).toContain("knip.jsonc");
-    expect(kickoff).toContain("scripts/disk-report.ts!");
+    expect(kickoff).toContain("scripts/x.ts!");
   });
 
   /**
@@ -2668,7 +2668,7 @@ describe("task-dispatcher", () => {
     const kickoff = h.turns[0].content;
     expect(kickoff).toContain("bun run bump");
     expect(kickoff).toContain("bun run bump sync");
-    expect(kickoff).toContain("lockfile");
+    expect(kickoff).toContain("ON A CARD YOU DO NOT BUMP");
   });
 
   /**
@@ -2684,14 +2684,14 @@ describe("task-dispatcher", () => {
     await h.dispatcher.tick(PID);
     await flush();
     const kickoff = h.turns[0].content;
-    expect(kickoff).toContain("first element of `options`");
+    expect(kickoff).toContain("YOUR PICK GOES FIRST in `options`");
     expect(kickoff).toContain("(consigliata)");
     expect(kickoff).toContain("(recommended)");
     // The carve-out ALWAYS travels with the rule, because this very envelope
     // prescribes `options=[LAND_ACTION_LABEL]` at every delivery and the two plan
     // labels in plan-first: the server matches those by value, and the suffix
     // would break them.
-    expect(kickoff).toContain("NEVER MARK A LABEL THE BOARD EXECUTES ITSELF");
+    expect(kickoff).toContain("NEVER mark a label the board executes by value");
   });
 
   it("kickoff carries the OPEN subtasks already on the board (accorpare non fa sparire il lavoro)", async () => {
@@ -3505,7 +3505,7 @@ describe("kickoff: shared ports line", () => {
 });
 
 describe("PREVIEW_RULE — una stringa sola, in tutti gli envelope", () => {
-  it("il kickoff porta la regola VERBATIM (tre rami, non due)", async () => {
+  it("il kickoff porta UNA riga di rinvio (tre rami), la regola intera sta nel tool e nel resume", async () => {
     const h = harness();
     h.svc.updateBoardSettings(PID, { autoDispatch: true });
     seedTask(h.db, { id: "t1", status: "todo" });
@@ -3513,15 +3513,16 @@ describe("PREVIEW_RULE — una stringa sola, in tutti gli envelope", () => {
     await flush();
 
     const kickoff = h.turns[0].content;
-    // Estratta per STRUTTURA (dalla riga «REVIEW EVIDENCE» a «One single
-    // gate»), non cercando la costante: un test che cerca la stringa che ha
-    // appena interpolato non può fallire.
-    const kickoffPreviewRule = extractPreviewRule(kickoff);
-    expect(kickoffPreviewRule).toBe(PREVIEW_RULE);
-    // E una sola volta: due blocchi nello stesso envelope sarebbero già la
-    // divergenza che ricomincia.
-    expect(kickoff.split(PREVIEW_RULE).length - 1).toBe(1);
-    expect(kickoff).toContain("· DIAGRAM");
+    // D23 level 3: the full rule lives in the `preview_image` description (checked below)
+    // and in the resume; the kickoff keeps one line with the three branches.
+    expect(extractPreviewRule(kickoff)).toBeNull();
+    const line = kickoff.split("\n").filter((l) => l.startsWith("- REVIEW EVIDENCE"));
+    expect(line).toHaveLength(1);
+    expect(line[0]).toContain("preview_image");
+    expect(line[0]).toContain("TWO OR MORE STATES");
+    expect(line[0]).toContain("≤20s");
+    expect(line[0]).toContain("diagram");
+    expect(line[0]).toContain("`preview_image` tool description");
     expect(kickoff).not.toContain("UI STATICA");   // il vecchio ramo a due vie è sparito
     expect(kickoff).not.toContain("· DIAGRAMMA");  // e nemmeno la versione italiana
   });
@@ -4470,7 +4471,7 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff();
     // I rami che devono essere davvero nel testo: senza questa riga il cancello
     // sotto passerebbe anche su un envelope a cui manca metà.
-    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
+    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "CODE GATES (names in", "comments and NEW identifiers in English", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
       expect(kickoff).toContain(ramo);
     }
     expect(italianRows(kickoff)).toEqual([]);
@@ -4611,8 +4612,8 @@ describe("l'envelope non parla italiano", () => {
   it("without the CI row too, the kickoff forbids local e2e and keeps targeted bun test (15/09/2026)", async () => {
     for (const fanOut of [undefined, 2]) {
       const { h, kickoff } = await envelopeDiKickoff(fanOut);
-      const rule = kickoff.split("\n").find((r) => r.includes("E2E NEVER RUNS ON THIS MACHINE")) ?? "";
-      for (const word of ["check:e2e-touched", "--list", "playwright test", "client build", "install or launch a browser", "Targeted `bun test <file>` stays allowed"]) {
+      const rule = kickoff.split("\n").find((r) => r.includes("E2E NEVER RUNS HERE")) ?? "";
+      for (const word of ["check:e2e-touched", "--list", "playwright test", "e2e build", "browser install", "`test:touched` for your diff"]) {
         expect(rule).toContain(word);
       }
       // The VIDEO branch sends screenshots and clips to the e2e spec and forbids

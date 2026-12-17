@@ -8,7 +8,7 @@ import { readDispatcherSource } from "../helpers/dispatcher-source";
 
 describe("kickoff names the delivery checks", () => {
   test("the rule carries the four commands", () => {
-    for (const cmd of ["check:spec-coverage", "check:migrations", "gen-migrations-manifest", "git cat-file -e"]) {
+    for (const cmd of ["check:spec-coverage", "check:migrations", "migration:new", "every sha and card id you cite exists"]) {
       expect(CODE_GATES_RULE).toContain(cmd);
     }
     expect(CODE_GATES_RULE).toContain("RED on the base");
