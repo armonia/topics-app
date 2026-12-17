@@ -643,11 +643,7 @@ const NPM_RM_VERBS = new Set(["rm", "uninstall"]);
 const NPM_RM_OPTIONS = new Set(["-g", "--global", "--save", "--no-save", "--save-dev", "-D"]);
 const NPM_PACKAGE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
 
-/**
- * An rm the proof clears: options only among -r -R -f -v -d, and every target,
- * once its braces, globs and `$$` are expanded, a literal path owned by the turn
- * (under the real temp folder or created by it), symlinks followed.
- */
+/** An rm the proof clears: options among -r -R -f -v -d, every expanded target owned by the turn, symlinks followed. */
 function proveRm(args: Word[], shell: ShellState): boolean {
   let optionsOver = false;
   let targets = 0;
@@ -704,14 +700,11 @@ function provenCdTarget(args: Word[], shell: ShellState): string | null {
 }
 
 /**
- * One simple command, for `provenSafe`. The proof is a CLOSED list: an rm with
- * owned literal targets (`proveRm`), `git rm --cached`, `npm rm`, a cd to an
- * absolute folder that exists, or a neutral command, all named literally with
- * nothing in front. Anything else (builtin, command, eval, export, set, shopt,
- * ln, a relative cd, …) fails the proof and leaves the decision to the floor,
- * so a form this list misreads can only be refused, never let through. A
- * cleared rm's span is masked; `cdCommits` says a cd here surely ran before
- * what follows (`cd x && …`); otherwise the cwd is unknown.
+ * One simple command, for `provenSafe`, against a CLOSED list: an owned rm, `git rm --cached`,
+ * `npm rm`, a cd to an absolute folder that exists, a neutral command. Anything else (builtin,
+ * eval, export, set, ln, a relative cd, …) fails the proof and the floor decides, so a form
+ * misread here can only be refused. A cleared rm's span is masked; `cdCommits` says a cd here
+ * surely ran before what follows (`cd x && …`); otherwise the cwd is unknown.
  */
 function proveCommand(command: Command, proof: Proof, cdCommits: boolean): boolean {
   if (command.prefix.length > 0 || !command.name) return false;
