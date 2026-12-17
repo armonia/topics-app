@@ -557,7 +557,7 @@ export const TOOLS = [
                     approve_task_ids: {
                       type: "array",
                       items: { type: "string" },
-                      description: "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option.",
+                      description: "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option.",
                     },
                   },
                   required: ["label"],

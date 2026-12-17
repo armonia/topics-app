@@ -734,6 +734,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             <ToolInputForm
               schema={toolCall.userInputSchema}
               toolCallId={toolCall.id}
+              sessionKey={sessionKey}
               // `detail` here is the one already merged with the lazily
               // fetched body, so the box offers the whole plan and not the
               // head the history payload shipped.
