@@ -294,11 +294,14 @@ export function projectDetails(projects: unknown, families: ReturnType<typeof fa
     const name = str(p.name);
     if (!name) continue;
     const f = families.get(name.toLowerCase());
+    // jcode is the person's own harness on the same Claude pool: the hub counts it, the server's transcripts never see it.
+    const jcode = num(p.jcodeWeekPct) ?? 0;
+    const personal = f?.personal || jcode > 0 ? { pct: Math.round(((f?.personal?.pct ?? 0) + jcode) * 10) / 10 } : null;
     out.set(name, {
       requests: num(p.requests) ?? 0,
       tokens: num(p.tokens) ?? 0,
       lastAt: num(p.lastAt),
-      personal: f?.personal ?? null,
+      personal,
       topics: f?.topics ?? null,
     });
   }
