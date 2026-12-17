@@ -430,6 +430,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     if (path === "vars.PERMANENT_NODE_CI") return "1";
     if (path === "vars.PC_CI") return "0";
     if (/^needs\.hcloud\.outputs\.\w+$/.test(path)) return "";
+    // `e2e lane check` (GATE-41): skipped here (no node booked), so its map is empty.
+    if (/^needs\.e2e-lane\.outputs\.\w+$/.test(path)) return "";
     // The GitHub image (the server skips its apt cache and --with-deps).
     if (path === "runner.environment") return "github-hosted";
     if (path === "matrix.shard") return ctx.shard;
