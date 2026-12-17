@@ -33,12 +33,12 @@ export function parseCgroupV2Path(text: string): string | null {
 
 /** Root and mount point of the cgroup2 filesystem, from /proc/self/mountinfo (`id parent dev root mountpoint ... - cgroup2 ...`). */
 export function parseCgroup2Mount(text: string): { root: string; mountPoint: string } | null {
-  const unescape = (field: string) => field.replace(/\\([0-7]{3})/g, (_, octal: string) => String.fromCharCode(parseInt(octal, 8)));
+  const decodeEscapes = (field: string) => field.replace(/\\([0-7]{3})/g, (_, code: string) => String.fromCharCode(parseInt(code, 8)));
   for (const line of text.split("\n")) {
     const sep = line.indexOf(" - ");
     if (sep < 0 || line.slice(sep + 3).split(" ")[0] !== "cgroup2") continue;
     const fields = line.slice(0, sep).split(" ");
-    if (fields.length >= 5) return { root: unescape(fields[3]!), mountPoint: unescape(fields[4]!) };
+    if (fields.length >= 5) return { root: decodeEscapes(fields[3]!), mountPoint: decodeEscapes(fields[4]!) };
   }
   return null;
 }
@@ -79,12 +79,12 @@ export function cgroupHeadroomBytes(read: ReadText): number | null {
   if (root && own !== root && !own.startsWith(`${root}/`)) return null;
   const parts = own.slice(root.length).split("/").filter(Boolean);
   const base = mount.mountPoint.replace(/\/$/, "");
-  let tightest: number | null = null;
+  let minHeadroom: number | null = null;
   for (let depth = parts.length; depth > 0; depth--) {
     const headroom = groupHeadroomBytes(read, `${base}/${parts.slice(0, depth).join("/")}`);
-    if (headroom != null && (tightest == null || headroom < tightest)) tightest = headroom;
+    if (headroom != null && (minHeadroom == null || headroom < minHeadroom)) minHeadroom = headroom;
   }
-  return tightest;
+  return minHeadroom;
 }
 
 /**

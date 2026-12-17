@@ -88,6 +88,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
 export const PROJECT_WORDS = new Set([
   // brotli: the HTTP compression format (`Content-Encoding: br`) the JSON answers use (`server/lib/compress-json.ts`, WIRE-02).
   "brotli",
+  // cgroup: Linux control group v2, whose memory headroom caps what the primary on a Linux server reads as available (`server/lib/available-memory.ts`, MACHINE-25).
+  "cgroup",
   // meminfo: Linux /proc/meminfo, where the primary on a Linux server reads its own available memory (`server/services/dispatch-capacity.ts`, MACHINE-25).
   "meminfo",
   // mailwatch: the name of the legacy mail watcher script whose importance classes become rules (`server/mail/rules/mailwatch-classes.ts`, change posta-in-tempo-reale step 7).
