@@ -96,7 +96,7 @@ describe("GATE-42: superseded runs cancel themselves", () => {
   });
   it("the sweeper runs on every new merge group, every closed or dequeued PR and on a schedule", () => {
     expect(sweeper.on.merge_group).toEqual({ types: ["checks_requested"] });
-    expect(sweeper.on.pull_request_target).toEqual({ types: ["closed", "dequeued"] });
+    expect(sweeper.on.pull_request).toEqual({ types: ["closed", "dequeued"] });
     expect(JSON.stringify(sweeper.on.schedule)).toContain("*/5 * * * *");
   });
   it("a closed PR has its own concurrency group: a burst of merge groups never evicts its cancel", () => {
