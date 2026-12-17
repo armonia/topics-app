@@ -18,6 +18,7 @@ import { usePaneStore, type PaneStore } from '../store';
 import { selectSyncableSnapshot } from '../selectors';
 import { rememberLocalAck } from './selfEcho';
 import { getTabId } from './syncCrossTab';
+import { PANE_STORE_OWED_KEY } from './storageKeys';
 import { hasReceivedServerHydrate } from './serverHydrated';
 import { apiFetch } from '../../../lib/shell/net';
 import { isNestedInTopicsPane } from '../../../lib/shell/nestedPane';
@@ -42,6 +43,25 @@ let started = false;
  * tab closed during the restart came back on every other device.
  */
 let pendingAfterClose = false;
+
+/**
+ * Durable twin of `pendingAfterClose`. The in-memory flag dies with the page:
+ * when the renderer crashes while the server is unreachable, the local
+ * snapshot holds the closed tab but nobody remembers it was never sent, and
+ * the next boot just shows the server's older copy. This marker is written on
+ * every local edit and cleared once a PUT lands with nothing newer pending, so
+ * a boot that finds it re-pushes the local snapshot.
+ */
+function setOwed(owed: boolean): void {
+  try {
+    if (owed) localStorage.setItem(PANE_STORE_OWED_KEY, '1');
+    else localStorage.removeItem(PANE_STORE_OWED_KEY);
+  } catch { /* storage unavailable: the in-memory flag still works */ }
+}
+
+function readOwed(): boolean {
+  try { return localStorage.getItem(PANE_STORE_OWED_KEY) === '1'; } catch { return false; }
+}
 
 // Unsubscribers for what `initServerSync` wires up. Only a test teardown uses
 // them (`__stopServerSyncForTests`): in the app this middleware lives as long
@@ -170,6 +190,7 @@ async function putWithRetry(
     if (res.ok) {
       // Every PUT carries the whole snapshot: once one lands, nothing is owed.
       pendingAfterClose = false;
+      if (timer === null) setOwed(false);
       try {
         const body = (await res.json()) as { server_seq?: number } | null;
         if (body && typeof body.server_seq === 'number') {
@@ -185,7 +206,12 @@ async function putWithRetry(
     // Terminal, never retried — the body we hold is exactly the stale snapshot
     // the server just refused, so re-sending it can only fail again (or, if the
     // row settles, succeed at overwriting fresher state, which is the bug).
-    if (res.status === 409) return;
+    if (res.status === 409) {
+      // The server holds a newer row: the next hydrate/WS merge reconciles it,
+      // and re-pushing this stale snapshot at every boot would only 409 again.
+      if (timer === null) setOwed(false);
+      return;
+    }
     if (attempt < MAX_RETRIES) {
       await backoffDelay(attempt, signal);
       if (signal.aborted) return;
@@ -455,7 +481,14 @@ export function initServerSync(): void {
     }, DEBOUNCE_MS);
   };
 
-  stopLocalSeqSubscription = usePaneStore.subscribe((s: PaneStore) => s.localSeq, armaSpinta);
+  stopLocalSeqSubscription = usePaneStore.subscribe((s: PaneStore) => s.localSeq, () => {
+    setOwed(true);
+    armaSpinta();
+  });
+  // A previous page died with an edit unsent (crash while the server was away):
+  // push the local snapshot once the server has hydrated us. `armaSpinta`
+  // already waits for that hydrate and retries until it happens.
+  if (readOwed()) armaSpinta();
 
   // Review-round-13: abort any inflight PUT on WS close. Rationale: when the
   // socket drops, the connection that would deliver our PUT's ack is gone, so
