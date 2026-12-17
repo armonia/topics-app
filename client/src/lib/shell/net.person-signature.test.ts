@@ -89,9 +89,17 @@ afterAll(() => {
 
 const wrappedFetch = () => w.window!.fetch as typeof fetch;
 
+/** installNetShim also enrolls the person key under Tauri: let that finish, then start the record clean. */
+async function install() {
+  net.installNetShim();
+  await new Promise((r) => setTimeout(r, 0));
+  calls = [];
+  invokes = [];
+}
+
 describe('the person signature on writes (Tauri)', () => {
   test('a POST to the server carries the signature, signed on method and path without query', async () => {
-    net.installNetShim();
+    await install();
     await wrappedFetch()('/api/tasks?x=1', { method: 'post', headers: { 'X-Client-Id': 'tab-1' } });
     expect(calls[0]!.url).toBe(`${PROXY}/api/tasks?x=1`);
     expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
@@ -100,7 +108,7 @@ describe('the person signature on writes (Tauri)', () => {
   });
 
   test('a GET and a HEAD are not signed and never ask the shell', async () => {
-    net.installNetShim();
+    await install();
     await wrappedFetch()('/api/topics');
     await wrappedFetch()('/api/topics', { method: 'HEAD' });
     expect(calls).toHaveLength(2);
@@ -109,7 +117,7 @@ describe('the person signature on writes (Tauri)', () => {
   });
 
   test('a write through apiFetch (absolute proxy URL) is signed too', async () => {
-    net.installNetShim();
+    await install();
     // In a browser `window` is the global; here the shimmed fetch is handed over by hand.
     w.fetch = w.window!.fetch;
     await net.apiFetch('/api/chat/tool-response', { method: 'POST', body: '{}' });
@@ -117,7 +125,7 @@ describe('the person signature on writes (Tauri)', () => {
   });
 
   test('a write to another origin is left alone', async () => {
-    net.installNetShim();
+    await install();
     await wrappedFetch()('https://example.test/api/x', { method: 'POST' });
     expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBeNull();
     expect(invokes).toEqual([]);
@@ -125,7 +133,7 @@ describe('the person signature on writes (Tauri)', () => {
 
   test('when the shell cannot sign, the write goes out without the header', async () => {
     signFails = true;
-    net.installNetShim();
+    await install();
     await wrappedFetch()('/api/tasks', { method: 'PATCH', headers: { 'X-Client-Id': 'tab-1' } });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBeNull();
@@ -134,6 +142,13 @@ describe('the person signature on writes (Tauri)', () => {
 });
 
 describe('enrollPersonKey', () => {
+  test('installNetShim under Tauri sends the public key to the server', async () => {
+    net.installNetShim();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(invokes.some((i) => i.cmd === 'person_public_key')).toBe(true);
+    expect(calls.some((c) => c.url.endsWith('/api/person-key') && c.method === 'POST')).toBe(true);
+  });
+
   test('posts the public key with the interface mark', async () => {
     const sent: Array<{ path: string; init?: RequestInit }> = [];
     const ok = await key.enrollPersonKey(async (path, init) => { sent.push({ path, init }); return new Response('{}', { status: 200 }); });
