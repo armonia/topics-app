@@ -473,6 +473,8 @@ export interface TaskService {
    * very thing: same normalized title, or same idempotency key. Exact only; the
    * fuzzy neighbours stay with `findDuplicates`.
    */
+  /** The newest done or archived card with this fingerprint touched since `sinceMs`: a recurring signal reopens it. */
+  findClosedTwin(args: { projectId: string; fingerprint: string; sinceMs: number; rootsOnly?: boolean }): (Task & { closedByPerson: boolean; wasArchived: boolean }) | null;
   findOpenTwin(args: { projectId: string; text?: string; idempotencyKey?: string | null; fingerprint?: string | null; rootsOnly?: boolean }): Task | null;
 
   archive(args: { taskId: string; projectId?: string; excludeDependentIds?: readonly string[] }): Task;

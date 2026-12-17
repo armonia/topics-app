@@ -430,6 +430,18 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       return hit ? rowToTask(getTaskRow(hit.id)) : null;
     },
 
+    findClosedTwin({ projectId, fingerprint, sinceMs, rootsOnly }): (Task & { closedByPerson: boolean; wasArchived: boolean }) | null {
+      const cause = (fingerprint ?? "").trim();
+      if (!projectId || !cause) return null;
+      const since = new Date(sinceMs).toISOString();
+      const rootClause = rootsOnly ? " AND parent_task_id IS NULL" : "";
+      // Closed = done or archived; the newest one touched inside the window is the card the signal belongs to.
+      const row = db.prepare(
+        `SELECT id, done_actor, archived FROM tasks WHERE project_id = ? AND (archived = 1 OR status = 'done') AND fingerprint = ? AND updated_at >= ?${rootClause} ORDER BY updated_at DESC LIMIT 1`,
+      ).get(projectId, cause, since) as { id: string; done_actor: string | null; archived: number } | undefined;
+      return row ? { ...rowToTask(getTaskRow(row.id)), closedByPerson: row.done_actor === "human", wasArchived: row.archived === 1 } : null;
+    },
+
     isArchived(taskId: string): boolean {
       return !!getTaskRow(taskId)?.archived;
     },

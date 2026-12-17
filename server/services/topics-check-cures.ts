@@ -311,7 +311,11 @@ export function createCures(deps: CureDeps) {
     const day = today();
     const opened = openedToday(inv.boardId, day);
     if (opened >= inv.perDay) return { outcome: "capped", cardId: null };
-    const card = svc.create({ projectId: inv.boardId, status: "backlog", idempotencyKey: `${INVESTIGATION_KEY}${day}:daily`, text: title, description: body });
+    // Same cause key every day: a red reading that comes back reopens its card instead of opening a new one.
+    const fingerprint = `${INVESTIGATION_KEY}daily:${title}`;
+    const gate = gateAutomationCard(svc, { projectId: inv.boardId, text: title, description: body, createdBy: INVESTIGATION_CREATOR, fingerprint });
+    if (gate.kind === "merged") return { outcome: "opened", cardId: gate.task.id };
+    const card = svc.create({ projectId: inv.boardId, status: "backlog", idempotencyKey: `${INVESTIGATION_KEY}${day}:daily`, text: title, description: body, createdBy: INVESTIGATION_CREATOR, fingerprint });
     deps.emit(card);
     return { outcome: "opened", cardId: card.id };
   }

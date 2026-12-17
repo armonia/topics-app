@@ -125,6 +125,15 @@ export function automationGateOff(): boolean {
   return (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase() === "off";
 }
 
+/**
+ * Days a closed card stays the home of its recurring signal (`TOPICS_RECURRENCE_WINDOW_DAYS`).
+ * Default 7; 0 = a closed card is history and the signal opens a new one.
+ */
+export function recurrenceWindowDays(): number {
+  const raw = Number((process.env.TOPICS_RECURRENCE_WINDOW_DAYS ?? "").trim());
+  return (process.env.TOPICS_RECURRENCE_WINDOW_DAYS ?? "").trim() !== "" && Number.isFinite(raw) && raw >= 0 ? raw : 7;
+}
+
 export function automationGateEnforced(): boolean {
   const mode = (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase();
   return mode !== "warn" && mode !== "off";
@@ -159,8 +168,9 @@ export function isAutomationCreator(createdBy: string | null | undefined): boole
  * a quiet comment on it; otherwise the card must declare why it exists.
  */
 export function gateAutomationCard(
-  svc: Pick<TaskService, "findOpenTwin" | "findDuplicates" | "addComment" | "get">,
+  svc: Pick<TaskService, "findOpenTwin" | "findDuplicates" | "addComment" | "get"> & Partial<Pick<TaskService, "findClosedTwin" | "update" | "restore">>,
   req: AutomationCardRequest,
+  now: number = Date.now(),
 ): AutomationVerdict {
   if (!isAutomationCreator(req.createdBy) || automationGateOff()) return { kind: "proceed" };
   const text = req.text.trim();
@@ -192,6 +202,12 @@ export function gateAutomationCard(
       return { kind: "merged", task: twin };
     }
   }
+  // A closed card with the same cause is the home of a recurring signal: it comes back, it is not a new card.
+  const windowDays = recurrenceWindowDays();
+  if (fingerprint && windowDays > 0 && svc.findClosedTwin && svc.update) {
+    const closed = svc.findClosedTwin({ projectId: req.projectId, fingerprint, sinceMs: now - windowDays * 86_400_000, rootsOnly: req.rootsOnly });
+    if (closed) return { kind: "merged", task: reopenRecurring(svc as ReopenSvc, closed, req, text) };
+  }
   const monitored = req.createdBy.startsWith("cron:") && !!declaredFingerprint;
   const enforce = req.enforce ?? automationGateEnforced();
   let warning: string | undefined;
@@ -212,3 +228,26 @@ export function gateAutomationCard(
   const derived = !declaredFingerprint && fingerprint ? { fingerprint } : {};
   return warning ? { kind: "proceed", warning, ...derived } : { kind: "proceed", ...derived };
 }
+
+type ReopenSvc = Pick<TaskService, "get" | "addComment" | "update" | "restore">;
+
+/** Puts a closed card back in todo and says the signal came back, and who had closed it. */
+function reopenRecurring(svc: ReopenSvc, closed: Task & { closedByPerson: boolean; wasArchived: boolean }, req: AutomationCardRequest, text: string): Task {
+  let previous: Array<{ content: string }> = [];
+  try { previous = svc.get(closed.id, { projectId: req.projectId })?.comments ?? []; } catch { previous = []; }
+  const times = previous.filter((c) => c.content.startsWith(RECURRENCE_NOTE_PREFIX)).length + 2;
+  const byPerson = closed.closedByPerson;
+  if (closed.wasArchived) svc.restore?.({ taskId: closed.id, projectId: req.projectId });
+  const reopened = closed.status === "done"
+    // A person's close is not reopened by an agent actor (`reopen_needs_human`); here the signal itself is the reason.
+    ? svc.update({ taskId: closed.id, actor: byPerson ? "human" : "agent", by: req.createdBy, projectId: req.projectId, patch: { status: "todo" } })
+    : closed;
+  const reason = (req.description ?? "").trim() || text;
+  svc.addComment({
+    taskId: closed.id, author: "system", kind: "service", projectId: req.projectId,
+    content: `${RECURRENCE_NOTE_PREFIX} (${times}° volta): ${reason.slice(0, REPEATED_DESCRIPTION_MAX_CHARS)}${byPerson ? "\nL'aveva chiusa una persona: riaperta comunque perché il segnale è tornato." : ""}`,
+  });
+  return reopened;
+}
+
+const RECURRENCE_NOTE_PREFIX = "Ricomparso";
