@@ -45,7 +45,7 @@ describe("rules no code enforces live in the kickoff or in the tool the agent is
     expect(kickoff).toContain("push notifications, Discord presence");
   });
   test("tool descriptions carry the wait and confirmation rules", async () => {
-    const { toolsForProfile } = await import("../mcp/tool-catalog");
+    const { toolsForProfile } = await import("../mcp/topics-mcp-server");
     const { OUTBOUND_TOOLS } = await import("../mcp/outbound-tools");
     const wait = toolsForProfile("dispatch").find((t) => t.name === "wait_for_condition")!;
     expect(wait.description).toContain("Ask the person only if the condition needs THEM");
