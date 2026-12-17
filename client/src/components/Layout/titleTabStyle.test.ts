@@ -4,7 +4,7 @@
  * @covers LAYOUT-USAB-02
  */
 import { describe, expect, test } from 'bun:test';
-import { titleTabStyle } from './PaneTabBar';
+import { TAB_W, TAB_W_KANBAN, titleTabStyle } from './tabWidths';
 
 describe('titleTabStyle', () => {
   test('a chat title tab takes its content width, capped at the row, and may shrink', () => {
@@ -15,5 +15,9 @@ describe('titleTabStyle', () => {
   });
   test('the browser keeps its wide natural width, for the address beside the name', () => {
     expect(typeof titleTabStyle('browser').width).toBe('number');
+  });
+
+  test('a project board tab is wider than a plain tab, for its per-column numbers (LAYOUT-USAB-10)', () => {
+    expect(TAB_W_KANBAN).toBeGreaterThan(TAB_W);
   });
 });

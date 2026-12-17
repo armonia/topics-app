@@ -31,7 +31,8 @@ import { pickSwapFreeze, useSwapFreezeViews } from '../../state/swapFreeze';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
 import { TabSlot, TabLabel, ProjectTabLead } from './TabSlot';
-import { KanbanTabStatusTrail } from './BoardTabCounts';
+import { KanbanTabStatusTrail } from './KanbanTabStatusTrail';
+import { TAB_W, TAB_W_BROWSER, TAB_W_BROWSER_ACTIVE, TAB_W_KANBAN, titleTabStyle } from './tabWidths';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
 import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL } from '../../lib/selectionStyles';
@@ -66,37 +67,8 @@ function prefetchChatTail(pane: { type: string; id: string; stableKey?: string }
   if (key) chatApi.prefetchHistory(key);
 }
 
-/** The width of a tab, in px. Fixed on purpose: tabs that resize with their
- *  own content make the tab under the pointer move while you are aiming at it. */
-const TAB_W = 150;
-/** ...and the width of a BROWSER tab at rest, which carries a page title plus
- *  a favicon and a menu. See the note at the call site for why it is wider. */
-const TAB_W_BROWSER = 200;
-/** ...and the width of the ACTIVE browser tab, the one that is showing the
- *  address. The extra 100px are the address bar this pane no longer draws. */
-const TAB_W_BROWSER_ACTIVE = 300;
-/** A project's board tab: the label plus its three per-column numbers (LAYOUT-USAB-10). */
-const TAB_W_KANBAN = 200;
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
-
-/** The tab in front drawn as the window's title: as wide as the same tab when
- *  it is active on a strip (300 for a browser, 150 otherwise), never wider
- *  than the row (25/11, the owner: "the tab in the top bar should be bigger,
- *  now it is tiny"). */
-export function titleTabStyle(type: string): React.CSSProperties {
-  // LAYOUT-USAB-02: a title tab is as wide as its name (one line), capped at
-  // the row, so a free bar never wraps the name onto a second line. Shrinking
-  // truncates at the end and the tooltip keeps the whole title.
-  if (type !== 'browser') return { width: 'max-content', minWidth: 0, maxWidth: '100%', flexShrink: 1 };
-  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : TAB_W;
-  // `width` and not `minWidth`: the width is the bar's content, so the bar
-  // asks the row for it, and in a cell narrower than that the bar (min-w-0)
-  // gets less, the 100% cap becomes definite and the tab shrinks and
-  // truncates like a strip's tab. A floor would keep it wide inside a strip
-  // that scrolls, with its close and its menu scrolled out of reach.
-  return { width: naturalPx, minWidth: 0, maxWidth: '100%', flexShrink: 1 };
-}
 
 // Every pane type closes through the same soft-confirm path: hovering the X
 // reveals an empty "mark as done" circle, clicking it starts the 3 s L→R
