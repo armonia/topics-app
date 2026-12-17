@@ -9,9 +9,11 @@ import { useCopyTabLink } from '@/hooks/useCopyTabLink';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { TOPIC_COLOR_OPTIONS, topicColorInks } from '@/lib/topicColor';
 import { TextField } from '@/ui/primitives/Field';
-import { chatsBelow } from '@/lib/chatMove';
+import { chatsBelow, getMoveGrant, setMoveGrant } from '@/lib/chatMove';
 import { familyLabelForPath, useBoardProjects } from '@/lib/boardProjectsStore';
+import { useToast } from '@/components/Shared/Toast';
 import { useMoveChat } from '@/hooks/useMoveChat';
+import { Switch } from '@/components/Shared/Switch';
 
 interface ContextMenuProps {
   x: number;
@@ -181,6 +183,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
           {canMove && (
             <MenuItem icon={FolderInput} label={tr('chatMove.menu.move')} trailing={ChevronRight} onClick={() => setSubMenu('move')} />
           )}
+          {moveTargets && <MoveGrantItem sessionKey={topic.sessionKey} label={tr('chatMove.grant.label')} />}
           {canMove && parentKey && (
             <MenuItem icon={Unlink} label={tr('chatMove.menu.detach')} onClick={() => moveTo({ parent: null })} />
           )}
@@ -340,5 +343,29 @@ function MenuItem({ icon: Icon, label, onClick, danger, trailing: Trailing }: { 
       {label}
       {Trailing && <Trailing size={14} className="ml-auto text-app-text-tertiary" />}
     </button>
+  );
+}
+
+/** The person's switch for card 43ff321b: lets this chat's agent move chats that are not its own. */
+function MoveGrantItem({ sessionKey, label }: { sessionKey: string; label: string }) {
+  const toast = useToast();
+  const tr = useT();
+  const [granted, setGranted] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getMoveGrant(sessionKey).then((g) => { if (live) setGranted(g); })
+      .catch((err: unknown) => { if (live) toast.error(tr('chatMove.grant.readFailed', { error: err instanceof Error ? err.message : String(err) })); });
+    return () => { live = false; };
+  }, [sessionKey, toast, tr]);
+  if (granted === null) return null;
+  const flip = (next: boolean) => { setGranted(next); void setMoveGrant(sessionKey, next).catch((err: unknown) => {
+    setGranted(!next);
+    toast.error(tr('chatMove.grant.writeFailed', { error: err instanceof Error ? err.message : String(err) }));
+  }); };
+  return (
+    <div className={`${POPOVER_ITEM} justify-between`} data-testid="move-grant-row">
+      <span>{label}</span>
+      <Switch checked={granted} label={label} onChange={flip} testId="move-grant-switch" />
+    </div>
   );
 }
