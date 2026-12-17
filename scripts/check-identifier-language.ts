@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // breadcrumb: the trail of path segments above a view (`client/src/components/Shared/BreadcrumbTrail.tsx`, LAYOUT-USAB-03).
+  "breadcrumb",
   // brotli: the HTTP compression format (`Content-Encoding: br`) the JSON answers use (`server/lib/compress-json.ts`, WIRE-02).
   "brotli",
   // cgroup: Linux control group v2, whose memory headroom caps what the primary on a Linux server reads as available (`server/lib/available-memory.ts`, MACHINE-25).
