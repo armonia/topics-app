@@ -205,6 +205,8 @@ export function createAppContext(baseDir: string): AppContext {
     globalOrchestratorTopicIds: ReadonlySet<string>;
     /** Native sub-agent chat session key → the session key of its parent. */
     subagentParents: ReadonlyMap<string, string>;
+    /** Session keys of the chats moved under a parent by hand (card 43ff321b). */
+    adoptedChats: ReadonlySet<string>;
   };
   /**
    * The relations of every topic, or - with `liveOnly` - of the live topics
@@ -243,6 +245,10 @@ export function createAppContext(baseDir: string): AppContext {
       subagentParents: new Map(
         (subagentRows as Array<{ session_key: string; parent_session_key: string }>)
           .map((r) => [r.session_key, r.parent_session_key]),
+      ),
+      adoptedChats: new Set(
+        (attemptSubagentParents(`SELECT session_key FROM subagents WHERE adopted_at IS NOT NULL AND session_key IS NOT NULL`) as Array<{ session_key: string }>)
+          .map((r) => r.session_key),
       ),
     };
   }
@@ -297,7 +303,14 @@ export function createAppContext(baseDir: string): AppContext {
     const subagentOf = rels
       ? rels.subagentParents.get(row.session_key)
       : (attemptSubagentParents(`SELECT parent_session_key FROM subagents WHERE runtime = 'topics' AND session_key = ? LIMIT 1`, row.session_key)[0] as { parent_session_key?: string } | undefined)?.parent_session_key;
-    if (subagentOf) topic.subagentOf = subagentOf;
+    // A chat moved under a parent by hand is projected apart: it nests like a
+    // child, but every rule the client keeps for spawned chats (off the tab
+    // bar, the Stop guard) is not for a chat a person opened.
+    const adopted = subagentOf && (rels
+      ? rels.adoptedChats.has(row.session_key)
+      : attemptSubagentParents(`SELECT 1 AS one FROM subagents WHERE adopted_at IS NOT NULL AND session_key = ? LIMIT 1`, row.session_key).length > 0);
+    if (subagentOf && adopted) topic.adoptedBy = subagentOf;
+    else if (subagentOf) topic.subagentOf = subagentOf;
     if ("system_prompt" in row) {
       if (row.system_prompt) topic.systemPrompt = row.system_prompt;
     } else if (row.has_system_prompt) {
