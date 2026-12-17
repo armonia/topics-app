@@ -23,6 +23,84 @@ export interface ClientJobRule {
   enabled: boolean;
 }
 
+/** The legacy watcher's spellings for the same fields (data keys, read as strings). */
+const LEGACY_KEYS = {
+  senders: ["senders", "mittenti", "mittente", "from"],
+  subject: ["subject", "oggetto"],
+  thread: ["thread", "canale", "thread_id", "channel"],
+  active: ["active", "sviluppo_attivo", "attivo"],
+  brief: ["brief", "istruzioni"],
+} as const;
+
+function pick(entry: Record<string, unknown>, keys: readonly string[]): unknown {
+  for (const key of keys) if (entry[key] !== undefined && entry[key] !== null) return entry[key];
+  return undefined;
+}
+
+function toJob(entry: unknown, where: string): ClientJob {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${where}: not an object`);
+  const row = entry as Record<string, unknown>;
+  const rawSenders = pick(row, LEGACY_KEYS.senders);
+  const senders = (Array.isArray(rawSenders) ? rawSenders : [rawSenders])
+    .filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean);
+  const rawThread = pick(row, LEGACY_KEYS.thread);
+  const thread = typeof rawThread === "number" ? String(rawThread) : typeof rawThread === "string" ? rawThread.trim() : "";
+  if (senders.length === 0) throw new Error(`${where}: no sender`);
+  if (!thread) throw new Error(`${where}: no thread`);
+  const subject = pick(row, LEGACY_KEYS.subject);
+  const brief = pick(row, LEGACY_KEYS.brief);
+  const active = pick(row, LEGACY_KEYS.active);
+  return {
+    senders,
+    thread,
+    // A table entry with no flag was being forwarded by the legacy watcher: keep it on.
+    active: active === undefined ? true : active === true || active === "true" || active === 1,
+    ...(typeof subject === "string" && subject.trim() ? { subject: subject.trim() } : {}),
+    ...(typeof brief === "string" && brief.trim() ? { brief: brief.trim() } : {}),
+  };
+}
+
+/**
+ * Reads the legacy watcher's tables as `ClientJob`s, so the owner converts them as they are:
+ * - the client jobs table: an array of entries, or an object of entries keyed by client name;
+ * - the PEC map (`PEC_THREADS` dumped as JSON): `{ "address": "thread" }`, every entry active.
+ * Throws on an entry it cannot read, naming it: a silently dropped client would lose its mail.
+ */
+export function legacyTableToJobs(raw: unknown): ClientJob[] {
+  if (Array.isArray(raw)) return raw.map((entry, i) => toJob(entry, `entry ${i}`));
+  if (!raw || typeof raw !== "object") throw new Error("table: expected an array or an object");
+  return Object.entries(raw as Record<string, unknown>).map(([key, value]) =>
+    typeof value === "string" || typeof value === "number"
+      ? toJob({ senders: [key], thread: value }, `"${key}"`)
+      : toJob(value, `"${key}"`));
+}
+
+/**
+ * Reads a `{ "address": "thread" }` dict constant (e.g. `PEC_THREADS`) out of the legacy watcher's Python source,
+ * so the PEC map converts without dumping it by hand. Only string keys and string or integer values are read;
+ * anything else in the literal throws, naming the constant: a silently dropped address would lose its mail.
+ */
+export function pythonDictConstant(source: string, name: string): Record<string, string> {
+  const start = new RegExp(`^${name}\\s*(?::[^=\\n]*)?=\\s*\\{`, "m").exec(source);
+  if (!start) throw new Error(`${name}: not found`);
+  const open = start.index + start[0].length;
+  const close = source.indexOf("}", open);
+  if (close < 0) throw new Error(`${name}: unterminated dict`);
+  const body = source.slice(open, close).replace(/#[^\n]*/g, "");
+  const entry = /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+)\s*(?:,|$)/y;
+  const out: Record<string, string> = {};
+  let at = 0;
+  while (at < body.length && body.slice(at).trim()) {
+    entry.lastIndex = at;
+    const m = entry.exec(body);
+    if (!m) throw new Error(`${name}: cannot read near "${body.slice(at).trim().slice(0, 40)}"`);
+    const unquote = (t: string) => (/^\d+$/.test(t) ? t : t.slice(1, -1));
+    out[unquote(m[1]!)] = unquote(m[2]!);
+    at = entry.lastIndex;
+  }
+  return out;
+}
+
 export function clientJobsToRules(jobs: ClientJob[], label = "Client job"): ClientJobRule[] {
   return jobs.flatMap((job) => job.senders.map((from): ClientJobRule => ({
     name: `${label}: ${from}${job.subject ? ` / ${job.subject}` : ""}`.slice(0, 80),
