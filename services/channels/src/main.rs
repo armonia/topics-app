@@ -1125,6 +1125,13 @@ async fn run(home: &Path) {
             note(&db, "canale_non_partito", &format!("{} {e}", ch.name()));
         }
     }
+    // the owner's Discord mentions for local apps (mentions.rs): only where the gateway is open, on loopback
+    let mentions_port = jarvis_channels::mentions::port_from_env();
+    if opens && !cfg.channels.discord.is_empty() && mentions_port != 0 {
+        if let Err(e) = jarvis_channels::mentions::serve(db.clone(), mentions_port) {
+            note(&db, "menzioni_non_servite", &format!("127.0.0.1:{mentions_port} {e}"));
+        }
+    }
     // i giri a comando ancora vivi dal processo di prima: prima di `start`, che altrimenti li rilancerebbe
     let adopted = scheduler.adopt_interrupted(&jobs);
     let active = scheduler.start(&jobs);
