@@ -1,6 +1,7 @@
 import { contextTokens, costTokens, partsFromMessage } from '../../../../shared/token-cost';
 import { formatDurationMs, formatCostCents } from './toolGrouping';
 import { safeNum, cacheBreakdown, costBreakdown } from '../../lib/cacheBreakdown';
+import { useT, useLocale } from '../../hooks/useT';
 import { formatTokens } from '../../lib/formatTokens';
 
 interface Props {
@@ -68,6 +69,9 @@ interface Props {
  * The format mirrors the reference screenshot: `<duration>s · <tokens> tokens · $<cost>`.
  */
 export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, promptTokens, completionTokens, costCents, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model, variant = 'block' }: Props) {
+  const tr = useT();
+  const locale = useLocale();
+  const money = (cents: number) => formatCostCents(cents, locale);
   const prompt = safeNum(promptTokens);
   const completion = safeNum(completionTokens);
   const total = prompt + completion;
@@ -132,7 +136,7 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
     // contesto è passato» non sparisce: è la prima riga del title, dove la
     // contabilità si legge apposta invece che di sfuggita.
     // Compatto: `4.5M`, non `4.531.312`.
-    parts.push({ text: `${formatTokens(costo)} tokens`, title: tokensTitle });
+    parts.push({ text: tr('chat.meta.tokensOut', { n: formatTokens(costo) }), title: tokensTitle });
   }
   // Quanti di quei token erano rilettura e quanti roba nuova — IN CHIARO.
   //
@@ -149,7 +153,7 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
   // perché è output, non roba letta.
   if (breakdownKnown && prompt > 0) {
     parts.push({
-      text: `${formatTokens(cacheRead)} da cache · ${formatTokens(bd.newTokens)} nuovi`,
+      text: `${tr('chat.meta.fromCache', { n: formatTokens(cacheRead) })} · ${tr('chat.meta.fresh', { n: formatTokens(bd.newTokens) })}`,
       title: tokensTitle,
       testId: 'message-token-split',
     });
@@ -166,16 +170,16 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
   const safeCost = safeNum(costCents);
   if (cb.known && cb.cacheCents > 0) {
     parts.push({
-      text: `${formatCostCents(cb.cacheCents)} cache`,
+      text: tr('chat.meta.cacheCost', { cost: money(cb.cacheCents) }),
       // Il title è la CONTABILITÀ del costo, come il title dei token lo è dei
       // token: le voci sommano al totale. La scrittura in cache è nominata a
       // parte perché è la sorpresa — costa 1,25× (o 2× a un'ora) un token
       // fresco, non 0,1×, e in un turno lungo è una fetta grossa della spesa.
       title: [
-        `${formatCostCents(safeCost)} in tutto, di cui:`,
-        `  ${formatCostCents(cb.cacheCents)} di rilettura dalla cache (×${String(cb.readRate).replace('.', ',')})`,
-        ...(cb.writeCents > 0 ? [`  ${formatCostCents(cb.writeCents)} di scrittura in cache (×1,25, ×2 a un'ora)`] : []),
-        `  ${formatCostCents(cb.freshCents - cb.writeCents)} di token freschi e risposta`,
+        `${money(safeCost)} in tutto, di cui:`,
+        `  ${money(cb.cacheCents)} di rilettura dalla cache (×${String(cb.readRate).replace('.', ',')})`,
+        ...(cb.writeCents > 0 ? [`  ${money(cb.writeCents)} di scrittura in cache (×1,25, ×2 a un'ora)`] : []),
+        `  ${money(cb.freshCents - cb.writeCents)} di token freschi e risposta`,
         '',
         model ? `Modello: ${model}` : '',
         `Ripartizione del costo misurato in base al peso di ogni quota; su tutti i modelli Claude un token di risposta costa 5× uno di prompt.`,
@@ -183,7 +187,7 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
     });
   }
   if (safeCost > 0) {
-    parts.push({ text: formatCostCents(safeCost) });
+    parts.push({ text: money(safeCost) });
   }
 
   if (parts.length === 0) return null;

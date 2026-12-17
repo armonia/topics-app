@@ -20,13 +20,13 @@
 - [ ] 1.8 CHAT-USAB-13 azioni su un livello
 
 ## 2. Chat: numeri, lingua, 375 (sottocard «chat-dettagli»)
-- [ ] 2.1 CHAT-USAB-05 barra dei metadati solo all'hover
-- [ ] 2.2 CHAT-USAB-10 una lingua sola
-- [ ] 2.3 CHAT-USAB-11 una durata sola
-- [ ] 2.4 CHAT-USAB-15 righe intere a 375
-- [ ] 2.5 CHAT-USAB-16 «vai in fondo» fuori dal testo
-- [ ] 2.6 CHAT-USAB-17 composer a 375
-- [ ] 2.7 CHAT-USAB-18 numeri con etichetta
+- [x] 2.1 CHAT-USAB-05 barra dei metadati solo all'hover
+- [x] 2.2 CHAT-USAB-10 una lingua sola
+- [x] 2.3 CHAT-USAB-11 una durata sola
+- [x] 2.4 CHAT-USAB-15 righe intere a 375
+- [x] 2.5 CHAT-USAB-16 «vai in fondo» fuori dal testo
+- [x] 2.6 CHAT-USAB-17 composer a 375
+- [x] 2.7 CHAT-USAB-18 numeri con etichetta
 
 ## 3. Tab e testata (sottocard «tab»)
 - [ ] 3.1 LAYOUT-USAB-01 stima prima → dopo

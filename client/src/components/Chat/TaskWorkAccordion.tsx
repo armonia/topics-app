@@ -125,7 +125,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
             </span>
           )}
           {!label && <span className="min-w-0 flex-1 truncate text-mini text-app-text-muted">
-            {formatToolCounts(summary.counts)}
+            {formatToolCounts(summary.counts, tr)}
           </span>}
           {!label && files && (
             <span
@@ -140,7 +140,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
               data-testid="task-work-duration"
               className="flex-shrink-0 tabular-nums text-mini text-app-text-muted"
             >
-              {formatDurationMs(summary.durationMs)}
+              {tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs) })}
             </span>
           )}
         </span>
