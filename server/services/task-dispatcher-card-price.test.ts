@@ -91,6 +91,8 @@ interface HarnessOptions {
   repoChecks?: ReviewCheck[];
   /** The probe of a delivery commit: a card that carries one parks on it. */
   deliveryLanded?: DispatcherDeps["deliveryLanded"];
+  /** Measured peaks (GB) of past cards, machine wide; absent = none measured. */
+  measuredCardPeaksGB?: () => number[];
 }
 
 function harness(o: HarnessOptions) {
@@ -125,6 +127,7 @@ function harness(o: HarnessOptions) {
       );
     },
     ...(o.deliveryLanded ? { deliveryLanded: o.deliveryLanded } : {}),
+    ...(o.measuredCardPeaksGB ? { measuredCardPeaksGB: o.measuredCardPeaksGB } : {}),
     ...(o.budget ? { budgetSample: () => o.budget!, agentCostSamples: () => [1, 1, 1] } : {}),
     graceMs: 0,
     retryBackoffMs: 0,
@@ -656,5 +659,30 @@ describe("il peso misurato delle card sposta la riga della board", () => {
     await h.dispatch(REPO);
 
     expect(h.task("second").status).toBe("todo");
+  });
+});
+
+describe("machine-wide measured peaks price the standard card", () => {
+  /**
+   * @covers MACHINE-37
+   */
+  it("MACHINE-37: with three measured peaks a worktree board starts more cards than with the 4 GB list price", async () => {
+    // Same free memory (8.5 GB), same queue of worktree cards.
+    // Measured 1 GB line: 6 + 1 + 1 = 8 GB. List price line: 6 + 4 + 4 = 14 GB.
+    const started = async (measuredCardPeaksGB: () => number[]) => {
+      const h = harness({ held: 8.5, measuredCardPeaksGB });
+      h.seed("first", REPO);
+      await h.dispatch(REPO);
+      h.seed("second", REPO);
+      await h.dispatch(REPO);
+      return h.turns.length;
+    };
+
+    const measured = await started(() => [1, 1, 1]);
+    const listed = await started(() => []);
+
+    expect(measured).toBe(2);
+    expect(listed).toBe(1);
+    expect(measured).toBeGreaterThan(listed);
   });
 });
