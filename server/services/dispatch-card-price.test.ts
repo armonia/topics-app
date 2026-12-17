@@ -9,6 +9,7 @@
  *
  * @covers KANBAN-75
  * @covers MACHINE-36
+ * @covers MACHINE-37
  */
 import { describe, it, expect } from "bun:test";
 import { GATES_CI_CHECK, E2E_CI_CHECK, UNIT_CI_CHECK, type ReviewCheck } from "../../shared/board";
@@ -283,5 +284,49 @@ describe("priceFor senza board: il peso misurato sulla macchina al posto dei 4 G
   });
   it("una board standard senza misure non prende il peso della macchina: i suoi check girano qui", () => {
     expect(prices({ machine: 0.5 }).priceFor("repo")).toBe(4);
+  });
+});
+
+describe("peso misurato dal vivo: nessun prezzo fisso quando le card sono state pesate", () => {
+  const board = { repo: { dispatchUseWorktree: true, reviewChecks: [] as ReviewCheck[] } };
+  const measuredPrices = (peaks: number[], own: Record<string, number> = {}) =>
+    createCardPrices({
+      peaks: () => [],
+      isCliRuntime: () => false,
+      board: (id) => board[id as "repo"],
+      taskOf: () => ({ projectId: "repo" }),
+      measuredPeaks: () => peaks,
+      ownPeakGB: (id) => own[id] ?? null,
+    });
+
+  it("il prezzo di una card in più segue i picchi misurati, sotto il vecchio listino di 4 GB", () => {
+    const p = measuredPrices([0.2, 0.2, 0.3, 0.2, 0.2]);
+    expect(p.priceFor("repo")).toBeLessThan(0.5);
+    expect(p.priceFor("repo")).toBeGreaterThan(0.19);
+  });
+
+  it("e sopra il listino se le card pesano di più: nessun tetto a 6 GB", () => {
+    expect(measuredPrices([9, 10, 11]).priceFor("repo")).toBeGreaterThan(10);
+  });
+
+  it("senza misure vale ancora l'avvio a freddo del listino", () => {
+    expect(measuredPrices([]).priceFor("repo")).toBe(4);
+  });
+
+  it("la riserva di una card già pesata è il SUO picco meno ciò che mostra ora", () => {
+    const p = createCardPrices({
+      peaks: () => [], isCliRuntime: () => false, board: () => board.repo, taskOf: () => ({ projectId: "repo" }),
+      measuredPeaks: () => [0.2], ownPeakGB: () => 1.5, observedGB: () => 0.5,
+    });
+    const now = Date.now();
+    expect(p.reservedMemGB([["a", now]], now)).toBeCloseTo(1.0, 5);
+  });
+
+  it("il cancello: con N card finte il margine ammesso cresce al calare del peso misurato", () => {
+    const free = 14 - 6; // GB over the floor
+    const admit = (peak: number) => Math.floor(free / measuredPrices([peak, peak, peak]).priceFor("repo"));
+    expect(admit(0.2)).toBe(40);
+    expect(admit(2)).toBe(4);
+    expect(admit(9)).toBe(0);
   });
 });

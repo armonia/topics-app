@@ -94,6 +94,10 @@ export function createCardPrices(deps: {
    * excludes these pages, so the reserve must not charge them a second time.
    */
   observedGB?(taskId: string): number | null;
+  /** Highest footprint ever read on THIS card's tree, or null while unmeasured. */
+  ownPeakGB?(taskId: string): number | null;
+  /** Measured per-card peaks (live trees and check rounds), in GB. */
+  measuredPeaks?(): readonly number[];
 }) {
   const safeBoard = (projectId: string | null | undefined): CardPriceBoard | null => {
     if (!projectId) return null;
@@ -106,8 +110,27 @@ export function createCardPrices(deps: {
     return cardWeightOf(safeBoard(projectId), dispatchWeight);
   }
 
+  /**
+   * The live-measured price of one more card: the 90th percentile of the peaks
+   * the cards really reached on this machine (the maximum for a heavy card).
+   * No constant: null while nothing has been measured, and only then does the
+   * board's kind or the list speak (the cold start).
+   */
+  function liveCandidateGB(dispatchWeight?: string | null): number | null {
+    let list: readonly number[] = [];
+    try { list = deps.measuredPeaks?.() ?? []; } catch { /* unmeasured */ }
+    const v = list.filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    if (v.length === 0) return null;
+    if (dispatchWeight === "heavy") return v[v.length - 1]!;
+    const pos = 0.9 * (v.length - 1);
+    const lo = Math.floor(pos);
+    return lo + 1 < v.length ? v[lo]! + (v[lo + 1]! - v[lo]!) * (pos - lo) : v[lo]!;
+  }
+
   /** One more card of that board, in GB. No board in hand means the dearer price. */
   function priceFor(projectId?: string | null, dispatchWeight?: string | null): number {
+    const live = liveCandidateGB(dispatchWeight);
+    if (live != null) return live;
     if (dispatchWeight !== "heavy" && projectId) {
       let measured: number | null = null;
       try { measured = deps.measured?.(projectId) ?? null; } catch { /* unmeasured: the board's kind decides */ }
@@ -137,7 +160,10 @@ export function createCardPrices(deps: {
     for (const [taskId, at] of launches) {
       let task: CardPriceTask | null | undefined = null;
       try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
-      const price = priceFor(task?.projectId, task?.dispatchWeight);
+      let own: number | null = null;
+      try { own = deps.ownPeakGB?.(taskId) ?? null; } catch { /* unmeasured: the candidate price */ }
+      // A card already measured is held at ITS OWN peak, not at an average.
+      const price = own != null && Number.isFinite(own) && own > 0 ? own : priceFor(task?.projectId, task?.dispatchWeight);
       let observed: number | null = null;
       try { observed = deps.observedGB?.(taskId) ?? null; } catch { /* unmeasured: full price */ }
       const seen = observed != null && Number.isFinite(observed) && observed > 0 ? observed : 0;

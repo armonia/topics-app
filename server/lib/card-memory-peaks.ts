@@ -51,12 +51,33 @@ export function cardMemPeakGB(taskId: string): number | null {
 }
 
 const liveTrees = new Map<string, number>();
+/** Highest live reading per card (kept after the tree is gone, bounded like `peaks`). */
+const observedPeaks = new Map<string, number>();
 
 /** The footprint of the card's check tree right now (a reading, not a peak). */
 export function recordCardLiveTree(taskId: string, gb: number | null): void {
   if (!taskId) return;
   if (gb == null || !Number.isFinite(gb) || gb <= 0) liveTrees.delete(taskId);
-  else liveTrees.set(taskId, gb);
+  else {
+    liveTrees.set(taskId, gb);
+    // Re-insert so the Map iterates oldest-first and the cap drops the oldest card.
+    const prev = observedPeaks.get(taskId) ?? 0;
+    observedPeaks.delete(taskId);
+    observedPeaks.set(taskId, Math.max(prev, gb));
+    while (observedPeaks.size > CARD_PEAKS_KEPT * 4) observedPeaks.delete(observedPeaks.keys().next().value as string);
+  }
+}
+
+/** Highest footprint ever read on this card's own tree, or null when never measured. */
+export function cardObservedPeakGB(taskId: string): number | null {
+  return observedPeaks.get(taskId) ?? null;
+}
+
+/** The measured per-card peaks (live tree or check round, the higher), oldest first. */
+export function measuredCardPeaksGB(): number[] {
+  const byCard = new Map<string, number>(observedPeaks);
+  for (const p of peaks) byCard.set(p.taskId, Math.max(byCard.get(p.taskId) ?? 0, p.gb));
+  return [...byCard.values()];
 }
 
 /** What the card's own process tree holds now in GB, or null while none is measured. */
@@ -64,10 +85,20 @@ export function cardLiveTreeGB(taskId: string): number | null {
   return liveTrees.get(taskId) ?? null;
 }
 
+/** The live weight of every card with a measured tree, for the board. */
+export function cardWeightsSnapshot(): { taskId: string; memMB: number; peakMB: number }[] {
+  return [...liveTrees].map(([taskId, gb]) => ({
+    taskId,
+    memMB: Math.round(gb * 1000),
+    peakMB: Math.round((observedPeaks.get(taskId) ?? gb) * 1000),
+  }));
+}
+
 /** @internal Test seam: every case starts from an empty ledger. */
 export function _resetCardMemPeaks(): void {
   peaks.length = 0;
   liveTrees.clear();
+  observedPeaks.clear();
 }
 
 /**

@@ -41,6 +41,7 @@ import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { taskActionErrorMessage } from './taskActionError';
 import { cardProgressLine } from './cardProgressLine';
+import { CardWeightChip } from './CardWeightChip';
 import { choiceForText, reviewFaceExclude, reviewMenuExclude, taskChoices, usableQuestionOptions } from './taskChoices';
 import { taskChoiceState } from './taskChoices';
 import { checklistWindow } from './checklistWindow';
@@ -1988,9 +1989,9 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           {showsQuestion && notesOfMachine && lastComment && <SystemNoteFold note={lastComment} />}
         </div>
       )}
+      {!compact && task.status === 'in_progress' && <CardWeightChip taskId={task.id} />}
       {/* THE AGENT'S PROGRESS NOTE on a card still in progress. The kickoff
-          asks for a comment as soon as the work is framed, and the agent
-          writes it; the card showed a stopwatch and the words stayed in the
+          asks for a comment as soon as the work is framed, and the agent writes it; the card showed a stopwatch and the words stayed in the
           thread. Same clamp and fold as the review's word, no request pair:
           there is no answer to pair a request with yet. */}
       {!compact && task.status === 'in_progress' && (progressLine || (showsQuestion && notesOfMachine)) && (
