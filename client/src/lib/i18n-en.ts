@@ -1965,6 +1965,7 @@ const EN = {
   'board.gauge.agentsOfMax': '{running} agents working, max {max}',
   'board.gauge.agentsNoLimit': '{running} agents working, no cap',
   'board.gauge.agentsPlain': '{running} agents working',
+  'board.liveWeight.checks': ' · of which pre-review checks {mem} (peak {peak})',
   'board.liveWeight.title': 'Measured now: {mem} (peak {peak}), CPU {cpu}, disk {disk}',
   'board.liveWeight.total': '{n} cards in flight weigh {mem} (peak {peak}); measuring costs {cost} of the CPU',
   'board.gauge.details': 'Details',

@@ -2,7 +2,7 @@
 
 ### Requirement: MACHINE-40 - Every card in flight has a live weight, sampled on the dispatcher beat, with its sampling cost measured
 
-The server SHALL keep each local card's memory, CPU and disk rate, now and at peak, sampled on the dispatcher's 10 s beat from the process table that beat already reads, plus one disk counter read per card process. Unknown values SHALL read null, never zero. The CPU of each reading SHALL be recorded and exposed. Network is not sampled (see design).
+The server SHALL keep each local card's memory, CPU and disk rate, now and at peak, sampled on the dispatcher's 10 s beat from the process table that beat already reads, plus one disk counter read per card process. Unknown values SHALL read null, never zero. The CPU of each reading SHALL be recorded and exposed. A reading older than two minutes SHALL NOT count: the admission returns to the price. In-flight peaks (session and check tree) SHALL live in this one ledger. Network is not sampled (see design).
 
 MISURA: `bun test server/lib/card-live-weight.test.ts` green; `bun run scripts/card-live-weight-bench.ts` under 1% of the machine.
 
@@ -14,19 +14,27 @@ MISURA: `bun test server/lib/card-live-weight.test.ts` green; `bun run scripts/c
 - **GIVEN** two processes of a card whose counters grew by 6000 bytes in 2 s
 - **THEN** its disk rate SHALL be 3000 B/s, and null when no counter is readable
 
+#### Scenario: a stale reading
+- **GIVEN** a card last read 121 s ago
+- **THEN** the admission SHALL see no live weight for it
+
 #### Scenario: sampling cost
 - **GIVEN** two readings that cost 20 and 40 ms of CPU, 10 s apart
 - **THEN** the cost SHALL be 30 ms per reading, 0.3% of one core
 
 ### Requirement: MACHINE-41 - The memory reserve of a card in flight is its measured headroom, not a price
 
-A card whose session was read SHALL reserve max(peak minus now, its measured local check burst): its current memory is already out of the kernel's available reading. An unknown burst SHALL read the median of this machine's check peaks. A card never read SHALL keep its price minus its observed check tree.
+A card whose session was read at least three times (and not longer than two minutes ago) SHALL reserve max(peak minus now, the peak of its completed check rounds, else the round in flight): its current memory is already out of the kernel's available reading. An unknown burst SHALL be the median of this machine's check peaks, never under the 4 GB floor, and the card's price when none is recorded: never zero. A card read fewer than three times, or not at all, SHALL keep its price minus its observed check tree, as before.
 
 MISURA: `bun test server/services/dispatch-card-price.live.test.ts server/services/task-dispatcher-card-price.test.ts` green, and red with the live branch removed.
 
 #### Scenario: two measured cards
-- **GIVEN** two cards in flight measured at 0.5/0.6 GB and 0.55/0.9 GB (now/peak) with no local burst
+- **GIVEN** two cards in flight measured at 0.5/0.6 GB and 0.55/0.9 GB (now/peak) with a 0.05 GB measured check burst
 - **THEN** the reserve SHALL be 0.45 GB, not 8
+
+#### Scenario: too few readings
+- **GIVEN** a card read once or twice, on a worktree board with no declared check
+- **THEN** it SHALL reserve its full price, not 0 GB
 
 #### Scenario: the dispatcher starts on the measured line
 - **GIVEN** a standard card priced 4 GB in flight, measured at 0.5 GB with a 0.6 GB peak, and 10.5 GB held free
@@ -36,37 +44,9 @@ MISURA: `bun test server/services/dispatch-card-price.live.test.ts server/servic
 - **GIVEN** three CLI cards whose server tree showed 0.05 GB each and whose sessions peaked at 0.7 GB
 - **THEN** the board's measured price SHALL be 0.7 GB
 
-### Requirement: MACHINE-42 - Heavy pre-review checks route to a remote queue; only checks measured light stay
-
-With `TOPICS_HEAVY_CHECK_QUEUE` set, every pre-review check SHALL run through that command line (`{cwd}` and `{cmd}` replaced single-quoted) unless this machine measured it at or under the light line in memory AND time (`TOPICS_LIGHT_CHECK_MAX_MB`, default 512; `TOPICS_LIGHT_CHECK_MAX_S`, default 60). A check never measured SHALL go to the queue. With the variable empty every check SHALL run here as before.
-
-MISURA: `bun test server/services/heavy-check-queue.test.ts` green.
-
-#### Scenario: unmeasured check
-- **GIVEN** a queue configured and a check never run here
-- **THEN** it SHALL be routed remote, its command quoted into the template
-
-#### Scenario: measured light
-- **GIVEN** a check measured at 300 MB for 20 s
-- **THEN** it SHALL stay local, and a check measured at 100 MB for 120 s SHALL go remote
-
-### Requirement: MACHINE-43 - A check routed to the remote queue never starts its command on this machine
-
-`runReviewChecks` SHALL execute the queue's command line in place of a check routed remote, SHALL report the declared command, and SHALL record the peak and duration of every check that ran here.
-
-MISURA: `bun test server/services/review-checks.heavy-queue.test.ts` green; `bun run scripts/heavy-check-queue-probe.ts` exits 0 (no `bun` descendant with the queue, one without).
-
-#### Scenario: routed remote
-- **GIVEN** a check `touch ran-here` routed remote
-- **THEN** the file SHALL NOT exist and the queue SHALL have received the command
-
-#### Scenario: control
-- **GIVEN** no queue configured
-- **THEN** the same check SHALL run here
-
 ### Requirement: MACHINE-44 - The live weight is visible on the row of every card in progress and in the board's load gauge
 
-`GET /api/usage/live-weights` SHALL return the cards measured on the last beat and the sampling cost. Each card in progress SHALL show its memory and CPU on its row (peak and disk in the tooltip), from one poll shared by the whole board. The load gauge's details SHALL show the sum over the cards in flight and the sampling cost, never a misleading "0.00%".
+`GET /api/usage/live-weights` SHALL return the cards measured on the last beat and the sampling cost. Each card in progress SHALL show its memory (session plus pre-review check tree) and CPU on its row (peak and disk in the tooltip), from one poll shared by the whole board. The load gauge's details SHALL show the sum over the cards in flight and the sampling cost, never a misleading "0.00%".
 
 MISURA: `vitest run client/src/components/Board/liveWeight.test.ts` green; `tests/e2e/board-card-live-weight.spec.ts` on the CI.
 
@@ -77,3 +57,7 @@ MISURA: `vitest run client/src/components/Board/liveWeight.test.ts` green; `test
 #### Scenario: cost under the second decimal
 - **GIVEN** a sampling cost of 0.003% of the machine
 - **THEN** the gauge SHALL read "< 0.01%"
+
+#### Scenario: the check tree is part of the card
+- **GIVEN** a card whose session holds 587 MB while its pre-review check tree holds 1024 MB
+- **THEN** its row SHALL read the sum (1.6 GB) once, and the tooltip SHALL name the checks' share and peak; a GB SHALL be 1024 MB everywhere

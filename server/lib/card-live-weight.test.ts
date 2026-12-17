@@ -46,10 +46,10 @@ describe("card live weights", () => {
     tick(10_000);
     l.record([]);
     expect(l.list()).toHaveLength(0);
-    expect(l.get("a")!.peakMB).toBe(400);
+    expect(l.lastPeakMB("a")).toBe(400);
     tick(11 * 60_000);
     l.record([]);
-    expect(l.get("a")).toBeNull();
+    expect(l.lastPeakMB("a")).toBeNull();
   });
 
   it("the sampling cost is the mean CPU per reading over the interval, per core and per machine", () => {
@@ -82,5 +82,30 @@ describe("the sampler on the beat", () => {
     expect(calls).toBe(1);
     expect(l.get("a")!.memMB).toBe(420);
     expect(l.cost(1).cpuMsPerSample).toBe(4);
+  });
+});
+
+describe("a reading expires, and the check tree shares the ledger", () => {
+  it("a reading older than two minutes is gone for the admission, but its peak stays for the meter", () => {
+    const { l, tick } = ledger();
+    l.record([{ taskId: "a", memMB: 500, cpuPct: null, pids: [] }]);
+    tick(119_000);
+    expect(l.get("a")).not.toBeNull();
+    tick(2_000);
+    expect(l.get("a")).toBeNull();
+    expect(l.lastPeakMB("a")).toBe(500);
+    expect(l.list()).toHaveLength(1);
+  });
+
+  it("the check tree rides on the card's weight with its own peak, and a finished round leaves nothing", () => {
+    const { l } = ledger();
+    l.record([{ taskId: "a", memMB: 500, cpuPct: null, pids: [] }]);
+    l.noteCheckTree("a", 2048);
+    l.noteCheckTree("a", 1024);
+    expect(l.get("a")).toMatchObject({ memMB: 500, checkMB: 1024, checkPeakMB: 2048 });
+    expect(l.checkPeakMB("a")).toBe(2048);
+    l.noteCheckTree("a", null);
+    expect(l.get("a")!.checkMB).toBeUndefined();
+    expect(l.checkPeakMB("a")).toBeNull();
   });
 });

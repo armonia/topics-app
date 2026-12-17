@@ -22,6 +22,19 @@ describe('live weight on the board', () => {
     expect(liveWeightLabel({ ...card('a', 142, null), peakMB: 310 })).toBe('142 MB');
   });
 
+  it('one base for the unit: 1000 MB is still MB, 1024 MB is 1.0 GB', () => {
+    expect(fmtMem(1000)).toBe('1000 MB');
+    expect(fmtMem(1024)).toBe('1.0 GB');
+  });
+
+  it('the chip adds the pre-review check tree to the session, and the gauge does too', () => {
+    const w = { ...card('a', 500, null), checkMB: 1548, checkPeakMB: 2000 };
+    expect(liveWeightLabel(w)).toBe('2.0 GB');
+    const t = liveWeightTotal({ cards: [w], cost: { samples: 1, cpuMsPerSample: 5, coreSharePct: 0.05, machinePct: 0.003 }, intervalMs: 10_000 });
+    expect(t.memMB).toBe(2048);
+    expect(t.peakMB).toBe(2600);
+  });
+
   it('writes the disk rate, and nothing when unknown', () => {
     expect(fmtRate(null)).toBeNull();
     expect(fmtRate(2048)).toBe('2 KB/s');

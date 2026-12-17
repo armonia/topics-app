@@ -1,5 +1,8 @@
 /** The live weight of the cards in flight, as `/api/usage/live-weights` serves it (`server/lib/card-live-weight.ts`). */
 
+/** The one unit base of every card weight: a GB is 1024 MB, from the kernel's KB to the chip. */
+export const MB_PER_GB = 1024;
+
 /** What a card weighs now and the most it weighed in its life. `null` = not measured, never zero. */
 export interface CardLiveWeight {
   taskId: string;
@@ -10,6 +13,9 @@ export interface CardLiveWeight {
   /** Bytes per second read plus written by its processes since the previous reading. */
   diskBytesPerSec: number | null;
   peakDiskBytesPerSec: number | null;
+  /** Memory of the card's pre-review check tree while one runs (it sits under the server, not under the session), in MB. */
+  checkMB?: number;
+  checkPeakMB?: number;
   samples: number;
   /** Epoch ms of the last reading. */
   at: number;

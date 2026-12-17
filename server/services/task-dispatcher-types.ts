@@ -151,9 +151,11 @@ export interface DispatcherDeps {
   cardCheckPeakGB?: (taskId: string) => number | null;
   /** What the card's own process tree holds now in GB (null: not measured). */
   cardLiveTreeGB?: (taskId: string) => number | null;
-  /** The card's whole session now and at its peak, in GB (`card-live-weight.ts`); null = never read. */
-  cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number } | null;
-  /** The memory the card's pre-review checks will add on THIS machine, in GB (`heavy-check-queue.ts`); null = a local check is unmeasured. */
+  /** The card's whole session now, at its peak, and how many readings it rests on, in GB (`card-live-weight.ts`); null = never read or the reading expired. */
+  cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number; samples: number } | null;
+  /** The highest session memory the card showed, even after its last reading expired, in GB. */
+  cardLastPeakGB?: (taskId: string) => number | null;
+  /** The recorded peak of the card's completed check rounds, in GB; null = no round measured (the admission then keeps a floor). */
   cardCheckBurstGB?: (taskId: string) => number | null;
   /** Highest live reading of one card's tree, kept after the tree is gone. */
   cardObservedPeakGB?: (taskId: string) => number | null;

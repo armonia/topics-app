@@ -86,7 +86,7 @@ test.describe("The live weight of a card in progress", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          cards: [{ taskId: task.id, memMB: 587, peakMB: 640, cpuPct: 2.34, peakCpuPct: 9, diskBytesPerSec: 2048, peakDiskBytesPerSec: 4096, samples: 12, at: Date.now() }],
+          cards: [{ taskId: task.id, memMB: 587, peakMB: 640, checkMB: 1024, checkPeakMB: 1500, cpuPct: 2.34, peakCpuPct: 9, diskBytesPerSec: 2048, peakDiskBytesPerSec: 4096, samples: 12, at: Date.now() }],
           cost: { samples: 12, cpuMsPerSample: 4.2, coreSharePct: 0.042, machinePct: 0.003 },
           intervalMs: 10_000,
         }),
@@ -98,15 +98,26 @@ test.describe("The live weight of a card in progress", () => {
     const card = page.locator(`[data-task-card="${task.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     const chip = card.getByTestId("card-live-weight");
-    await expect(chip).toHaveText("587 MB · 2.3% CPU", { timeout: 15000 });
-    await expect(chip).toHaveAttribute("title", /640 MB/);
+    // Session 587 MB plus its pre-review check tree 1024 MB: one chip, the sum.
+    await expect(chip).toHaveText("1.6 GB · 2.3% CPU", { timeout: 15000 });
+    await expect(chip).toHaveAttribute("title", /2\.1 GB/);
+    await expect(chip).toHaveAttribute("title", /check pre-review 1\.0 GB/);
+    // The BOARD with the card in progress and its chip, at the four widths of the proof.
+    const column = page.getByTestId("kanban-column-in_progress");
+    for (const width of [375, 768, 1440, 3440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(chip).toBeVisible();
+      await page.getByTestId("kanban-board").screenshot({ path: join(SHOTS, `board-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await expect(column).toBeVisible();
     await card.screenshot({ path: join(SHOTS, "01-card-row.png") });
 
     const gauge = page.getByTestId("kanban-column-in_progress").getByTestId("dispatch-load-gauge");
     await gauge.click();
     const details = page.getByTestId("dispatch-load-details");
     await details.locator("summary").click();
-    await expect(page.getByTestId("dispatch-load-live-weight")).toContainText("587 MB");
+    await expect(page.getByTestId("dispatch-load-live-weight")).toContainText("1.6 GB");
     await expect(page.getByTestId("dispatch-load-live-weight")).toContainText("< 0.01%");
   });
 });

@@ -104,13 +104,11 @@ export function createCardPrices(deps: {
    * holds now is already out of the kernel's available memory, and the peak
    * is the most it showed it can take again.
    */
-  liveGB?(taskId: string): { nowGB: number; peakGB: number } | null;
+  liveGB?(taskId: string): { nowGB: number; peakGB: number; samples: number } | null;
   /**
-   * The memory the card's pre-review checks will take ON THIS MACHINE, in GB,
-   * measured per check (`heavy-check-queue.ts`): zero when every heavy check
-   * goes to the remote queue, the recorded peak of the light ones that stay.
-   * A measured card reserves the larger of its headroom to its peak and this
-   * burst; null = a check stays here unmeasured (`unknownBurstGB` then).
+   * The peak of the card's completed check rounds on THIS machine, in GB. A
+   * measured card reserves the larger of its headroom to its peak and this
+   * burst; null = no round measured (`unknownBurstGB`, never under the floor).
    */
   burstGB?(taskId: string): number | null;
   /** Highest footprint ever read on THIS card's tree, or null while unmeasured. */
@@ -199,14 +197,19 @@ export function createCardPrices(deps: {
     // below zero and never credited to another card.
     let total = 0;
     for (const [taskId, at] of launches) {
-      let live: { nowGB: number; peakGB: number } | null = null;
+      let live: { nowGB: number; peakGB: number; samples: number } | null = null;
       try { live = deps.liveGB?.(taskId) ?? null; } catch { /* unmeasured: priced below */ }
-      if (live && Number.isFinite(live.nowGB) && Number.isFinite(live.peakGB) && live.peakGB > 0) {
+      // Under MIN_MEASURED_CARDS readings the card keeps its full price, as on main: one reading is not a measure.
+      if (live && Number.isFinite(live.nowGB) && Number.isFinite(live.peakGB) && live.peakGB > 0 && live.samples >= MIN_MEASURED_CARDS) {
         // MEASURED: the true sum is already in the kernel's reading; reserve the headroom back to the
         // observed peak, or the burst its local checks are measured to add on top, whichever is larger.
         let burst: number | null = null;
         try { burst = deps.burstGB?.(taskId) ?? null; } catch { /* no burst known: priced below */ }
-        if (burst == null || !Number.isFinite(burst)) burst = unknownBurstGB(taskId);
+        if (burst == null || !Number.isFinite(burst) || burst <= 0) {
+          // No completed round: the round in flight, else the floor-held unknown.
+          try { burst = deps.ownPeakGB?.(taskId) ?? null; } catch { burst = null; }
+          if (burst == null || !Number.isFinite(burst) || burst <= 0) burst = unknownBurstGB(taskId);
+        }
         total += Math.max(0, live.peakGB - live.nowGB, burst);
         continue;
       }

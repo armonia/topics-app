@@ -2154,6 +2154,7 @@ const IT: Dict = {
   'board.gauge.agentsOfMax': '{running} agent al lavoro, massimo {max}',
   'board.gauge.agentsNoLimit': '{running} agent al lavoro, nessun tetto',
   'board.gauge.agentsPlain': '{running} agent al lavoro',
+  'board.liveWeight.checks': ' · di cui check pre-review {mem} (picco {peak})',
   'board.liveWeight.title': 'Misurato ora: {mem} (picco {peak}), CPU {cpu}, disco {disk}',
   'board.liveWeight.total': '{n} card in volo pesano {mem} (picco {peak}); misurarle costa {cost} della CPU',
   'board.gauge.details': 'Dettagli',

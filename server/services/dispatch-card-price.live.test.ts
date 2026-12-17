@@ -16,7 +16,7 @@ const NOW = 10_000_000;
 const AT = NOW - 60_000;
 
 function prices(o: {
-  live?: Record<string, { nowGB: number; peakGB: number }>;
+  live?: Record<string, { nowGB: number; peakGB: number; samples?: number }>;
   burst?: Record<string, number | null>;
   peaks?: number[];
   extra?: Partial<Parameters<typeof createCardPrices>[0]>;
@@ -27,7 +27,7 @@ function prices(o: {
     isCliRuntime: () => true,
     board: (id) => (id === "repo" ? REPO : null),
     taskOf: (id) => tasks[id],
-    liveGB: (id) => o.live?.[id] ?? null,
+    liveGB: (id) => { const l = o.live?.[id]; return l ? { samples: 5, ...l } : null; },
     burstGB: (id) => (o.burst && id in o.burst ? o.burst[id]! : null),
     ...o.extra,
   });
@@ -37,7 +37,7 @@ describe("reservedMemGB with live weights", () => {
   it("reserves the sum of the measured headrooms, not the 4 GB price per card", () => {
     const p = prices({
       live: { a: { nowGB: 0.5, peakGB: 0.6 }, b: { nowGB: 0.55, peakGB: 0.9 } },
-      burst: { a: 0, b: 0 },
+      burst: { a: 0.05, b: 0.05 },
     });
     // 0.1 + 0.35: with the fixed price this is 8.
     expect(p.reservedMemGB([["a", AT], ["b", AT]], NOW)).toBeCloseTo(0.45, 6);
@@ -54,8 +54,39 @@ describe("reservedMemGB with live weights", () => {
   });
 
   it("a card never read keeps its price: the conservative answer on the first beat", () => {
-    const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: 0 } });
+    const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: 0.05 } });
     expect(p.reservedMemGB([["a", AT], ["b", AT]], NOW)).toBeCloseTo(0.1 + 4, 6);
+  });
+});
+
+describe("a live reading is a measure only when it rests on enough readings", () => {
+  it("under three readings the card keeps its full price, whatever it shows", () => {
+    for (const samples of [1, 2]) {
+      const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6, samples } }, burst: { a: 0.05 } });
+      expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(4, 6);
+    }
+    const three = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6, samples: 3 } }, burst: { a: 0.05 } });
+    expect(three.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(0.1, 6);
+  });
+
+  it("a worktree board with no declared check never reserves zero after the first readings", () => {
+    const bare: CardPriceBoard = { dispatchUseWorktree: true, reviewChecks: [] };
+    const p = createCardPrices({
+      peaks: () => [], isCliRuntime: () => true, board: () => bare, taskOf: () => ({ projectId: "repo" }),
+      liveGB: () => ({ nowGB: 0.5, peakGB: 0.5, samples: 1 }), burstGB: () => null,
+    });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeGreaterThanOrEqual(4);
+    const measured = createCardPrices({
+      peaks: () => [], isCliRuntime: () => true, board: () => bare, taskOf: () => ({ projectId: "repo" }),
+      liveGB: () => ({ nowGB: 0.5, peakGB: 0.5, samples: 4 }), burstGB: () => null,
+    });
+    // Measured, no round recorded: the unknown burst is the card's price, never zero.
+    expect(measured.reservedMemGB([["a", AT]], NOW)).toBeGreaterThanOrEqual(4);
+  });
+
+  it("with no completed round the round in flight is the burst", () => {
+    const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: null }, extra: { ownPeakGB: () => 2.5 } });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(2.5, 6);
   });
 });
 
@@ -97,13 +128,13 @@ describe("the burst of a card whose local checks were never measured", () => {
     const p = createCardPrices({
       peaks: () => [], isCliRuntime: () => true, board: () => REPO,
       taskOf: () => { throw new Error("gone"); },
-      liveGB: () => ({ nowGB: 0.5, peakGB: 0.6 }), burstGB: () => null,
+      liveGB: () => ({ nowGB: 0.5, peakGB: 0.6, samples: 5 }), burstGB: () => null,
     });
     expect(p.reservedMemGB([["x", AT]], NOW)).toBeCloseTo(4, 6);
   });
 
   it("a measured reading with a zero peak is not a measurement", () => {
-    const p = prices({ live: { a: { nowGB: 0, peakGB: 0 } }, burst: { a: 0 } });
+    const p = prices({ live: { a: { nowGB: 0, peakGB: 0 } }, burst: { a: 0.05 } });
     expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(4, 6);
   });
 

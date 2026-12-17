@@ -42,6 +42,8 @@ export type { CardLiveWeight, SamplingCost };
 
 /** A finished card is still readable for this long: the dispatcher may close its run after the card left the table. */
 const FINISHED_KEPT_MS = 10 * 60_000;
+/** A reading older than this is not a measure of the card any more: the sampler stopped, and the admission falls back to its price. */
+export const LIVE_READING_MAX_AGE_MS = 2 * 60_000;
 /** Readings the cost is averaged over. */
 const COST_KEPT = 30;
 
@@ -93,9 +95,15 @@ export function createCardLiveWeights(deps: {
   const diskBytes = deps.diskBytes ?? procDiskBytes;
   const live = new Map<string, CardLiveWeight>();
   const finished = new Map<string, CardLiveWeight>();
+  /** The check tree of a card (its pre-review gates run under the server, not under the session): the ONE place a card's peaks live, next to the session's. */
+  const checks = new Map<string, { mb: number; peakMB: number }>();
   let prevDisk = new Map<number, { bytes: number; at: number }>();
   const costs: { cpuMs: number; at: number }[] = [];
 
+  const withChecks = (w: CardLiveWeight): CardLiveWeight => {
+    const c = checks.get(w.taskId);
+    return c ? { ...w, checkMB: Math.round(c.mb), checkPeakMB: Math.round(c.peakMB) } : w;
+  };
   const max = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
 
   return {
@@ -143,14 +151,56 @@ export function createCardLiveWeights(deps: {
       for (const [taskId, w] of finished) if (at - w.at > FINISHED_KEPT_MS) finished.delete(taskId);
     },
 
-    /** The card's live weight, or its last one for a while after it left; null = never measured. */
+    /**
+     * The card's weight for the ADMISSION: its reading on the last beats, null
+     * when it was never read or the reading is older than `LIVE_READING_MAX_AGE_MS`
+     * (the sampler stopped: the price list answers again).
+     */
     get(taskId: string): CardLiveWeight | null {
-      return live.get(taskId) ?? finished.get(taskId) ?? null;
+      const w = live.get(taskId);
+      if (!w || now() - w.at > LIVE_READING_MAX_AGE_MS) return null;
+      return withChecks(w);
     },
 
-    /** Every card measured on the last beat. */
+    /** The highest session memory the card ever showed, even after it left (the weight meter's reading); null = never read. */
+    lastPeakMB(taskId: string): number | null {
+      return (live.get(taskId) ?? finished.get(taskId))?.peakMB ?? null;
+    },
+
+    /** Every card measured on the last beat, with the memory of its check tree when one runs. */
     list(): CardLiveWeight[] {
-      return [...live.values()];
+      return [...live.values()].map(withChecks);
+    },
+
+    /**
+     * The footprint of the card's check tree right now, in MB; null when the
+     * round ended (a cut round leaves no peak, only a completed one is
+     * recorded in `card-memory-peaks.ts`).
+     */
+    noteCheckTree(taskId: string, mb: number | null): void {
+      if (!taskId) return;
+      if (mb === null || !Number.isFinite(mb) || mb <= 0) { checks.delete(taskId); return; }
+      checks.set(taskId, { mb, peakMB: Math.max(checks.get(taskId)?.peakMB ?? 0, mb) });
+    },
+
+    /** The footprint of the card's check tree right now, in MB; null = none running. */
+    checkTreeMB(taskId: string): number | null {
+      return checks.get(taskId)?.mb ?? null;
+    },
+
+    /** @internal Test seam. */
+    reset(): void {
+      live.clear(); finished.clear(); checks.clear(); prevDisk = new Map(); costs.length = 0;
+    },
+
+    /** The highest footprint the card's check tree showed in the round in flight, in MB; null = none running. */
+    checkPeakMB(taskId: string): number | null {
+      return checks.get(taskId)?.peakMB ?? null;
+    },
+
+    /** Every check tree running now, for the capacity reading. */
+    checkTrees(): { taskId: string; memMB: number; peakMB: number }[] {
+      return [...checks].map(([taskId, c]) => ({ taskId, memMB: Math.round(c.mb), peakMB: Math.round(c.peakMB) }));
     },
 
     /** The CPU time one reading took, as the sampler timed it. */

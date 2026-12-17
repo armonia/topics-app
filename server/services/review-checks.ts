@@ -33,7 +33,6 @@ import { cpus, loadavg } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/card-memory-peaks";
-import { heavyCheckQueue, type HeavyCheckQueue } from "./heavy-check-queue";
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
@@ -334,8 +333,6 @@ interface RunOpts {
   timeoutMs?: number;
   /** Iniettato dai test per non dipendere da processi veri. */
   spawn?: typeof runOne;
-  /** Where each check runs (`heavy-check-queue.ts`); injected by the tests, the server's queue otherwise. */
-  checkQueue?: Pick<HeavyCheckQueue, "route" | "record">;
   /** Chiamato dopo ogni comando: serve a mostrare l'avanzamento senza aspettare la fine. */
   onProgress?: (run: CheckRun, index: number, total: number) => void;
   signal?: AbortSignal;
@@ -484,14 +481,13 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   const env = { [TIME_SLACK_ENV]: String(slack) };
   if (slack > 1) console.log(`[review-checks] ${timeSlackNote(slack, load1, cores)}`);
   const waitForMemory = memoryWaiter(opts.memoryFloor, opts.signal);
-  const queue = opts.checkQueue ?? heavyCheckQueue;
   // THE ROUND'S MEMORY PEAK, which is what the admission gate prices one more
   // card at (`server/lib/card-memory-peaks.ts`). The commands run one after the
   // other, so the highest reading of any of them is the card's peak.
   let peakKB = 0;
   const onTreeKB = (kb: number) => {
     if (kb > peakKB) peakKB = kb;
-    if (opts.taskId) recordCardLiveTree(opts.taskId, (kb * 1024) / 1e9);
+    if (opts.taskId) recordCardLiveTree(opts.taskId, kb / 1024);
   };
   const roundStartedAt = Date.now();
   try {
@@ -502,20 +498,11 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
       throwIfStopping();
       throwIfInterrupted(opts.taskId);
       if (opts.signal?.aborted) break;
-      // Heavy checks go to the remote queue when one is configured; a check
-      // measured light here stays. Only a LOCAL run is a measure of the check.
-      const route = queue.route(check, opts.cwd);
-      if (route.where === "remote") console.log(`[review-checks] ${check.name}: remote queue (${route.reason})`);
-      let cmdPeakKB = 0;
-      const run1 = await exec(route.where === "remote" ? { ...check, cmd: route.cmd } : check, {
+      run = await exec(check, {
         cwd: opts.cwd, timeoutMs, signal: opts.signal, env, taskId: opts.taskId,
         roundStartedAt, commit: opts.commit,
-        sampleTreeKB: opts.sampleTreeKB, treeSampleMs: opts.treeSampleMs,
-        onTreeKB: (kb) => { if (kb > cmdPeakKB) cmdPeakKB = kb; onTreeKB(kb); },
+        sampleTreeKB: opts.sampleTreeKB, treeSampleMs: opts.treeSampleMs, onTreeKB,
       });
-      // The report keeps the declared command, not the queue's wrapper.
-      run = route.where === "remote" ? { ...run1, cmd: check.cmd } : run1;
-      if (route.where === "local" && run.ok && !opts.signal?.aborted) queue.record(check, cmdPeakKB > 0 ? cmdPeakKB / 1024 : null, run.ms);
     } finally {
       released();
     }
@@ -531,8 +518,8 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
     if (opts.taskId) recordCardLiveTree(opts.taskId, null);
   }
   // An aborted round measured a card cut in half: its peak would price the
-  // next agent low, so it is not recorded. KB to the gate's gigabytes (1e9).
-  if (opts.taskId && peakKB > 0 && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, (peakKB * 1024) / 1e9);
+  // next agent low, so it is not recorded. KB to the gate's gigabytes (one base with the live weight: 1024 MB per GB).
+  if (opts.taskId && peakKB > 0 && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, peakKB / (1024 * 1024));
   return runs;
 }
 

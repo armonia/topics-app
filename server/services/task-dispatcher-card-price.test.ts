@@ -672,12 +672,12 @@ describe("il peso misurato delle card sposta la riga della board", () => {
 describe("MACHINE-41: a card in flight reserves its measured headroom, not a price", () => {
   // A repo card is priced 4 GB (an empty price list). One is in flight and its
   // session was read at 0.5 GB with a peak of 0.6 GB, its checks measured to
-  // add nothing here (they go to the remote queue). The line for the second
+  // add 0.05 GB here. The line for the second
   // card is 6 + 4 + 0.1 = 10.1 GB; with the fixed price it was 6 + 4 + 4 = 14.
-  const measured = { nowGB: 0.5, peakGB: 0.6 };
+  const measured = { nowGB: 0.5, peakGB: 0.6, samples: 5 };
 
   it("starts the second card at 10.5 GB when the first one is measured", async () => {
-    const h = harness({ held: 10.5, cardLiveGB: (id) => (id === "first" ? measured : null), cardCheckBurstGB: () => 0 });
+    const h = harness({ held: 10.5, cardLiveGB: (id) => (id === "first" ? measured : null), cardCheckBurstGB: () => 0.05 });
     h.seed("first", REPO);
     await h.dispatch(REPO);
     expect(h.turns).toHaveLength(1);
