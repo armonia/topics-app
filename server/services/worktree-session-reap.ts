@@ -105,6 +105,14 @@ function liveOwner(db: Db, rowId: string, names: readonly string[], now: number)
   }
 }
 
+function registryRow(db: Db, names: readonly string[]): { id?: string; mode?: string } | null {
+  for (const n of names) {
+    const r = db.prepare("SELECT id, mode FROM worktrees WHERE abs_path = ? LIMIT 1").get(n) as { id?: string; mode?: string } | null;
+    if (r?.id) return r;
+  }
+  return null;
+}
+
 /** Reaps the worktree whose folder is (or contains) `cwd`, when it is safe. Never throws. */
 export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): Promise<SessionReapOutcome> {
   const log = deps.log ?? (() => {});
@@ -123,13 +131,8 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
     const roots = (deps.roots ?? [worktreeRootDir()]).flatMap((r) => [r, realOf(r)]);
     if (!names.some((n) => roots.some((r) => isInsideDir(n, r) && n !== r))) return keep("outside-root");
 
-    let row: { id?: string; mode?: string } | null = null;
-    try {
-      for (const n of names) {
-        row = deps.db.prepare("SELECT id, mode FROM worktrees WHERE abs_path = ? LIMIT 1").get(n) as typeof row;
-        if (row?.id) break;
-      }
-    } catch { return keep("registry-unreadable"); }
+    let row: { id?: string; mode?: string } | null;
+    try { row = registryRow(deps.db, names); } catch { return keep("registry-unreadable"); }
     if (!row?.id) return keep("not-registered");
     if (row.mode === "reuse") return keep("reuse-row");
     const now = deps.now ?? Date.now();
