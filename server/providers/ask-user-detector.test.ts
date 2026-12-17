@@ -248,3 +248,24 @@ describe("detectUserInputRequest — unknown tools pass through", () => {
     ).toBeNull();
   });
 });
+
+describe("detectUserInputRequest — the cards an option approves reach the panel (card be52a064)", () => {
+  test("approve_task_ids travel cleaned: strings only, trimmed, each once; absent when empty", () => {
+    const schema = detectUserInputRequest({
+      name: "mcp__topics__ask_user_question",
+      input: {
+        questions: [{
+          question: "Le mando su main?",
+          options: [
+            { label: "Sì, prosegui", approve_task_ids: [" t1 ", "t2", "t1", 7, ""] },
+            { label: "Non ancora", approve_task_ids: [] },
+          ],
+        }],
+      },
+    });
+    expect(schema?.kind).toBe("questions");
+    const options = schema?.kind === "questions" ? schema.questions[0]!.options : [];
+    expect(options[0]!.approve_task_ids).toEqual(["t1", "t2"]);
+    expect("approve_task_ids" in options[1]!).toBe(false);
+  });
+});
