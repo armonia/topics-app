@@ -135,7 +135,7 @@ const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve i
 const REASON_UNPARSED = "comando con rm che non si riesce ad analizzare";
 
 /** Variables a target may start with, resolved from the environment the agent's shell inherits. */
-const KNOWN_VARS = new Set(["HOME", "TMPDIR", "TMP"]);
+const RESOLVED_VARIABLES = new Set(["HOME", "TMPDIR", "TMP"]);
 /** Interpreters that run a string or their stdin as shell code. */
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 /** Commands that feed rm targets nobody wrote in the command line. */
@@ -144,7 +144,6 @@ const TARGET_FEEDERS = new Set(["xargs", "find", "parallel"]);
 const TEXT_ONLY = new Set(["echo", "printf", "grep", "rg"]);
 /** rm options that remove nothing more than plain `rm` does. */
 const HARMLESS_LONG = ["interactive", "verbose", "dir", "one-file-system", "preserve-root", "help", "version"];
-const HARMFUL_LONG = ["recursive", "force", "no-preserve-root"];
 const HARMLESS_SHORT = /^-[idvI]+$/;
 
 type ShellState = {
@@ -157,7 +156,7 @@ type ShellState = {
 };
 
 function envValue(name: string, state: ShellState): string | null {
-  if (state.envTainted || !KNOWN_VARS.has(name)) return null;
+  if (state.envTainted || !RESOLVED_VARIABLES.has(name)) return null;
   const value = name === "HOME" ? process.env.HOME ?? homedir() : process.env[name];
   return value && isAbsolute(value) ? value : null;
 }
@@ -280,9 +279,10 @@ function isRootOrHome(target: string, cwd: string | null): boolean {
 /** Whether an rm option removes more than plain `rm` would: recursive, forced, or unknown. */
 function harmfulOption(option: string): boolean {
   if (!option.startsWith("--")) return !HARMLESS_SHORT.test(option);
-  // GNU accepts any unambiguous prefix of a long option: `--rec` is `--recursive`.
+  // GNU accepts any unambiguous prefix of a long option (`--rec` is `--recursive`), so a
+  // name is harmless only when it can be nothing but a harmless option.
   const name = option.slice(2).split("=")[0]!;
-  return !HARMLESS_LONG.some((o) => o.startsWith(name)) || HARMFUL_LONG.some((o) => o.startsWith(name));
+  return !HARMLESS_LONG.some((o) => o.startsWith(name));
 }
 
 /**

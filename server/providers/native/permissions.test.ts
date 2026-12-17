@@ -259,6 +259,8 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       "rm -Rv ~/Projects",
       "rm --no-preserve-root -r /",
       "rm -x ~/Projects",
+      "rm -vR ~/Projects",
+      "rm -rf /home/x/tmp/y",
     ]) {
       expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
     }
@@ -321,6 +323,10 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       "find ~/Projects -exec rm -rf {} \\;",
       "bash -c 'rm -rf ~/Projects'",
       "sh -ec 'rm -rf ~/Projects'",
+      "zsh -c 'rm -rf ~/Projects'",
+      "dash -c 'rm -rf ~/Projects'",
+      "ksh -c 'rm -rf ~/Projects'",
+      "parallel rm -rf ::: a b",
       'eval "rm -rf ~"',
       "eval $CMD rm",
       "echo 'rm -rf ~' | sh",
@@ -384,6 +390,13 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       "/bin/rm -rf /tmp/x",
       "rm -i notes.txt",
       "rm -v notes.txt",
+      "rm -vI notes.txt",
+      "rm --interactive --verbose --dir --one-file-system --preserve-root notes.txt",
+      "rm --help",
+      "rm --version",
+      "printf 'rm -rf ~'",
+      "grep -r 'rm -rf' .",
+      "rg rm -rf",
       "rm",
     ]) {
       expect(allowed(cmd, inTurn), `must pass: ${cmd}`).toBe(true);
@@ -397,6 +410,9 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       expect(allowed('rm -rf "$TMPDIR/x"', { cwd: "/home/x" })).toBe(true);
       expect(allowed("rm -rf ${TMPDIR}/x", { cwd: "/home/x" })).toBe(true);
       expect(allowed("rm -rf '$TMPDIR/x'", { cwd: "/home/x" })).toBe(false);
+      process.env.TMP = "/tmp/agent-tmp";
+      expect(allowed("rm -rf $TMP/x", { cwd: "/home/x" })).toBe(true);
+      delete process.env.TMP;
       delete process.env.TMPDIR;
       // Unset, `$TMPDIR/x` is `/x`: never the temp folder.
       expect(allowed("rm -rf $TMPDIR/x", { cwd: "/home/x" })).toBe(false);
