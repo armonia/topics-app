@@ -221,6 +221,15 @@ export const chatApi = {
     }
   },
 
+  /**
+   * The cards an `ask_user_question` option approves, with the verdict the answer will apply: the
+   * panel names them under the option before the click (card be52a064).
+   */
+  async approvableCards(sessionKey: string, ids: string[], signal?: AbortSignal): Promise<{ cards: import('../../../shared/types').ApprovableCardView[] }> {
+    const q = new URLSearchParams({ sessionKey, ids: ids.join(',') });
+    return await request<{ cards: import('../../../shared/types').ApprovableCardView[] }>(`/chat/approvable-cards?${q.toString()}`, { signal });
+  },
+
   async toolResponse(
     sessionKey: string,
     toolCallId: string,

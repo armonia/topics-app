@@ -10,6 +10,7 @@ import { Select } from '../Shared/Select';
 import { OptionImage, QuestionImages } from './AskImages';
 import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
+import { AskApprovedCards } from './AskApprovedCards';
 
 /** Extract a human-readable message from a rejected submit. `onSubmit`
  *  rejects with `{ status, message }` on HTTP errors, but a thrown Error or
@@ -41,6 +42,11 @@ interface Props {
    * from a trimmed copy would offer a truncated plan for approval.
    */
   planText?: string;
+  /**
+   * The chat that asked: the cards an option approves (`approve_task_ids`) are read for it and
+   * listed under the option. Without it the ids are not resolved and nothing is listed.
+   */
+  sessionKey?: string;
 }
 
 /**
@@ -57,7 +63,7 @@ interface Props {
  * agent) is severe, so every branch is straightforward and tested
  * separately.
  */
-export function ToolInputForm({ schema, onSubmit, toolCallId, planText }: Props) {
+export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionKey }: Props) {
   const tr = useT();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +105,7 @@ export function ToolInputForm({ schema, onSubmit, toolCallId, planText }: Props)
       <QuestionsForm
         questions={schema.questions}
         toolCallId={toolCallId}
+        sessionKey={sessionKey}
         planText={planText}
         submitting={submitting}
         error={error}
@@ -151,10 +158,11 @@ const OTHER_LABEL_KEY = 'ask.other';
 // already given needs the same clean label.
 
 function QuestionsForm({
-  questions, toolCallId, submitting, error, onSubmit, planText,
+  questions, toolCallId, submitting, error, onSubmit, planText, sessionKey,
 }: {
   questions: AskUserQuestionItem[];
   toolCallId: string;
+  sessionKey?: string;
   submitting: boolean;
   error: string | null;
   onSubmit: (response: ToolUserResponse) => Promise<void>;
@@ -385,7 +393,8 @@ function QuestionsForm({
                 const showRec = rec.isRecommended && !already;
                 if (showRec) already = true;
                 return (
-              <label key={`${toolCallId}-q-${qIdx}-o-${oIdx}`} className="flex items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+              <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`}>
+              <label className="flex items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
                 <input
                   type={inputType}
                   name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
@@ -416,6 +425,13 @@ function QuestionsForm({
                   {opt.image && <OptionImage image={opt.image} label={rec.label} />}
                 </div>
               </label>
+              {/* Outside the label: following a card's link must not pick the option. */}
+              {sessionKey && opt.approve_task_ids && opt.approve_task_ids.length > 0 && (
+                <div className="pl-7 pr-1.5 pb-1">
+                  <AskApprovedCards sessionKey={sessionKey} taskIds={opt.approve_task_ids} />
+                </div>
+              )}
+              </div>
                 );
               });
             })()}
