@@ -1,0 +1,423 @@
+{
+  "change": "usability-polish-chat-sidebar",
+  "note": "Registro delle segnalazioni (proposta spec-flow D24, regola U12). 'after' si riempie con la prova a 375 e 1440 quando la sottocard consegna.",
+  "reports": [
+    {
+      "id": "attilio-2026-12-17-P1",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Testata del turno in chat: nome del modello impaginato male, poche informazioni. Non si capisce cos'era il turno, quale agente, quanto ci ha messo.",
+      "closedBy": [
+        "CHAT-USAB-01"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P1",
+        "tavola-375.png#P1"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P2",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Comandi di shell impaginati al top. All'hover sul comando, una spiegazione tipo IntelliSense; all'hover su un file, l'anteprima del contenuto e le azioni «vai alla cartella» e «apri».",
+      "closedBy": [
+        "CHAT-USAB-02",
+        "CHAT-USAB-03"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P2"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P3",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Il ragionamento si mostra subito, non chiuso, a sinistra; il tasto «originale» solo all'hover.",
+      "closedBy": [
+        "CHAT-USAB-04"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P3"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P4",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "La barra tipo «4m ago · 0…» non fissa, solo all'hover.",
+      "closedBy": [
+        "CHAT-USAB-05"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P4"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P5",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "«Stima rivista»: invece del testo, prima → dopo, più il progresso attuale rispetto alla stima.",
+      "closedBy": [
+        "LAYOUT-USAB-01"
+      ],
+      "status": "specified",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P6",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Sotto-agenti: informazioni utili, come la linea, non solo il numero di token.",
+      "closedBy": [
+        "CHAT-USAB-07"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P6"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P7",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Modifica dei file «rispetto a cosa?»: oggi mostra «1 file da /tmp/notte» e non si capisce se è da unire o cosa.",
+      "closedBy": [
+        "CHAT-USAB-08"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P7",
+        "tavola-375.png#P7"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P8",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Titolo della tab che si adatta in modo intelligente invece di essere compresso nella larghezza fissa.",
+      "closedBy": [
+        "LAYOUT-USAB-02"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P8",
+        "tavola-375.png#P8"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P9",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Sotto-livelli: breadcrumb interattivo in alto come VS Code, uniformato al file explorer.",
+      "closedBy": [
+        "LAYOUT-USAB-03"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P9"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P10",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Aprire un file torna a essere una tab, anche dalla sidebar, come i processi.",
+      "closedBy": [
+        "FILES-USAB-01"
+      ],
+      "status": "specified",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P11",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Git, processi e file segnati sulle tab quando c'è spazio, come l'uso del budget (es. 1%/30%).",
+      "closedBy": [
+        "LAYOUT-USAB-04"
+      ],
+      "status": "specified",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P12",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "I tre pulsanti in colonna in alto nella sidebar (automazioni, agenti, board) impaginati bene: segnalato prima e perso.",
+      "closedBy": [
+        "LAYOUT-USAB-05"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P12",
+        "tavola-375.png#P12"
+      ],
+      "after": []
+    },
+    {
+      "id": "attilio-2026-12-17-P13",
+      "date": "2026-12-17",
+      "source": "Attilio (via card bc16fce8)",
+      "text": "Margine, bordo e conteggio della tab parent.",
+      "closedBy": [],
+      "status": "elsewhere",
+      "before": [],
+      "after": [],
+      "openCard": "165d3ac3"
+    },
+    {
+      "id": "attilio-2026-12-17-P14",
+      "date": "2026-12-17",
+      "source": "Attilio (via regia, commento sulla card bc16fce8)",
+      "text": "Nella tab board per progetto si potrebbero vedere anche lì i numeri per stato.",
+      "closedBy": [
+        "LAYOUT-USAB-10"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#P14",
+        "tavola-375.png#P14"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D1",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Il primo clic su «N azioni» va perso: la bolla si rimonta",
+      "closedBy": [
+        "CHAT-USAB-09"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D1"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D2",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Lingua mista in chat",
+      "closedBy": [
+        "CHAT-USAB-10"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D2"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D3",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Due durate diverse per lo stesso turno",
+      "closedBy": [
+        "CHAT-USAB-11"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D3"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D4",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Toolbar del messaggio sopra la testata del turno",
+      "closedBy": [
+        "CHAT-USAB-12"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D4"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D5",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Gruppo di azioni annidato",
+      "closedBy": [
+        "CHAT-USAB-13"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D5"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D6",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Riepilogo file che si apre verso l'alto",
+      "closedBy": [
+        "CHAT-USAB-14"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D6"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D7",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "A 375 durata e costo tagliati",
+      "closedBy": [
+        "CHAT-USAB-15"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-375.png#D7"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D8",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "A 375 «vai in fondo» copre il testo",
+      "closedBy": [
+        "CHAT-USAB-16"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-375.png#D8"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D9",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "A 375 composer su due righe e modello troncato",
+      "closedBy": [
+        "CHAT-USAB-17"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-375.png#D9"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D10",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Numeri senza etichetta",
+      "closedBy": [
+        "CHAT-USAB-18"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D10"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D11",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "A 375 titolo sotto il pulsante della sidebar",
+      "closedBy": [
+        "LAYOUT-USAB-06"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-375.png#D11"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D12",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Con i File aperti la testata mostra la cartella al posto del topic",
+      "closedBy": [
+        "LAYOUT-USAB-07"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D12"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D14",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Ora della sidebar fuori dalla riga del titolo",
+      "closedBy": [
+        "LAYOUT-USAB-08"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D14"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D15",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (card bc16fce8)",
+      "text": "Sotto-argomento staccato dal genitore nella sidebar",
+      "closedBy": [
+        "LAYOUT-USAB-09"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D15"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D16",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (board di progetto, punto 14)",
+      "text": "Board di progetto con il filtro «Per te»: la colonna Todo dice 0 mentre il progetto ha 4 card da fare, e il conteggio non dice che è filtrato.",
+      "closedBy": [
+        "LAYOUT-USAB-11"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-1440.png#D16"
+      ],
+      "after": []
+    },
+    {
+      "id": "pass-2026-12-17-D17",
+      "date": "2026-12-17",
+      "source": "passata sull'app vera (board di progetto, punto 14)",
+      "text": "Board a 375: il filtro «Progetto» è tagliato al bordo destro («Proge…»).",
+      "closedBy": [
+        "LAYOUT-USAB-12"
+      ],
+      "status": "specified",
+      "before": [
+        "tavola-375.png#D17"
+      ],
+      "after": []
+    }
+  ]
+}
