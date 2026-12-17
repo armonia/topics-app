@@ -139,6 +139,8 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     );
     // i thread aperti per un discorso nuovo (threads.rs, 09/11)
     crate::threads::init(&c);
+    // the owner's Discord mentions, read by local apps (mentions.rs)
+    crate::mentions::init(&c);
     crate::card_reply::init(&c)?;
     Ok(Arc::new(Mutex::new(c)))
 }
