@@ -1,0 +1,75 @@
+{
+  "platform": "linux",
+  "reader": "linux",
+  "bun": "1.4.4",
+  "rest": {
+    "bareBunMB": 14.5,
+    "turnHostGraphMB": 45
+  },
+  "parallel": [
+    {
+      "cards": 1,
+      "sumMB": 45,
+      "freeDropMB": 14
+    },
+    {
+      "cards": 2,
+      "sumMB": 91,
+      "freeDropMB": 28
+    },
+    {
+      "cards": 3,
+      "sumMB": 136,
+      "freeDropMB": 49
+    },
+    {
+      "cards": 4,
+      "sumMB": 182,
+      "freeDropMB": 65
+    }
+  ],
+  "sampler": {
+    "everyMs": 10000,
+    "lastMs": 5.1,
+    "p50Ms": 2.9,
+    "cpuSharePct": 0.03,
+    "pidsRead": 90,
+    "platform": "linux",
+    "cardsSeen": 4,
+    "perCardMB": [
+      46,
+      46,
+      45,
+      45
+    ]
+  },
+  "check": {
+    "psBefore": [
+      "3794  3760 46128 bun"
+    ],
+    "psDuring": [
+      "3794  3760 46128 bun",
+      "3864  3760 426408 bun"
+    ],
+    "samplerDuring": {
+      "taskId": "card-0",
+      "procs": 2,
+      "memMB": 461,
+      "cpuPct": 7,
+      "diskReadKBs": 0,
+      "diskWriteKBs": 1,
+      "top": [
+        {
+          "pid": 3864,
+          "name": "bun",
+          "memMB": 416
+        },
+        {
+          "pid": 3794,
+          "name": "bun",
+          "memMB": 45
+        }
+      ]
+    }
+  }
+}

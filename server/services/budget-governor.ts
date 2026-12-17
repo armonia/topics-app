@@ -37,6 +37,8 @@ export interface FreezableRun {
   pid: number;
   /** The check's name ("lint", "typecheck"): it goes in the log line. */
   name: string;
+  /** The command line, when the run is a declared check: the test queue reads its measured peak by it. */
+  cmd?: string;
   /** The card this run belongs to, when there is one: the note goes there. */
   taskId?: string;
   startedAt: number;

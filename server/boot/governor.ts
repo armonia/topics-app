@@ -17,6 +17,8 @@ import { governorRead } from "../services/dispatch-capacity";
 import { formatMemorySignalLine } from "../services/mem-signal";
 import { fleetLoadSync, getFleetUsage, registerFleetProjectSource, procFootprintKB, procResidentKB, registeredFleetSocketPaths } from "../lib/fleet-usage";
 import { treeFootprintKB } from "../lib/card-memory-peaks";
+import { startCardResourceSampler } from "../services/card-resources";
+import { taskOfWorktree } from "../services/worktree-task-of";
 import { machineCores } from "../lib/machine-cores";
 import { createBudgetGovernor, freezableRuns, liveCheckTreeGB, setActiveBudgetGovernor, signalProcessTree } from "../services/budget-governor";
 import { createSwapBrake, killCheckTree } from "../services/review-checks-brakes";
@@ -34,6 +36,24 @@ export function bootGovernor(scope: AfterListen) {
   const { broadcastToAll, claudeSessionTracker, ctx, db, delegatedRevocations, dispatcherSvc, memSignal, memoryOwners, memoryPressureSignal, recordDispatchMemoryHistory, swapFreezeLedger, taskDispatcher, turniInVolo } = scope;
   // Foreign processes are pinned on a project by cwd (measure only, see fleet-summary).
   registerFleetProjectSource(() => ctx.projectStore.list().map((p) => p.path));
+  // EVERY CARD'S PROCESSES, WITH OR WITHOUT A CHECK: memory, CPU and disk of the
+  // processes standing in each worktree, one machine-wide sample every ten
+  // seconds, its own cost measured (`services/card-resources.ts`). The worktree
+  // to card map is read once a minute: cards change worktree far less often.
+  let worktreeCards: { absPath: string; taskId: string | null }[] = [];
+  let worktreeCardsAt = 0;
+  startCardResourceSampler(() => {
+    const now = Date.now();
+    if (now - worktreeCardsAt < 60_000) return worktreeCards;
+    worktreeCardsAt = now;
+    try {
+      worktreeCards = ctx.worktreeStore.list().map((w) => {
+        const owner = taskOfWorktree(ctx.db, w.id);
+        return { absPath: w.absPath, taskId: owner.taskId };
+      });
+    } catch { /* keep the previous map */ }
+    return worktreeCards;
+  });
   // Task auto-dispatch reconciliation: on boot, requeue any in-progress task whose
   // agent turn died with the previous process; then poll to fill free slots on
   // boards with auto_dispatch on (also the safety net if a →todo hook is missed).

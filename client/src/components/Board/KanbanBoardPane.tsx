@@ -24,6 +24,7 @@ import { Archive, ChevronRight, Music4, Settings } from 'lucide-react';
 import type { Topic, WSMessage } from '../../types';
 import { Menu } from '../Shared/Menu';
 import { BrakeChip } from './BrakeChip';
+import { TestQueueChip } from './TestQueueChip';
 import { useTaskModelCatalog } from '../../hooks/useTaskModelCatalog';
 import { currentTaskTarget, reflectTaskOpen, reflectTaskClose, reflectTaskFocus, subscribePopstateTask } from '../../lib/openTaskLink';
 import { useTaskDeepLink } from './useTaskDeepLink';
@@ -1330,6 +1331,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           )}
           {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
           <span className="hidden sm:contents"><BrakeChip /></span>
+          {/* The weight of the heavy-check queue: running here, or waiting on CI. */}
+          <span className="hidden sm:contents"><TestQueueChip /></span>
           {/* On EVERY board, project or not. Without a project there are no
               per-board rows, but the machine-wide cap still applies here — and
               gating this button on `hasProject` is what left the general board
