@@ -15,8 +15,8 @@ import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/
 import { AGENT_ASSIGNEE, CAUSE_TEXT, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 import { homedir } from "node:os";
-import { availableMemGB, DISPATCH_MEM_FLOOR_GB, freeDiskGB } from "./dispatch-capacity";
-import { resolveWorktreeDiskFloorGb } from "./app-settings";
+import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB, freeDiskGB } from "./dispatch-capacity";
+import { resolveAgentRuntime, resolveWorktreeDiskFloorGb } from "./app-settings";
 import { gateAutomationCard } from "./card-dedupe";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
 
@@ -78,12 +78,23 @@ export function cureDepsOf(
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
-    resourceFloorActive: () => {
-      const disk = freeDiskGB(homedir());
-      const mem = availableMemGB();
-      return (disk != null && disk < resolveWorktreeDiskFloorGb()) || (mem != null && mem < DISPATCH_MEM_FLOOR_GB);
-    },
+    resourceFloorActive: () => resourceFloorActiveNow(),
   };
+}
+
+/**
+ * Is a machine floor holding cards right now? The memory floor is the one the
+ * dispatcher applies for the runtime in force: 12 GB when agents are CLI
+ * processes, 6 GB native. A fixed 12 read "floor active" on a native machine with
+ * 8 GB free, where the dispatcher was admitting.
+ */
+export function resourceFloorActiveNow(read: {
+  diskGB?: () => number | null; memGB?: () => number | null; diskFloorGB?: () => number; runtime?: () => string;
+} = {}): boolean {
+  const disk = (read.diskGB ?? (() => freeDiskGB(homedir())))();
+  const mem = (read.memGB ?? (() => availableMemGB()))();
+  const memFloor = (read.runtime ?? resolveAgentRuntime)() === "cli" ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB;
+  return (disk != null && disk < (read.diskFloorGB ?? resolveWorktreeDiskFloorGb)()) || (mem != null && mem < memFloor);
 }
 
 interface CardState {
