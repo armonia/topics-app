@@ -38,3 +38,6 @@ merge_group: verdict step Red when a blocking job failed or was cancelled change
 push: verdict step Red when a blocking job failed or was cancelled changed
 merge_group: gates step Click-to-ink budget (spec-flow check-perf) runs differently
 push: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+# unit-scope no longer waits for changes (card e76100eb): it runs only on pull_request, skipped on the queue and on push before and after.
+merge_group: unit-scope waits for other jobs
+push: unit-scope waits for other jobs
