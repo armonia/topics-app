@@ -55,14 +55,17 @@ describe("land attribution gate", () => {
     }
   }, TIMEOUT);
 
-  test("a branch authored by someone other than the repo identity is refused", async () => {
-    const repo = repoWithBranch("add work", "Claude <claude@example.test>");
+  test("a branch authored by a foreign identity lands re-signed with the repo identity, same tree, no trailer", async () => {
+    const repo = repoWithBranch("add work", "Claude <noreply@anthropic.com>");
     try {
+      const tree = git(repo, "rev-parse", "topics/feature^{tree}");
       const res = await land(repo).tryMerge("t-2", "Feature");
-      expect(res.status).toBe("skipped");
-      if (res.status !== "skipped") return;
-      expect(res.code).toBe("attribution");
-      expect(res.reason).toContain("autore");
+      expect(res.status).toBe("merged");
+      expect(git(repo, "rev-parse", "main^{tree}")).toBe(tree);
+      const log = git(repo, "log", "--format=%an <%ae>%n%B", "main");
+      expect(log).not.toContain("anthropic");
+      expect(log.toLowerCase()).not.toContain("co-authored-by");
+      expect(git(repo, "log", "-1", "--format=%ae", "topics/feature")).toBe("owner@example.test");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

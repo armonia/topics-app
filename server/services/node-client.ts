@@ -171,6 +171,12 @@ export interface CreateRunBody {
    * way `BundleResult` brings the delivery back.
    */
   branchBundle?: string;
+  /**
+   * The identity the origin checkout signs commits with. A lane that cannot read
+   * it from a hook (the Claude cloud) is told it in its instructions, so its
+   * commits already carry it and the land has nothing to correct.
+   */
+  gitIdentity?: { name: string; email: string };
   /** The ORIGIN project is paused by its quota limit: the node starts nothing for it. */
   originPaused?: boolean;
 }
