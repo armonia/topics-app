@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { dispatchTopicIsLive } from "./dispatch-topic-live";
 
+/**
+ * @covers KANBAN-10
+ */
 describe("dispatchTopicIsLive", () => {
   it("counts a missing topic as gone", () => {
     expect(dispatchTopicIsLive(null)).toBe(false);
