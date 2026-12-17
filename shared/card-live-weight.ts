@@ -33,3 +33,17 @@ export interface CardLiveWeightsAnswer {
   /** The sampling interval, in ms (the dispatcher's beat). */
   intervalMs: number;
 }
+
+/** What one card's check tree holds on this machine right now, as the capacity reading carries it. */
+export interface CardMemWeight {
+  taskId: string;
+  /** Resident footprint of the card's process tree now, in MB. */
+  memMB: number;
+  /** Highest footprint seen on this card, in MB. */
+  peakMB: number;
+}
+
+/** The capacity reading as it travels: the memory of each measured card. */
+export interface WithCardWeights {
+  cardWeights?: CardMemWeight[];
+}

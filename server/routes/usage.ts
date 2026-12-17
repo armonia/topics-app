@@ -127,7 +127,7 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
     }
 
     // GET /api/usage/live-weights: what every card in flight weighs, measured
-    // on the dispatcher's beat, and the CPU that measuring costs (MACHINE-41).
+    // on the dispatcher's beat, and the CPU that measuring costs (MACHINE-44).
     if (method === "GET" && pathname === "/api/usage/live-weights") {
       const body: CardLiveWeightsAnswer = { cards: cardLiveWeights.list(), cost: cardLiveWeights.cost(cpus().length || 1), intervalMs: 10_000 };
       return json(body);

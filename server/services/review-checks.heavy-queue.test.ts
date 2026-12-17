@@ -4,7 +4,7 @@
  * The queue command is a stub that records what it was handed; the check's
  * own command would leave a file behind if it ran on this machine.
  *
- * @covers MACHINE-40
+ * @covers MACHINE-43
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

@@ -23,7 +23,7 @@
  * fed an injected two-minute reading.
  *
  * @covers KANBAN-75
- * @covers MACHINE-38
+ * @covers MACHINE-41
  */
 import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -96,6 +96,8 @@ interface HarnessOptions {
   cardLiveGB?: DispatcherDeps["cardLiveGB"];
   /** The measured local burst of a card's checks; unknown by default. */
   cardCheckBurstGB?: DispatcherDeps["cardCheckBurstGB"];
+  /** Measured peaks (GB) of past cards, machine wide; absent = none measured. */
+  measuredCardPeaksGB?: () => number[];
 }
 
 function harness(o: HarnessOptions) {
@@ -132,6 +134,7 @@ function harness(o: HarnessOptions) {
     ...(o.deliveryLanded ? { deliveryLanded: o.deliveryLanded } : {}),
     ...(o.cardLiveGB ? { cardLiveGB: o.cardLiveGB } : {}),
     ...(o.cardCheckBurstGB ? { cardCheckBurstGB: o.cardCheckBurstGB } : {}),
+    ...(o.measuredCardPeaksGB ? { measuredCardPeaksGB: o.measuredCardPeaksGB } : {}),
     ...(o.budget ? { budgetSample: () => o.budget!, agentCostSamples: () => [1, 1, 1] } : {}),
     graceMs: 0,
     retryBackoffMs: 0,
@@ -666,7 +669,7 @@ describe("il peso misurato delle card sposta la riga della board", () => {
   });
 });
 
-describe("MACHINE-38: a card in flight reserves its measured headroom, not a price", () => {
+describe("MACHINE-41: a card in flight reserves its measured headroom, not a price", () => {
   // A repo card is priced 4 GB (an empty price list). One is in flight and its
   // session was read at 0.5 GB with a peak of 0.6 GB, its checks measured to
   // add nothing here (they go to the remote queue). The line for the second
@@ -711,5 +714,30 @@ describe("MACHINE-38: a card in flight reserves its measured headroom, not a pri
     h.setHeld(11.5);
     await h.dispatch(REPO);
     expect(h.task("second").status).toBe("in_progress");
+  });
+});
+
+describe("machine-wide measured peaks price the standard card", () => {
+  /**
+   * @covers MACHINE-37
+   */
+  it("MACHINE-37: with three measured peaks a worktree board starts more cards than with the 4 GB list price", async () => {
+    // Same free memory (8.5 GB), same queue of worktree cards.
+    // Measured 1 GB line: 6 + 1 + 1 = 8 GB. List price line: 6 + 4 + 4 = 14 GB.
+    const started = async (measuredCardPeaksGB: () => number[]) => {
+      const h = harness({ held: 8.5, measuredCardPeaksGB });
+      h.seed("first", REPO);
+      await h.dispatch(REPO);
+      h.seed("second", REPO);
+      await h.dispatch(REPO);
+      return h.turns.length;
+    };
+
+    const measured = await started(() => [1, 1, 1]);
+    const listed = await started(() => []);
+
+    expect(measured).toBe(2);
+    expect(listed).toBe(1);
+    expect(measured).toBeGreaterThan(listed);
   });
 });

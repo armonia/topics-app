@@ -18,7 +18,8 @@ import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
 import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
-import { cardLiveTreeGB, cardMemPeakGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { resolveAppDataDir } from "../lib/data-dir";
+import { loadCardPeaksFile, cardLiveTreeGB, cardMemPeakGB, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
 import { cardLiveWeights } from "../lib/card-live-weight";
 import { heavyCheckQueue } from "../services/heavy-check-queue";
 import { machineCores } from "../lib/machine-cores";
@@ -65,6 +66,8 @@ import { decodeCol } from "../../shared/message-blob";
 const projectSlugs = new Map<string, string>();
 
 export function bootDispatcher(scope: AfterHeadlessTurns) {
+  // The measured card peaks survive a restart: without this the gate prices from the list again after every boot.
+  loadCardPeaksFile(join(resolveAppDataDir(), "card-memory-peaks.json"));
   const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
   persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));
@@ -209,7 +212,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     cardLiveTreeGB,
     // The live weight of the card's session (sampled on the governor's beat)
     // and the burst its local checks are measured to add: the admission's
-    // reserve is these two measures, not a price (MACHINE-38).
+    // reserve is these two measures, not a price (MACHINE-41).
     cardLiveGB: (taskId) => {
       const w = cardLiveWeights.get(taskId);
       return w ? { nowGB: w.memMB / 1024, peakGB: w.peakMB / 1024 } : null;
@@ -220,6 +223,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const burst = heavyCheckQueue.localBurstGB(board?.reviewChecks ?? []);
       return burst ?? cardMemPeakGB(taskId);
     },
+    cardObservedPeakGB,
+    measuredCardPeaksGB,
     ...dispatchMemoryInputs,
     // Corse di check pre-review in volo: ogni barra vale uno slot nel freno.
     // Letto dalla closure: il checksGate nasce dentro `createTasksRouter`, che e'

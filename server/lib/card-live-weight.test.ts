@@ -1,7 +1,7 @@
 /**
  * THE LIVE WEIGHT LEDGER: memory, CPU and disk per card, and what measuring costs.
  *
- * @covers MACHINE-37
+ * @covers MACHINE-40
  */
 import { describe, it, expect } from "bun:test";
 import { createCardLiveWeights } from "./card-live-weight";

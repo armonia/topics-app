@@ -254,7 +254,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
                 </p>
               )}
               {mem && <p className="tabular-nums" data-testid="dispatch-load-memory">{tr('board.gauge.memLine', mem)}</p>}
-              {/* What the cards in flight weigh, measured, and what measuring costs (MACHINE-41). */}
+              {/* What the cards in flight weigh, measured, and what measuring costs (MACHINE-44). */}
               {liveTotal && live && (
                 <p className="tabular-nums" data-testid="dispatch-load-live-weight">
                   {tr('board.liveWeight.total', {

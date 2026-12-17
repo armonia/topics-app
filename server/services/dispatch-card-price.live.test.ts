@@ -6,7 +6,7 @@
  * sampler (`card-live-weight.ts`) reserves max(peak - now, local check burst):
  * what it holds now is already out of the kernel's available memory.
  *
- * @covers MACHINE-38
+ * @covers MACHINE-41
  */
 import { describe, it, expect } from "bun:test";
 import { createCardPrices, type CardPriceBoard, type CardPriceTask } from "./dispatch-card-price";

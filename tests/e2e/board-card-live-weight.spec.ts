@@ -8,7 +8,7 @@
  * exact). The row's chip and the gauge's "Details" line are both read, and the
  * row is screenshotted for the card's preview.
  *
- * @covers MACHINE-41
+ * @covers MACHINE-44
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";

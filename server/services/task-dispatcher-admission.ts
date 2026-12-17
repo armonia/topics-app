@@ -81,6 +81,8 @@ export function createAdmission(ctx: DispatcherCtx) {
     observedGB: (taskId) => deps.cardLiveTreeGB?.(taskId) ?? null,
     liveGB: (taskId) => deps.cardLiveGB?.(taskId) ?? null,
     burstGB: (taskId) => deps.cardCheckBurstGB?.(taskId) ?? null,
+    ownPeakGB: (taskId) => deps.cardObservedPeakGB?.(taskId) ?? null,
+    measuredPeaks: () => deps.measuredCardPeaksGB?.() ?? [],
   });
   function agentMemPrice(projectId?: string | null): number {
     return cardPrices.priceFor(projectId);

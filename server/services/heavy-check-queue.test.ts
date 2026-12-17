@@ -1,7 +1,7 @@
 /**
  * HEAVY CHECKS GO TO THE REMOTE QUEUE; ONLY THE MEASURED-LIGHT ONES STAY.
  *
- * @covers MACHINE-39
+ * @covers MACHINE-42
  */
 import { describe, it, expect } from "bun:test";
 import { createHeavyCheckQueue, heavyCheckQueueConfig } from "./heavy-check-queue";

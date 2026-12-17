@@ -4,7 +4,7 @@ import { useCardLiveWeight } from '../../state/cardLiveWeights';
 import { STATUS_GLYPH_PX } from '../../lib/board';
 import { fmtMem, fmtRate, liveWeightLabel } from './liveWeight';
 
-/** What the card in progress weighs on this machine now, measured (MACHINE-41). Nothing while unread. */
+/** What the card in progress weighs on this machine now, measured (MACHINE-44). Nothing while unread. */
 export function CardLiveWeightChip({ taskId }: { taskId: string }) {
   const tr = useT();
   const w = useCardLiveWeight(taskId);

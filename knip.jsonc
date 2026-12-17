@@ -256,7 +256,7 @@
         // guarda cosa risponde il tetto automatico. Si lancia a mano, occupa la
         // macchina un paio di minuti, e nessuno lo importa.
         "scripts/dispatch-brake-bench.ts",
-        // Hand-run probes of the live card weight (MACHINE-37, MACHINE-40):
+        // Hand-run probes of the live card weight (MACHINE-40, MACHINE-43):
         // the sampling cost on the real process table, and the ps proof that a
         // check routed to the remote queue never starts here. Nobody imports them.
         "scripts/card-live-weight-bench.ts",

@@ -1,7 +1,8 @@
 /**
  * The live weight as the board writes it: the row's chip and the gauge's sum.
  *
- * @covers MACHINE-41
+ * @covers MACHINE-44
+ * @covers MACHINE-38
  */
 import { describe, it, expect } from 'bun:test';
 import { fmtCostPct, fmtMem, fmtRate, liveWeightLabel, liveWeightTotal } from './liveWeight';
@@ -18,6 +19,7 @@ describe('live weight on the board', () => {
     expect(fmtMem(1536)).toBe('1.5 GB');
     expect(liveWeightLabel(card('a', 587, 2.34))).toBe('587 MB · 2.3% CPU');
     expect(liveWeightLabel(card('a', 587, null))).toBe('587 MB');
+    expect(liveWeightLabel({ ...card('a', 142, null), peakMB: 310 })).toBe('142 MB');
   });
 
   it('writes the disk rate, and nothing when unknown', () => {

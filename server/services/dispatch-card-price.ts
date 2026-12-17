@@ -42,6 +42,9 @@
 import { estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
 import { boardHasNoLocalChecks, reservationForRuntime } from "./dispatch-no-check-exemption";
 
+/** Fewest completed measurements before the gate leaves the list for the measured price. */
+export const MIN_MEASURED_CARDS = 3;
+
 export type CardWeight = "light" | "standard";
 
 /** The part of a card that decides its weight on top of its board's. */
@@ -110,6 +113,10 @@ export function createCardPrices(deps: {
    * burst; null = a check stays here unmeasured (`unknownBurstGB` then).
    */
   burstGB?(taskId: string): number | null;
+  /** Highest footprint ever read on THIS card's tree, or null while unmeasured. */
+  ownPeakGB?(taskId: string): number | null;
+  /** Measured per-card peaks (live trees and check rounds), in GB. */
+  measuredPeaks?(): readonly number[];
 }) {
   const safeBoard = (projectId: string | null | undefined): CardPriceBoard | null => {
     if (!projectId) return null;
@@ -122,12 +129,39 @@ export function createCardPrices(deps: {
     return cardWeightOf(safeBoard(projectId), dispatchWeight);
   }
 
+  /**
+   * The live-measured price of one more STANDARD card: the 90th percentile of
+   * the peaks the cards really reached on this machine (the maximum for a heavy
+   * card), never under the agent's own floor. Null under `MIN_MEASURED_CARDS`
+   * measurements: one lucky reading must not open the gate, so the list stays
+   * until the machine has weighed enough cards. A light card never reads this
+   * (its class is priced at the agent alone, `priceFor`).
+   */
+  function liveCandidateGB(dispatchWeight?: string | null): number | null {
+    let list: readonly number[] = [];
+    try { list = deps.measuredPeaks?.() ?? []; } catch { /* unmeasured */ }
+    const v = list.filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    if (v.length < MIN_MEASURED_CARDS) return null;
+    const floor = reservationForRuntime(deps.isCliRuntime());
+    if (dispatchWeight === "heavy") return Math.max(floor, v[v.length - 1]!);
+    const pos = 0.9 * (v.length - 1);
+    const lo = Math.floor(pos);
+    return Math.max(floor, lo + 1 < v.length ? v[lo]! + (v[lo + 1]! - v[lo]!) * (pos - lo) : v[lo]!);
+  }
+
   /** One more card of that board, in GB. No board in hand means the dearer price. */
   function priceFor(projectId?: string | null, dispatchWeight?: string | null): number {
     if (dispatchWeight !== "heavy" && projectId) {
       let measured: number | null = null;
       try { measured = deps.measured?.(projectId) ?? null; } catch { /* unmeasured: the board's kind decides */ }
       if (measured != null && Number.isFinite(measured) && measured > 0) return measured;
+    }
+    // A board with a measured weight of its own wins; the machine's 90th
+    // percentile only prices the boards nobody measured. A light card never
+    // reads it: its class is priced at the agent alone.
+    if (weightFor(projectId, dispatchWeight) !== "light") {
+      const live = liveCandidateGB(dispatchWeight);
+      if (live != null) return live;
     }
     if (!projectId && dispatchWeight !== "heavy") {
       // No board in hand (the machine-wide verdict): the cards measured here beat
@@ -177,7 +211,10 @@ export function createCardPrices(deps: {
       }
       let task: CardPriceTask | null | undefined = null;
       try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
-      const price = priceFor(task?.projectId, task?.dispatchWeight);
+      let own: number | null = null;
+      try { own = deps.ownPeakGB?.(taskId) ?? null; } catch { /* unmeasured: the candidate price */ }
+      // A card already measured is held at ITS OWN peak, not at an average.
+      const price = own != null && Number.isFinite(own) && own > 0 ? own : priceFor(task?.projectId, task?.dispatchWeight);
       let observed: number | null = null;
       try { observed = deps.observedGB?.(taskId) ?? null; } catch { /* unmeasured: full price */ }
       const seen = observed != null && Number.isFinite(observed) && observed > 0 ? observed : 0;

@@ -1990,8 +1990,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
         </div>
       )}
       {/* THE AGENT'S PROGRESS NOTE on a card still in progress. The kickoff
-          asks for a comment as soon as the work is framed, and the agent
-          writes it; the card showed a stopwatch and the words stayed in the
+          asks for a comment as soon as the work is framed, and the agent writes it; the card showed a stopwatch and the words stayed in the
           thread. Same clamp and fold as the review's word, no request pair:
           there is no answer to pair a request with yet. */}
       {!compact && task.status === 'in_progress' && (progressLine || (showsQuestion && notesOfMachine)) && (
