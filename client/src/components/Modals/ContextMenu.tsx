@@ -351,18 +351,16 @@ function MoveGrantItem({ sessionKey, label }: { sessionKey: string; label: strin
   const toast = useToast();
   const tr = useT();
   const [granted, setGranted] = useState<boolean | null>(null);
-  const said = (err: unknown) => err instanceof Error ? err.message : String(err);
   useEffect(() => {
     let live = true;
     void getMoveGrant(sessionKey).then((g) => { if (live) setGranted(g); })
-      .catch((err: unknown) => { if (live) toast.error(tr('chatMove.grant.readFailed', { error: said(err) })); });
+      .catch((err: unknown) => { if (live) toast.error(tr('chatMove.grant.readFailed', { error: err instanceof Error ? err.message : String(err) })); });
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionKey]);
+  }, [sessionKey, toast, tr]);
   if (granted === null) return null;
   const flip = (next: boolean) => { setGranted(next); void setMoveGrant(sessionKey, next).catch((err: unknown) => {
     setGranted(!next);
-    toast.error(tr('chatMove.grant.writeFailed', { error: said(err) }));
+    toast.error(tr('chatMove.grant.writeFailed', { error: err instanceof Error ? err.message : String(err) }));
   }); };
   return (
     <div className={`${POPOVER_ITEM} justify-between`} data-testid="move-grant-row">
