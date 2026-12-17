@@ -36,13 +36,22 @@ function finish(text: string): void {
   out({ type: "result", subtype: "success", is_error: false, num_turns: 1, stop_reason: "end_turn", session_id: SESSION_ID, result: text, duration_ms: 90, total_cost_usd: 0 });
 }
 
-function startSilentTool(seconds: number, afterSeconds = 0): void {
+function startSilentTool(seconds: number, afterSeconds = 0, live = false): void {
   out({ type: "system", subtype: "init", session_id: SESSION_ID, model: "claude-finto", tools: [], fast_mode_state: "off" });
   const speak = () => {
     assistant([{ type: "text", text: "Starting a silent tool." }]);
     assistant([{ type: "tool_use", id: "toolu_silent", name: "Bash", input: { command: `sleep ${seconds}` } }]);
+    // "live": a model call every second, so tokens and cost tick under the open tool like a real long turn.
+    let ticks = 0;
+    const meter = live
+      ? setInterval(() => {
+          ticks++;
+          out({ type: "assistant", session_id: SESSION_ID, message: { id: `msg_tick_${ticks}`, role: "assistant", model: "claude-finto", content: [], usage: { input_tokens: 1000 * ticks, output_tokens: 37 * ticks, cache_read_input_tokens: 5000, cache_creation_input_tokens: 0 } } });
+        }, 1000)
+      : null;
     working = setTimeout(() => {
       working = null;
+      if (meter) clearInterval(meter);
       out({ type: "user", session_id: SESSION_ID, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_silent", content: "" }] } });
       finish("SILENT-TOOL-DONE");
     }, seconds * 1000);
@@ -102,10 +111,10 @@ process.stdin.on("data", (chunk: Buffer) => {
     pending = pending.slice(nl + 1);
     const text = line ? textOf(line) : null;
     if (text === null) continue;
-    const silent = /silent (\d+)(?: after (\d+))?/.exec(text);
+    const silent = /silent (\d+)(?: after (\d+))?(?: (live))?/.exec(text);
     const pulse = /pulse (\d+) (\d+)/.exec(text);
     const die = /die (\d+)/.exec(text);
-    if (silent) startSilentTool(Number(silent[1]), Number(silent[2] ?? 0));
+    if (silent) startSilentTool(Number(silent[1]), Number(silent[2] ?? 0), silent[3] === "live");
     else if (pulse) startPulse(Number(pulse[1]), Number(pulse[2]));
     else if (die) startDyingTool(Number(die[1]));
     else {

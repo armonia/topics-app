@@ -50,6 +50,29 @@ function record(scroller: Locator, ms: number): Promise<Sample[]> {
   }), ms);
 }
 
+/** Watches the size of the chat, the dock and the composer and everything under them. */
+function watchSizes(page: import("@playwright/test").Page): Promise<void> {
+  return page.evaluate(() => {
+    const w = window as unknown as { __sizes: Record<string, { n: number; first: string; last: string }> };
+    w.__sizes = {};
+    const label = (el: Element) => `${el.tagName.toLowerCase()}${el.getAttribute("data-testid") ? `[${el.getAttribute("data-testid")}]` : ""}.${String(el.getAttribute("class") ?? "").split(" ").slice(0, 2).join(".")}`;
+    const seen = new WeakMap<Element, string>();
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) {
+        const now = `${Math.round(e.contentRect.width)}x${Math.round(e.contentRect.height)}`;
+        const key = label(e.target);
+        const prev = seen.get(e.target);
+        seen.set(e.target, now);
+        if (prev === undefined || prev === now) continue;
+        const r = (w.__sizes[key] ??= { n: 0, first: prev, last: now });
+        r.n++; r.last = now;
+      }
+    });
+    const roots = [document.querySelector('[data-virtuoso-scroller]'), document.querySelector('[data-testid="live-turn-dock"]'), document.querySelector("textarea")?.parentElement?.parentElement?.parentElement];
+    for (const root of roots) if (root) { ro.observe(root); root.querySelectorAll("*").forEach((n) => ro.observe(n)); }
+  });
+}
+
 test.describe("a running shell action", () => {
   test.describe.configure({ timeout: 150_000 });
   test.afterEach(() => { removeCli?.(); removeCli = null; });
@@ -70,7 +93,7 @@ test.describe("a running shell action", () => {
           await expect(page.getByTestId("tool-call-row-toolu_silent")).toHaveCount(i + 1, { timeout: 30_000 });
           await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0, { timeout: 30_000 });
         }
-        await chatPage.sendMessage("silent 25");
+        await chatPage.sendMessage("silent 25 live");
         const row = page.getByTestId("tool-call-row-toolu_silent").last();
         await expect(row.getByTestId("shell-silent-status")).toBeVisible({ timeout: 30_000 });
         const scroller = page.locator('[data-testid="virtuoso-scroller"], [data-virtuoso-scroller]').first();
@@ -80,7 +103,11 @@ test.describe("a running shell action", () => {
           // Settled = the wheel has scrolled the view away from the bottom.
           await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 10_000 }).toBeGreaterThan(100);
         }
+        await watchSizes(page);
         const samples = await record(scroller, 10_000);
+        const sizes = await page.evaluate(() => (window as unknown as { __sizes: unknown }).__sizes);
+        await test.info().attach("resized-elements.json", { body: JSON.stringify(sizes, null, 1), contentType: "application/json" });
+        console.log(`PROBE ${where} ${page.viewportSize()?.width}px ${JSON.stringify(sizes)}`);
         if (where === "middle") {
           const anchors = samples.map((s) => s.anchor).filter((a): a is number => a !== null);
           expect(Math.max(...anchors) - Math.min(...anchors), "the row under the reader moved").toBeLessThanOrEqual(1);
