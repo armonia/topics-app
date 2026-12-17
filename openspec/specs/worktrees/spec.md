@@ -681,7 +681,11 @@ of the last commit, the reflog of HEAD and the mtime of the changed files):
 - after `slimAfterHours` (default 24) SHALL free the regenerable folders
   (`slimWorktree`: node_modules that are not symlinks, .next, `dist` next to a
   `package.json` without precious files inside, cargo's `target`, test-results,
-  playwright-report), keeping the worktree and every file git knows;
+  playwright-report), keeping the worktree and every file git knows. Cargo's
+  `target` next to a `Cargo.toml` SHALL go through `cargo clean --target-dir` when
+  cargo is found (`$CARGO`, PATH, then `~/.cargo/bin`, since launchd's PATH is
+  bare), and through `rm` when cargo is missing or fails; the report SHALL count
+  how many went through `cargo clean` (`slimmed.cargoCleaned`);
 - after `removeAfterDays` (default 7, `--idle-days` or `TOPICS_WORKTREE_IDLE_DAYS`)
   SHALL remove it with `git worktree remove` (never `--force`, the branch stays)
   only when: no change and no untracked file; `origin/<branch>` is the same commit

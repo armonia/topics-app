@@ -46,7 +46,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readdir, rm, lstat } from "node:fs/promises";
 import { isPrecious } from "../lib/own-ignored-file";
-import { join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { homedir } from "node:os";
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
 
 /**
@@ -214,6 +215,53 @@ function toPosix(p: string): string {
 export interface SlimOptions {
   /** Also the names of `SLIM_DIR_SIBLING_PROOFS`, when their proof sits next to them. */
   siblingProofs?: boolean;
+  /**
+   * The cargo binary that empties a cargo `target` (`cargo clean`), for callers
+   * that ask (the idle sweep: `resolveCargo()`). `null` or absent: `rm`, as before.
+   */
+  cargo?: string | null;
+}
+
+/**
+ * Where cargo is, for a job that does not inherit a login shell.
+ *
+ * launchd starts the nightly sweep with a bare PATH (`/usr/bin:/bin:...`) and
+ * rustup installs into `~/.cargo/bin`, so `Bun.which` alone would miss it on the
+ * very machine the sweep is for. `$CARGO` first (cargo itself sets it), then PATH,
+ * then rustup's default home. `null`: no cargo, the caller falls back to `rm`.
+ */
+export function resolveCargo(env: Record<string, string | undefined> = process.env): string | null {
+  if (env.CARGO && existsSync(env.CARGO)) return env.CARGO;
+  const onPath = Bun.which("cargo", { PATH: env.PATH ?? "" });
+  if (onPath) return onPath;
+  const home = env.CARGO_HOME ?? join(env.HOME ?? homedir(), ".cargo");
+  const bin = join(home, "bin", process.platform === "win32" ? "cargo.exe" : "cargo");
+  return existsSync(bin) ? bin : null;
+}
+
+/**
+ * `cargo clean` on ONE `target` folder, the way the card asks for it: cargo knows
+ * its own build directory. Only for a `target` with a `Cargo.toml` next to it; the
+ * target dir is passed explicitly so cargo never empties another one (a workspace
+ * root, `CARGO_TARGET_DIR`). True only when cargo exited 0 AND the folder is gone:
+ * anything else and the caller falls back to `rm`, which the scan already proved
+ * safe (`CACHEDIR.TAG` inside, ignored by git, nothing tracked).
+ */
+async function cargoClean(cargo: string, abs: string): Promise<boolean> {
+  const manifest = join(dirname(abs), "Cargo.toml");
+  if (basename(abs) !== "target" || !existsSync(manifest)) return false;
+  try {
+    const proc = spawnBounded([cargo, "clean", "--offline", "--manifest-path", manifest, "--target-dir", abs], {
+      cwd: dirname(abs),
+      stdout: "ignore",
+      stderr: "ignore",
+      timeoutMs: SPAWN_TIMEOUT.write,
+    });
+    const code = await proc.exited;
+    return code === 0 && !existsSync(abs);
+  } catch {
+    return false; // cargo did not start: rm will do
+  }
 }
 
 /** A file with a precious name somewhere below `dir`: such a folder is work, not output. */
@@ -294,9 +342,12 @@ export async function directorySizeBytes(dir: string): Promise<number> {
   return total;
 }
 
+/** Who emptied a folder: `cargo clean` for a cargo `target` when cargo is there, `rm` otherwise. */
+export type SlimVia = "cargo clean" | "rm";
+
 export interface SlimResult {
-  /** Cartelle rimosse, con i byte liberati da ciascuna. */
-  removed: { relPath: string; bytes: number }[];
+  /** Cartelle rimosse, con i byte liberati da ciascuna e chi le ha tolte. */
+  removed: { relPath: string; bytes: number; via: SlimVia }[];
   /** Totale liberato. */
   bytes: number;
   /** Candidati fermati dal cancello di git (non si sono toccati). */
@@ -346,15 +397,20 @@ export async function slimWorktree(root: string, skip: ReadonlySet<string> = new
 
   const { purge, refused } = pickSlimTargets(candidates, ignored, trackedUnder);
 
-  const removed: { relPath: string; bytes: number }[] = [];
+  const removed: SlimResult["removed"] = [];
   const errors: { relPath: string; message: string }[] = [];
   let bytes = 0;
   for (const relPath of purge) {
     const abs = join(root, relPath);
     const size = await directorySizeBytes(abs);
+    if (opts.cargo && await cargoClean(opts.cargo, abs)) {
+      removed.push({ relPath, bytes: size, via: "cargo clean" });
+      bytes += size;
+      continue;
+    }
     try {
       await rm(abs, { recursive: true, force: true });
-      removed.push({ relPath, bytes: size });
+      removed.push({ relPath, bytes: size, via: "rm" });
       bytes += size;
     } catch (err) {
       errors.push({ relPath, message: (err as Error)?.message ?? String(err) });

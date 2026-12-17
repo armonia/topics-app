@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 
 const SWEEP = "server/services/worktree-idle-sweep.ts";
 const SLIM = "server/services/worktree-slim.ts";
-const TESTS = ["server/services/worktree-idle-sweep.test.ts"];
+const TESTS = ["server/services/worktree-idle-sweep.test.ts", "server/services/worktree-slim.test.ts"];
 
 /** [name, file, line to switch off, the line that switches it off]. */
 const MUTATIONS: ReadonlyArray<readonly [string, string, string, string]> = [
@@ -39,6 +39,12 @@ const MUTATIONS: ReadonlyArray<readonly [string, string, string, string]> = [
   ["the report does not list removals", SWEEP, "report.removed.paths.push(e.path);\n          log(", "log("],
   ["follows a symlinked node_modules", SLIM, "if (!e.isDirectory()) continue;", "if (!e.isDirectory() && !e.isSymbolicLink()) continue;"],
   ["dist with a precious file inside goes", SLIM, "&& !containsPrecious(abs)", ""],
+  ["cargo's target goes with rm, never cargo clean", SLIM, "if (opts.cargo && await cargoClean(opts.cargo, abs)) {", "if (false) {"],
+  ["cargo clean without its own target dir", SLIM, "\"--target-dir\", abs]", "]"],
+  ["a failed cargo clean counts as done", SLIM, "return code === 0 && !existsSync(abs);", "return true;"],
+  ["cargo is not looked for in ~/.cargo/bin", SLIM, "return existsSync(bin) ? bin : null;", "return null;"],
+  ["the sweep never hands cargo to slim", SWEEP, "{ siblingProofs: true, cargo: resolveCargo() }", "{ siblingProofs: true }"],
+  ["the report does not count cargo clean", SWEEP, "report.slimmed.cargoCleaned += r.removed.filter((d) => d.via === \"cargo clean\").length;", ""],
 ];
 
 const files = [...new Set(MUTATIONS.map(([, file]) => file))];

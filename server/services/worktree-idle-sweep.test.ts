@@ -15,6 +15,7 @@ import {
   DEFAULT_IDLE_POLICY, activeCardLookup, decideIdle, idlePolicyFrom, listWorktrees, openPathsProbe, runIdleSweep,
   summarizeSweep, writeSweepReport, type IdleFacts, type SweepReport,
 } from "./worktree-idle-sweep";
+import { resolveCargo } from "./worktree-slim";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -90,7 +91,11 @@ beforeAll(async () => {
   git(repo, "checkout", "-q", "-b", "main");
   writeFileSync(join(repo, ".gitignore"), "node_modules\n.next/\ndist/\ntest-results/\nplaywright-report/\ntarget/\n.env\n");
   writeFileSync(join(repo, "package.json"), "{}\n");
-  git(repo, "add", ".gitignore", "package.json");
+  // A real cargo package, so `crate/target` is emptied by `cargo clean` when cargo is here.
+  mkdirSync(join(repo, "crate", "src"), { recursive: true });
+  writeFileSync(join(repo, "crate", "Cargo.toml"), '[package]\nname = "crate"\nversion = "0.1.0"\nedition = "2021"\n');
+  writeFileSync(join(repo, "crate", "src", "lib.rs"), "");
+  git(repo, "add", ".gitignore", "package.json", "crate");
   commitAt(repo, "README", 30 * DAY);
   git(repo, "push", "-q", "-u", "origin", "main");
 
@@ -274,6 +279,9 @@ describe("idle sweep on a synthetic tree", () => {
     // 3 worktrees x (node_modules 4096 + .next 4096 + 4 one-byte files) at least.
     expect(report.slimmed.bytes).toBeGreaterThanOrEqual(3 * (2 * 4096 + 4));
     expect(report.freedBytes).toBe(report.removed.bytes + report.slimmed.bytes);
+    // The card asks for `cargo clean` on cargo's target: one per slimmed worktree.
+    // Without cargo on this machine the sweep falls back to rm (tested in worktree-slim.test.ts).
+    expect(report.slimmed.cargoCleaned).toBe(resolveCargo() ? 3 : 0);
     expect(report.errors).toEqual([]);
     const dir = join(base, "report");
     const last = writeSweepReport(report, dir);

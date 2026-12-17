@@ -50,7 +50,7 @@ import { taskOfWorktree } from "./worktree-task-of";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isWorktreeJunk, realDirtPaths } from "./worktree-junk";
-import { directorySizeBytes, parseSlimSkip, slimWorktree, type SlimResult } from "./worktree-slim";
+import { directorySizeBytes, parseSlimSkip, resolveCargo, slimWorktree, type SlimResult } from "./worktree-slim";
 import { findOwnIgnoredFile, type OwnIgnoredResult } from "../lib/own-ignored-file";
 
 const HOUR_MS = 3_600_000;
@@ -353,7 +353,8 @@ export interface SweepReport {
   policy: IdlePolicy;
   worktrees: number;
   removed: { count: number; bytes: number; paths: string[] };
-  slimmed: { worktrees: number; dirs: number; bytes: number };
+  /** `cargoCleaned`: how many of `dirs` were cargo `target` folders emptied by `cargo clean`. */
+  slimmed: { worktrees: number; dirs: number; bytes: number; cargoCleaned: number };
   /** removed.bytes + slimmed.bytes. */
   freedBytes: number;
   /** Worktrees left alone, by reason. */
@@ -367,7 +368,10 @@ export interface SweepReport {
 
 export interface SweepDeps extends FactsContext {
   apply: boolean;
-  /** Regenerable folders of one worktree; default `slimWorktree` with `dist` next to a package.json. */
+  /**
+   * Regenerable folders of one worktree; default `slimWorktree` with `dist` next to
+   * a package.json and cargo's `target` emptied by `cargo clean` (rm without cargo).
+   */
   slim?: (path: string) => Promise<SlimResult>;
   /** Removes the worktree, never with `--force`; resolves false when git refused. */
   remove?: (entry: WorktreeEntry) => Promise<boolean>;
@@ -379,7 +383,7 @@ function defaultRemove(e: WorktreeEntry): Promise<boolean> {
 }
 
 function defaultSlim(path: string): Promise<SlimResult> {
-  return slimWorktree(path, parseSlimSkip(process.env.TOPICS_WORKTREE_SLIM_SKIP), { siblingProofs: true });
+  return slimWorktree(path, parseSlimSkip(process.env.TOPICS_WORKTREE_SLIM_SKIP), { siblingProofs: true, cargo: resolveCargo() });
 }
 
 function bump(map: Partial<Record<SkipReason, number>>, reason: SkipReason): void {
@@ -392,7 +396,7 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
   const remove = deps.remove ?? defaultRemove;
   const report: SweepReport = {
     version: 1, startedAt: new Date(deps.now).toISOString(), finishedAt: "", apply: deps.apply, policy: deps.policy,
-    worktrees: entries.length, removed: { count: 0, bytes: 0, paths: [] }, slimmed: { worktrees: 0, dirs: 0, bytes: 0 },
+    worktrees: entries.length, removed: { count: 0, bytes: 0, paths: [] }, slimmed: { worktrees: 0, dirs: 0, bytes: 0, cargoCleaned: 0 },
     freedBytes: 0, skipped: {}, removalBlocked: {}, flagged: [], errors: [],
   };
 
@@ -403,6 +407,7 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
       report.slimmed.worktrees++;
       report.slimmed.dirs += r.removed.length;
       report.slimmed.bytes += r.bytes;
+      report.slimmed.cargoCleaned += r.removed.filter((d) => d.via === "cargo clean").length;
       log(`slimmed ${e.path}: ${r.removed.map((d) => d.relPath).join(", ")} (${r.bytes} bytes)`);
     }
     for (const err of r.errors) report.errors.push({ path: join(e.path, err.relPath), message: err.message });
@@ -470,7 +475,7 @@ export function summarizeSweep(r: SweepReport): string {
     Object.entries(m).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
   return [
     `idle sweep${r.apply ? "" : " (dry run)"}: ${r.worktrees} worktrees, idle > ${r.policy.removeAfterDays} d removes, > ${r.policy.slimAfterHours} h slims`,
-    `  removed ${r.removed.count} (${mb(r.removed.bytes)}), slimmed ${r.slimmed.worktrees} worktrees / ${r.slimmed.dirs} folders (${mb(r.slimmed.bytes)}), freed ${mb(r.freedBytes)}`,
+    `  removed ${r.removed.count} (${mb(r.removed.bytes)}), slimmed ${r.slimmed.worktrees} worktrees / ${r.slimmed.dirs} folders (${mb(r.slimmed.bytes)}, ${r.slimmed.cargoCleaned} by cargo clean), freed ${mb(r.freedBytes)}`,
     `  skipped: ${counts(r.skipped)}`,
     `  slimmed but kept: ${counts(r.removalBlocked)}`,
     `  flagged (commits not published): ${r.flagged.length}${r.flagged.map((f) => `\n    ${f.path} ${f.branch ?? "(detached)"}`).join("")}`,
