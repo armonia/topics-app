@@ -1824,6 +1824,22 @@ export interface TopicGoal {
  * per un dato che avevamo già in mano. `null` è lo stato legittimo «non c'è un
  * obiettivo attivo» — spegne la barra senza bisogno di un evento a parte.
  */
+/** A question the agent pinned above the chat without blocking its turn. */
+export interface OpenQuestion {
+  id: string;
+  topicId: string;
+  question: string;
+  options: { label: string; description?: string; recommended?: boolean }[];
+  createdAt: string;
+}
+
+/** WS `open-questions:updated`: the whole open list of the topic. */
+export interface WSOpenQuestionsUpdatedMessage {
+  type: 'open-questions:updated';
+  topicId: string;
+  questions: OpenQuestion[];
+}
+
 export interface WSGoalUpdatedMessage {
   type: 'goal:updated';
   topicId: string;

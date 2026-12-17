@@ -39,6 +39,8 @@ import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
 import { TodoStrip } from './TodoStrip';
 import { GoalBar } from './GoalBar';
+import { OpenQuestionsBar } from './OpenQuestionsBar';
+import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
 import { useGoal } from '@/hooks/useGoal';
@@ -446,6 +448,7 @@ function ChatPaneComponent({
     promote: promoteGoal,
     stopLoop: stopGoalLoop,
   } = useGoal(isGlobalOrchestrator ? null : topic.id, onWSMessage);
+  const { questions: openQuestions, resolve: resolveOpenQuestion } = useOpenQuestions(isGlobalOrchestrator ? null : topic.id, onWSMessage);
   const currentMarkers = getCompactionMarkers?.(topic.sessionKey);
 
   // Subscribed to THIS session's flags: a turn starting or ending in another
@@ -1077,6 +1080,20 @@ function ChatPaneComponent({
         />
       ) : (
         latestTodo && <TodoStrip snapshot={latestTodo} />
+      )}
+      {!isGlobalOrchestrator && (
+        <OpenQuestionsBar
+          questions={openQuestions}
+          onAnswer={async (q, answer) => {
+            // The answer reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the question closes only once it went.
+            const sent = await sendMessage(topic.sessionKey, tr('openQuestion.answer', { question: q.question, answer }));
+            if (!sent) {
+              toast.error(tr('openQuestion.failed'));
+              throw new Error('not sent');
+            }
+            await resolveOpenQuestion(q.id);
+          }}
+        />
       )}
       {!isGlobalOrchestrator && <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />}
       {!isGlobalOrchestrator && <SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} />}

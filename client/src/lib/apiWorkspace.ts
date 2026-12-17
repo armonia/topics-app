@@ -1,4 +1,4 @@
-import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus } from '../types';
+import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus, OpenQuestion } from '../types';
 import { apiFetch } from './shell/net';
 import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
@@ -589,6 +589,16 @@ export interface MemoryData {
  * per una scrittura fatta da un'altra finestra. Un unico percorso, un unico bug
  * possibile.
  */
+export const openQuestionApi = {
+  async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
+    return request(`/topics/${topicId}/open-questions`);
+  },
+  /** Closes the question; the answer itself reaches the agent as a chat message. */
+  async resolve(topicId: string, questionId: string): Promise<{ ok: true }> {
+    return request(`/topics/${topicId}/open-questions/${questionId}/answer`, { method: 'POST', body: '{}' });
+  },
+};
+
 export const goalApi = {
   async get(topicId: string): Promise<{ goal: TopicGoal | null; history: TopicGoal[] }> {
     return request(`/topics/${topicId}/goal`);
