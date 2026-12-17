@@ -16,7 +16,6 @@
  */
 import { useEffect, useMemo } from 'react';
 import { boardTabCounts, projectStatusCounts, type StatusCount } from '../../lib/boardTabCounts';
-import { BoardStatusTrail } from '../Board/BoardStatusTrail';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
 import { estimatesByProject, summarizeRunning, type RunningSummary } from '../../../../shared/task-countdown';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
@@ -143,11 +142,6 @@ export function useProjectStatusCounts(projectPath?: string): StatusCount[] {
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
   return useMemo(() => (projectPath && projectId ? projectStatusCounts(tasks, projectId) : []), [tasks, projectId, projectPath]);
-}
-
-/** The per-column numbers on a project's board tab, drawn by the bar only when it has room. */
-export function KanbanTabStatusTrail({ projectPath }: { projectPath: string }) {
-  return <BoardStatusTrail counts={useProjectStatusCounts(projectPath)} testId="tab-board-status-counts" />;
 }
 
 /**
