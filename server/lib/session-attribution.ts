@@ -86,6 +86,8 @@ export interface UnitLoad {
   ownKB: number;
   ownCpu: number | null;
   ownProcesses: number;
+  /** The pids of its own processes: the live weight reads their disk counters (`card-live-weight.ts`). */
+  ownPids: number[];
   /** The programs inside, heaviest first. */
   procs: ProcLoad[];
   shares: ShareLoad[];
@@ -170,10 +172,11 @@ export function attributeProcesses(input: AttributionInput): Attribution {
   };
 
   // Own processes per unit, and the buckets of the roots.
-  interface Bucket { kb: number; cpu: number | null; processes: number; groups: Map<string, ProcLoad> }
-  const newBucket = (): Bucket => ({ kb: 0, cpu: null, processes: 0, groups: new Map() });
+  interface Bucket { kb: number; cpu: number | null; processes: number; groups: Map<string, ProcLoad>; pids: number[] }
+  const newBucket = (): Bucket => ({ kb: 0, cpu: null, processes: 0, groups: new Map(), pids: [] });
   const take = (b: Bucket, r: AttrRow) => {
     b.kb += r.memKB;
+    b.pids.push(r.pid);
     b.cpu = addCpu(b.cpu, r.cpu);
     b.processes += 1;
     const name = programOf(r.command);
@@ -223,7 +226,7 @@ export function attributeProcesses(input: AttributionInput): Attribution {
   const units = new Map<string, UnitLoad>();
   const unitOf = (key: string): UnitLoad => {
     let u = units.get(key);
-    if (!u) { u = { unit: key, ownKB: 0, ownCpu: null, ownProcesses: 0, procs: [], shares: [] }; units.set(key, u); }
+    if (!u) { u = { unit: key, ownKB: 0, ownCpu: null, ownProcesses: 0, ownPids: [], procs: [], shares: [] }; units.set(key, u); }
     return u;
   };
   for (const key of input.units) unitOf(key);
@@ -232,6 +235,7 @@ export function attributeProcesses(input: AttributionInput): Attribution {
     u.ownKB = b.kb;
     u.ownCpu = b.cpu;
     u.ownProcesses = b.processes;
+    u.ownPids = b.pids;
     u.procs = [...b.groups.values()].sort((a, c) => c.memKB - a.memKB);
   }
 

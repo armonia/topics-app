@@ -27,6 +27,8 @@ import { totalmem } from "node:os";
 import { dirname } from "node:path";
 import { getDescendantPids } from "./process-tree";
 import { procFootprintKB } from "./fleet-usage";
+import { cardLiveWeights } from "./card-live-weight";
+import { MB_PER_GB } from "../../shared/card-live-weight";
 
 /** How many cards the median runs over: enough that one pathological delivery
  *  is outvoted, few enough that a change in the kind of work shows up in a day. */
@@ -89,25 +91,18 @@ export function cardMemPeakGB(taskId: string): number | null {
   return peaks.find((p) => p.taskId === taskId)?.gb ?? null;
 }
 
-const liveTrees = new Map<string, number>();
-/** Highest reading of the round IN FLIGHT. Dropped when the tree ends: a round that was cut leaves nothing, only a completed one is recorded (`recordCardMemPeak`). */
-const observedPeaks = new Map<string, number>();
-
-/** The footprint of the card's check tree right now (a reading, not a peak). */
-export function recordCardLiveTree(taskId: string, gb: number | null): void {
-  if (!taskId) return;
-  if (gb == null || !Number.isFinite(gb) || gb <= 0) {
-    liveTrees.delete(taskId);
-    observedPeaks.delete(taskId);
-    return;
-  }
-  liveTrees.set(taskId, gb);
-  observedPeaks.set(taskId, Math.max(observedPeaks.get(taskId) ?? 0, gb));
+/**
+ * The footprint of the card's check tree right now, in MB (a reading, not a
+ * peak). It goes to the live-weight ledger, the ONE place a card's in-flight
+ * peaks are kept (`card-live-weight.ts`); null drops the round in flight.
+ */
+export function recordCardLiveTree(taskId: string, mb: number | null): void {
+  cardLiveWeights.noteCheckTree(taskId, mb);
 }
 
-/** Highest footprint of this card: the round in flight or its last completed round, or null when never measured. */
+/** Highest footprint of this card in GB: the round in flight or its last completed round, or null when never measured. */
 export function cardObservedPeakGB(taskId: string): number | null {
-  const live = observedPeaks.get(taskId) ?? 0;
+  const live = (cardLiveWeights.checkPeakMB(taskId) ?? 0) / MB_PER_GB;
   const done = peaks.find((p) => p.taskId === taskId)?.gb ?? 0;
   const top = Math.max(live, done);
   return top > 0 ? top : null;
@@ -118,25 +113,16 @@ export function measuredCardPeaksGB(now: number = Date.now()): number[] {
   return peaks.filter((p) => now - p.at <= CARD_PEAK_MAX_AGE_MS && p.at - now <= CARD_PEAK_FUTURE_SLACK_MS && p.gb <= maxPeakGB()).map((p) => p.gb);
 }
 
-/** What the card's own process tree holds now in GB, or null while none is measured. */
+/** What the card's check tree holds now in GB, or null while none runs. */
 export function cardLiveTreeGB(taskId: string): number | null {
-  return liveTrees.get(taskId) ?? null;
-}
-
-/** The live weight of every card with a measured tree, for the board. */
-export function cardWeightsSnapshot(): { taskId: string; memMB: number; peakMB: number }[] {
-  return [...liveTrees].map(([taskId, gb]) => ({
-    taskId,
-    memMB: Math.round(gb * 1000),
-    peakMB: Math.round((observedPeaks.get(taskId) ?? gb) * 1000),
-  }));
+  const mb = cardLiveWeights.checkTreeMB(taskId);
+  return mb === null ? null : mb / MB_PER_GB;
 }
 
 /** @internal Test seam: every case starts from an empty ledger. */
 export function _resetCardMemPeaks(): void {
   peaks.length = 0;
-  liveTrees.clear();
-  observedPeaks.clear();
+  cardLiveWeights.reset();
   storePath = null;
 }
 
