@@ -263,6 +263,15 @@ Una risposta a una card con domanda a opzioni SHALL passare dalla stessa rotta d
 - **WHEN** arriva «ok» su `POST /api/digest/reply`
 - **THEN** la risposta consigliata è consegnata alla domanda e la domanda si chiude
 
+### Requirement: HOLD-45 — Un testo che non è una risposta lo dice, così il ponte lo lascia passare
+
+La risposta di `POST /api/digest/reply` SHALL portare `understood`: falso quando non c'è un riepilogo inviato o il testo non ha nessuna forma chiusa, vero quando almeno una risposta è stata letta (anche se poi rifiutata). Il ponte WhatsApp SHALL girare alla rotta ogni messaggio privato del proprietario, rispondergli con l'esito solo se `understood`, e altrimenti lasciarlo arrivare come messaggio normale.
+
+#### Scenario: una frase qualunque
+- **GIVEN** un riepilogo inviato
+- **WHEN** arriva «che ore sono?» su `POST /api/digest/reply`
+- **THEN** `understood` è falso e nessuna card riceve un commento
+
 ### Requirement: HOLD-44 — Si invia all'ora, una volta, e non nelle ore di silenzio
 
 Il riepilogo SHALL partire quando l'ultima ora configurata di oggi è passata e da allora non ne è partito un altro, se c'è qualcosa di nuovo (o è il primo del giorno con qualcosa dentro); mai nelle ore di silenzio, e solo dal server primario.
