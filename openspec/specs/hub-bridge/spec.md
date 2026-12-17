@@ -172,7 +172,7 @@ The menu with your name SHALL carry a row «Consumi» that opens the Dashboard; 
 #### Scenario: Two families, no Jarvis entry
 - **GIVEN** a project whose calls come from a session Topics never opened (jcode, Claude Code, Codex), a chat opened by hand with its subagent, a board card, a cron card and the channel assistant
 - **WHEN** the server splits the project's quota points (`families` of `GET /api/usage/projects/quota`) and the row is opened in «Consumi»
-- **THEN** the unopened session, the hand-opened chat and its subagent SHALL count as «Tuo», the card, the cron card and the channel chat as «Topics» (Jarvis included), and no «Jarvis» entry SHALL appear
+- **THEN** the unopened session (jcode counted from the hub's own report, added to the server's share), the hand-opened chat and its subagent SHALL count as «Tuo», the card, the cron card and the channel chat as «Topics» (Jarvis included), and no «Jarvis» entry SHALL appear
 
 ### Requirement: HUBBR-13 — Agenti e lavori: coda e workflow nei filtri, niente card della Board duplicate, titolo mai il prompt grezzo
 
