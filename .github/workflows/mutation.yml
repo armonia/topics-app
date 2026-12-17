@@ -21,6 +21,7 @@ on:
       - "server/services/dispatch-card-weight*.ts"
       - "server/services/dispatch-topic-identity*.ts"
       - "server/providers/native/permissions*.ts"
+      - "server/providers/native/rm-guard*.ts"
 
 concurrency:
   group: mutation-${{ github.ref }}

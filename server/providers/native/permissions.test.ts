@@ -19,7 +19,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
+import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy, recordTurnCreatedPaths } from "./permissions";
 
 describe("il livello di autonomia", () => {
   test("il default NON è `yolo`", () => {
@@ -544,5 +544,118 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       if (saved === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = saved;
     }
+  });
+});
+
+describe("the refusal names the irreversible operation it stopped", () => {
+  const refusal = (command: string): string => {
+    const v = decide("bash", { command }, "auto-apply");
+    expect(v.allow).toBe(false);
+    return v.allow ? "" : v.reason;
+  };
+
+  test("each destructive form is caught with any spacing, and its name reaches the agent", () => {
+    expect(refusal("git  reset   --hard HEAD~1")).toContain("(git reset --hard)");
+    expect(refusal("git  clean   -fd")).toContain("(git clean -f)");
+    expect(refusal("git  push origin x --force")).toContain("(git push forzato)");
+    expect(refusal("git  branch   -D old")).toContain("(cancellazione forzata di un ramo)");
+    expect(refusal("mkfs.ext4 /dev/sdb1; mkfs /dev/sdb1")).toContain("(scrittura diretta su disco)");
+    expect(refusal("chmod -R 777 .")).toContain("(chmod -R 777)");
+    expect(refusal("echo x >/dev/sda")).toContain("(scrittura su un device)");
+    expect(refusal("echo x >  /dev/disk2")).toContain("(scrittura su un device)");
+  });
+
+  test("forced git rm: grouped, reordered, trailing and long forms", () => {
+    for (const command of ["git  rm   -rf src", "git rm -fr src", "git rm src/a.ts -f", "git rm  --force src"]) {
+      expect(refusal(command)).toContain("(git rm forzato)");
+    }
+    expect(decide("bash", { command: "git rm -r --cached dist" }, "auto-apply").allow).toBe(true);
+  });
+
+  test("an rm refusal says it is irreversible, not yolo, and what stays allowed", () => {
+    const reason = refusal("rm -rf ~/Projects");
+    expect(reason).toContain("non si annulla");
+    expect(reason).toContain("«yolo»");
+    expect(reason).toContain("rm su /tmp");
+  });
+
+  test("the destructive refusal points back to the user", () => {
+    expect(refusal("git reset --hard")).toContain("chiedilo all'utente");
+  });
+
+  test("`ask` explains why it refused", () => {
+    const v = decide("bash", { command: "ls" }, "ask");
+    expect(v.allow).toBe(false);
+    if (!v.allow) expect(v.reason).toContain("«chiedi prima»");
+  });
+
+  test("every read-only tool passes even in `ask`", () => {
+    for (const tool of ["read_file", "grep", "glob", "todo_write", "web_fetch", "tool_search"]) {
+      expect(decide(tool, {}, "ask").allow).toBe(true);
+    }
+  });
+});
+
+describe("the kill and live-checkout guards hold in yolo, and only for bash", () => {
+  test("a misordered pkill is refused in yolo too", () => {
+    const v = decide("bash", { command: "pkill foo -P 1" }, "yolo");
+    expect(v.allow).toBe(false);
+    if (!v.allow) expect(v.reason.length).toBeGreaterThan(0);
+  });
+
+  test("a non-bash tool is not judged on a `command` field", () => {
+    expect(decide("write_file", { command: "pkill foo -P 1", path: "/tmp/x" }, "yolo").allow).toBe(true);
+  });
+
+  test("without a production root, or without the call's cwd, a branch switch is free", () => {
+    expect(decide("bash", { command: "git checkout topics/card" }, "yolo").allow).toBe(true);
+    expect(decide("bash", { command: "git checkout topics/card" }, "yolo", { productionRoot: tmpdir() }).allow).toBe(true);
+  });
+});
+
+describe("recordTurnCreatedPaths", () => {
+  const ws = "/work/space";
+
+  test("write_file and edit_file own their path, relative to the workspace", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "write_file", { path: "out/a.txt" }, ws);
+    recordTurnCreatedPaths(created, "edit_file", { path: "/abs/b.txt" }, ws);
+    expect([...created]).toEqual(["/work/space/out/a.txt", "/abs/b.txt"]);
+  });
+
+  test("a write without a path owns nothing", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "write_file", {}, ws);
+    expect(created.size).toBe(0);
+  });
+
+  test("bash owns what it created, resolved against its own cwd", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir -p build", cwd: "sub" }, ws);
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir dist", cwd: "/elsewhere" }, ws);
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir tmp1" }, ws);
+    expect([...created]).toEqual(["/work/space/sub/build", "/elsewhere/dist", "/work/space/tmp1"]);
+  });
+
+  test("other tools own nothing, even with a path or a command", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "read_file", { path: "a.txt", command: "mkdir x" }, ws);
+    recordTurnCreatedPaths(created, "bash", {}, ws);
+    expect(created.size).toBe(0);
+  });
+});
+
+describe("pathsCreatedBy: git worktree add", () => {
+  test("any spacing between the words", () => {
+    expect(pathsCreatedBy("git  worktree   add  ../wt", "/r")).toEqual(["/wt"]);
+  });
+
+  test("the path is the first argument that is not a flag", () => {
+    expect(pathsCreatedBy("git worktree add --detach ../wt", "/r/x")).toEqual(["/r/wt"]);
+    expect(pathsCreatedBy("git worktree add --detach  /abs/wt", "/r")).toEqual(["/abs/wt"]);
+  });
+
+  test("only flags: nothing created", () => {
+    expect(pathsCreatedBy("git worktree add --detach", "/r")).toEqual([]);
   });
 });
