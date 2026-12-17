@@ -192,4 +192,13 @@ describe("priceFor with measurements", () => {
     expect(p.weightFor(undefined, null)).toBe("standard");
     expect(asked).toBeNull();
   });
+
+  it("a finished light round does not hide the peak of the round in flight", () => {
+    const p = prices({
+      live: { a: { nowGB: 0.5, peakGB: 0.6 } },
+      burst: { a: 0.5 },
+      extra: { ownPeakGB: () => 6 },
+    });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(6, 6);
+  });
 });

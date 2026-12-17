@@ -8,6 +8,7 @@
  * in the ledger: an UPPER bound of the measuring cost, since anything else the
  * event loop ran during the await is counted with it.
  */
+import { lastFleetTable } from "../lib/fleet-usage";
 import type { CardLiveWeights } from "../lib/card-live-weight";
 import type { SessionConsumptionService } from "./session-consumption";
 
@@ -15,10 +16,13 @@ export async function sampleCardLiveWeights(
   consumption: Pick<SessionConsumptionService, "read" | "cardLoads">,
   ledger: Pick<CardLiveWeights, "record" | "noteCost">,
   cpuUsage: (prev?: NodeJS.CpuUsage) => NodeJS.CpuUsage = process.cpuUsage,
+  tableAt: () => number | null = () => lastFleetTable()?.at ?? null,
 ): Promise<void> {
   const before = cpuUsage();
   await consumption.read();
-  ledger.record(consumption.cardLoads());
+  // Stamped with the table's own time, so a failed `ps` (the old table served again) ages the reading.
+  const at = tableAt();
+  if (at !== null) ledger.record(consumption.cardLoads(), at);
   const spent = cpuUsage(before);
   ledger.noteCost((spent.user + spent.system) / 1000);
 }

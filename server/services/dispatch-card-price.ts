@@ -203,13 +203,14 @@ export function createCardPrices(deps: {
       if (live && Number.isFinite(live.nowGB) && Number.isFinite(live.peakGB) && live.peakGB > 0 && live.samples >= MIN_MEASURED_CARDS) {
         // MEASURED: the true sum is already in the kernel's reading; reserve the headroom back to the
         // observed peak, or the burst its local checks are measured to add on top, whichever is larger.
-        let burst: number | null = null;
-        try { burst = deps.burstGB?.(taskId) ?? null; } catch { /* no burst known: priced below */ }
-        if (burst == null || !Number.isFinite(burst) || burst <= 0) {
-          // No completed round: the round in flight, else the floor-held unknown.
-          try { burst = deps.ownPeakGB?.(taskId) ?? null; } catch { burst = null; }
-          if (burst == null || !Number.isFinite(burst) || burst <= 0) burst = unknownBurstGB(taskId);
-        }
+        const valid = (g: number | null | undefined): g is number => g != null && Number.isFinite(g) && g > 0;
+        let completed: number | null = null;
+        try { completed = deps.burstGB?.(taskId) ?? null; } catch { /* no burst known: priced below */ }
+        let inFlight: number | null = null;
+        try { inFlight = deps.ownPeakGB?.(taskId) ?? null; } catch { inFlight = null; }
+        // The larger of the two: a finished light round must not hide the peak of the round in flight.
+        let burst = Math.max(valid(completed) ? completed : 0, valid(inFlight) ? inFlight : 0);
+        if (burst <= 0) burst = unknownBurstGB(taskId);
         total += Math.max(0, live.peakGB - live.nowGB, burst);
         continue;
       }

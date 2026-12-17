@@ -97,6 +97,7 @@ export function createCardLiveWeights(deps: {
   const finished = new Map<string, CardLiveWeight>();
   /** The check tree of a card (its pre-review gates run under the server, not under the session): the ONE place a card's peaks live, next to the session's. */
   const checks = new Map<string, { mb: number; peakMB: number }>();
+  let lastReadAt = -Infinity;
   let prevDisk = new Map<number, { bytes: number; at: number }>();
   const costs: { cpuMs: number; at: number }[] = [];
 
@@ -112,8 +113,14 @@ export function createCardLiveWeights(deps: {
      * machine (finished, moved to a node): it is kept readable for a while,
      * then forgotten.
      */
-    record(samples: readonly CardLoadSample[]): void {
-      const at = now();
+    record(samples: readonly CardLoadSample[], readAt?: number): void {
+      // `readAt` is the time of the process table the samples came from: a table
+      // already recorded (the `ps` failed and the old one came back) is not a new reading.
+      if (readAt !== undefined) {
+        if (readAt <= lastReadAt) return;
+        lastReadAt = readAt;
+      }
+      const at = readAt ?? now();
       const nextDisk = new Map<number, { bytes: number; at: number }>();
       const seen = new Set<string>();
       for (const s of samples) {
@@ -190,7 +197,7 @@ export function createCardLiveWeights(deps: {
 
     /** @internal Test seam. */
     reset(): void {
-      live.clear(); finished.clear(); checks.clear(); prevDisk = new Map(); costs.length = 0;
+      live.clear(); finished.clear(); checks.clear(); lastReadAt = -Infinity; prevDisk = new Map(); costs.length = 0;
     },
 
     /** The highest footprint the card's check tree showed in the round in flight, in MB; null = none running. */

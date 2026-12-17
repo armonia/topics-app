@@ -77,6 +77,7 @@ describe("the sampler on the beat", () => {
       { read: async () => { reads++; return null as never; }, cardLoads: () => { calls++; return [{ taskId: "a", memMB: 420, cpuPct: 1, pids: [] }]; } },
       l,
       cpu,
+      () => 1_000_000,
     );
     expect(reads).toBe(1);
     expect(calls).toBe(1);
@@ -107,5 +108,35 @@ describe("a reading expires, and the check tree shares the ledger", () => {
     l.noteCheckTree("a", null);
     expect(l.get("a")!.checkMB).toBeUndefined();
     expect(l.checkPeakMB("a")).toBeNull();
+  });
+});
+
+describe("a failing ps does not renew the reading", () => {
+  it("the same process table served again is not a new reading: samples stay and the reading ages out", async () => {
+    const { sampleCardLiveWeights } = await import("../services/card-live-sampler");
+    const { l, tick } = ledger();
+    const consumption = { read: async () => null as never, cardLoads: () => [{ taskId: "a", memMB: 420, cpuPct: 1, pids: [] }] };
+    const cpu = (() => ({ user: 0, system: 0 })) as (prev?: NodeJS.CpuUsage) => NodeJS.CpuUsage;
+    const tableAt = 1_000_000;
+    for (let i = 0; i < 20; i++) {
+      await sampleCardLiveWeights(consumption, l, cpu, () => tableAt);
+      tick(10_000);
+    }
+    // The table is 200 s old: the reading is expired and counted once.
+    expect(l.get("a")).toBeNull();
+    expect(l.list()[0]!.samples).toBe(1);
+  });
+
+  it("a new table each beat counts each beat", async () => {
+    const { sampleCardLiveWeights } = await import("../services/card-live-sampler");
+    const { l, tick } = ledger();
+    const consumption = { read: async () => null as never, cardLoads: () => [{ taskId: "a", memMB: 420, cpuPct: 1, pids: [] }] };
+    const cpu = (() => ({ user: 0, system: 0 })) as (prev?: NodeJS.CpuUsage) => NodeJS.CpuUsage;
+    let at = 1_000_000;
+    for (let i = 0; i < 3; i++) {
+      await sampleCardLiveWeights(consumption, l, cpu, () => at);
+      at += 10_000; tick(10_000);
+    }
+    expect(l.get("a")!.samples).toBe(3);
   });
 });
