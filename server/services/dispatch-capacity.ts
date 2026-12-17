@@ -49,9 +49,8 @@
 // due freni che prima o poi si contraddicono.
 
 import os from "node:os";
-import { readFileSync, statfsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { parseLinuxMemory } from "../lib/available-memory";
+import { statfsSync } from "node:fs";
+import { readLinuxAvailableMb, readTextSync, type ReadText } from "../lib/available-memory";
 import { spawnSync } from "node:child_process";
 import type { Database } from "bun:sqlite";
 import { fleetLoadSync, fleetSessionCoreUnits, type FleetLoadReading } from "../lib/fleet-usage";
@@ -493,12 +492,11 @@ export const NATIVE_CHILD_FLOOR_GB = 1.5;
 export function availableMemGB(
   run: () => string | null = readVmStatSync,
   platform: NodeJS.Platform = process.platform,
-  readMeminfo: () => string | null = readProcMeminfoSync,
+  read: ReadText = readTextSync,
 ): number | null {
   if (platform === "linux") {
-    // procfs answers from the kernel without a fork: microseconds, not a loop stop.
-    const text = readMeminfo();
-    const mb = text ? parseLinuxMemory(text) : null;
+    // procfs and cgroupfs answer from the kernel without a fork: microseconds, not a loop stop.
+    const mb = readLinuxAvailableMb(read);
     return mb == null ? null : mibToGB(mb);
   }
   const out = run();
@@ -508,10 +506,6 @@ export function availableMemGB(
 /** procfs counts in KiB (read here as MiB); every other reading in this file is decimal GB, as `vm_stat` is priced. */
 function mibToGB(mib: number): number {
   return (mib * 1_048_576) / 1e9;
-}
-
-function readProcMeminfoSync(): string | null {
-  try { return readFileSync("/proc/meminfo", "utf8"); } catch { return null; }
 }
 
 function readVmStatSync(): string | null {
@@ -622,9 +616,9 @@ export const SYSCTL_BIN = "/usr/sbin/sysctl";
 export async function probeVm(
   run: (argv: string[]) => Promise<string | null> = readCommand,
   platform: NodeJS.Platform = process.platform,
-  readMeminfo: () => Promise<string | null> = readProcMeminfo,
+  read: ReadText = readTextSync,
 ): Promise<Omit<MemSample, "at"> | null> {
-  if (platform === "linux") return probeLinuxMemory(readMeminfo);
+  if (platform === "linux") return probeLinuxMemory(read);
   if (platform !== "darwin") return null;
   const [vm, swap] = await Promise.all([run([VM_STAT_BIN]), run([SYSCTL_BIN, "-n", "vm.swapusage"])]);
   if (!vm) return null;
@@ -643,15 +637,16 @@ export async function probeVm(
 /**
  * THE MACHINE THE PRIMARY RUNS ON IS MEASURED, whatever it is (MACHINE-25).
  * The primary may live on a Linux server: without this reading its memory was
- * "not measurable" and no floor ever held a card there. `MemAvailable` is the
- * kernel's own figure of what new work can take without swapping, read from
- * procfs (no fork). The swap fields stay null on purpose: the swap verdict is
+ * "not measurable" and no floor ever held a card there. The reading is the
+ * host's `MemAvailable` capped by the headroom of Topics' own cgroup
+ * (`readLinuxAvailableMb`): on the server Topics is a service with
+ * `MemoryHigh`, and the host alone said 23 GB free while the service swapped
+ * at its ceiling. Read from procfs and cgroupfs (no fork). The swap fields stay null on purpose: the swap verdict is
  * calibrated on the macOS compressor, and a null term keeps it silent rather
  * than judging a Linux box on a Mac scale.
  */
-async function probeLinuxMemory(readMeminfo: () => Promise<string | null>): Promise<Omit<MemSample, "at"> | null> {
-  const text = await readMeminfo();
-  const mb = text ? parseLinuxMemory(text) : null;
+function probeLinuxMemory(read: ReadText): Omit<MemSample, "at"> | null {
+  const mb = readLinuxAvailableMb(read);
   if (mb == null) return null;
   return {
     availGB: mibToGB(mb),
@@ -662,10 +657,6 @@ async function probeLinuxMemory(readMeminfo: () => Promise<string | null>): Prom
     swapTotalMB: null,
     load1: os.loadavg()[0] ?? 0,
   };
-}
-
-async function readProcMeminfo(): Promise<string | null> {
-  try { return await readFile("/proc/meminfo", "utf8"); } catch { return null; }
 }
 
 /** Platforms whose local memory the dispatcher measures (MACHINE-25). */
