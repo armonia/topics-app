@@ -8,6 +8,9 @@
  * "Write" sends a message into it through the server.
  */
 import { useEffect, useState } from 'react';
+import { Copy, MessageSquare, Terminal } from 'lucide-react';
+import { useCopyWithToast } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 import { useT } from '../../hooks/useT';
 import { apiFetch } from '../../lib/shell/net';
 import { Button } from '../../ui/primitives/Button';
@@ -32,6 +35,7 @@ export function TopSessionsSection() {
   const [writing, setWriting] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [note, setNote] = useState<string | null>(null);
+  const copy = useCopyWithToast();
 
   useEffect(() => {
     let alive = true;
@@ -57,7 +61,19 @@ export function TopSessionsSection() {
     <div data-testid="top-sessions" className="mb-2 border-b border-app-border pb-2">
       <div className="px-1 pb-1 text-mini font-medium text-app-text">{tr('topSessions.title')}</div>
       {sessions.map((s) => (
-        <div key={s.id} data-testid="top-session-row" className="px-1 py-1">
+        // A session is an object: right-click offers the row's own verbs (open, write) plus its id.
+        <WithObjectMenu
+          key={s.id}
+          label={s.title || s.id.slice(0, 8)}
+          testId="top-session-menu"
+          items={[
+            { id: 'open', label: tr('topSessions.openAction'), icon: Terminal, run: () => open(s) },
+            { id: 'write', label: tr('topSessions.writeAction'), icon: MessageSquare, run: () => setWriting(writing === s.id ? null : s.id) },
+            { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Copy, run: () => copy(s.id), separated: true },
+          ]}
+        >
+        {(menuTarget) => (
+        <div data-testid="top-session-row" className="px-1 py-1" {...menuTarget}>
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-app-text" title={s.cwd ?? undefined}>{s.title || s.id.slice(0, 8)}</span>
             {s.dominatesProject && <span data-testid="top-session-badge" className="flex-shrink-0 rounded bg-primary/15 px-1 text-mini text-primary">{tr('topSessions.dominates')}</span>}
@@ -80,6 +96,8 @@ export function TopSessionsSection() {
             </div>
           )}
         </div>
+        )}
+        </WithObjectMenu>
       ))}
       {note && <div className="px-1 pt-1 text-mini text-app-text-faint">{note}</div>}
     </div>

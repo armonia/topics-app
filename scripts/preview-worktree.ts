@@ -8,7 +8,8 @@
  * 503 "Bundle not built yet" (14 cards photographed it) or read the machine's
  * real data. So:
  *
- *   1. the client dependencies, when missing;
+ *   1. the root and client dependencies, when missing (an install from bun's
+ *      cache: no second copy on disk);
  *   2. the bundle built OUTSIDE the checkout (`build:client --out`), so
  *      `public/` is never left half empty;
  *   3. the isolated test server (`start-test-server.sh`: its own DATA_DIR,
@@ -21,8 +22,9 @@
  * up in the reason written on the card.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { dirsMissingDeps } from "./preview-deps";
 import { freshPreviewDataDir } from "./preview-data";
 import { previewServerEnv } from "./preview-env";
 import { seedPreviewData } from "./preview-seed";
@@ -54,9 +56,9 @@ function step(label: string, cmd: string[], cwd: string): void {
 const deepLinkFile = process.env.PREVIEW_DEEP_LINK_FILE;
 if (deepLinkFile) rmSync(deepLinkFile, { force: true });
 
-const clientDir = join(REPO_ROOT, "client");
-if (!existsSync(join(clientDir, "node_modules"))) {
-  step("client dependencies", ["bun", "install", "--frozen-lockfile"], clientDir);
+// Root first: the server imports from it, and the sweep that frees disk removes it too.
+for (const dir of dirsMissingDeps(REPO_ROOT)) {
+  step(`dependencies (${dir === REPO_ROOT ? "root" : "client"})`, ["bun", "install", "--frozen-lockfile"], dir);
 }
 step("client bundle", ["bun", "run", "scripts/build-client.ts", "--out", bundleDir], REPO_ROOT);
 
