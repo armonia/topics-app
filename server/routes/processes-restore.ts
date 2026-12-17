@@ -7,7 +7,7 @@ import { commandLife } from "../schedule/command-life";
 import { watchPidExits } from "../lib/pid-liveness";
 import { commandServiceWatch, finishCommand, requestWakeFor } from "./processes-commands";
 import { addToRecent, flushPendingLine, followLog, resumeFollow } from "./processes-output";
-import { getPersistDir, logPathOf, persistPath, pidStartTime, readoptVerdict, saveState, setRegistryRestore } from "./processes-persist";
+import { flushState, getPersistDir, logPathOf, persistPath, pidStartTime, readoptVerdict, saveState, setRegistryRestore } from "./processes-persist";
 import { broadcastScriptsUpdate } from "./processes-snapshot";
 import { MAX_OUTPUT_BYTES, type PersistedScript, type ScriptProcess, recentScripts, runningScripts, _broadcastCtx } from "./processes-state";
 
@@ -45,6 +45,8 @@ function adoptionVerdict(r: PersistedScript): "adopt" | "dead" {
 }
 
 function loadState() {
+  // A save still waiting in its coalescing window must be on disk before the file is read.
+  flushState();
   // A torn file is logged and kept aside, not dropped in silence (lib/state-file.ts).
   const data = readJsonStateFile(persistPath(), "processes") as { running?: unknown; recent?: unknown } | null;
   if (!data) return;

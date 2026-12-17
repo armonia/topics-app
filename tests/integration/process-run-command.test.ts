@@ -30,7 +30,7 @@ const previousQuotaDir = process.env.TOPICS_JOB_QUOTA_DIR;
 process.env.TOPICS_JOB_QUOTA_DIR = join(ROOT, "job-quota");
 
 const { commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } = await import("../../server/routes/processes");
-const { logPathOf } = await import("../../server/routes/processes-persist");
+const { logPathOf, flushState } = await import("../../server/routes/processes-persist");
 const { startProcessExitWakes, processExitWakesIdle } = await import("../../server/lib/process-exit-wake");
 const { runningTaskOwnsTopic } = await import("../../server/lib/wake-adoption");
 const { createChatRouter } = await import("../../server/routes/chat");
@@ -453,6 +453,7 @@ describe("the end of a command reaches the topic that launched it", () => {
     expect(outcome).toBe("settled");
     expect(exitRows(topic.sessionKey)).toHaveLength(0);
     // Beside the logs, in the state folder DATA_DIR names now.
+    flushState(); // the registry file is written after a short coalescing window
     const saved = JSON.parse(readFileSync(join(dirname(dirname(logPathOf(processId))), "scripts.json"), "utf8")) as { recent: Array<{ processId: string; cmd?: { wake: boolean } }> };
     expect(saved.recent.find((r) => r.processId === processId)?.cmd?.wake).toBe(true);
     // Owed to the next boot, not to anybody waiting now: counted as queued, it
