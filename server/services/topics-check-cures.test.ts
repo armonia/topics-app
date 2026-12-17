@@ -550,6 +550,37 @@ describe("a bounce", () => {
     NOW += 5 * 60_000;
     expect(h.cures.run(sample([], bounces("b", NOW)), T, ON_BOARD)[0]!.outcome).toBe("investigated");
   });
+  /** The investigation card of `key`, already open on the board (opened yesterday, being worked on). */
+  const openInvestigation = (h: ReturnType<typeof setup>, key: string) =>
+    h.db.query("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, claude_task_id) VALUES ('inv-card', 'inv', 't', 'in_progress', ?, 'x', ?)")
+      .run(new Date(NOW - DAY).toISOString(), `topics-check:${new Date(NOW - DAY).toISOString().slice(0, 10)}:${key}`);
+  test("a bounce whose investigation card is open is still cured: the open card never blocks the cure", () => {
+    // The cure was skipped while its own investigation card was open, so the card kept bouncing and the
+    // investigation stayed red whatever fix it delivered (card 4d798b0b).
+    const h = setup(); h.card("r", "m2", "todo", 0, false);
+    openInvestigation(h, "bounce:r");
+    const moves = pingPong(h, "r", ["n1", "n2", "n1", "n2"]);
+    expect(h.cures.run(sample([], moves), T, ON_BOARD)).toEqual([{ key: "bounce:r", outcome: "cured" }]);
+    expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'r'").get()).toEqual({ machine_id: null, stay_local: 1 });
+    expect(h.opened()).toHaveLength(1);
+    NOW += 5 * 60_000;
+    expect(h.cures.run(sample([], moves), T, ON_BOARD)).toEqual([]);
+  });
+  test("with its investigation card open, a cure that does not clear the red is tried once, then waits on the card", () => {
+    const h = setup(); h.card("a", "m1");
+    openInvestigation(h, "offline:a");
+    const s = sample([stuck("a", "offline")]);
+    expect([1, 2, 3].map(() => h.cures.run(s, T, ON_BOARD)[0]!.outcome)).toEqual(["cured", "skipped", "skipped"]);
+    expect(h.reassigned).toEqual(["a"]);
+    expect(h.opened()).toHaveLength(1);
+  });
+  test("with its investigation card open, a cause the cure cannot clear only waits: no move, no second card", () => {
+    const h = setup(); h.card("p", "m1", "todo", 0, false);
+    openInvestigation(h, "bounce:p");
+    expect(h.cures.run(sample([], bounces("p")), T, ON_BOARD)).toEqual([{ key: "bounce:p", outcome: "skipped" }]);
+    expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'p'").get()).toEqual({ machine_id: "m1", stay_local: 0 });
+    expect(h.opened()).toHaveLength(1);
+  });
 });
 
 describe("a hung node waits behind its open breaker", () => {
