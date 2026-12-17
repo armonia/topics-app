@@ -1,0 +1,121 @@
+{
+  "parentTaskId": "bc16fce8",
+  "subcards": [
+    {
+      "key": "chat-turno",
+      "title": "Chat: testata del turno, comandi, ragionamento, sotto-agenti",
+      "area": "chat",
+      "requirements": [
+        "CHAT-USAB-01",
+        "CHAT-USAB-02",
+        "CHAT-USAB-03",
+        "CHAT-USAB-04",
+        "CHAT-USAB-07",
+        "CHAT-USAB-09",
+        "CHAT-USAB-12",
+        "CHAT-USAB-13"
+      ],
+      "before": [
+        "P1",
+        "P2",
+        "P3",
+        "P6",
+        "D1",
+        "D4",
+        "D5"
+      ],
+      "parentTaskId": "bc16fce8",
+      "acceptance": "openspec validate usability-polish-chat-sidebar --strict esce 0; ogni requisito fra CHAT-USAB-01, CHAT-USAB-02, CHAT-USAB-03, CHAT-USAB-04, CHAT-USAB-07, CHAT-USAB-09, CHAT-USAB-12, CHAT-USAB-13 ha un test che lo nomina ed è verde; prova prima/dopo a 375 e 1440 allegata per i riquadri P1, P2, P3, P6, D1, D4, D5.",
+      "note": "Prima/dopo: la prova PRIMA è nei riquadri indicati di openspec/changes/usability-polish-chat-sidebar/tavola-1440.png e tavola-375.png; la consegna allega la prova DOPO, stessa schermata, a 375 e 1440 px, con gli stessi dati di esempio (scratch seed descritto in proposal.md)."
+    },
+    {
+      "key": "chat-dettagli",
+      "title": "Chat: metadati solo all'hover, una lingua, una durata, 375",
+      "area": "chat",
+      "requirements": [
+        "CHAT-USAB-05",
+        "CHAT-USAB-10",
+        "CHAT-USAB-11",
+        "CHAT-USAB-15",
+        "CHAT-USAB-16",
+        "CHAT-USAB-17",
+        "CHAT-USAB-18"
+      ],
+      "before": [
+        "P4",
+        "D2",
+        "D3",
+        "D7",
+        "D8",
+        "D9",
+        "D10"
+      ],
+      "parentTaskId": "bc16fce8",
+      "acceptance": "openspec validate usability-polish-chat-sidebar --strict esce 0; ogni requisito fra CHAT-USAB-05, CHAT-USAB-10, CHAT-USAB-11, CHAT-USAB-15, CHAT-USAB-16, CHAT-USAB-17, CHAT-USAB-18 ha un test che lo nomina ed è verde; prova prima/dopo a 375 e 1440 allegata per i riquadri P4, D2, D3, D7, D8, D9, D10.",
+      "note": "Prima/dopo: la prova PRIMA è nei riquadri indicati di openspec/changes/usability-polish-chat-sidebar/tavola-1440.png e tavola-375.png; la consegna allega la prova DOPO, stessa schermata, a 375 e 1440 px, con gli stessi dati di esempio (scratch seed descritto in proposal.md)."
+    },
+    {
+      "key": "tab",
+      "title": "Tab, testata e board: titolo che usa lo spazio, breadcrumb, indicatori, numeri per stato, stima prima → dopo",
+      "area": "tab",
+      "requirements": [
+        "LAYOUT-USAB-01",
+        "LAYOUT-USAB-02",
+        "LAYOUT-USAB-03",
+        "LAYOUT-USAB-04",
+        "LAYOUT-USAB-06",
+        "LAYOUT-USAB-07",
+        "LAYOUT-USAB-10",
+        "LAYOUT-USAB-11",
+        "LAYOUT-USAB-12"
+      ],
+      "before": [
+        "P8",
+        "P9",
+        "D11",
+        "D12",
+        "P14",
+        "D16",
+        "D17"
+      ],
+      "parentTaskId": "bc16fce8",
+      "acceptance": "openspec validate usability-polish-chat-sidebar --strict esce 0; ogni requisito fra LAYOUT-USAB-01, LAYOUT-USAB-02, LAYOUT-USAB-03, LAYOUT-USAB-04, LAYOUT-USAB-06, LAYOUT-USAB-07, LAYOUT-USAB-10, LAYOUT-USAB-11, LAYOUT-USAB-12 ha un test che lo nomina ed è verde; prova prima/dopo a 375 e 1440 allegata per i riquadri P8, P9, D11, D12, P14, D16, D17.",
+      "note": "Prima/dopo: la prova PRIMA è nei riquadri indicati di openspec/changes/usability-polish-chat-sidebar/tavola-1440.png e tavola-375.png; la consegna allega la prova DOPO, stessa schermata, a 375 e 1440 px, con gli stessi dati di esempio (scratch seed descritto in proposal.md)."
+    },
+    {
+      "key": "sidebar",
+      "title": "Sidebar: tre tile uguali, ora allineata, figli sotto il genitore",
+      "area": "sidebar",
+      "requirements": [
+        "LAYOUT-USAB-05",
+        "LAYOUT-USAB-08",
+        "LAYOUT-USAB-09"
+      ],
+      "before": [
+        "P12",
+        "D14",
+        "D15"
+      ],
+      "parentTaskId": "bc16fce8",
+      "acceptance": "openspec validate usability-polish-chat-sidebar --strict esce 0; ogni requisito fra LAYOUT-USAB-05, LAYOUT-USAB-08, LAYOUT-USAB-09 ha un test che lo nomina ed è verde; prova prima/dopo a 375 e 1440 allegata per i riquadri P12, D14, D15.",
+      "note": "Prima/dopo: la prova PRIMA è nei riquadri indicati di openspec/changes/usability-polish-chat-sidebar/tavola-1440.png e tavola-375.png; la consegna allega la prova DOPO, stessa schermata, a 375 e 1440 px, con gli stessi dati di esempio (scratch seed descritto in proposal.md)."
+    },
+    {
+      "key": "file",
+      "title": "File: aprire è una tab, file modificati con base e azioni",
+      "area": "file",
+      "requirements": [
+        "FILES-USAB-01",
+        "CHAT-USAB-08",
+        "CHAT-USAB-14"
+      ],
+      "before": [
+        "P7",
+        "D6"
+      ],
+      "parentTaskId": "bc16fce8",
+      "acceptance": "openspec validate usability-polish-chat-sidebar --strict esce 0; ogni requisito fra FILES-USAB-01, CHAT-USAB-08, CHAT-USAB-14 ha un test che lo nomina ed è verde; prova prima/dopo a 375 e 1440 allegata per i riquadri P7, D6.",
+      "note": "Prima/dopo: la prova PRIMA è nei riquadri indicati di openspec/changes/usability-polish-chat-sidebar/tavola-1440.png e tavola-375.png; la consegna allega la prova DOPO, stessa schermata, a 375 e 1440 px, con gli stessi dati di esempio (scratch seed descritto in proposal.md)."
+    }
+  ]
+}
