@@ -1,7 +1,22 @@
 [
   {
+    "component": "client/src/components/Board/Card.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
     "component": "client/src/components/Board/CardWeightChip.tsx",
-    "widths": { "375": "proof/weight-375.jpg", "768": "proof/weight-768.jpg", "1440": "proof/weight-1440.jpg", "3440": "proof/weight-3440.jpg" },
-    "reference": "The neighbouring chip of the same card (subtasks to approve): same size, ink and padding. Static render of the chip on a card, one image for every width, since the chip has no width-dependent layout."
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   }
 ]
