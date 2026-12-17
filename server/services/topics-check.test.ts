@@ -15,6 +15,7 @@ import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import {
   createTopicsCheck, DEFAULT_THRESHOLDS, MOVES_SQL, PARKED_EVENTS_SQL, QUEUE_MOVED_SQL, READ_SAMPLES_SQL, THREADS_SQL, parseSettings, readSamples, roundState, runProofs, sampleTopics, voices,
   SAMPLE_INTERVAL_MS, type Sample, type TopicsCheckSettings,
+  BOUNCE_CURE_NOTE,
 } from "./topics-check";
 
 const PID = "p1";
@@ -151,6 +152,31 @@ describe("cards voice", () => {
     const green = db(); card(green, "b", "done", H); moved(green, "b", 4, 60 * 60_000, "n1");
     expect(cards([sampleTopics(red, NOW)]).red).toBe(true);
     expect(cards([sampleTopics(green, NOW)]).red).toBe(false);
+  });
+  test("a bouncing card the cure held here turns the voice green: its old moves no longer count (card 4d798b0b)", () => {
+    const d = db(); card(d, "b", "todo", 10 * 60_000); moved(d, "b", 6, 50 * 60_000, "n1");
+    expect(cards([sampleTopics(d, NOW)]).red).toBe(true);
+    d.query("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES ('cure', 'b', 'system', ?, ?)").run(BOUNCE_CURE_NOTE, iso(NOW));
+    const s = sampleTopics(d, NOW);
+    expect(s.moves.every((m) => m.cured)).toBe(true);
+    expect(cards([s]).red).toBe(false);
+  });
+  test("the cure's note counts even after the card left the pin (it started here, a person moved it)", () => {
+    const d = db(); card(d, "b", "in_progress", 10 * 60_000); moved(d, "b", 6, 50 * 60_000, "n1");
+    d.query("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES ('cure', 'b', 'system', ?, ?)").run(BOUNCE_CURE_NOTE, iso(NOW - 60_000));
+    machine(d, "n1", "online", 4, iso(NOW)); set(d, "b", { machine_id: "n1", stay_local: 0 });
+    expect(cards([sampleTopics(d, NOW)]).red).toBe(false);
+  });
+  test("a 6-hour «solo Mac» pin still on the row cures the moves before it", () => {
+    const d = db(); card(d, "b", "todo", 10 * 60_000); moved(d, "b", 6, 50 * 60_000, "n1");
+    set(d, "b", { stay_local: 1, stay_local_until: iso(NOW - 60_000 + 6 * H) });
+    expect(cards([sampleTopics(d, NOW)]).red).toBe(false);
+  });
+  test("moves after the cure still count: a card that bounces again is red again", () => {
+    const d = db(); card(d, "b", "todo", 10 * 60_000);
+    d.query("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES ('cure', 'b', 'system', ?, ?)").run(BOUNCE_CURE_NOTE, iso(NOW - 2 * H));
+    moved(d, "b", 4, 30 * 60_000, "n1");
+    expect(cards([sampleTopics(d, NOW)]).red).toBe(true);
   });
   test("4 moves of a card in 59.5 minutes are red", () => {
     const d = db(); card(d, "b", "done", H); moved(d, "b", 4, 59.5 * 60_000, "n1");
