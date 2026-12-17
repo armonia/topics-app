@@ -123,6 +123,13 @@ describe("nodo cloud", () => {
     expect(sh(["show", `${r1.deliveryBranch}:b.txt`], checkout)).toBe("fatto nel cloud");
   });
 
+  test("il prompt vieta i trailer Co-Authored-By nei commit", async () => {
+    const cloud = fakeCloud();
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
+    await node.createRun({ body: { ...body, originTaskId: "0bda227eaaaa", originUrl: origin } });
+    expect(cloud.prompt()).toContain("non aggiungere mai righe `Co-Authored-By`");
+  });
+
   // card df5fd8c5, 30/10: moved to the cloud with a branch of its own, the session started from main
   // and the delivery lacked that branch's three commits (5 files in conflict at the land).
   test("una card con un ramo suo: la sessione parte da quel ramo, non dal default", async () => {
