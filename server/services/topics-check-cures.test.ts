@@ -8,49 +8,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
-import { createTaskService } from "./tasks";
 import { createCures, cureDepsOf, problemsOf, UNKNOWN_RETRY_CAP } from "./topics-check-cures";
-import { createWakeBreaker, WAKE_FAIL_THRESHOLD } from "./wake-breaker";
-import { createTopicsCheck, DEFAULT_THRESHOLDS, parseSettings, summarizeCures, type Sample, type StuckCard } from "./topics-check";
-
-let NOW = Date.parse("2026-11-22T12:00:00.000Z");
-const DAY = 24 * 3_600_000;
-const T = DEFAULT_THRESHOLDS;
-const SCHEMA = (() => {
-  const d = new Database(":memory:");
-  for (const m of EMBEDDED_MIGRATIONS) d.run(m.sql);
-  return d.serialize();
-})();
-
-function setup(opts: { reassign?: boolean } = {}) {
-  NOW = Date.parse("2026-11-22T12:00:00.000Z");
-  const db = Database.deserialize(SCHEMA);
-  db.run("PRAGMA foreign_keys = OFF");
-  // The same clock as the cures: a card made "today" is today whatever day the suite runs.
-  const svc = createTaskService(db, { now: () => new Date(NOW).toISOString() });
-  /** `placed`: the system put the card on its machine (a person's pin has no `overflowed_at`). */
-  const card = (id: string, machineId: string | null = null, status = "todo", runOpen = 0, placed = true) => {
-    db.query("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, machine_id, node_run_open, overflowed_at) VALUES (?, 'work', 'c', ?, 'x', 'x', ?, ?, ?)").run(id, status, machineId, runOpen, machineId && placed ? "x" : null);
-  };
-  const emitted: string[] = [];
-  const reassigned: string[] = [];
-  const failureCalls: string[] = [];
-  const open = new Set<string>();
-  const cures = createCures({
-    db, svc, now: () => NOW, emit: (task) => emitted.push(task.id),
-    reassign: (task) => { reassigned.push(task.id); return opts.reassign ?? true; },
-    breaker: { failure: (id) => { failureCalls.push(id); open.add(id); }, isOpen: (id) => open.has(id) },
-  });
-  const lines = (id: string) => (svc.get(id)?.comments ?? []).map((c) => c.content);
-  const opened = () => (db.query("SELECT id, text FROM tasks WHERE claude_task_id LIKE 'topics-check:%'").all() as { id: string; text: string }[]);
-  return { db, svc, card, cures, reassigned, failureCalls, lines, opened, emitted };
-}
-const stuck = (id: string, cause: StuckCard["cause"]): StuckCard => ({ id, status: "todo", hours: 3, cause });
-const sample = (stuckCards: StuckCard[] = [], moves: Sample["moves"] = []): Sample => ({ at: NOW, todo: 1, machines: [], stuck: stuckCards, moves });
-const ON_BOARD = { boardId: "inv", perDay: 3 };
-const OFF = { boardId: null, perDay: 3 };
-const bounces = (id: string, from = NOW) => Array.from({ length: 4 }, (_, i) => ({ id, at: from - i * 60_000, to: "n1", silent: false }));
+import { createTopicsCheck, DEFAULT_THRESHOLDS, parseSettings, summarizeCures, type Sample } from "./topics-check";
+import { setup, stuck, sample, ON_BOARD, OFF, bounces, DAY, T, clock } from "./topics-check-cures.fixture";
 
 describe("a spent plan", () => {
   test("opens no investigation card: only a person can change the model or the account", () => {
@@ -146,7 +106,7 @@ describe("a known cause is cured", () => {
     const row = h.db.query("SELECT machine_id, stay_local, stay_local_until FROM tasks WHERE id = 'b'").get() as { machine_id: string | null; stay_local: number; stay_local_until: string };
     expect(row.machine_id).toBeNull();
     expect(row.stay_local).toBe(1);
-    expect(Date.parse(row.stay_local_until)).toBe(NOW + 6 * 3_600_000);
+    expect(Date.parse(row.stay_local_until)).toBe(clock.at + 6 * 3_600_000);
     expect(h.lines("b").join(" ")).toContain("6 ore");
   });
   test("a scheduled run that never fired is handed back to the queue", () => {
@@ -178,7 +138,7 @@ describe("the cures touch only the cards they are made for", () => {
   });
   test("a bounce read over the day but older than the window is not a bounce", () => {
     const h = setup(); h.card("b", "m1");
-    const old = Array.from({ length: 4 }, (_, i) => ({ id: "b", at: NOW - 5 * 3_600_000 - i * 60_000, to: "n1", silent: false }));
+    const old = Array.from({ length: 4 }, (_, i) => ({ id: "b", at: clock.at - 5 * 3_600_000 - i * 60_000, to: "n1", silent: false }));
     expect(h.cures.run(sample([], old), T, OFF)).toEqual([]);
     expect((h.db.query("SELECT stay_local FROM tasks WHERE id = 'b'").get() as { stay_local: number }).stay_local).toBe(0);
   });
@@ -209,8 +169,8 @@ describe("what the cures cannot clear opens one card", () => {
   test("the title of a bounce investigation describes a bounce, not the stay-local cause", () => {
     const h = setup(); h.card("b", "m1");
     h.cures.run(sample([], bounces("b")), T, ON_BOARD);
-    NOW += 10 * 60_000;
-    h.cures.run(sample([], bounces("b", NOW)), T, ON_BOARD);
+    clock.at += 10 * 60_000;
+    h.cures.run(sample([], bounces("b", clock.at)), T, ON_BOARD);
     expect(h.opened()[0]!.text).toContain("rimbalza");
   });
   test("a curable problem under the cap stays capped: it is not cured again every other round", () => {
@@ -223,13 +183,13 @@ describe("what the cures cannot clear opens one card", () => {
   test("a capped problem is asked again the next day, and leaves no line on the card", () => {
     const h = setup(); h.card("1"); h.card("2");
     const db = h.db;
-    const cures = createCures({ db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
+    const cures = createCures({ db, svc: h.svc, now: () => clock.at, emit: () => {}, reassign: () => false });
     const s = sample([stuck("1", "memory"), stuck("2", "resources")]);
     const one = { boardId: "inv", perDay: 1 };
     expect(cures.run(s, T, one).map((o) => o.outcome)).toEqual(["investigated", "capped"]);
     expect(cures.run(s, T, one).map((o) => o.outcome)).toEqual(["skipped", "capped"]);
     expect(h.lines("2")).toHaveLength(0);
-    NOW += DAY;
+    clock.at += DAY;
     expect(cures.run(s, T, one).map((o) => o.outcome)).toEqual(["skipped", "investigated"]);
   });
   test("a cause with no cure opens its investigation card on the chosen board", () => {
@@ -483,128 +443,23 @@ describe("offline and seats: only queued cards, with the board's own settings", 
   });
 });
 
-describe("a bounce", () => {
-  test("a pin a person chose is not touched", () => {
-    const h = setup(); h.card("p", "m1", "todo", 0, false);
-    h.cures.run(sample([], bounces("p")), T, OFF);
-    expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'p'").get()).toEqual({ machine_id: "m1", stay_local: 0 });
-    expect(h.emitted).toEqual([]);
-  });
-  test("a card already held here is neither updated nor written on", () => {
-    const h = setup(); h.card("l", null);
-    h.db.run("UPDATE tasks SET stay_local = 1 WHERE id = 'l'");
-    expect(h.cures.run(sample([], bounces("l")), T, OFF)).toEqual([{ key: "bounce:l", outcome: "off" }]);
-    expect(h.emitted).toEqual([]);
-    expect(h.lines("l")).toEqual([]);
-  });
-  test("no new move since the cure: nothing more is asked of it", () => {
-    const h = setup(); h.card("b", "m1");
-    const moves = bounces("b");
-    expect(h.cures.run(sample([], moves), T, ON_BOARD)[0]!.outcome).toBe("cured");
-    NOW += 5 * 60_000;
-    expect(h.cures.run(sample([], moves), T, ON_BOARD)).toEqual([]);
-    expect(h.opened()).toHaveLength(0);
-  });
-  test("new moves after the cure: the cure did not work, so it is investigated", () => {
-    const h = setup(); h.card("b", "m1");
-    h.cures.run(sample([], bounces("b")), T, ON_BOARD);
-    NOW += 5 * 60_000;
-    expect(h.cures.run(sample([], bounces("b", NOW)), T, ON_BOARD)[0]!.outcome).toBe("investigated");
-  });
-});
-
-describe("a hung node waits behind its open breaker", () => {
-  test("a breaker that is open is a wait, never an investigation, however many cards and rounds", () => {
-    const h = setup(); h.card("h1", "m1"); h.card("h2", "m1"); h.card("h3", "m1");
-    const s = sample([stuck("h1", "hung-node"), stuck("h2", "hung-node"), stuck("h3", "hung-node")]);
-    expect(h.cures.run(s, T, ON_BOARD)[0]!.outcome).toBe("cured");
-    expect(h.cures.run(s, T, ON_BOARD)[0]!.outcome).toBe("skipped");
-    expect(h.opened()).toHaveLength(0);
-  });
-  test("three rounds with the board off: failure() is called WAKE_FAIL_THRESHOLD times, no more", () => {
-    const h = setup(); h.card("h", "m1");
-    const breaker = createWakeBreaker("t", () => NOW);
-    const spy: string[] = [];
-    const counted = { failure: (id: string) => { spy.push(id); breaker.failure(id); }, isOpen: (id: string) => breaker.isOpen(id) };
-    const counting = createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false, breaker: counted });
-    counting.run(sample([stuck("h", "hung-node")]), T, OFF);
-    expect(breaker.isOpen("m1")).toBe(true);
-    for (let i = 0; i < 2; i++) counting.run(sample([stuck("h", "hung-node")]), T, OFF);
-    expect(spy).toHaveLength(WAKE_FAIL_THRESHOLD);
-    expect(breaker.isOpen("m1")).toBe(true);
-  });
-  test("a breaker already open before the first round: no failure call, no line, not cured", () => {
-    const h = setup(); h.card("h", "m1");
-    const failures: string[] = [];
-    const cures = createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false, breaker: { failure: (id) => failures.push(id), isOpen: () => true } });
-    expect(cures.run(sample([stuck("h", "hung-node")]), T, ON_BOARD)[0]!.outcome).not.toBe("cured");
-    expect(failures).toEqual([]);
-    expect(h.lines("h")).toEqual([]);
-    expect(h.opened()).toHaveLength(0);
-  });
-});
-
-describe("a restart forgets the memory, not the cards", () => {
-  test("three starts on one database open one card and write one line", () => {
-    const h = setup(); h.card("m");
-    const start = () => createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
-    // Past the 10 s dedupe of a comment: only the database search keeps the second start from opening again.
-    const outcomes = [start(), start(), start()].map((c) => { NOW += 15_000; return c.run(sample([stuck("m", "memory")]), T, { boardId: "inv", perDay: 1 })[0]!.outcome; });
-    expect(outcomes).toEqual(["investigated", "skipped", "skipped"]);
-    expect(h.opened()).toHaveLength(1);
-    expect(h.lines("m").filter((l) => l.includes("Indagine aperta"))).toHaveLength(1);
-    expect(h.lines("m").some((l) => l.includes("Tetto"))).toBe(false);
-  });
-  test("the cap leaves no line on the card across restarts", () => {
-    const h = setup(); h.card("1"); h.card("2");
-    const start = () => createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
-    const s = sample([stuck("1", "memory"), stuck("2", "resources")]);
-    for (const c of [start(), start(), start()]) { NOW += 15_000; c.run(s, T, { boardId: "inv", perDay: 1 }); }
-    expect(h.lines("2").filter((l) => l.includes("Tetto"))).toHaveLength(0);
-    h.db.run("UPDATE tasks SET status = 'done' WHERE claude_task_id LIKE 'topics-check:%'");
-    NOW += DAY;
-    start().run(s, T, { boardId: "inv", perDay: 1 });
-    expect(h.lines("2").filter((l) => l.includes("Tetto"))).toHaveLength(0);
-  });
-  test("a bounce cured by one instance is not convicted by the next one on the same database", () => {
-    const h = setup(); h.card("b", "m1");
-    const moves = bounces("b");
-    const start = () => createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
-    expect(start().run(sample([], moves), T, ON_BOARD)[0]!.outcome).toBe("cured");
-    NOW += 5 * 60_000;
-    expect(start().run(sample([], moves), T, ON_BOARD)).toEqual([]);
-    expect(h.opened()).toHaveLength(0);
-    expect(h.lines("b").some((l) => l.includes("Indagine aperta"))).toBe(false);
-  });
-  test("a problem that lasts is one card across restarts on two days, while that card is open", () => {
-    const h = setup(); h.card("m");
-    const start = () => createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
-    const s = () => sample([stuck("m", "memory")]);
-    expect(start().run(s(), T, ON_BOARD)[0]!.outcome).toBe("investigated");
-    NOW += DAY;
-    expect(start().run(s(), T, ON_BOARD)[0]!.outcome).toBe("skipped");
-    NOW += DAY;
-    expect(start().run(s(), T, ON_BOARD)[0]!.outcome).toBe("skipped");
-    expect(h.opened()).toHaveLength(1);
-  });
-});
 
 describe("the daily cap counts today's cards on the chosen board", () => {
   const insertCard = (h: ReturnType<typeof setup>, id: string, board: string, at: number, key: string) =>
     h.db.query("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, claude_task_id) VALUES (?, ?, 't', 'backlog', ?, 'x', ?)").run(id, board, new Date(at).toISOString(), key);
   test("three cards of yesterday leave today's cap free", () => {
     const h = setup(); h.card("m");
-    for (const i of [1, 2, 3]) insertCard(h, `y${i}`, "inv", NOW - DAY, `topics-check:old:${i}`);
+    for (const i of [1, 2, 3]) insertCard(h, `y${i}`, "inv", clock.at - DAY, `topics-check:old:${i}`);
     expect(h.cures.run(sample([stuck("m", "memory")]), T, ON_BOARD)[0]!.outcome).toBe("investigated");
   });
   test("three cards of today on another board leave this board's cap free", () => {
     const h = setup(); h.card("m");
-    for (const i of [1, 2, 3]) insertCard(h, `o${i}`, "other", NOW, `topics-check:d:${i}`);
+    for (const i of [1, 2, 3]) insertCard(h, `o${i}`, "other", clock.at, `topics-check:d:${i}`);
     expect(h.cures.run(sample([stuck("m", "memory")]), T, ON_BOARD)[0]!.outcome).toBe("investigated");
   });
   test("the suite does not depend on the day it runs", () => {
     const h = setup(); h.card("m");
-    NOW += 400 * DAY;
+    clock.at += 400 * DAY;
     expect(h.cures.run(sample([stuck("m", "memory")]), T, ON_BOARD)[0]!.outcome).toBe("investigated");
     expect(h.cures.run(sample([stuck("m", "memory")]), T, ON_BOARD)[0]!.outcome).toBe("skipped");
   });
@@ -637,7 +492,7 @@ describe("the state kept between rounds", () => {
     const s = () => sample([stuck("m", "memory")]);
     expect(h.cures.run(s(), T, ON_BOARD)[0]!.outcome).toBe("investigated");
     h.cures.run(sample(), T, ON_BOARD);
-    NOW += DAY;
+    clock.at += DAY;
     expect(h.cures.run(s(), T, ON_BOARD)[0]!.outcome).toBe("skipped");
     expect(h.opened()).toHaveLength(1);
   });
@@ -647,7 +502,7 @@ describe("the state kept between rounds", () => {
     h.cures.run(s(), T, ON_BOARD);
     h.db.run("UPDATE tasks SET status = 'done' WHERE claude_task_id LIKE 'topics-check:%'");
     expect(h.cures.run(s(), T, ON_BOARD)[0]!.outcome).toBe("skipped");
-    NOW += DAY;
+    clock.at += DAY;
     expect(h.cures.run(s(), T, ON_BOARD)[0]!.outcome).toBe("investigated");
     expect(h.opened()).toHaveLength(2);
   });
@@ -657,7 +512,7 @@ describe("what the view says", () => {
   test("the cures' report is kept on the sample and shown with its keys", async () => {
     const h = setup();
     const round = createTopicsCheck({
-      db: h.db, now: () => NOW,
+      db: h.db, now: () => clock.at,
       settings: () => ({ ...parseSettings(null), checks: [], investigation: ON_BOARD }),
       cure: () => [{ key: "offline:a", outcome: "cured" }, { key: "memory:m", outcome: "investigated" }, { key: "memory:n", outcome: "capped" }, { key: "x", outcome: "skipped" }],
     });
@@ -666,15 +521,15 @@ describe("what the view says", () => {
   });
   test("the cap stays in the view on the round after it was reached, with the real cures", async () => {
     const h = setup(); h.card("1"); h.card("2");
-    const cures = createCures({ db: h.db, svc: h.svc, now: () => NOW, emit: () => {}, reassign: () => false });
+    const cures = createCures({ db: h.db, svc: h.svc, now: () => clock.at, emit: () => {}, reassign: () => false });
     const s = sample([stuck("1", "memory"), stuck("2", "resources")]);
     const round = createTopicsCheck({
-      db: h.db, now: () => NOW,
+      db: h.db, now: () => clock.at,
       settings: () => ({ ...parseSettings(null), checks: [], investigation: { boardId: "inv", perDay: 1 } }),
       cure: (_sample, settings) => cures.run(s, settings.thresholds, settings.investigation),
     });
     await round.tick();
-    NOW += 5 * 60_000;
+    clock.at += 5 * 60_000;
     await round.tick();
     expect(round.current().cures.capped).toEqual(["resources:local"]);
   });
@@ -709,7 +564,7 @@ describe("the daily reading's card", () => {
 
 describe("a silent machine leaves the chosen machines and comes back", () => {
   const HOUR = 3_600_000;
-  const machine = (online: boolean, silentHours: number) => ({ id: "m9", name: "Box", online, slots: 2, cards: 1, heartbeatAt: NOW - silentHours * HOUR });
+  const machine = (online: boolean, silentHours: number) => ({ id: "m9", name: "Box", online, slots: 2, cards: 1, heartbeatAt: clock.at - silentHours * HOUR });
   const withMachines = (machines: Sample["machines"]): Sample => ({ ...sample(), machines });
   const board = (db: Database) => db.run("INSERT OR REPLACE INTO board_settings (project_id, dispatch_machine_id) VALUES ('work', 'm9')");
   const boardMachine = (db: Database) => (db.query("SELECT dispatch_machine_id AS m FROM board_settings WHERE project_id = 'work'").get() as { m: string | null }).m;
@@ -732,7 +587,7 @@ describe("a silent machine leaves the chosen machines and comes back", () => {
     const h = setup(); board(h.db);
     h.cures.run(withMachines([machine(false, T.silentNodeHours + 1)]), T, OFF);
     h.db.run("INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, last_heartbeat_at, last_seen_at, created_at, updated_at) VALUES ('m9', 'Box', 'box', 'x64', 'linux', '1', 0, 0, 0, 0)");
-    const view = () => createTopicsCheck({ db: h.db, now: () => NOW + 3 * HOUR, run: (async () => undefined) as never }).current().cures.notes;
+    const view = () => createTopicsCheck({ db: h.db, now: () => clock.at + 3 * HOUR, run: (async () => undefined) as never }).current().cures.notes;
     expect(view().join(" ")).toContain("Box");
     expect(view().join(" ")).toContain("appena risponde"); // allow-italian: board comment
     h.cures.run(withMachines([machine(true, 0)]), T, OFF);
@@ -772,7 +627,7 @@ describe("a silent machine and the problems the sample saw for its cards", () =>
   test("a card the silent-node cure detached opens no investigation, and the board note reaches the summary", () => {
     const h = setup(); h.card("a", "m9");
     h.db.run("INSERT OR REPLACE INTO board_settings (project_id, dispatch_machine_id) VALUES ('work', 'm9')");
-    const machines = [{ id: "m9", name: "Box", online: false, slots: 2, cards: 1, heartbeatAt: NOW - 5 * 3_600_000 }];
+    const machines = [{ id: "m9", name: "Box", online: false, slots: 2, cards: 1, heartbeatAt: clock.at - 5 * 3_600_000 }];
     const reports = h.cures.run({ ...sample([stuck("a", "offline")]), machines }, T, ON_BOARD);
     expect(h.opened()).toEqual([]);
     expect(reports.map((r) => r.outcome)).not.toContain("investigated");
