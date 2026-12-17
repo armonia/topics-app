@@ -36,7 +36,9 @@
  * that SAY something.
  */
 import { lazy, Suspense, useMemo, useSyncExternalStore } from 'react';
-import { Globe2, Grid2x2, History, LayoutTemplate, RotateCcw, Eye } from 'lucide-react';
+import { Copy, ExternalLink, Globe2, Grid2x2, History, LayoutTemplate, Link, RotateCcw, Eye } from 'lucide-react';
+import { useCopyWithToast } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 import type { SidebarViewMode } from '@/hooks/useSidebarState';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { LiveTerminalsLevel } from '../Shared/LiveTerminalsLevel';
@@ -115,6 +117,7 @@ export function TopicsMenuItems({
   openLevel = null,
 }: TopicsMenuItemsProps) {
   const tr = useT();
+  const copy = useCopyWithToast();
   const row = menuRowClass(isMobile);
   const glyph = isMobile ? 18 : 14;
   const { closedTabs } = useClosedTabs();
@@ -251,15 +254,30 @@ export function TopicsMenuItems({
       >
         {historyRows.length === 0 ? (
           <div className="px-3 py-2 text-mini text-app-text-secondary">{tr('palette.noHistory')}</div>
-        ) : historyRows.map((entry) => (
-          <button
+        ) : historyRows.map((entry) => {
+          const openEntry = () => {
+            onClose();
+            if (entry.kind === 'tab' && entry.record && onReopenClosedTab) onReopenClosedTab(entry.record);
+            else if (entry.url && onOpenHistoryUrl) onOpenHistoryUrl(entry.url);
+          };
+          const name = entry.label || entry.detail || entry.url || '';
+          return (
+          // A closed tab or a visited page is an object: its right-click offers open and copy.
+          <WithObjectMenu
             key={entry.id}
+            label={name}
+            testId="topics-menu-history-row-menu"
+            items={[
+              { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: openEntry },
+              !!entry.url && { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: Link, run: () => copy(entry.url!), separated: true },
+              !!name && { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(name), separated: !entry.url },
+            ]}
+          >
+          {(menuTarget) => (
+          <button
             type="button"
-            onClick={() => {
-              onClose();
-              if (entry.kind === 'tab' && entry.record && onReopenClosedTab) onReopenClosedTab(entry.record);
-              else if (entry.url && onOpenHistoryUrl) onOpenHistoryUrl(entry.url);
-            }}
+            {...menuTarget}
+            onClick={openEntry}
             className={row}
             data-testid="topics-menu-history-row"
           >
@@ -269,7 +287,10 @@ export function TopicsMenuItems({
             <span className="min-w-0 flex-1 truncate text-left">{entry.label || entry.detail || entry.url}</span>
             <span className="flex-shrink-0 text-mini text-app-text-tertiary tabular-nums">{formatRowAge(entry.at)}</span>
           </button>
-        ))}
+          )}
+          </WithObjectMenu>
+          );
+        })}
         <div className="border-t border-app-border" />
         <button
           type="button"

@@ -5,7 +5,7 @@ import { Virtuoso } from 'react-virtuoso';
 // Unione delle due sponde del merge, meno le tre icone (Globe, Trash2, Link)
 // che il ramo di consegna importava per una versione di questo file che HEAD
 // nel frattempo ha riscritto: qui non le usa più nessuno.
-import { GitBranch, Clock, RefreshCw, User, ArrowDown, ArrowUp, GitCommit, Plus, Minus, CheckCircle, Sparkles, ChevronDown, ChevronRight, Undo2, FileText, AlertCircle, X, History } from 'lucide-react';
+import { GitBranch, Clock, RefreshCw, User, ArrowDown, ArrowUp, GitCommit, Plus, Minus, CheckCircle, Sparkles, ChevronDown, ChevronRight, Undo2, FileText, AlertCircle, X, History, Copy } from 'lucide-react';
 import type { GitStatus as _GitStatus, GitFile } from '../../types';
 import { gitApi, filesApi } from '../../lib/api';
 import { basename as pathBasename } from '../../lib/path-utils';
@@ -26,6 +26,7 @@ import { POPOVER_DIVIDER, POPOVER_ITEM, POPOVER_ITEM_DANGER, POPOVER_PANEL, Z_PO
 import { useExitGhost } from '@/lib/exitGhost';
 import { useDismissable } from '../../hooks/useDismissable';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
+import { useObjectMenu, useCopyWithToast } from '../Shared/ObjectMenu';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { useHoverReveal } from '../../hooks/useHoverReveal';
 import { useMobile } from '../../hooks/useMobile';
@@ -739,6 +740,25 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     );
   };
 
+  // The compact header IS the git section as an object: its menu carries the
+  // header's own controls (toggle, pull, push, history, refresh) plus copying
+  // the branch. Declared here, above the early returns, because it is a hook.
+  const copy = useCopyWithToast();
+  const headerHasData = !!gitStatus && !notGit;
+  const sectionMenu = useObjectMenu({
+    label: 'Git',
+    testId: 'git-section-menu',
+    enabled: compact,
+    items: [
+      { id: expanded ? 'collapse' : 'expand', label: tr(expanded ? 'objectMenu.collapse' : 'objectMenu.expand'), icon: expanded ? ChevronRight : ChevronDown, run: () => onToggle?.() },
+      headerHasData && gitStatus!.behind > 0 && { id: 'pull', label: tr('git.pullN', { n: gitStatus!.behind }), icon: ArrowDown, run: handlePull, disabled: pulling, separated: true },
+      headerHasData && gitStatus!.ahead > 0 && { id: 'push', label: tr('git.pushN', { n: gitStatus!.ahead }), icon: ArrowUp, run: handlePush, disabled: pushing },
+      headerHasData && !!gitStatus!.lastCommit?.hash && { id: 'history', label: tr('git.history.title'), icon: History, run: () => setShowStoria(v => !v) },
+      { id: 'refresh', label: tr('git.refreshAndFetch'), icon: RefreshCw, run: handleRefresh },
+      headerHasData && !!gitStatus!.branch && { id: 'copy-branch', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(gitStatus!.branch), separated: true },
+    ],
+  });
+
   // In compact mode, show a minimal header even while loading/error/notGit
   // Non-compact early returns for loading/error
   if (!compact) {
@@ -794,6 +814,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       <div data-testid="git-changes" className={`flex flex-col ${expanded ? 'h-full min-h-0' : ''}`}>
         {/* Header — two-part layout: left flexible, right fixed (no shift) */}
         <div
+          {...sectionMenu.target}
           onClick={onToggle}
           // Stessa ancora della sezione Processi: un testid perche' l'etichetta
           // e' testo, e `aria-expanded` perche' questo e' un TOGGLE — chi lo
@@ -892,6 +913,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
               </span>
             </button>
           </div>
+          {sectionMenu.menu}
         </div>
 
         {/* Expandable content */}
