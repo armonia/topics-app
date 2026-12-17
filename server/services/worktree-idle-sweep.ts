@@ -252,7 +252,7 @@ export function openPathsProbeAsync(): Promise<string[] | null> {
     let settled = false;
     const done = (v: string[] | null) => { if (!settled) { settled = true; resolve(v); } };
     try {
-      const child = spawn("lsof", ["-w", "-Fn"], { stdio: ["ignore", "pipe", "ignore"] });
+      const child = spawn("lsof", ["-w", "-Fn"], { stdio: ["ignore", "pipe", "ignore"], timeout: 120_000 });
       const timer = setTimeout(() => { child.kill(); done(null); }, 120_000);
       child.stdout.on("data", (b: Buffer) => { out += b.toString("utf8"); });
       child.on("error", () => { clearTimeout(timer); done(null); });
