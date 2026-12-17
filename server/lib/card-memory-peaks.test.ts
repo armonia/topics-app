@@ -11,12 +11,13 @@
  *  3. The capacity route prices one agent from that ledger, the same list the
  *     gate reads, so the panel and the gate agree.
  * @covers KANBAN-75
+ * @covers MACHINE-39
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _resetCardMemPeaks, recentCardMemPeaksGB, recordCardMemPeak } from "./card-memory-peaks";
+import { CARD_PEAK_MAX_AGE_MS, _resetCardMemPeaks, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB, recordCardLiveTree, recordCardMemPeak, loadCardPeaksFile } from "./card-memory-peaks";
 import { runReviewChecks } from "../services/review-checks";
 import { computeDispatchCapacity } from "../services/dispatch-capacity";
 
@@ -60,5 +61,53 @@ describe("the price list is per card", () => {
     for (const id of ["c1", "c2", "c3"]) recordCardMemPeak(id, 5);
     const cap = computeDispatchCapacity(0, () => null, false, () => 20);
     expect(cap.agentCostMemGB).toBe(5);
+  });
+});
+
+describe("the measured ledger behind the gate", () => {
+  test("a completed round is measured; a round still in flight is not a measurement", () => {
+    recordCardLiveTree("run", 3);
+    expect(measuredCardPeaksGB()).toEqual([]);
+    // ... but it is the card's own peak for the reserve while it runs.
+    expect(cardObservedPeakGB("run")).toBe(3);
+    recordCardLiveTree("run", 2);
+    expect(cardObservedPeakGB("run")).toBe(3);
+  });
+
+  test("a round that was cut leaves nothing behind", async () => {
+    const ac = new AbortController();
+    const runs = runReviewChecks([{ name: "slow", cmd: "sleep 1" }], {
+      cwd, taskId: "cut", signal: ac.signal, missingInstallRoots: () => [], treeSampleMs: 30,
+      sampleTreeKB: async () => 9_000_000,
+    });
+    setTimeout(() => ac.abort(), 150);
+    await runs.catch(() => undefined);
+    expect(measuredCardPeaksGB()).toEqual([]);
+    expect(cardObservedPeakGB("cut")).toBeNull();
+  });
+
+  test("a measurement older than the window no longer counts", () => {
+    const now = 1_000_000_000_000;
+    recordCardMemPeak("old", 5, now - CARD_PEAK_MAX_AGE_MS - 1);
+    recordCardMemPeak("fresh", 2, now - 1000);
+    expect(measuredCardPeaksGB(now)).toEqual([2]);
+  });
+
+  test("the peaks survive a restart through the file", () => {
+    const file = join(cwd, "sub", "peaks.json");
+    loadCardPeaksFile(file);
+    recordCardMemPeak("a", 2.5);
+    recordCardMemPeak("b", 1.5);
+    _resetCardMemPeaks();
+    expect(measuredCardPeaksGB()).toEqual([]);
+    loadCardPeaksFile(file);
+    expect(measuredCardPeaksGB().sort()).toEqual([1.5, 2.5]);
+  });
+
+  test("an unreadable file starts empty and never throws", () => {
+    const file = join(cwd, "broken.json");
+    writeFileSync(file, "{not json");
+    expect(() => loadCardPeaksFile(file)).not.toThrow();
+    expect(measuredCardPeaksGB()).toEqual([]);
   });
 });

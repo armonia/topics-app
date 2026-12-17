@@ -22,6 +22,8 @@
  * need a migration applied to the live DB for a number that is stale within a
  * day anyway.
  */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { getDescendantPids } from "./process-tree";
 import { procFootprintKB } from "./fleet-usage";
 
@@ -29,15 +31,42 @@ import { procFootprintKB } from "./fleet-usage";
  *  is outvoted, few enough that a change in the kind of work shows up in a day. */
 export const CARD_PEAKS_KEPT = 9;
 
-const peaks: { taskId: string; gb: number }[] = [];
+/** A measurement older than this no longer describes the cards being admitted. */
+export const CARD_PEAK_MAX_AGE_MS = 72 * 60 * 60_000;
 
-/** Record the peak of one check round of `taskId`, replacing that card's older one. */
-export function recordCardMemPeak(taskId: string, gb: number): void {
+interface PeakEntry { taskId: string; gb: number; at: number }
+const peaks: PeakEntry[] = [];
+let storePath: string | null = null;
+
+function persist(): void {
+  if (!storePath) return;
+  try {
+    mkdirSync(dirname(storePath), { recursive: true });
+    writeFileSync(storePath, JSON.stringify(peaks));
+  } catch { /* best effort: the gate falls back to the list, never throws */ }
+}
+
+/**
+ * Keep the peaks in a file so a restart does not send the gate back to the
+ * list. Called once at boot; tests never call it, so they never touch the disk.
+ */
+export function loadCardPeaksFile(path: string): void {
+  storePath = path;
+  try {
+    const rows = JSON.parse(readFileSync(path, "utf8")) as PeakEntry[];
+    const clean = rows.filter((r) => r && typeof r.taskId === "string" && Number.isFinite(r.gb) && r.gb > 0 && Number.isFinite(r.at));
+    peaks.splice(0, peaks.length, ...clean.slice(-CARD_PEAKS_KEPT));
+  } catch { /* no file yet, or unreadable: start empty */ }
+}
+
+/** Record the peak of one COMPLETED check round of `taskId`, replacing that card's older one. */
+export function recordCardMemPeak(taskId: string, gb: number, at: number = Date.now()): void {
   if (!taskId || !Number.isFinite(gb) || gb <= 0) return;
   const i = peaks.findIndex((p) => p.taskId === taskId);
   if (i >= 0) peaks.splice(i, 1);
-  peaks.push({ taskId, gb });
+  peaks.push({ taskId, gb, at });
   if (peaks.length > CARD_PEAKS_KEPT) peaks.splice(0, peaks.length - CARD_PEAKS_KEPT);
+  persist();
 }
 
 /** The recent per-card peaks, in GB, oldest first: the gate's memory price list. */
@@ -51,33 +80,32 @@ export function cardMemPeakGB(taskId: string): number | null {
 }
 
 const liveTrees = new Map<string, number>();
-/** Highest live reading per card (kept after the tree is gone, bounded like `peaks`). */
+/** Highest reading of the round IN FLIGHT. Dropped when the tree ends: a round that was cut leaves nothing, only a completed one is recorded (`recordCardMemPeak`). */
 const observedPeaks = new Map<string, number>();
 
 /** The footprint of the card's check tree right now (a reading, not a peak). */
 export function recordCardLiveTree(taskId: string, gb: number | null): void {
   if (!taskId) return;
-  if (gb == null || !Number.isFinite(gb) || gb <= 0) liveTrees.delete(taskId);
-  else {
-    liveTrees.set(taskId, gb);
-    // Re-insert so the Map iterates oldest-first and the cap drops the oldest card.
-    const prev = observedPeaks.get(taskId) ?? 0;
+  if (gb == null || !Number.isFinite(gb) || gb <= 0) {
+    liveTrees.delete(taskId);
     observedPeaks.delete(taskId);
-    observedPeaks.set(taskId, Math.max(prev, gb));
-    while (observedPeaks.size > CARD_PEAKS_KEPT * 4) observedPeaks.delete(observedPeaks.keys().next().value as string);
+    return;
   }
+  liveTrees.set(taskId, gb);
+  observedPeaks.set(taskId, Math.max(observedPeaks.get(taskId) ?? 0, gb));
 }
 
-/** Highest footprint ever read on this card's own tree, or null when never measured. */
+/** Highest footprint of this card: the round in flight or its last completed round, or null when never measured. */
 export function cardObservedPeakGB(taskId: string): number | null {
-  return observedPeaks.get(taskId) ?? null;
+  const live = observedPeaks.get(taskId) ?? 0;
+  const done = peaks.find((p) => p.taskId === taskId)?.gb ?? 0;
+  const top = Math.max(live, done);
+  return top > 0 ? top : null;
 }
 
-/** The measured per-card peaks (live tree or check round, the higher), oldest first. */
-export function measuredCardPeaksGB(): number[] {
-  const byCard = new Map<string, number>(observedPeaks);
-  for (const p of peaks) byCard.set(p.taskId, Math.max(byCard.get(p.taskId) ?? 0, p.gb));
-  return [...byCard.values()];
+/** The measured per-card peaks of COMPLETED rounds younger than `CARD_PEAK_MAX_AGE_MS`, oldest first. */
+export function measuredCardPeaksGB(now: number = Date.now()): number[] {
+  return peaks.filter((p) => now - p.at <= CARD_PEAK_MAX_AGE_MS).map((p) => p.gb);
 }
 
 /** What the card's own process tree holds now in GB, or null while none is measured. */
@@ -99,6 +127,7 @@ export function _resetCardMemPeaks(): void {
   peaks.length = 0;
   liveTrees.clear();
   observedPeaks.clear();
+  storePath = null;
 }
 
 /**

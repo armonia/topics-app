@@ -42,6 +42,9 @@
 import { estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
 import { boardHasNoLocalChecks, reservationForRuntime } from "./dispatch-no-check-exemption";
 
+/** Fewest completed measurements before the gate leaves the list for the measured price. */
+export const MIN_MEASURED_CARDS = 3;
+
 export type CardWeight = "light" | "standard";
 
 /** The part of a card that decides its weight on top of its board's. */
@@ -111,26 +114,33 @@ export function createCardPrices(deps: {
   }
 
   /**
-   * The live-measured price of one more card: the 90th percentile of the peaks
-   * the cards really reached on this machine (the maximum for a heavy card).
-   * No constant: null while nothing has been measured, and only then does the
-   * board's kind or the list speak (the cold start).
+   * The live-measured price of one more STANDARD card: the 90th percentile of
+   * the peaks the cards really reached on this machine (the maximum for a heavy
+   * card), never under the agent's own floor. Null under `MIN_MEASURED_CARDS`
+   * measurements: one lucky reading must not open the gate, so the list stays
+   * until the machine has weighed enough cards. A light card never reads this
+   * (its class is priced at the agent alone, `priceFor`).
    */
   function liveCandidateGB(dispatchWeight?: string | null): number | null {
     let list: readonly number[] = [];
     try { list = deps.measuredPeaks?.() ?? []; } catch { /* unmeasured */ }
     const v = list.filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
-    if (v.length === 0) return null;
-    if (dispatchWeight === "heavy") return v[v.length - 1]!;
+    if (v.length < MIN_MEASURED_CARDS) return null;
+    const floor = reservationForRuntime(deps.isCliRuntime());
+    if (dispatchWeight === "heavy") return Math.max(floor, v[v.length - 1]!);
     const pos = 0.9 * (v.length - 1);
     const lo = Math.floor(pos);
-    return lo + 1 < v.length ? v[lo]! + (v[lo + 1]! - v[lo]!) * (pos - lo) : v[lo]!;
+    return Math.max(floor, lo + 1 < v.length ? v[lo]! + (v[lo + 1]! - v[lo]!) * (pos - lo) : v[lo]!);
   }
 
   /** One more card of that board, in GB. No board in hand means the dearer price. */
   function priceFor(projectId?: string | null, dispatchWeight?: string | null): number {
-    const live = liveCandidateGB(dispatchWeight);
-    if (live != null) return live;
+    // The class decides first: a card with no local check pays the agent alone,
+    // whatever other cards' checks measured.
+    if (weightFor(projectId, dispatchWeight) !== "light") {
+      const live = liveCandidateGB(dispatchWeight);
+      if (live != null) return live;
+    }
     if (dispatchWeight !== "heavy" && projectId) {
       let measured: number | null = null;
       try { measured = deps.measured?.(projectId) ?? null; } catch { /* unmeasured: the board's kind decides */ }

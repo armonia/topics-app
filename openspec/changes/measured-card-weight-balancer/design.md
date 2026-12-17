@@ -4,6 +4,7 @@ Misure già in tavola (card 709a23c4, 17/12): una card a riposo ~50 MB, quasi tu
 
 ## Decisions
 
+0. **Regole del prezzo.** Minimo 3 misure di giri completati (72 h), pavimento al peso dell'agente, classe leggera esclusa, giri interrotti scartati, file `card-memory-peaks.json` nella cartella dati per il riavvio.
 1. **Peso misurato, non prezzi.** Il registro per card (`server/lib/card-memory-peaks.ts`) tiene lettura attuale e picco dell'albero di processi di ogni card. Prezzo del candidato = p90 dei picchi misurati (massimo per una card `heavy`). Riserva di una card esistente = suo picco - sua lettura attuale. Senza misure vale il listino (avvio a freddo): è dichiarato, non una scorciatoia.
 2. **Mutazione.** Rimettere il prezzo fisso (ignorare `measuredPeaks`) rompe i test `peso misurato dal vivo`.
 3. **Peso visibile.** `cardWeights` nel payload di capacità, chip sulla card in corso. Memoria ora; CPU, disco e rete restano fasi successive: campionamento unico per albero di processi (`proc_pid_rusage`: `ri_diskio_bytesread/written` su macOS, `/proc/<pid>/io` su Linux; la rete non è per processo su macOS, quindi si misura per interfaccia), una lettura ogni N secondi riusando lo snapshot condiviso da 2 s di `process-tree.ts`, mai un processo di monitoraggio per card. Il costo della misura va misurato e dichiarato.

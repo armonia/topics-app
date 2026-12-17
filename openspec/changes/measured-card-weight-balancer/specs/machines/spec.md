@@ -2,26 +2,45 @@
 
 ### Requirement: MACHINE-37 — Il bilanciatore prezza le card sul peso misurato
 
-Quando almeno una card di questa macchina è stata pesata, il prezzo di una card in più SHALL essere il 90° percentile dei picchi misurati, senza minimo né tetto fissi. La riserva di una card già pesata SHALL essere il suo picco meno la lettura attuale del suo albero. Senza nessuna misura SHALL valere il listino.
+Quando almeno tre giri di check completati nelle ultime 72 ore hanno una misura, il prezzo di una card standard in più SHALL essere il 90° percentile di quei picchi (il massimo per una card pesante), mai sotto il peso dell'agente da solo. Sotto le tre misure SHALL valere il listino.
 
-#### Scenario: card leggere misurate
-- **GIVEN** cinque card con picco misurato di circa 0,2 GB
-- **WHEN** il cancello prezza una card in più
-- **THEN** il prezzo è sotto 0,5 GB e non 4 GB
+#### Scenario: card standard misurate
+- **GIVEN** cinque giri completati con picco di circa 1,2 GB
+- **WHEN** il cancello prezza una card standard in più
+- **THEN** il prezzo è circa 1,2 GB e non 4 GB
 
-#### Scenario: card pesanti misurate
-- **GIVEN** tre card con picco misurato di 9, 10 e 11 GB
-- **WHEN** il cancello prezza una card in più
-- **THEN** il prezzo supera 10 GB e non è tagliato a 6 GB
-
-#### Scenario: avvio a freddo
-- **GIVEN** nessuna card ancora pesata
-- **WHEN** il cancello prezza una card in più
+#### Scenario: una sola misura non basta
+- **GIVEN** una sola misura da 0,05 GB
+- **WHEN** il cancello prezza una card standard in più
 - **THEN** vale il listino
+
+#### Scenario: pavimento del prezzo
+- **GIVEN** tre misure da 0,05 GB
+- **WHEN** il cancello prezza una card standard in più
+- **THEN** il prezzo è quello dell'agente da solo, non 0,05 GB
+
+#### Scenario: card leggera
+- **GIVEN** tre misure da 5 GB e una card senza check locali
+- **WHEN** il cancello la prezza
+- **THEN** paga l'agente da solo
+
+### Requirement: MACHINE-39 — Le misure sono oneste e durano
+
+Un giro di check interrotto SHALL NOT entrare nelle misure, una misura più vecchia di 72 ore SHALL NOT contare, e le misure SHALL sopravvivere a un riavvio del server. La riserva di una card già pesata SHALL essere il suo picco meno la lettura attuale del suo albero, mai negativa. Una card leggera SHALL pagare il prezzo della sua classe, qualunque cosa abbiano misurato le altre.
+
+#### Scenario: giro interrotto e misure vecchie
+- **GIVEN** un giro di check interrotto a metà e una misura più vecchia di 72 ore
+- **WHEN** si leggono le misure
+- **THEN** nessuna delle due compare
+
+#### Scenario: riavvio
+- **GIVEN** due misure registrate
+- **WHEN** il server riparte
+- **THEN** le due misure ci sono ancora
 
 ### Requirement: MACHINE-38 — Il peso vivo di ogni card si vede
 
-La capacità di dispatch SHALL portare per ogni card con un albero misurato la memoria attuale e il picco, e la card in corso SHALL mostrarli.
+La capacità di dispatch SHALL portare per ogni card con un albero di processi misurato la memoria attuale e il picco, e la card in corso SHALL mostrarli. Oggi l'albero è misurato mentre girano i check prima della review; mentre l'agente nativo ragiona vive dentro il server e non ha un albero suo (fase 2, card 157b364b).
 
 #### Scenario: chip sulla card
 - **GIVEN** una card con 142 MB attuali e picco di 310 MB
