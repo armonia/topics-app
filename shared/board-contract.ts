@@ -274,6 +274,8 @@ export interface CheckRun {
   code: number | null;
   ms: number;
   timedOut: boolean;
+  /** Where a heavy check ran when a remote queue is configured; absent = no queue, local as always. */
+  ranOn?: "local" | "remote";
   /**
    * Il comando ha DICHIARATO di non aver misurato (uscita 97): `tsc` o `eslint`
    * non c'erano, cioè un worktree senza `bun install` in client/. Campo suo e

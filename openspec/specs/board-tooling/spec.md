@@ -260,3 +260,19 @@ configurazione l'agenda SHALL restare vuota invece di fallire.
 #### Scenario: la coda dei promemoria scarta le richieste non valide
 - **WHEN** `reminders_act.py` trova in coda un id che non è un UUID e un `add` verso una lista sconosciuta
 - **THEN** nessuna delle due arriva a `remindctl`, i file finiscono in `queue/failed` e la richiesta valida viene eseguita
+
+### Requirement: HEAVY-REMOTE-01 — I check pesanti possono girare su un nodo remoto, con ricaduta in locale
+
+Con `TOPICS_HEAVY_CHECK_QUEUE` impostato (modello con `{cwd}` e `{cmd}`), e2e e suite SHALL girare tramite quel comando; vuoto, tutto gira in locale. Un nodo che non risponde entro circa 30 secondi o un contatto che esce con errore SHALL far girare il check in locale. Un check fallito su un nodo che ha risposto SHALL restare fallito, senza rilancio. L'esito SHALL dire dove è girato.
+
+#### Scenario: il contatto esce 255
+- **WHEN** il comando di contatto esce 255
+- **THEN** il check gira in locale e l'esito dice `local`
+
+#### Scenario: il nodo non risponde
+- **WHEN** il contatto non risponde entro il tempo breve
+- **THEN** il check gira in locale entro quel tempo, non dopo il timeout del check
+
+#### Scenario: il check fallisce sul nodo
+- **WHEN** il nodo risponde e il check esce con errore
+- **THEN** l'esito è fallito, `remote`, senza rilancio in locale
