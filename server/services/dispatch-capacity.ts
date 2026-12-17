@@ -65,6 +65,9 @@ import { recordServerSpawn } from "../lib/spawn-metrics";
 export type { DispatchCapacity } from "../../shared/board";
 import type { DispatchCapacity, GlobalDispatchCap, GlobalDispatchCapExtras, MachineBudgetSample } from "../../shared/board";
 import { cardWeightsSnapshot } from "../lib/card-memory-peaks";
+import { latestCardResources } from "./card-resources";
+import { heavyCheckQueueView } from "./heavy-check-route";
+import { freezableRuns } from "./budget-governor";
 import type { WithCardWeights } from "../../shared/card-live-weight";
 import { AGENT_COST_FLOOR_MEM_GB, BUDGET_SHARE_DEFAULT, BUDGET_SHARE_MAX, BUDGET_SHARE_MIN, clampGlobalCap, estimatedAgentCost, estimatedAgentMemCost, governorReading, machineBudget } from "../../shared/board";
 import { CHECKS_MEM_FLOOR_DEFAULT_GB, checksMemFloorGB } from "../../shared/checks-memory-floor";
@@ -1203,6 +1206,8 @@ export function computeDispatchCapacity(
     availableMemGB: availMemGB != null && Number.isFinite(availMemGB) ? Math.round(availMemGB * 10) / 10 : null,
     agentCostMemGB: round(agentCost.memGB),
     cardWeights: cardWeightsSnapshot(),
+    cardResources: latestCardResources(),
+    heavyCheckQueue: heavyCheckQueueView(freezableRuns()),
     freeQuotaMemGB: budgetNow.freeQuotaMemGB == null ? null : round(budgetNow.freeQuotaMemGB),
     ...machinePercents(fleet, availMemGB, cores, totalMemGB, readMachineCpuPct),
     reason,

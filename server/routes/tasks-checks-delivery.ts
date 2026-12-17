@@ -7,7 +7,7 @@ import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { type Task } from "../services/tasks";
 import { type RealignOutcome } from "../services/task-automerge";
-import { readQueueMode } from "../services/land-merge-queue"; import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
+import { readQueueMode } from "../services/land-merge-queue"; import { clearOffloaded, routeDeliveryChecks } from "../services/heavy-check-route"; import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
@@ -561,9 +561,9 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // whatever CI evidence this board declares (see `touchedCheck` below)
     // instead of running up front with the cheap ones.
     const own = [...(hasFastGates(ref.cwd) ? [FAST_GATES_CHECK] : [])];
-    const touchedCheck = hasTouchedTests(ref.cwd) ? TOUCHED_TESTS_CHECK : null;
+    let touchedCheck = hasTouchedTests(ref.cwd) ? TOUCHED_TESTS_CHECK : null;
     if (own.length) checks = [...own, ...checks.filter((c) => !own.some((o) => o.cmd === c.cmd))];
-    if (touchedCheck && !checks.some((c) => c.cmd === touchedCheck.cmd)) checks = [...checks, touchedCheck];
+    ({ checks, touched: touchedCheck } = routeDeliveryChecks(taskId, touchedCheck && !checks.some((c) => c.cmd === touchedCheck!.cmd) ? [...checks, touchedCheck] : checks, touchedCheck, (content) => svc.addComment({ taskId, author: "system", kind: "service", content })));
     // The CI evidence rows never reach a shell: they are read after the local commands.
     const localChecks = checks.filter((c) => !isCiEvidenceCheck(c) && c.cmd !== touchedCheck?.cmd);
     const ciChecks = checks.filter(isCiEvidenceCheck);
@@ -790,7 +790,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
           // once the key is gone, and its first command waits for the swap to end.
           if (err instanceof ChecksInterruptedError && err.reason === "swap") setTimeout(() => settleDelivery(taskId), 0);
           throw err;
-        }
+        } finally { clearOffloaded(taskId); }
       },
     });
   }

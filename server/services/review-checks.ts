@@ -33,6 +33,7 @@ import { cpus, loadavg } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/card-memory-peaks";
+import { recordCheckPeak } from "./heavy-check-route";
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
@@ -485,14 +486,19 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   // card at (`server/lib/card-memory-peaks.ts`). The commands run one after the
   // other, so the highest reading of any of them is the card's peak.
   let peakKB = 0;
+  // And each command's own peak, which decides whether it may stay on this
+  // machine next time (`heavy-check-route.ts`).
+  let commandPeakKB = 0;
   const onTreeKB = (kb: number) => {
     if (kb > peakKB) peakKB = kb;
+    if (kb > commandPeakKB) commandPeakKB = kb;
     if (opts.taskId) recordCardLiveTree(opts.taskId, (kb * 1024) / 1e9);
   };
   const roundStartedAt = Date.now();
   try {
   for (const [i, check] of checks.entries()) {
     const released = await waitForMemory(check.name);
+    commandPeakKB = 0;
     let run: CheckRun;
     try {
       throwIfStopping();
@@ -510,6 +516,8 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
     throwIfStopping();
     throwIfInterrupted(opts.taskId);
     runs.push(run);
+    // Only a command that ran to a green end measured all of itself.
+    if (run.ok && commandPeakKB > 0 && !opts.signal?.aborted) recordCheckPeak(check.cmd, (commandPeakKB * 1024) / 1e9);
     opts.onProgress?.(run, i, checks.length);
     if (!run.ok) break;
   }
@@ -639,6 +647,7 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
           id: `${opts.taskId ?? "check"}:${check.name}:${proc.pid}`,
           pid: proc.pid,
           name: check.name,
+          cmd: check.cmd,
           taskId: opts.taskId,
           startedAt: started,
           roundStartedAt: opts.roundStartedAt,

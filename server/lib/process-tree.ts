@@ -47,6 +47,14 @@ async function getProcTable(fresh = false): Promise<Map<number, number[]>> {
 }
 
 /**
+ * The shared two-second table itself (ppid → child pids), for a reader that
+ * walks every process once (the card resource sampler) instead of one tree.
+ */
+export async function processTableSnapshot(): Promise<ReadonlyMap<number, readonly number[]>> {
+  return getProcTable(false);
+}
+
+/**
  * `fresh: true` = ristampa la tabella dei processi invece di riusarne una vecchia
  * fino a 2 secondi.
  *

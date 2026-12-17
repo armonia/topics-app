@@ -9,5 +9,5 @@
 - [x] 2.1 `cardWeights` nel payload di capacità; chip `card-live-weight` su `Card.tsx`.
 
 ## T3 Fasi successive (card a parte)
-- [ ] 3.1 Albero di processi per card anche senza check (bun per card); CPU, disco, rete.
-- [ ] 3.2 Coda separata fuori dal Mac per i check pesanti.
+- [x] 3.1 Albero di processi per card anche senza check (bun per card); CPU, disco, rete: `card-resources-heavy-check-queue`.
+- [x] 3.2 Coda separata fuori dal Mac per i check pesanti: `card-resources-heavy-check-queue`.
