@@ -6,7 +6,8 @@ const MB = 1024 * 1024;
 /** The platform bits the reading needs, injectable so each platform is testable from any host. */
 export interface AvailableMemoryDeps {
   platform: NodeJS.Platform;
-  readLinuxMemory: () => string | null;
+  /** Linux only: reads procfs and cgroupfs, so the report carries the room of the cgroup Topics runs in (MACHINE-25). */
+  read: ReadText;
   readVmStat: () => string | null;
   /** Windows only: `os.freemem()`, which there is the kernel's available physical memory (standby included). */
   readFreeBytes?: () => number;
@@ -122,8 +123,9 @@ export function parseVmStat(text: string): number | null {
 export function readAvailableMemoryMb(deps: AvailableMemoryDeps = realDeps()): number | null {
   try {
     if (deps.platform === "linux") {
-      const text = deps.readLinuxMemory();
-      return text ? parseLinuxMemory(text) : null;
+      // The same reading the primary gates on: the host capped by Topics' cgroup. A node under
+      // MemoryHigh reported the host's figure and was sent cards its service had no room for.
+      return readLinuxAvailableMb(deps.read);
     }
     if (deps.platform === "darwin") {
       const text = deps.readVmStat();
@@ -142,7 +144,7 @@ export function readAvailableMemoryMb(deps: AvailableMemoryDeps = realDeps()): n
 function realDeps(): AvailableMemoryDeps {
   return {
     platform: os.platform(),
-    readLinuxMemory: () => fs.readFileSync("/proc/meminfo", "utf8"),
+    read: readTextSync,
     readVmStat: () => {
       const out = Bun.spawnSync(["vm_stat"], { stdout: "pipe", stderr: "ignore", timeout: 2000 });
       return out.exitCode === 0 ? out.stdout.toString() : null;
