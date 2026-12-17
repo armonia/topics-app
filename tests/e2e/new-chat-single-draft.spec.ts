@@ -92,6 +92,26 @@ test.describe("Nuovo topic · una sola chat vuota", () => {
     await expect(draftComposer(page)).toHaveValue("x");
   });
 
+  test("(e) scatti della chat nuova a 1440 e a 390", async ({ page }, testInfo) => {
+    await openHost(page);
+    await newChatAppearsFocused(page);
+    // Evidence for the reviewer: outline the new chat where it is listed, so the
+    // shot reads at a glance. Styling only, nothing is asserted on it.
+    const mark = () =>
+      page.evaluate(() => {
+        for (const el of document.querySelectorAll<HTMLElement>('[data-pane-id^="draft:"]')) {
+          el.style.outline = "3px solid #f43f5e";
+          el.style.outlineOffset = "-3px";
+        }
+      });
+    for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(size);
+      await expect(draftComposer(page)).toBeVisible({ timeout: 5_000 });
+      await mark();
+      await page.screenshot({ path: testInfo.outputPath(`new-chat-${size.width}.png`) });
+    }
+  });
+
   test("(b) il secondo clic con la prima ancora vuota non ne crea un'altra e lascia il fuoco su quella", async ({ page }) => {
     await openHost(page);
     const first = await newChatAppearsFocused(page);
