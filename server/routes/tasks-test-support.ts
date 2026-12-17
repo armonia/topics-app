@@ -55,6 +55,7 @@ export function freshDb(): Database {
     dispatch_use_worktree INTEGER NOT NULL DEFAULT 1, dispatch_timeout_min INTEGER NOT NULL DEFAULT 20,
     dispatch_idle_min INTEGER NOT NULL DEFAULT 5,
     dispatch_auto_merge INTEGER NOT NULL DEFAULT 0,
+    delegate_sight_ok INTEGER NOT NULL DEFAULT 0,
     max_agents_auto INTEGER, review_checks TEXT
   )`);
   db.run(`CREATE TABLE task_comments (

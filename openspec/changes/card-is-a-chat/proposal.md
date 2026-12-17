@@ -24,10 +24,11 @@ Cosa si è rotto stasera (15/12):
 ## Cosa cambia
 - **La chat è l'unico oggetto. Lo stato di lavoro è opzionale**: nessuno, oppure todo → in lavorazione → review → main (`done`). La riga `tasks` resta, ma diventa **lo stato di una chat**, con `tasks.topic_id`: una chat, stabile, mai svuotata.
 - **L'agente della card è la chat stessa.** I giri successivi parlano nella stessa chat (Decisione 1). I tentativi in parallelo e i sotto-agenti sono **aiutanti** dentro la chat: chat senza stato, figlie.
+- **Una chat con uno stato si sposta come le altre** (CHAT-MOVE-01, card 43ff321b): sotto un'altra chat, in un altro progetto o di nuovo da sola. Lo spostamento cambia solo dove la chat sta, mai `tasks.topic_id` né lo stato della card.
 - **La board è una vista delle chat che hanno uno stato.** Aprire una card apre la sua chat, con in alto la banda dello stato (CI, barra, bottoni di review e land).
-- **Un «ok» con firma d'agente su una card in review viene rifiutato** con un 409 chiaro, e la card resta dov'è. Da solo avrebbe evitato l'incidente del 15/12 (F1a).
+- **Un «ok» con firma d'agente su una card in review viene rifiutato** con un 403 chiaro, e la card resta dov'è. Da solo avrebbe evitato l'incidente del 15/12 (F1a).
 - **L'ok detto dalla persona nella chat conta.** È firmato dalla richiesta, mai dal testo: lo stesso firmatario dei commenti (`resolveRequestSigner`), con il segno della persona che oggi il composer non manda. **Da F2** un agente non lo può fabbricare: la firma vuole una credenziale di persona che nessun agente legge. Per questo l'ok in chat (F1b) arriva solo dopo la F2.
-- **Nella chat di una card solo un messaggio firmato da una persona muove lo stato.** Le parole di un agente lì dentro (`send_chat_message` scrive «as the user» in qualunque chat) restano pareri e non muovono la card. Un «ok» d'agente riceve 409.
+- **Nella chat di una card solo un messaggio firmato da una persona muove lo stato.** Le parole di un agente lì dentro (`send_chat_message` scrive «as the user» in qualunque chat) restano pareri e non muovono la card. Un «ok» d'agente riceve 403.
 - **Il lavoro è diviso in sette passi piccoli, ognuno con la sua barra.** Il primo (F1a) rende da solo: la chat della card diventa la tab primaria e stabile, e l'ok d'agente non rimanda più indietro nessuna card. Risolve **in parte** 0f97cbaa (`tasks.md`).
 
 ## Fuori

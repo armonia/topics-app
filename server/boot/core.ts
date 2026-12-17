@@ -16,6 +16,7 @@ import { createSecretStore } from "../lib/secret-store";
 import { bootPrimaryChange, holdRetiredRole, restartThisServerSoon } from "../lib/primary-fence";
 import { nodeForUrl, wireReplacedPrimary } from "../lib/primary-replaced";
 import { replicaCommandsFromEnv, runReplicaCommand } from "../lib/primary-replica";
+import { quietSkip } from "../lib/quiet-mode";
 import { readNodeToken } from "../services/node-client";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import type { BaseScope } from "./scope";
@@ -48,6 +49,7 @@ export function bootCore(scope: BaseScope) {
     role: primaryRole,
     machineFor: (url) => nodeForUrl(pairedNodes(), url),
     stopReplica: () => {
+      if (quietSkip("replica stop/start commands")) return null;
       const { stop } = replicaCommandsFromEnv();
       return stop ? runReplicaCommand("stop", stop, (line) => console.warn(line)) : null;
     },
@@ -66,7 +68,8 @@ export function bootCore(scope: BaseScope) {
     role: primaryRole,
     machineId: localId,
     appDataDir: ctx.APP_DATA_DIR,
-    createLease: (hooks) => createPrimaryLeaseFromEnv({
+    // A quiet copy never reads or writes the lease on the store: it is not a candidate primary.
+    createLease: (hooks) => quietSkip("primary lease on the store") ? null : createPrimaryLeaseFromEnv({
       machineId: localId,
       readSecret: (name) => createSecretStore({ stateDir: ctx.STATE_DIR }).read(name),
       ...hooks,
@@ -74,7 +77,7 @@ export function bootCore(scope: BaseScope) {
     onHoldChange: broadcastHold,
   });
   // The paired-nodes wait is the one without a lease.
-  if (!primaryLease && chosenAtBoot && primaryRole.epoch() > 0 && pairedNodes().length > 0) {
+  if (!primaryLease && chosenAtBoot && primaryRole.epoch() > 0 && pairedNodes().length > 0 && !quietSkip("boot wait on the paired nodes")) {
     startBootHold({
       role: primaryRole,
       pairedNodes,

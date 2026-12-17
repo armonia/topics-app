@@ -1,5 +1,33 @@
 [
   {
+    "version": "2.5.148",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il sonno del Mac non conta come server irraggiungibile (#3776)",
+          "scope": "mcp"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.144",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "congela il baseline delle dipendenze dopo la correzione di semver (#3731)",
+          "scope": null
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.130",
     "date": "2026-12-15",
     "sections": {

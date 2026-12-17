@@ -205,3 +205,12 @@ sbagliata invece di correggerla.
 #### Scenario: una pulizia che seleziona argomenti non archiviati
 - **GIVEN** una query che legge senza contare
 - **THEN** NON SHALL essere segnalata come secondo contatore
+
+### Requirement: PANE-STORE-CRASH-01 — A close the server never received survives a WebContent crash
+
+A pane close that could not reach the server (server unreachable, write retries exhausted) SHALL stay closed after the renderer crashes and the app is reopened. The page SHALL keep a durable marker that a local edit is owed to the server and, at the next boot, SHALL push the local snapshot once the server has hydrated it, instead of showing the server's older copy with the tab back. A conflict answer (409) SHALL clear the marker.
+
+#### Scenario: Close with the server down, crash, reopen
+- **GIVEN** a browser tab closed while every pane-store write fails for 30 s
+- **WHEN** the WebContent crashes and the app is reopened with the server back
+- **THEN** the closed tab SHALL NOT reappear and its sibling SHALL still be there

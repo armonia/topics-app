@@ -32,6 +32,15 @@ describe('closedRowRecords: one closed row per closed top-level tab', () => {
     expect(out.map((r) => r.id)).toEqual(['project:%2Fa', 'browser:b1', 'terminal:s1', '__dashboard__', 't1']);
   });
 
+  test('a closed card preview browser leaves no ghost row (it belongs to the card)', () => {
+    const out = closedRowRecords([
+      record('browser:task-0a7b0a91-ncoinbase', 'browser', 9),
+      record('browser:task-2b1838e3-naccesso-tinder', 'browser', 8),
+      record('browser:b1', 'browser', 4),
+    ], { openIds: new Set(), topics: {} });
+    expect(out.map((r) => r.id)).toEqual(['browser:b1']);
+  });
+
   test('a tab open again has no closed row, and a tab closed twice has one', () => {
     const out = closedRowRecords([
       record('browser:b1', 'browser', 1),

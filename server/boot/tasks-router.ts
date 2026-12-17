@@ -34,6 +34,8 @@ import { startDiscordPresence } from "../services/discord-presence";
 import { computePresenceCounts } from "../services/profile-stats";
 import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
 import { legacyNodeCheckRoot, sweepScratch } from "../services/worktree-scratch";
+import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
 
@@ -59,6 +61,22 @@ export function nodeDeliveryCheckoutFor(deps: NodeCheckoutDeps & {
   };
 }
 
+/** The boot sweeps of the throwaway checkouts: nothing of this process is in flight yet. */
+function sweepThrowawayCheckouts(nodeChecks: ReturnType<typeof createNodeCheckWorktrees>): void {
+  void nodeChecks.sweep()
+    .then((gone) => { if (gone.length) console.warn(`[node-checks] ${gone.length} checkout lasciati dal processo prima, tolti: ${gone.map((p) => basename(p)).join(", ")}`); })
+    .catch((err) => console.warn("[node-checks] spazzata d'avvio fallita", err));
+  // The other throwaway checkouts (land, realign, integration), and the node checks the
+  // layout before worktree-standard T2 left in $TMPDIR: nothing of this process is in
+  // flight yet, so whatever is there was cut by the previous one.
+  void sweepScratch(runGitCap)
+    .then((gone) => { if (gone.length) console.warn(`[scratch] ${gone.length} checkout lasciati dal processo prima, tolti: ${gone.map((p) => basename(p)).join(", ")}`); })
+    .catch((err) => console.warn("[scratch] spazzata d'avvio fallita", err));
+  void createNodeCheckWorktrees({ git: runGitCap, root: legacyNodeCheckRoot(), resolveHead: (cwd) => resolveCommit(cwd, "HEAD") }).sweep()
+    .then((gone) => { if (gone.length) console.warn(`[node-checks] ${gone.length} checkout del vecchio posto (temp), tolti`); })
+    .catch((err) => console.warn("[node-checks] spazzata del vecchio posto fallita", err));
+}
+
 export function bootTasksRouter(scope: AfterPreviewDelivery) {
   const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
 
@@ -74,18 +92,9 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // flight at boot, so whatever the previous process left (cut mid-measure by a
   // restart, or killed) goes now: nothing else would ever remove it.
   const nodeChecks = createNodeCheckWorktrees({ git: runGitCap, root: nodeCheckRoot(), resolveHead: (cwd) => resolveCommit(cwd, "HEAD") });
-  void nodeChecks.sweep()
-    .then((gone) => { if (gone.length) console.warn(`[node-checks] ${gone.length} checkout lasciati dal processo prima, tolti: ${gone.map((p) => basename(p)).join(", ")}`); })
-    .catch((err) => console.warn("[node-checks] spazzata d'avvio fallita", err));
-  // The other throwaway checkouts (land, realign, integration), and the node checks the
-  // layout before worktree-standard T2 left in $TMPDIR: nothing of this process is in
-  // flight yet, so whatever is there was cut by the previous one.
-  void sweepScratch(runGitCap)
-    .then((gone) => { if (gone.length) console.warn(`[scratch] ${gone.length} checkout lasciati dal processo prima, tolti: ${gone.map((p) => basename(p)).join(", ")}`); })
-    .catch((err) => console.warn("[scratch] spazzata d'avvio fallita", err));
-  void createNodeCheckWorktrees({ git: runGitCap, root: legacyNodeCheckRoot(), resolveHead: (cwd) => resolveCommit(cwd, "HEAD") }).sweep()
-    .then((gone) => { if (gone.length) console.warn(`[node-checks] ${gone.length} checkout del vecchio posto (temp), tolti`); })
-    .catch((err) => console.warn("[node-checks] spazzata del vecchio posto fallita", err));
+  // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
+  // quiet copy those checkouts and their registrations in the repos belong to the real primary.
+  if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     scheduledCards,
@@ -242,7 +251,9 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
-      setTimeout(sweep, 90_000).unref?.();
+      // The sweep lands, pushes and asks `gh` about pull requests: quiet mode arms neither timer.
+      if (quietSkip("auto-land sweep")) return;
+      setTimeout(sweep, bootTimerDelay(90_000)).unref?.();
       setInterval(sweep, 10 * 60_000).unref?.();
     },
     // Main dentro il ramo PRIMA dei check, come fa il land prima di fondere: il
@@ -405,7 +416,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // quello che «da quanto stai lavorando» significa per chi guarda.
   const SERVER_STARTED_AT = Date.now();
 
-  startDiscordPresence({
+  if (!quietSkip("Discord presence")) startDiscordPresence({
     getSnapshot: () => ({
       ...computePresenceCounts(
         ctx.db,

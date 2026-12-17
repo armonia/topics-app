@@ -2,6 +2,65 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.150 — 2026-12-16
+
+### Sotto il cofano
+- claude/card-43ff321b-60b6-i8i72p (card 43ff321b) (#3778)
+
+## 2.5.149 — 2026-12-16
+
+### Sotto il cofano
+- Una copia del DB non agisce fuori: ripresa turni solo dal principale con la lease, e TOPICS_QUIET (#3783)
+
+## 2.5.148 — 2026-12-16
+
+### Correzioni
+- **mcp** · il sonno del Mac non conta come server irraggiungibile (#3776)
+
+### Sotto il cofano
+- Sblocca la coda di merge: Vite senza l'avviso critico e topic mai aperto sotto i 100 ms (#3794)
+- Uno stop a metà giro non fa più rifare al modello i tool già eseguiti (#3777)
+
+## 2.5.147 — 2026-12-16
+
+### Sotto il cofano
+- topics/global-horse (card af4257b1) (#3711)
+
+## 2.5.146 — 2026-12-16
+
+### Sotto il cofano
+- claude/card-3e96841e-540e-0q1344 (card 3e96841e) (#3771)
+
+## 2.5.145 — 2026-12-16
+
+### Sotto il cofano
+- topics/marigold-queen (card 052130a8) (#3696)
+- topics/electric-nova (card 51d94416) (#3707)
+- topics/mammoth-scribble (card 1e5ff0d2) (#3754)
+- override semver in root, voce tolta dalla baseline (#3751)
+- topics/mottled-seam (card 686e522c) (#3729)
+- topics/prime-chisel (card 4bcc7bcf) (#3755)
+- topics/bashful-pinecone (card 5371def8) (#3656)
+- Browser panel on the PC does not hold the shared pw-remote runs.lock (card f2311940) (#3594)
+- jc cron runs: accetta l'id abbreviato invece di dare una lista vuota (#3619)
+- topics/quiet-comet (card e76100eb) (#3720)
+- topics/whispering-cobra (card 1e5ff0d2) (#3758)
+- la chat resta dopo la coda e un «ok» d'agente non rimanda più indietro la card (#3695)
+- Il controllo della CI si adatta alla RAM libera del nodo senza perdere il suo autotest (#3767)
+
+## 2.5.144 — 2026-12-16
+
+### Correzioni
+- congela il baseline delle dipendenze dopo la correzione di semver (#3731)
+
+### Sotto il cofano
+- topics/briny-atrium (card 6611de41) (#3739)
+- il cloud-first non perde la guardia sui file non committati e l'opt-out dei conti cloud (#3611) (#3724)
+- topics/idyllic-hatch (card e8165801) (#3742)
+- Project quota walk: skip re-stat of old transcripts (sync stall at the 5 minute sweep) (#3717)
+- chiuse le righe NON PARITÀ di mailwatch (sospetta, conferma dubbia, registrazione, prefiltro) (#3714)
+- topics/prime-chisel (card 4bcc7bcf) (#3719)
+
 ## 2.5.143 — 2026-12-16
 
 ### Sotto il cofano

@@ -8,7 +8,7 @@ import { recordSystemNotice } from "../attention/system-notices";
 import { sendOwnerAlert, parseOwnerAlertCommand } from "../services/project-pause-alerts";
 import { announcePauseOpened } from "../services/project-pause-announce";
 import { sendPushToAll } from "../push-service";
-import { projectQuota } from "../usage/project-quota";
+import { sharedProjectQuota, sharedProjectQuotaAsync } from "../usage/project-quota";
 import { projectPauseInfo } from "../services/project-pause";
 import { runProjectQuotaPauseSweep } from "../services/project-quota-sweep";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -18,6 +18,7 @@ import { createDeliveryRegistry } from "../schedule/deliver/registry";
 import { createSender } from "../schedule/deliver/send";
 import { parseDeliverySettings } from "../schedule/deliver/settings";
 import type { AppContext } from "../types";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 const SWEEP_EVERY_MS = 60_000;
 const SWEEP_DELAY_MS = 45_000;
@@ -34,7 +35,7 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
   };
 
   const topChatsOf = (projectId: string) => {
-    const row = projectQuota(ctx.db).projects.find((p) => p.projectId === projectId);
+    const row = sharedProjectQuota(ctx.db)?.data.projects.find((p) => p.projectId === projectId);
     return (row?.topChats ?? []).slice(0, 2).map((c) => ({ title: c.title, surface: c.surface, points24h: c.points24h, model: c.model ?? null }));
   };
 
@@ -77,7 +78,8 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
   }
 
   setTimeout(() => {
-    run();
+    // The first reading is computed in a Worker: wait for it so the first round has something to read.
+    void sharedProjectQuotaAsync(ctx.db).then(run, run);
     setInterval(run, SWEEP_EVERY_MS).unref?.();
-  }, SWEEP_DELAY_MS).unref?.();
+  }, bootTimerDelay(SWEEP_DELAY_MS)).unref?.();
 }
