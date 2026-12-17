@@ -4,7 +4,7 @@
  *
  * The budget (`bun run check:ink`) needs a bundle and a browser, so it runs on a
  * pull request only when the diff can move the numbers: the client source, the
- * probe, the spec, the budget file or this gate. Everything else pays nothing.
+ * probe, the spec, the budget file, this gate or the workflow that runs it. Everything else pays nothing.
  *
  *   bun run scripts/ci-ink-scope.ts --base origin/main   prints `ink=true|false`
  *                                                        (also to $GITHUB_OUTPUT)
@@ -18,6 +18,8 @@ export const INK_INPUTS: readonly RegExp[] = [
   /^tests\/e2e\/ink-/,
   /^tests\/e2e\/helpers\/ink\.ts$/,
   /^scripts\/check-ink-latency\.ts$/,
+  /^scripts\/ci-ink-scope\.ts$/,
+  /^\.github\/workflows\/ci\.yml$/,
 ];
 
 export function touchesInk(files: readonly string[]): boolean {
