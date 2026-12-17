@@ -368,7 +368,7 @@ export type PaneAction =
    * to its page after a restart. Bumps lastSeq via the dispatch wrapper → syncs.
    */
   | { type: 'UPDATE_PANE'; payload: { id: string; updates: Partial<Pane> } }
-  | { type: 'CLEAR_CLOSED_RECORD'; payload: { id: string } }
+  | { type: 'CLEAR_CLOSED_RECORD'; payload: { id: string; archive?: boolean } }
   | { type: 'CLEAR_CLOSED_STACK' }
   /**
    * Push a caller-captured record onto the closedStack VERBATIM, without
