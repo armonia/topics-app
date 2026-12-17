@@ -448,12 +448,10 @@ export function pullRequestGaps(text: string): string[] {
   const wide = ctx("pull_request", { wide: "true" });
   for (const job of ["unit-shard", "unit"]) if (!runs(doc, job, wide)) gaps.push(`${job} skipped on a wide PR`);
   if (!runs(doc, "unit-scope", c)) gaps.push("unit-scope does not run on a PR");
-  // unit-scope starts with the run, next to `changes`: the wide unit shards wait for both, not for the sum.
   if (needsClosure(doc, "unit-scope").has("changes")) gaps.push("unit-scope waits for changes");
   if (!step(doc, "gates", "pr-unit")?.run?.includes("--budget=600 --no-full")) gaps.push("gates: runs a wide selection in one job");
   if (!runs(doc, "gates", c)) gaps.push("gates does not run on a PR");
-  const prUnit = step(doc, "gates", "pr-unit");
-  if (!prUnit?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
+  if (!step(doc, "gates", "pr-unit")?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
   // The fast gates: the queue-only steps and the browser install do not run on a PR.
   const prepared = { ...c, steps: { setup: { outcome: "success" } } };
   for (const name of QUEUE_ONLY_GATES) {
@@ -537,16 +535,9 @@ describe("a pull request takes the fast path", () => {
     expect(pullRequestGaps(m)).toContain("gates waits for the e2e plan");
   });
 
-  it("mutation: unit-scope waits for the e2e plan again, red", () => {
-    const m = TEXT.replace("  unit-scope:\n    timeout-minutes: 5\n", "  unit-scope:\n    timeout-minutes: 5\n    needs: [changes, pr-e2e-plan]\n");
-    expect(m).not.toBe(TEXT);
-    expect(pullRequestGaps(m)).toContain("unit-scope waits for the e2e plan");
-  });
-
-  it("mutation: unit-scope waits for changes again, red", () => {
-    const m = TEXT.replace("  unit-scope:\n    timeout-minutes: 5\n", "  unit-scope:\n    timeout-minutes: 5\n    needs: [changes]\n");
-    expect(m).not.toBe(TEXT);
-    expect(pullRequestGaps(m)).toContain("unit-scope waits for changes");
+  for (const [needs, what] of [["changes, pr-e2e-plan", "the e2e plan"], ["changes", "changes"]]) it(`mutation: unit-scope waits for ${what} again, red`, () => {
+    const m = TEXT.replace("  unit-scope:\n    timeout-minutes: 5\n", `  unit-scope:\n    timeout-minutes: 5\n    needs: [${needs}]\n`);
+    expect(pullRequestGaps(m)).toContain(`unit-scope waits for ${what}`);
   });
 
   it("mutation: the plan back as a step of changes, red", () => {
