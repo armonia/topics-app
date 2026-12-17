@@ -65,7 +65,7 @@ export type OwnIgnoredResult = { ok: true; path: string | null } | { ok: false }
  * the caller must then keep the folder (unreadable is never "nothing inside").
  */
 export async function findOwnIgnoredFile(worktreePath: string, mainPath: string | null): Promise<OwnIgnoredResult> {
-  const r = await runBounded(["git", "-C", worktreePath, "status", "--porcelain", "--ignored=matching"], { stderr: "pipe", timeoutMs: 30_000 });
+  const r = await runBounded(["git", "--no-optional-locks", "-C", worktreePath, "status", "--porcelain", "--ignored=matching"], { stderr: "pipe", timeoutMs: 30_000 });
   if (r.exitCode !== 0) return { ok: false };
   const own = firstOwnIgnored(ignoredPaths(r.stdout), worktreePath, mainPath);
   if (own) return { ok: true, path: own };
