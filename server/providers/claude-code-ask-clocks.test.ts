@@ -192,6 +192,9 @@ describe("lifetime cap and the turn in flight", () => {
       }, 5);
       p.armLifetime(pp, sessionKey, { ms: 20, rearmMs: 10, wedgedMs: 1_000 });
       await sleep(150);
+      // A loaded runner can starve the 5 ms pump (7 lines in 150 ms on CI):
+      // keep writing until enough lines went through, the cap ticking all along.
+      await waitFor(() => lines > 10);
       clearInterval(pump);
       pp.lifetimeTimer?.clear();
 
