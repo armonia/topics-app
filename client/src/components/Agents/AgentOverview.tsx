@@ -7,8 +7,9 @@
  * cards stack in one column: no horizontal scroll.
  */
 import { useEffect, useState } from 'react';
-import { Bot, Plus, TriangleAlert } from 'lucide-react';
+import { Activity, Bot, Copy, Hash, Plus, Settings2, TriangleAlert } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { apiFetch } from '../../lib/shell/net';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { PALLINO_ATTESA, PALLINO_OK, SEGNALE_ATTESA, SEGNALE_OK } from '../Sidebar/chromeSignals';
@@ -63,8 +64,21 @@ function AgentCard({ agent, turns, onOpen, onConfigure }: { agent: Agent; turns:
   const failed = own.filter((t) => t.state === 'failed').length;
   const last = own[0];
   const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
+  const copy = useCopyWithToast();
+  // The card's two buttons, plus its name and id.
+  const cardMenu = useObjectMenu({
+    label: agent.name,
+    testId: 'agent-overview-card-menu',
+    items: [
+      { id: 'activity', label: tr('agents.tab.activity'), icon: Activity, run: onOpen },
+      { id: 'configure', label: tr('agents.tab.configure'), icon: Settings2, run: onConfigure },
+      { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(agent.name), separated: true },
+      { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Hash, run: () => copy(agent.id) },
+    ],
+  });
   return (
     <div
+      {...cardMenu.target}
       data-testid="agent-overview-card" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}
       className="flex cursor-pointer flex-col gap-2 rounded-lg border border-app-border-light p-3 text-left hover:border-app-border"
     >
@@ -101,6 +115,7 @@ function AgentCard({ agent, turns, onOpen, onConfigure }: { agent: Agent; turns:
         <span>{tr('agentConfig.jobsAside', { on: agent.jobs.filter((j) => !j.paused).length, n: agent.jobs.length })}</span>
         <span data-testid="agent-overview-context">{tr('agents.contextWeight', { n: contextWeight(agent) })}</span>
       </span>
+      {cardMenu.menu}
     </div>
   );
 }
