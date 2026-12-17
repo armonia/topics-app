@@ -38,6 +38,10 @@ export const THREADS_SQL =
   "SELECT task_id, kind, content, created_at FROM task_comments WHERE task_id IN (SELECT value FROM json_each(?)) AND (kind = 'status' OR (kind = 'comment' AND author != 'system'))";
 export const PARKED_EVENTS_SQL = "SELECT content, created_at FROM task_comments WHERE task_id = ? AND kind = 'status' ORDER BY created_at DESC";
 export const MOVES_SQL = "SELECT task_id, content, created_at FROM task_comments WHERE content LIKE 'Spostata %' AND created_at >= ? ORDER BY created_at DESC LIMIT 200";
+/** The machine name a system move note (`Spostata su X:` / `Spostata da A a X:`) sent the card to; "" when none. */
+export function moveTarget(content: string): string {
+  return /^Spostata su ([^:]+):/.exec(content)?.[1] ?? /^Spostata da .+? a ([^:]+):/.exec(content)?.[1] ?? "";
+}
 export const READ_SAMPLES_SQL = "SELECT sample_json FROM topics_check_samples WHERE at >= ? ORDER BY at";
 
 export interface CheckSpec { name: string; command: string; tier: "5min" | "daily" }
@@ -339,7 +343,7 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
   const moves = (db.query(MOVES_SQL).all(sinceDay) as
     { task_id: string; content: string; created_at: string }[]).map((c): Move => {
     const at = Date.parse(c.created_at);
-    const to = /^Spostata su ([^:]+):/.exec(c.content)?.[1] ?? /^Spostata da .+? a ([^:]+):/.exec(c.content)?.[1] ?? "";
+    const to = moveTarget(c.content);
     const target = machines.find((m) => m.name === to);
     return { id: c.task_id, at, to, silent: !!target && !target.online && target.heartbeatAt < at };
   });
