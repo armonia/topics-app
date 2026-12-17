@@ -1,7 +1,7 @@
 import { useCallback, useState, memo, createElement } from 'react';
 import { ChevronRight, Pin, AppWindow } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
+import { SubagentsChip, SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 import type { Topic } from '@/types';
 import { useTopicPendingStatus } from '@/contexts/PendingActionContext';
 import { PendingActionRing } from '@/components/Shared/PendingActionRing';
@@ -31,6 +31,7 @@ import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { useTouchDrag } from '@/hooks/useTouchDrag';
 import { useT } from '@/hooks/useT';
 import { WorktreeChip } from './WorktreeChip';
+import { TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
@@ -109,6 +110,10 @@ interface TopicItemProps {
    *  on a row drawn INSIDE its own worktree section, where the header already
    *  says it. Null/absent = the topic works in the project's own checkout. */
   worktree?: WorktreeLabel | null;
+  /** The open cards this chat opened: their count as a chip beside the name,
+   *  which opens the chat's children under the row (the tree draws them).
+   *  Absent = none. */
+  cards?: TopicCardsChipState;
   /** Move by drag (card 43ff321b): a chat dropped on the middle half of this
    *  row goes under this chat. One object for the whole sidebar (the row is
    *  `memo`); the top and bottom quarters stay the list's reorder. */
@@ -146,6 +151,7 @@ export const TopicItem = memo(function TopicItem({
   detachedWindowLabel,
   touchDrag,
   worktree,
+  cards,
   nestDrop,
 }: TopicItemProps) {
   // Depth indent lives on the LEFT MARGIN, not padding — so a sub-tab's CARD
@@ -535,6 +541,12 @@ export const TopicItem = memo(function TopicItem({
       {/* The worktree this topic works in — an attribute of the row, outside
           the quiet rail. Same source of truth as
           the changed-files strip: `topic.worktreeId`, resolved by the tree. */}
+      {/* The chat's children, counted in the row itself (17/12): its
+          sub-agents and the cards it opened, one chip each, the same chip.
+          The chat stays one row; closed, these counts are all that is left of
+          the children, and a chip opens them under it like the chevron. */}
+      {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
+      {cards && <TopicCardsChip state={cards} onFill={onFill} />}
       {worktree && <WorktreeChip worktree={worktree} onFill={onFill} />}
 
       {/* Split position — the same proportional mini-map every other sidebar
