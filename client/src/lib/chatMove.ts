@@ -56,3 +56,19 @@ export function movedSentence(tr: Translate, name: string, to: ChatDestination, 
   if (to.projectPath === null) return tr('chatMove.notice.outOfProjects', { name });
   return tr('chatMove.notice.back', { name });
 }
+
+const grantPath = (sessionKey: string) => `/sessions/${encodeURIComponent(sessionKey)}/move-grant`;
+
+/** Whether a person let this chat's agent move chats that are not its own. */
+export async function getMoveGrant(sessionKey: string): Promise<boolean> {
+  return (await request<{ granted: boolean }>(grantPath(sessionKey))).granted;
+}
+
+export async function setMoveGrant(sessionKey: string, granted: boolean): Promise<void> {
+  await request(grantPath(sessionKey), {
+    method: 'PUT',
+    // A person's gesture: the server refuses an agent credential this grant.
+    headers: { 'X-Topics-Action-Origin': 'interface' },
+    body: JSON.stringify({ granted }),
+  });
+}
