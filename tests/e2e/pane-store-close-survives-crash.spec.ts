@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { tabFor, closeTabViaX } from "./helpers/multi-client";
-import { resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
@@ -18,7 +18,6 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
     test.setTimeout(120_000);
     test.info().annotations.push({ type: "spec", description: "PANE-STORE-CRASH-01" });
     const stamp = Date.now();
-    const closePane = `browser:e2e-crash-close-${stamp}`;
     const keepPane = `browser:e2e-crash-keep-${stamp}`;
 
     const ctx = await browser.newContext({ baseURL: E2E_BASE });
@@ -27,7 +26,10 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       const body = (await res.json()) as { value?: { panes?: Record<string, unknown> } };
       return Object.keys(body.value?.panes ?? {});
     };
+    let closePane = "";
     try {
+      // A chat tab, not a browser one: closing a browser tab also reaches the server through other channels.
+      closePane = (await createTopic(ctx.request, `e2e-crash-close-${stamp}`)).id;
       await resetPaneStore(ctx.request, [keepPane, closePane]);
       let page = await ctx.newPage();
       // The close also travels to the server as a /ws frame (close-marker): with
