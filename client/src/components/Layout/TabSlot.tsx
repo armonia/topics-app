@@ -50,7 +50,7 @@ import {
   TopicStreamingSpinner, ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner,
   SparkLoader, LoaderSlot,
 } from './StreamingIndicator';
-import { useBoardAttention, useBoardRunning, useBoardTabCounts } from './BoardTabCounts';
+import { useBoardAttention, useBoardRunning, useBoardTabCounts, useProjectStatusCounts } from './BoardTabCounts';
 
 /** The slot's width, in px. Fixed and always reserved (TABSLOT-02). */
 const SLOT_PX = 20;
@@ -145,9 +145,12 @@ function BoardSlot(props: TabSlotProps) {
   const lit = useBoardAttention(projectPath);
   const inProgress = counts.find((c) => c.status === 'in_progress')?.n ?? 0;
   const timeLeft = runningLine(tr, useBoardRunning(projectPath));
+  // A project tab squeezed out of its per-column numbers keeps the queue here (LAYOUT-USAB-10).
+  const todo = useProjectStatusCounts(projectPath).find((c) => c.status === 'todo')?.n ?? 0;
   // The tooltip says what the NUMBER is made of: the same lit cards, by why
   // they wait (steps included), then the cards in progress the ring stands for.
   const summary = [
+    ...(todo > 0 ? [`${STATUS_LABEL.todo}: ${todo}`] : []),
     ...lit.groups.map((g) => tr(`attention.board.reason.${g.status}`, { n: g.count })),
     ...(inProgress > 0 ? [`${STATUS_LABEL.in_progress}: ${inProgress}${timeLeft ? ` (${timeLeft})` : ''}`] : []),
   ].join(' · ');

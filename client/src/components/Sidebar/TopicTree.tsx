@@ -102,6 +102,8 @@ import { ProjectQuotaMeter } from './ProjectQuotaMeter';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
 import { chatsBelow } from '@/lib/chatMove';
+import { projectStatusCountsById, type StatusCount } from '@/lib/boardTabCounts';
+import { BoardStatusTrail } from '../Board/BoardStatusTrail';
 
 /**
  * Le sezioni della vista per STATO, nell'ordine in cui si leggono: il tier
@@ -204,6 +206,8 @@ const BOARD_ID = utilityPanelId('board');
  *  la config dice `Kanban`, cioè due glifi per la stessa cosa nella stessa
  *  finestra, uno che dice «board» e uno che dice «griglia». */
 const BOARD_LABEL = getPaneConfig('board').label;
+/** A project board with nothing in its open columns: one shared empty list, not a new one per render. */
+const NO_COUNTS: readonly StatusCount[] = [];
 const BOARD_ICON = getPaneConfig('board').icon;
 /** Lo stesso glifo risolto una volta, per la riga: la tessera fissata e la riga
  *  utility lo risolvono già dal NOME (`UTILITY_ROW_ICONS`), e passare da lì
@@ -620,6 +624,8 @@ export function TopicTree({
     }
     return counts;
   }, [boardTasks]);
+  // Cards per open column of each project board: its Board row shows them (LAYOUT-USAB-10).
+  const statusCountsByBoardProject = useMemo(() => projectStatusCountsById(boardTasks), [boardTasks]);
   // The open cards each chat opened: nested under its row, in their own accordion.
   const cardsByTopic = useMemo(() => openCardsByTopic(boardTasks), [boardTasks]);
 
@@ -1806,7 +1812,8 @@ export function TopicTree({
               <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
             </span>
             <span className="truncate flex-1">{BOARD_LABEL}</span>
-            {kanbanOpenCards > 0 && <span className="text-mini tabular-nums text-app-text-tertiary">{kanbanOpenCards}</span>}
+            {/* The same three numbers as the project's board tab (LAYOUT-USAB-10). */}
+            <BoardStatusTrail counts={statusCountsByBoardProject.get(boardIdForPath(pp)) ?? NO_COUNTS} testId={`project-board-counts-${item.name}`} />
           </button>
         )}
 

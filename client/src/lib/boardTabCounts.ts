@@ -49,12 +49,50 @@ export function boardTabCounts(
   for (const status of SUMMARY_STATUSES) {
     let n = 0;
     for (const t of tasks ?? []) {
-      if (projectId && !(typeof projectId === 'string' ? t.projectId === projectId : projectId.includes(t.projectId))) continue;
+      if (!inBoard(t, projectId)) continue;
       if (status === 'review') n += reviewWaitingOf(t);
       else if (t.status === status) n++;
     }
     if (n > 0) out.push({ status, n });
   }
+  return out;
+}
+
+/** The card belongs to the board (one id, or a parent plus the projects merged into it); no id = every board. */
+function inBoard(t: Pick<BoardTask, 'projectId'>, projectId?: string | readonly string[] | null): boolean {
+  if (!projectId) return true;
+  return typeof projectId === 'string' ? t.projectId === projectId : projectId.includes(t.projectId);
+}
+
+/**
+ * The columns a PROJECT's board tab and its sidebar row count (LAYOUT-USAB-10),
+ * in the board's own order: to do, in progress, review. A project board is one
+ * piece of work, and its queue is the number you plan with: unlike the general
+ * tab (`SUMMARY_STATUSES`), «to do» belongs here.
+ */
+export const PROJECT_STATUSES: readonly TaskStatus[] = ['todo', 'in_progress', 'review'];
+
+/** The cards per column of `PROJECT_STATUSES`, plain status counts as the columns show them, zeros left out. */
+export function projectStatusCounts(
+  tasks: readonly BoardTask[] | null | undefined,
+  projectId?: string | readonly string[] | null,
+): StatusCount[] {
+  return PROJECT_STATUSES
+    .map((status) => ({ status, n: (tasks ?? []).filter((t) => t.status === status && inBoard(t, projectId)).length }))
+    .filter((c) => c.n > 0);
+}
+
+/** `projectStatusCounts` for every board at once, keyed by board project id: one pass for the sidebar. */
+export function projectStatusCountsById(tasks: readonly BoardTask[] | null | undefined): Map<string, StatusCount[]> {
+  const raw = new Map<string, Partial<Record<TaskStatus, number>>>();
+  for (const t of tasks ?? []) {
+    if (!PROJECT_STATUSES.includes(t.status)) continue;
+    const row = raw.get(t.projectId) ?? {};
+    row[t.status] = (row[t.status] ?? 0) + 1;
+    raw.set(t.projectId, row);
+  }
+  const out = new Map<string, StatusCount[]>();
+  for (const [id, row] of raw) out.set(id, PROJECT_STATUSES.flatMap((status) => (row[status] ? [{ status, n: row[status] }] : [])));
   return out;
 }
 
