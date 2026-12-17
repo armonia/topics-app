@@ -17,7 +17,7 @@ import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUE
 import { findDuplicateGroups } from "../../shared/task-similarity";
 import { landedOnMain } from "./tasks-ci-phase";
 import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-patch";
-import { answerRoutedAsk, pendingRoutedAsk, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
+import { answerRoutedAsk, pendingRoutedAsk, routedAskIsConfirmation, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
 import { PERSON } from "../services/turn-gate";
 import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
@@ -43,6 +43,7 @@ import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { createPersonOkLand } from "../services/person-ok-land";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
@@ -241,6 +242,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       try {
         if (method === "PATCH") {
           const { onlyEnabled, enabled, text, status, labels, cron, timeZone } = await scheduledBody();
+          if (enabled === true && !isVerifiedPerson(req, ctx.db)) return json(personOnlyBody("switching a scheduled card on"), 403);
           if (onlyEnabled) return json(scheduledCards.setEnabled(scheduleId, projectId, enabled === true));
           return json(scheduledCards.update(scheduleId, projectId, { text, status, labels, cron, timeZone, enabled }));
         }
@@ -418,9 +420,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "PATCH") {
         const body = (await readJSON(req)) as any;
-        // Delegating the sight-ok is meant for a person; a local curl with the interface mark still passes (known limit, closed by secure signing).
-        if (body?.delegateSightOk !== undefined && resolveRequestSigner(req, ctx.db).kind !== "human") {
-          return json({ error: "the delegated sight-ok is meant to be switched by a person, not an agent", code: "person_only" }, 403);
+        // The delegation switch is a control on the agents: the person's signature, not just the interface mark.
+        if (body?.delegateSightOk !== undefined && !isVerifiedPerson(req, ctx.db)) {
+          return json(personOnlyBody("switching the delegated sight-ok"), 403);
         }
         // Più check del tetto: si dice, non si tronca. Il 12/08 una board ha
         // dichiarato i suoi sei gate, ne sono stati salvati cinque, e il
@@ -1403,6 +1405,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           }
         }
         if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
+          // The sight-ok lands work nobody reviewed: it needs the person's signature, not just the interface mark.
+          if (!isVerifiedPerson(req, ctx.db)) return json(personOnlyBody("the sight-ok"), 403);
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
           // A plain yes on a card in review is never feedback, whether or not the card waited for a sight-ok or a
@@ -1481,10 +1485,13 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const target = root?.id ?? bComments.taskId;
           const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
           const open = pendingRoutedAsk(target);
+          // THE YES TO A MAIL OR A GOOGLE WRITE IS THE PERSON'S, SIGNED: an unsigned reply stays a plain comment
+          // and never confirms. (An agent clicking its own "Conferma" would send what nobody read.)
+          const mayConfirm = isVerifiedPerson(req, ctx.db);
           // A MAIL WAITING IN THE REGISTER is answered from its row: after a
           // restart nobody polls for this question any more, and the yes still
           // belongs to the message it was asked about (lib/outbound-mail-ledger.ts).
-          if (!open && answerPendingMailFromThread(answerTo, typeof body?.content === "string" ? body.content : "")) {
+          if (mayConfirm && !open && answerPendingMailFromThread(answerTo, typeof body?.content === "string" ? body.content : "")) {
             return json({ ...comment, delivery: 'answered' });
           }
           if (!open && answerTo) {
@@ -1494,7 +1501,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               typeof body?.content === "string" ? body.content : "",
             );
           }
-          if (open) {
+          if (open && (mayConfirm || !routedAskIsConfirmation(target))) {
             const outcome = answerRoutedAsk(askRouting, target, String(body?.content ?? ""), { askId: answerTo });
             if (outcome.delivered) return json({ ...comment, delivery: 'answered' });
             if (outcome.stale) {

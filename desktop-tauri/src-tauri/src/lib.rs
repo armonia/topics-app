@@ -25,6 +25,7 @@ mod shortcuts_generated;
 /// outside the tests.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod chords;
+mod person_key;
 mod browser_network_js;
 mod tray_agents;
 mod tray_loader_frames;
@@ -521,6 +522,8 @@ pub fn run() {
         .setup(move |app| sidecar_boot::app_setup(app, dev_serve))
         .invoke_handler(tauri::generate_handler![
             perf_metrics::perf_metrics,
+            person_key::person_public_key,
+            person_key::person_sign,
             window_focus::window_focus_state,
             window_chrome::set_traffic_lights,
             window_chrome::set_theme,

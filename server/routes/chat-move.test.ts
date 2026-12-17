@@ -128,7 +128,8 @@ describe("who may move a chat", () => {
 
   test("an agent cannot grant itself, a person can; with the grant the same move passes", async () => {
     expect((await call("/api/sessions/topic%3Acoord/move-grant", { granted: true }, { "x-daemon-token": AGENT_TOKEN })).status).toBe(403);
-    expect((await call("/api/sessions/topic%3Acoord/move-grant", { granted: true })).status).toBe(200);
+    // The person's grant carries the interface mark (no key is enrolled in this test).
+    expect((await call("/api/sessions/topic%3Acoord/move-grant", { granted: true }, { "X-Topics-Action-Origin": "interface" })).status).toBe(200);
     const res = await call("/api/sessions/topic%3Acoord/move-chat", { topicId: "hand", parent: "topic:coord" }, { "x-daemon-token": AGENT_TOKEN });
     expect(res.status).toBe(200);
     expect(getSubagentBySessionKey(getDatabase(), "topic:hand")?.parentSessionKey).toBe("topic:coord");

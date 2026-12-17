@@ -8,6 +8,7 @@
 
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
+import { PERSON_SIGNATURE_HEADER, personSignatureHeader } from './personKey';
 
 // The data server (Bun) serves HTTPS/WSS with a local-CA ("Armonia Local CA")
 // certificate. WKWebView (the Tauri shell's engine) refuses that cert, so the
@@ -153,14 +154,32 @@ export function installNetShim(): void {
   shimInstalled = true;
   const base = serverHttpBase();
   const orig = window.fetch.bind(window);
-  const rewriting = (input: RequestInfo | URL, init?: RequestInit) => {
+  // A write to the data server carries the person's signature (card 023cba88).
+  // Reads are never signed. When the shell cannot sign, the request goes out as
+  // it was and the server decides.
+  const withSignature = async (url: string, init: RequestInit | undefined, method: string, inheritedHeaders?: HeadersInit) => {
+    const signed = await personSignatureHeader(method, new URL(url).pathname);
+    if (!signed) return init;
+    const headers = new Headers(init?.headers ?? inheritedHeaders);
+    headers.set(PERSON_SIGNATURE_HEADER, signed);
+    return { ...init, headers };
+  };
+  const isWrite = (method: string) => method !== 'GET' && method !== 'HEAD';
+  const rewriting = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     // Solo le chiamate col leading-'/' (dirette al server) vengono riscritte; un
     // URL assoluto verso un'altra origine passa intatto.
-    if (typeof input === 'string' && input.startsWith('/')) {
-      return orig(base + input, init);
+    if (typeof input === 'string' && (input.startsWith('/') || input.startsWith(base + '/'))) {
+      const url = input.startsWith('/') ? base + input : input;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      return orig(url, isWrite(method) ? await withSignature(url, init, method) : init);
     }
     if (input instanceof Request && input.url.startsWith('/')) {
       return orig(new Request(base + input.url, input), init);
+    }
+    if (input instanceof Request && input.url.startsWith(base + '/')) {
+      const method = (init?.method ?? input.method).toUpperCase();
+      if (!isWrite(method)) return orig(input, init);
+      return orig(input, await withSignature(input.url, init, method, input.headers));
     }
     return orig(input, init);
   };

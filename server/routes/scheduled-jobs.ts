@@ -17,6 +17,7 @@
 import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 
 export interface StartsControl {
   pauseStarts(): void;
@@ -59,7 +60,12 @@ export function createScheduledJobsRouter(
       const id = decodeURIComponent(parts[0]);
       if (parts.length === 1) {
         if (method === "GET") return json(jobs.get(id));
-        if (method === "PATCH") { const input = await body(req); await checkModel(input); return json(jobs.update(id, input)); }
+        if (method === "PATCH") {
+          const input = await body(req);
+          // Switching a job ON is a control on the agents: what runs by itself runs unseen.
+          if (input.enabled === true && !isVerifiedPerson(req, ctx.db)) return json(personOnlyBody("switching a scheduled job on"), 403);
+          await checkModel(input); return json(jobs.update(id, input));
+        }
         if (method === "DELETE") { jobs.remove(id); return json({ ok: true }); }
         return null;
       }

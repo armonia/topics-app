@@ -1148,6 +1148,26 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 - **WHEN** one is dragged onto the other, and then "Stacca" is chosen from its menu
 - **THEN** it showed nested under the other, and then stands alone again with all its messages
 
+### Requirement: PERSON-SIG-01 — The controls over the agents are the person's, and signed
+
+These actions SHALL be reserved to the person and, once the desktop app has enrolled its public key (`POST /api/person-key`, first key wins, a change needs the current key's signature), SHALL need a valid `X-Topics-Person-Signature: <ts_ms>.<signature>` header: an Ed25519 signature over `METHOD`, the path without query and the timestamp, at most 60 seconds old (`server/lib/person-signature.ts`):
+- letting a session move chats (`PUT /api/sessions/:sessionKey/move-grant`);
+- switching a scheduled card or a scheduled job on, and switching the delegated sight-ok;
+- the sight-ok on a card, and the confirmation of a mail or a Google write, whether clicked on the panel or answered in the card's thread;
+- the approval of a card named in a question panel's answer.
+
+The private key SHALL live in the system keychain (a 0600 file in the app data dir where there is none) and SHALL never reach the page or the server. The interface mark alone SHALL NOT pass once a key is enrolled, and an agent credential SHALL never pass, with or without the mark. With no key enrolled (web, headless, a fresh install) the interface mark alone passes, unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`. The refusal SHALL be a 403 saying that only the person can do it, from the app.
+
+#### Scenario: The interface mark is not enough once the app has a key
+- **GIVEN** the app enrolled its public key
+- **WHEN** a request carries `X-Topics-Action-Origin: interface` and no signature, or a signature made for another path
+- **THEN** a reserved action answers 403, and the same request signed by the app passes
+
+#### Scenario: An agent cannot sign
+- **GIVEN** an agent with the daemon token and the interface mark
+- **WHEN** it repeats a request the app signed
+- **THEN** the answer is 403
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.

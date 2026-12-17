@@ -161,6 +161,11 @@ function sameTool(name: unknown, toolName: string): boolean {
   return name === bare || name.endsWith(`__${bare}`);
 }
 
+/** Is this tool call a mail send or a Google write, whose confirmation only the person may give? */
+export function isOutboundConfirmationTool(name: unknown): boolean {
+  return sameTool(name, "mcp__topics__send_mail") || sameTool(name, "mcp__topics__google_call");
+}
+
 /**
  * The row to paint the question on: the LAST call of `toolName` that is still
  * running. Last and not first, because the same tool can appear several times

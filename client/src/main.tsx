@@ -9,7 +9,8 @@ import App from './App'
 import { bootstrapPaneStore, paneChunksWarm, warmOpenPaneChunksWhenIdle } from './state/pane/bootstrap';
 import { awaitWithCap, recordFirstFrameGate, FIRST_FRAME_WARM_CAP_MS } from './lib/firstFrameGate';
 import { initWindowPresence } from './state/windowPresence';
-import { installNetShim } from './lib/shell/net';
+import { apiFetch, installNetShim } from './lib/shell/net';
+import { enrollPersonKey } from './lib/shell/personKey';
 import { installPaneAttachTraceSink } from './lib/paneAttachTrace';
 import { startEventTiming } from './lib/eventTiming';
 import { startInteractionReport } from './lib/eventTimingReport';
@@ -31,6 +32,9 @@ import { loadScreenMachine } from './lib/loadScreen';
 // server. Deve girare prima di ogni fetch di bootstrap. Su web non si installa —
 // lì l'URL relativo è già quello giusto.
 installNetShim();
+// Under Tauri, hand the server the public half of the person's signing key (first one wins).
+// Off Tauri the command does not exist and this resolves false at once.
+void enrollPersonKey(apiFetch);
 // The `[pane-attach]` trace goes to the server log too: the desktop console is
 // read by nobody after the fact (card c5c1c68f). After the shim, so that under
 // Tauri its POST reaches the data server.

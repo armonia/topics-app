@@ -14,6 +14,7 @@
 import { existsSync, statSync } from "node:fs";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import { agentAuthOk } from "../lib/agent-auth";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { hasMoveGrant, moveChat, setMoveGrant, type ChatDestination, type ChatMoveDeps, type MoveActor } from "../lib/chat-move";
@@ -88,7 +89,7 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
     if (grant && (method === "GET" || method === "PUT")) {
       const sessionKey = decodeURIComponent(grant.sessionKey);
       if (method === "GET") return json({ sessionKey, granted: hasMoveGrant(db, sessionKey) });
-      if (agentAuthOk(req)) return json({ error: "only a person can let a session move chats", code: "grant_forbidden" }, 403);
+      if (agentAuthOk(req) || !isVerifiedPerson(req, db)) return json({ ...personOnlyBody("letting a session move chats"), code: "grant_forbidden" }, 403);
       const body = ((await readJSON(req).catch(() => null)) ?? {}) as Record<string, unknown>;
       if (typeof body.granted !== "boolean") return json({ error: "granted (boolean) is required" }, 400);
       setMoveGrant(db, sessionKey, body.granted, "human");
