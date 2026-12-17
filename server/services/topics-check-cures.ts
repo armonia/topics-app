@@ -12,7 +12,7 @@ import type { Database } from "bun:sqlite";
 import { hangBreaker, WAKE_FAIL_THRESHOLD } from "./wake-breaker";
 import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
-import { AGENT_ASSIGNEE, CAUSE_TEXT, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
+import { AGENT_ASSIGNEE, CAUSE_TEXT, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 import { homedir } from "node:os";
 import { availableMemGB, DISPATCH_MEM_FLOOR_GB, freeDiskGB } from "./dispatch-capacity";
@@ -126,11 +126,17 @@ export function createCures(deps: CureDeps) {
    * (`reassignFromForbidden`) moves a card with a plain `machineId` patch, which clears `overflowed_at`: the card
    * then reads as pinned by a person, and a card ping-ponging between two nodes that way was never pinned here
    * (card 4d798b0b). The last move note naming the current machine says the pin is the system's.
+   * Read from the database, never from the sample: a card that bounces on every dispatcher tick has already moved
+   * again by the time the cure runs, so the sample's last move names the other node and the pin looked a person's.
    */
-  function systemPlaced(sample: Sample, task: Task): boolean {
+  function systemPlaced(task: Task): boolean {
     if (!task.machineId) return false;
-    const last = sample.moves.filter((m) => m.id === task.id).sort((a, b) => b.at - a.at)[0];
-    return !!last && sample.machines.some((m) => m.id === task.machineId && m.name === last.to);
+    const last = db.query("SELECT content FROM task_comments WHERE task_id = ? AND content LIKE 'Spostata %' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .get(task.id) as { content: string } | null;
+    const to = last ? moveTarget(last.content) : "";
+    if (!to) return false;
+    const machine = db.query("SELECT name FROM machines WHERE id = ?").get(task.machineId) as { name: string | null } | null;
+    return machine?.name === to;
   }
 
   const note = (taskId: string, content: string) => svc.addComment({ taskId, author: "system", kind: "service", content });
@@ -339,7 +345,7 @@ export function createCures(deps: CureDeps) {
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!read0 || (raw.cause === "bounce" && read0.task.status !== "todo")) continue;
         // A machine the system's own last move chose is not a person's pin: the bounce cure may take it back.
-        const state = raw.cause === "bounce" && read0.personPin && systemPlaced(sample, read0.task) ? { ...read0, personPin: false } : read0;
+        const state = raw.cause === "bounce" && read0.personPin && systemPlaced(read0.task) ? { ...read0, personPin: false } : read0;
         // A hung node is one problem for the node, however many cards sit on it.
         // The memory and the disk/RAM floors are the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
         const key = raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`
