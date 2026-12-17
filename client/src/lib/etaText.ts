@@ -27,9 +27,13 @@ export function etaText(tr: Translate, ms: number): string {
 }
 
 /** The countdown in one short piece: «~40 min», and when a checkpoint raised it, saying so. */
-export function countdownText(tr: Translate, c: Countdown): string {
+export function countdownText(tr: Translate, c: Countdown, elapsedMs?: number): string {
   const time = etaText(tr, c.remainingMs);
-  return c.revisedAt === null ? tr('board.countdown.left', { time }) : tr('board.countdown.leftRevised', { time });
+  if (c.revisedAt === null) return tr('board.countdown.left', { time });
+  // A revised figure reads «before → now · spent of now», never the bare word «revised».
+  const to = etaText(tr, c.totalMs);
+  const head = tr('board.countdown.leftRevised', { from: etaText(tr, c.departureMs), to });
+  return elapsedMs === undefined ? head : `${head} · ${tr('board.countdown.progress', { spent: etaText(tr, elapsedMs), total: to })}`;
 }
 
 /** The tooltip: the time spent, and where the figure comes from. */

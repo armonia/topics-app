@@ -6,7 +6,7 @@ import { countdownText, countdownTitle } from '../../lib/etaText';
 /**
  * How long a card in progress still has to go. The figure is checked at half,
  * three quarters and the end of the estimate and raised when the card will not
- * make it: then it turns amber and says it was re-estimated. Draws nothing
+ * make it: then it turns amber and shows the figure before and after. Draws nothing
  * without an estimate: no figure beats a made-up one.
  */
 export function TaskCountdown(props: CountdownInput & { className?: string }) {
@@ -23,7 +23,7 @@ export function TaskCountdown(props: CountdownInput & { className?: string }) {
       title={countdownTitle(tr, c, props.elapsedMs)}
       className={`inline-flex items-center gap-1 whitespace-nowrap tabular-nums ${revised ? 'text-amber-600 dark:text-amber-400' : 'text-app-text-secondary'} ${props.className ?? ''}`}
     >
-      <Icon size={11} aria-hidden="true" />{countdownText(tr, c)}
+      <Icon size={11} aria-hidden="true" />{countdownText(tr, c, props.elapsedMs)}
     </span>
   );
 }
