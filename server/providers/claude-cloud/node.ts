@@ -227,6 +227,12 @@ function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSec
     // The cloud box has no settings file of ours, so the attribution is switched off by instruction: a trailer
     // would be copied into the squash message on main (the repo copies commit messages).
     "Nei messaggi di commit non aggiungere mai righe `Co-Authored-By` né «Generated with Claude Code»: se la tua configurazione le aggiunge, toglile prima del commit.", // allow-italian: prompt text the cloud agent reads
+    ...(body.gitIdentity?.name || body.gitIdentity?.email
+      ? [
+          // Passed by the origin from its own git configuration: nothing is written in this code.
+          `Prima di committare imposta l'identità git: \`git config user.name ${JSON.stringify(body.gitIdentity.name)}\` e \`git config user.email ${JSON.stringify(body.gitIdentity.email)}\` (oppure GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME e GIT_COMMITTER_EMAIL con gli stessi valori). Ogni commit deve avere quell'autore, mai un altro.`, // allow-italian: prompt text the cloud agent reads
+        ]
+      : []),
     "Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.",
   ].join("\n");
 }

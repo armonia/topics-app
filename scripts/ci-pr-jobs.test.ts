@@ -365,10 +365,10 @@ export function mergeGroupGaps(text: string): string[] {
     if (!planFrom("true", "") || planFrom("false", "true")) gaps.push(`${event}: e2e plan not from prepare-e2e`);
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
     // gates and gates-2 walked step by step: every step runs here (setup included, so no
-    // measure is skipped behind it), except the PR share of gates that the queue runs elsewhere.
+    // measure is skipped behind it), except the PR share of gates and, on push, D24 (no unit of work).
     for (const job of ["gates", "gates-2"]) {
       for (const [name, go] of walkSteps(doc, job, c)) {
-        if (job === "gates" && PR_ONLY_GATES.includes(name)) continue;
+        if (job === "gates" && (PR_ONLY_GATES.includes(name) || (event === "push" && name.includes("(spec-flow D24)")))) continue;
         if (!go) gaps.push(`${event}: ${job} skips ${name}`);
       }
     }
@@ -458,6 +458,12 @@ export function pullRequestGaps(text: string): string[] {
     const st = step(doc, "gates", name);
     if (st && truthy(evaluate(String(st.if ?? "true"), prepared))) gaps.push(`gates runs ${name} on a PR`);
   }
+  // Click-to-ink on a PR: judged in `e2e (0)`, only when the diff touches what it measures.
+  const inkStep = step(doc, "e2e", "Click-to-ink budget (pull request)");
+  const inkAt = (ink: string, shard: number, event = "pull_request") => truthy(evaluate(String(inkStep?.if ?? "false"), { ...c, matrix: { shard }, github: { ...(c.github as object), event_name: event }, steps: { "ink-scope": { outputs: { ink } } } }));
+  if (!inkStep || !inkAt("true", 0) || !inkStep.run?.includes("check:ink")) gaps.push("e2e (0) does not judge click-to-ink on a PR that touches the client");
+  if (inkAt("false", 0)) gaps.push("e2e (0) judges click-to-ink on a PR that does not touch it");
+  if (inkAt("true", 3) || inkAt("true", 0, "merge_group")) gaps.push("click-to-ink runs outside e2e (0) of a PR");
   const browsers = step(doc, "gates", "browsers");
   if (browsers && truthy(evaluate(String(browsers.if ?? "true"), c))) gaps.push("gates installs the browsers on a PR");
   if (!step(doc, "gates", "Lint client + relay worker + server (eslint)")?.run?.includes("scripts/lint.ts touched")) gaps.push("gates lints the whole tree on a PR");
@@ -544,6 +550,11 @@ describe("a pull request takes the fast path", () => {
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a wide PR run in"))).toBe(true);
   });
 
+  it("mutation: click-to-ink removed from the PR, or judged on a PR that does not touch it, red", () => {
+    expect(pullRequestGaps(TEXT.replace("- name: Click-to-ink budget (pull request)", "- name: gone"))).toContain("e2e (0) does not judge click-to-ink on a PR that touches the client");
+    expect(pullRequestGaps(TEXT.replace("steps.ink-scope.outputs.ink == 'true' && ", ""))).toContain("e2e (0) judges click-to-ink on a PR that does not touch it");
+  });
+
   it("mutation: the shards also run on a narrow PR, the touched tests run twice, red", () => {
     const m = TEXT.replace("(github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}", "true }}");
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a narrow PR run in"))).toBe(true);
@@ -603,7 +614,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(11);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(15);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
@@ -783,7 +794,7 @@ describe("merge_group and push are the same as on main", () => {
   });
 
   it("mutation: the queue e2e waits for one more job, red", () => {
-    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, gates]");
+    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane]\n", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane, gates]\n");
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
   });
 });

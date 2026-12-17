@@ -74,7 +74,7 @@ async function readIsland(page: Page, name: string): Promise<IslandRead> {
     let children = 0;
     if (island) {
       const box = island.getBoundingClientRect();
-      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-cards-toggle"], [data-testid="topic-card-row"]'))) {
+      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-card-row"]'))) {
         const r = row.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
         children++;
@@ -174,23 +174,21 @@ test.describe("sidebar: an open project is one card", () => {
       // The nav tiles and the Board sub-tab come with live data: wait for them, not for time.
       await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible({ timeout: 20_000 });
-      // The chat that opened cards carries their nest right under its row,
-      // closed until opened: one nest in the whole tree, with two open cards.
-      const nest = page.getByTestId("topic-cards-nest");
-      await expect(nest).toHaveCount(1, { timeout: 20_000 });
-      const under = await nest.evaluate((el) => {
-        const row = el.parentElement?.querySelector<HTMLElement>(':scope > [role="treeitem"], :scope > * [role="treeitem"]');
-        const rowBox = row?.getBoundingClientRect();
-        return { row: (row?.textContent ?? "").trim(), below: rowBox ? el.getBoundingClientRect().top >= rowBox.bottom - 0.5 : false };
-      });
-      expect(under.row, "the nest sits under the chat that opened the cards").toContain(OPENER_CHAT);
-      expect(under.below, "the nest is drawn below that chat's row").toBe(true);
-      await expect(nest.getByTestId("topic-cards-toggle")).toContainText("2");
-      await expect(nest.getByTestId("topic-card-row")).toHaveCount(0);
-      await nest.getByTestId("topic-cards-toggle").click();
-      const cardRows = nest.getByTestId("topic-card-row");
+      // The chat that opened cards counts them in a chip of its own row (17/12),
+      // closed until opened: one chip in the whole tree, with two open cards,
+      // and the cards drawn under that row once it is opened.
+      const chip = page.getByTestId("topic-cards-chip");
+      await expect(chip).toHaveCount(1, { timeout: 20_000 });
+      const opener = page.getByRole("treeitem", { name: new RegExp(OPENER_CHAT) }).first();
+      await expect(opener.getByTestId("topic-cards-chip"), "the chip sits in the row of the chat that opened the cards").toHaveCount(1);
+      await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", "2");
+      await expect(page.getByTestId("topic-card-row")).toHaveCount(0);
+      await chip.click();
+      const cardRows = page.getByTestId("topic-card-row");
       await expect(cardRows).toHaveText([/Sistemare il footer/, /Testi della home/]);
       expect(await cardRows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.phase)), "open phases only").toEqual(["working", "todo"]);
+      const rowBottom = (await opener.boundingBox())!;
+      expect((await cardRows.first().boundingBox())!.y, "the cards are drawn below that chat's row").toBeGreaterThanOrEqual(rowBottom.y + rowBottom.height - 0.5);
       await expect(page.getByText("Logo nuovo")).toHaveCount(0);
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
 
@@ -334,9 +332,10 @@ test.describe("sidebar: an open project is one card", () => {
         expect(c.out, `${c.id} sticks out of the Board tile`).toBeLessThanOrEqual(0.5);
       }
 
-      // The old Kanban row stays gone; the cards nest only under the chat that opened them.
+      // The old Kanban row stays gone; the cards are counted only in the row of the chat that opened them.
       await expect(page.getByText(/Kanban del progetto|Project Kanban/)).toHaveCount(0);
-      await expect(page.getByTestId("topic-cards-nest")).toHaveCount(1);
+      await expect(page.getByTestId("topic-cards-chip")).toHaveCount(1);
+      await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
 
       const closed = await readIsland(page, CLOSED);
       expect(closed.island, "a closed project is a plain row, not a card").toBe(false);

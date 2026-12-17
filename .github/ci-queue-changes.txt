@@ -38,3 +38,25 @@ merge_group: verdict step Red when a blocking job failed or was cancelled change
 push: verdict step Red when a blocking job failed or was cancelled changed
 merge_group: gates step Click-to-ink budget (spec-flow check-perf) runs differently
 push: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+merge_group: gates-2 step Corsia degli shard e2e ancora viva (e2e-lane) runs differently
+merge_group: gates-2 step Run superati annullati (ci-cancel-superseded) runs differently
+merge_group: e2e waits for other jobs
+merge_group: living-doc waits for other jobs
+merge_group: inherit-verdict waits for other jobs
+merge_group: verdict waits for other jobs
+merge_group: job e2e-lane added or removed
+push: gates-2 step Corsia degli shard e2e ancora viva (e2e-lane) runs differently
+push: gates-2 step Run superati annullati (ci-cancel-superseded) runs differently
+push: e2e waits for other jobs
+push: living-doc waits for other jobs
+push: inherit-verdict waits for other jobs
+push: verdict waits for other jobs
+push: job e2e-lane added or removed
+merge_group: light-placement step actions/checkout@v5 changed
+merge_group: light-placement step lane runs differently
+merge_group: gates-2 step Corsia dei job leggeri ancora viva (light-lane) runs differently
+push: light-placement step actions/checkout@v5 changed
+push: gates-2 step Corsia dei job leggeri ancora viva (light-lane) runs differently
+merge_group: gates-2 step Corsia di prepare-e2e ancora viva (prep-lane) runs differently
+push: gates-2 step Corsia di prepare-e2e ancora viva (prep-lane) runs differently
+merge_group: gates step Il lavoro dichiara il requisito che cambia (spec-flow D24) runs differently

@@ -108,6 +108,8 @@
         "scripts/test-touched.ts",
         // `bun scripts/ci-impact.ts`: what a pull request reaches (e2e specs and unit tests); ci.yml runs it.
         "scripts/ci-impact.ts",
+        // `bun scripts/ci-ink-scope.ts`: does a pull request touch what click-to-ink measures; ci.yml runs it.
+        "scripts/ci-ink-scope.ts",
         // `bun scripts/ci-impact-measure.ts`: replays ci-impact on past red runs of main (needs gh).
         "scripts/ci-impact-measure.ts",
         // `bun scripts/test-touched-measure.ts`: replays the selector on past red CI runs (needs gh).
@@ -222,6 +224,9 @@
         // waits: run by hand (`bun scripts/card-weight.mutants.ts`), imported
         // by nobody, and it rewrites the files it mutates while it runs.
         "scripts/card-weight.mutants.ts",
+        // The same proof for the idle sweep of worktrees (WORKTREE-19): run by
+        // hand (`bun scripts/worktree-idle-sweep.mutants.ts`), imported by nobody.
+        "scripts/worktree-idle-sweep.mutants.ts",
         // La sonda degli stalli muti: `bun run probe:stalls [--db <file>]
         // [--json] [--gate]`. Sola lettura sul DB della board, si lancia a mano
         // (o da un cron) e non la importa nessuno tranne il suo test.
@@ -472,6 +477,10 @@
         // server, for the same reason as the disk budget above.
         "!server/services/worktree-root-check.ts!",
         "!server/services/project-worktree-check.ts!",
+        // The idle half of the same command (`worktree-orphans.ts --apply`, run
+        // nightly by launchd: com.armonia.topics-worktree-sweep): no caller in the
+        // server either.
+        "!server/services/worktree-idle-sweep.ts!",
         // The secret store of trace T3 (openspec/changes/nodo-principale-a-mano):
         // the trace lands the store and its tests only, with no real secret on the
         // server; its first production caller arrives with the later traces of the
