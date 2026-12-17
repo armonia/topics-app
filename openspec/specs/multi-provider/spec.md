@@ -265,6 +265,15 @@ The worktree GC question "is somebody inside this folder?" SHALL read the sub-ag
 - **WHEN** the busy check is asked for each folder in the same tick
 - **THEN** the sub-agent table and the row list are each read once.
 
+### Requirement: HOLD-BINDING-01 - The plan wait reads a topic's provider binding once per few seconds
+
+While a provider wall is up, the dispatcher's plan wait SHALL NOT reload the whole topic row for each card that asks within a few seconds: the topic's provider binding is reused for 5 seconds, then read again.
+
+#### Scenario: many cards ask under a wall
+- **GIVEN** a provider wall is up and a card is bound to a topic
+- **WHEN** the plan wait is asked fifty times within the window
+- **THEN** the binding is read once, and read again after the window passes.
+
 ### Requirement: QUOTA-SAMPLER-01 — Topics writes the plan quota history itself
 
 The server SHALL append, every few minutes, one line `{t, s: {"claude|<account>|7d": pct}}` to the quota history file the points count reads, so a clean install has a history. The key carries the address of the login read at runtime, so one account is one series. A round SHALL be skipped when the file holds a reading of that series younger than the sampling gap, or when a writer with other keys wrote within the last hour, so a second writer never doubles the points.

@@ -14,9 +14,29 @@ import { CHIP_QUEUED, PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { createFallback } from "./task-dispatcher-fallback";
 
+/** How long a topic's provider binding is reused by `taskPlanWait`. */
+export const TOPIC_BINDING_TTL_MS = 5_000;
+
 export function createProviderHold(ctx: DispatcherCtx) {
   const { clock, deps, log, shared } = ctx.core;
   const fallback = createFallback(ctx);
+
+  // The topic's provider binding, read at most once per TOPIC_BINDING_TTL_MS.
+  // `topicModelSelection` loads the whole topic row, and the tick, the queue
+  // chip and every resume ask it again for each card while a wall is up: that
+  // was seconds of synchronous loop time (card 63b071f3). The binding changes
+  // only when a person re-binds the topic, so a few seconds of lag is harmless.
+  const bindingMemo = new Map<string, { at: number; value: ReturnType<NonNullable<typeof deps.topicModelSelection>> }>();
+  function topicBinding(topicId: string): ReturnType<NonNullable<typeof deps.topicModelSelection>> {
+    if (!deps.topicModelSelection) return null;
+    const now = clock();
+    const hit = bindingMemo.get(topicId);
+    if (hit && now - hit.at < TOPIC_BINDING_TTL_MS && now >= hit.at) return hit.value;
+    const value = deps.topicModelSelection(topicId);
+    if (bindingMemo.size >= 500) bindingMemo.clear();
+    bindingMemo.set(topicId, { at: now, value });
+    return value;
+  }
 
   /** Whole days between now and the end of a hold, rounded up: past
    *  `HOLD_ASKS_A_PERSON_MS` this is always two or more, so both sentences that
@@ -58,7 +78,7 @@ export function createProviderHold(ctx: DispatcherCtx) {
     if (!topicId && task.reuseBlockerContext && task.blockedByTaskId) {
       topicId = deps.svc.get(task.blockedByTaskId)?.task.assignedTopicId ?? null;
     }
-    const session = topicId ? deps.topicModelSelection?.(topicId) : null;
+    const session = topicId ? topicBinding(topicId) : null;
     let provider = session?.provider;
     if (!provider) {
       const selected = model ?? task.model;
