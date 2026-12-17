@@ -442,7 +442,11 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
                     // con un hover tinto di primary invece del rialzo neutro.
                     className={`flex items-center gap-1.5 ${TREE_ROW_CARD} px-2 py-0.75 md:py-0.75 min-h-7 coarse:min-h-11 cursor-pointer text-mini text-primary`}
                     style={{ paddingLeft: `${(depth + 1) * SIDEBAR_INDENT_STEP + 8}px` }}
-                    onClick={() => onExpandOverflow(node.path)}
+                    {...nodeLongPress.handlers}
+                    // This line is the rest of THIS folder's listing: a right-click
+                    // (or a held finger) on it opens the folder's own menu.
+                    onContextMenu={e => onContextMenu(e, node)}
+                    onClick={() => { if (nodeLongPress.consumeClick()) return; onExpandOverflow(node.path); }}
                   >
                     Show {remaining.toLocaleString()} more items...
                   </div>

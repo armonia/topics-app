@@ -18,7 +18,7 @@ export type ProjectBinding = ReturnType<typeof createProjectBinding>;
 
 /** Project resolution, scaffolding and binding: everything ctx alone is enough for. */
 export function createProjectBinding(ctx: AppContext) {
-  const { APP_DATA_DIR, broadcastToAll, loadTopics, saveSingleTopic, getTopicById, loadLocalMessages, projectStore, worktreeStore, db } = ctx;
+  const { APP_DATA_DIR, broadcastToAll, saveSingleTopic, getTopicById, loadLocalMessages, projectStore, worktreeStore, db } = ctx;
 
   function isExistingDir(p: string): boolean {
     try { return existsSync(p) && statSync(p).isDirectory(); } catch { return false; }
@@ -125,12 +125,9 @@ export function createProjectBinding(ctx: AppContext) {
     // binding beats a dead one. Without this, "topics-app" once resolved to an
     // empty workspace husk because six archived June chats iterated before the
     // live ones bound to the real repo.
-    const topicList = (Object.values(loadTopics().topics) as any[])
-      .filter((t) => typeof t?.projectPath === "string" && t.projectPath)
-      .sort((a, b) =>
-        (Number(!!a.archived) - Number(!!b.archived)) ||
-        String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
-    for (const t of topicList) candidates.push({ path: t.projectPath });
+    // Only the column, ordered by SQLite: building every topic (archive and
+    // relations included) to read one field held the loop under load.
+    for (const path of topicProjectPaths(true)) candidates.push({ path });
     for (const p of getWorkspaceProjects()) candidates.push({ path: p });
 
     // Compare candidate slugs with the SAME slugify that produced them (the
@@ -157,14 +154,22 @@ export function createProjectBinding(ctx: AppContext) {
     return isExistingDir(wsDir) ? wsDir : null;
   }
 
+  /**
+   * The `project_path` of every topic that has one, archived included. With
+   * `byLiveness`, live before archived and most recently updated first.
+   */
+  function topicProjectPaths(byLiveness: boolean): string[] {
+    const order = byLiveness ? " ORDER BY archived ASC, updated_at DESC" : "";
+    return (db.query(`SELECT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''${order}`).all() as Array<{ project_path: string }>)
+      .map((row) => row.project_path);
+  }
+
   /** Every project folder the server already knows (store, topics, workspace):
    *  from these `scaffoldNewProject` infers WHERE the user keeps their projects. */
   function knownProjectPaths(): string[] {
     const out: string[] = [];
     try { for (const p of projectStore.list()) out.push(p.path); } catch { /* store best-effort */ }
-    for (const t of Object.values(loadTopics().topics)) {
-      if (typeof t?.projectPath === "string" && t.projectPath) out.push(t.projectPath);
-    }
+    out.push(...topicProjectPaths(false));
     return out.concat(getWorkspaceProjects());
   }
 
@@ -179,10 +184,7 @@ export function createProjectBinding(ctx: AppContext) {
   function isKnownProject(dir: string): boolean {
     try { if (projectStore.getByPath(dir)) return true; } catch { /* ignore */ }
     if (getWorkspaceProjects().includes(dir)) return true;
-    for (const t of Object.values(loadTopics().topics)) {
-      if ((t as any).projectPath === dir) return true;
-    }
-    return false;
+    return db.query(`SELECT 1 FROM topics WHERE project_path = ? LIMIT 1`).get(dir) != null;
   }
 
   /**
