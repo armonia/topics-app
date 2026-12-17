@@ -31,7 +31,7 @@ export function OpenQuestionsBar({ questions, onAnswer }: Props) {
   if (questions.length < OPEN_QUESTIONS_FOLD_AT) return <>{strips}</>;
   return (
     <div data-testid="open-questions-folded" className="flex flex-col gap-1">
-      <div className={`${CHAT_STRIP_NEUTRAL} flex flex-col gap-2 px-2.5 py-2`}>
+      <div className={`${CHAT_STRIP_NEUTRAL} flex flex-col gap-2 px-2.5 py-1.5`}>
         <Button
           variant="ghost"
           size="compact"
