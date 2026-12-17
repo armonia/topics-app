@@ -20,21 +20,15 @@ import { ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
 import { useProjectOpenFiles } from '../../state/projectOpenFiles';
 import type { TabDensityMode } from './tabDensity';
 import {
+  budgetTone,
   fitProjectTabIndicators,
   indicatorPriority,
+  type BudgetTone,
   type ProjectTabIndicator,
   type ProjectTabIndicatorKind,
-} from './projectTabIndicators';
+} from './projectTabIndicatorFit';
 
 const ICON: Partial<Record<ProjectTabIndicatorKind, LucideIcon>> = { git: GitBranch, processes: CirclePlay, files: FileText };
-
-export type BudgetTone = 'ok' | 'warn' | 'over';
-
-/** The budget's ink: amber from 80% of the cap, red at or past it, as `WeeklyBudgetMeter`. */
-export function budgetTone(usedPct: number, capPct: number): BudgetTone {
-  const ratio = capPct > 0 ? usedPct / capPct : 0;
-  return ratio >= 1 ? 'over' : ratio >= 0.8 ? 'warn' : 'ok';
-}
 
 const TONE_INK: Record<BudgetTone, string> = { ok: 'text-app-text-tertiary', warn: WARNING_TEXT, over: DANGER_TEXT };
 

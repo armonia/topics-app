@@ -22,7 +22,7 @@ export interface ProjectTabIndicator {
 }
 
 /** The order the indicators sit in, left to right. */
-export const PROJECT_TAB_INDICATOR_ORDER: readonly ProjectTabIndicatorKind[] = ['git', 'processes', 'files', 'budget'];
+const PROJECT_TAB_INDICATOR_ORDER: readonly ProjectTabIndicatorKind[] = ['git', 'processes', 'files', 'budget'];
 
 /**
  * The order they leave in when the room runs out: files first, then processes,
@@ -104,4 +104,12 @@ export function fitProjectTabIndicators(
 function widthOf(indicators: readonly ProjectTabIndicator[]): number {
   if (indicators.length === 0) return 0;
   return indicators.reduce((sum, i) => sum + indicatorWidthPx(i), 0) + BETWEEN_PX * (indicators.length - 1);
+}
+
+export type BudgetTone = 'ok' | 'warn' | 'over';
+
+/** The budget's ink: amber from 80% of the cap, red at or past it, as `WeeklyBudgetMeter`. */
+export function budgetTone(usedPct: number, capPct: number): BudgetTone {
+  const ratio = capPct > 0 ? usedPct / capPct : 0;
+  return ratio >= 1 ? 'over' : ratio >= 0.8 ? 'warn' : 'ok';
 }
