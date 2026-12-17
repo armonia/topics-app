@@ -175,6 +175,8 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
     // jcode comes from the hub's own report (no Claude transcript behind it) and counts as the person's.
     const withJcode = { projects: [{ name: 'acme-web', jcodeRequests: 12, jcodeWeekPct: 2.1 }, { name: 'solo', jcodeWeekPct: 1.5 }] };
     expect(projectDetails(withJcode, familiesByProject(quota)).get('acme-web')).toMatchObject({ personal: { pct: 2.5 }, topics: { pct: 15.4 } });
+    // Codex has its own unit: it never enters the person's percentage.
+    expect(projectDetails({ projects: [{ name: 'acme-web', codex: 9 }] }, familiesByProject(quota)).get('acme-web')!.personal).toEqual({ pct: 0.4 });
     expect(projectDetails(withJcode).get('solo')).toMatchObject({ personal: { pct: 1.5 }, topics: null });
     expect(museFolders(report)!.map((f) => f.name)).toEqual(['a', 'b']);
     expect(museFolders({})).toBeNull();
