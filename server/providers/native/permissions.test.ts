@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
+import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy, recordTurnCreatedPaths, shellTokens } from "./permissions";
 
 describe("il livello di autonomia", () => {
   test("il default NON è `yolo`", () => {
@@ -83,21 +83,28 @@ describe("`auto-apply`: lavora, ma non fa danni irreversibili", () => {
   // IL TEST CHE GIUSTIFICA IL FILE. Ognuna di queste righe è una cosa che non
   // si annulla, ed è l'unico criterio con cui la lista cresce.
   test("le operazioni che non si annullano vengono fermate", () => {
-    const bloccati = [
-      "rm -rf build",
-      "rm -fr /home/x",
-      "git reset --hard HEAD~3",
-      "git clean -fd",
-      "git push --force origin main",
-      "git push -f",
-      "git branch -D main",
-      "chmod -R 777 .",
-      "dd if=/dev/zero of=/dev/disk2",
+    const bloccati: [string, string][] = [
+      ["rm -rf build", "rm ricorsivo o forzato"],
+      ["rm -fr /home/x", "rm ricorsivo o forzato"],
+      ["git reset --hard HEAD~3", "git reset --hard"],
+      ["git clean -fd", "git clean -f"],
+      ["git push --force origin main", "git push forzato"],
+      ["git push -f", "git push forzato"],
+      ["git branch -D main", "cancellazione forzata di un ramo"],
+      ["chmod -R 777 .", "chmod -R 777"],
+      ["dd if=/dev/zero of=/dev/disk2", "scrittura diretta su disco"],
+      ["mkfs /dev/x", "scrittura diretta su disco"],
+      ["cat x > /dev/sda", "scrittura su un device"],
     ];
-    for (const cmd of bloccati) {
+    for (const [cmd, what] of bloccati) {
       const d = decide("bash", { command: cmd }, "auto-apply");
       expect(d.allow, `doveva essere bloccato: ${cmd}`).toBe(false);
       expect(d.allow === false && d.reason).toContain("non si annulla");
+      expect(d.allow === false && d.reason).toContain(`(${what})`);
+    }
+    // The spellings that must NOT trip those patterns.
+    for (const cmd of ["git reset --soft HEAD", "git clean -n", "git branch -d x", "chmod -R 755 .", "echo dd", "cat x > /dev/null"]) {
+      expect(decide("bash", { command: cmd }, "auto-apply").allow, `doveva passare: ${cmd}`).toBe(true);
     }
   });
 
@@ -376,6 +383,142 @@ describe("rm letto da un parser della shell, con i bersagli risolti sul percorso
     allowed("rm nota.txt");
     blocked("rm -rf build");
     blocked("rm -f build");
+  });
+
+  test("il motivo dice quale dei tre casi è", () => {
+    const reason = (command: string, scope: Record<string, unknown> = {}) => {
+      const d = decide("bash", { command }, "auto-apply", scope);
+      return d.allow ? "" : d.reason;
+    };
+    expect(reason("rm -rf ~")).toContain("(rm sulla radice o sulla home)");
+    expect(reason("rm /")).toContain("(rm sulla radice o sulla home)");
+    expect(reason("rm -rf /home/x")).toContain("(rm ricorsivo o forzato)");
+    expect(reason("rm -rf $X")).toContain("(rm con un argomento che non si risolve in un percorso letterale)");
+    expect(reason("rm -rf `x`")).toContain("rm con un argomento che non si risolve");
+    expect(reason("$RM -rf /tmp/x")).toContain("rm con un argomento che non si risolve");
+    expect(reason("rm -rf /tmp/x")).toBe("");
+  });
+
+  test("solo -r, -R, -f e le opzioni lunghe che li significano rendono rm pericoloso", () => {
+    const scope = { cwd: "/home/x/project" };
+    for (const command of ["rm -v a", "rm -i a", "rm -d a", "rm --dir a", "rm --verbose a", "rm --interactive=never a", "rm --one-file-system a", "rm --preserve-root a", "rm --v a", "rm -- -rf", "rm - a"]) {
+      allowed(command, scope);
+    }
+    for (const command of ["rm -R a", "rm -r a", "rm -f a", "rm -vf a", "rm --force a", "rm --f a", "rm --r a", "rm --no a", "rm --x a", "rm a -r", "rm a --force"]) {
+      blocked(command, scope);
+    }
+  });
+
+  test("il percorso del turno e i file creati si confrontano risolti", () => {
+    blocked("rm -rf /tmpxy/a", { tempDir: "/tmpx" });
+    allowed("rm -rf /tmpx/a", { tempDir: "/tmpx/" });
+    allowed("rm -f out.log", { cwd: "/home/x/p", createdPaths: new Set(["/home/x/p/out.log"]) });
+    blocked("rm -f out.log", { cwd: "/home/x/p", createdPaths: new Set(["/home/x/p/other.log"]) });
+    blocked("rm -rf /tmpx", { tempDir: "/tmpx/a" });
+  });
+
+  test("un `cd` relativo segue la cartella, salvo CDPATH", () => {
+    const scope = { tempDir: turn, cwd: turn };
+    allowed("cd sub && rm -rf build", scope);
+    allowed("cd ./sub/deeper && rm -rf build", scope);
+    blocked("cd sub && rm -rf build", { tempDir: turn });
+    blocked("cd sub && rm -rf build", { tempDir: turn, cwd: "/home/x" });
+    const saved = process.env.CDPATH;
+    process.env.CDPATH = "/home/x";
+    try {
+      blocked("cd sub && rm -rf build", scope);
+      allowed(`cd ${turn}/sub && rm -rf build`, scope);
+    } finally {
+      if (saved === undefined) delete process.env.CDPATH;
+      else process.env.CDPATH = saved;
+    }
+  });
+
+  test("HOME riassegnato nello script: `~` non vale più come casa nota", () => {
+    blocked("HOME=/tmp/fake; rm -rf ~/x");
+    blocked("export HOME=/tmp/fake && cd && rm -rf x");
+    blocked("export HOME=/tmp/fake && cd ~ && rm -rf x");
+  });
+
+  test("senza comando, o con un comando senza rm, `bash` passa", () => {
+    expect(decide("bash", {}, "auto-apply").allow).toBe(true);
+    allowed("echo hi > out.txt");
+    allowed("[ -f x ] && echo yes");
+    allowed("X=1 Y=$(date) env");
+  });
+});
+
+describe("`shellTokens`: le parole come le legge la shell", () => {
+  const cases: [string, string[]][] = [
+    ["a;;b", ["w:a", "op:;", "w:b"]],
+    ["a;&b", ["w:a", "op:;", "w:b"]],
+    ["a ;;& b", ["w:a", "op:;", "w:b"]],
+    ["a > ", ["w:a", "rw:"]],
+    ["a\t>\tf", ["w:a", "rw:f"]],
+    ["cat <<-EOF\n\tx $(y)\n\tEOF\nz", ["w:cat", "rw:EOF", "[", "w:y", "]", "op:;", "w:z"]],
+    ["cat <<EOF\n\tEOF\nEOF\nz", ["w:cat", "rw:EOF", "op:;", "w:z"]],
+    ["cat <<EOF\nEOF", ["w:cat", "rw:EOF", "op:;"]],
+    ["cat <<'E'\n$(x)\nE", ["w:cat", "rw:E", "op:;"]],
+    ["cat <<\\E\n$(x)\nE", ["w:cat", "rw:E", "op:;"]],
+    ["cat <<<$(x)", ["w:cat", "rx:$(x)", "[", "w:x", "]"]],
+    ["a\\", ["w:a\\"]],
+    ["a\\\nb", ["w:ab"]],
+    ['echo "a\\$b\\`c\\"d\\\\e\\f\\\ng"', ["w:echo", "w:a$b`c\"d\\e\\fg"]],
+    ['echo "x`y`"', ["w:echo", 'x:"x`y`"', "[", "w:y", "]"]],
+    ['echo "$" "$/" $ $"loc" "$"x""', ["w:echo", "w:$", "w:$/", "w:$", 'x:$"loc"', "w:$x"]],
+    ["echo `a \\$c \\\\ d \\e`", ["w:echo", "x:`a \\$c \\\\ d \\e`", "[", "w:a", "x:$c", "w: d", "w:e", "]"]],
+    ["echo ${a:-'}'} ${b:-\"}\"} ${c:-\\}} ${d:-{x}}", [
+      "w:echo", "x:${a:-'}'}", "[", "w:a:-}", "]", 'x:${b:-"}"}', "[", "w:b:-}", "]",
+      "x:${c:-\\}}", "[", "w:c:-}", "]", "x:${d:-{x}}", "[", "x:d:-{x}", "]",
+    ]],
+    ["echo ${a", ["w:echo", "x:${a", "[", "w:a", "]"]],
+    ["echo ${a:-'x}", ["w:echo", "x:${a:-'x}", "[", "x:a:-'x}", "]"]],
+    ['echo ~ ~/a ~b a~ "~" ~"x" ~', ["w:echo", "w:/h", "w:/h/a", "x:~b", "x:a~", "w:~", 'x:~"x"', "w:/h"]],
+    ["a|b a||b a|&b a&b a&&b a&>f", ["w:a", "op:|", "w:b", "w:a", "op:||", "w:b", "w:a", "op:|", "w:b", "w:a", "op:&", "w:b", "w:a", "op:&&", "w:b", "w:a", "rw:f"]],
+    ["echo $'a\\'b' c", ["w:echo", "x:$'a\\'b'", "w:c"]],
+    ["echo 'abc", ["w:echo", "x:'abc"]],
+    ['echo "abc', ["w:echo", 'x:"abc']],
+    ["echo $(a", ["w:echo", "x:$(a", "[", "w:a", "]"]],
+    ["echo $((1+(2)))x", ["w:echo", "x:$((1+(2)))x", "[", "op:(", "w:1+", "op:(", "w:2", "op:)", "op:)", "]"]],
+    ["(a) b", ["op:(", "w:a", "op:)", "w:b"]],
+    ["a) b", ["w:a", "op:)", "w:b"]],
+    ["[ -f x ] [a] a[ ] a[b", ["w:[", "w:-f", "w:x", "w:]", "x:[a]", "w:a[", "w:]", "w:a[b"]],
+    ["{ a; } {a,b} x{ }", ["w:{", "w:a", "op:;", "w:}", "x:{a,b}", "x:x{", "w:}"]],
+    ["echo <(a) >(b) <c", ["w:echo", "x:<(", "[", "w:a", "]", "x:>(", "[", "w:b", "]", "rw:c"]],
+    ["2>&1 a 2>f >>g <h 10>i", ["rw:1", "w:a", "rw:f", "rw:g", "rw:h", "rw:i"]],
+    ["a # c ~\nb#c", ["w:a", "op:;", "w:b#c"]],
+    ["echo $1 $@ $? $_x ${x}", ["w:echo", "x:$1", "x:$@", "x:$?", "x:$_x", "x:${x}", "[", "w:x", "]"]],
+    ["a\n", ["w:a", "op:;"]],
+    ["echo `", ["w:echo", "x:`", "[", "]"]],
+    ["a*b a?b", ["x:a*b", "x:a?b"]],
+  ];
+  for (const [command, expected] of cases) {
+    test(JSON.stringify(command), () => expect(shellTokens(command)).toEqual(expected));
+  }
+
+  test("senza una casa nota `~` non è un letterale", () => {
+    expect(shellTokens("echo ~ ~/a", null)).toEqual(["w:echo", "x:~", "x:~/a"]);
+  });
+});
+
+describe("i percorsi che il turno possiede dopo un tool riuscito", () => {
+  test("write_file ed edit_file, relativi al workspace o assoluti", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "write_file", { path: "a/b.txt" }, "/w");
+    recordTurnCreatedPaths(created, "edit_file", { path: "/abs/c.txt" }, "/w");
+    recordTurnCreatedPaths(created, "write_file", {}, "/w");
+    expect([...created]).toEqual(["/w/a/b.txt", "/abs/c.txt"]);
+  });
+
+  test("bash: mkdir e worktree add, sul cwd della chiamata", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir out" }, "/w");
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir x", cwd: "sub" }, "/w");
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir y", cwd: "/abs" }, "/w");
+    recordTurnCreatedPaths(created, "bash", { command: "git worktree add /wt/a main" }, "/w");
+    recordTurnCreatedPaths(created, "bash", {}, "/w");
+    recordTurnCreatedPaths(created, "read_file", { path: "z" }, "/w");
+    expect([...created]).toEqual(["/w/out", "/w/sub/x", "/abs/y", "/wt/a"]);
   });
 });
 

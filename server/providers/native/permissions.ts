@@ -599,6 +599,22 @@ function judgeScript(script: Script, start: Cwds, ctx: RmContext): string | null
 /** A script that sets HOME may point `~` anywhere, so `~` stops being a literal there. */
 const HOME_ASSIGNMENT = /(?:^|[\s;&|(])HOME\+?=/;
 
+/**
+ * How the guard reads `command`, flattened for tests: `w:value` for a literal
+ * word, `x:raw` for one that is not, an `r` prefix for a redirection target,
+ * `op:;` for an operator, and each substitution's own tokens inside `[ ]`.
+ */
+export function shellTokens(command: string, home: string | null = "/h"): string[] {
+  const flat = (script: Script): string[] =>
+    script.flatMap((t) => {
+      if (t.kind === "op") return [`op:${t.op}`];
+      const w = t.word;
+      const head = `${t.redir ? "r" : ""}${w.value === null ? `x:${w.raw}` : `w:${w.value}`}`;
+      return [head, ...w.subs.flatMap((sub) => ["[", ...flat(sub), "]"])];
+    });
+  return flat(new ShellReader(command, home).script(false));
+}
+
 /** The reason an auto-apply `bash` command's `rm` is refused, or null when every `rm` in it is safe. */
 function rmReason(command: string, scope?: TurnScope): string | null {
   const home = homedir();
