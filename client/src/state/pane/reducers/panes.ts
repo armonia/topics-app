@@ -608,14 +608,8 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       if (clean.closedStack) {
         const seen = new Set(state.closedStack.map((r) => `${r.id}@${r.closedAt}`));
         const merged = [...state.closedStack];
-        const localIds = new Set(state.closedStack.map((r) => r.id));
         for (const r of clean.closedStack) {
           const k = `${r.id}@${r.closedAt}`;
-          // Archived here: a tombstone with no record, covering this close, means
-          // the person forgot the closed row on this client. A peer that still
-          // carries the record is behind; unioning it would bring the row back.
-          const mark = state.tombstones?.[r.id];
-          if (!localIds.has(r.id) && mark && (r.closedAt ?? 0) <= mark.at) continue;
           if (!seen.has(k)) { seen.add(k); merged.push(r); }
         }
         merged.sort((a, b) => (a.closedAt ?? 0) - (b.closedAt ?? 0));
@@ -638,6 +632,14 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
           recordTombstone(state, id, mark.at, mark.seq);
         }
       }
+      // An ARCHIVED closed row travels as a tombstone newer than its record: a
+      // close writes both with the same `closedAt`, an archive bumps the mark
+      // past it. Any record the mark outdates is dropped, on this client and on
+      // every peer that still carries it, so the row cannot be sent back.
+      state.closedStack = state.closedStack.filter((r) => {
+        const mark = state.tombstones?.[r.id];
+        return !(mark && (r.closedAt ?? 0) < mark.at);
+      });
       // Bidirectional tombstone strip. The `remoteClosedIds` filter above only
       // drops a LOCAL pane the REMOTE closed; it does nothing about the reverse
       // — a stale snapshot (older cross-tab write, a warm-boot localStorage
@@ -813,10 +815,18 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // pure — cleanupTimers is module-level state, not Immer state.
       const { id, archive } = action.payload;
       dropClosedRecords(state, id);
-      // An ARCHIVE (the person forgets a closed row) keeps the tombstone: it is
-      // what tells the merge below that a peer still holding the record is
-      // behind, so the record is not unioned back in.
-      if (archive) break;
+      // An ARCHIVE (the person forgets a closed row) keeps the tombstone and
+      // bumps it past the record's `closedAt` (clock and seq): that is the wire
+      // signal, read by HYDRATE, that every peer must drop the record too.
+      if (archive) {
+        const prev = state.tombstones?.[id];
+        if (!state.tombstones) state.tombstones = {};
+        state.tombstones[id] = {
+          at: Math.max(Date.now(), (prev?.at ?? 0) + 1),
+          seq: Math.max(state.lastSeq + 1, (prev?.seq ?? 0) + 1),
+        };
+        break;
+      }
       // removeClosedTab fires on REOPEN (the record is consumed as the tab
       // comes back), so retract the durable tombstone too — else the reopened
       // pane would be stripped on the next union.

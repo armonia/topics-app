@@ -250,4 +250,20 @@ describe("an archived closed row stays archived against a peer that still has it
     paneReducer(s, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(peer)), server_seq: s.lastServerSeq + 5, seq: 0 } } });
     expect(s.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(true);
   });
+
+  test("the archive crosses the wire: the peer drops its record, a fresh client never sees it", () => {
+    const a = blank();
+    openPane(a, "browser:task-aaaa-nsite");
+    closePane(a, "browser:task-aaaa-nsite");
+    const b = blank();
+    paneReducer(b, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(a)), server_seq: 1, seq: 0 } } });
+    expect(b.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(true);
+    a.lastSeq += 3;
+    paneReducer(a, { type: "CLEAR_CLOSED_RECORD", payload: { id: "browser:task-aaaa-nsite", archive: true } });
+    paneReducer(b, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(a)), server_seq: 9, seq: 0 } } });
+    expect(b.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(false);
+    const fresh = blank();
+    paneReducer(fresh, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(b)), server_seq: 20, seq: 0 } } });
+    expect(fresh.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(false);
+  });
 });
