@@ -8,6 +8,8 @@
  * A was up in 1.8 s on 33877 while the bench knocked on 38691 for 90 s and
  * reported "did not answer". Here the squatter is planted on purpose: a bench
  * that only probes the drawn port fails the boot below.
+ *
+ * @covers MACHINE-01
  */
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
