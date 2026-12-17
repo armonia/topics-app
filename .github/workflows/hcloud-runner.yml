@@ -75,7 +75,8 @@ jobs:
     outputs:
       label: ${{ steps.online.outputs.label }}
       runners: ${{ steps.online.outputs.hz_n }}
-      placement: ${{ steps.online.outputs.placement }}
+      # The prep lane check's map when it answered, the booking's otherwise (it continues on error).
+      placement: ${{ steps.prep.outputs.placement || steps.online.outputs.placement }}
       attempt: ${{ github.run_attempt }}
     steps:
       - name: Ora di inizio
@@ -88,6 +89,8 @@ jobs:
           sparse-checkout: |
             scripts/e2e-placement.sh
             scripts/ci-permanent-reserve.sh
+            scripts/prep-lane.sh
+            scripts/light-lane.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -140,6 +143,22 @@ jobs:
           echo "placement=$placement" >> "$GITHUB_OUTPUT"
           echo "PC: $pc_n runner ($pc_label) · nodo permanente: $hz_n runner ($hz_label) · mappa: $placement"
           echo "::notice title=Posto degli shard e2e::PC $pc_n, nodo permanente $hz_n, il resto su GitHub; prepare-e2e su ${prep:-GitHub}"
+
+      # PREP LANE CHECK (review of card ba91c2b0, 17/12/2026). `prepare-e2e` is created as soon as
+      # this job ends, on `prep` (else the booking label `bundle`), and every shard and the verdict
+      # wait for it: queued on a lane the ci-governor keeps paused it would hold the merge group for
+      # the whole pause. So this is the last step: no runner of that lane online and idle within
+      # LANE_WAIT_S (90 s), and the map says "prep": "ubuntu-24.04" (scripts/prep-lane.sh). The shards
+      # get the same look later, from `e2e lane check`. Continues on error: the booking's map stays.
+      - name: Prep lane still served?
+        id: prep
+        if: ${{ inputs.shards != '' && steps.online.outputs.placement != '' && steps.online.outputs.placement != '{}' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          PLACEMENT: ${{ steps.online.outputs.placement }}
+        run: echo "placement=$(bash scripts/prep-lane.sh "$PLACEMENT")" >> "$GITHUB_OUTPUT"
 
   delete:
     if: ${{ inputs.mode == 'delete' }}
