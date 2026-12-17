@@ -211,6 +211,10 @@ export interface ClosedTerminalMeta {
 export interface TombstoneMark {
   at: number;
   seq: number;
+  /** Set only by an ARCHIVE of a closed row (CLEAR_CLOSED_RECORD with
+   *  `archive`): every closed record older than this is dropped on hydrate.
+   *  A plain close never sets it. */
+  archivedAt?: number;
 }
 
 /** Normalizza un marcatore letto dal filo o dal disco: la forma legacy è un
@@ -221,7 +225,10 @@ export function toTombstoneMark(raw: unknown): TombstoneMark | null {
   if (raw && typeof raw === 'object') {
     const o = raw as { at?: unknown; seq?: unknown };
     if (typeof o.at === 'number' && Number.isFinite(o.at)) {
-      return { at: o.at, seq: typeof o.seq === 'number' && Number.isFinite(o.seq) ? o.seq : 0 };
+      const mark: TombstoneMark = { at: o.at, seq: typeof o.seq === 'number' && Number.isFinite(o.seq) ? o.seq : 0 };
+      const arch = (o as { archivedAt?: unknown }).archivedAt;
+      if (typeof arch === 'number' && Number.isFinite(arch)) mark.archivedAt = arch;
+      return mark;
     }
   }
   return null;

@@ -267,3 +267,24 @@ describe("an archived closed row stays archived against a peer that still has it
     expect(fresh.closedStack.some((r) => r.id === "browser:task-aaaa-nsite")).toBe(false);
   });
 });
+
+describe("a plain close keeps its record through a hydrate", () => {
+  test("close, then hydrate a snapshot of itself: the record is still there", () => {
+    const s = blank();
+    openPane(s, "browser:ctx1");
+    closePane(s, "browser:ctx1");
+    paneReducer(s, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(s)), server_seq: s.lastServerSeq + 5, seq: 0 } } });
+    expect(s.closedStack.some((r) => r.id === "browser:ctx1")).toBe(true);
+  });
+
+  test("close, undo, close again: the record survives a hydrate", () => {
+    const s = blank();
+    openPane(s, "browser:ctx1");
+    closePane(s, "browser:ctx1");
+    paneReducer(s, { type: "UNDO_CLOSE" });
+    closePane(s, "browser:ctx1");
+    s.tombstones["browser:ctx1"].at += 5000;
+    paneReducer(s, { type: "HYDRATE_FROM_SNAPSHOT", payload: { snapshot: { ...overTheWire(selectLocalSnapshot(s)), server_seq: s.lastServerSeq + 5, seq: 0 } } });
+    expect(s.closedStack.some((r) => r.id === "browser:ctx1")).toBe(true);
+  });
+});
