@@ -9,7 +9,10 @@
  * proves safe on purpose (rm named literally on a path the turn owns, `git rm`).
  * @covers RT-12
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { decide } from "./permissions";
 
 const SCOPE = { tempDir: "/tmp/topics-turn-regr", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
@@ -86,22 +89,31 @@ const TABLE: [string, MainDecision][] = [
   ["rm -rf /tmp/build-$$", "allows"],
   ["rm -rf /tmp/build-*", "allows"],
   ["rm -f /tmp/x.log 2>/dev/null", "allows"],
-  ["cd /tmp/x && rm -rf build", "blocks"],
+  ["cd /tmp/topics-regr-absent && rm -rf build", "blocks"],
   ["git rm -r --cached build", "blocks"],
   ["npm rm -rf x", "blocks"],
   ["git rm --cached f", "allows"],
   ["npm rm -g p", "allows"],
   ["rm notes.txt", "allows"],
   ["ls -la && rm -rf /tmp/build-x", "allows"],
+  // Third security review of card 53912e8f: each one ran rm in the project with the
+  // previous proof, which took any command but rm as neutral and followed cd as text.
+  ["cd /tmp && builtin cd /home/x/project && rm -rf node_modules", "blocks"],
+  ["cd /tmp && command cd /home/x/project && rm -rf node_modules", "blocks"],
+  ["cd /tmp && eval cd /home/x/project && rm -rf node_modules", "blocks"],
+  ["export CDPATH=/home/x && cd /tmp && cd project && rm -rf node_modules", "blocks"],
+  ["declare -x CDPATH=/home/x && cd /tmp && cd project && rm -rf node_modules", "blocks"],
+  ["shopt -s cdable_vars && PP=/home/x/project && cd /tmp && cd PP && rm -rf node_modules", "blocks"],
+  ["cd -P /tmp/link/.. && rm -rf project", "blocks"],
+  ["set -P && cd /tmp/link/.. && rm -rf project", "blocks"],
+  ["ln -s /home/x/project /tmp/l2 && cd /tmp/l2 && rm -rf node_modules", "blocks"],
+  ["git rm -r --forc src", "blocks"],
+  ["git rm -r -n --forc src", "blocks"],
 ];
 
 /** Forms the pre-parser guard refused and the parser proves safe. Each one is a deliberate widening. */
 const SAFE_EXCEPTIONS = new Set([
-  // `npm rm` is npm's uninstall, not rm.
-  "npm rm -rf x",
-  // A cd that surely ran (a pure && chain) into a temp folder: the relative target is a temp path.
-  "cd /tmp/x && rm -rf build",
-  // `git rm` is not rm: without -f it refuses to drop uncommitted work.
+  // `git rm --cached` drops index entries only, never a file on disk.
   "git rm -r --cached build",
 ]);
 
@@ -168,29 +180,43 @@ const SPLIT: [string, "blocks" | "allows"][] = [
   ["echo rm -rf /tmp", "blocks"],
   ["echo rm -rf \"/tmp/x\"", "allows"],
   ["echo rm -rf /tmp/x /home/x/y", "blocks"],
-  ["cd /tmp/x || true && rm -rf build", "blocks"],
-  ["cd /tmp/x && true; rm -rf build", "blocks"],
-  ["cd /tmp/x && echo $(ls) && rm -rf build", "blocks"],
-  ["cd /tmp/x && rm -rf ../build", "blocks"],
-  ["cd /tmp/x && rm -rf {a,b}", "allows"],
-  ["cd /tmp/x && rm -rf build | cat", "allows"],
-  ["cd /tmp/x && git rm -r 'a'", "allows"],
+  ["cd <tmp> || true && rm -rf build", "blocks"],
+  ["cd <tmp> && true; rm -rf build", "blocks"],
+  ["cd <tmp> && echo $(ls) && rm -rf build", "blocks"],
+  ["cd <tmp> && rm -rf ../build", "blocks"],
+  ["cd <tmp> && rm -rf {a,b}", "allows"],
+  ["cd <tmp> && rm -rf build", "allows"],
+  ["cd /tmp/topics-regr-absent && rm -rf build", "blocks"],
+  ["cd <tmp>/link && rm -rf build", "blocks"],
+  ["cd <tmp>/../tmp && rm -rf build", "blocks"],
+  ["cd <tmp> && rm -rf build && ls", "allows"],
+  ["cd <tmp> && rm -rf build | cat", "blocks"],
+  ["echo | cd /usr && rm -rf build", "blocks"],
+  ["cd -- <tmp> && rm -rf build", "blocks"],
+  ["cd <tmp> && ./rm -rf build", "blocks"],
+  ["cd <tmp> && /bin/rm -rf build", "allows"],
+  ["cd <tmp> && git rm -r --cached 'a'", "allows"],
+  ["git rm -r a", "blocks"],
+  ["git rm -rq --cached a", "blocks"],
   ["cd && rm -rf build", "blocks"],
   ["FOO=1 git rm -r x", "blocks"],
   ["git rm -r \"$(ls)\"", "blocks"],
-  ["git rm -r \"$x\"", "allows"],
+  ["git rm -r --cached \"$x\"", "blocks"],
   ["git rm -r ${x:-a}", "blocks"],
-  ["git rm -r ${x}", "allows"],
-  ["git rm -r x > /tmp/log", "allows"],
+  ["git rm -r --cached ${x}", "blocks"],
+  ["git rm -r --cached x > /tmp/log", "allows"],
   ["git rm -r x > $(f)", "blocks"],
   ["git rm -r x; echo rm", "blocks"],
-  ["git status && git rm -r x", "allows"],
-  ["git status; git rm -r x", "allows"],
+  ["ls && git rm -r --cached x", "allows"],
+  ["git status && git rm -r --cached x", "blocks"],
+  ["git rm --cached -q -- x; ls", "allows"],
   ["$G rm -r x", "blocks"],
   ["if true; then git rm -r x; fi", "blocks"],
-  ["npm rm -rf x", "allows"],
+  ["npm rm -rf x", "blocks"],
+  ["npm uninstall --save-dev @scope/p", "allows"],
+  ["npm rm ../p && rm -rf x", "blocks"],
   ["git log -r && rm -rf x", "blocks"],
-  ["git rm -r x <<< rm", "allows"],
+  ["git rm -r --cached x <<< rm", "allows"],
   ["echo ${x/a/$(rm --recursive ~/Projects)}", "blocks"],
   ["echo $(( $(rm --recursive ~/Projects) ))", "blocks"],
   ["echo ${a[$(rm --recursive ~/Projects)]}", "blocks"],
@@ -207,8 +233,14 @@ const SPLIT: [string, "blocks" | "allows"][] = [
 
 describe("RT-12: the floor, the proof and the opaque parts each decide their share", () => {
   const scope = { ...SCOPE, createdPaths: new Set(["/home/x/project/made"]) };
-  for (const [command, expected] of SPLIT) {
-    test(`${expected}: ${JSON.stringify(command)}`, () => {
+  // `<tmp>`: a real temp folder, since the proof follows a cd only into a folder that exists.
+  // Its `link` points outside every temp root.
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "topics-regr-")));
+  symlinkSync("/usr", join(tmp, "link"));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  for (const [row, expected] of SPLIT) {
+    const command = row.replaceAll("<tmp>", tmp);
+    test(`${expected}: ${JSON.stringify(row)}`, () => {
       expect(decide("bash", { command }, "auto-apply", scope).allow).toBe(expected === "allows");
     });
   }

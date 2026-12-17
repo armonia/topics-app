@@ -303,6 +303,16 @@ valere la cartella personale, mai un nome relativo.
 - **THEN** SHALL restare bloccato, qualunque forma abbia (lanciatori, `[[ ]]`,
   interpreti con `-c` o `-e`, alias, trap, funzioni)
 
+#### Scenario: la prova di sicurezza è un elenco chiuso
+- **GIVEN** un comando che la guardia sul testo bloccava
+- **WHEN** contiene un comando fuori dall'elenco (rm con opzioni fra `-r -R -f
+  -v -d` e bersagli letterali sotto `/tmp` o del turno, `git rm --cached` con
+  opzioni scritte per intero, `npm rm` o `npm uninstall` su nomi di pacchetto,
+  `cd` su una cartella assoluta che esiste già, `echo`, `true`, `mkdir`, `ls`,
+  `touch` senza espansioni), per esempio `builtin cd`, `eval`, `export
+  CDPATH`, `set -P`, `ln -s`, `cd -P` o `git rm --forc`
+- **THEN** SHALL restare bloccato
+
 ### Requirement: RT-08 — Una sessione ferma si sfratta, un turno vivo MAI
 
 Le sessioni tenute in memoria SHALL essere SFRATTATE dopo un tempo di inattività:

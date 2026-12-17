@@ -310,7 +310,14 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
     }
     // Into the turn folder from elsewhere: the relative target is the turn's own.
-    expect(allowed(`cd ${TURN} && rm -rf scratch`, { tempDir: TURN, cwd: "/home/x/project" })).toBe(true);
+    // The proof follows a cd only into a folder that exists: the turn folder here is real.
+    const realTurn = realpathSync(mkdtempSync(join(tmpdir(), "topics-turn-cd-")));
+    try {
+      expect(allowed(`cd ${realTurn} && rm -rf scratch`, { tempDir: realTurn, cwd: "/home/x/project" })).toBe(true);
+    } finally {
+      rmSync(realTurn, { recursive: true, force: true });
+    }
+    expect(allowed(`cd ${TURN} && rm -rf scratch`, { tempDir: TURN, cwd: "/home/x/project" })).toBe(false);
     // A cd inside a subshell does not move the shell that runs the next rm.
     expect(allowed("(cd /home/x) && rm -rf scratch", inTurn)).toBe(true);
   });

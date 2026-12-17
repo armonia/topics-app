@@ -10,7 +10,7 @@
  */
 
 import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
-import { existsSync, realpathSync } from "fs";
+import { existsSync, realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
@@ -618,33 +618,127 @@ function inertParts(parts: WordPart[] | undefined): boolean {
 
 type Proof = { shell: ShellState; spans: [number, number][] };
 
+/** Parts with no expansion at all: plain or quoted text, no variable, `~` or glob. */
+function plainParts(parts: WordPart[]): boolean {
+  return parts.every((part) => {
+    if (part.type === "SingleQuoted" || part.type === "AnsiCQuoted") return true;
+    if (part.type === "Literal") return !/[~*?[]/.test(part.text);
+    return part.type === "DoubleQuoted" && part.parts.every((child) => child.type === "Literal");
+  });
+}
+
+/** The text of a word with no expansion in it, or null. */
+function plainWord(word: Word, state: ShellState): string | null {
+  const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
+  return plainParts(parts) ? literalWord(word, state) : null;
+}
+
+/** Where a command named by its full path may live: the system's, never one the agent wrote. */
+const SYSTEM_BIN = /^\/(usr\/(local\/)?)?s?bin\/[^/]+$|^\/opt\/homebrew\/bin\/[^/]+$/;
+/** Commands with no effect on the folders: they may sit next to a proven rm. */
+const NEUTRAL_COMMANDS = new Set(["echo", "true", "mkdir", "ls", "touch"]);
+/** The only `git rm` options the proof reads, matched exactly: git takes any prefix (`--forc` is `--force`). */
+const GIT_RM_OPTIONS = new Set(["--cached", "-r", "-q", "--quiet"]);
+const NPM_RM_VERBS = new Set(["rm", "uninstall"]);
+const NPM_RM_OPTIONS = new Set(["-g", "--global", "--save", "--no-save", "--save-dev", "-D"]);
+const NPM_PACKAGE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+
 /**
- * One simple command, for `provenSafe`. Its rm (or `git rm`, `npm rm`, named
- * literally, nothing in front) is cleared when every target is literal and owned;
- * its span is then masked. Any other command is fine as long as its text never
- * says rm, which the caller checks on what is left. `cdCommits` says a `cd`
- * here surely ran before what follows (`cd x && …`); otherwise the cwd is unknown.
+ * An rm the proof clears: options only among -r -R -f -v -d, and every target,
+ * once its braces, globs and `$$` are expanded, a literal path owned by the turn
+ * (under the real temp folder or created by it), symlinks followed.
+ */
+function proveRm(args: Word[], shell: ShellState): boolean {
+  let optionsOver = false;
+  let targets = 0;
+  for (const word of args) {
+    const values = wordValues(word, shell, true);
+    if (values === null) {
+      const glob = optionsOver || !word.value.startsWith("-") ? globTarget(word) : null;
+      if (!glob || !globAllowed(glob, shell.cwd, shell.scope)) return false;
+      targets++;
+      continue;
+    }
+    if (values.length === 1 && !optionsOver && values[0] === "--") { optionsOver = true; continue; }
+    if (values.length === 1 && !optionsOver && values[0]!.startsWith("-")) {
+      if (!/^-[rRfvd]+$/.test(values[0]!)) return false;
+      continue;
+    }
+    if (!optionsOver && values.some((v) => v.startsWith("-"))) return false;
+    if (!values.every((v) => v !== "" && targetAllowed(v, shell.cwd, shell.scope))) return false;
+    targets += values.length;
+  }
+  return targets > 0;
+}
+
+/** `git rm --cached` on literal paths: it drops index entries, never a file on disk. */
+function proveGitRm(values: string[]): boolean {
+  let cached = false;
+  let optionsOver = false;
+  for (const value of values) {
+    if (!optionsOver && value === "--") { optionsOver = true; continue; }
+    if (!optionsOver && value.startsWith("-")) {
+      if (!GIT_RM_OPTIONS.has(value)) return false;
+      cached ||= value === "--cached";
+    }
+  }
+  return cached;
+}
+
+/** `npm rm` / `npm uninstall` on package names: npm's own uninstall, not rm. */
+function proveNpmRm(values: string[]): boolean {
+  return values.every((v) => (v.startsWith("-") ? NPM_RM_OPTIONS.has(v) : NPM_PACKAGE.test(v)));
+}
+
+/** A cd whose landing is known: one absolute literal folder, no option, no `..`, that exists already. */
+function provenCdTarget(args: Word[], shell: ShellState): string | null {
+  if (args.length !== 1) return null;
+  const dir = plainWord(args[0]!, shell);
+  if (dir === null || !isAbsolute(dir) || dir.split("/").includes("..")) return null;
+  try {
+    const real = realpathSync(dir);
+    return statSync(real).isDirectory() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One simple command, for `provenSafe`. The proof is a CLOSED list: an rm with
+ * owned literal targets (`proveRm`), `git rm --cached`, `npm rm`, a cd to an
+ * absolute folder that exists, or a neutral command, all named literally with
+ * nothing in front. Anything else (builtin, command, eval, export, set, shopt,
+ * ln, a relative cd, …) fails the proof and leaves the decision to the floor,
+ * so a form this list misreads can only be refused, never let through. A
+ * cleared rm's span is masked; `cdCommits` says a cd here surely ran before
+ * what follows (`cd x && …`); otherwise the cwd is unknown.
  */
 function proveCommand(command: Command, proof: Proof, cdCommits: boolean): boolean {
   if (command.prefix.length > 0 || !command.name) return false;
   const words = [command.name, ...command.suffix, ...command.redirects.map((r) => r.target)];
   if (!words.every((w) => !w || inertParts(w.parts))) return false;
-  const nameValue = literalWord(command.name, proof.shell);
-  if (nameValue === null) return false;
+  const nameValue = plainWord(command.name, proof.shell);
+  if (nameValue === null || (nameValue.includes("/") && !SYSTEM_BIN.test(nameValue))) return false;
   const name = basename(nameValue);
   const args = command.suffix;
   if (name === "cd") {
-    const moved = { ...proof.shell };
-    changeDir(args, moved, name);
-    proof.shell.cwd = cdCommits ? moved.cwd : null;
+    const landing = provenCdTarget(args, proof.shell);
+    if (landing === null) return false;
+    proof.shell.cwd = cdCommits ? landing : null;
     return true;
   }
-  const firstArg = args[0] ? literalWord(args[0], proof.shell) : null;
   if (name === "rm") {
-    if (rmVerdict(args, { ...proof.shell }, proof.shell.cwd, false) !== null) return false;
-  } else if (!((name === "git" || name === "npm") && firstArg === "rm")) {
+    if (!proveRm(args, proof.shell)) return false;
+    proof.spans.push([command.pos, command.end]);
     return true;
   }
+  const values = args.map((w) => plainWord(w, proof.shell));
+  if (!values.every((v): v is string => v !== null)) return false;
+  if (NEUTRAL_COMMANDS.has(name)) return true;
+  const cleared =
+    (name === "git" && values[0] === "rm" && proveGitRm(values.slice(1))) ||
+    (name === "npm" && NPM_RM_VERBS.has(values[0] ?? "") && proveNpmRm(values.slice(1)));
+  if (!cleared) return false;
   proof.spans.push([command.pos, command.end]);
   return true;
 }
@@ -655,9 +749,14 @@ function proveNode(node: Node, proof: Proof, cdCommits: boolean): boolean {
       return node.redirects.every((r) => !r.target || inertParts(r.target.parts)) && proveNode(node.command, proof, cdCommits);
     case "Command":
       return proveCommand(node, proof, cdCommits);
-    case "Pipeline":
-      // Each element runs in a subshell: a cd there moves nothing after it.
-      return node.commands.every((c) => proveNode(c, { ...proof, shell: { ...proof.shell } }, false));
+    case "Pipeline": {
+      // bash runs each element in a subshell, zsh runs the last in the current one:
+      // a cd there leaves the cwd unknown.
+      const shells = node.commands.map(() => ({ ...proof.shell }));
+      const ok = node.commands.every((c, i) => proveNode(c, { ...proof, shell: shells[i]! }, false));
+      if (shells.some((sh) => sh.cwd !== proof.shell.cwd)) proof.shell.cwd = null;
+      return ok;
+    }
     case "AndOr": {
       // `a || cd x && rm` runs rm where the shell was when `a` succeeds: only a pure `&&` chain commits a cd.
       const chain = node.operators.every((o) => o === "&&");

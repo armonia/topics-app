@@ -51,7 +51,8 @@
         "server/services/dispatch-card-weight.test.ts",
         "server/services/dispatch-topic-identity.test.ts",
         "server/providers/native/permissions.test.ts",
-        "server/providers/native/permissions-regression.test.ts"
+        "server/providers/native/permissions-regression.test.ts",
+        "server/providers/native/permissions-proof.test.ts"
       ],
       "threshold": 0.9,
       "report": "reports/mutation/mutation.json",

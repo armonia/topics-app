@@ -190,16 +190,7 @@ export function decide(
   // auto-apply: si lavora, ma le cose irreversibili no.
   if (tool === "bash") {
     const cmd = String(input.command ?? "");
-    const what = rmGuardRefusal(cmd, scope);
-    if (what) {
-      return {
-        allow: false,
-        reason:
-          `Comando bloccato (${what}): è un'operazione che non si annulla, e questa ` +
-          `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente. ` +
-          `rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`,
-      };
-    }
+    // The named operation first: a forced `git rm` says so rather than the rm guard's generic reason.
     for (const d of DESTRUCTIVE) {
       if (d.re.test(cmd)) {
         return {
@@ -209,6 +200,16 @@ export function decide(
             `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.`,
         };
       }
+    }
+    const what = rmGuardRefusal(cmd, scope);
+    if (what) {
+      return {
+        allow: false,
+        reason:
+          `Comando bloccato (${what}): è un'operazione che non si annulla, e questa ` +
+          `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente. ` +
+          `rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`,
+      };
     }
   }
 
