@@ -14,10 +14,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
 
 describe("il livello di autonomia", () => {
@@ -151,21 +151,23 @@ describe("RT-07: la cartella del turno e i file che ha creato", () => {
     expect(decide("bash", { command: "rm -rf /home/x/project" }, "auto-apply", scope).allow).toBe(false);
   });
 
-  test("rm di /tmp con redirezioni, `--` e $TMPDIR passa ancora", () => {
+  test("rm di /tmp con redirezioni e `--` passa ancora", () => {
     for (const command of [
       "rm -rf /tmp/x 2>/dev/null",
       "rm -f /tmp/x > /dev/null",
       "rm -rf -- /tmp/x/",
-      "rm -rf $TMPDIR/scratch",
     ]) expect(decide("bash", { command }, "auto-apply").allow).toBe(true);
     expect(decide("bash", { command: "rm -rf /home/x 2>/dev/null" }, "auto-apply").allow).toBe(false);
     expect(decide("bash", { command: "rm -rf /tmp/x /home/x 2>/dev/null" }, "auto-apply").allow).toBe(false);
   });
 
-  test("rm di '$TMPDIR/x' tra apici singoli resta bloccato: e' un percorso letterale", () => {
+  // Card 6c9f53f7: `$TMPDIR` is an expansion like any other. The agent's shell
+  // inherits the server's environment, and with TMPDIR unset `$TMPDIR/x` is `/x`.
+  test("rm di $TMPDIR è bloccato in ogni forma: con apici singoli è un percorso letterale relativo", () => {
     const scope = { cwd: "/home/user" };
     expect(decide("bash", { command: "rm -rf '$TMPDIR/x'" }, "auto-apply", scope).allow).toBe(false);
-    expect(decide("bash", { command: 'rm -rf "$TMPDIR/x"' }, "auto-apply", scope).allow).toBe(true);
+    expect(decide("bash", { command: 'rm -rf "$TMPDIR/x"' }, "auto-apply", scope).allow).toBe(false);
+    expect(decide("bash", { command: "rm -rf $TMPDIR/scratch" }, "auto-apply", scope).allow).toBe(false);
   });
 
   test("rm su un file creato dal turno passa, su uno che non ha creato no", () => {
@@ -199,6 +201,181 @@ describe("RT-07: la cartella del turno e i file che ha creato", () => {
     expect(pathsCreatedBy("mkdir /abs/one /abs/two", "/work")).toEqual(["/abs/one", "/abs/two"]);
     expect(pathsCreatedBy("git worktree add ../scratch feature-x", "/work")).toEqual(["/scratch"]);
     expect(pathsCreatedBy("echo hello", "/work")).toEqual([]);
+  });
+});
+
+/**
+ * Card 6c9f53f7: the guard reads the command with a shell parser and resolves
+ * every `rm` target to its real path. Each line below got through the old
+ * regex-based check (17/12 review on main, and the review of #3814).
+ */
+describe("rm letto da un parser della shell, con i bersagli risolti sul percorso reale", () => {
+  const home = realpathSync(homedir());
+  const turn = "/tmp/topics-turn-guard";
+  const blocked = (command: string, scope: Record<string, unknown> = {}) => {
+    const d = decide("bash", { command }, "auto-apply", scope);
+    expect(d.allow, `doveva essere bloccato: ${command}`).toBe(false);
+    if (!d.allow) expect(d.reason).toContain("non si annulla");
+  };
+  const allowed = (command: string, scope: Record<string, unknown> = {}) =>
+    expect(decide("bash", { command }, "auto-apply", scope).allow, `doveva passare: ${command}`).toBe(true);
+
+  test("ogni forma delle opzioni di rm: corte, lunghe, raggruppate, separate, dopo i bersagli", () => {
+    for (const command of [
+      "rm --recursive ~/Projects",
+      "rm -v -rf ~/Projects",
+      "rm -r -f ~/Projects",
+      "rm -R ~/Projects",
+      "rm --force ~/Projects/x",
+      "rm --rec ~/Projects",
+      "rm --recursive=yes ~/Projects",
+      "rm --no-preserve-root /home/x",
+      "rm --frobnicate /home/x/file",
+      "rm ~/Projects -rf",
+      "rm -i -v -r /home/x/project",
+    ]) blocked(command);
+  });
+
+  test("`~` e `$HOME` non sono percorsi relativi, nemmeno con la cartella di lavoro sotto /tmp", () => {
+    const scope = { tempDir: turn, cwd: turn };
+    for (const command of ["rm -rf ~", "rm -rf ~/", "rm -rf ~/Projects", "rm -rf $HOME", "rm -rf ${HOME}/Projects", 'rm -rf "$HOME"', "rm ~"]) {
+      blocked(command, scope);
+    }
+    // A home folder that itself sits under /tmp is still the home folder.
+    blocked(`rm -rf ${home}`, scope);
+  });
+
+  test("un'espansione che non si risolve in un letterale rende il bersaglio non sicuro", () => {
+    const scope = { tempDir: turn, cwd: turn };
+    for (const command of [
+      "rm${IFS}-rf${IFS}~/Projects",
+      "rm -rf${IFS}~/Projects",
+      "rm -rf $(echo ~/Projects)",
+      "rm -rf `echo ~/Projects`",
+      "rm -rf /tmp/$(whoami)",
+      "rm -rf $dir",
+      "rm $FLAGS /tmp/x",
+      "rm -rf /tmp/a~b",
+      "rm -rf ~other/x",
+      "rm -rf /tmp/build-*",
+      "rm -rf /tmp/x?",
+      "rm -rf /tmp/[ab]",
+      `rm -rf {/a,${turn}/x}`,
+      "rm -rf /tmp/{a,b}",
+      "rm -rf $'/tmp/x'",
+      "rm -rf '/tmp/x",
+      "$RM -rf ~/Projects",
+      '"$(which rm)" -rf ~/Projects',
+      "find . -exec rm -rf {} +",
+      "ls | xargs rm -rf",
+    ]) blocked(command, scope);
+  });
+
+  test("le virgolette e le barre rovesciate non nascondono rm", () => {
+    for (const command of ["r''m -rf ~/Projects", "\\rm -rf ~/Projects", '"rm" -rf ~/Projects', "/bin/rm -rf ~/Projects", "sudo rm -rf /home/x"]) {
+      blocked(command);
+    }
+  });
+
+  test("rm dentro una sostituzione, un sotto-comando o uno script passato a una shell", () => {
+    const scope = { tempDir: turn, cwd: turn };
+    for (const command of [
+      "echo $(rm -rf ~/Projects)",
+      "echo `rm -rf ~/Projects`",
+      'echo "$(rm -rf ~/Projects)"',
+      "echo ${x:-$(rm -rf ~/Projects)}",
+      "cat <(rm -rf ~/Projects)",
+      "echo x > $(rm -rf ~/Projects)",
+      "bash -c 'rm -rf ~/Projects'",
+      "sh -c 'cd ~ && rm -rf Projects'",
+      "eval 'rm -rf ~/Projects'",
+      "ssh host 'rm -rf build'",
+      "ssh host rm -rf build",
+      'bash -c "rm -rf $X"',
+      "true && { rm -rf ~/Projects; }",
+      "if true; then rm -rf ~/Projects; fi",
+      "(rm -rf ~/Projects)",
+      "cat <<EOF\n$(rm -rf ~/Projects)\nEOF",
+    ]) blocked(command, scope);
+  });
+
+  test("`cd` sposta la cartella su cui si risolvono i bersagli relativi", () => {
+    const inTurn = { tempDir: turn, cwd: turn };
+    const inProject = { tempDir: turn, cwd: "/home/x/project" };
+    blocked("cd ~/Projects/app && rm -rf node_modules", inTurn);
+    blocked("cd /home/x/project && rm -rf node_modules", inTurn);
+    blocked("cd && rm -rf Projects", inTurn);
+    blocked("cd ~ && rm -rf Projects", inTurn);
+    blocked("cd $DIR && rm -rf build", inTurn);
+    blocked("cd - && rm -rf build", inTurn);
+    blocked("cd .. && rm -rf build", inTurn);
+    blocked("popd && rm -rf build", inTurn);
+    // `cd` lands in the turn folder only when it succeeded: after `;` or `||`
+    // the old folder is still possible, and a subshell, a pipe or `&` keep theirs.
+    allowed(`cd ${turn}/sub && rm -rf build`, inProject);
+    allowed(`cd -P -- ${turn} && rm -rf build`, inProject);
+    allowed(`pushd ${turn} && rm -rf build`, inProject);
+    blocked(`cd ${turn}; rm -rf build`, inProject);
+    blocked(`cd ${turn} || rm -rf build`, inProject);
+    blocked(`cd ${turn} && true || rm -rf build`, inProject);
+    blocked(`(cd ${turn}) && rm -rf build`, inProject);
+    blocked(`cd ${turn} | rm -rf build`, inProject);
+    blocked(`cd ${turn} & rm -rf build`, inProject);
+    blocked(`echo $(cd ${turn}) && rm -rf build`, inProject);
+    allowed(`(cd ${turn} && rm -rf build)`, inProject);
+    allowed(`cd ${turn} && ls; rm -rf ${turn}/x`, inProject);
+  });
+
+  test("un symlink si risolve: con la barra finale rm cancella la cartella puntata", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "rm-guard-")));
+    symlinkSync(home, join(base, "link"));
+    mkdirSync(join(base, "real"));
+    symlinkSync(join(base, "real"), join(base, "inner"));
+    blocked(`rm -rf ${base}/link/`);
+    blocked(`rm -rf ${base}/link/Projects`);
+    blocked("rm -rf link/", { cwd: base });
+    // Without the slash rm removes the link itself, which lives under /tmp.
+    allowed(`rm -rf ${base}/link`);
+    allowed(`rm -rf ${base}/inner/`);
+    // The turn folder reached through a link is still the turn folder.
+    allowed(`rm -rf ${base}/inner/x`, { tempDir: join(base, "real") });
+  });
+
+  test("restano permessi: /tmp con bersaglio letterale e la cartella del turno", () => {
+    const scope = { tempDir: turn, cwd: turn };
+    for (const command of [
+      "rm -rf /tmp/x",
+      "rm --recursive --force /tmp/x",
+      "rm -v -rf /tmp/x",
+      "rm -rf '/tmp/with space'",
+      'rm -rf "/tmp/x"',
+      "rm -rf /tmp/x 2>/dev/null",
+      "rm -rf /tmp/x &>/dev/null",
+      "rm -rf /tmp/x 2>&1",
+      "rm -rf -- /tmp/x/",
+      `rm -rf ${turn}`,
+      "rm -rf scratch",
+      "rm -rf ./scratch out.log",
+      "rm -rf /tmp/x # cleanup ~",
+      "rm -rf /tmp/a && rm -rf /tmp/b",
+      "cat > /tmp/x/notes.md <<'EOF'\nrm -rf ~/Projects\nEOF",
+      "mkdir -p /tmp/x && rm -rf \\\n  /tmp/x",
+      "git status",
+      "git rm cached.txt",
+      "grep -r rm .",
+    ]) allowed(command, scope);
+  });
+
+  test("i bersagli che non si possono possedere restano chiusi anche se sembrano temporanei", () => {
+    for (const command of ["rm -rf /tmp", "rm -rf /tmp/", "rm -rf /tmp/../etc", "rm -rf /tmp/x/../../etc", "rm -rf /", "rm -rf //", "rm -rf /tmpfoo/x"]) {
+      blocked(command);
+    }
+  });
+
+  test("bersagli relativi senza cartella nota: rm semplice passa, ricorsivo no", () => {
+    allowed("rm nota.txt");
+    blocked("rm -rf build");
+    blocked("rm -f build");
   });
 });
 
