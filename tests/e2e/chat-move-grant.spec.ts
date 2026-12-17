@@ -58,3 +58,33 @@ test("the chat menu switch gives and takes back the move permission", async ({ p
     await deleteTopic(request, coordinator.id).catch(() => {});
   }
 });
+
+test("a failed read or save of the move permission is said in a notice", async ({ page, request }) => {
+  const chat = await nativeTopic(request, "E2E permesso errore");
+  await resetPaneStore(request, [chat.id]);
+  const grantUrl = /\/api\/sessions\/[^/]+\/move-grant$/;
+  try {
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await expect(row(page, chat.name)).toBeVisible({ timeout: 15_000 });
+
+    // The read fails: no switch, and the person is told why.
+    await page.route(grantUrl, (route) => route.abort());
+    await row(page, chat.name).click({ button: "right" });
+    await expect(page.getByText(/Non riesco a leggere il permesso di spostamento/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("move-grant-switch")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // The read works, the save fails: the switch goes back and the person is told.
+    await page.unroute(grantUrl);
+    await page.route(grantUrl, (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
+    await row(page, chat.name).click({ button: "right" });
+    const toggle = page.getByTestId("move-grant-switch");
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.click();
+    await expect(page.getByText(/Non riesco a salvare il permesso di spostamento/)).toBeVisible({ timeout: 10_000 });
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+  } finally {
+    await deleteTopic(request, chat.id).catch(() => {});
+  }
+});
