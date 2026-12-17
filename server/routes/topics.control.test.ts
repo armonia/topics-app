@@ -158,6 +158,8 @@ function makeHarness() {
     getTopicBySessionKey: (key: string) =>
       [...topics.values()].find((t) => t.sessionKey === key) ?? null,
     loadTopics: () => ({ topics: Object.fromEntries(topics) }),
+    countTopics: () => topics.size,
+    topicIdsInProject: (projectPath: string) => [...topics.values()].filter((t) => t.projectPath === projectPath).map((t) => t.id),
     saveSingleTopic: (t: Topic) => { topics.set(t.id, t); },
     loadUnread: () => ({}),
     saveUnread: () => {},

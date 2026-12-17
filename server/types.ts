@@ -596,6 +596,10 @@ export interface AppContext {
   broadcastToTopic: (topicId: string, message: OutboundMessage, exclude?: ServerWebSocket<WSData>) => void;
   broadcastToTopicSubscribers: (topicId: string, message: OutboundMessage, exclude?: ServerWebSocket<WSData>) => void;
   loadTopics: (filter?: TopicsFilter) => TopicsData;
+  /** How many topics there are, archived included, without building any. */
+  countTopics: () => number;
+  /** The ids of the topics bound to one project folder, on `idx_topics_project_path`. */
+  topicIdsInProject: (projectPath: string) => string[];
   saveTopics: (data: TopicsData) => void;
   /**
    * Upsert a single topic without touching others. Prefer this over
