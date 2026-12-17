@@ -8,5 +8,6 @@
     "LOSSLESS-07"
   ],
   "ambigui": [],
-  "penzolanti": []
+  "penzolanti": [],
+  "_stato": "Due debiti dichiarati (2026-12-17): LOSSLESS-03 è provato da deploy/cloud-node/test_node_pool.py e LOSSLESS-07 da test Rust nel repo jarvis; il conteggio legge solo test ts/tsx, quindi non li vede. Qualunque altra voce che compaia è un debito NUOVO."
 }
