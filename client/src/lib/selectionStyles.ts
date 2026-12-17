@@ -1022,11 +1022,10 @@ export const CHROME_ROW_TAB_RESERVE_LEFT = 'pl-[56px] md:pl-[46px]';
 export const CHROME_BAR = 'pane-chrome-bar chrome-glass flex items-center h-11 md:h-10 flex-shrink-0 overflow-hidden min-w-0';
 
 /** L'altezza della riga di chrome come variabile CSS, da mettere sulla card che
- *  possiede la barra. `h-10` = 40: il valore vive qui perché sia UN numero e non
- *  tre, e {@link CHROME_ROW_CONTENT_H} è lo stesso numero visto dall'aritmetica
- *  dell'incasso — l'uguaglianza la controlla `selectionStyles.test.ts`. */
+ *  possiede la barra. `h-10` = 40, sotto i 768px {@link CHROME_BAR_PHONE_H} = 44 (`h-11`: i TAB_BUTTON da
+ *  44 uscivano di 2px); {@link CHROME_ROW_CONTENT_H} è lo stesso numero: li lega `selectionStyles.test.ts`. */
 export const CHROME_BAR_H = 40;
-export const CHROME_BAR_PHONE_H = 44; // h-11: 44px TAB_BUTTONs overflowed a 40 row
+export const CHROME_BAR_PHONE_H = 44;
 export const CHROME_BAR_H_VAR = { '--chrome-bar-h': 'var(--chrome-row-h)' } as CSSProperties;
 /**
  * The same row with the tabs at the side ({@link CHROME_ROW_SIDE_PX}): 46. Only
