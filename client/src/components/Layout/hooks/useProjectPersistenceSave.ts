@@ -26,6 +26,7 @@ import {
   rememberSessionOnlyPanes,
 } from './projectPersistence';
 import { getBrowserContextFromPaneId, recordBrowserOrigin } from '../../../state/pane/adapters';
+import { reportProjectOpenFiles } from '../../../state/projectOpenFiles';
 
 export interface UseProjectPersistenceSaveArgs {
   projectPath: string;
@@ -111,5 +112,7 @@ export function useProjectPersistenceSave(
 
     // Report open panes to parent for sidebar filtering
     onOpenPanesChange?.(panes.map(p => p.id));
+    // ...and the files among them to the project's tab (LAYOUT-USAB-04).
+    reportProjectOpenFiles(projectPath, panes);
   }, [panes, groups, rows, rowHeights, sidebarCollapsed, activeChatTopicId, focusedGroupId, projectPath, onOpenPanesChange]);
 }

@@ -32,7 +32,8 @@ import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
 import { TabSlot, TabLabel, ProjectTabLead } from './TabSlot';
 import { KanbanTabStatusTrail } from './KanbanTabStatusTrail';
-import { TAB_W, TAB_W_BROWSER, TAB_W_BROWSER_ACTIVE, TAB_W_KANBAN, titleTabStyle } from './tabWidths';
+import { TAB_W, TAB_W_BROWSER, TAB_W_BROWSER_ACTIVE, TAB_W_KANBAN, TAB_W_PROJECT, titleTabStyle } from './tabWidths';
+import { ProjectTabIndicators } from './ProjectTabIndicators';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
 import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL } from '../../lib/selectionStyles';
@@ -485,7 +486,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const naturalTabs = useMemo(() => panes.map((pane) => ({
     naturalPx: pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
-      : pane.type === 'kanban' ? TAB_W_KANBAN : TAB_W,
+      : pane.type === 'kanban' ? TAB_W_KANBAN : pane.type === 'project' ? TAB_W_PROJECT : TAB_W,
     active: pane.id === activePaneId,
   })), [panes, activePaneId]);
   const naturalTabsRef = useRef(naturalTabs);
@@ -1589,6 +1590,17 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 every tab its full width: squeezed, they live in the slot's
                 tooltip and the label keeps its minimum (LAYOUT-USAB-10). */}
             {boardPath && densityMode === 'full' && !isSquareInactive && <KanbanTabStatusTrail projectPath={boardPath} />}
+            {/* A project's git changes, processes, open files and budget, as many
+                as the tab's width leaves beside the label's minimum; they leave
+                in the order files, processes, git, budget (LAYOUT-USAB-04). */}
+            {pane.type === 'project' && pane.projectPath && !isSquareInactive && (
+              <ProjectTabIndicators
+                projectPath={pane.projectPath}
+                tabPx={asTitle ? undefined : frozenTabWidth}
+                density={densityMode}
+                onFill={onFill}
+              />
+            )}
             {/* The address beside the name on the title tab, which has the
                 room for it: the line the strip shows only on hover. */}
             {titleAddress && (

@@ -27,3 +27,16 @@ export function projectHeader(folderName: string, topicName: string | null | und
 export function phoneTitleRowClass(ownsToggle: boolean): string {
   return `flex-1 flex items-center min-w-0 overflow-hidden outline-none ${CHROME_ROW_ACTION_RESERVE_LEFT}${ownsToggle ? ' column-toggle-room' : ''}`;
 }
+
+/**
+ * The parent a sub-topic names before its own title (LAYOUT-USAB-03), or null
+ * for a topic with no parent or whose parent is not loaded.
+ */
+export function parentCrumb(
+  topics: Readonly<Record<string, { name: string; parentId?: string | null } | undefined>>,
+  topicId: string,
+): { id: string; name: string } | null {
+  const parentId = topics[topicId]?.parentId;
+  const name = parentId ? topics[parentId]?.name : null;
+  return parentId && name ? { id: parentId, name } : null;
+}

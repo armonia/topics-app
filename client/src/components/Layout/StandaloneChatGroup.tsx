@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { useT } from '../../hooks/useT';
-import { phoneTitleRowClass, projectHeader } from '../../lib/projectHeaderTitle';
+import { parentCrumb, phoneTitleRowClass, projectHeader } from '../../lib/projectHeaderTitle';
 import { BreadcrumbTrail } from '../Shared/BreadcrumbTrail';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
@@ -1199,6 +1199,18 @@ export function StandaloneChatGroup({
                 // The file explorer's own breadcrumb, leading into the title tab (LAYOUT-USAB-03).
                 return crumb ? (
                   <BreadcrumbTrail items={[{ key: 'folder', label: crumb, title: crumb }]} trailingSeparator testId="title-breadcrumb" className="flex-shrink-0 max-w-[30%] mr-1" />
+                ) : null;
+              })()}
+              {!projectInTitle && surfaceInFront && (() => {
+                // A sub-topic names its parent before its own title; the parent is a button (LAYOUT-USAB-03).
+                const parent = parentCrumb(topics, surfaceInFront.id);
+                return parent ? (
+                  <BreadcrumbTrail
+                    items={[{ key: parent.id, label: parent.name, title: parent.name, onSelect: () => openTopicFromBoard(parent.id) }]}
+                    trailingSeparator
+                    testId="parent-breadcrumb"
+                    className="flex-shrink-0 max-w-[30%] mr-1"
+                  />
                 ) : null;
               })()}
               {surfaceInFront && !(projectInTitle && projectTitleTaken) && renderTabBar(true)}
