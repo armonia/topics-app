@@ -13,7 +13,7 @@ import { chatsBelow } from '@/lib/chatMove';
 import { familyLabelForPath, useBoardProjects } from '@/lib/boardProjectsStore';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { getMoveGrant, setMoveGrant } from '@/lib/chatMove';
-import { Switch } from '@/components/Agents/AgentConfigPieces';
+import { Switch } from '@/components/Shared/Switch';
 
 interface ContextMenuProps {
   x: number;
@@ -359,7 +359,7 @@ function MoveGrantItem({ sessionKey, label }: { sessionKey: string; label: strin
   return (
     <div className={`${POPOVER_ITEM} justify-between`} data-testid="move-grant-row">
       <span>{label}</span>
-      <Switch on={granted} label={label} onChange={flip} testId="move-grant-switch" />
+      <Switch checked={granted} label={label} onChange={flip} testId="move-grant-switch" />
     </div>
   );
 }
