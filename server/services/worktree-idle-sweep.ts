@@ -24,11 +24,16 @@
  *       - no change to tracked files and no untracked file;
  *       - its HEAD is on origin: `origin/<branch>` is the same commit, or HEAD is
  *         already in main;
- *       - no card in todo / in_progress / review uses it;
- *       - no process has a file open inside (cwd included);
+ *       - no card in backlog / todo / in_progress / review uses it (backlog and
+ *         todo are queued: `worktree-gc.ts` keeps them for the re-dispatch);
+ *       - no process has a file open inside (cwd included), asked once per round
+ *         and asked again, with a fresh lsof, right before the removal;
  *       - no ignored file of its own that `git worktree remove` would delete
  *         without a word (`.env`, a local database: `own-ignored-file.ts`).
  *     The branch stays.
+ *
+ * When git cannot tell what HEAD is, or any other git question fails, the worktree
+ * is left alone (`git-unreadable`): an unknown HEAD is never read as "in main".
  *
  * A worktree with commits that exist nowhere else (not on origin, not in main, no
  * merged pull request with that tip) is NEVER touched, not even slimmed: it is only
@@ -38,6 +43,11 @@
  * (`SweepReport`), to `last.json` and `history.jsonl` in the report directory
  * (`~/.topics/worktree-sweep`, or `TOPICS_WORKTREE_SWEEP_DIR`): plain files the hub
  * reads without asking Topics.
+ *
+ * The off switch, without touching the code: `TOPICS_WORKTREE_IDLE_SWEEP=off` (also
+ * `0`, `false`, `no`) in the environment of the job, or a file named `disabled` in
+ * the report directory (`touch ~/.topics/worktree-sweep/disabled`). A round that
+ * finds it switched off touches nothing and writes a report that says why (`off`).
  *
  * The decision (`decideIdle`) is pure; the facts it reads come from git and the
  * caller (`collectIdleFacts`); `runIdleSweep` applies it, asking the facts again
@@ -142,7 +152,7 @@ export interface IdleFacts {
   lastActivityMs: number;
   /** A process has a file open inside; null when the probe could not answer. */
   openProcess: boolean | null;
-  /** The card in todo / in_progress / review using it; null when none; undefined when it could not be told. */
+  /** The card in backlog / todo / in_progress / review using it; null when none; undefined when it could not be told. */
   activeCard: string | null | undefined;
   /** The worktree's own ignored file; null when not checked (only asked of removal candidates). */
   ownIgnored: OwnIgnoredResult | null;
@@ -293,13 +303,16 @@ export async function collectIdleFacts(e: WorktreeEntry, ctx: FactsContext): Pro
     ...realDirtPaths(lines.join("\n")).slice(0, 200).map((rel) => mtimeMs(join(e.path, rel))),
   );
 
+  // An unknown HEAD is a git error, never "in main": a detached worktree with a
+  // commit of its own would otherwise go, and the commit with it.
   const head = revParse(e.path, "HEAD");
+  if (head === null) return base;
   const mains = ["refs/remotes/origin/main", "refs/heads/main"].filter((r) => revParse(e.path, r) !== null);
-  const inMain = head === null || mains.some((m) => isAncestor(e.path, head, m));
+  const inMain = mains.some((m) => isAncestor(e.path, head, m));
   const originTip = e.branch ? revParse(e.path, `refs/remotes/origin/${e.branch}`) : null;
-  const sameAsOrigin = head !== null && originTip === head;
-  const onOrigin = sameAsOrigin || (head !== null && originTip !== null && isAncestor(e.path, head, originTip));
-  const unpublished = !inMain && !onOrigin && !(e.branch && head && ctx.landedByPr?.(e.branch, head, e.repo));
+  const sameAsOrigin = originTip === head;
+  const onOrigin = sameAsOrigin || (originTip !== null && isAncestor(e.path, head, originTip));
+  const unpublished = !inMain && !onOrigin && !(e.branch && ctx.landedByPr?.(e.branch, head, e.repo));
 
   let real = e.path;
   try { real = realpathSync(e.path); } catch { /* listed path only */ }
@@ -316,8 +329,12 @@ export async function collectIdleFacts(e: WorktreeEntry, ctx: FactsContext): Pro
   return facts;
 }
 
-/** The card statuses that hold a worktree. */
-export const ACTIVE_CARD_STATUSES: ReadonlySet<string> = new Set(["todo", "in_progress", "review"]);
+/**
+ * The card statuses that hold a worktree. `backlog` and `todo` are queued: a
+ * re-dispatch reuses the tree, and `worktree-gc.ts` keeps them for that.
+ */
+export const ACTIVE_CARD_STATUSES: ReadonlySet<string> = new Set(["backlog", "todo", "in_progress", "review"]);
+const ACTIVE_CARD_SQL_LIST = [...ACTIVE_CARD_STATUSES].map((s) => `'${s}'`).join(",");
 
 /**
  * `activeCardFor` over a database opened read-only: the card of the worktree's row
@@ -346,7 +363,7 @@ export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsC
       if (branch) {
         try {
           const t = db.prepare(
-            "SELECT id, status, archived FROM tasks WHERE delivery_branch = ? AND status IN ('todo','in_progress','review') AND COALESCE(archived, 0) = 0 LIMIT 1",
+            `SELECT id, status, archived FROM tasks WHERE delivery_branch = ? AND status IN (${ACTIVE_CARD_SQL_LIST}) AND COALESCE(archived, 0) = 0 LIMIT 1`,
           ).get(branch) as { id?: string; status?: string; archived?: number } | null;
           if (t?.id && active(t.status, t.archived)) return t.id;
         } catch { /* an older database has no delivery_branch: the row is the only link */ }
@@ -364,6 +381,8 @@ export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsC
 export interface SweepReport {
   version: 1;
   startedAt: string;
+  /** Why the round touched nothing because it is switched off; null when it ran. */
+  off: string | null;
   finishedAt: string;
   /** False on a dry run: nothing was touched, the counts say what would have been. */
   apply: boolean;
@@ -390,6 +409,14 @@ export interface SweepDeps extends FactsContext {
    * a package.json and cargo's `target` emptied by `cargo clean` (rm without cargo).
    */
   slim?: (path: string) => Promise<SlimResult>;
+  /**
+   * The lsof asked again right before each removal (default `openPathsProbe`):
+   * the round's first answer can be minutes old by then.
+   */
+  probeOpenPaths?: () => readonly string[] | null;
+  /** Where the off switch is read: default `process.env` and `sweepReportDir()`. */
+  env?: NodeJS.ProcessEnv;
+  switchDir?: string;
   /** Removes the worktree, never with `--force`; resolves false when git refused. */
   remove?: (entry: WorktreeEntry) => Promise<boolean>;
   log?: (line: string) => void;
@@ -407,12 +434,28 @@ function bump(map: Partial<Record<SkipReason, number>>, reason: SkipReason): voi
   map[reason] = (map[reason] ?? 0) + 1;
 }
 
+const OFF_VALUES: ReadonlySet<string> = new Set(["off", "0", "false", "no"]);
+
+/**
+ * Why the idle sweep is switched off, or null when it runs: `TOPICS_WORKTREE_IDLE_SWEEP`
+ * set to off / 0 / false / no, or a file named `disabled` in `dir`.
+ */
+export function idleSweepOffReason(env: NodeJS.ProcessEnv = process.env, dir: string = sweepReportDir(env)): string | null {
+  const raw = env.TOPICS_WORKTREE_IDLE_SWEEP?.trim().toLowerCase();
+  if (raw && OFF_VALUES.has(raw)) return `TOPICS_WORKTREE_IDLE_SWEEP=${env.TOPICS_WORKTREE_IDLE_SWEEP}`;
+  const file = join(dir, "disabled");
+  return existsSync(file) ? `${file} exists` : null;
+}
+
 export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: SweepDeps): Promise<SweepReport> {
   const log = deps.log ?? (() => {});
   const slim = deps.slim ?? defaultSlim;
   const remove = deps.remove ?? defaultRemove;
+  const probeOpenPaths = deps.probeOpenPaths ?? openPathsProbe;
+  const env = deps.env ?? process.env;
+  const off = idleSweepOffReason(env, deps.switchDir ?? sweepReportDir(env));
   const report: SweepReport = {
-    version: 1, startedAt: new Date(deps.now).toISOString(), finishedAt: "", apply: deps.apply, policy: deps.policy,
+    version: 1, startedAt: new Date(deps.now).toISOString(), off, finishedAt: "", apply: deps.apply, policy: deps.policy,
     worktrees: entries.length, removed: { count: 0, bytes: 0, paths: [] }, slimmed: { worktrees: 0, dirs: 0, bytes: 0, cargoCleaned: 0 },
     freedBytes: 0, skipped: {}, removalBlocked: {}, flagged: [], errors: [],
   };
@@ -430,6 +473,12 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
     for (const err of r.errors) report.errors.push({ path: join(e.path, err.relPath), message: err.message });
   };
 
+  if (off) {
+    log(`idle sweep switched off (${off}): nothing touched`);
+    report.finishedAt = new Date().toISOString();
+    return report;
+  }
+
   for (const e of entries) {
     try {
       const d = decideIdle(await collectIdleFacts(e, deps), deps.now, deps.policy);
@@ -443,8 +492,8 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
         await doSlim(e);
       } else {
         if (!deps.apply) { report.removed.count++; report.removed.paths.push(e.path); continue; }
-        // Ask again right before: a session may have walked in since the round started.
-        const again = decideIdle(await collectIdleFacts(e, deps), deps.now, deps.policy);
+        // Ask again right before, lsof included: a session may have walked in since the round started.
+        const again = decideIdle(await collectIdleFacts(e, { ...deps, openPaths: probeOpenPaths() }), deps.now, deps.policy);
         if (again.action !== "remove") {
           if (again.action === "skip") bump(report.skipped, again.reason);
           else if (again.action === "slim" && again.blocked) bump(report.removalBlocked, again.blocked);
@@ -490,6 +539,7 @@ export function summarizeSweep(r: SweepReport): string {
   const mb = (b: number) => `${(b / 1_048_576).toFixed(1)} MB`;
   const counts = (m: Partial<Record<SkipReason, number>>) =>
     Object.entries(m).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
+  if (r.off) return `idle sweep switched off (${r.off}): ${r.worktrees} worktrees, nothing touched`;
   return [
     `idle sweep${r.apply ? "" : " (dry run)"}: ${r.worktrees} worktrees, idle > ${r.policy.removeAfterDays} d removes, > ${r.policy.slimAfterHours} h slims`,
     `  removed ${r.removed.count} (${mb(r.removed.bytes)}), slimmed ${r.slimmed.worktrees} worktrees / ${r.slimmed.dirs} folders (${mb(r.slimmed.bytes)}, ${r.slimmed.cargoCleaned} by cargo clean), freed ${mb(r.freedBytes)}`,

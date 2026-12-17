@@ -8,12 +8,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DEFAULT_IDLE_POLICY, activeCardLookup, decideIdle, idlePolicyFrom, listWorktrees, openPathsProbe, resolveCargo, runIdleSweep,
-  summarizeSweep, writeSweepReport, type IdleFacts, type SweepReport,
+  ACTIVE_CARD_STATUSES, DEFAULT_IDLE_POLICY, activeCardLookup, decideIdle, idleSweepOffReason, idlePolicyFrom, listWorktrees, openPathsProbe,
+  resolveCargo, runIdleSweep, summarizeSweep, writeSweepReport, type IdleFacts, type SweepDeps, type SweepReport, type WorktreeEntry,
 } from "./worktree-idle-sweep";
 
 const HOUR = 3_600_000;
@@ -186,11 +186,16 @@ beforeAll(async () => {
   age(fresh, HOUR);
 
   const probe = openPathsProbe();
+  const openPaths = probe ?? [join(busy, "sub", "held.log")];
   report = await runIdleSweep(listWorktrees(repo), {
     apply: true,
     now: NOW,
     policy: DEFAULT_IDLE_POLICY,
-    openPaths: probe ?? [join(busy, "sub", "held.log")],
+    env: {},
+    switchDir: join(base, "switch"),
+    openPaths,
+    // Without lsof on this machine, the fresh look right before a removal sees what the first one saw.
+    probeOpenPaths: () => openPathsProbe() ?? openPaths,
     activeCardFor: (path) => (path === card ? "card-6c7b841a" : null),
     landedByPr: () => false,
   });
@@ -291,32 +296,146 @@ describe("idle sweep on a synthetic tree", () => {
   });
 });
 
+/** A clean worktree idle 8 days whose branch is on origin at the same commit: removable. */
+function publishedEntry(name: string): WorktreeEntry {
+  const path = addWorktree(name);
+  commitAt(path, `${name}.txt`, 8 * DAY);
+  git(path, "push", "-q", "origin", `topics/${name}`);
+  age(path, 8 * DAY);
+  return listWorktrees(repo).find((e) => e.path === path)!;
+}
+
+/** A round over `entries` that records removals instead of making them. */
+async function stubbedRound(entries: WorktreeEntry[], patch: Partial<SweepDeps> = {}): Promise<{ r: SweepReport; removed: string[]; slimCalls: string[] }> {
+  const removed: string[] = [];
+  const slimCalls: string[] = [];
+  const r = await runIdleSweep(entries, {
+    apply: true,
+    now: NOW,
+    policy: DEFAULT_IDLE_POLICY,
+    env: {},
+    switchDir: join(base, "no-switch"),
+    openPaths: [],
+    probeOpenPaths: () => [],
+    activeCardFor: () => null,
+    landedByPr: () => false,
+    ownIgnored: () => Promise.resolve({ ok: true, path: null }),
+    slim: (p) => { slimCalls.push(p); return Promise.resolve({ removed: [], bytes: 0, refused: [], errors: [] }); },
+    remove: (e) => { removed.push(e.path); return Promise.resolve(true); },
+    ...patch,
+  });
+  return { r, removed, slimCalls };
+}
+
 describe("the question asked again right before a removal", () => {
+  it("removes a clean published worktree when nothing changed in between", async () => {
+    const entry = publishedEntry("control");
+    const { r, removed } = await stubbedRound([entry]);
+    expect(removed).toEqual([entry.path]);
+    expect(r.removed.count).toBe(1);
+  });
+
   it("keeps a worktree a card took between the round's first look and the removal", async () => {
-    const late = addWorktree("late");
-    commitAt(late, "late.txt", 8 * DAY);
-    git(late, "push", "-q", "origin", "topics/late");
-    age(late, 8 * DAY);
-    const entry = listWorktrees(repo).find((e) => e.path === late)!;
+    const entry = publishedEntry("late");
     let asked = 0;
-    const removed: string[] = [];
-    const r = await runIdleSweep([entry], {
-      apply: true,
-      now: NOW,
-      policy: DEFAULT_IDLE_POLICY,
-      openPaths: [],
+    const { r, removed } = await stubbedRound([entry], {
       // Free at the first look, taken by a card at the second.
       activeCardFor: () => (asked++ === 0 ? null : "card-late"),
-      landedByPr: () => false,
-      ownIgnored: () => Promise.resolve({ ok: true, path: null }),
-      slim: () => Promise.resolve({ removed: [], bytes: 0, refused: [], errors: [] }),
-      remove: (e) => { removed.push(e.path); return Promise.resolve(true); },
     });
     expect(asked).toBe(2);
     expect(removed).toEqual([]);
-    expect(existsSync(late)).toBe(true);
+    expect(existsSync(entry.path)).toBe(true);
     expect(r.removed.count).toBe(0);
     expect(r.removalBlocked["active-card"]).toBe(1);
+  });
+
+  it("asks lsof again: a process that opened a file inside after the first look keeps the worktree", async () => {
+    const entry = publishedEntry("late-process");
+    let probes = 0;
+    const { r, removed } = await stubbedRound([entry], {
+      // The round's snapshot saw nobody; the fresh look sees a file held open inside.
+      openPaths: [],
+      probeOpenPaths: () => { probes++; return [join(entry.path, "server.log")]; },
+    });
+    expect(probes).toBe(1);
+    expect(removed).toEqual([]);
+    expect(r.skipped["open-process"]).toBe(1);
+  });
+
+  it("keeps the worktree when the fresh lsof does not answer", async () => {
+    const entry = publishedEntry("late-lsof");
+    const { r, removed } = await stubbedRound([entry], { probeOpenPaths: () => null });
+    expect(removed).toEqual([]);
+    expect(r.skipped["process-probe-failed"]).toBe(1);
+  });
+});
+
+describe("a git that cannot resolve HEAD", () => {
+  it("never removes the worktree: a detached commit of its own would be orphaned", async () => {
+    // Detached, one commit found nowhere else, clean, idle 8 days.
+    const path = wt("detached");
+    git(repo, "worktree", "add", "-q", "--detach", path, "main");
+    commitAt(path, "lonely.txt", 8 * DAY);
+    age(path, 8 * DAY);
+    const entry = listWorktrees(repo).find((e) => e.path === path)!;
+    expect(entry.branch).toBe(null);
+
+    // A git on PATH that answers everything but `rev-parse ... HEAD^{commit}`.
+    const realGit = spawnSync("which", ["git"], { encoding: "utf8" }).stdout.trim();
+    const bin = join(base, "broken-git-bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "git"), `#!/bin/sh\nfor a in "$@"; do [ "$a" = "HEAD^{commit}" ] && exit 128; done\nexec "${realGit}" "$@"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}:${savedPath}`;
+    let round: Awaited<ReturnType<typeof stubbedRound>>;
+    try {
+      round = await stubbedRound([entry]);
+    } finally {
+      process.env.PATH = savedPath;
+    }
+    expect(round.removed).toEqual([]);
+    expect(round.slimCalls).toEqual([]);
+    expect(round.r.skipped["git-unreadable"]).toBe(1);
+    expect(existsSync(join(path, "lonely.txt"))).toBe(true);
+  });
+});
+
+describe("the off switch", () => {
+  it("reads TOPICS_WORKTREE_IDLE_SWEEP and the `disabled` file, and is on otherwise", () => {
+    const dir = join(base, "switch-reason");
+    mkdirSync(dir, { recursive: true });
+    expect(idleSweepOffReason({}, dir)).toBe(null);
+    expect(idleSweepOffReason({ TOPICS_WORKTREE_IDLE_SWEEP: "on" }, dir)).toBe(null);
+    for (const v of ["off", "OFF", "0", "false", "no"]) {
+      expect(idleSweepOffReason({ TOPICS_WORKTREE_IDLE_SWEEP: v }, dir)).toBe(`TOPICS_WORKTREE_IDLE_SWEEP=${v}`);
+    }
+    writeFileSync(join(dir, "disabled"), "");
+    expect(idleSweepOffReason({}, dir)).toBe(`${join(dir, "disabled")} exists`);
+    // The report directory follows TOPICS_WORKTREE_SWEEP_DIR when no directory is given.
+    expect(idleSweepOffReason({ TOPICS_WORKTREE_SWEEP_DIR: dir })).toBe(`${join(dir, "disabled")} exists`);
+  });
+
+  it("switched off by the environment, the round touches nothing and says why", async () => {
+    const entry = publishedEntry("off-env");
+    const { r, removed, slimCalls } = await stubbedRound([entry], { env: { TOPICS_WORKTREE_IDLE_SWEEP: "off" } });
+    expect(removed).toEqual([]);
+    expect(slimCalls).toEqual([]);
+    expect(r.off).toBe("TOPICS_WORKTREE_IDLE_SWEEP=off");
+    expect(r.removed.count).toBe(0);
+    expect(summarizeSweep(r)).toContain("switched off");
+    expect(existsSync(entry.path)).toBe(true);
+  });
+
+  it("switched off by the file, the round touches nothing", async () => {
+    const entry = publishedEntry("off-file");
+    const dir = join(base, "switch-file");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "disabled"), "");
+    const { r, removed, slimCalls } = await stubbedRound([entry], { switchDir: dir });
+    expect(removed).toEqual([]);
+    expect(slimCalls).toEqual([]);
+    expect(r.off).toBe(`${join(dir, "disabled")} exists`);
   });
 });
 
@@ -369,15 +488,21 @@ describe("activeCardLookup", () => {
       db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, abs_path TEXT)");
       db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, worktree_id TEXT)");
       db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT)");
-      db.run("INSERT INTO worktrees VALUES ('w1', '/wt/review'), ('w2', '/wt/done')");
-      db.run("INSERT INTO topics VALUES ('t1', 'w1'), ('t2', 'w2')");
-      db.run("INSERT INTO tasks VALUES ('c1', 'review', 0, 't1', NULL), ('c2', 'done', 0, 't2', NULL), ('c3', 'in_progress', 0, NULL, 'topics/b'), ('c4', 'todo', 1, NULL, 'topics/archived')");
+      db.run("INSERT INTO worktrees VALUES ('w1', '/wt/review'), ('w2', '/wt/done'), ('w3', '/wt/backlog')");
+      db.run("INSERT INTO topics VALUES ('t1', 'w1'), ('t2', 'w2'), ('t3', 'w3')");
+      db.run(
+        "INSERT INTO tasks VALUES ('c1', 'review', 0, 't1', NULL), ('c2', 'done', 0, 't2', NULL), ('c3', 'in_progress', 0, NULL, 'topics/b'), ('c4', 'todo', 1, NULL, 'topics/archived'), ('c5', 'backlog', 0, 't3', NULL), ('c6', 'backlog', 0, NULL, 'topics/queued')",
+      );
       db.close();
       const { activeCardFor, close } = activeCardLookup(dbPath);
       expect(activeCardFor("/wt/review", null)).toBe("c1");
       expect(activeCardFor("/wt/done", "topics/done")).toBe(null);
       expect(activeCardFor("/wt/other", "topics/b")).toBe("c3");
       expect(activeCardFor("/wt/other", "topics/archived")).toBe(null);
+      // Backlog is queued, as in worktree-gc.ts: through the row and through the branch.
+      expect(activeCardFor("/wt/backlog", null)).toBe("c5");
+      expect(activeCardFor("/wt/other", "topics/queued")).toBe("c6");
+      expect([...ACTIVE_CARD_STATUSES].sort()).toEqual(["backlog", "in_progress", "review", "todo"]);
       close();
       expect(activeCardLookup(null).activeCardFor("/wt/review", null)).toBe(undefined);
     } finally {

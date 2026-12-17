@@ -25,6 +25,8 @@
  *                                                  worktrees idle N days (`--idle-days`, default 7) go, worktrees
  *                                                  with unpublished commits are only reported; the counts land in
  *                                                  `~/.topics/worktree-sweep/last.json` (without --apply: printed only)
+ *                                                  Off switch for the idle sweep, no code to touch:
+ *                                                  TOPICS_WORKTREE_IDLE_SWEEP=off, or `touch ~/.topics/worktree-sweep/disabled`
  *   bun run scripts/worktree-orphans.ts --check    exit 1 when the Topics worktree root has leaked: ghosts,
  *                                                  unregistered orphans, rows without a folder, or a scan over 2 s
  *                                                  (reads the database read-only: --db, TOPICS_DB, DATA_DIR, or the

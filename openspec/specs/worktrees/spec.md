@@ -689,15 +689,20 @@ of the last commit, the reflog of HEAD and the mtime of the changed files):
 - after `removeAfterDays` (default 7, `--idle-days` or `TOPICS_WORKTREE_IDLE_DAYS`)
   SHALL remove it with `git worktree remove` (never `--force`, the branch stays)
   only when: no change and no untracked file; `origin/<branch>` is the same commit
-  or HEAD is in main; no card in todo / in_progress / review uses it (through its
-  row or its delivery branch); no process has a file open inside; no ignored file
+  or HEAD is in main; no card in backlog / todo / in_progress / review uses it
+  (through its row or its delivery branch; backlog and todo are queued, as in
+  `worktree-gc.ts`); no process has a file open inside, asked again with a fresh
+  lsof right before the removal; no ignored file
   of its own (`own-ignored-file.ts`). When one of these fails it SHALL be slimmed
   and kept, and the reason counted.
 
 A worktree with commits found nowhere else (not on origin, not in main, no merged
 pull request with that tip) SHALL NOT be touched, not even slimmed, only reported.
 A probe that does not answer (lsof, git, the card database) SHALL count as a
-reason to keep. Every round SHALL write what it freed and what it skipped, with
+reason to keep; a HEAD git cannot resolve SHALL NOT be read as "in main", the
+worktree SHALL be left alone. The round SHALL be switched off, touching nothing,
+by `TOPICS_WORKTREE_IDLE_SWEEP=off` (or `0`, `false`, `no`) or by a file named
+`disabled` in the report directory, and its report SHALL say why (`off`). Every round SHALL write what it freed and what it skipped, with
 the reason, as counts, to `~/.topics/worktree-sweep/last.json` and
 `history.jsonl` (`TOPICS_WORKTREE_SWEEP_DIR`).
 

@@ -7,6 +7,9 @@
   via le cartelle rigenerabili, dopo 7 giorni (TOPICS_WORKTREE_IDLE_DAYS) via il
   worktree pulito e pubblicato; i commit non pubblicati sono solo segnalati. I conteggi
   in ~/.topics/worktree-sweep/last.json.
+  Per spegnere il giro dei worktree fermi senza toccare il codice:
+    touch ~/.topics/worktree-sweep/disabled     (lo riaccende: rm dello stesso file)
+  oppure TOPICS_WORKTREE_IDLE_SWEEP=off in EnvironmentVariables qui sotto.
   Le regole stanno in scripts/worktree-orphans.ts. A mano, senza toccare niente:
     bun scripts/worktree-orphans.ts
   È un MODELLO: i segnaposto __BUN__ __REPO__ __HOME__ __LOG__ li riempie
