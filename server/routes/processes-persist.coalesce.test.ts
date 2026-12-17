@@ -1,4 +1,8 @@
-// Card b435ac9b: saveState must not write the registry file on every call.
+/**
+ * Card b435ac9b: saveState must not write the registry file on every call.
+ *
+ * @covers PROCESS-15
+ */
 import { describe, expect, test, afterEach, beforeAll } from "bun:test";
 import { join } from "path";
 import { setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
