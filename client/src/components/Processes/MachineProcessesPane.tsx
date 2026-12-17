@@ -41,6 +41,7 @@ import {
 import { SECTION, SECTION_HEAD, FAINT } from './processesStyles';
 import { SessionsPanel } from './SessionConsumption';
 import { Gauge } from './Gauge';
+import { ramLine, meterLevel } from '../../lib/hubSystem';
 import { RemoteMachineSection } from './RemoteMachineSection';
 import { useMachinesOverview } from '../../hooks/useMachinesOverview';
 
@@ -199,9 +200,12 @@ function MacSection({ gauges: g, rows, onStopped }: { gauges: MacGauges; rows: P
     g.cores !== null ? tr('processes.cores', { n: g.cores }) : null,
     g.totalGB !== null ? `${Math.round(g.totalGB)} GB` : null,
     g.state,
-    g.memPressurePct !== null ? tr('processes.pressure', { n: Math.round(g.memPressurePct) }) : null,
   ].filter(Boolean).join(' · ');
+  // Pressure gets the same threshold colours as the gauges.
+  const pressureLevel = meterLevel(g.memPressurePct);
+  const pressureClass = pressureLevel === 'hot' ? DANGER_TEXT : pressureLevel === 'warm' ? WARNING_TEXT : '';
   const strained = g.level >= 2;
+  const ram = ramLine(g.memUsedGB, g.totalGB);
   const swapShare = g.swapUsedGB !== null && g.swapTotalGB ? g.swapUsedGB / g.swapTotalGB : null;
   return (
     // Its own container: beside the sessions it is a narrow column, and the gauges and rows lay out for that width.
@@ -209,14 +213,15 @@ function MacSection({ gauges: g, rows, onStopped }: { gauges: MacGauges; rows: P
       <div className={SECTION_HEAD}>
         <Monitor size={14} className="flex-none text-app-text-secondary" aria-hidden="true" />
         <span className="text-compact font-semibold text-app-text-heading">{tr('processes.mac')}</span>
-        <span className={`min-w-0 flex-1 truncate text-mini tabular-nums ${g.level > 0 ? (strained ? DANGER_TEXT : WARNING_TEXT) : FAINT}`}>{summary}</span>
+        <span className={`min-w-0 flex-1 truncate text-mini tabular-nums ${g.level > 0 ? (strained ? DANGER_TEXT : WARNING_TEXT) : FAINT}`}>{summary}{g.memPressurePct !== null && <>{summary ? ' · ' : ''}<span className={pressureClass} data-testid="machine-pressure" data-level={pressureLevel}>{tr('processes.pressure', { n: Math.round(g.memPressurePct) })}</span></>}</span>
       </div>
-      <div className="grid grid-cols-3 border-b border-app-border-subtle tabular-nums @3xl:grid-cols-6">
+      <div className="grid grid-cols-3 border-b border-app-border-subtle tabular-nums @3xl:grid-cols-7">
         <Gauge label={tr('processes.cpu')} value={formatPct(g.cpuPct)} share={g.cpuPct === null ? null : g.cpuPct / 100} history={g.history.cpu} note={g.notes.cpu} />
-        <Gauge label={tr('processes.memory')} value={g.memUsedGB === null ? NOT_MEASURED : g.memUsedGB.toFixed(1).replace('.', ',')} unit={g.totalGB ? `/ ${Math.round(g.totalGB)} GB` : undefined} share={memShare} warn={memShare !== null && memShare >= 0.8} />
+        <Gauge label={tr('processes.memory')} value={g.memUsedGB === null ? NOT_MEASURED : g.memUsedGB.toFixed(1).replace('.', ',')} unit={g.totalGB ? `/ ${Math.round(g.totalGB)} GB` : undefined} share={memShare} note={ram ? tr('processes.ramLine', { pct: ram.pct, free: ram.freeGB, total: ram.totalGB }) : null} />
+        <Gauge label={tr('processes.pressureLabel')} value={formatPct(g.memPressurePct)} share={g.memPressurePct === null ? null : g.memPressurePct / 100} testId="machine-gauge-pressure" />
         <Gauge label={tr('processes.swap')} value={g.swapUsedGB === null ? NOT_MEASURED : g.swapUsedGB.toFixed(1).replace('.', ',')} unit="GB" share={swapShare} warn={swapShare !== null && swapShare > 0.8} note={g.notes.swap} />
         <Gauge label={tr('processes.gpu')} value={formatPct(g.gpuPct)} share={g.gpuPct === null ? null : g.gpuPct / 100} history={g.history.gpu} />
-        <Gauge label={tr('processes.net')} value={g.netInBps === null ? NOT_MEASURED : `↓${formatRate(g.netInBps)}`} unit={g.netOutBps === null ? undefined : `↑${formatRate(g.netOutBps)}`} share={null} />
+        <Gauge label={tr('processes.net')} value={g.netInBps === null ? NOT_MEASURED : `↓${formatRate(g.netInBps)}`} unit={g.netOutBps === null ? undefined : `↑${formatRate(g.netOutBps)}`} share={null} testId="machine-gauge-net" />
         <Gauge label={tr('processes.disk')} value={formatPct(g.disk?.pct ?? null)} share={g.disk?.pct == null ? null : g.disk.pct / 100} warn={(g.disk?.pct ?? 0) >= 85} note={g.disk?.note ?? null} testId="machine-gauge-disk" />
       </div>
       {g.lines.map((line, i) => (
