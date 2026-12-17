@@ -22,6 +22,7 @@ export * from './board-base';
 export * from './board-parking';
 export * from './board-queue-reason';
 export * from './board-contract';
+export * from './board-live-weight';
 export * from './board-questions';
 
 /**

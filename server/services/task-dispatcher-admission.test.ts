@@ -810,3 +810,32 @@ describe("the ramp across an awaited probe", () => {
     expect(h.svc.get("alpha-delivered")?.task.status).toBe("todo");
   });
 });
+
+describe("the live weight of the cards in flight replaces their price (KANBAN-159)", () => {
+  // Each started card's processes, as `card-live-weight.ts` would read them.
+  async function startedWith(live: ((taskId: string) => { memGB: number; peakMemGB: number } | null) | undefined): Promise<number> {
+    const h = harness({ agentMemSamples: () => [4], agentCostSamples: () => [0.1], ...(live ? { cardLiveWeight: live } : {}) });
+    h.svc.setGlobalCap({ mode: "resources", budgetShare: 0.8 });
+    h.machine.sample = () => ({ ...QUIET, availableMemGB: 14, running: 4 });
+    for (let i = 0; i < 6; i++) seedTodo(h.db, `live-${i}`);
+    const t0 = Date.now();
+    for (let poll = 0; poll < 6; poll++) {
+      setSystemTime(new Date(t0 + poll * 60_000));
+      await h.dispatcher.tick(PID);
+      await flush();
+    }
+    return h.startedAt.length;
+  }
+
+  it("a card whose processes already hold their peak reserves nothing more: the kernel already counts it", async () => {
+    const priced = await startedWith(undefined);
+    const atPeak = await startedWith(() => ({ memGB: 4, peakMemGB: 4 }));
+    expect(atPeak).toBeGreaterThan(priced);
+  });
+
+  it("a card far under the peak it reached reserves the difference, like a priced one", async () => {
+    const priced = await startedWith(undefined);
+    const underPeak = await startedWith(() => ({ memGB: 0.2, peakMemGB: 4.2 }));
+    expect(underPeak).toBe(priced);
+  });
+});

@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-12-17
+x-name: peso-vivo-per-card
+x-status: draft
+x-richiesta: "il tema del balancer deve essere perfetto e non approssimare ma fare tutto dinamicamente tracciando peso.. che fra l'altro appunto potremmo anche mostrare; non è solo ram ma anche utilizzo cpu disco e rete.. se ha senso tracciarlo senza far pesare di più la gestione che il task; 50mb è tantissimo... trovare alternative migliori efficienti, nel caso proporle anche a costo di rifare tutto da 0; il test dovrebbe essere praticamente in una coda separata e fra l'altro gestita off, a meno che il test sia leggerissimo"
+x-segue: "card 709a23c4 (PR #3811, prezzo in due tempi)"

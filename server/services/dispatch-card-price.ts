@@ -94,6 +94,15 @@ export function createCardPrices(deps: {
    * excludes these pages, so the reserve must not charge them a second time.
    */
   observedGB?(taskId: string): number | null;
+  /**
+   * THE LIVE WEIGHT of the card's own processes (`server/lib/card-live-weight.ts`):
+   * what they hold now and the highest they reached in this flight, in GB, or
+   * null while the card has no reading. When present it replaces both the
+   * price and `observedGB`: the reserve is the growth still possible, the
+   * observed peak (the card's own, or its board's when higher) minus what the
+   * kernel already counts as taken.
+   */
+  live?(taskId: string): { memGB: number; peakMemGB: number } | null;
 }) {
   const safeBoard = (projectId: string | null | undefined): CardPriceBoard | null => {
     if (!projectId) return null;
@@ -137,6 +146,8 @@ export function createCardPrices(deps: {
     for (const [taskId, at] of launches) {
       let task: CardPriceTask | null | undefined = null;
       try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
+      const live = liveReserveGB(taskId, task);
+      if (live != null) { total += live; continue; }
       const price = priceFor(task?.projectId, task?.dispatchWeight);
       let observed: number | null = null;
       try { observed = deps.observedGB?.(taskId) ?? null; } catch { /* unmeasured: full price */ }
@@ -146,5 +157,28 @@ export function createCardPrices(deps: {
     return total;
   }
 
-  return { weightFor, priceFor, reservedMemGB };
+  /**
+   * The reserve of ONE card from its live weight, or null when it has none.
+   * Expected peak = the card's own observed peak, or its board's measured
+   * weight when that is higher (a card that has not reached its checks yet
+   * will). A board with no measured card yet expects its price: the only place
+   * a figure that is not this card's own can still enter, and only until the
+   * board's first cards have been weighed.
+   */
+  function liveReserveGB(taskId: string, task: CardPriceTask | null | undefined): number | null {
+    let reading: { memGB: number; peakMemGB: number } | null = null;
+    try { reading = deps.live?.(taskId) ?? null; } catch { reading = null; }
+    if (!reading || !Number.isFinite(reading.memGB) || !Number.isFinite(reading.peakMemGB)) return null;
+    let boardPeak: number | null = null;
+    if (task?.projectId && task.dispatchWeight !== "heavy") {
+      try { boardPeak = deps.measured?.(task.projectId) ?? null; } catch { boardPeak = null; }
+    }
+    const expected = Math.max(
+      reading.peakMemGB,
+      boardPeak != null && Number.isFinite(boardPeak) && boardPeak > 0 ? boardPeak : priceFor(task?.projectId, task?.dispatchWeight),
+    );
+    return Math.max(0, expected - reading.memGB);
+  }
+
+  return { weightFor, priceFor, reservedMemGB, liveReserveGB };
 }

@@ -79,6 +79,7 @@ export function createAdmission(ctx: DispatcherCtx) {
     board: (projectId) => deps.svc.getBoardSettings(projectId),
     taskOf: (taskId) => deps.svc.get(taskId)?.task,
     observedGB: (taskId) => deps.cardLiveTreeGB?.(taskId) ?? null,
+    live: (taskId) => deps.cardLiveWeight?.(taskId) ?? null,
   });
   function agentMemPrice(projectId?: string | null): number {
     return cardPrices.priceFor(projectId);

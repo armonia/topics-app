@@ -366,7 +366,7 @@ const TREE_SAMPLE_MS = 3_000;
 const QUEUE_AGAIN_WATCH_MS = 1_000;
 
 /** Options one command is run with, the round's plus the tree sampler. */
-interface RunOneOpts {
+export interface RunOneOpts {
   cwd: string;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -532,7 +532,7 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
  * della macchina nelle impostazioni della board, e gli agenti che girano qui
  * hanno già una shell.
  */
-async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
+export async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
   const started = Date.now();
   let proc: ReturnType<typeof Bun.spawn> | null = null;
   let timedOut = false;

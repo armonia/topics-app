@@ -65,7 +65,7 @@ import { createTaskService, projectIdForPath, type TaskService } from "../servic
 import type { Task } from "../services/task-shapes";
 import { familyLinks } from "../../shared/project-family";
 import { loadFamilyRows } from "../services/project-family-rows";
-import { computeDispatchCapacity } from "../services/dispatch-capacity";
+import { computeDispatchCapacity } from "../services/dispatch-capacity"; import { liveWeightsSnapshot } from "../lib/card-live-weight-host";
 import { activeFrozenCount } from "../services/budget-governor";
 import { swapFrozenCount } from "../lib/swap-freeze-hold";
 import { dispatchBrakes, liftClaudeEarlyStop, planUsage } from "../lib/provider-hold";
@@ -562,7 +562,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           resources: capMode(svc.getGlobalCap()) === "resources",
         }),
         admission,
-        nodes,
+        nodes, liveWeights: liveWeightsSnapshot(),
       });
     }
 

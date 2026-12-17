@@ -17,6 +17,7 @@ import { governorRead } from "../services/dispatch-capacity";
 import { formatMemorySignalLine } from "../services/mem-signal";
 import { fleetLoadSync, getFleetUsage, registerFleetProjectSource, procFootprintKB, procResidentKB, registeredFleetSocketPaths } from "../lib/fleet-usage";
 import { treeFootprintKB } from "../lib/card-memory-peaks";
+import { liveWeightsSnapshot, sampleCardLiveWeights } from "../lib/card-live-weight-host";
 import { machineCores } from "../lib/machine-cores";
 import { createBudgetGovernor, freezableRuns, liveCheckTreeGB, setActiveBudgetGovernor, signalProcessTree } from "../services/budget-governor";
 import { createSwapBrake, killCheckTree } from "../services/review-checks-brakes";
@@ -333,6 +334,12 @@ export function bootGovernor(scope: AfterListen) {
     // admission and the governor: they decide on the same instant, so the freeze
     // never fights the admission and neither judges a 30 s old cache.
     const freshFleet = getFleetUsage().catch(() => {});
+    // THE LIVE WEIGHT OF EACH CARD, on the same table (`card-live-weight-host.ts`):
+    // no `ps` of its own, and nothing at all with no card in flight.
+    void freshFleet.then(() => {
+      if (!sampleCardLiveWeights(taskDispatcher.busyTurns())) return;
+      taskDispatcher.observeCardLiveWeights?.(liveWeightsSnapshot().cards);
+    }).catch((err) => console.error("[card-live-weight] sample failed", err));
     if (!dispatchReconcileHeld()) {
       void freshFleet
         .then(() => taskDispatcher.reconcile({ reason: "poll" }))

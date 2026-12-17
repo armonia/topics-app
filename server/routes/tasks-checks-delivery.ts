@@ -7,7 +7,7 @@ import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { type Task } from "../services/tasks";
 import { type RealignOutcome } from "../services/task-automerge";
-import { readQueueMode } from "../services/land-merge-queue"; import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
+import { readQueueMode } from "../services/land-merge-queue"; import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runOne, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks"; import { heavyCheckLaneFor } from "../services/heavy-check-lane"; import { restingCardGB } from "../lib/card-live-weight-host";
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
@@ -610,7 +610,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
        * Best-effort come la spia qui sopra: se la scrittura fallisce il gate
        * continua: un progresso mancato non deve poter fermare una consegna. */
       const runs = resumedLocal ? [...resumedLocal] : await runReviewChecks(localChecks, {
-        cwd: ref.cwd,
+        cwd: ref.cwd, spawn: heavyCheckLaneFor(runOne, restingCardGB).exec, // heavy checks run off this Mac (KANBAN-160, heavy-check-lane.ts)
         // So a run frozen for load can say so in THIS card's thread.
         taskId,
         commit: ref.commit,

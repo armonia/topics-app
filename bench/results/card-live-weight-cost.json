@@ -1,0 +1,55 @@
+{
+  "schema": "bench-card-live-weight-cost-v1",
+  "measured_at": "2026-12-17",
+  "host": "cloud container (linux, 4 cores), not the Mac",
+  "runs": [
+    {
+      "platform": "linux",
+      "cores": 4,
+      "processTableRows": 262,
+      "cards": 6,
+      "childrenPerCard": 4,
+      "samples": 30,
+      "attributedProcessesPerCard": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "meterMsMedian": 0.356,
+      "meterMsMax": 3.269,
+      "meterShareOfOneCoreAt10sPct": 0.0036,
+      "psSnapshotMsMedian": 11.06,
+      "psShareOfOneCoreAt4sPct": 0.277
+    },
+    {
+      "platform": "linux",
+      "cores": 4,
+      "processTableRows": 388,
+      "cards": 12,
+      "childrenPerCard": 10,
+      "samples": 30,
+      "attributedProcessesPerCard": [
+        11,
+        11,
+        11,
+        11,
+        11,
+        11,
+        11,
+        11,
+        11,
+        11,
+        11,
+        11
+      ],
+      "meterMsMedian": 0.886,
+      "meterMsMax": 2.386,
+      "meterShareOfOneCoreAt10sPct": 0.0089,
+      "psSnapshotMsMedian": 15.77,
+      "psShareOfOneCoreAt4sPct": 0.394
+    }
+  ]
+}

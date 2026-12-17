@@ -82,6 +82,12 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
     revokeDelegatedCapability: (...args) => ctx.events.revokeDelegatedCapability(...args), shutdown: (...args) => ctx.events.shutdown(...args), nightStatus: (...args) => ctx.events.nightStatus(...args), admissionPreview: (...args) => ctx.admission.admissionPreview(...args), childAdmissionPreview: (...args) => ctx.admission.childAdmissionPreview(...args), memoryQueueSnapshot: ctx.queue.memoryQueueSnapshot, dispatchWork: (...args) => ctx.queue.dispatchWork(...args),
     sampleCardWeight: (treeGB) => ctx.admission.cardWeights.sample(treeGB, [...inFlight].filter(([, slot]) => !slot.node && !isNodeSessionKey(slot.sessionKey))
       .flatMap(([taskId]) => { try { const projectId = deps.svc.get(taskId)?.task.projectId; return projectId ? [{ taskId, projectId }] : []; } catch { return []; } })),
+    observeCardLiveWeights: (readings) => {
+      for (const r of readings) {
+        if (!inFlight.has(r.taskId)) continue;
+        try { const projectId = deps.svc.get(r.taskId)?.task.projectId; if (projectId) ctx.admission.cardWeights.observe(r.taskId, projectId, r.peakMemGB); } catch { /* a card gone mid-reading is no vote */ }
+      }
+    },
     startAnyway: (...args) => quiet() ? Promise.resolve({ ok: false, code: "quiet" }) : ctx.queue.manualMemoryStart.startAnyway(...args),
     // The episode IN FLIGHT is added at read time, not on every tick: a
     // counter that only grows when an episode closes would read zero exactly

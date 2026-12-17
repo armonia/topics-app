@@ -80,6 +80,8 @@ export function createCardWeightMeter(deps: {
   const now = deps.now ?? Date.now;
   const idle: { gb: number; at: number }[] = [];
   const running = new Map<string, { projectId: string; gb: number }>();
+  /** Cards whose vote comes from their own live peak (`observe`), not from the tree's share. */
+  const observed = new Set<string>();
   const boards = new Map<string, CardWeight[]>();
 
   function baselineGB(at: number): number | null {
@@ -118,14 +120,31 @@ export function createCardWeightMeter(deps: {
       if (base == null) return;
       const each = Math.max(0, treeGB - base) / turns.length;
       for (const { taskId, projectId } of turns) {
+        if (observed.has(taskId)) continue; // its own processes speak for it
         const seen = running.get(taskId);
         running.set(taskId, { projectId, gb: Math.max(seen?.gb ?? 0, each) });
       }
     },
 
+    /**
+     * THE CARD'S OWN PEAK, from the live weight of its processes
+     * (`server/lib/card-live-weight.ts`). Attributed per card, so it needs no
+     * baseline and no split across the turns in flight; it wins over the
+     * tree's share whenever both exist, since the share smears one card's
+     * burst over every card in flight.
+     */
+    observe(taskId: string, projectId: string, peakGB: number): void {
+      if (!taskId || !projectId || !Number.isFinite(peakGB) || peakGB <= 0) return;
+      const seen = running.get(taskId);
+      const wasObserved = observed.has(taskId);
+      observed.add(taskId);
+      running.set(taskId, { projectId, gb: Math.max(wasObserved ? (seen?.gb ?? 0) : 0, peakGB) });
+    },
+
     /** The turn ended: its highest reading becomes one vote on its board. A turn never read is no vote. */
     finish(taskId: string): void {
       const card = running.get(taskId);
+      observed.delete(taskId);
       if (!card) return;
       running.delete(taskId);
       const list = (boards.get(card.projectId) ?? []).filter((c) => c.taskId !== taskId);
