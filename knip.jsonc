@@ -222,6 +222,9 @@
         // waits: run by hand (`bun scripts/card-weight.mutants.ts`), imported
         // by nobody, and it rewrites the files it mutates while it runs.
         "scripts/card-weight.mutants.ts",
+        // The same proof for the idle sweep of worktrees (WORKTREE-19): run by
+        // hand (`bun scripts/worktree-idle-sweep.mutants.ts`), imported by nobody.
+        "scripts/worktree-idle-sweep.mutants.ts",
         // La sonda degli stalli muti: `bun run probe:stalls [--db <file>]
         // [--json] [--gate]`. Sola lettura sul DB della board, si lancia a mano
         // (o da un cron) e non la importa nessuno tranne il suo test.

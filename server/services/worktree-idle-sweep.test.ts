@@ -271,6 +271,8 @@ describe("idle sweep on a synthetic tree", () => {
     // two-days, untracked, card (+ dirty / own-env / behind, which had nothing to free).
     expect(report.slimmed.worktrees).toBe(3);
     expect(report.slimmed.dirs).toBe(18);
+    // 3 worktrees x (node_modules 4096 + .next 4096 + 4 one-byte files) at least.
+    expect(report.slimmed.bytes).toBeGreaterThanOrEqual(3 * (2 * 4096 + 4));
     expect(report.freedBytes).toBe(report.removed.bytes + report.slimmed.bytes);
     expect(report.errors).toEqual([]);
     const dir = join(base, "report");
