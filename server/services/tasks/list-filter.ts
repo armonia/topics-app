@@ -10,7 +10,12 @@ import type { ListTasksInput } from "../task-shapes";
 import { STATUSES, TaskServiceError } from "./shared";
 import { HISTORY_CAP } from "../../../shared/task-countdown";
 
-export interface ListFilter { clauses: string[]; params: any[] }
+export interface ListFilter {
+  clauses: string[];
+  params: any[];
+  /** The boards a `scope: "project"` filter binds (the family, or the board alone); null otherwise. */
+  boards: string[] | null;
+}
 
 /** A WHERE and its bound values, ready for `db.query`. */
 export interface ListQuery { where: string; params: ListFilter["params"] }
@@ -28,7 +33,10 @@ export interface ListQuery { where: string; params: ListFilter["params"] }
  * `json` stays for the subselect that caps the `done` cards: there the list form
  * makes the planner read the board's done cards through idx_tasks_project_status
  * and sort them (+2 ms), while `json_each` keeps it on idx_tasks_done_recency,
- * which hands them over already sorted and stops at the Nth.
+ * which hands them over already sorted and stops at the Nth. A board alone takes
+ * `json` too: `project_id = ?` led to the same sort of every done card, 2.05 ms
+ * of the biggest real board (2,136 roots, 2026-12-16) against 0.1 ms. Ties keep
+ * their order: both walks hand them over by rowid.
  */
 export type FamilyBinding = "list" | "json";
 
@@ -45,10 +53,11 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
   function listFilter(input: ListTasksInput, family: FamilyBinding = "list"): ListFilter | null {
     const clauses: string[] = [input.archived === true ? "archived = 1" : "archived = 0"];
     const params: any[] = [];
+    let bound: string[] | null = null;
     if (input.scope === "project") {
       if (!input.projectId) throw new TaskServiceError("invalid_input", "scope=project requires projectId");
       const boards = input.includeChildBoards ? mergedBoardIds(loadFamilyRows(db), input.projectId) : [input.projectId];
-      if (boards.length > 1 && family === "json") {
+      if (family === "json") {
         clauses.push("project_id IN (SELECT value FROM json_each(?))");
         params.push(idParam(boards));
       } else if (boards.length > 1) {
@@ -58,6 +67,7 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
         clauses.push("project_id = ?");
         params.push(input.projectId);
       }
+      bound = boards;
     }
     // A STATUS THAT DOES NOT EXIST IS AN ERROR, NOT AN EMPTY BOARD. The routes
     // used to pass `?status=` through as it came, so `?status=in-progress`
@@ -114,7 +124,39 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
       );
       params.push(...wantedLabels, wantedLabels.length);
     }
-    return { clauses, params };
+    return { clauses, params, boards: bound };
+  }
+
+  /**
+   * The last HISTORY_CAP closed cards with agent time of each board, as SQL: the
+   * cards a working card's countdown estimates from (`estimatesByProject`, same
+   * order). One `ORDER BY ... LIMIT` per board, which idx_tasks_agent_history
+   * hands over already sorted, so each stops at the Nth. It was one
+   * ROW_NUMBER() over every closed card of the family with agent time, all of
+   * them read and sorted to keep 50 per board: 2.1 ms of the list on the
+   * biggest real board (1,324 such cards, 2026-12-16). Same cards. Without a
+   * project scope (no caller today) it keeps that window.
+   */
+  function historyCut(input: ListTasksInput, boards: string[] | null, doneWhere: string, doneParams: unknown[]): ListFilter {
+    const order = "ORDER BY completed_at IS NULL, completed_at DESC, kanban_order ASC";
+    if (!boards) {
+      return {
+        clauses: [`id IN (SELECT id FROM (
+              SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id ${order}) AS nth
+                FROM tasks WHERE ${doneWhere} AND agent_ms > 0) WHERE nth <= ?)`],
+        params: [...doneParams, HISTORY_CAP],
+        boards,
+      };
+    }
+    const parts: string[] = [];
+    const params: unknown[] = [];
+    for (const board of boards) {
+      const one = listFilter({ ...input, projectId: board, includeChildBoards: false })!;
+      parts.push(`SELECT id FROM (SELECT id FROM tasks WHERE ${[...one.clauses, "status = 'done'", "agent_ms > 0"].join(" AND ")}
+               ${order} LIMIT ?)`);
+      params.push(...one.params, HISTORY_CAP);
+    }
+    return { clauses: [`id IN (${parts.join(" UNION ALL ")})`], params, boards };
   }
 
   return {
@@ -152,10 +194,11 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
              ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?))`);
         params.push(...plainParams, input.doneLimit);
       } else if (input.doneLimit !== undefined && input.doneLimit >= 0) {
-        const { clauses: doneClauses, params: doneParams } = listFilter(input, "json")!;
+        const { clauses: doneClauses, params: doneParams, boards } = listFilter(input, "json")!;
         // The steps' subselect binds the family as a list: with json_each the planner scans the table.
         const { clauses: openClauses, params: openParams } = listFilter(input)!;
         const doneWhere = [...doneClauses, "status = 'done'"].join(" AND ");
+        const history = historyCut(input, boards, doneWhere, doneParams);
         const stepsWhere = [...openClauses, "status != 'done'", "parent_task_id IS NOT NULL"].join(" AND ");
         // Besides the N most recent, a closed card rides whatever its age when the board reads it
         // with Done hidden, so the board shows what it showed with every closed card loaded:
@@ -170,12 +213,9 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
                ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?)
             OR (landing_state = 'unlanded' AND delivery_commit IS NOT NULL AND delivery_commit != '')
             OR id IN (SELECT parent_task_id FROM tasks WHERE ${stepsWhere})
-            OR id IN (SELECT id FROM (
-              SELECT id, ROW_NUMBER() OVER (
-                PARTITION BY project_id ORDER BY completed_at IS NULL, completed_at DESC, kanban_order ASC) AS nth
-                FROM tasks WHERE ${doneWhere} AND agent_ms > 0) WHERE nth <= ?))`,
+            OR ${history.clauses[0]})`,
         );
-        params.push(...doneParams, input.doneLimit, ...openParams, ...doneParams, HISTORY_CAP);
+        params.push(...doneParams, input.doneLimit, ...openParams, ...history.params);
       }
       // project scope -> board order (status then kanban_order); global feed -> recency.
       const order = input.scope === "all" ? "updated_at DESC" : "kanban_order ASC";
