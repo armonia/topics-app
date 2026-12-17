@@ -5,7 +5,7 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, CODE_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, VERSION_BUMP_RULE } from "../../shared/board";
+import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, CODE_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, VERSION_BUMP_RULE, WORK_REF_RULE } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
@@ -262,6 +262,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         // card in una notte l'hanno fatto a mano dimenticando il lockfile, e
         // il cancello che le ha prese non nominava il rimedio.
         `- ${VERSION_BUMP_RULE}`,
+        `- ${WORK_REF_RULE}`,
         // Mail and Google: same shape as the other two shared rules. An agent
         // that does not see them named here does not know it may use them, and
         // hands back a mail it could have sent itself.
@@ -345,6 +346,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         // SCELTO è quello che poi finisce su main.
         `- ${CODE_GATES_RULE}`,
         `- ${VERSION_BUMP_RULE}`,
+        `- ${WORK_REF_RULE}`,
         ...(checks.length
           ? [
               `- Before you finish, run ${checks.length === 1 ? "this command" : "these commands"} — ${checks.map((c) => `\`${c.cmd}\``).join(", ")}: the server re-runs them on the chosen attempt, and a red attempt starts at a disadvantage.`,
