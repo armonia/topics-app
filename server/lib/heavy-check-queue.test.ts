@@ -1,6 +1,6 @@
 /** @covers MACHINE-41 */
 import { describe, expect, test } from "bun:test";
-import { checkQueueSnapshot, localCheckThresholdGB, placeCheck } from "./heavy-check-queue";
+import { checkQueueSnapshot, checkRoute, localCheckThresholdGB, placeCheck } from "./heavy-check-queue";
 
 describe("heavy check placement", () => {
   test("threshold is the median of the measured peaks", () => {
@@ -21,5 +21,23 @@ describe("heavy check placement", () => {
       { id: "c", pid: 3, name: "e2e", startedAt: 0, queued: true },
     ];
     expect(checkQueueSnapshot((id) => (id === "t1" ? 1.5 : null), runs)).toEqual({ waiting: 2, running: 1, waitingMemMB: 1500 });
+  });
+});
+
+describe("check route", () => {
+  const which = (b: string) => (b === "offload" ? "/bin/offload" : null);
+  const peaks = [0.5, 1, 2];
+  test("a light command never moves", () => {
+    expect(checkRoute("bun run typecheck", { cardPeakGB: 9, peaksGB: peaks, env: {}, which })).toEqual({ place: "local", env: {} });
+  });
+  test("a heavy card goes remote and keeps the scripts offloading", () => {
+    expect(checkRoute("bun run test:unit", { cardPeakGB: 3, peaksGB: peaks, env: {}, which })).toEqual({ place: "remote", env: {} });
+  });
+  test("a light heavy check stays here and tells the scripts not to send it away", () => {
+    expect(checkRoute("bun run build", { cardPeakGB: 0.4, peaksGB: peaks, env: {}, which }).env).toEqual({ TOPICS_TEST_LOCAL: "1" });
+  });
+  test("with no remote everything is local", () => {
+    expect(checkRoute("bun run test:unit", { cardPeakGB: 3, peaksGB: peaks, env: {}, which: () => null }).place).toBe("local");
+    expect(checkRoute("bun run test:unit", { cardPeakGB: 3, peaksGB: peaks, env: { CI: "1" }, which }).place).toBe("local");
   });
 });
