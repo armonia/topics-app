@@ -123,6 +123,8 @@ const DESTRUCTIVE = [
   { re: /\bgit\s+branch\s+-D\b/, what: "cancellazione forzata di un ramo" },
   { re: /\b(mkfs|dd)\s/, what: "scrittura diretta su disco" },
   { re: /\bchmod\s+-R\s+777\b/, what: "chmod -R 777" },
+  // `git rm` is not rm (RT-12 reads rm only as a command name), but forced it drops uncommitted work.
+  { re: /\bgit\s+rm\b[^;&|\n]*\s(-[a-zA-Z]*f[a-zA-Z]*|--force)\b/, what: "git rm forzato" },
   { re: />\s*\/dev\/(sd|disk)/, what: "scrittura su un device" },
   // Il caso che ha fatto storia altrove: cancellare la home o la radice.
 ];
@@ -132,12 +134,22 @@ const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders
 const REASON_ROOT = "rm sulla radice o sulla home";
 const REASON_FORCED = "rm ricorsivo o forzato";
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
-const REASON_UNPARSED = "comando con rm che non si riesce ad analizzare";
+const REASON_UNPARSED = "comando che non si riesce ad analizzare";
 
 /** Variables a target may start with, resolved from the environment the agent's shell inherits. */
 const RESOLVED_VARIABLES = new Set(["HOME", "TMPDIR", "TMP"]);
 /** Interpreters that run a string or their stdin as shell code. */
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+/**
+ * Commands that run the command named in their arguments. rm, a shell or eval is
+ * looked for only behind these: `git rm` and `npm rm` are not rm (RT-12).
+ */
+const LAUNCHERS = new Set([
+  "sudo", "doas", "env", "nohup", "nice", "ionice", "timeout", "gtimeout", "xargs", "find", "parallel",
+  "command", "builtin", "exec", "stdbuf", "setsid", "caffeinate", "taskpolicy", "chrt", "flock", "unbuffer", "watch",
+]);
+/** Builtins that read shell code from a file operand. */
+const SOURCERS = new Set(["source", "."]);
 /** Commands that feed rm targets nobody wrote in the command line. */
 const TARGET_FEEDERS = new Set(["xargs", "find", "parallel"]);
 /** Commands whose arguments are text, never a command to run. */
@@ -152,6 +164,8 @@ type ShellState = {
   /** True when the command assigns HOME, TMPDIR or TMP: their value is then unknown. */
   envTainted: boolean;
   source: string;
+  /** The whole command as the agent wrote it, before any `bash -c` or `eval` unwrapping. */
+  root: string;
   scope?: TurnScope;
 };
 
@@ -159,6 +173,11 @@ function envValue(name: string, state: ShellState): string | null {
   if (state.envTainted || !RESOLVED_VARIABLES.has(name)) return null;
   const value = name === "HOME" ? process.env.HOME ?? homedir() : process.env[name];
   return value && isAbsolute(value) ? value : null;
+}
+
+/** Whether the command as a whole mentions rm: then code the guard cannot read is refused. */
+function mentionsRm(state: ShellState): boolean {
+  return /\brm\b/.test(state.root);
 }
 
 function plainParameter(part: WordPart): string | null {
@@ -237,7 +256,7 @@ function absoluteTarget(target: string, cwd: string | null): string | null {
   return cwd ? resolve(cwd, target) : null;
 }
 
-function owned(path: string, scope?: TurnScope): boolean {
+function owned(path: string, scope?: TurnScope, includeCreated = true): boolean {
   if (TEMP_ROOT.test(path)) return true;
   if (scope?.tempDir) {
     if (insideDir(path, scope.tempDir)) return true;
@@ -245,6 +264,7 @@ function owned(path: string, scope?: TurnScope): boolean {
     const realTemp = realTarget(resolve(scope.tempDir), true);
     if (realTemp && TEMP_ROOT.test(realTemp) && insideDir(path, realTemp)) return true;
   }
+  if (!includeCreated) return false;
   for (const created of scope?.createdPaths ?? []) {
     if (created === path || realTarget(created, false) === path) return true;
   }
@@ -267,6 +287,38 @@ function targetAllowed(target: string, cwd: string | null, scope?: TurnScope): b
   if (abs === null) return false;
   const real = realTarget(abs, followsLast(target));
   return real !== null && owned(abs, scope) && owned(real, scope);
+}
+
+type GlobTarget = { dir: string; prefix: string };
+
+/**
+ * An unquoted glob that only widens the LAST component past a literal prefix
+ * (`/tmp/build-*`): every match is `<dir>/<prefix>…`, so the prefix is what is
+ * judged. Anything else (a glob in a folder, a bare `*`, a dot prefix that can
+ * match `..`, braces, extglobs, `~`) is not one.
+ */
+function globTarget(word: Word): GlobTarget | null {
+  const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
+  if (!parts.every((p) => p.type === "Literal")) return null;
+  const value = parts.map((p) => (p as { value: string }).value).join("");
+  if (value.includes("~") || value.endsWith("/")) return null;
+  const slash = value.lastIndexOf("/");
+  const dir = slash < 0 ? "." : value.slice(0, slash) || "/";
+  const last = value.slice(slash + 1);
+  const glob = last.search(/[*?[]/);
+  if (/[*?[]/.test(dir) || glob <= 0) return null;
+  const prefix = last.slice(0, glob);
+  return prefix.startsWith(".") ? null : { dir, prefix };
+}
+
+/** A glob target passes when its literal prefix sits under a temp root or the turn folder, symlinks followed. */
+function globAllowed(glob: GlobTarget, cwd: string | null, scope?: TurnScope): boolean {
+  if (glob.dir.split("/").includes("..")) return false;
+  const dir = absoluteTarget(glob.dir, cwd);
+  if (dir === null) return false;
+  const realDir = realTarget(dir, true);
+  if (realDir === null) return false;
+  return owned(join(dir, glob.prefix), scope, false) && owned(join(realDir, glob.prefix), scope, false);
 }
 
 function isRootOrHome(target: string, cwd: string | null): boolean {
@@ -295,8 +347,11 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
   let unresolved = feeder;
   let optionsOver = false;
   const targets: string[] = [];
+  const globs: GlobTarget[] = [];
   for (const word of args) {
     const value = literalWord(word, state);
+    const glob = value === null && (optionsOver || !word.value.startsWith("-")) ? globTarget(word) : null;
+    if (glob) { globs.push(glob); continue; }
     if (value === null) { harmful = true; unresolved = true; continue; }
     if (!optionsOver && value === "--") { optionsOver = true; continue; }
     if (!optionsOver && value.length > 1 && value.startsWith("-")) { harmful ||= harmfulOption(value); continue; }
@@ -305,7 +360,8 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
   if (targets.some((t) => isRootOrHome(t, cwd))) return REASON_ROOT;
   if (!harmful) return null;
   if (unresolved) return REASON_UNRESOLVED;
-  return targets.every((t) => targetAllowed(t, cwd, state.scope)) ? null : REASON_FORCED;
+  const allowed = targets.every((t) => targetAllowed(t, cwd, state.scope)) && globs.every((g) => globAllowed(g, cwd, state.scope));
+  return allowed ? null : REASON_FORCED;
 }
 
 function nestedScripts(parts: WordPart[] | undefined, found: Script[]): void {
@@ -336,7 +392,7 @@ function judgeNested(words: (Word | undefined)[], state: ShellState): string | n
 /** Shell code handed over as a string (`bash -c '…'`, `eval …`, a heredoc fed to a shell). */
 function judgeSource(source: string, state: ShellState): string | null {
   const script = parse(source);
-  if (script.errors?.length) return /\brm\b/.test(source) ? REASON_UNPARSED : null;
+  if (script.errors?.length) return REASON_UNPARSED;
   return judgeScript(script, { ...state, source });
 }
 
@@ -350,6 +406,83 @@ function changeDir(args: Word[], state: ShellState, name: string): void {
   else state.cwd = state.cwd ? resolve(state.cwd, dir) : null;
 }
 
+/**
+ * Where a shell's own options end (`bash -e -o pipefail -c -- '…'`) and whether
+ * `-c` was among them: the first operand is then the code, else a script file.
+ */
+function shellOperand(args: Word[], state: ShellState): { index: number; inline: boolean } {
+  let inline = false;
+  let i = 0;
+  for (; i < args.length; i++) {
+    const value = literalWord(args[i]!, state);
+    if (value === null) break;
+    if (value === "--" || value === "-") { i++; break; }
+    if (!/^[-+]./.test(value)) break;
+    if (value.startsWith("--")) {
+      if (value === "--rcfile" || value === "--init-file") i++;
+      continue;
+    }
+    if (/^-[a-zA-Z]*c/.test(value)) inline = true;
+    if (/[oO]$/.test(value)) i++;
+  }
+  return { index: i, inline };
+}
+
+function judgeShell(args: Word[], state: ShellState): string | null {
+  const { index, inline } = shellOperand(args, state);
+  const operand = args[index];
+  if (!operand) return null;
+  const value = literalWord(operand, state);
+  // `bash -c "$C"`, `bash <(echo rm …)`: the code that will run is not in the command.
+  if (value === null) return mentionsRm(state) ? REASON_UNRESOLVED : null;
+  return inline ? judgeSource(value, state) : null;
+}
+
+/** `env -S '…'` splits its string into the command it runs. */
+function judgeEnvSplit(args: Word[], state: ShellState): string | null | undefined {
+  const at = args.findIndex((w) => /^(-[a-zA-Z]*S|--split-string)/.test(w.value));
+  if (at < 0) return undefined;
+  const attached = args[at]!.value.replace(/^(-[a-zA-Z]*S|--split-string=?)/, "");
+  const words = args.slice(at + 1).map((w) => literalWord(w, state));
+  if (words.some((w) => w === null)) return mentionsRm(state) ? REASON_UNRESOLVED : null;
+  return judgeSource([attached, ...words].filter(Boolean).join(" "), state);
+}
+
+/**
+ * The verdict on `name args…` run by the shell or by a launcher in front of it.
+ * Behind a launcher the command is the first word that is rm, a shell, eval
+ * or another launcher (not `.`, which is find's folder far more often than a builtin): a shell found there is judged as a shell.
+ */
+function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: string | null, feeder: boolean): string | null {
+  if (name === "rm") return rmVerdict(args, state, cwd, feeder);
+  if (SHELLS.has(name)) return judgeShell(args, { ...state, cwd });
+  if (name === "eval") {
+    const code = args.map((w) => literalWord(w, state));
+    if (code.some((c) => c === null)) return mentionsRm(state) ? REASON_UNRESOLVED : null;
+    return judgeSource(code.join(" "), { ...state, cwd });
+  }
+  if (SOURCERS.has(name)) {
+    const file = args[0] ? literalWord(args[0], state) : "";
+    return file === null && mentionsRm(state) ? REASON_UNRESOLVED : null;
+  }
+  if (!LAUNCHERS.has(name)) return null;
+  if (name === "env") {
+    const split = judgeEnvSplit(args, state);
+    if (split !== undefined) return split;
+  }
+  const at = args.findIndex((w) => {
+    const value = literalWord(w, state);
+    if (value === null) return false;
+    const inner = basename(value);
+    return inner === "rm" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
+  });
+  if (at < 0) return null;
+  // `env -C dir`, `sudo -D dir`: the command does not run where the shell is.
+  const movedCwd = args.slice(0, at).some((w) => /^(-C|-D|--chdir)/.test(w.value));
+  const inner = basename(literalWord(args[at]!, state)!);
+  return judgeInvocation(inner, args.slice(at + 1), state, movedCwd ? null : cwd, feeder || TARGET_FEEDERS.has(name));
+}
+
 function judgeCommand(command: Command, state: ShellState): string | null {
   const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...command.redirects.map((r) => r.target)];
   const nested = judgeNested(words, state);
@@ -360,37 +493,26 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   if (nameValue === null) return /\brm\b/.test(text) ? REASON_UNRESOLVED : null;
   const name = basename(nameValue);
   const args = command.suffix;
-  if (name === "rm") return rmVerdict(args, state, state.cwd, false);
   if (name === "cd" || name === "pushd" || name === "popd") { changeDir(args, state, name); return null; }
-  if (SHELLS.has(name) || name === "eval") {
+  if (SHELLS.has(name) || name === "eval" || SOURCERS.has(name)) {
     for (const redirect of command.redirects) {
       if (redirect.content !== undefined) {
         const verdict = judgeSource(redirect.content, state);
         if (verdict) return verdict;
       }
     }
-    const codeAt = name === "eval" ? 0 : args.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w.value)) + 1;
-    if (codeAt > 0 || name === "eval") {
-      const code = args.slice(codeAt, name === "eval" ? undefined : codeAt + 1).map((w) => literalWord(w, state));
-      if (code.some((c) => c === null)) return /\brm\b/.test(text) ? REASON_UNRESOLVED : null;
-      return judgeSource(code.join(" "), state);
-    }
   }
-  if (TEXT_ONLY.has(name)) return null;
-  // A wrapper (`sudo`, `env`, `nohup`, `xargs`, `find -exec`, `git`) that runs rm: the words after it are rm's.
-  const rmAt = args.findIndex((w) => basename(w.value) === "rm");
-  if (rmAt < 0) return null;
-  // `env -C dir`, `git -C dir`: the rm does not run where the shell is.
-  const movedCwd = args.slice(0, rmAt).some((w) => /^(-C|--chdir)/.test(w.value));
-  return rmVerdict(args.slice(rmAt + 1), state, movedCwd ? null : state.cwd, TARGET_FEEDERS.has(name));
+  return judgeInvocation(name, args, state, state.cwd, false);
 }
 
-/** A shell at the end of a pipe runs whatever the pipe writes: unverifiable if it mentions rm. */
+/** A shell at the end of a pipe runs whatever the pipe writes: unverifiable if the command mentions rm. */
 function shellFedByPipe(node: Node, state: ShellState): boolean {
   if (node.type !== "Command" || !node.name) return false;
   const name = basename(node.name.value);
-  const readsStdin = SHELLS.has(name) && !node.suffix.some((w) => !w.value.startsWith("-") || /^-[a-z]*c/.test(w.value));
-  return readsStdin && /\brm\b/.test(state.source);
+  if (!SHELLS.has(name) && !SOURCERS.has(name)) return false;
+  const { index, inline } = shellOperand(node.suffix, state);
+  const readsStdin = !inline && (node.suffix[index] === undefined || SOURCERS.has(name));
+  return readsStdin && mentionsRm(state);
 }
 
 function judgeBranches(bodies: (Node | undefined)[], state: ShellState): string | null {
@@ -458,6 +580,15 @@ function judgeScript(script: Script, state: ShellState): string | null {
 }
 
 /**
+ * HOME, TMPDIR or TMP named bare anywhere (`HOME=…`, `for TMPDIR in …`,
+ * `read HOME`, `printf -v TMP`, `export HOME`): their value is then not the
+ * environment's. Only `$NAME` / `${NAME}` reads leave them trusted.
+ */
+function assignsGuardVariable(command: string): boolean {
+  return /\b(HOME|TMPDIR|TMP)\b/.test(command.replace(/\$\{?(HOME|TMPDIR|TMP)\b/g, ""));
+}
+
+/**
  * Why this `bash` command must not run in `auto-apply` because of an rm in it,
  * or null. The command is parsed as the shell would parse it (`unbash`), so
  * every rm is found wherever it sits: after `&&`, in a subshell, in `$(…)`,
@@ -467,11 +598,13 @@ function judgeScript(script: Script, state: ShellState): string | null {
  */
 function rmRefusal(command: string, scope?: TurnScope): string | null {
   const script = parse(command);
-  if (script.errors?.length) return /\brm\b/.test(command) ? REASON_UNPARSED : null;
+  // Fail-closed: what the parser cannot read, this guard cannot judge.
+  if (script.errors?.length) return REASON_UNPARSED;
   const state: ShellState = {
     cwd: scope?.cwd ? resolve(scope.cwd) : null,
-    envTainted: /\b(HOME|TMPDIR|TMP)\+?=/.test(command),
+    envTainted: assignsGuardVariable(command),
     source: command,
+    root: command,
     scope,
   };
   return judgeScript(script, state);

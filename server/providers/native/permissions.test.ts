@@ -403,6 +403,114 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
     }
   });
 
+  // Security review of PR #3900 (card 1134608c): forms main refused that the first parser let through.
+  test("a shell behind a launcher is judged as that shell", () => {
+    for (const cmd of [
+      "sudo bash -c 'rm -rf ~/Projects'",
+      "timeout 60 bash -c 'rm -rf ~/Projects'",
+      "env bash -c 'rm -rf ~/Projects'",
+      "echo x | xargs sh -c 'rm -rf ~/Projects'",
+      "find . -exec sh -c 'rm -rf ~/Projects' \\;",
+      "nice -n 5 zsh -c 'rm -rf ~/Projects'",
+      "sudo timeout 5 bash -c 'rm -rf ~/Projects'",
+      "sudo eval 'rm -rf ~/Projects'",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+  });
+
+  test("the code a shell runs is found past its own options", () => {
+    for (const cmd of [
+      "bash -c -- 'rm -rf ~/Projects'",
+      "bash -e -o pipefail -c 'rm -rf ~/Projects'",
+      "bash -c -e 'rm -rf ~/Projects'",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+  });
+
+  test("code handed to a shell that is not literal is refused when the command mentions rm", () => {
+    for (const cmd of [
+      `C='rm -rf ~/Projects'; bash -c "$C"`,
+      `C='rm -rf ~/Projects'; eval "$C"`,
+      "bash <(echo rm -rf ~/Projects)",
+      "source <(echo rm -rf ~/Projects)",
+      ". <(echo rm -rf ~/Projects)",
+      "echo 'rm -rf ~/Projects' | source /dev/stdin",
+      "env -S 'rm -rf ~/Projects'",
+      "env -i -S 'bash -c \"rm -rf ~/Projects\"'",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+    // Without rm anywhere a script from a substitution is not this guard's business.
+    expect(allowed("bash <(echo ls)", inTurn)).toBe(true);
+  });
+
+  test("HOME, TMPDIR and TMP set without `=` are no longer the environment's", () => {
+    const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP };
+    try {
+      process.env.TMPDIR = "/tmp/agent-tmp";
+      process.env.TMP = "/tmp/agent-tmp";
+      for (const cmd of [
+        'for TMPDIR in ~/Projects; do rm -rf "$TMPDIR/x"; done',
+        "read TMP <<< ~/Projects; rm -rf $TMP/x",
+        'printf -v TMPDIR %s ~/Projects; rm -rf "$TMPDIR/x"',
+        "export TMPDIR; rm -rf $TMPDIR/x",
+        "for HOME in /; do rm -rf ~; done",
+      ]) {
+        expect(allowed(cmd, { cwd: "/home/x" }), `must be refused: ${cmd}`).toBe(false);
+      }
+      expect(allowed('rm -rf "$TMPDIR/x"', { cwd: "/home/x" })).toBe(true);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  test("a command the parser cannot read is refused, rm written or not", () => {
+    for (const cmd of ["r\\\nm -rf ~/Projects (", "echo 'x", "if true; then", "ls )"]) {
+      const d = decide("bash", { command: cmd }, "auto-apply", inTurn);
+      expect(d.allow, `must be refused: ${JSON.stringify(cmd)}`).toBe(false);
+      expect(d.allow === false && d.reason).toContain("analizzare");
+    }
+  });
+
+  test("rm is rm only as a command name, and a glob past a literal prefix in /tmp passes", () => {
+    for (const cmd of [
+      "git rm --cached f",
+      "npm rm -g p",
+      "rm -rf /tmp/build-*",
+      `rm -rf ${TURN}/out-?`,
+      "rm -f -- /tmp/log-*.txt",
+    ]) {
+      expect(allowed(cmd, inTurn), `must pass: ${cmd}`).toBe(true);
+    }
+    for (const cmd of [
+      "rm -rf /tmp/*",
+      "rm -rf /tmp/.*",
+      "rm -rf /tmp/*/x",
+      "rm -rf /tmp/build-*/",
+      "rm -rf /tmp/../build-*",
+      "rm -rf ~/build-*",
+      "git rm -rf src",
+      "git rm --force f",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+    // A relative glob in the project is the project's, not the turn's (RT-07).
+    expect(allowed("rm -rf build-*", { tempDir: TURN, cwd: "/home/x/project" })).toBe(false);
+  });
+
+  test("RT-07 is unchanged: build output in the project stays refused, the turn's own passes", () => {
+    const project = { tempDir: TURN, cwd: "/home/x/project" };
+    for (const cmd of ["rm -rf node_modules", "rm -rf dist", "rm -rf ./build"]) {
+      expect(allowed(cmd, project), `must be refused: ${cmd}`).toBe(false);
+    }
+    expect(allowed("rm -rf dist", { ...project, createdPaths: new Set(["/home/x/project/dist"]) })).toBe(true);
+  });
+
   test("$TMPDIR resolves only when the shell has one", () => {
     const saved = process.env.TMPDIR;
     try {
