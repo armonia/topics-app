@@ -149,11 +149,9 @@ const LAUNCHERS = new Set([
   "command", "builtin", "exec", "stdbuf", "setsid", "caffeinate", "taskpolicy", "chrt", "flock", "unbuffer", "watch",
 ]);
 /** Builtins that read shell code from a file operand. */
-const SOURCERS = new Set(["source", "."]);
+const SOURCE_COMMANDS = new Set(["source", "."]);
 /** Commands that feed rm targets nobody wrote in the command line. */
 const TARGET_FEEDERS = new Set(["xargs", "find", "parallel"]);
-/** Commands whose arguments are text, never a command to run. */
-const TEXT_ONLY = new Set(["echo", "printf", "grep", "rg"]);
 /** rm options that remove nothing more than plain `rm` does. */
 const HARMLESS_LONG = ["interactive", "verbose", "dir", "one-file-system", "preserve-root", "help", "version"];
 const HARMLESS_SHORT = /^-[idvI]+$/;
@@ -461,7 +459,7 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     if (code.some((c) => c === null)) return mentionsRm(state) ? REASON_UNRESOLVED : null;
     return judgeSource(code.join(" "), { ...state, cwd });
   }
-  if (SOURCERS.has(name)) {
+  if (SOURCE_COMMANDS.has(name)) {
     const file = args[0] ? literalWord(args[0], state) : "";
     return file === null && mentionsRm(state) ? REASON_UNRESOLVED : null;
   }
@@ -494,7 +492,7 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   const name = basename(nameValue);
   const args = command.suffix;
   if (name === "cd" || name === "pushd" || name === "popd") { changeDir(args, state, name); return null; }
-  if (SHELLS.has(name) || name === "eval" || SOURCERS.has(name)) {
+  if (SHELLS.has(name) || name === "eval" || SOURCE_COMMANDS.has(name)) {
     for (const redirect of command.redirects) {
       if (redirect.content !== undefined) {
         const verdict = judgeSource(redirect.content, state);
@@ -509,9 +507,9 @@ function judgeCommand(command: Command, state: ShellState): string | null {
 function shellFedByPipe(node: Node, state: ShellState): boolean {
   if (node.type !== "Command" || !node.name) return false;
   const name = basename(node.name.value);
-  if (!SHELLS.has(name) && !SOURCERS.has(name)) return false;
+  if (!SHELLS.has(name) && !SOURCE_COMMANDS.has(name)) return false;
   const { index, inline } = shellOperand(node.suffix, state);
-  const readsStdin = !inline && (node.suffix[index] === undefined || SOURCERS.has(name));
+  const readsStdin = !inline && (node.suffix[index] === undefined || SOURCE_COMMANDS.has(name));
   return readsStdin && mentionsRm(state);
 }
 
