@@ -519,11 +519,17 @@ pub fn run() {
         // but `run_menu_action` is also the body the keyboard chords run
         // (`menu_chords_win`), and this handler is inert without a menu.
         .on_menu_event(|app, event| run_menu_action(app, event.id().0.as_str()))
-        .setup(move |app| sidecar_boot::app_setup(app, dev_serve))
+        .setup(move |app| {
+            // Open the signing key at launch so the keychain is asked once, early.
+            person_key::warm_up(app.handle().clone());
+            sidecar_boot::app_setup(app, dev_serve)
+        })
         .invoke_handler(tauri::generate_handler![
             perf_metrics::perf_metrics,
             person_key::person_public_key,
             person_key::person_sign,
+            person_key::person_key_status,
+            person_key::person_key_replace,
             window_focus::window_focus_state,
             window_chrome::set_traffic_lights,
             window_chrome::set_theme,

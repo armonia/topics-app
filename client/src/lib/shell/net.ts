@@ -8,7 +8,7 @@
 
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
-import { PERSON_SIGNATURE_HEADER, enrollPersonKey, personSignatureHeader } from './personKey';
+import { PERSON_SIGNATURE_HEADER, enrollPersonKey, personSignatureHeader, requestBodyBytes } from './personKey';
 
 // The data server (Bun) serves HTTPS/WSS with a local-CA ("Armonia Local CA")
 // certificate. WKWebView (the Tauri shell's engine) refuses that cert, so the
@@ -155,12 +155,17 @@ export function installNetShim(): void {
   const base = serverHttpBase();
   const orig = window.fetch.bind(window);
   // A write to the data server carries the person's signature (card 023cba88).
-  // Reads are never signed. When the shell cannot sign, the request goes out as
-  // it was and the server decides.
-  const withSignature = async (url: string, init: RequestInit | undefined, method: string, inheritedHeaders?: HeadersInit) => {
-    const signed = await personSignatureHeader(method, new URL(url).pathname);
+  // Reads are never signed. The signature covers the method, the path WITH its
+  // query and the hash of the body bytes, so a body that cannot be read ahead
+  // (FormData, a stream) goes out as it was: the server decides. The same when
+  // the shell cannot sign.
+  const withSignature = async (url: string, init: RequestInit | undefined, method: string, request?: Request) => {
+    const body = await requestBodyBytes(init, request);
+    if (!body) return init;
+    const target = new URL(url);
+    const signed = await personSignatureHeader(method, target.pathname + target.search, body);
     if (!signed) return init;
-    const headers = new Headers(init?.headers ?? inheritedHeaders);
+    const headers = new Headers(init?.headers ?? request?.headers);
     headers.set(PERSON_SIGNATURE_HEADER, signed);
     return { ...init, headers };
   };
@@ -173,13 +178,12 @@ export function installNetShim(): void {
       const method = (init?.method ?? 'GET').toUpperCase();
       return orig(url, isWrite(method) ? await withSignature(url, init, method) : init);
     }
-    if (input instanceof Request && input.url.startsWith('/')) {
-      return orig(new Request(base + input.url, input), init);
-    }
-    if (input instanceof Request && input.url.startsWith(base + '/')) {
-      const method = (init?.method ?? input.method).toUpperCase();
-      if (!isWrite(method)) return orig(input, init);
-      return orig(input, await withSignature(input.url, init, method, input.headers));
+    if (input instanceof Request) {
+      const request = input.url.startsWith('/') ? new Request(base + input.url, input) : input;
+      if (!request.url.startsWith(base + '/')) return orig(request, init);
+      const method = (init?.method ?? request.method).toUpperCase();
+      if (!isWrite(method)) return orig(request, init);
+      return orig(request, await withSignature(request.url, init, method, request));
     }
     return orig(input, init);
   };
@@ -207,5 +211,6 @@ export function installNetShim(): void {
     window.EventSource = ShimmedEventSource as typeof EventSource;
   }
   // Hand the server the public half of the person's signing key (first one wins).
+  // Where the shell publishes it itself (macOS keychain) this sends nothing.
   void enrollPersonKey(apiFetch);
 }

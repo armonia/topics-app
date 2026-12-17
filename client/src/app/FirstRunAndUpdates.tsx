@@ -3,6 +3,7 @@ import { HomePanelHost } from '../components/Settings/HomePanelHost';
 import { UpdaterToast } from '../components/UpdaterToast';
 import { DevBundleToast } from '../components/DevBundleToast';
 import { ReloadedFlash } from '../components/ReloadedFlash';
+import { PersonKeyAlarm } from '../components/PersonKeyAlarm';
 import { ToastOutlet } from '../components/Shared/Toast';
 import { ChangelogModal, FirstRunHost } from './lazyHosts';
 
@@ -35,6 +36,8 @@ export function FirstRunAndUpdates({
       {/* «Reloaded» ACK after a user-requested reload: a reload that redraws
           the same screen, without a word, reads as «it is broken». */}
       <ReloadedFlash />
+      {/* The verdict on the signing key, and the word when the registered key changes. */}
+      <PersonKeyAlarm />
 
       {/* Root-level fallback outlet for global notifications (e.g. agent
           completion). When a scoped outlet (ProjectWindow's) is mounted,
