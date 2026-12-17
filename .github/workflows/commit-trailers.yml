@@ -1,0 +1,12 @@
+name: commit-trailers
+on:
+  pull_request:
+jobs:
+  trailers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No Claude trailers in commits
+        run: scripts/check-commit-trailers.sh "origin/${{ github.base_ref }}" "${{ github.event.pull_request.head.sha }}"
