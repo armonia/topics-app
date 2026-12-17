@@ -589,16 +589,6 @@ export interface MemoryData {
  * per una scrittura fatta da un'altra finestra. Un unico percorso, un unico bug
  * possibile.
  */
-export const openQuestionApi = {
-  async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
-    return request(`/topics/${topicId}/open-questions`);
-  },
-  /** Closes the question; the answer itself reaches the agent as a chat message. */
-  async resolve(topicId: string, questionId: string): Promise<{ ok: true }> {
-    return request(`/topics/${topicId}/open-questions/${questionId}/answer`, { method: 'POST', body: '{}' });
-  },
-};
-
 export const goalApi = {
   async get(topicId: string): Promise<{ goal: TopicGoal | null; history: TopicGoal[] }> {
     return request(`/topics/${topicId}/goal`);
@@ -647,6 +637,16 @@ export const goalApi = {
       method: 'PUT',
       body: JSON.stringify({ steps }),
     });
+  },
+};
+
+export const openQuestionApi = {
+  async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
+    return request(`/topics/${topicId}/open-questions`);
+  },
+  /** Closes the question; the answer itself reaches the agent as a chat message. */
+  async resolve(topicId: string, questionId: string): Promise<{ ok: true }> {
+    return request(`/topics/${topicId}/open-questions/${questionId}/answer`, { method: 'POST', body: '{}' });
   },
 };
 
