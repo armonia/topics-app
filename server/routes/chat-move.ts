@@ -15,6 +15,7 @@ import { existsSync, statSync } from "node:fs";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import { agentAuthOk } from "../lib/agent-auth";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { resolveRequestSigner } from "../lib/request-signer";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { hasMoveGrant, moveChat, setMoveGrant, type ChatDestination, type ChatMoveDeps, type MoveActor } from "../lib/chat-move";
