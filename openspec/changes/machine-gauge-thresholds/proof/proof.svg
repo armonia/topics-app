@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="150" viewBox="0 0 480 150" font-family="sans-serif" font-size="12">
+<rect width="480" height="150" fill="#fff"/>
+<text x="12" y="20" font-weight="bold">Machine gauges: one threshold scale</text>
+<text x="12" y="48">CPU 40%</text><rect x="110" y="40" width="300" height="3" rx="1" fill="#e5e5e5"/><rect x="110" y="40" width="120" height="3" rx="1" fill="#888"/>
+<text x="12" y="78">GPU 72%</text><rect x="110" y="70" width="300" height="3" rx="1" fill="#e5e5e5"/><rect x="110" y="70" width="216" height="3" rx="1" fill="#f59e0b"/>
+<text x="12" y="108">Disk 91%</text><rect x="110" y="100" width="300" height="3" rx="1" fill="#e5e5e5"/><rect x="110" y="100" width="273" height="3" rx="1" fill="#ef4444"/>
+<text x="12" y="136">Memory tooltip: 72% · 9 GB free of 32. Warm from 70%, hot from 85%.</text>
+</svg>
