@@ -9,5 +9,5 @@
 - [x] 2.1 `cardWeights` nel payload di capacità; chip `card-live-weight` su `Card.tsx`.
 
 ## T3 Fasi successive (card a parte)
-- [ ] 3.1 Albero di processi per card anche senza check (bun per card); CPU, disco, rete.
-- [ ] 3.2 Coda separata fuori dal Mac per i check pesanti.
+- [x] 3.1 Finding of the 50 MB process (stdio MCP server per CLI session) and CPU, disk, net sampler (`card-resource-sampler.ts`); the HTTP-served tools alternative is a separate decision.
+- [x] 3.2 Placement rule and queue weight (`heavy-check-queue.ts`, `checkQueue` in the capacity payload). Wiring the rule into the check runner: card follow-up.

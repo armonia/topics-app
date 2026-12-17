@@ -33,6 +33,7 @@ import { cpus, loadavg } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/card-memory-peaks";
+import { dropCardUsage, sampleCardUsage } from "../lib/card-resource-sampler";
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
@@ -515,7 +516,7 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   }
   } finally {
     // The round is over: its tree no longer holds anything the reserve could discount.
-    if (opts.taskId) recordCardLiveTree(opts.taskId, null);
+    if (opts.taskId) { recordCardLiveTree(opts.taskId, null); dropCardUsage(opts.taskId); }
   }
   // An aborted round measured a card cut in half: its peak would price the
   // next agent low, so it is not recorded. KB to the gate's gigabytes (1e9).
@@ -671,6 +672,7 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
           if (kb == null || kb <= 0) return;
           if (entry) entry.treeKB = kb;
           report(kb);
+          if (opts.taskId) void sampleCardUsage(opts.taskId, rootPid).catch(() => {});
         }).catch(() => {});
       }, opts.treeSampleMs ?? TREE_SAMPLE_MS);
     }

@@ -46,3 +46,36 @@ La capacità di dispatch SHALL portare per ogni card con un albero di processi m
 - **GIVEN** una card con 142 MB attuali e picco di 310 MB
 - **WHEN** la board disegna la card in corso
 - **THEN** il chip mostra `142 MB` e il suo titolo il picco `310 MB`
+
+### Requirement: MACHINE-40 — Ogni card mostra CPU e disco misurati, a costo dichiarato
+
+Per ogni albero di processi di una card, il server SHALL leggere CPU e byte di disco con un campionamento unico a ogni lettura della memoria, senza un processo di monitoraggio per card, e SHALL pubblicare il costo medio di un campione. Un dato non misurabile sulla piattaforma SHALL essere assente (null), mai zero.
+
+#### Scenario: due letture danno una velocità
+- **GIVEN** un albero campionato due volte a un secondo di distanza
+- **WHEN** il secondo campione è letto
+- **THEN** la CPU è una percentuale maggiore di zero e il costo del campionatore è dichiarato
+
+#### Scenario: piattaforma senza contatori
+- **GIVEN** una piattaforma senza `/proc`
+- **WHEN** si leggono i contatori
+- **THEN** CPU e disco sono null
+
+### Requirement: MACHINE-41 — I check pesanti aspettano fuori dal Mac e la coda si vede
+
+Un check SHALL girare in locale solo se il picco misurato della sua card sta sotto la mediana dei picchi misurati su questa macchina; altrimenti SHALL aspettare un posto remoto (offload, nodo, CI) quando esiste. Senza posto remoto SHALL girare in locale. Il peso della coda (check in attesa, in corso, memoria che gli in attesa prenderebbero) SHALL essere nel payload di capacità.
+
+#### Scenario: card pesante
+- **GIVEN** un picco di card sopra la mediana e un posto remoto libero
+- **WHEN** si decide dove gira il check
+- **THEN** va in remoto
+
+#### Scenario: nessun posto remoto
+- **GIVEN** nessun posto remoto
+- **WHEN** si decide dove gira il check
+- **THEN** gira in locale
+
+#### Scenario: peso della coda
+- **GIVEN** due check in attesa e uno in corso
+- **WHEN** si legge il peso della coda
+- **THEN** conta due in attesa, uno in corso e la memoria dei picchi delle loro card
