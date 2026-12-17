@@ -40,8 +40,9 @@ import { jobSubject } from "../../shared/attention";
 import { createExternalSessionsService } from "../services/external-sessions";
 import { type AgentWorktreeDeps } from "../services/worktree-for-agent";
 import { isChecksHold as isChecksHoldOf } from "../services/checks-lights";
-import { availableMemGB, probeVm, setAvailableMemReader } from "../services/dispatch-capacity";
-import { createMemSignal, fileMemSampleStore } from "../services/mem-signal";
+import { availableMemGB, localMemoryMeasurable, probeVm, setAvailableMemReader } from "../services/dispatch-capacity";
+import { createMemSignal, fileMemSampleStore, type MemSampleStore, type MemSignal } from "../services/mem-signal";
+import type { ReadText } from "../lib/available-memory";
 import { OUR_APP_MARKERS } from "../services/memory-owners";
 import { createMemoryOwnersReader } from "../services/memory-owners-probe";
 import { createDispatchMemoryHistory } from "../services/dispatch-memory-history";
@@ -74,6 +75,28 @@ import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN
 import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
+
+/**
+ * The local memory window, exactly as the boot wires it (MACHINE-25): the machine
+ * Topics runs on is measured, macOS through `vm_stat` and Linux through procfs and
+ * its cgroup. Exported so the test holds THIS wiring, not a copy of it; the
+ * platform and the readers are injectable only for that test.
+ */
+export function createLocalMemSignal(deps: {
+  store?: MemSampleStore;
+  platform?: NodeJS.Platform;
+  runCommand?: (argv: string[]) => Promise<string | null>;
+  read?: ReadText;
+  now?: () => number;
+} = {}): MemSignal {
+  const platform = deps.platform ?? process.platform;
+  return createMemSignal({
+    probe: () => probeVm(deps.runCommand, platform, deps.read),
+    measurable: localMemoryMeasurable(platform),
+    ...(deps.store ? { store: deps.store } : {}),
+    ...(deps.now ? { now: deps.now } : {}),
+  });
+}
 
 export function bootDispatchPrep(scope: AfterRouters1) {
   const { DISPATCH_WORKSPACE_DIR, activeStreams, broadcastToAll, claudeSessionTracker, ctx, db, dispatchExtraPaths, retirementConsequences, rootDir, topicsRouter, turnLedger } = scope;
@@ -566,9 +589,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * 120 s on a machine that may be completely free: 28 windows zeroed over 44
    * restarts in 25.7 h of 16-17/09/2026, about 56 minutes a day of stopped queue.
    */
-  const memSignal = createMemSignal({
-    probe: probeVm,
-    measurable: process.platform === "darwin",
+  const memSignal = createLocalMemSignal({
     store: fileMemSampleStore(runtimeStatePath(resolveStateDir(process.cwd()), "mem-samples.json")),
   });
 

@@ -87,11 +87,11 @@ lingua e 375; tab e testata; sidebar; file).
 
 - Il punto 13 (tab parent): card 165d3ac3.
 - Il codice: questo change specifica, non costruisce.
-- La rilettura dei messaggi di Attilio degli ultimi 7 giorni in `data/topics.db`: il database vive sul
-  Mac di Attilio e non è in questo checkout né raggiungibile da questa sessione. Le segnalazioni
-  grafiche non fatte che uscissero da quella rilettura vanno aggiunte qui, con un requisito ciascuna,
-  da una sessione che vede il DB (query: `SELECT created_at, content FROM messages WHERE role='user'
-  AND created_at >= datetime('now','-7 days') ORDER BY created_at`).
+
+## Rilettura dei messaggi (7 giorni)
+
+Riletti nel DB vivo i messaggi utente degli ultimi 7 giorni sulle chat di topics-app: nessuna segnalazione
+grafica nuova rispetto a quelle già coperte (tab parent in 165d3ac3, bordo e conteggi, board per progetto = punto 14).
 
 ## Risks
 
