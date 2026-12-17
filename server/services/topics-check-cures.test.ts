@@ -490,21 +490,43 @@ describe("a bounce", () => {
     expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'p'").get()).toEqual({ machine_id: "m1", stay_local: 0 });
     expect(h.emitted).toEqual([]);
   });
+  /** Two nodes, n1 (m1) and n2 (m2), and the dispatcher's reassign notes on the card's thread, oldest first. */
+  const pingPong = (h: ReturnType<typeof setup>, id: string, targets: string[]) => {
+    for (const [id, name] of [["m1", "n1"], ["m2", "n2"]]) {
+      h.db.query("INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, last_heartbeat_at, last_seen_at, created_at, updated_at) VALUES (?, ?, ?, 'x', 'x', 'x', 'x', 'x', 'x', 'x')").run(id!, name!, `${name}.local`);
+    }
+    const moves = targets.map((to, i) => {
+      const at = NOW - (targets.length - 1 - i) * 60_000;
+      const from = to === "n1" ? "n2" : "n1";
+      h.db.query("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'system', ?, 'service', ?)")
+        .run(`${id}-mv${i}`, id, `Spostata da ${from} a ${to}: quella macchina non può accendersi o non prende più card, e la card sarebbe rimasta in coda senza fine.`, new Date(at).toISOString());
+      return { id, at, to, silent: false };
+    });
+    return moves;
+  };
   test("a card the dispatcher's reassignment put on its node (no overflowed_at) is pinned here", () => {
     // `reassignFromForbidden` moves with a plain machineId patch, which clears overflowed_at: the card read as a
     // person's pin and ping-ponged between two nodes, opening an investigation every time (card 4d798b0b).
     const h = setup(); h.card("r", "m2", "todo", 0, false);
-    const machines = [{ id: "m1", name: "n1", online: true, slots: 1, cards: 0, heartbeatAt: NOW }, { id: "m2", name: "n2", online: true, slots: 1, cards: 0, heartbeatAt: NOW }];
-    const moves = Array.from({ length: 4 }, (_, i) => ({ id: "r", at: NOW - i * 60_000, to: i % 2 === 0 ? "n2" : "n1", silent: false }));
-    expect(h.cures.run({ ...sample([], moves), machines }, T, ON_BOARD)).toEqual([{ key: "bounce:r", outcome: "cured" }]);
+    const moves = pingPong(h, "r", ["n1", "n2", "n1", "n2"]);
+    expect(h.cures.run(sample([], moves), T, ON_BOARD)).toEqual([{ key: "bounce:r", outcome: "cured" }]);
+    expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'r'").get()).toEqual({ machine_id: null, stay_local: 1 });
+    expect(h.opened()).toHaveLength(0);
+  });
+  test("a card that bounced again after the sample was taken is still pinned here, not investigated", () => {
+    // The sample is up to a round old: its last move names n1, but the dispatcher has since sent the card back to
+    // n2. Judging the pin from the sample made it a person's and opened the investigation again (card 4d798b0b).
+    const h = setup(); h.card("r", "m2", "todo", 0, false);
+    const moves = pingPong(h, "r", ["n2", "n1", "n2", "n1", "n2"]);
+    expect(h.cures.run(sample([], moves.slice(0, 4)), T, ON_BOARD)).toEqual([{ key: "bounce:r", outcome: "cured" }]);
     expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'r'").get()).toEqual({ machine_id: null, stay_local: 1 });
     expect(h.opened()).toHaveLength(0);
   });
   test("a person's pin on a machine the last move did not choose is still not touched", () => {
+    // The system's last move sent the card to n2; a person then chose n1 by hand.
     const h = setup(); h.card("p", "m1", "todo", 0, false);
-    const machines = [{ id: "m1", name: "n1", online: true, slots: 1, cards: 0, heartbeatAt: NOW }, { id: "m2", name: "n2", online: true, slots: 1, cards: 0, heartbeatAt: NOW }];
-    const moves = Array.from({ length: 4 }, (_, i) => ({ id: "p", at: NOW - i * 60_000, to: i % 2 === 0 ? "n2" : "n1", silent: false }));
-    h.cures.run({ ...sample([], moves), machines }, T, OFF);
+    const moves = pingPong(h, "p", ["n1", "n2", "n1", "n2"]);
+    h.cures.run(sample([], moves), T, OFF);
     expect(h.db.query("SELECT machine_id, stay_local FROM tasks WHERE id = 'p'").get()).toEqual({ machine_id: "m1", stay_local: 0 });
   });
   test("a card already held here is neither updated nor written on", () => {
