@@ -30,3 +30,15 @@ describe("browser on the PC", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe("needsLocalEngine", () => {
+  test("loopback on a port the PC cannot reach needs this machine", async () => {
+    const { needsLocalEngine } = await import("./browser-remote-pc");
+    expect(needsLocalEngine("http://127.0.0.1:3535/p")).toBe(true);
+    expect(needsLocalEngine("https://127.0.0.1:3333/api/media?path=a")).toBe(true);
+    expect(needsLocalEngine("http://localhost/")).toBe(true);
+    expect(needsLocalEngine("http://127.0.0.1:5173/")).toBe(false);
+    expect(needsLocalEngine("https://example.com:3535/")).toBe(false);
+    expect(needsLocalEngine("about:blank")).toBe(false);
+  });
+});
