@@ -1148,25 +1148,78 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 - **WHEN** one is dragged onto the other, and then "Stacca" is chosen from its menu
 - **THEN** it showed nested under the other, and then stands alone again with all its messages
 
-### Requirement: PERSON-SIG-01 — The controls over the agents are the person's, and signed
+### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
 
-These actions SHALL be reserved to the person and, once the desktop app has enrolled its public key (`POST /api/person-key`, first key wins, a change needs the current key's signature), SHALL need a valid `X-Topics-Person-Signature: <ts_ms>.<signature>` header: an Ed25519 signature over `METHOD`, the path without query and the timestamp, at most 60 seconds old (`server/lib/person-signature.ts`):
-- letting a session move chats (`PUT /api/sessions/:sessionKey/move-grant`);
-- switching a scheduled card or a scheduled job on, and switching the delegated sight-ok;
-- the sight-ok on a card, and the confirmation of a mail or a Google write, whether clicked on the panel or answered in the card's thread;
-- the approval of a card named in a question panel's answer.
+Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
+- (c) person only: granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled job or scheduled card on (create, `PATCH enabled:true`); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the confirmation of a mail or a Google write (panel or card thread); the approval of a card named in a question panel's answer.
+- (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
+- (a) everything else, with the agent's own token.
 
-The private key SHALL live in the system keychain (a 0600 file in the app data dir where there is none) and SHALL never reach the page or the server. The interface mark alone SHALL NOT pass once a key is enrolled, and an agent credential SHALL never pass, with or without the mark. With no key enrolled (web, headless, a fresh install) the interface mark alone passes, unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`. The refusal SHALL be a 403 saying that only the person can do it, from the app.
+With no key registered (web, headless, fresh install) the interface mark alone passes, unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`. A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
 
-#### Scenario: The interface mark is not enough once the app has a key
-- **GIVEN** the app enrolled its public key
-- **WHEN** a request carries `X-Topics-Action-Origin: interface` and no signature, or a signature made for another path
-- **THEN** a reserved action answers 403, and the same request signed by the app passes
+#### Scenario: The interface mark is not enough once a key is registered
+- **GIVEN** a key is registered
+- **WHEN** a reserved action carries the interface mark and no signature
+- **THEN** it answers 403, and the same request signed by the app passes
 
 #### Scenario: An agent cannot sign
 - **GIVEN** an agent with the daemon token and the interface mark
 - **WHEN** it repeats a request the app signed
 - **THEN** the answer is 403
+
+### Requirement: PERSON-SIG-02 — The signature covers the whole request, once
+
+`X-Topics-Person-Signature` SHALL be an Ed25519 signature over method, path with query, sha256 of the body, timestamp and a nonce, valid for 60 seconds, each nonce once. A refused signature does not spend its nonce.
+
+#### Scenario: Replay or tamper
+- **GIVEN** a signed request
+- **WHEN** it is replayed, or sent with another body, path, query or method
+- **THEN** it answers 403
+
+### Requirement: PERSON-SIG-03 — Paired devices and the server's own channels count as the person
+
+A device paired by the owner (pairing token, no agent credential) and the server's internal calls (digest replies, the board) SHALL pass without the app's signature. A guest, a screen, a node, a revoked or unknown device and any request carrying an agent credential SHALL NOT.
+
+#### Scenario: Phone answers an ok
+- **GIVEN** a key is registered and a paired owner device
+- **WHEN** it sends a reserved action
+- **THEN** it passes; the same with an agent credential answers 403
+
+### Requirement: PERSON-SIG-04 — Registering the key off macOS
+
+Off macOS the first public key registered wins, a different one needs the current key's signature, the file is the owner's alone, and every change is broadcast to the person.
+
+#### Scenario: Agent tries to register
+- **GIVEN** no key
+- **WHEN** a request with an agent credential posts a key
+- **THEN** it is refused
+
+### Requirement: PERSON-SIG-05 — On macOS the key lives in the Keychain, written by the app only
+
+On macOS the server SHALL only read the public key from the Keychain (cached 5 s); `POST /api/person-key` answers 409. A failing Keychain reads as no key (old mark rule); the app shows an alarm when the registered key is not its own.
+
+#### Scenario: Keychain read fails
+- **GIVEN** the keychain tool fails
+- **WHEN** a reserved action arrives with the mark
+- **THEN** compat applies, no half-enrolled state
+
+### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
+
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on.
+
+#### Scenario: Unsigned job
+- **GIVEN** a registered key
+- **WHEN** a job is created asking to be on, with no signature
+- **THEN** it is created off
+
+### Requirement: PERSON-SIG-07 — The direction that does not concede stays open
+
+Revoking a move grant, switching off a job or card or the delegated ok, Annulla on a confirmation and an ok on a card not in review SHALL work with an agent's token.
+
+#### Scenario: Agent switches a job off
+- **GIVEN** a running scheduled job
+- **WHEN** an agent PATCHes `enabled:false`
+- **THEN** it passes
 
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 

@@ -125,6 +125,7 @@ describe("PERSON-SIG-06: the board's reserved controls", () => {
   let router: RouteHandler;
   beforeEach(() => {
     db = setCiPhaseMode(migratedDb(), "before");
+    db.run("ALTER TABLE board_settings ADD COLUMN delegate_sight_ok INTEGER NOT NULL DEFAULT 0"); // the shared test table predates this column
     router = createTasksRouter(makeCtx(db, []), undefined, { listProjectDirs: () => [REPO], scheduledCards: createScheduledCardsService(db) } as never) as RouteHandler;
   });
   const CARD = { text: "Weekly report", status: "todo", labels: [], cron: "0 9 * * 1", timeZone: "UTC" };
