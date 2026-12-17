@@ -12,7 +12,7 @@ import { expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { freePort, PROJECT_ROOT, spawnedServerHostEnv, testTmpDir } from "./helpers";
+import { freePort, PROJECT_ROOT, spawnedServerHostEnv, testTmpDir, waitForSpawnedServer } from "./helpers";
 import { slackMs } from "../helpers/time-slack";
 import { guardAgainstOrphans, registerOrphanRoot, releaseFromOrphanGuard, retireOrphanGuard } from "../helpers/orphan-guard";
 import { removeFinishedTestTmpDirs } from "../setup/test-tmp-dirs";
@@ -91,7 +91,7 @@ function redrawPorts(s: ServerUnderTest): void {
   s.modelProxyPort = freePort();
 }
 
-export async function bootOnce(s: ServerUnderTest): Promise<void> {
+export async function bootOnce(s: ServerUnderTest, opts: { deadlineMs?: number } = {}): Promise<void> {
   s.boots += 1;
   const home = join(s.root, "home");
   const logFd = openSync(join(s.root, `server-${s.boots}.log`), "w");
@@ -140,15 +140,15 @@ export async function bootOnce(s: ServerUnderTest): Promise<void> {
   guardAgainstOrphans({ groupLeaderPid: s.child.pid, root: s.root });
   if (!running.includes(s)) running.push(s);
   const startedAt = Date.now();
-  const until = startedAt + slackMs(90_000);
-  while (Date.now() < until) {
-    if (s.child.exitCode !== null) break;
-    // A probe that never answers (a socket accepted by something that is not
-    // our server, or a server stuck mid-boot) must not outlive the deadline.
-    const res = await fetch(`${base(s)}/api/system/status`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
-    if (res?.ok) return;
-    await Bun.sleep(200);
-  }
+  const bound = await waitForSpawnedServer({
+    child: s.child,
+    topicsHome: join(s.root, "topics-home"),
+    port: s.port,
+    deadlineMs: opts.deadlineMs ?? slackMs(90_000),
+  });
+  // A squatter on the drawn port moved the server to an ephemeral one: every
+  // later call, and every later boot, goes where it really listens.
+  if (bound !== null) { s.port = bound; return; }
   const alive = s.child.exitCode === null;
   throw new Error(`server ${s.name} boot ${s.boots} did not answer (${alive ? "process alive, never answered" : `process exited with ${s.child.exitCode}`}, port ${s.port}, after ${Math.round((Date.now() - startedAt) / 1000)}s)\n${logOf(s)}`);
 }

@@ -65,6 +65,9 @@ function buildSnapshot(s: PaneState, opts: SnapshotOptions) {
     // `?? {}`: uno stato costruito a mano (test, migrazioni) puo' non avere la
     // mappa, e prima ci passava attraverso indenne perche' non veniva letta.
     tombstones: Object.fromEntries(Object.entries(s.tombstones ?? {}).map(([id, m]) => [id, m.at])),
+    tombstoneArchived: Object.fromEntries(
+      Object.entries(s.tombstones ?? {}).filter(([, m]) => m.archivedAt).map(([id, m]) => [id, m.archivedAt]),
+    ),
     tombstoneSeqs: Object.fromEntries(
       Object.entries(s.tombstones ?? {}).filter(([, m]) => m.seq > 0).map(([id, m]) => [id, m.seq]),
     ),

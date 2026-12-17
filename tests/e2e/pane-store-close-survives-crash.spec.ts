@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import { tabFor, closeTabViaX } from "./helpers/multi-client";
 import { createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
-import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -14,23 +13,23 @@ hermetic(test);
  * and push it, instead of hydrating the server's older copy with the tab back.
  */
 test.describe("pane-store-v2 close survives a WebContent crash", () => {
-  test("PANE-STORE-CRASH-01: close with server down 30 s, crash, reopen: tab stays closed", async ({ browser }) => {
+  test("PANE-STORE-CRASH-01: close with server down 30 s, crash, reopen: tab stays closed", async ({ context, request }) => {
     test.setTimeout(120_000);
     test.info().annotations.push({ type: "spec", description: "PANE-STORE-CRASH-01" });
     const stamp = Date.now();
     const keepPane = `browser:e2e-crash-keep-${stamp}`;
 
-    const ctx = await browser.newContext({ baseURL: E2E_BASE });
+    const ctx = context;
     const serverPaneIds = async (): Promise<string[]> => {
-      const res = await ctx.request.get("/api/ui-state/pane-store-v2");
+      const res = await request.get("/api/ui-state/pane-store-v2");
       const body = (await res.json()) as { value?: { panes?: Record<string, unknown> } };
       return Object.keys(body.value?.panes ?? {});
     };
     let closePane = "";
     try {
       // A chat tab, not a browser one: closing a browser tab also reaches the server through other channels.
-      closePane = (await createTopic(ctx.request, `e2e-crash-close-${stamp}`)).id;
-      await resetPaneStore(ctx.request, [keepPane, closePane]);
+      closePane = (await createTopic(request, `e2e-crash-close-${stamp}`)).id;
+      await resetPaneStore(request, [keepPane, closePane]);
       let page = await ctx.newPage();
       // The close also travels to the server as a /ws frame (close-marker): with
       // the server away nothing the page sends reaches it, while it can still
@@ -85,7 +84,7 @@ test.describe("pane-store-v2 close survives a WebContent crash", () => {
       await expect.poll(serverPaneIds, { timeout: 15000 }).not.toContain(closePane);
       expect(await serverPaneIds()).toContain(keepPane);
     } finally {
-      await ctx.close().catch(() => { /* best-effort */ });
+      await ctx.unroute(/\/api\//).catch(() => { /* already removed */ });
     }
   });
 });

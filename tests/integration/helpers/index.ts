@@ -219,6 +219,56 @@ export function freePort(): number {
   return p;
 }
 
+/**
+ * Waits until a spawned `server.ts` answers `GET /api/system/status`, on the
+ * port it ACTUALLY bound, and returns that port.
+ *
+ * `freePort()` releases the number it probed, and another process can take it
+ * before the child binds. If that holder is a foreign HTTP server, the child
+ * does not die: `listenWithSquatterFallback` moves it to an ephemeral port and
+ * records the real one in `<TOPICS_HOME>/daemon-state.json`, as the desktop
+ * expects. A probe that only knocks on the requested port then talks to the
+ * squatter until its deadline, against a healthy server (run 49932626908:
+ * "port 38691 is held by pid ?: listening on 33877 instead", up after 1.8 s,
+ * "did not answer after 90s"). The state file counts only when its pid is this
+ * child: a file left by an earlier boot in the same home must not redirect it.
+ *
+ * Returns null when the child exited or the deadline passed without an answer.
+ */
+export async function waitForSpawnedServer(opts: {
+  child: { pid: number; exitCode: number | null };
+  topicsHome: string;
+  port: number;
+  deadlineMs: number;
+  probeTimeoutMs?: number;
+  intervalMs?: number;
+}): Promise<number | null> {
+  const until = Date.now() + opts.deadlineMs;
+  const statePath = path.join(opts.topicsHome, "daemon-state.json");
+  while (Date.now() < until) {
+    if (opts.child.exitCode !== null) return null;
+    const port = boundPortOf(statePath, opts.child.pid) ?? opts.port;
+    // A probe that never answers (a socket accepted by something that is not
+    // our server, or a server stuck mid-boot) must not outlive the deadline.
+    const res = await fetch(`http://127.0.0.1:${port}/api/system/status`, {
+      signal: AbortSignal.timeout(opts.probeTimeoutMs ?? 3000),
+    }).catch(() => null);
+    if (res?.ok) return port;
+    await Bun.sleep(opts.intervalMs ?? 200);
+  }
+  return null;
+}
+
+/** The port recorded in a daemon state file written by `pid`, or null. */
+function boundPortOf(statePath: string, pid: number): number | null {
+  try {
+    const state = JSON.parse(fs.readFileSync(statePath, "utf8")) as { pid?: unknown; port?: unknown };
+    return state.pid === pid && typeof state.port === "number" && state.port > 0 ? state.port : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface RealServer {
   port: number;
   baseUrl: string;
@@ -300,23 +350,16 @@ export async function spawnRealServer(root: string): Promise<RealServer> {
   // booting is how the orphans of card 617a7a68 were born.
   guardAgainstOrphans({ groupLeaderPid: child.pid, root });
 
-  const baseUrl = `http://127.0.0.1:${port}`;
   // 60 s of readiness polling, not 15: under a loaded fleet (measured at load
   // 25 on 12 cores) the child needs well past fifteen seconds to answer, and a
   // ceiling that expires there reports the machine instead of the code.
-  for (let i = 0; i < 1200; i++) {
-    if (child.exitCode !== null) break;
-    try {
-      const res = await fetch(`${baseUrl}/api/system/status`);
-      if (res.ok) {
-        return {
-          port,
-          baseUrl,
-          async stop() { await stopSpawnedServer(child); },
-        };
-      }
-    } catch { /* not listening yet */ }
-    await new Promise((r) => setTimeout(r, 50));
+  const bound = await waitForSpawnedServer({ child, topicsHome, port, deadlineMs: 60_000, intervalMs: 50 });
+  if (bound !== null) {
+    return {
+      port: bound,
+      baseUrl: `http://127.0.0.1:${bound}`,
+      async stop() { await stopSpawnedServer(child); },
+    };
   }
   try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
   child.kill("SIGKILL");
