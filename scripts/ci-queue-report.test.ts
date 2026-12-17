@@ -53,13 +53,14 @@ describe("ci-queue-report", () => {
     expect(barFailures(drained)).toEqual([]);
   });
 
-  test("the verdict gates at 15 min; 3 min is a target, printed with its gap and not gating", () => {
+  test("the verdict gates at 3 min and the target line prints the gap", () => {
     // 17/12: wait p50 0.1 min, verdict p50 10.1 min. The jobs running in sequence are the whole verdict.
     const r = report([run(1, "success")], [job(1, 0, 0.1, 1.3), job(1, 1.3, 1.4, 7.5), job(1, 7.5, 7.5, 10.1)], 1);
-    expect(barFailures(r)).toEqual([]);
+    expect(barFailures(r)).toEqual(["PR verdict p50 10.1 min > 3"]);
     expect(targetLine(r)).toBe("TARGET: PR verdict p50 10.1 min, target 3 min, 7.1 min over");
-    expect(barFailures(report([run(1, "success")], [job(1, 0, 0.1, 15.2)], 1))).toEqual(["PR verdict p50 15.2 min > 15"]);
-    expect(targetLine(report([run(1, "success")], [job(1, 0, 0.1, 2.8)], 1))).toBe("TARGET: PR verdict p50 2.8 min, target 3 min, met");
+    const met = report([run(1, "success")], [job(1, 0, 0.1, 2.8)], 1);
+    expect(targetLine(met)).toBe("TARGET: PR verdict p50 2.8 min, target 3 min, met");
+    expect(barFailures(met)).toEqual([]);
   });
 
   test("the PR path says which job ends last, matrix legs and shards counted as one job", () => {

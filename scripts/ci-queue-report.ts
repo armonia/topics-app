@@ -105,14 +105,11 @@ export function report(runs: Run[], jobs: Job[], hours: number): Report {
 }
 
 /**
- * The bar every CI speed change is measured against. The waits were sized in ci-elastic-capacity for the
- * capacity Attilio chose on 10/12 (GitHub's free slots, the Hetzner node and his PC, nothing paid): a queue
- * that drains between bursts. The verdict gate is the alarm's 15 min (was 25). 3 min is the target of card
- * e76100eb, measured and printed but not gating: the PR path cannot reach it as built (17/12, 6 h: changes
- * ends at 1.4 min, gates runs 3.5 min after it, a unit shard 4.1 min), so it takes shorter jobs, not a
- * tighter number here.
+ * The bar every CI speed change is measured against. The verdict gate is the 3 min of card e76100eb
+ * (17/12, 6 h: the PR path sits at 11 min as built: changes ends at 1.4 min, gates runs 3.5 min after it,
+ * a unit shard 4.1 min), so the bar stays red until the jobs get shorter; ALARM below is the 15 min tripwire.
  */
-export const BAR_VERDICT_P50_MIN = 15;
+export const BAR_VERDICT_P50_MIN = 3;
 export const TARGET_VERDICT_P50_MIN = 3;
 export function targetLine(r: Report): string {
   if (r.prVerdictP50 === null) return `TARGET: PR verdict p50 not measured (target ${TARGET_VERDICT_P50_MIN} min)`;
