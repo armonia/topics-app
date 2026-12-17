@@ -2248,6 +2248,8 @@ const IT: Dict = {
   'board.card.subtasksToApprove': '{n} da approvare',
   'board.card.subtasksToApproveTitle': 'Sottotask in review che aspettano te: {n}',
   'board.card.liveWeightTitle': 'Memoria occupata ora dai processi di questa card; picco visto: {peak}',
+  'board.checkQueue.chip': '{waiting} check in coda · {mem}',
+  'board.checkQueue.title': 'Check pesanti in attesa di un posto; in esecuzione ora: {running}',
   'board.card.lastUpdate': 'Ultimo aggiornamento: {when}',
   'board.card.openParentNamedTitle': 'Apri la scheda del padre: {title}',
   'board.card.parent': 'padre',

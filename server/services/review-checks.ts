@@ -32,8 +32,9 @@ import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../../shared/test-time
 import { cpus, loadavg } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/card-memory-peaks";
+import { cardObservedPeakGB, measuredCardPeaksGB, recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/card-memory-peaks";
 import { dropCardUsage, sampleCardUsage } from "../lib/card-resource-sampler";
+import { checkRoute } from "../lib/heavy-check-queue";
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
@@ -493,14 +494,17 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   const roundStartedAt = Date.now();
   try {
   for (const [i, check] of checks.entries()) {
-    const released = await waitForMemory(check.name);
+    // A heavy check goes to the remote side when it can: the card waits for the verdict without
+    // taking a local memory seat. Without a remote, or light enough, it runs here as before.
+    const route = checkRoute(check.cmd, { cardPeakGB: opts.taskId ? cardObservedPeakGB(opts.taskId) : null, peaksGB: measuredCardPeaksGB() });
+    const released = route.place === "remote" ? () => {} : await waitForMemory(check.name);
     let run: CheckRun;
     try {
       throwIfStopping();
       throwIfInterrupted(opts.taskId);
       if (opts.signal?.aborted) break;
       run = await exec(check, {
-        cwd: opts.cwd, timeoutMs, signal: opts.signal, env, taskId: opts.taskId,
+        cwd: opts.cwd, timeoutMs, signal: opts.signal, env: { ...env, ...route.env }, taskId: opts.taskId,
         roundStartedAt, commit: opts.commit,
         sampleTreeKB: opts.sampleTreeKB, treeSampleMs: opts.treeSampleMs, onTreeKB,
       });

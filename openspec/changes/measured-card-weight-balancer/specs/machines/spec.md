@@ -79,3 +79,8 @@ Un check SHALL girare in locale solo se il picco misurato della sua card sta sot
 - **GIVEN** due check in attesa e uno in corso
 - **WHEN** si legge il peso della coda
 - **THEN** conta due in attesa, uno in corso e la memoria dei picchi delle loro card
+
+#### Scenario: la coda si vede in board
+- **GIVEN** due check in attesa
+- **WHEN** si guarda la colonna In progress
+- **THEN** un chip mostra i check in coda e la memoria che prenderebbero

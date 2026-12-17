@@ -1,6 +1,6 @@
-/** @covers MACHINE-38 */
+/** @covers MACHINE-38 MACHINE-41 */
 import { describe, it, expect } from 'bun:test';
-import { cardWeightLabel } from './cardWeightLabel';
+import { cardWeightLabel, checkQueueLabel } from './cardWeightLabel';
 
 describe('cardWeightLabel', () => {
   it('shows the measured weight of the card and its peak', () => {
@@ -10,5 +10,12 @@ describe('cardWeightLabel', () => {
   it('says nothing while the card is unmeasured', () => {
     expect(cardWeightLabel([], 'a')).toBeNull();
     expect(cardWeightLabel(undefined, 'a')).toBeNull();
+  });
+});
+
+describe('checkQueueLabel', () => {
+  it('names the waiting checks and their memory, and hides an empty queue', () => {
+    expect(checkQueueLabel({ waiting: 2, running: 1, waitingMemMB: 2400 })).toEqual({ waiting: 2, running: 1, mem: '2.4 GB' });
+    expect(checkQueueLabel({ waiting: 0, running: 1, waitingMemMB: 0 })).toBeNull();
   });
 });

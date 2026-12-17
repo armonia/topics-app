@@ -56,3 +56,27 @@ export function checkQueueSnapshot(peakOf: (taskId: string) => number | null, ru
   }
   return { waiting, running, waitingMemMB: Math.round(mem) };
 }
+
+/** Commands that run the unit suite, the e2e suite or a build: the ones worth keeping off the machine in use. */
+const HEAVY_CHECK = /\b(test|tests|e2e|build|vitest|playwright)\b/i;
+export function isHeavyCheck(cmd: string): boolean {
+  return !cmd.startsWith("github-ci:") && HEAVY_CHECK.test(cmd);
+}
+
+/**
+ * Where one check of a round runs and what it needs from this machine.
+ * `remote`: the command goes through the offload adapter that the test scripts
+ * already use (no local memory wait, the card only waits). `local`: heavy but
+ * light enough, forced local so the scripts do not send it away.
+ */
+export function checkRoute(
+  cmd: string,
+  i: { cardPeakGB: number | null; peaksGB: readonly number[]; env?: Record<string, string | undefined>; which?: (bin: string) => string | null },
+): { place: CheckPlacement; env: Record<string, string> } {
+  if (!isHeavyCheck(cmd)) return { place: "local", env: {} };
+  const env = i.env ?? process.env;
+  const which = i.which ?? Bun.which;
+  const remoteAvailable = !env.CI && env.TOPICS_TEST_LOCAL !== "1" && !!which(env.OFFLOAD_BIN || "offload");
+  const place = placeCheck({ cardPeakGB: i.cardPeakGB, thresholdGB: localCheckThresholdGB(i.peaksGB), remoteAvailable });
+  return { place, env: place === "local" ? { TOPICS_TEST_LOCAL: "1" } : {} };
+}
