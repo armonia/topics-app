@@ -30,7 +30,7 @@ import { unwatchProjectFiles } from "../file-watcher";
 import { existsSync, statSync, readFileSync, realpathSync } from "node:fs";
 import { extname, join } from "node:path";
 import { resolveProjectIcon, ICON_CONTENT_TYPE } from "../lib/project-icon";
-import { knownProjectDirs } from "../services/known-project-dirs";
+import { knownProjectDirs, topicProjectPathsOf } from "../services/known-project-dirs";
 import { createProjectIconWatch } from "../services/project-icon-watch";
 import { isInsideDir } from "../lib/path-containment";
 import { canonicalProjectFor } from "../services/project-path-resolver";
@@ -140,21 +140,35 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
    * rebuilds it before denying, so the cache can only confirm, never
    * crystallise a denial (rationale at the GET route below).
    */
-  const iconAllowedDirs = (fresh: boolean): Set<string> => {
+  const iconAllowLookup = (fresh: boolean): { dirs: Set<string>; rebuilt: boolean } => {
     const now = Date.now();
-    if (!fresh && iconAllowCache && iconAllowCache.db === ctx.db && now - iconAllowCache.at < ICON_ALLOW_TTL_MS) return iconAllowCache.dirs;
+    if (!fresh && iconAllowCache && iconAllowCache.db === ctx.db && now - iconAllowCache.at < ICON_ALLOW_TTL_MS) return { dirs: iconAllowCache.dirs, rebuilt: false };
     const dirs = knownProjectDirs({
       db: ctx.db,
       loadTopics: ctx.loadTopics,
       worktreeStore: ctx.worktreeStore,
       projectStore,
       workspaceDir: join(ctx.APP_DATA_DIR, "workspace"),
+      // The distinct paths in SQL, not every topic hydrated with its relations
+      // (~470 ms on the production database, `known-project-dirs.ts`): the
+      // file routes already read it this way.
+      topicProjectPaths: () => topicProjectPathsOf(ctx.db as never),
     });
     iconAllowCache = { at: now, dirs, db: ctx.db };
-    return dirs;
+    return { dirs, rebuilt: true };
   };
-  const iconDirAllowed = (realDir: string): boolean =>
-    iconAllowedDirs(false).has(realDir) || iconAllowedDirs(true).has(realDir);
+  const iconAllowedDirs = (fresh: boolean): Set<string> => iconAllowLookup(fresh).dirs;
+  /**
+   * A miss rebuilds before denying, but never twice in one question: when the
+   * cache had expired, the first lookup already rebuilt it, and a second
+   * rebuild a microsecond later reads the same rows (`[LAG]` 16/12/2026: the
+   * icon routes paid two allowlist rebuilds per stale miss).
+   */
+  const iconDirAllowed = (realDir: string): boolean => {
+    const first = iconAllowLookup(false);
+    if (first.dirs.has(realDir)) return true;
+    return !first.rebuilt && iconAllowedDirs(true).has(realDir);
+  };
 
   /**
    * Chi sta chiedendo, tradotto nella forma che la regola di visibilità legge
@@ -339,8 +353,13 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       const versions: Record<string, string | null> = {};
       // A miss rebuilds the allowlist ONCE per request: forty folders it does
       // not know must not cost forty rebuilds, at every reconnect and focus.
+      // A stale cache rebuilt by the first lookup counts as that one rebuild.
       let rebuilt: Set<string> | null = null;
-      const allowed = (realDir: string) => iconAllowedDirs(false).has(realDir) || (rebuilt ??= iconAllowedDirs(true)).has(realDir);
+      const allowed = (realDir: string) => {
+        const first = iconAllowLookup(false);
+        if (first.rebuilt) rebuilt = first.dirs;
+        return first.dirs.has(realDir) || (rebuilt ??= iconAllowedDirs(true)).has(realDir);
+      };
       for (const p of paths) {
         let realDir: string;
         try {
