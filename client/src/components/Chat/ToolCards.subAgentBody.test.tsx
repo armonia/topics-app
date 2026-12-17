@@ -51,7 +51,8 @@ describe('sub-agent card body', () => {
       result: 'ok',
     } as ToolCallDetail;
     const html = render(detail, false);
-    expect(html).not.toMatch(/\bborder/);
+    // The left rule is the timeline line of the actions (CHAT-USAB-07), the only border allowed.
+    expect(html.replace('border-l border-app-border/60', '')).not.toMatch(/\bborder/);
     expect(html).not.toContain('tool-card-code');
     expect(html).toContain('data-testid="sub-agent-result"');
   });

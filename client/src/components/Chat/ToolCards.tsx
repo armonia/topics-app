@@ -40,6 +40,7 @@ import { LaunchedProcessTail, LiveShellTail } from './LiveShellTail';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { liveShellTail } from './runningShellTail';
 import { subAgentBodyDescription } from './toolDetail';
+import { friendlyModelLabel } from '../../lib/modelLabel';
 
 // ── Shell ───────────────────────────────────────────────────────────────────
 
@@ -284,7 +285,9 @@ export function TodoCard({ items }: { items: Array<{ content: string; status: 'p
 
 // ── Sub-agent (Task) ────────────────────────────────────────────────────────
 
-export function SubAgentCard({ actions, result, isRunning, isError, description }: {
+export function SubAgentCard({ actions, result, isRunning, isError, description, model }: {
+  /** The model the sub-agent runs on, as a readable label (CHAT-USAB-07). */
+  model?: string;
   actions: Array<{ index: number; toolName: string; summary?: string; status?: 'running' | 'success' | 'error' }>;
   result?: string;
   /** Full task description: the row shows it cut to one line. */
@@ -309,6 +312,7 @@ export function SubAgentCard({ actions, result, isRunning, isError, description 
       {description && (
         <div data-testid="sub-agent-description" className="text-compact text-app-text whitespace-pre-wrap break-words">{description}</div>
       )}
+      {model && <div data-testid="sub-agent-model" className="text-mini text-app-text-muted">{model}</div>}
       {actions.length === 0 ? (
         // Nothing to say, no line: an empty div would still take its gap.
         (isRunning || !(result || isError)) && (
@@ -323,7 +327,7 @@ export function SubAgentCard({ actions, result, isRunning, isError, description 
           </div>
           {/* No box and no tint: the sub-agent body flows in the transcript
               like chat text, under the row. */}
-          <ul className="space-y-0.5 max-h-72 overflow-auto">
+          <ul data-testid="sub-agent-timeline" className="space-y-0.5 max-h-72 overflow-auto border-l border-app-border/60 pl-2">
             {actions.map((a) => (
               <li key={a.index} className="flex items-start gap-2 text-mini font-mono leading-snug">
                 {/* `w-6`: al decimo passo «10.» non ci stava più in `w-4` e
@@ -731,7 +735,7 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
     case 'sub_agent':
       // Topics' `spawn_agent`: a child with a pane, a live state and results of its own.
       if (detail.via === 'spawn_agent') return <SpawnAgentCard detail={detail} sessionKey={sessionKey} isRunning={isRunning} isError={isError} error={error} />;
-      return <SubAgentCard actions={detail.actions} result={detail.result} isRunning={isRunning} isError={isError} description={subAgentBodyDescription(detail, !!summaryCut)} />;
+      return <SubAgentCard actions={detail.actions} result={detail.result} isRunning={isRunning} isError={isError} description={subAgentBodyDescription(detail, !!summaryCut)} model={detail.model ? friendlyModelLabel(detail.model) : undefined} />;
     case 'task_card':
       return <TaskToolCard detail={detail} isRunning={isRunning} isError={isError} error={error} />;
     case 'plan':
