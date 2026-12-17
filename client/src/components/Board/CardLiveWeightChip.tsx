@@ -9,7 +9,7 @@ export function CardLiveWeightChip({ taskId }: { taskId: string }) {
   const tr = useT();
   const w = useCardLiveWeight(taskId);
   if (!w) return null;
-  const disk = fmtRate(w.diskBps);
+  const disk = fmtRate(w.diskBytesPerSec);
   const title = tr('board.liveWeight.title', {
     mem: fmtMem(w.memMB),
     peak: fmtMem(w.peakMB),

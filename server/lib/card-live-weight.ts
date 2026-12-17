@@ -37,7 +37,7 @@ export interface CardLoadSample {
   pids: readonly number[];
 }
 
-import type { CardLiveWeight, SamplingCost } from "../../shared/board";
+import type { CardLiveWeight, SamplingCost } from "../../shared/card-live-weight";
 export type { CardLiveWeight, SamplingCost };
 
 /** A finished card is still readable for this long: the dispatcher may close its run after the card left the table. */
@@ -72,11 +72,11 @@ export const procDiskBytes: (pid: number) => number | null = (() => {
     const lib = dlopen("/usr/lib/libSystem.dylib", {
       proc_pid_rusage: { args: [FFIType.i32, FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
     });
-    const buf = new BigUint64Array(64);
-    const view = new DataView(buf.buffer);
+    const buffer = new BigUint64Array(64);
+    const view = new DataView(buffer.buffer);
     return (pid: number): number | null => {
       try {
-        if (lib.symbols.proc_pid_rusage(pid, 2, buf) !== 0) return null;
+        if (lib.symbols.proc_pid_rusage(pid, 2, buffer) !== 0) return null;
         return Number(view.getBigUint64(144, true) + view.getBigUint64(152, true));
       } catch { return null; }
     };
@@ -111,14 +111,14 @@ export function createCardLiveWeights(deps: {
       for (const s of samples) {
         if (!s.taskId || !Number.isFinite(s.memMB) || s.memMB < 0) continue;
         seen.add(s.taskId);
-        let diskBps: number | null = null;
+        let diskBytesPerSec: number | null = null;
         for (const pid of s.pids) {
           const bytes = diskBytes(pid);
           if (bytes === null) continue;
           nextDisk.set(pid, { bytes, at });
           const before = prevDisk.get(pid);
           if (!before || at <= before.at || bytes < before.bytes) continue;
-          diskBps = (diskBps ?? 0) + ((bytes - before.bytes) * 1000) / (at - before.at);
+          diskBytesPerSec = (diskBytesPerSec ?? 0) + ((bytes - before.bytes) * 1000) / (at - before.at);
         }
         const old = live.get(s.taskId) ?? finished.get(s.taskId);
         finished.delete(s.taskId);
@@ -128,8 +128,8 @@ export function createCardLiveWeights(deps: {
           peakMB: Math.max(old?.peakMB ?? 0, s.memMB),
           cpuPct: s.cpuPct,
           peakCpuPct: max(old?.peakCpuPct ?? null, s.cpuPct),
-          diskBps: diskBps === null ? null : Math.round(diskBps),
-          peakDiskBps: max(old?.peakDiskBps ?? null, diskBps === null ? null : Math.round(diskBps)),
+          diskBytesPerSec: diskBytesPerSec === null ? null : Math.round(diskBytesPerSec),
+          peakDiskBytesPerSec: max(old?.peakDiskBytesPerSec ?? null, diskBytesPerSec === null ? null : Math.round(diskBytesPerSec)),
           samples: (old?.samples ?? 0) + 1,
           at,
         });

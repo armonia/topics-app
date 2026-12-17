@@ -2,13 +2,13 @@
  * THE LIVE WEIGHT OF THE CARDS IN FLIGHT, one poll for the whole board.
  *
  * Every card row and the load gauge read the same answer of
- * `/api/dispatch/live-weights`: a single read every 10 s (the server samples on
+ * `/api/usage/live-weights`: a single read every 10 s (the server samples on
  * that beat) while at least one reader is mounted and the page is visible.
  */
 import { useSyncExternalStore } from 'react';
 import { apiFetch } from '../lib/shell/net';
 import { startVisibleInterval } from './documentVisibility';
-import type { CardLiveWeight, CardLiveWeightsAnswer } from '../../../shared/board';
+import type { CardLiveWeight, CardLiveWeightsAnswer } from '../../../shared/card-live-weight';
 
 const POLL_MS = 10_000;
 
@@ -28,7 +28,7 @@ export function readLiveWeights(raw: unknown): CardLiveWeightsAnswer | null {
 
 async function read(): Promise<void> {
   try {
-    const res = await apiFetch('/api/dispatch/live-weights');
+    const res = await apiFetch('/api/usage/live-weights');
     if (!res.ok) return;
     const next = readLiveWeights(await res.json());
     if (!next) return;

@@ -3,7 +3,7 @@
  * this machine, measured, on its own row; the load gauge says the sum.
  *
  * The live weights are served through `page.route` on
- * `/api/dispatch/live-weights` (the server samples them on the dispatcher's
+ * `/api/usage/live-weights` (the server samples them on the dispatcher's
  * beat from the real process table; here the reading is fixed so the words are
  * exact). The row's chip and the gauge's "Details" line are both read, and the
  * row is screenshotted for the card's preview.
@@ -81,12 +81,12 @@ test.describe("The live weight of a card in progress", () => {
     const moved = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/tasks/${task.id}`, { data: { status: "in_progress" } });
     expect(moved.ok()).toBe(true);
 
-    await page.route((url) => url.pathname === "/api/dispatch/live-weights", (route) =>
+    await page.route((url) => url.pathname === "/api/usage/live-weights", (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          cards: [{ taskId: task.id, memMB: 587, peakMB: 640, cpuPct: 2.34, peakCpuPct: 9, diskBps: 2048, peakDiskBps: 4096, samples: 12, at: Date.now() }],
+          cards: [{ taskId: task.id, memMB: 587, peakMB: 640, cpuPct: 2.34, peakCpuPct: 9, diskBytesPerSec: 2048, peakDiskBytesPerSec: 4096, samples: 12, at: Date.now() }],
           cost: { samples: 12, cpuMsPerSample: 4.2, coreSharePct: 0.042, machinePct: 0.003 },
           intervalMs: 10_000,
         }),

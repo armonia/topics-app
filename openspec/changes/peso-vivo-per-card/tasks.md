@@ -14,6 +14,6 @@
 - [x] 3.3 Sonda ps prima e durante (`scripts/heavy-check-queue-probe.ts`)
 
 ## 4. Board
-- [x] 4.1 `GET /api/dispatch/live-weights`
+- [x] 4.1 `GET /api/usage/live-weights`
 - [x] 4.2 Chip sulla riga della card e somma nei dettagli del carico
 - [x] 4.3 Spec e2e (`tests/e2e/board-card-live-weight.spec.ts`)

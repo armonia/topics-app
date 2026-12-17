@@ -29,15 +29,15 @@ describe("card live weights", () => {
   it("disk is a rate from the per-pid counter deltas; unknown counters read null, never zero", () => {
     const { l, disk, tick } = ledger({ 10: 1_000, 11: 5_000 });
     l.record([{ taskId: "a", memMB: 100, cpuPct: null, pids: [10, 11] }]);
-    expect(l.get("a")!.diskBps).toBeNull();
+    expect(l.get("a")!.diskBytesPerSec).toBeNull();
     tick(2_000);
     disk[10] = 3_000; disk[11] = 9_000;
     l.record([{ taskId: "a", memMB: 100, cpuPct: null, pids: [10, 11] }]);
-    expect(l.get("a")!.diskBps).toBe(3_000);
+    expect(l.get("a")!.diskBytesPerSec).toBe(3_000);
     const { l: blind } = ledger();
     blind.record([{ taskId: "b", memMB: 100, cpuPct: null, pids: [1] }]);
     blind.record([{ taskId: "b", memMB: 100, cpuPct: null, pids: [1] }]);
-    expect(blind.get("b")!.diskBps).toBeNull();
+    expect(blind.get("b")!.diskBytesPerSec).toBeNull();
   });
 
   it("a card that left the table stays readable for a while, then is forgotten", () => {

@@ -3,13 +3,13 @@
  *
  * @covers MACHINE-41
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { fmtCostPct, fmtMem, fmtRate, liveWeightLabel, liveWeightTotal } from './liveWeight';
 import { readLiveWeights } from '../../state/cardLiveWeights';
-import type { CardLiveWeight } from '../../../../shared/board';
+import type { CardLiveWeight } from '../../../../shared/card-live-weight';
 
 const card = (taskId: string, memMB: number, cpuPct: number | null): CardLiveWeight => ({
-  taskId, memMB, peakMB: memMB + 100, cpuPct, peakCpuPct: cpuPct, diskBps: null, peakDiskBps: null, samples: 3, at: 1,
+  taskId, memMB, peakMB: memMB + 100, cpuPct, peakCpuPct: cpuPct, diskBytesPerSec: null, peakDiskBytesPerSec: null, samples: 3, at: 1,
 });
 
 describe('live weight on the board', () => {

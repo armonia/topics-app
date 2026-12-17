@@ -66,7 +66,7 @@ MISURA: `bun test server/services/review-checks.heavy-queue.test.ts` green; `bun
 
 ### Requirement: MACHINE-41 - The live weight is visible on the row of every card in progress and in the board's load gauge
 
-`GET /api/dispatch/live-weights` SHALL return the cards measured on the last beat and the sampling cost. Each card in progress SHALL show its memory and CPU on its row (peak and disk in the tooltip), from one poll shared by the whole board. The load gauge's details SHALL show the sum over the cards in flight and the sampling cost, never a misleading "0.00%".
+`GET /api/usage/live-weights` SHALL return the cards measured on the last beat and the sampling cost. Each card in progress SHALL show its memory and CPU on its row (peak and disk in the tooltip), from one poll shared by the whole board. The load gauge's details SHALL show the sum over the cards in flight and the sampling cost, never a misleading "0.00%".
 
 MISURA: `vitest run client/src/components/Board/liveWeight.test.ts` green; `tests/e2e/board-card-live-weight.spec.ts` on the CI.
 

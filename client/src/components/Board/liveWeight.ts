@@ -1,5 +1,5 @@
 /** How a card's live weight is written on the board: short, in the unit that reads at a glance. */
-import type { CardLiveWeight, CardLiveWeightsAnswer } from '../../../../shared/board';
+import type { CardLiveWeight, CardLiveWeightsAnswer } from '../../../../shared/card-live-weight';
 
 /** 420 MB, 1.2 GB. */
 export function fmtMem(mb: number): string {
@@ -8,11 +8,11 @@ export function fmtMem(mb: number): string {
 }
 
 /** 0 B/s, 340 KB/s, 12 MB/s. */
-export function fmtRate(bps: number | null): string | null {
-  if (bps == null || !Number.isFinite(bps) || bps < 0) return null;
-  if (bps < 1024) return `${Math.round(bps)} B/s`;
-  if (bps < 1024 * 1024) return `${Math.round(bps / 1024)} KB/s`;
-  return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
+export function fmtRate(bytesPerSec: number | null): string | null {
+  if (bytesPerSec == null || !Number.isFinite(bytesPerSec) || bytesPerSec < 0) return null;
+  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`;
+  if (bytesPerSec < 1024 * 1024) return `${Math.round(bytesPerSec / 1024)} KB/s`;
+  return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
 }
 
 /** The chip's words: memory, and the CPU when it was measured. */
