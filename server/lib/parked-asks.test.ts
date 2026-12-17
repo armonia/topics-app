@@ -11,7 +11,7 @@
  */
 import { test, expect, describe } from "bun:test";
 import { Database } from "bun:sqlite";
-import { sessionsParkedOnQuestion, chatsParkedOnQuestion } from "./parked-asks";
+import { sessionsParkedOnQuestion, chatsParkedOnQuestion, PARKED_ROW_CACHE_MS } from "./parked-asks";
 
 const NOW = 1_800_000_000_000;
 const ASK_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -248,5 +248,56 @@ describe("chatsParkedOnQuestion - between two full passes only what can change i
     expect(chatsParkedOnQuestion(reader, identity, opts)).toEqual(["topic:gone"]);
     db.run(`DELETE FROM messages WHERE id = 'gone'`);
     expect(chatsParkedOnQuestion(reader, identity, { ...opts, now: now + 1_000 })).toEqual([]);
+  });
+});
+
+describe("chatsParkedOnQuestion - the periodic full pass does not decode every settled row again", () => {
+  const identity = (v: unknown) => (typeof v === "string" ? v : null);
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  /**
+   * [LAG] profile 2026-12-16 (`whatIsStillWorking` -> `chatsParkedOnQuestion`,
+   * keep-awake tick and vacuum gate): every PARKED_ROW_CACHE_MS the full pass
+   * threw away every verdict and decoded two days of blobs again, synchronously.
+   */
+  test("a full pass after PARKED_ROW_CACHE_MS decodes only waiting and recent rows", () => {
+    const db = new Database(":memory:");
+    db.run(`CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, tool_calls TEXT, blocks TEXT, partial INTEGER DEFAULT 0, timestamp TEXT)`);
+    db.run(`CREATE TABLE topics (session_key TEXT, archived INTEGER)`);
+    const now = Date.now();
+    const insert = db.prepare(`INSERT INTO messages (id, session_key, tool_calls, timestamp) VALUES (?, ?, ?, ?)`);
+    for (let i = 0; i < 300; i++) insert.run(`old${i}`, `topic:o${i}`, toolCalls("success", now - 5 * 3_600_000), iso(now - 5 * 3_600_000));
+    insert.run("ask", "topic:asker", toolCalls("waiting_for_input", now - 5 * 3_600_000), iso(now - 5 * 3_600_000));
+    insert.run("fresh", "topic:fresh", toolCalls("success", now - 60_000), iso(now - 60_000));
+    let decodes = 0;
+    const counting = (v: unknown) => { decodes++; return identity(v); };
+    const opts = { now, ttlMs: ASK_LIFETIME_MS, fastPathKeys: [] };
+
+    expect(chatsParkedOnQuestion(db, counting, opts)).toEqual(["topic:asker"]);
+    // Two columns per row decoded on the first pass.
+    expect(decodes).toBe(302 * 2);
+
+    decodes = 0;
+    const later = now + PARKED_ROW_CACHE_MS + 1_000;
+    expect(chatsParkedOnQuestion(db, counting, { ...opts, now: later })).toEqual(["topic:asker"]);
+    // Only the waiting row and the recent one, not the 300 settled ones.
+    expect(decodes).toBe(2 * 2);
+  });
+
+  test("the full pass still sees a same-length answer on a waiting row", () => {
+    const db = new Database(":memory:");
+    db.run(`CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, tool_calls TEXT, blocks TEXT, partial INTEGER DEFAULT 0, timestamp TEXT)`);
+    db.run(`CREATE TABLE topics (session_key TEXT, archived INTEGER)`);
+    const now = Date.now();
+    const waiting = toolCalls("waiting_for_input", now - 5 * 3_600_000);
+    // Same byte length, different status: the case only the full pass catches.
+    const answered = waiting.replace("waiting_for_input", "success__________________".slice(0, "waiting_for_input".length));
+    expect(answered.length).toBe(waiting.length);
+    db.prepare(`INSERT INTO messages (id, session_key, tool_calls, timestamp) VALUES (?, ?, ?, ?)`)
+      .run("ask", "topic:asker", waiting, iso(now - 5 * 3_600_000));
+    const opts = { now, ttlMs: ASK_LIFETIME_MS, fastPathKeys: [] };
+    expect(chatsParkedOnQuestion(db, identity, opts)).toEqual(["topic:asker"]);
+    db.prepare(`UPDATE messages SET tool_calls = ? WHERE id = 'ask'`).run(answered);
+    expect(chatsParkedOnQuestion(db, identity, { ...opts, now: now + PARKED_ROW_CACHE_MS + 1_000 })).toEqual([]);
   });
 });

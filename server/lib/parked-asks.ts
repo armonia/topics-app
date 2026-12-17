@@ -96,7 +96,9 @@ export interface AskRowReader {
  * the record header without touching the blob pages. A row whose tool calls
  * change (a question asked, answered, a tool finishing) changes its blob, and
  * the blob changes its length in practice; a full rescan every
- * `PARKED_ROW_CACHE_MS` bounds the rare same-length change anyway.
+ * `PARKED_ROW_CACHE_MS` bounds the rare same-length change anyway, on the rows
+ * where it can matter (still waiting, or written in the last
+ * `PARKED_RECENT_MS`).
  * `startedAt` is `null` when the row holds no waiting question and `"now"`
  * when it holds one without a timestamp (read as "just opened", see below).
  */
@@ -147,10 +149,23 @@ export function chatsParkedOnQuestion(
   try {
     let cache = rowVerdicts.get(db);
     const full = !cache || opts.now - cache.at >= PARKED_ROW_CACHE_MS || opts.now < cache.at;
+    // THE FULL PASS RE-WALKS, IT DOES NOT RE-DECODE EVERYTHING. It used to drop
+    // every verdict and decode two days of zstd blobs again (~7k rows) every
+    // PARKED_ROW_CACHE_MS, synchronously: under CPU contention that single call
+    // stalled the loop past a second from the keep-awake tick and the vacuum's
+    // gate ([LAG] profile `whatIsStillWorking` -> `chatsParkedOnQuestion`,
+    // 2026-12-16, load1 6-63). Its job is to bound a same-length change, and the
+    // only rows where such a change can flip the answer are the ones still
+    // waiting (an answer) and the recent ones (a question written on a row still
+    // streaming). Those are decoded again; a settled old row whose blob length
+    // did not move keeps its verdict.
+    let settled: Map<number, RowVerdict> | null = null;
     if (full || !cache) {
+      settled = cache && opts.now >= cache.at ? cache.rows : null;
       cache = { at: opts.now, maxId: 0, rows: new Map() };
       rowVerdicts.set(db, cache);
     }
+    const recentCut = new Date(opts.now - PARKED_RECENT_MS).toISOString();
     const cols = `rowid AS id, session_key, timestamp AS ts, length(tool_calls) AS lt, length(blocks) AS lb`;
     const blobs = `(tool_calls IS NOT NULL OR blocks IS NOT NULL)`;
     type Head = { id: number; session_key: string | null; ts?: string | null; lt: number | null; lb: number | null };
@@ -162,9 +177,8 @@ export function chatsParkedOnQuestion(
     if (full) {
       heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE timestamp >= date('now', '-2 days') AND ${blobs}`).iterate() as Iterable<Head>);
     } else {
-      const recent = new Date(opts.now - PARKED_RECENT_MS).toISOString();
       heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE rowid > ? AND ${blobs}`).iterate(cache.maxId) as Iterable<Head>);
-      heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE timestamp >= ? AND ${blobs}`).iterate(recent) as Iterable<Head>);
+      heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE timestamp >= ? AND ${blobs}`).iterate(recentCut) as Iterable<Head>);
       heads.push(db.prepare(`SELECT ${cols} FROM messages WHERE partial = 1 AND ${blobs}`).iterate() as Iterable<Head>);
       for (const [id, v] of cache.rows) if (v.startedAt !== null) waitingIds.push(id);
       if (waitingIds.length > 0) {
@@ -181,6 +195,11 @@ export function chatsParkedOnQuestion(
         const sig = `${r.lt ?? -1}:${r.lb ?? -1}`;
         const prev = cache.rows.get(r.id);
         if (prev && prev.sig === sig) continue;
+        const old = settled?.get(r.id);
+        if (old && old.sig === sig && old.startedAt === null && old.ts !== null && old.ts < recentCut) {
+          cache.rows.set(r.id, old);
+          continue;
+        }
         const fullRow = body.get?.(r.id) as { tool_calls: unknown; blocks: unknown } | null | undefined;
         // fallback 0 marks "waiting, no timestamp": a real startedAt is > 0.
         const at = fullRow ? waitingAskStartedAt(decode(fullRow.tool_calls), decode(fullRow.blocks), 0, { liveOnly: true }) : null;

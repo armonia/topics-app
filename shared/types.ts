@@ -1561,6 +1561,12 @@ export interface Machine {
  */
 export interface TopicsFilter {
   archived?: boolean;
+  /**
+   * The LIST shape, built by the SQL: no `systemPrompt` (only `hasSystemPrompt`,
+   * from the row header) and no `browserState`. A list asks for it so that
+   * dropping those two fields does not cost a per-row read of each prompt.
+   */
+  listShape?: boolean;
 }
 
 /** Corpo della risposta di `GET /api/topics`. */

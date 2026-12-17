@@ -25,6 +25,7 @@ import {
   PARKED_IN_SERIES_SQL,
   UNOWNED_BACKLOG_SQL,
   QUEUED_ROOT_BOARDS_SQL,
+  MEMORY_WAITER_IDS_SQL,
   WORKING_TASKS_COUNT_SQL,
 } from "./lib/task-timer-reads";
 
@@ -117,6 +118,7 @@ describe("resume sweep", () => {
 describe("tasks reads on a timer", () => {
   test.each([
     ["dispatcher tick", QUEUED_ROOT_BOARDS_SQL, "idx_tasks_queued_roots"],
+    ["dispatch memory queue", MEMORY_WAITER_IDS_SQL, "idx_tasks_memory_waiters"],
     ["working count", WORKING_TASKS_COUNT_SQL, "idx_tasks_working"],
     ["oldest working board", OLDEST_WORKING_BOARD_SQL, "idx_tasks_working"],
     ["wait sweep", PARKED_IN_SERIES_SQL, "idx_tasks_waiting"],
