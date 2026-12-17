@@ -248,7 +248,7 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
   const allowed = (command: string, scope?: Parameters<typeof decide>[3]) =>
     decide("bash", { command }, "auto-apply", scope).allow;
 
-  test("every form of the options counts (card cb9825e6)", () => {
+  test("every form of the options counts (card c8826924)", () => {
     for (const cmd of [
       "rm --recursive ~/Projects",
       "rm -v -rf ~/Projects",
