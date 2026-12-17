@@ -1,13 +1,17 @@
-import { ChevronRight } from 'lucide-react';
+import { Bot, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ROW_CHEVRON, ROW_CHEVRON_SLOT } from '@/lib/selectionStyles';
 import { STATUS_INK } from '../../lib/statusVisual';
+import { RowCountChip } from './RowCountChip';
 
 /** What the chevron of a row that launched sub-agents says and does. */
 export interface SubagentsToggleState {
   open: boolean;
   /** The count and how many work: the words the header row used to show. */
   label: string;
+  /** Sub-agents under the row, nested ones included: the number of its chip.
+   *  0 on a chat whose only children are cards (the chevron still opens them). */
+  count: number;
   /** Agents at work at any depth under the row (SUBAGENT-30). */
   agents: number;
   /** A child waits on the person: the chevron takes the wait ink (over the
@@ -44,5 +48,27 @@ export function SubagentsToggle({ state }: { state: SubagentsToggleState }) {
     >
       <ChevronRight size={ROW_CHEVRON} className={cn('transition-transform duration-fast', state.open && 'rotate-90')} />
     </button>
+  );
+}
+
+/**
+ * The count of a row's sub-agents, as a chip beside its name (17/12): closed,
+ * the row keeps only this of its children, and the chip opens and closes them
+ * like the chevron. The same chip that counts the chat's cards
+ * (`TopicCardsChip`), with the chevron's inks: wait over working.
+ */
+export function SubagentsChip({ state, onFill }: { state: SubagentsToggleState; onFill: boolean }) {
+  return (
+    <RowCountChip
+      icon={Bot}
+      count={state.count}
+      label={state.label}
+      ink={state.needsYou ? STATUS_INK.wait : state.agents > 0 ? STATUS_INK.working : undefined}
+      signal={state.needsYou ? 'needs-you' : state.agents > 0 ? 'working' : undefined}
+      open={state.open}
+      onToggle={state.onToggle}
+      onFill={onFill}
+      testId="subagents-chip"
+    />
   );
 }
