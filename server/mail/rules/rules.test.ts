@@ -13,7 +13,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { resetBridgeTopicMapCacheForTests } from "../../services/bridge-topic-map";
-import { clientJobsToRules, legacyTableToJobs } from "./client-jobs";
+import { clientJobsToRules, legacyTableToJobs, pythonDictConstant } from "./client-jobs";
 import { chatWake } from "../waits/chat-wake";
 import type { InboxAlert } from "../inbox/inbox";
 import type { Mailbox } from "../inbox/mailboxes";
@@ -480,6 +480,17 @@ describe("MAIL-13: azione chat verso un thread con il brief del proprietario", (
     const pec = clientJobsToRules(legacyTableToJobs({ "x@pec.test": "1111111111" }), "PEC");
     expect(pec).toEqual([{ name: "PEC: x@pec.test", condition: { from: "x@pec.test" }, actions: [{ kind: "chat", topic: "1111111111" }], stop: false, enabled: true }]);
     expect(legacyTableToJobs([{ senders: ["c@client.test"], thread: "1", active: true }])).toEqual([{ senders: ["c@client.test"], thread: "1", active: true }]);
+    const source = [
+      "import os",
+      "PEC_THREADS: dict[str, str] = {",
+      "    \"x@pec.test\": \"1111111111\",  # Rossi",
+      "    'y@pec.test': 2222222222,",
+      "}",
+      "OTHER = {'z@pec.test': '3'}",
+    ].join("\n");
+    expect(pythonDictConstant(source, "PEC_THREADS")).toEqual({ "x@pec.test": "1111111111", "y@pec.test": "2222222222" });
+    expect(() => pythonDictConstant("PEC_THREADS = {\n  'x@pec.test': THREAD_X,\n}", "PEC_THREADS")).toThrow(/cannot read/);
+    expect(() => pythonDictConstant("OTHER = {}", "PEC_THREADS")).toThrow(/not found/);
     expect(() => legacyTableToJobs({ Verdi: { canale: "1" } })).toThrow(/"Verdi": no sender/);
     expect(() => legacyTableToJobs([{ mittenti: ["d@client.test"] }])).toThrow(/entry 0: no thread/);
   });

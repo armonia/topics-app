@@ -75,6 +75,32 @@ export function legacyTableToJobs(raw: unknown): ClientJob[] {
       : toJob(value, `"${key}"`));
 }
 
+/**
+ * Reads a `{ "address": "thread" }` dict constant (e.g. `PEC_THREADS`) out of the legacy watcher's Python source,
+ * so the PEC map converts without dumping it by hand. Only string keys and string or integer values are read;
+ * anything else in the literal throws, naming the constant: a silently dropped address would lose its mail.
+ */
+export function pythonDictConstant(source: string, name: string): Record<string, string> {
+  const start = new RegExp(`^${name}\\s*(?::[^=\\n]*)?=\\s*\\{`, "m").exec(source);
+  if (!start) throw new Error(`${name}: not found`);
+  const open = start.index + start[0].length;
+  const close = source.indexOf("}", open);
+  if (close < 0) throw new Error(`${name}: unterminated dict`);
+  const body = source.slice(open, close).replace(/#[^\n]*/g, "");
+  const entry = /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+)\s*(?:,|$)/y;
+  const out: Record<string, string> = {};
+  let at = 0;
+  while (at < body.length && body.slice(at).trim()) {
+    entry.lastIndex = at;
+    const m = entry.exec(body);
+    if (!m) throw new Error(`${name}: cannot read near "${body.slice(at).trim().slice(0, 40)}"`);
+    const unquote = (t: string) => (/^\d+$/.test(t) ? t : t.slice(1, -1));
+    out[unquote(m[1]!)] = unquote(m[2]!);
+    at = entry.lastIndex;
+  }
+  return out;
+}
+
 export function clientJobsToRules(jobs: ClientJob[], label = "Client job"): ClientJobRule[] {
   return jobs.flatMap((job) => job.senders.map((from): ClientJobRule => ({
     name: `${label}: ${from}${job.subject ? ` / ${job.subject}` : ""}`.slice(0, 80),
