@@ -11,7 +11,10 @@
  * With `TOPICS_QUIET=1` the server boots, serves its API and writes its own DB,
  * and starts nothing that reaches outside: no resume of cut turns, no wakes, no
  * dispatcher, no scheduled cards, no channels or notifications, no replica, no
- * lease, no relay or tunnel client, no node calls, no GitHub, no provider calls.
+ * lease, no relay or tunnel client, no node calls, no GitHub, no provider calls,
+ * no cleanup of folders or refs outside its data dir (worktree GC, scratch and
+ * node-check checkouts, delivery and land-carry refs, offload rounds: the paths
+ * come from the copied DB and belong to the real primary).
  * Every such start reads `quietSkip(what)` first; an existing switch for one of
  * them keeps working and quiet mode turns it off as well.
  *
