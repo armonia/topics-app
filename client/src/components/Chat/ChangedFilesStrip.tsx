@@ -16,6 +16,8 @@
  * Silent by construction: a topic that wrote nothing renders nothing, so the
  * chip is a signal and not decoration.
  *
+ * It opens DOWNWARD (CHAT-USAB-14): the chip stays put, the list unrolls under it.
+ *
  * WHERE IT HANGS. Above the composer, in the bottom block of `ChatPane`, on the
  * same column and the same geometry as the other strips that sit there
  * (`chatStripStyles`): what the topic touched is read where the next message
@@ -26,14 +28,14 @@
  * own checkout the sidebar already shows it (`lib/changesStripBranch`).
  */
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
-import { ChevronRight, ExternalLink, FileDiff, GitBranch } from 'lucide-react';
+import { ChevronRight, ExternalLink, FileDiff } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useTopicChanges } from '../../hooks/useTopicChanges';
 import { useTopicChangeSet } from '../../hooks/useTopicChangeSet';
 import { ChangedFileList } from '../Git/ChangedFileList';
 import { rowFromTopicChange, type ChangedFileRow } from '../Git/changedFiles';
 import { diffFocusFor } from '../Board/constants';
-import { branchLabelFor } from '../../lib/changesStripBranch';
+import { changesBaseFor } from '../../lib/changesStripBranch';
 import { openTaskInApp } from '../../lib/openTaskLink';
 import { changedFileOpen } from '../../lib/changesStripOpen';
 import { CHAT_STRIP_NEUTRAL, CHAT_STRIP_ROW } from '../../lib/chatStripStyles';
@@ -48,6 +50,9 @@ const UnifiedDiff = lazy(async () => {
   const { UnifiedDiff: panel } = await import('../Board/UnifiedDiff');
   return { default: panel };
 });
+
+const ACTION_CLASS =
+  'min-h-6 rounded px-1.5 py-0.5 text-mini text-app-text-secondary coarse:min-h-11 hover:bg-app-hover hover:text-app-text';
 
 interface ChangedFilesStripProps {
   /** Id for the endpoint, folder to open a diff in, worktree binding for the branch. */
@@ -67,9 +72,9 @@ export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps
 
   const files = changes?.files;
   const projectPath = topic.projectPath ?? '';
-  const branch = branchLabelFor(topic, changes?.git ?? null);
   // The strip speaks the wire shape of `/topics/:id/changes`; the list speaks
   // the one shape every surface draws (`Git/changedFiles`).
+  const against = changesBaseFor(topic, changes?.git ?? null);
   const rows = useMemo(() => files?.map(rowFromTopicChange) ?? [], [files]);
   // What the diff does not draw stays a plain row. A changeset that could not
   // be read leaves every row plain, as the strip was before it had one.
@@ -96,8 +101,61 @@ export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps
 
   return (
     <div data-testid="chat-changes-strip" className={CHAT_STRIP_NEUTRAL}>
-      {/* Above the header, in the strip's flow: see `DockedStripPanel`. */}
-      <DockedStripPanel open={open} testId="chat-changes-panel" className="max-h-[60vh] space-y-1.5 overflow-y-auto px-2.5 py-1.5">
+      <button
+        type="button"
+        data-testid="chat-changes-chip"
+        aria-expanded={open}
+        onClick={(e) => { disclose(e.currentTarget); setOpen((v) => !v); }}
+        title={tr('chat.changes.chipTitle')}
+        className={CHAT_STRIP_ROW}
+      >
+        <ChevronRight
+          size={13}
+          className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '-rotate-90' : ''}`}
+        />
+        <FileDiff size={13} className="flex-shrink-0 text-app-text-secondary" />
+        <span
+          data-testid="chat-changes-summary"
+          className="min-w-0 truncate text-mini font-medium tabular-nums text-app-text-secondary"
+          title={changes?.git?.root}
+        >
+          {against.kind === 'branch'
+            ? tr('chat.changes.summaryBranch', { n: String(rows.length), branch: against.branch, base: against.base })
+            : tr('chat.changes.summaryTurn', { n: String(rows.length) })}
+        </span>
+      </button>
+      <div data-testid="chat-changes-actions" className="flex flex-wrap items-center gap-1 px-2.5 pb-1">
+        <button
+          type="button"
+          data-testid="chat-changes-see-diff"
+          onClick={() => setOpen(true)}
+          className={ACTION_CLASS}
+        >
+          {tr('chat.changes.seeDiff')}
+        </button>
+        {taskId && against.kind === 'branch' && (
+          <>
+            <button
+              type="button"
+              data-testid="chat-changes-merge"
+              onClick={() => openTaskInApp({ taskId })}
+              className={ACTION_CLASS}
+            >
+              {tr('chat.changes.merge', { base: against.base })}
+            </button>
+            <button
+              type="button"
+              data-testid="chat-changes-discard"
+              onClick={() => openTaskInApp({ taskId })}
+              className={ACTION_CLASS}
+            >
+              {tr('chat.changes.discard')}
+            </button>
+          </>
+        )}
+      </div>
+      {/* Below the header: the button keeps its place and the list unrolls under it (CHAT-USAB-14). */}
+      <DockedStripPanel open={open} testId="chat-changes-panel" className="border-b-0 border-t border-app-border/50 max-h-[60vh] space-y-1.5 overflow-y-auto px-2.5 py-1.5">
         {taskId && (
           <button
             type="button"
@@ -128,33 +186,6 @@ export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps
           </div>
         )}
       </DockedStripPanel>
-      <button
-        type="button"
-        data-testid="chat-changes-chip"
-        aria-expanded={open}
-        onClick={(e) => { disclose(e.currentTarget); setOpen((v) => !v); }}
-        title={tr('chat.changes.chipTitle')}
-        className={CHAT_STRIP_ROW}
-      >
-        <ChevronRight
-          size={13}
-          className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '-rotate-90' : ''}`}
-        />
-        <FileDiff size={13} className="flex-shrink-0 text-app-text-secondary" />
-        <span className="flex-shrink-0 text-mini font-medium tabular-nums text-app-text-secondary">
-          {tr('chat.changes.chip', { n: String(rows.length) })}
-        </span>
-        {branch && (
-          <span
-            data-testid="chat-changes-branch"
-            className="flex min-w-0 items-center gap-1 text-mini text-app-text-muted"
-            title={changes?.git?.root}
-          >
-            <GitBranch size={12} className="flex-shrink-0" />
-            <span className="truncate">{branch}</span>
-          </span>
-        )}
-      </button>
     </div>
   );
 }
