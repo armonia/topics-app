@@ -295,6 +295,14 @@ valere la cartella personale, mai un nome relativo.
   temporanea del turno
 - **THEN** SHALL passare
 
+#### Scenario: nessuna forma bloccata prima passa ora
+- **GIVEN** un comando che la guardia sul testo, quella di prima del parser,
+  bloccava
+- **WHEN** il parser non dimostra che è sicuro (rm, `git rm` o `npm rm` scritti
+  per esteso, senza codice annidato, bersagli letterali sotto `/tmp` o del turno)
+- **THEN** SHALL restare bloccato, qualunque forma abbia (lanciatori, `[[ ]]`,
+  interpreti con `-c` o `-e`, alias, trap, funzioni)
+
 ### Requirement: RT-08 — Una sessione ferma si sfratta, un turno vivo MAI
 
 Le sessioni tenute in memoria SHALL essere SFRATTATE dopo un tempo di inattività:

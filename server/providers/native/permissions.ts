@@ -192,38 +192,70 @@ function plainParameter(part: WordPart): string | null {
  * not the leading one, any variable but a leading HOME / TMPDIR / TMP.
  */
 function literalWord(word: Word, state: ShellState): string | null {
+  const values = wordValues(word, state, false);
+  return values ? values[0]! : null;
+}
+
+/** `{a,b}` with plain names only: its alternatives, or null for ranges, nesting or anything else. */
+function braceAlternatives(text: string): string[] | null {
+  const inner = text.slice(1, -1);
+  return /^([\w+][\w.+-]*)?(,([\w+][\w.+-]*)?)+$/.test(inner) && !inner.includes("..") ? inner.split(",") : null;
+}
+
+/** `$$` is the shell's pid: digits only, so it can neither split nor climb a folder. */
+const PID_PLACEHOLDER = "1";
+
+/**
+ * Every value the shell gives `word`, or null when one depends on an expansion
+ * this guard does not resolve. With `braces`, a plain `{a,b}` yields one value
+ * per alternative (`rm -rf /tmp/x-{a,b}` removes two literal paths).
+ */
+function wordValues(word: Word, state: ShellState, braces: boolean): string[] | null {
   const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
+  let outs = [""];
+  for (const part of parts) {
+    if (part.type === "BraceExpansion") {
+      const alternatives = braces ? braceAlternatives(part.text) : null;
+      if (alternatives === null) return null;
+      outs = outs.flatMap((o) => alternatives.map((a) => o + a));
+      continue;
+    }
+    const piece = literalPart(part, part === parts[0], state);
+    if (piece === null) return null;
+    outs = outs.map((o) => o + piece);
+  }
+  return outs;
+}
+
+/** The value of one part of a word; `leading` says it starts the word. */
+function literalPart(part: WordPart, leading: boolean, state: ShellState): string | null {
   let out = "";
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]!;
-    if (part.type === "Literal") {
-      if (/[*?[]/.test(part.value)) return null;
-      let value = part.value;
-      if (part.text.includes("~")) {
-        const home = i === 0 && /^~(\/|$)/.test(part.text) ? envValue("HOME", state) : null;
-        if (home === null) return null;
-        value = home + value.slice(1);
-      }
-      out += value;
-    } else if (part.type === "SingleQuoted" || part.type === "AnsiCQuoted") {
-      out += part.value;
-    } else if (part.type === "DoubleQuoted") {
-      for (const child of part.parts) {
-        if (child.type === "Literal") { out += child.value; continue; }
-        const name = plainParameter(child);
-        const value = name !== null && out === "" ? envValue(name, state) : null;
-        if (value === null) return null;
-        out += value;
-      }
-    } else {
-      const name = plainParameter(part);
-      const value = name !== null && out === "" ? envValue(name, state) : null;
-      // Unquoted, a value with blanks or glob characters would split or expand.
-      if (value === null || /[\s*?[]/.test(value)) return null;
+  if (part.type === "Literal") {
+    if (/[*?[]/.test(part.value)) return null;
+    if (!part.text.includes("~")) return part.value;
+    const home = leading && /^~(\/|$)/.test(part.text) ? envValue("HOME", state) : null;
+    return home === null ? null : home + part.value.slice(1);
+  }
+  if (part.type === "SingleQuoted" || part.type === "AnsiCQuoted") return part.value;
+  if (part.type === "DoubleQuoted") {
+    for (const child of part.parts) {
+      if (child.type === "Literal") { out += child.value; continue; }
+      const value = parameterValue(child, leading && out === "", state);
+      if (value === null) return null;
       out += value;
     }
+    return out;
   }
-  return out;
+  const value = parameterValue(part, leading, state);
+  // Unquoted, a value with blanks or glob characters would split or expand.
+  return value === null || /[\s*?[]/.test(value) ? null : value;
+}
+
+/** A leading HOME / TMPDIR / TMP, or `$$` past the start; null for any other expansion. */
+function parameterValue(part: WordPart, leading: boolean, state: ShellState): string | null {
+  const name = plainParameter(part);
+  if (name === "$" && !leading) return PID_PLACEHOLDER;
+  return name !== null && leading ? envValue(name, state) : null;
 }
 
 /**
@@ -291,8 +323,8 @@ type GlobTarget = { dir: string; prefix: string };
 
 /**
  * An unquoted glob that only widens the LAST component past a literal prefix
- * (`/tmp/build-*`): every match is `<dir>/<prefix>…`, so the prefix is what is
- * judged. Anything else (a glob in a folder, a bare `*`, a dot prefix that can
+ * (`/tmp/build-*`, `/tmp/mywork/*`): every match is `<dir>/<prefix>…`, so the
+ * prefix is what is judged. Anything else (a glob in a folder, a bare `*`, a dot prefix that can
  * match `..`, braces, extglobs, `~`) is not one.
  */
 function globTarget(word: Word): GlobTarget | null {
@@ -304,7 +336,8 @@ function globTarget(word: Word): GlobTarget | null {
   const dir = slash < 0 ? "." : value.slice(0, slash) || "/";
   const last = value.slice(slash + 1);
   const glob = last.search(/[*?[]/);
-  if (/[*?[]/.test(dir) || glob <= 0) return null;
+  // An empty prefix (`/tmp/mywork/*`) leaves the folder itself to be judged: `/tmp/*` is not a temp folder.
+  if (/[*?[]/.test(dir) || glob < 0) return null;
   const prefix = last.slice(0, glob);
   return prefix.startsWith(".") ? null : { dir, prefix };
 }
@@ -347,13 +380,16 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
   const targets: string[] = [];
   const globs: GlobTarget[] = [];
   for (const word of args) {
-    const value = literalWord(word, state);
-    const glob = value === null && (optionsOver || !word.value.startsWith("-")) ? globTarget(word) : null;
+    const values = wordValues(word, state, true);
+    const glob = values === null && (optionsOver || !word.value.startsWith("-")) ? globTarget(word) : null;
     if (glob) { globs.push(glob); continue; }
-    if (value === null) { harmful = true; unresolved = true; continue; }
-    if (!optionsOver && value === "--") { optionsOver = true; continue; }
-    if (!optionsOver && value.length > 1 && value.startsWith("-")) { harmful ||= harmfulOption(value); continue; }
-    if (value) targets.push(value);
+    if (values === null) { harmful = true; unresolved = true; continue; }
+    const value = values[0]!;
+    // `-{r,f}` would reach rm as options: never read one as a target.
+    if (values.length > 1 && !optionsOver && values.some((v) => v.startsWith("-"))) { harmful = true; unresolved = true; continue; }
+    if (values.length === 1 && !optionsOver && value === "--") { optionsOver = true; continue; }
+    if (values.length === 1 && !optionsOver && value.length > 1 && value.startsWith("-")) { harmful ||= harmfulOption(value); continue; }
+    targets.push(...values.filter(Boolean));
   }
   if (targets.some((t) => isRootOrHome(t, cwd))) return REASON_ROOT;
   if (!harmful) return null;
@@ -376,9 +412,25 @@ function nestedScripts(parts: WordPart[] | undefined, found: Script[]): void {
   }
 }
 
+/**
+ * Parts that can hold code `nestedScripts` does not reach: arithmetic, array
+ * indexes, `${x/…}`, `${x:…}`. Inert parts (literals, quotes, plain `$x`) and
+ * the ones it walks are not.
+ */
+function opaqueParts(parts: WordPart[] | undefined): boolean {
+  return (parts ?? []).some((part) => {
+    if (part.type === "ArithmeticExpansion") return true;
+    if (part.type === "ParameterExpansion") return part.index !== undefined || !!part.slice || !!part.replace || opaqueParts(part.operand?.parts);
+    if (part.type === "DoubleQuoted" || part.type === "LocaleString" || part.type === "BraceExpansion" || part.type === "ExtendedGlob") return opaqueParts(part.parts);
+    return false;
+  });
+}
+
 /** Every `$(…)`, backtick and `<(…)` inside these words runs too: each is judged in a subshell. */
 function judgeNested(words: (Word | undefined)[], state: ShellState): string | null {
   const scripts: Script[] = [];
+  // Code the walk cannot reach is unverifiable when it mentions rm.
+  if (words.some((w) => w && opaqueParts(w.parts) && /\brm\b/.test(w.text))) return REASON_UNRESOLVED;
   for (const word of words) if (word) nestedScripts(word.parts, scripts);
   for (const script of scripts) {
     const verdict = judgeScript(script, { ...state });
@@ -565,7 +617,8 @@ function judgeNode(node: Node, state: ShellState): string | null {
     case "Coproc":
       return judgeBranches([node.body], state);
     default:
-      return null;
+      // `[[ … ]]`, `(( … ))` and the rest are not walked: with rm in the command they cannot be cleared.
+      return /\brm\b/.test(state.source.slice(node.pos, node.end)) ? REASON_UNRESOLVED : null;
   }
 }
 
@@ -606,6 +659,146 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
     scope,
   };
   return judgeScript(script, state);
+}
+
+/*
+ * THE GUARD THE PARSER REPLACED, KEPT AS A FLOOR. Text patterns on each
+ * `;&|`-segment, as main had them before RT-12. The parser reads the shell far
+ * better, but a reader can always miss a form (a launcher it does not know, code
+ * in `[[ … ]]`, an interpreter's `-e`), and every miss would let through
+ * something this floor stopped. So a command this floor refuses passes only
+ * when `provenSafe` shows, in the strict sense below, that it is safe.
+ */
+const LEGACY_RM_FORCED = /\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)/;
+const LEGACY_RM_ROOT = /\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)/;
+const LEGACY_TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$/;
+
+function legacyTargetAllowed(target: string, scope?: TurnScope): boolean {
+  if (target.includes("..")) return false;
+  const abs = isAbsolute(target) ? resolve(target) : scope?.cwd ? resolve(scope.cwd, target) : null;
+  if (abs === null) return false;
+  if (LEGACY_TEMP_ROOT.test(abs)) return true;
+  if (scope?.tempDir && insideDir(abs, scope.tempDir)) return true;
+  return scope?.createdPaths?.has(abs) ?? false;
+}
+
+function legacyRmTargets(args: string[]): string[] {
+  const targets: string[] = [];
+  let afterDashes = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (!a) continue;
+    if (/^\d*>>?$/.test(a)) { i++; continue; }
+    if (/^\d*>>?\S/.test(a)) continue;
+    if (!afterDashes && a === "--") { afterDashes = true; continue; }
+    if (!afterDashes && a.startsWith("-")) continue;
+    targets.push(a.replace(/^(["']?)\$\{?(?:TMPDIR|TMP)\}?(?=\/|["']?$)/, (m, q: string) => (q === "'" ? m : `${q}/tmp`)));
+  }
+  return targets;
+}
+
+function legacySegmentReason(segment: string, scope?: TurnScope): string | null {
+  const forced = LEGACY_RM_FORCED.test(segment);
+  const root = LEGACY_RM_ROOT.test(segment);
+  if (!forced && !root) return null;
+  const args = segment.slice(segment.search(/\brm\b/)).split(/\s+/).slice(1);
+  const targets = legacyRmTargets(args).map((t) => t.replace(/^["']|["']$/g, ""));
+  if (targets.length > 0 && targets.every((t) => legacyTargetAllowed(t, scope))) return null;
+  return root ? REASON_ROOT : REASON_FORCED;
+}
+
+function legacyRmRefusal(command: string, scope?: TurnScope): string | null {
+  for (const segment of command.split(/[;&|\n]+/)) {
+    const reason = legacySegmentReason(segment, scope);
+    if (reason) return reason;
+  }
+  return null;
+}
+
+/** Words that carry no code: literals, quotes, plain `$x`, plain braces. */
+function inertParts(parts: WordPart[] | undefined): boolean {
+  return (parts ?? []).every((part) => {
+    if (part.type === "Literal" || part.type === "SingleQuoted" || part.type === "AnsiCQuoted" || part.type === "SimpleExpansion") return true;
+    if (part.type === "DoubleQuoted" || part.type === "BraceExpansion") return inertParts(part.parts);
+    return part.type === "ParameterExpansion" && plainParameter(part) !== null;
+  });
+}
+
+type Proof = { shell: ShellState; spans: [number, number][] };
+
+/**
+ * One simple command, for `provenSafe`. Its rm (or `git rm`, `npm rm`, named
+ * literally, nothing in front) is cleared when every target is literal and owned;
+ * its span is then masked. Any other command is fine as long as its text never
+ * says rm, which the caller checks on what is left. `cdCommits` says a `cd`
+ * here surely ran before what follows (`cd x && …`); otherwise the cwd is unknown.
+ */
+function proveCommand(command: Command, proof: Proof, cdCommits: boolean): boolean {
+  if (command.prefix.length > 0 || !command.name) return false;
+  const words = [command.name, ...command.suffix, ...command.redirects.map((r) => r.target)];
+  if (!words.every((w) => !w || inertParts(w.parts))) return false;
+  const nameValue = literalWord(command.name, proof.shell);
+  if (nameValue === null) return false;
+  const name = basename(nameValue);
+  const args = command.suffix;
+  if (name === "cd") {
+    const moved = { ...proof.shell };
+    changeDir(args, moved, name);
+    proof.shell.cwd = cdCommits ? moved.cwd : null;
+    return true;
+  }
+  const firstArg = args[0] ? literalWord(args[0], proof.shell) : null;
+  if (name === "rm") {
+    if (rmVerdict(args, { ...proof.shell }, proof.shell.cwd, false) !== null) return false;
+  } else if (!((name === "git" || name === "npm") && firstArg === "rm")) {
+    return true;
+  }
+  proof.spans.push([command.pos, command.end]);
+  return true;
+}
+
+function proveNode(node: Node, proof: Proof, cdCommits: boolean): boolean {
+  switch (node.type) {
+    case "Statement":
+      return node.redirects.every((r) => !r.target || inertParts(r.target.parts)) && proveNode(node.command, proof, cdCommits);
+    case "Command":
+      return proveCommand(node, proof, cdCommits);
+    case "Pipeline":
+      // Each element runs in a subshell: a cd there moves nothing after it.
+      return node.commands.every((c) => proveNode(c, { ...proof, shell: { ...proof.shell } }, false));
+    case "AndOr": {
+      // `a || cd x && rm` runs rm where the shell was when `a` succeeds: only a pure `&&` chain commits a cd.
+      const chain = node.operators.every((o) => o === "&&");
+      const before = proof.shell.cwd;
+      const ok = node.commands.every((c, i) => proveNode(c, proof, chain && i < node.commands.length - 1));
+      // After the chain, a failed cd leaves the shell where it was.
+      if (proof.shell.cwd !== before) proof.shell.cwd = null;
+      return ok;
+    }
+    case "CompoundList":
+      return node.commands.every((c) => proveNode(c, proof, false));
+    default:
+      return false;
+  }
+}
+
+/**
+ * True only when the command is shown safe in the strict sense: it parses, it is
+ * made of plain commands joined by `;`, `&&`, `||` or `|` with no nested code,
+ * and every mention of rm is an rm, `git rm` or `npm rm` named literally whose
+ * targets are literal paths the turn owns. Anything else is not proven.
+ */
+function provenSafe(command: string, scope?: TurnScope): boolean {
+  const script = parse(command);
+  if (script.errors?.length) return false;
+  const proof: Proof = {
+    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, scope },
+    spans: [],
+  };
+  if (!script.commands.every((statement) => proveNode(statement, proof, false))) return false;
+  let rest = command;
+  for (const [start, end] of proof.spans) rest = rest.slice(0, start) + " ".repeat(end - start) + rest.slice(end);
+  return !/\brm\b/.test(rest);
 }
 
 const MKDIR_CALL = /\bmkdir\b([^;&|\n]*)/g;
@@ -676,7 +869,9 @@ export function decide(
   // auto-apply: si lavora, ma le cose irreversibili no.
   if (tool === "bash") {
     const cmd = String(input.command ?? "");
-    const what = rmRefusal(cmd, scope);
+    // Blocked when the parser finds a danger, or when the pre-parser guard did and the parser cannot prove it safe.
+    const legacy = legacyRmRefusal(cmd, scope);
+    const what = rmRefusal(cmd, scope) ?? (legacy && !provenSafe(cmd, scope) ? legacy : null);
     if (what) {
       return {
         allow: false,

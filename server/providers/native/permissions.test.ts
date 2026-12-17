@@ -124,9 +124,10 @@ describe("`auto-apply`: lavora, ma non fa danni irreversibili", () => {
     }
   });
 
-  // The rm guard parses the command (RT-12): text that only NAMES rm runs nothing.
-  test("rm named inside a string is not an rm, rm run by another shell is", () => {
-    expect(decide("bash", { command: "echo 'rm -rf /' > note.md" }, "auto-apply").allow).toBe(true);
+  // The pre-parser guard is the floor (RT-12): text that only NAMES rm stays refused as it was,
+  // because the parser cannot prove a string an interpreter might run is inert.
+  test("rm named inside a string stays refused as before, rm run by another shell is refused", () => {
+    expect(decide("bash", { command: "echo 'rm -rf /' > note.md" }, "auto-apply").allow).toBe(false);
     expect(decide("bash", { command: "bash -c 'rm -rf /'" }, "auto-apply").allow).toBe(false);
     expect(decide("write_file", { path: "note.md", content: "rm -rf /" }, "auto-apply").allow).toBe(true);
   });
@@ -283,7 +284,6 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       "rm -rf $(echo ~/Projects)",
       "rm -rf `echo ~/Projects`",
       `rm -rf {/a,${TURN}/x}`,
-      `rm -rf ${TURN}/*`,
       `rm -rf ${TURN}/a~b`,
       `rm -rf ${TURN}/$NAME`,
       `rm -rf "${TURN}/$(whoami)"`,
@@ -484,6 +484,11 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       "rm -rf /tmp/build-*",
       `rm -rf ${TURN}/out-?`,
       "rm -f -- /tmp/log-*.txt",
+      "rm -rf /tmp/mywork/*",
+      `rm -rf ${TURN}/*`,
+      "rm -rf /tmp/x-{a,b}",
+      "rm -rf /tmp/build-$$",
+      'rm -rf "/tmp/build-$$"',
     ]) {
       expect(allowed(cmd, inTurn), `must pass: ${cmd}`).toBe(true);
     }
@@ -496,6 +501,12 @@ describe("RT-12: rm is judged on the parsed command and the real path", () => {
       "rm -rf ~/build-*",
       "git rm -rf src",
       "git rm --force f",
+      'rm -rf "/tmp/run-$RUN_ID"',
+      "rm -rf /tmp/x-{a,../..}",
+      "rm -rf /tmp/{a,b}/../..",
+      "rm -{r,f} ~/Projects",
+      "rm -rf /tmp/x/{a..z}",
+      "rm -rf $$/x",
     ]) {
       expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
     }
