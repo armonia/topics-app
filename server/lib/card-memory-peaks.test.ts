@@ -47,7 +47,7 @@ describe("the price list is per card", () => {
     expect(runs.every((r) => r.ok)).toBe(true);
     const peaks = recentCardMemPeaksGB();
     expect(peaks).toHaveLength(1);
-    expect(peaks[0]!).toBeCloseTo((4_000_000 * 1024) / 1e9, 6);
+    expect(peaks[0]!).toBeCloseTo(4_000_000 / (1024 * 1024), 6);
   });
 
   test("one number per card: a second delivery replaces the first", () => {
@@ -66,11 +66,11 @@ describe("the price list is per card", () => {
 
 describe("the measured ledger behind the gate", () => {
   test("a completed round is measured; a round still in flight is not a measurement", () => {
-    recordCardLiveTree("run", 3);
+    recordCardLiveTree("run", 3 * 1024);
     expect(measuredCardPeaksGB()).toEqual([]);
     // ... but it is the card's own peak for the reserve while it runs.
     expect(cardObservedPeakGB("run")).toBe(3);
-    recordCardLiveTree("run", 2);
+    recordCardLiveTree("run", 2 * 1024);
     expect(cardObservedPeakGB("run")).toBe(3);
   });
 
