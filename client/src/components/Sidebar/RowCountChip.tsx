@@ -1,0 +1,58 @@
+import type { LucideIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/ui/primitives/Button';
+
+/*
+ * The chip's own box over the `Button` primitive's `sm` box: the 18px chip the
+ * row's other chip (`WorktreeChip`) draws, not the 24px command. Important,
+ * because the primitive's size classes are in the same list and the order of
+ * the CSS, not of the list, would pick the winner.
+ */
+const CHIP_BOX = '!h-4.5 !gap-1 !px-1.5 !rounded-md !font-normal leading-none tabular-nums tap-expand-y';
+/* Off a fill: the quiet tint of the worktree chip, held under the pointer. */
+const CHIP_QUIET = 'bg-app-hover hover:!bg-app-hover';
+/* On an attention fill: the row's on-fill ink (`ON_FILL_TEXT_SOFT`), never a fixed colour. */
+const CHIP_ON_FILL = '!text-inherit hover:!text-inherit opacity-70 bg-white/15 hover:!bg-white/15';
+
+/**
+ * THE COUNT OF A ROW'S CHILDREN, as a chip beside the row's name: a glyph that
+ * says what they are, the number, and the glyph in the ink of their one signal.
+ * A chat row draws one per kind of child (sub-agents, cards: 17/12, "as if it
+ * were a sub-agent"), so the two counts read as the same thing. Closed,
+ * the chip is all that is left of the children on the row; pressed, it opens
+ * and closes them like the row's chevron. Drawn in the shape of the row's
+ * other chip (`WorktreeChip`), on the design system's `Button`.
+ */
+export function RowCountChip({ icon: Icon, count, label, ink, open, onToggle, onFill, testId, signal }: {
+  icon: LucideIcon;
+  count: number;
+  /** The words for the count and its signal: the chip's name and tooltip. */
+  label: string;
+  /** The glyph's ink off a fill (working, waiting); absent = the chip's own. */
+  ink?: string;
+  open: boolean;
+  onToggle: () => void;
+  onFill: boolean;
+  testId: string;
+  signal?: string;
+}) {
+  return (
+    // The span keeps the press on the chip: the row around it selects the tab
+    // on a click and renames it on a double click.
+    <span className="contents" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={onToggle}
+        expanded={open}
+        title={label}
+        testId={testId}
+        className={cn(CHIP_BOX, onFill ? CHIP_ON_FILL : CHIP_QUIET)}
+      >
+        <Icon size={11} aria-hidden="true" className={cn('flex-shrink-0', !onFill && ink)} />
+        <span aria-hidden="true" data-count={count} data-signal={signal}>{count}</span>
+        <span className="sr-only">{label}</span>
+      </Button>
+    </span>
+  );
+}
