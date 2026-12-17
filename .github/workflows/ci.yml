@@ -53,7 +53,9 @@ concurrency:
   # 08:30): ci-cancel-superseded.yml does, on every new group, on every closed PR and every
   # 5 minutes. Not here, because the right key would be the PR number and an expression cannot
   # cut it out of the ref; one key for all merge groups would cancel the valid groups the queue
-  # runs side by side. A pull request's runs keep cancel-in-progress per ref (refs/pull/N/merge).
+  # runs side by side. A pull request's runs keep cancel-in-progress per ref (refs/pull/N/merge),
+  # and a CLOSED pull request stops its run through this same group: ci-pr-closed.yml enters it
+  # on close (the group string there must stay identical to this one).
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:

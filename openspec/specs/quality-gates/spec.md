@@ -1410,7 +1410,7 @@ vuota SHALL valere la mappa di `e2e placement`.
 La merge queue non annulla i run dei gruppi che invalida (17/12/2026: 5 annullati a mano alle 07:05Z, un gruppo di
 #3820 delle 06:24Z ancora in coda alle 08:30) e le PR chiuse continuano a far girare la CI. Il workflow
 `ci-cancel-superseded.yml` SHALL girare a ogni nuovo gruppo (`merge_group`), a ogni PR chiusa
-(`pull_request_target: closed`) e ogni 5 minuti, e `scripts/ci-cancel-superseded.sh` SHALL annullare, fra i run in
+o uscita dalla coda (`pull_request_target: closed, dequeued`) e ogni 5 minuti, e `scripts/ci-cancel-superseded.sh` SHALL annullare, fra i run in
 coda o in corso: il run CI di un gruppo quando lo stesso PR ha un gruppo piu' recente; il run CI di un gruppo il cui
 ref non esiste piu' e il cui commit non e' su main; i run di una PR chiusa; i run CI di una PR iniziati prima del
 gruppo vivo della stessa PR (i gruppi di merge hanno la precedenza sulle PR). Un gruppo vivo, un gruppo unito, i run
@@ -1427,6 +1427,12 @@ niente per quella regola.
 
 #### Scenario: una PR chiusa
 - **THEN** i suoi run e i suoi gruppi SHALL essere annullati
+- **AND** il suo run CI in corso SHALL fermarsi per concurrency: `ci-pr-closed.yml` entra alla chiusura nello stesso
+  gruppo di `ci.yml` (`ci-<ref>-tip`) con `cancel-in-progress`, senza far girare job
+
+#### Scenario: una PR uscita dalla coda
+- **GIVEN** `pull_request_target: dequeued`
+- **THEN** i run CI dei suoi gruppi di merge SHALL essere annullati, i suoi run di PR NO, un gruppo gia' su main NO
 
 ### Requirement: GATE-35 — Un job affamato si rilancia, un rosso vero no
 

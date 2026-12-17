@@ -77,6 +77,17 @@ ok "pr 9999 closed, a fork's run (no PR listed) found by its head commit" "$(run
 ok "pr 9998 closed, a fork's run of another PR on a branch also called main is kept" "$(run "$tmp/night.json" pr_closed 9998 yyy)" ""
 ok "pr 382 closed: no prefix match on #3820's groups" "$(run "$tmp/night.json" pr_closed 382)" ""
 
+jq '.runsfail = true' "$tmp/night.json" > "$tmp/noruns.json"
+
+# Dequeued: only CI's merge group runs of that PR; never its pull_request runs (the PR is open),
+# never the sweeper's own run on the same ref, never a group already on main (merged).
+ok "pr 3830 dequeued: its CI merge group run (3), not its PR runs (9, 10, 11) nor the sweeper (13)" \
+  "$(run "$tmp/night.json" pr_dequeued 3830)" "3"
+ok "pr 3820 dequeued: both of its merge groups" "$(run "$tmp/night.json" pr_dequeued 3820)" "1 2"
+ok "pr 3819 dequeued because it merged: its group (4, on main) is kept" "$(run "$tmp/night.json" pr_dequeued 3819)" ""
+ok "pr 382 dequeued: no prefix match on #3820's groups" "$(run "$tmp/night.json" pr_dequeued 382)" ""
+ok "dequeued, runs unreadable: nothing cancelled" "$(run "$tmp/noruns.json" pr_dequeued 3830 2>/dev/null)" ""
+
 # Fail safe: refs unreadable -> rule 2 cancels nothing (rule 1 needs no ref and still holds).
 jq '.refsfail = true' "$tmp/night.json" > "$tmp/norefs.json"
 ok "refs unreadable: only the superseded group and the closed PRs" "$(run "$tmp/norefs.json" sweep)" "1 6 7"

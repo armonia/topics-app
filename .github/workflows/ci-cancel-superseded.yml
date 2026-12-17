@@ -11,6 +11,10 @@ name: Cancel superseded CI runs
 #    pull_request_target, not pull_request: a fork's pull_request gets a read-only token that
 #    cannot cancel. Safe here: the checkout is the BASE branch's script (the default for this
 #    event), no code of the pull request runs, and the PR number is the only input;
+#  - pull_request_target dequeued: a PR that left the queue (removed by hand, a failure, a
+#    conflict). The fast path for the groups no new group announces, e.g. the PR at the tail of
+#    the queue: its merge group runs are cancelled within a minute or two instead of waiting for
+#    the schedule. Only its merge group runs: the PR is still open and its own runs stay;
 #  - schedule: the backstop for what no event announces (a PR dequeued by hand, a group the queue
 #    dropped without building a new one). GitHub may run it late under load; the events above
 #    are the fast path.
@@ -21,7 +25,7 @@ on:
   merge_group:
     types: [checks_requested]
   pull_request_target:
-    types: [closed]
+    types: [closed, dequeued]
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
@@ -33,9 +37,10 @@ permissions:
 
 # One sweep at a time, one waiting: a sweep reads the whole state, so the waiting one covers
 # every event that arrived meanwhile (GitHub evicts older pending runs of the group, harmless).
-# A closed PR has its own group: its cancel must not be evicted by a burst of merge groups.
+# A closed or dequeued PR has its own group, one per action: its cancel must not be evicted by a
+# burst of merge groups, nor the close by the dequeue that comes with it.
 concurrency:
-  group: ci-cancel-superseded-${{ github.event_name == 'pull_request_target' && format('pr-{0}', github.event.pull_request.number) || 'sweep' }}
+  group: ci-cancel-superseded-${{ github.event_name == 'pull_request_target' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.action) || 'sweep' }}
   cancel-in-progress: false
 
 jobs:
@@ -56,8 +61,11 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_NAME: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
         run: |
-          if [ "$EVENT_NAME" = pull_request_target ]; then
+          if [ "$EVENT_NAME" = pull_request_target ] && [ "$ACTION" = dequeued ]; then
+            bash scripts/ci-cancel-superseded.sh dequeued "$PR_NUMBER" || true
+          elif [ "$EVENT_NAME" = pull_request_target ]; then
             bash scripts/ci-cancel-superseded.sh pr "$PR_NUMBER" "$PR_SHA" || true
           fi
           bash scripts/ci-cancel-superseded.sh sweep || true

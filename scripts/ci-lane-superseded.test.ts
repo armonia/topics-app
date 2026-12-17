@@ -14,6 +14,7 @@ type Doc = { on: Record<string, unknown>; jobs: Record<string, Job>; concurrency
 const parse = (p: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
 const ci = parse("../.github/workflows/ci.yml");
 const sweeper = parse("../.github/workflows/ci-cancel-superseded.yml");
+const closer = parse("../.github/workflows/ci-pr-closed.yml");
 const bar = (script: string) => {
   const r = Bun.spawnSync(["bash", new URL(script, import.meta.url).pathname], { stdout: "pipe", stderr: "pipe" });
   return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
@@ -55,14 +56,26 @@ describe("GATE-42: superseded runs cancel themselves", () => {
     expect(r.out).not.toContain("FAIL");
     expect(r.code).toBe(0);
   });
-  it("the sweeper runs on every new merge group, every closed PR and on a schedule", () => {
+  it("the sweeper runs on every new merge group, every closed or dequeued PR and on a schedule", () => {
     expect(sweeper.on.merge_group).toEqual({ types: ["checks_requested"] });
-    expect(sweeper.on.pull_request_target).toEqual({ types: ["closed"] });
+    expect(sweeper.on.pull_request_target).toEqual({ types: ["closed", "dequeued"] });
     expect(JSON.stringify(sweeper.on.schedule)).toContain("*/5 * * * *");
   });
   it("a closed PR has its own concurrency group: a burst of merge groups never evicts its cancel", () => {
     expect(sweeper.concurrency?.group).toContain("pull_request_target");
     expect(sweeper.concurrency?.["cancel-in-progress"]).toBe(false);
+  });
+  it("a dequeued PR cancels only its merge groups, a closed one everything", () => {
+    const run = JSON.stringify((sweeper.jobs.cancel as unknown as { steps: unknown[] }).steps);
+    expect(run).toContain("ci-cancel-superseded.sh dequeued");
+    expect(run).toContain("ci-cancel-superseded.sh pr ");
+    expect(sweeper.concurrency?.group).toContain("github.event.action");
+  });
+  it("a closed PR enters CI's own concurrency group, with cancel-in-progress, and runs no job", () => {
+    expect(closer.on.pull_request).toEqual({ types: ["closed"] });
+    expect(closer.concurrency?.group).toBe(ci.concurrency?.group);
+    expect(closer.concurrency?.["cancel-in-progress"]).toBe(true);
+    for (const job of Object.values(closer.jobs)) expect(job.if).toContain("'never'");
   });
   it("CI never cancels a merge group by concurrency (the valid groups run side by side)", () => {
     expect(String(ci.concurrency?.["cancel-in-progress"])).toContain("github.event_name != 'merge_group'");

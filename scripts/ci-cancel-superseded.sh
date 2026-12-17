@@ -4,6 +4,7 @@
 #
 #   ci-cancel-superseded.sh sweep          every rule below, over the active runs of the repo
 #   ci-cancel-superseded.sh pr <number> [head sha]   the runs of one pull request (just closed)
+#   ci-cancel-superseded.sh dequeued <number>        the merge groups of a PR that left the queue
 #
 # WHY (17/12/2026, card ba91c2b0). When the merge queue invalidates a group (a PR ahead of it
 # failed, was dequeued, or a new group was built) it deletes the group's ref
@@ -124,10 +125,27 @@ pr_closed() {  # <number> [head sha]
     while read -r id ev; do cancel "$id" "PR #$n closed ($ev run)"; done
 }
 
+# A PR just left the merge queue (dequeued: removed by hand, its group or one ahead failed, a
+# conflict): its merge group runs are dead. The fast path of rule 2, for the case no new group
+# announces (the PR at the tail of the queue): without it only the 5-minute schedule, which
+# GitHub runs late under load, would catch them. Its pull_request runs stay: the PR is open.
+# A group whose commit is on main merged (GitHub also dequeues a PR when it merges): untouched.
+pr_dequeued() {  # <number>
+  local n=$1 runs id sha
+  runs=$(active_runs) || { echo "::warning::runs not read, nothing cancelled"; return 0; }
+  jq -r --argjson n "$n" --arg path "$CI_PATH" '.[] | select(.event == "merge_group" and .path == $path
+      and (.head_branch | test("^gh-readonly-queue/[^/]+/pr-\($n)-"))) | "\(.id) \(.head_sha)"' <<<"$runs" |
+    while read -r id sha; do
+      on_base "$sha" && continue
+      cancel "$id" "PR #$n left the merge queue (merge group run)"
+    done
+}
+
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     sweep) sweep ;;
     pr) pr_closed "${2:?pr number}" "${3:-}" ;;
-    *) echo "usage: $0 sweep | pr <number> [head sha]" >&2; exit 2 ;;
+    dequeued) pr_dequeued "${2:?pr number}" ;;
+    *) echo "usage: $0 sweep | pr <number> [head sha] | dequeued <number>" >&2; exit 2 ;;
   esac
 fi
