@@ -38,13 +38,17 @@ export function TurnLoader({
     <div
       data-testid={testId}
       data-turn-loader="true"
-      className={`group flex items-center gap-2 py-2 text-mini leading-none select-none ${className}`}
+      // min-w-0: in the chat this row is a flex item of a nowrap meta row, and
+      // without it the row grew to its content (540px at 375px) and pushed the
+      // numbers off screen. Now the row fits its box: the tool text gives way
+      // first (its huge shrink factor), then the phrase; the numbers never do.
+      className={`group flex min-w-0 items-center gap-2 py-2 text-mini leading-none select-none ${className}`}
       {...rest}
     >
       {icon}
-      <span className={phraseClassName} data-testid="turn-phrase">{phrase}</span>
+      <span className={`${phraseClassName} min-w-0 truncate`} data-testid="turn-phrase">{phrase}</span>
       {tool && (
-        <span className="min-w-0 truncate text-app-text-muted" data-testid="turn-running-tool" title={tool}>
+        <span className="min-w-0 shrink-[999] truncate text-app-text-muted" data-testid="turn-running-tool" title={tool}>
           {runningLabel ?? 'Esegue:'} {tool}
         </span>
       )}
