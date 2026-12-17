@@ -68,6 +68,7 @@ test.describe.serial("Le card che un'opzione approva si vedono prima del clic", 
   });
 
   test("sotto «Sì, prosegui» i titoli delle card e il link, nessuna opzione scelta", async ({ page, chatPage, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAND-24" });
     await resetPaneStore(request, [topicId]);
     const toolCallId = "toolu_ask_approves";
     const question = "Le mando su main?";

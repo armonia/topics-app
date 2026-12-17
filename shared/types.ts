@@ -415,7 +415,7 @@ export interface AskUserQuestionItem {
     /**
      * Board cards that picking this option approves (`ask_user_question`, card 0f97cbaa). The
      * panel lists them under the option, title and link, before the click (card be52a064): a
-     * label like "Sì, prosegui" alone does not say what it approves.
+     * label like "Yes, go ahead" alone does not say what it approves.
      */
     approve_task_ids?: string[];
   }[];

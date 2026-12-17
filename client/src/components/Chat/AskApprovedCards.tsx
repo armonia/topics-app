@@ -8,7 +8,7 @@ import type { ApprovableCardView } from '../../../../shared/types';
  * be52a064).
  *
  * An option may carry `approve_task_ids`: picking it writes the person's ok on those cards and
- * starts their land. The label alone ("Sì, prosegui") does not say which cards those are, so an
+ * starts their land. The label alone ("Yes, go ahead") does not say which cards those are, so an
  * agent could tie cards to a yes the person never saw named. Each card is listed here with its
  * title and a link to it, and with the verdict the server will apply on the click: a card that
  * is not in review, or that sits on another board, is shown as one the click will NOT approve.

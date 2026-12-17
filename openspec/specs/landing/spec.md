@@ -827,6 +827,23 @@ Un «ok» (un sì nudo) scritto sul thread di una card in review da un agente
 rifiutato con 403 `agent_ok_refused`, senza salvarlo: la card SHALL restare in
 review e NON SHALL tornare all'agente, salvo una domanda aperta sulla card, di cui
 quel sì è la risposta.
+Sotto un'opzione con `approve_task_ids` il pannello SHALL mostrare, prima del
+clic, ogni card che l'opzione approva con il suo titolo e un link alla card; una
+card che sceglierla non approverebbe (non in review, o di una board diversa da
+quella della chat che chiede) SHALL comparire come rifiutata, senza il titolo se
+è di un'altra board. Il server NON SHALL scrivere l'ok su una card nominata che
+non è in review o non sta sulla board della chat che ha fatto la domanda.
+
+#### Scenario: il pannello nomina le card prima del clic
+- **GIVEN** una domanda in chat con un'opzione che nomina in `approve_task_ids` due card in review della board della chat e una card di un'altra board
+- **WHEN** la persona guarda il pannello, prima di scegliere
+- **THEN** sotto l'opzione SHALL vedere titolo e link delle due card della board
+- **AND** la card dell'altra board SHALL comparire come rifiutata, senza titolo
+
+#### Scenario: un'opzione nomina card che non può approvare
+- **GIVEN** un'opzione che nomina una card non in review e una card di un'altra board
+- **WHEN** la persona sceglie quell'opzione
+- **THEN** su nessuna delle due card SHALL esserci un ok nuovo né un land
 
 #### Scenario: la persona approva in chat
 - **GIVEN** una card in review e una domanda in chat con un'opzione che la nomina in `approve_task_ids`
