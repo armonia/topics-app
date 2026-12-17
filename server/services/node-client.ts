@@ -83,7 +83,7 @@ export function isNodeError(err: unknown): err is NodeError {
 }
 
 /** The cookie name the node's `buildSessionCookie` uses (server/lib/device-auth.ts). */
-
+export const NODE_SESSION_COOKIE = "topics_device";
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**

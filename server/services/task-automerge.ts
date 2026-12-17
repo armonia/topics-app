@@ -1898,7 +1898,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // not credit an assistant nor carry a foreign author.
         const attributionExclude = others.map((o) => (o.startsWith("refs/") ? o : `refs/heads/${o}`));
         const fixed = await findOrResignViolations(repoPath, branch, base, attributionExclude, runGit);
-        let violations = fixed.violations;
+        const violations = fixed.violations;
         if (fixed.newTip && pinnedSha) pinnedSha = fixed.newTip;
         if (violations === null) {
           return {
