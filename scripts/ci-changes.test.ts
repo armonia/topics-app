@@ -633,10 +633,17 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const run = plan(answerOf(["client/src/App.tsx"]), "pull_request");
     for (const name of ["prepare-e2e", "client-bundle", "e2e", "process-groups", "tauri"]) expect(run[name], name).toBeUndefined();
     const queue = plan(answerOf(["client/src/App.tsx"]), "merge_group");
-    expect(queue.e2e!.map((l) => l.leg)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    // `e2e (0)` beside the eight shards: the specs the group's diff touches, out of the tier too.
+    expect(queue.e2e!.map((l) => l.leg)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
     for (const leg of queue.e2e!) {
       expect(leg.steps).not.toContain(EXEMPT);
-      expect(leg.steps).toContain("Run E2E tests (Playwright)");
+      if (leg.leg === "0") {
+        expect(leg.steps).toContain("E2E dei file toccati, anche fuori dal tier (merge group)");
+        expect(leg.steps).not.toContain("Run E2E tests (Playwright)");
+      } else {
+        expect(leg.steps).toContain("Run E2E tests (Playwright)");
+        expect(leg.steps).not.toContain("E2E dei file toccati, anche fuori dal tier (merge group)");
+      }
     }
     expect(queue["prepare-e2e"]).toBeDefined();
   });
@@ -672,7 +679,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(plan(silent, "merge_group").tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
     expect(run.e2e).toBeUndefined();
     const queue = plan(silent, "merge_group");
-    expect(queue.e2e!.length).toBe(8);
+    expect(queue.e2e!.length).toBe(9);
     for (const leg of queue.e2e!) expect(leg.steps).not.toContain(EXEMPT);
   });
 
