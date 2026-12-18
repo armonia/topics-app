@@ -7,7 +7,6 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { phoneTitleRowClass, projectHeader } from './projectHeaderTitle';
-import { CHROME_ROW_ACTION_RESERVE_LEFT } from './selectionStyles';
 
 describe('projectHeader', () => {
   test('with a topic open and the files out, the title is the topic and the folder a crumb', () => {
@@ -21,7 +20,7 @@ describe('projectHeader', () => {
 
 describe('phoneTitleRowClass', () => {
   test('the title row keeps the toggle room whether or not the cell owns the toggle', () => {
-    for (const owns of [true, false]) expect(phoneTitleRowClass(owns).split(' ')).toEqual(expect.arrayContaining(CHROME_ROW_ACTION_RESERVE_LEFT.split(' ')));
+    for (const owns of [true, false]) expect(phoneTitleRowClass(owns).split(' ')).toEqual(expect.arrayContaining(['pl-[56px]']));
     expect(phoneTitleRowClass(true)).toContain('column-toggle-room');
     expect(phoneTitleRowClass(false)).not.toContain('column-toggle-room');
   });

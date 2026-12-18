@@ -1,4 +1,3 @@
-import { CHROME_ROW_ACTION_RESERVE_LEFT } from './selectionStyles';
 
 /**
  * What a project window's header says (LAYOUT-USAB-07). The header is the
@@ -24,8 +23,11 @@ export function projectHeader(folderName: string, topicName: string | null | und
  * no cell owning it): a title never starts under the button. `ownsToggle` only
  * adds the hook the toggle's own placement reads.
  */
+// Phone room is the toggle's own (step + button + step); desktop keeps its 40.
+const PHONE_TITLE_RESERVE = 'pl-[56px] md:pl-[40px]';
+
 export function phoneTitleRowClass(ownsToggle: boolean): string {
-  return `flex-1 flex items-center min-w-0 overflow-hidden outline-none ${CHROME_ROW_ACTION_RESERVE_LEFT}${ownsToggle ? ' column-toggle-room' : ''}`;
+  return `flex-1 flex items-center min-w-0 overflow-hidden outline-none ${PHONE_TITLE_RESERVE}${ownsToggle ? ' column-toggle-room' : ''}`;
 }
 
 /**
