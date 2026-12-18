@@ -14,8 +14,9 @@ import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
 import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, hasRecordedTodoWait, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
-import { homedir } from "node:os";
-import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB, freeDiskGB } from "./dispatch-capacity";
+import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB } from "./dispatch-capacity";
+import { fullestWorktreeVolume } from "../lib/worktree-disk";
+import { worktreeRootDir } from "./worktree-root";
 import { resolveAgentRuntime, resolveWorktreeDiskFloorGb } from "./app-settings";
 import { gateAutomationCard } from "./card-dedupe";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
@@ -88,7 +89,7 @@ export function cureDepsOf(
 export function resourceFloorActiveNow(read: {
   diskGB?: () => number | null; memGB?: () => number | null; diskFloorGB?: () => number; runtime?: () => string;
 } = {}): boolean {
-  const disk = (read.diskGB ?? (() => freeDiskGB(homedir())))();
+  const disk = (read.diskGB ?? (() => fullestWorktreeVolume([worktreeRootDir()])?.freeGb ?? null))();
   const mem = (read.memGB ?? (() => availableMemGB()))();
   const memFloor = (read.runtime ?? resolveAgentRuntime)() === "cli" ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB;
   return (disk != null && disk < (read.diskFloorGB ?? resolveWorktreeDiskFloorGb)()) || (mem != null && mem < memFloor);
