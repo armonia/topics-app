@@ -62,19 +62,12 @@ export function nodePreReviewExhaustedReason(name: string, red: string): string 
  * life of the card spent the cap once and for all: every later delivery went to review unchecked.
  */
 export function nodePreReviewBounces(comments: readonly RedBounceComment[]): number {
-  let n = 0;
-  for (let i = comments.length - 1; i >= 0; i--) {
-    const c = comments[i]!;
-    if (isPersonWord(c)) break;
-    if (c.kind === "status") {
-      const ev = parseStatusEvent(c.content);
-      if (ev && ev.from === "review" && ev.to !== "review") break;
-      if (c.author === HUMAN_AUTHOR && c.origin !== "api" && c.origin !== "mcp") break;
-      continue;
-    }
-    if (c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)) n += 1;
-  }
-  return n;
+  return countBackTo(comments, (c) => {
+    if (isPersonWord(c)) return true;
+    if (c.kind !== "status") return false;
+    const ev = parseStatusEvent(c.content);
+    return (!!ev && ev.from === "review" && ev.to !== "review") || (c.author === HUMAN_AUTHOR && c.origin !== "api" && c.origin !== "mcp");
+  }, (c) => c.kind !== "status" && c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE));
 }
 
 /**
@@ -178,12 +171,13 @@ export function isPersonWord(c: Omit<RedBounceComment, "content">): boolean {
 
 /** Bounces since the last word a person wrote on the card. */
 export function bouncesSinceHuman(comments: readonly RedBounceComment[]): number {
+  return countBackTo(comments, isPersonWord, (c) => c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE)));
+}
+
+/** The comments that `counts`, read from the newest back to the first one that `stops` (excluded). */
+function countBackTo(comments: readonly RedBounceComment[], stops: (c: RedBounceComment) => boolean, counts: (c: RedBounceComment) => boolean): number {
   let n = 0;
-  for (let i = comments.length - 1; i >= 0; i--) {
-    const c = comments[i]!;
-    if (isPersonWord(c)) break;
-    if (c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE))) n += 1;
-  }
+  for (let i = comments.length - 1; i >= 0 && !stops(comments[i]!); i--) if (counts(comments[i]!)) n += 1;
   return n;
 }
 
