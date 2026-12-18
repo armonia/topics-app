@@ -319,7 +319,7 @@ test.describe.serial("Claude Code Provider", () => {
     await expect(page.locator("body")).toContainText("Grep", {
       timeout: 15_000,
     });
-    await expect(page.locator("body")).toContainText("Read", {
+    await expect(page.locator("body")).toContainText("Lettura", {
       timeout: 10_000,
     });
     await expect(page.locator("body")).toContainText(
