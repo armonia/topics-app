@@ -22,8 +22,7 @@ export function FilePathPreview({ path, children }: { path: string; children: Re
       .then((t) => setText(t.split('\n').slice(0, PREVIEW_LINES).join('\n')))
       .catch(() => setText(null));
   }, [open, path]);
-  const act = (name: 'open-file' | 'reveal-in-explorer') => (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const act = (name: 'open-file' | 'reveal-in-explorer') => () => {
     window.dispatchEvent(new CustomEvent(name, { detail: { path } }));
     setOpen(false);
   };
@@ -48,7 +47,7 @@ export function FilePathPreview({ path, children }: { path: string; children: Re
           <pre className="mt-1 max-h-40 overflow-auto rounded bg-app-bg p-1.5 font-mono text-app-text-muted whitespace-pre">
             {text === undefined ? tr('chat.filePreview.loading') : text === null ? tr('chat.filePreview.unavailable') : text}
           </pre>
-          <span className="mt-1.5 flex gap-1.5">
+          <span className="mt-1.5 flex gap-1.5" onClick={(e) => e.stopPropagation()}>
             <Button variant="outline" size="sm" testId="file-preview-open" onClick={act('open-file')}>{tr('chat.filePreview.open')}</Button>
             <Button variant="outline" size="sm" testId="file-preview-folder" onClick={act('reveal-in-explorer')}>{tr('chat.filePreview.folder')}</Button>
           </span>
