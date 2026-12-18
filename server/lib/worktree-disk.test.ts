@@ -20,6 +20,7 @@ import { createNodeClient, type FetchLike } from "../services/node-client";
 import { diskUnderFloor, effectiveSlots, type OverflowMachine } from "../services/dispatch-overflow";
 import { dispatchResourceVerdict } from "../services/dispatch-capacity";
 import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
+import { resourceFloorActiveNow } from "../services/topics-check-cures";
 
 const GB = 1e9;
 const BSIZE = 4096;
@@ -89,6 +90,12 @@ describe("the node measures the disk its worktrees are born on", () => {
     const verdict = block({ cardGB: 0.5, reservedGB: 0, reservedCards: 0, spendingHere: false, ourWorkRunning: false });
     expect(verdict.kind).toBe("disk");
     expect(nodeWorktreeFreeGb(ctx, stat)).toBeCloseTo(5, 3);
+  });
+
+  test("topics-check sees the floor on the same worktree-volume figure", () => {
+    const ctx = { worktreeManager: { worktreesDir: () => ROOT }, ...noRows };
+    const active = resourceFloorActiveNow({ diskGB: () => nodeWorktreeFreeGb(ctx, stat), memGB: () => 64, diskFloorGB: () => DEFAULT_WORKTREE_DISK_FLOOR_GB, runtime: () => "cli" });
+    expect(active).toBe(true);
   });
 
   test("the disk gauge is the worktree volume's, not the home's", () => {
