@@ -7,6 +7,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { parseCodexUsageLimit } from "./usage-limit";
+import { systemTimeZone, zonedWallToMs } from "../../lib/device-time-zone";
+
+const local = (wall: Parameters<typeof zonedWallToMs>[0]) => zonedWallToMs(wall, systemTimeZone());
 
 const NOW = Date.parse("2026-09-11T08:00:00Z");
 const MESSAGE = "You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage "
@@ -15,7 +18,7 @@ const MESSAGE = "You've hit your usage limit. Visit https://chatgpt.com/codex/se
 describe("parseCodexUsageLimit", () => {
   test("reads the published reset instant out of the CLI's own sentence", () => {
     const hold = parseCodexUsageLimit(MESSAGE, NOW);
-    expect(hold?.untilMs).toBe(Date.UTC(2026, 8, 15, 23, 30));
+    expect(hold?.untilMs).toBe(local({ year: 2026, month: 9, day: 15, hour: 23, minute: 30 }));
     expect(hold?.reason).toBe("Codex plan usage limit reached");
   });
 
@@ -36,13 +39,24 @@ describe("parseCodexUsageLimit", () => {
 
   test("the date without a time still parses", () => {
     const noTime = "You've hit your usage limit. try again at Sep 15th, 2026.";
-    expect(parseCodexUsageLimit(noTime, NOW)?.untilMs).toBe(Date.UTC(2026, 8, 15));
+    expect(parseCodexUsageLimit(noTime, NOW)?.untilMs).toBe(local({ year: 2026, month: 9, day: 15 }));
   });
 
   test("noon and midnight read the 12-hour clock correctly", () => {
     const noon = "You've hit your usage limit. try again at Sep 15th, 2026 12:00 PM.";
     const midnight = "You've hit your usage limit. try again at Sep 15th, 2026 12:00 AM.";
-    expect(parseCodexUsageLimit(noon, NOW)?.untilMs).toBe(Date.UTC(2026, 8, 15, 12, 0));
-    expect(parseCodexUsageLimit(midnight, NOW)?.untilMs).toBe(Date.UTC(2026, 8, 15, 0, 0));
+    expect(parseCodexUsageLimit(noon, NOW)?.untilMs).toBe(local({ year: 2026, month: 9, day: 15, hour: 12, minute: 0 }));
+    expect(parseCodexUsageLimit(midnight, NOW)?.untilMs).toBe(local({ year: 2026, month: 9, day: 15, hour: 0, minute: 0 }));
+  });
+
+  test("the hour is the machine's local clock, not UTC: 6:01 AM in Rome is 05:01Z", () => {
+    const before = process.env.TZ;
+    process.env.TZ = "Europe/Rome";
+    try {
+      const msg = "You've hit your usage limit. try again at Dec 19th, 2026 6:01 AM.";
+      expect(parseCodexUsageLimit(msg, Date.parse("2026-12-13T18:19:00Z"))?.untilMs).toBe(Date.parse("2026-12-19T05:01:00Z"));
+    } finally {
+      if (before === undefined) delete process.env.TZ; else process.env.TZ = before;
+    }
   });
 });
