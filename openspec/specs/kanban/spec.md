@@ -522,6 +522,14 @@ implementa solo al resume con l'approvazione.
 - **THEN** il chip SHALL restare, e con lui il comando «Ferma», che è l'unico che serve
 - **AND** lo stesso SHALL valere per i chip che descrivono un parcheggio (`waiting`, `failed`, `blocked`, `stopped`): non sono una coda
 
+#### Scenario: nel checkout vivo non si riscrive l'indice né l'albero
+- **GIVEN** una sessione (motore nativo, chat comprese, o CLI dispatchata col hook PreToolUse) il cui comando bash gira nel checkout vivo da cui il server di produzione esegue
+- **WHEN** il comando è `git read-tree`, `checkout-index`, `update-index`, `rm`, `stash` (salvo `list`/`show`), `clean` (salvo `-n`) o `reset` con `--hard`, `--soft`, `--keep`, `--merge` o un commit posizionale
+- **THEN** il comando SHALL essere rifiutato con un messaggio che indica le alternative (`git show <sha>:<file>`, `git merge-tree --write-tree` + `git archive`, `GIT_INDEX_FILE=$(mktemp)`, il proprio worktree), anche quando il percorso è scritto `cd ~/…`
+- **AND** `git reset`, `git reset -q` e `git reset [HEAD] -- <path>` SHALL restare permessi: ricostruiscono l'indice da HEAD senza toccare l'albero, ed è la riparazione
+- **AND** con `GIT_INDEX_FILE=<file>` (in linea o `export` in un segmento precedente) `read-tree` e `update-index` SHALL essere permessi, e `checkout-index` solo con `--prefix=` che punta fuori dal checkout
+- **AND** in un worktree collegato gli stessi comandi SHALL restare permessi; merge, pull e commit non cambiano
+
 ### Requirement: KANBAN-08 — Task annidati (subtask a cascata)
 
 > Promoted verbatim from `openspec/changes/kanban-agent-authoring/`. It ships: `parent_task_id` arrived with migration 034 and the board columns list root tasks only (`server/services/tasks.ts:456`), covered by BOARD-10.
@@ -6502,7 +6510,7 @@ senza barra non la riceve.
 
 ### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
 
-Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body.
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body. The move of a board card to review SHALL run the same `spec-flow check-work-ref` in the card's worktree against origin's main, and SHALL refuse the delivery (409 `review_needs_work_ref`) when it is red, naming `Req:` and `Change:` and the commit (even an empty one) that fixes it; a check that cannot run lets the delivery through, and CI still holds the line. The check SHALL apply only to a project whose CI workflows run `check-work-ref`, and a delivery planted from a node or the cloud SHALL be checked the same way on its planted branch before the card enters review, going back to its agent with the reasons when red.
 
 #### Scenario: a pull request without a reference
 - **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
@@ -6519,5 +6527,21 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 - **WHEN** the agent reads its kickoff
 - **THEN** the kickoff SHALL ask for `Req: <ID>` or `Change: <name>` at the end of every commit message, and for the requirement to be written first when none exists
 
+#### Scenario: a delivery without a reference
+- **GIVEN** a card whose branch has no commit carrying a `Req:` or `Change:` that resolves
+- **WHEN** its agent sets the card to review
+- **THEN** the move SHALL be refused with the reasons of `check-work-ref`, naming `Req:` and `Change:`, and the card SHALL stay with the agent, who fixes it in the same turn
+
+#### Scenario: a project whose CI does not ask for it
+- **GIVEN** a project with `openspec/specs` whose CI workflows never run `check-work-ref`
+- **WHEN** its agent sets a card to review with no trailer
+- **THEN** the delivery SHALL NOT be refused
+
+#### Scenario: a delivery planted from a node
+- **GIVEN** a run on a node or the cloud whose planted branch carries no `Req:` or `Change:`
+- **WHEN** the board concludes the delivery
+- **THEN** the card SHALL go back to its agent with the reasons instead of entering review
+
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
-> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.
+> The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
+> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
