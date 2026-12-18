@@ -134,7 +134,7 @@ export function githubGate(): RateGate {
   return gate;
 }
 
-/** Drops the gate so the next call re-reads the configuration (tests, a settings change). */
+/** @internal Test seam: drops the gate so the next call re-reads the configuration. */
 export function resetGithubGate(): void { gate = null; }
 
 /** git subcommands that talk to the remote: they open a connection to GitHub like `gh` does. */
