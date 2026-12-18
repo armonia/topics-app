@@ -1429,6 +1429,8 @@ impl TurnQueue {
             if let Ok(rt) = tokio::runtime::Handle::try_current() {
                 let q = self.clone();
                 let m = m.clone();
+                // the relay counts as pending work, so `idle` also waits for the turn it may hand on to
+                self.pending.fetch_add(1, Ordering::SeqCst);
                 rt.spawn(async move {
                     let text = m.text.clone();
                     let said = tokio::task::spawn_blocking(move || crate::digest_reply::relay(&crate::home_dir(), &text)).await.ok().flatten();
@@ -1438,6 +1440,9 @@ impl TurnQueue {
                             q.outbox.enqueue(Message { channel: &send_key(&m.channel, &m.account), chat: &m.chat, thread: None, text: &said, origin: &format!("digest_risposta:{}", m.msg_id.as_deref().unwrap_or("?")), media: None });
                         }
                         None => { q.receive_rest(&m); }
+                    }
+                    if q.pending.fetch_sub(1, Ordering::SeqCst) == 1 {
+                        q.quiet.notify_waiters();
                     }
                 });
                 return true;
