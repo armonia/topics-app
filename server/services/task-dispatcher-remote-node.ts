@@ -20,6 +20,7 @@
  */
 import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
+import { STEAL_AFTER_MS } from "./dispatch-fleet-plan";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
@@ -280,6 +281,7 @@ const CHIP_STARTING = "starting";
 const CHIP_WORKING = "working";
 const CHIP_BLOCKED = "blocked";
 const CHIP_WAITING = "waiting";
+const CHIP_QUEUED = "queued";
 
 /**
  * The part of the dispatcher's `RunSlot` this lane may look at: the run's
@@ -341,6 +343,8 @@ export interface RemoteNodeHost {
   ) => Task;
   deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
+  /** MACHINE-47: another machine, none of `skip`, has a free seat now. Absent = never, so no run leaves its node. */
+  seatElsewhere?: (skip: readonly string[]) => boolean;
   /** The board's effective answer language (`langFor`). Absent = no language block. */
   languageOf?: (projectId: string) => OutputLanguage;
   recordDelegatedPhase?: (input: {
@@ -1824,6 +1828,26 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
         try { host.deferWait(taskId, why, undefined, "agent"); }
         catch (err) { log(`nodo: attesa dichiarata di ${taskId} non applicata`, err); }
+        continue;
+      }
+      // MACHINE-47, work stealing: a run the overflow sent here that the node still keeps in
+      // its own queue after `STEAL_AFTER_MS` (its heavy guard, its floor) leaves for a machine
+      // with a free seat. A run a person sent here (no `overflowedAt`) waits where it was put.
+      const launchedAtMs = task?.inProgressAt ? Date.parse(task.inProgressAt) : Number.NaN;
+      if (
+        task && task.status === "in_progress" && task.overflowedAt && !svc.isArchived?.(taskId)
+        && report.status === "todo" && report.dispatchState === CHIP_QUEUED
+        && (host.now ?? Date.now)() - launchedAtMs >= STEAL_AFTER_MS
+        && host.seatElsewhere?.([...(task.overflowSkipMachines ?? []), node.machineId]) === true
+      ) {
+        inFlight.delete(taskId);
+        try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
+        catch (err) { log(`nodo: la corsa in coda ${node.runId} di ${taskId} non si è cancellata, la cancella il prossimo avvio`, err); }
+        try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
+        requeueOffMachine(taskId,
+          `La card era in coda sul nodo «${nodeName(node.machineId)}» da oltre ${STEAL_AFTER_MS / 60_000} minuti mentre un'altra macchina ha posto. ` +
+            "La rimetto in coda col tentativo rimborsato: parte dove c'è posto.",
+          undefined, node.machineId);
         continue;
       }
       // The node parked the run ITSELF (`backlog` + `failed`/`blocked`: its own

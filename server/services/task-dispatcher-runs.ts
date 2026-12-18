@@ -23,6 +23,11 @@ export function createRunTracking(ctx: DispatcherCtx) {
     client: deps.node, svc: deps.svc, broadcast: deps.broadcast, captureDelivery: deps.captureDelivery, measureDelivery: deps.measureDelivery, proveDelivery: deps.proveDelivery, measureDeliveryRed: deps.measureBeforeReview, publishDelivery: deps.publishBeforeReview, measureCeilingMs: deps.measureBeforeReviewCeilingMs, saveNodeMedia: deps.saveNodeMedia,
     log, emit: (...args) => ctx.queue.emit(...args), inFlight, beginRun, endRun, ownsRun, bindRunSession, releaseAndEmit: (...args) => ctx.queue.releaseAndEmit(...args), deferWait: (...args) => ctx.events.deferWait(...args),
     delegatedPolicyForTask: deps.delegatedPolicyForTask,
+    seatElsewhere: (skip) => {
+      let localId: string | null = null;
+      try { localId = deps.node?.localMachineId?.() ?? null; } catch { return false; }
+      return ctx.overflow.anyOverflowSeatElsewhere(localId, skip);
+    },
     recordDelegatedPhase: deps.recordDelegatedPhase,
     languageOf: (...args) => ctx.kickoff.langFor(...args),
     deliveryLanded: deps.deliveryLanded,
