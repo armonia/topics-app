@@ -343,6 +343,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   async function collectPopulation(opts: { repair?: boolean } = {}): Promise<GcRow[]> {
     const out: GcRow[] = [];
     for (const w of deps.worktreeStore.list() as GcRow[]) {
+      if (w.archivedCheckoutRef) continue;
       if ((failedPasses.get(w.id) ?? 0) >= MAX_FAILED_PASSES) continue;
       // An `error` row is judged too (the folder a failed `worktree add` left,
       // or the row alone), but only once it is a day old: until then its message
@@ -720,7 +721,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   /** What the extra passes (cap, foreign, preview) read from this host. */
   const passesCtx: PassesCtx = {
     readSettings,
-    rows: () => deps.worktreeStore.list() as GcRow[],
+    rows: () => (deps.worktreeStore.list() as GcRow[]).filter((w) => !w.archivedCheckoutRef),
     isOurs,
     folderPresent: (absPath) => existsSync(absPath),
     taskOf: resolveTaskOf,
