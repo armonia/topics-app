@@ -105,7 +105,7 @@ import {
   writeMcpConfigForSession,
   cleanupMcpConfigForSession,
 } from "./claude-code-session";
-import { MESSAGE_TIMEOUT_MS, buildSafeEnv, resolveCliPath, runOneshotCompletion } from "./claude/cli-launch";
+import { MESSAGE_TIMEOUT_MS, applyAiMemoryOptOut, buildSafeEnv, resolveCliPath, runOneshotCompletion } from "./claude/cli-launch";
 
 // Re-exported because tests and callers have always imported these from this module.
 export {
@@ -1719,7 +1719,7 @@ export class ClaudeCodeProvider implements AIProvider {
       `[claude-code] Spawning ${isNewSession ? 'new' : forkFrom ? `forked (from ${forkFrom.sessionId} at ${forkFrom.atUuid})` : 'resumed'} session for ${sessionKey} (claude_session_id=${claudeSessionId})`
     );
 
-    const env = buildSafeEnv();
+    const env = applyAiMemoryOptOut(buildSafeEnv(), workspace);
 
     // La QUOTA DI CORE, e solo per gli agenti dispatchati.
     //

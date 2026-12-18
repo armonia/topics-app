@@ -11,7 +11,8 @@ import { optionLabel, type DigestItem } from "./items";
 import type { DigestEntry, DigestState, EntryKind } from "./state";
 
 export const MAX_ROW_CHARS = 170;
-export const REPLY_HINT = 'Reply: "ok" = all recommended · "2.1 no: reason" · "1.1 2" = second option';
+export const DIGEST_NAME = "Punto (nuovo, da Topics)";
+export const REPLY_HINT = 'Per rispondere: "ok" = tutte le scelte consigliate · "2.1 no: motivo" · "1.1 2" = seconda opzione';
 
 export interface RenderOptions {
   now: Date;
@@ -25,7 +26,6 @@ export interface RenderOptions {
 export interface RenderedDigest { text: string; map: DigestEntry[]; day: string }
 
 const clip = (line: string, max = MAX_ROW_CHARS) => (line.length > max ? `${line.slice(0, max - 3).trimEnd()}...` : line);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const parseN = (n: string) => n.split(".").map(Number) as [number, number];
 const byNumber = (a: { n: string }, b: { n: string }) => {
   const [ag, ak] = parseN(a.n);
@@ -83,7 +83,7 @@ function stamp(now: Date, tz: string | null): { label: string; day: string } {
 
 function decisionLines(entry: DigestEntry, item: DigestItem): string[] {
   const head = item.question && item.question !== item.title ? `${entry.n} ${item.title}: ${item.question}` : `${entry.n} ${item.title}`;
-  const tail = item.recommended ? ` (recommended: ${optionLabel(item.recommended)})` : "";
+  const tail = item.recommended ? ` (consigliata: ${optionLabel(item.recommended)})` : "";
   const options = item.options.map((o, i) => `${i + 1}) ${optionLabel(o)}`).join(" · ");
   return [clip(head), `    ${clip(options, MAX_ROW_CHARS - 4 - tail.length)}${tail}`];
 }
@@ -106,7 +106,9 @@ export function renderDigest(items: readonly DigestItem[], opts: RenderOptions):
   const queued = map.filter((e) => e.kind === "queued").sort(byNumber);
   const info = map.filter((e) => e.kind === "info").sort(byNumber);
 
-  const header = `Digest ${label} · ${plural(decisions.length, "decision")} · ${queued.length} queued`;
+  const header = decisions.length
+    ? `${DIGEST_NAME} ${label}\nDecisioni per te: rispondi col numero (${decisions.length}). In coda: ${queued.length}.`
+    : `${DIGEST_NAME} ${label}\nNessuna decisione per te. In coda: ${queued.length}.`;
   const decisionBlock: string[] = [];
   let lastGroup: number | null = null;
   for (const e of decisions) {
@@ -115,7 +117,7 @@ export function renderDigest(items: readonly DigestItem[], opts: RenderOptions):
     decisionBlock.push(...decisionLines(e, itemOf.get(e.key)!));
   }
   const infoLine = info.length
-    ? clip(`Automations failing: ${info.length} (${info.map((e) => `${e.n} ${e.title}`).join(", ")})`)
+    ? clip(`Automazioni in errore: ${info.length} (${info.map((e) => `${e.n} ${e.title}`).join(", ")})`)
     : null;
 
   const top = [header, ""];
@@ -124,15 +126,7 @@ export function renderDigest(items: readonly DigestItem[], opts: RenderOptions):
   if (infoLine) bottom.push(infoLine);
   bottom.push(REPLY_HINT);
 
-  let queuedBlock: string[] = [];
-  if (queued.length) {
-    const rows = queued.map((e) => clip(`${e.n} ${e.title} · ${e.group}`));
-    // The queued rows give way first: they are the part a reply can live without.
-    const budget = opts.maxLines - top.length - bottom.length - 2;
-    const shown = rows.length <= budget ? rows : [...rows.slice(0, Math.max(0, budget - 1)), `... +${rows.length - Math.max(0, budget - 1)} more in the app`];
-    queuedBlock = [`Queued (${queued.length}), reply with the number:`, ...shown, ""];
-  }
-  let lines = [...top, ...queuedBlock, ...bottom];
-  if (lines.length > opts.maxLines) lines = [...lines.slice(0, Math.max(1, opts.maxLines - 2)), "... more in the app", REPLY_HINT];
+  let lines = [...top, ...bottom];
+  if (lines.length > opts.maxLines) lines = [...lines.slice(0, Math.max(1, opts.maxLines - 2)), "... altro nell'app", REPLY_HINT];
   return { text: lines.join("\n"), map, day };
 }

@@ -15,7 +15,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
+import { readSessionToken, sessionHeaders } from "../lib/session-token";
 
 /** The argv contract of the bridge process, parsed once at startup. */
 export interface ParsedArgs {
@@ -48,6 +48,47 @@ export interface ParsedArgs {
 export const REQUEST_TIMEOUT_MS = 45_000;
 
 /**
+ * The longest stretch between two failed attempts that this process can spend
+ * AWAKE: one request running into `REQUEST_TIMEOUT_MS`, plus the largest retry
+ * pause (5 s), plus slack.
+ */
+export const MAX_AWAKE_ATTEMPT_MS = REQUEST_TIMEOUT_MS + 10_000;
+
+/**
+ * How long topics-app has been unreachable, as the retry loops of the bridge
+ * judge it against their grace window.
+ *
+ * NOT `now() - firstFailureAt`. The wall clock keeps running while the Mac
+ * sleeps with the lid closed, and this process and the server are frozen
+ * together: on 16/12 a `google_call` waiting for a person was declared "lost
+ * contact with topics-app for 175s over 2 attempts" the second the Mac woke,
+ * after 157 s of sleep, with the server answering again and the confirmation
+ * still valid. The agent then redid the call and the person got the same
+ * question again. A gap longer than any awake attempt can take is the
+ * process not running, not the server not answering, and is charged at most
+ * one attempt's worth. A server that is really down still runs out the grace:
+ * failures come back to back and each step counts in full.
+ */
+export function createOutageClock(now: () => number, maxStepMs = MAX_AWAKE_ATTEMPT_MS) {
+  let lastFailureAt: number | null = null;
+  let downMs = 0;
+  return {
+    /** The server answered: the outage, if any, is over. */
+    reset(): void {
+      lastFailureAt = null;
+      downMs = 0;
+    },
+    /** One more failed attempt; returns the outage so far in ms. */
+    fail(): number {
+      const at = now();
+      if (lastFailureAt !== null) downMs += Math.min(Math.max(at - lastFailureAt, 0), maxStepMs);
+      lastFailureAt = at;
+      return downMs;
+    },
+  };
+}
+
+/**
  * The server's own credential, re-read on EVERY request: the server writes a
  * new one at each start, so a bridge that cached it would turn into 401s after
  * a Topics restart. A tiny 0600 file, not a Keychain call.
@@ -74,7 +115,7 @@ export function bridgeAuthHeaders(args: Pick<ParsedArgs, "topicsHome"> & { sessi
   const daemon = args.topicsHome ? readDaemonToken(args.topicsHome) : undefined;
   if (daemon) headers["X-Daemon-Token"] = daemon;
   const session = args.topicsHome && args.sessionKey ? readSessionToken(args.topicsHome, args.sessionKey) : undefined;
-  if (session) headers[SESSION_TOKEN_HEADER] = session;
+  if (session && args.sessionKey) Object.assign(headers, sessionHeaders(session, args.sessionKey));
   return headers;
 }
 

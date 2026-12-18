@@ -6,7 +6,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { runStaticGates } from "./task-automerge-gates";
+import { runStaticGates as runGates } from "./task-automerge-gates";
+
+// Default install for the tests: a stub, never a real package-manager run on a temp dir.
+const noInstall = async () => undefined;
+const runStaticGates = (cwd: string, run: Parameters<typeof runGates>[1], install: Parameters<typeof runGates>[2] = noInstall) => runGates(cwd, run, install);
 
 const dirs: string[] = [];
 function tree(scripts: Record<string, string>, withModules: boolean): string {
@@ -90,5 +94,23 @@ describe("runStaticGates", () => {
     expect(slow?.kind).toBe("unmeasured");
     const unknown = await runStaticGates(tree(ALL, true), async () => ({ code: 2, stdout: "", stderr: "error: unknown command check-design-system" }));
     expect(unknown?.kind).toBe("unmeasured");
+  });
+});
+
+describe("runStaticGates on a worktree that already has node_modules", () => {
+  // The 14/12 false red: the agent's live worktree had node_modules from the branch's
+  // install, main had added jscpd for `check:dup`, and the gate failed on the missing tool.
+  test("the dependencies are aligned to the merged manifest before the gates run", async () => {
+    const order: string[] = [];
+    await runStaticGates(tree(ALL, true), async (_c, a) => { order.push(a[0]); return ok; }, async () => { order.push("install"); });
+    expect(order[0]).toBe("install");
+    expect(order).toHaveLength(4);
+  });
+
+  test("an install that fails on an existing node_modules is unmeasured, not a red on stale tools", async () => {
+    const ran: string[] = [];
+    const verdict = await runStaticGates(tree(ALL, true), async (_c, a) => { ran.push(a[0]); return { code: 2, stdout: "", stderr: "jscpd is not installed" }; }, async () => ({ ok: 0, attempted: 1, timedOut: false }));
+    expect(verdict?.kind).toBe("unmeasured");
+    expect(ran).toEqual([]);
   });
 });

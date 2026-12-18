@@ -33,10 +33,8 @@ import type { AppContext } from "../types";
 import type { Worktree } from "../types";
 import type { WorktreeStore } from "./worktree-store";
 import type { ProjectStore } from "./project-store";
-import {
-  generateWorktreeName,
-  isValidWorktreeName,
-} from "../utils/worktree-naming";
+import { isValidWorktreeName } from "../utils/worktree-naming";
+import { freeWorktreeName } from "./worktree-name-taken";
 import { makeSerialQueue } from "../lib/serial-queue";
 import { isInsideDir } from "../lib/path-containment";
 import { removalMeansAlive, worktreeGitArgs } from "./worktree-platform";
@@ -89,6 +87,8 @@ export interface CreateWorktreeInput {
    * For mode `detached`: the ref to detach at.
    */
   baseRef: string;
+  /** Mode `branch`: check out this EXISTING branch (a card's own, revived) instead of a new `topics/<name>`. */
+  resumeBranch?: string;
 }
 
 export interface DeleteWorktreeOptions {
@@ -367,7 +367,7 @@ export function createWorktreeManager(
     }
   }
 
-  function pickName(projectId: string, requested: string | undefined): string {
+  async function pickName(projectId: string, requested: string | undefined): Promise<string> {
     if (requested !== undefined) {
       if (!isValidWorktreeName(requested)) {
         throw new WorktreeRefusalError(
@@ -377,7 +377,7 @@ export function createWorktreeManager(
       return requested;
     }
     const existing = deps.worktreeStore.listNamesForProject(projectId);
-    return generateWorktreeName(existing);
+    return freeWorktreeName(ctx.db, deps.projectStore.get(projectId)?.path, existing);
   }
 
   async function create(input: CreateWorktreeInput): Promise<Worktree> {
@@ -387,7 +387,7 @@ export function createWorktreeManager(
     }
     assertNotAlreadyAWorktree(project.path);
 
-    const name = pickName(input.projectId, input.name);
+    const name = await pickName(input.projectId, input.name);
     const targetDir = join(currentRoot(), project.slug);
     ensureDirSync(targetDir);
     const absPath = join(targetDir, name);
@@ -404,7 +404,7 @@ export function createWorktreeManager(
     // - detached: branchName is null
     let branchName: string | null;
     if (input.mode === "branch") {
-      branchName = `topics/${name}`;
+      branchName = input.resumeBranch ?? `topics/${name}`;
     } else if (input.mode === "reuse") {
       branchName = input.baseRef;
     } else {
@@ -507,8 +507,8 @@ export function createWorktreeManager(
   ): Promise<WorktreeSetupResult> {
     const start = Date.now();
     if (input.mode === "branch") {
-      // git worktree add -b topics/<name> <abs_path> <base_ref>
-      await addWorktree(projectPath, absPath, ["-b", branchName!, absPath, input.baseRef]);
+      // git worktree add -b topics/<name> <abs_path> <base_ref>, or the existing branch as is.
+      await addWorktree(projectPath, absPath, input.resumeBranch ? [absPath, input.resumeBranch] : ["-b", branchName!, absPath, input.baseRef]);
     } else if (input.mode === "reuse") {
       // git worktree add <abs_path> <existing_branch>
       await addWorktree(projectPath, absPath, [absPath, input.baseRef]);

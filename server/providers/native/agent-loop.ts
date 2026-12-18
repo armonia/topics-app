@@ -32,6 +32,7 @@ import { detectUserInputRequest } from "../ask-user-detector";
 import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
 import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
+import { worktreeRootDir } from "../../services/worktree-root";
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { randomUUID } from "crypto";
 import { resolve } from "path";
@@ -1061,7 +1062,7 @@ export async function runAgentTurn(
   // What THIS turn may `rm` beyond the generic `/tmp` exception (RT-07): its
   // scratch folder plus what it creates, grown below and read by the NEXT `decide`.
   const turnCreatedPaths = new Set<string>();
-  const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT };
+  const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT, worktreeRoot: worktreeRootDir() };
   let compactedForNextRequest = false;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
@@ -1363,6 +1364,14 @@ export async function runAgentTurn(
       // Si esce SUBITO, con la prosa già scritta e la causa che viaggia nel
       // segnale: il cartello lo compone `cancelledNotice` a valle.
       if (opts.signal?.aborted) {
+        // The calls that already ran are facts a Stop does not undo (a delete
+        // stays deleted), so their results join the history before leaving.
+        // Left in this local array, the next turn's repair
+        // (`pruneDanglingToolUses`) dropped every call of the round and the
+        // model redid them from the first one: topic:a8e641bb, 2026-12-15,
+        // three Google writes sent twice. Calls that never started stay
+        // unanswered, and only those are pruned.
+        opts.history.push({ role: "user", content: results });
         const causa = stopCauseFromSignal(opts.signal);
         const end: TurnEndInfo = causa ? { end: "cancelled", cause: causa } : { end: "cancelled" };
         handler.onAborted?.({ result: finalText, turnEnd: end, usage: toProviderUsage(total) });

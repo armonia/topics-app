@@ -1413,6 +1413,19 @@ describe("lo specchio: stato, commenti e il ramo che torna", () => {
     expect(h.comments().some((c) => c.content.includes("il commit di base 1234abcd non è in questo checkout"))).toBe(true);
   });
 
+  it("bundle not back from the node: the card reaches review with the reason, never stuck in progress", async () => {
+    const h = harness({
+      bundle: new Uint8Array([9, 9]),
+      onBundle: () => { throw new Error("connection dropped"); },
+      readRun: () => Promise.resolve(report({ status: "review", deliveryBranch: "topics/corsa-remota", baseSha: "1234abcd" })),
+    });
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    expect(h.task().status).toBe("review");
+    expect(h.comments().some((c) => c.content.includes("il bundle non è arrivato dal nodo"))).toBe(true);
+  });
+
   it("impianto fallito senza commit del nodo: la consegna è segnata assente, il land non ha ramo da prendere", async () => {
     const h = harness({
       bundle: new Uint8Array([9, 9]),

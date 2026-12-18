@@ -47,7 +47,7 @@ export function boardTask(f: TaskFields): BoardTask {
 export function boardSettings(projectId: string): BoardSettings {
   return {
     projectId, autoDispatch: false, dispatchEffort: "auto", dispatchUseWorktree: false,
-    dispatchAutoMerge: false, deployCommand: "", dispatchTimeoutMin: 0, dispatchIdleMin: 0,
+    dispatchAutoMerge: false, delegateSightOk: false, deployCommand: "", dispatchTimeoutMin: 0, dispatchIdleMin: 0,
     dispatchMcp: "bridge-only", dispatchModel: "auto", dispatchTopicsRouting: null,
     dispatchMachineId: null, dispatchOverflow: false, dispatchStayLocal: false, dispatchPlacement: "cloud_first", dispatchFallbackOrder: null, dispatchClientBoard: false, backlogTriage: false, language: "inherit",
     dispatchFanOut: 1, dispatchRetryCap: 0, dispatchRetryBackoffS: 0, requireApprovalForDone: false,

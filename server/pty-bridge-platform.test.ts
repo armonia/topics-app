@@ -14,6 +14,7 @@ import {
   augmentedPath,
   bridgeOutsideGuiSession,
   guiSessionName,
+  orphanSpawnHelperPids,
   pidPathFor,
   socketIsFile,
   trivialSpawn,
@@ -142,5 +143,20 @@ describe("GUI session", () => {
     // A healthy pong must not cost the server a launchctl.
     expect(asked).toBe(0);
     expect(bridgeOutsideGuiSession("", () => "Background")).toBe(false);
+  });
+});
+
+describe("orphan spawn-helper reaper", () => {
+  const DIR = "/rel/aaa/node_modules/node-pty/prebuilds";
+  const ps = [
+    `  101     1 ${DIR}/darwin-arm64/spawn-helper /tmp /bin/sh -c :`,
+    `  102     1 /rel/bbb/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper /tmp /bin/sh -c :`,
+    `  103   500 ${DIR}/darwin-arm64/spawn-helper /tmp /bin/sh -c :`,
+    `  104     1 /bin/zsh -l`,
+  ].join("\n");
+
+  test("picks every ppid-1 helper of any release, prebuilds or build/Release", () => {
+    const more = `${ps}\n  105     1 /rel/ccc/node_modules/node-pty/build/Release/spawn-helper /tmp /bin/sh -c :`;
+    expect(orphanSpawnHelperPids(more)).toEqual([101, 102, 105]);
   });
 });

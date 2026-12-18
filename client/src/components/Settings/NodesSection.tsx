@@ -165,7 +165,7 @@ export function NodesSection() {
                 onChange={(e) => setNodeAddress(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') void startPairing(); }}
                 placeholder={t('settings.machines.pair.addressPlaceholder')}
-                className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-2 py-1 text-prose text-app-text outline-none focus:border-primary coarse:min-h-11"
+                className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-2 py-1 text-prose text-app-text outline-none focus:border-primary focus-visible:ring-1 focus-visible:ring-primary coarse:min-h-11"
               />
               <button
                 onClick={() => void startPairing()}
@@ -258,6 +258,21 @@ function NodeSlots() {
                 <span className="min-w-0 truncate text-mini text-app-text-muted" data-testid={`node-cloud-seats-${m.id}`} title={m.cloud.slotsReason ?? undefined}>
                   {t('settings.machines.slots.measured', { used: m.cloud.liveSessions, n: m.cloud.slots })}{m.cloud.slotsReason ? ` · ${m.cloud.slotsReason}` : ''}
                 </span>
+              )}
+              {(m.cloud?.pace?.length ?? 0) > 0 && (
+                <ul className="min-w-0 text-mini text-app-text-muted" data-testid={`node-cloud-pace-${m.id}`}>
+                  {m.cloud!.pace!.map((a) => (
+                    <li key={a.account} className={a.over ? 'text-amber-400' : undefined}>
+                      {a.usedPct >= 100 ? t('settings.machines.pace.spent', { account: a.account }) : t('settings.machines.pace.row', {
+                        account: a.account, used: Math.round(a.usedPct), rate: a.ratePerHour, allowed: a.allowedPerHour,
+                        reset: a.resetsAtMs ? new Date(a.resetsAtMs).toLocaleDateString() : '?',
+                      })}
+                    </li>
+                  ))}
+                  {m.cloud!.pace!.some((a) => a.over) && (
+                    <li className="text-amber-400" data-testid={`node-cloud-pace-note-${m.id}`}>{t('settings.machines.pace.overNote')}</li>
+                  )}
+                </ul>
               )}
               <label className="flex flex-shrink-0 items-center gap-2">
                 <span className="text-mini text-app-text-muted"><span className="sr-only">{m.name}: </span>{t('settings.machines.slots.label')}</span>

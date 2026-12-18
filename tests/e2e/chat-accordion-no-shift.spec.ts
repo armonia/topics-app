@@ -181,6 +181,8 @@ const KINDS: Kind[] = [
     }],
     click: (tag) => `msg:Thought ${tag}|[data-testid="reasoning-row"] > button`,
     fold: (tag) => `msg:Thought ${tag}|[data-testid="reasoning-row"]`,
+    // Open by default and after the turn (THINK-07): closed first, then opened.
+    startsOpen: true,
     opened: (page, tag) => page.getByText(`thinking ${tag} line 12`),
   },
   {

@@ -20,10 +20,11 @@
  * che il file usa gia' per `previewManager` (un `let` assegnato piu' tardi,
  * letto solo quando un turno arriva davvero in review).
  */
+import { taskOfWorktree } from "./worktree-task-of";
 import { existsSync } from "node:fs";
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
-import { sweepWorktrees, type TaskStatus as GcTaskStatus, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
+import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
 import { worktreeDirtProbe } from "./task-automerge";
 import { branchExistsInRepo, branchStatusFromRepo } from "./branch-status";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
@@ -43,6 +44,7 @@ import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeMaxPerProj
 import { runRootPass, type RootPassDeps, type RootPassResult, type StoredWorktree } from "./worktree-gc-root-pass";
 import { capPass, foreignPass, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
 import { MIN_REMOVAL_AGE_MS, canonicalPath } from "./worktree-root-gc";
+import { createBurstReads } from "./worktree-gc-burst";
 
 export type { GcPlan, GcSettings };
 
@@ -415,14 +417,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       return res.ok;
     };
 
-  /** The task bound to a worktree row: worktree -> topic -> task. */
-  const resolveTaskOf = (worktreeId: string): { taskId: string; status: GcTaskStatus; archived: boolean } | { taskId: null } => {
-    const topic = deps.db.prepare("SELECT id FROM topics WHERE worktree_id = ? LIMIT 1").get(worktreeId) as { id?: string } | undefined;
-    if (!topic?.id) return { taskId: null };
-    const t = deps.db.prepare("SELECT id, status, archived FROM tasks WHERE assigned_topic_id = ? LIMIT 1").get(topic.id) as { id?: string; status?: string; archived?: number } | undefined;
-    if (!t?.id) return { taskId: null };
-    return { taskId: t.id, status: (t.status ?? "todo") as GcTaskStatus, archived: !!t.archived };
-  };
+  /** The task bound to a worktree row (worktree-task-of.ts). */
+  const resolveTaskOf = (worktreeId: string) => taskOfWorktree(deps.db, worktreeId);
 
   /** The roots this runner may look at: what the wiring names, else the manager's current root alone. */
   const rootsOf = (): { root: string; extraRoots: string[] } | null => {
@@ -440,18 +436,12 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   /** Worktrees locked by somebody other than Topics, as of the last read of git's lists. */
   let lockedByOthers = new Set<string>();
 
+  const { runningSubagentCwds, rowIndex } = createBurstReads(deps.db, SUBAGENT_GRACE_MS, () => deps.worktreeStore.list(), canonicalPath);
+
   /** A live terminal or sub-agent has its working directory in or under this folder (as written or as git spells it). */
   const liveCwdInside = (absPath: string): boolean => {
-    const check = (path: string): boolean => {
-      try {
-        const since = new Date(Date.now() - SUBAGENT_GRACE_MS).toISOString();
-        const kids = deps.db.prepare(
-          "SELECT cwd FROM subagents WHERE state = 'running' OR ended_at IS NULL OR ended_at > ?",
-        ).all(since) as { cwd: string }[];
-        if (anyInsideDir(kids.map((k) => k.cwd), path, platform)) return true;
-      } catch { /* table absent in old hosts: nothing to protect */ }
-      return anyInsideDir(deps.liveCwds?.() ?? [], path, platform);
-    };
+    const check = (path: string): boolean =>
+      anyInsideDir(runningSubagentCwds(), path, platform) || anyInsideDir(deps.liveCwds?.() ?? [], path, platform);
     return check(absPath) || check(canonicalPath(absPath));
   };
 
@@ -466,11 +456,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   /** The row at this path, as written or as git spells it. */
   const rowIdAt = (absPath: string): string | null => {
-    const rows = deps.worktreeStore.list();
-    const exact = rows.find((w) => w.absPath === absPath);
-    if (exact) return exact.id;
-    const canon = canonicalPath(absPath);
-    return rows.find((w) => canonicalPath(w.absPath) === canon)?.id ?? null;
+    const index = rowIndex();
+    return index.exact.get(absPath) ?? index.canon.get(canonicalPath(absPath)) ?? null;
   };
 
   /**

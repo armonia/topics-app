@@ -71,6 +71,7 @@ import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { topicSubject } from "../../shared/attention";
 import type { Complete } from "../services/voice-call/brain";
 import { revokeRemoteDelegatedCapability } from "../routes/machines";
+import { quietSkip } from "../lib/quiet-mode";
 import type { AfterTracker } from "./scope";
 import { late } from "./late";
 
@@ -199,9 +200,10 @@ export function bootRoutersFirst(scope: AfterTracker) {
     hasClients: () => wsClients.size > 0 && isThisServerPrimary(),
   });
 
-  hubLive.start();
+  if (!quietSkip("usage hub live feed")) hubLive.start();
   // The hub's project budgets: the weekly brake of sub-agents and the defaults of a chat's new project.
-  configureHubProjectBudget({ base: () => upstreamBase("TOPICS_HUB_URL", HUB_DEFAULT_URL) });
+  // A null source reads nothing: quiet mode never asks the hub.
+  configureHubProjectBudget(quietSkip("usage hub project budgets") ? null : { base: () => upstreamBase("TOPICS_HUB_URL", HUB_DEFAULT_URL) });
 
   const hubRouter = createHubRouter(ctx, { live: hubLive, waiting });
   const usageRouter = createUsageRouter(ctx, { waiting });

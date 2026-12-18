@@ -2227,6 +2227,60 @@ stream.
 - **THEN** a reasoning row SHALL be visible inside that message's content
 - **AND** it SHALL be labelled as reasoning
 
+### Requirement: THINK-07 — The reasoning stays on screen, during and after the turn
+
+A reasoning row SHALL be open while the model thinks AND after the thinking is
+over: when the next block starts, when the turn ends, and when a finished turn
+is read again from history. A finished turn that folds its work into one row
+SHALL leave the reasoning out of the fold, in sight above the answer. The body
+SHALL keep the same height cap live and settled, so the end of the thinking
+grows nothing. Only a press by the person closes it.
+
+#### Scenario: The reasoning is still open once the answer has started
+- **GIVEN** an assistant message whose reasoning block is followed by the answer
+- **WHEN** it renders, live or finished
+- **THEN** the reasoning body SHALL be drawn
+
+#### Scenario: A folded finished turn keeps its reasoning in sight
+- **GIVEN** a finished turn with tools, reasoning and a final answer
+- **WHEN** the turn folds its work
+- **THEN** the reasoning SHALL be among the groups shown, not among the folded ones
+
+### Requirement: CHAT-AGENTMSG-01 — A message written by an agent is drawn with its markdown
+
+A `user` row written by an agent (`send_chat_message`, `send_to_agent`, an agent
+credential) SHALL be persisted with an `agent-message` mark, and the chat SHALL
+draw its text as markdown, like an answer, not as the person's raw text. The
+text a sub-agent reports at the end of its turn SHALL be drawn as markdown too.
+
+#### Scenario: An agent's message is stored with its mark
+- **GIVEN** a chat message posted with `fromAgent: true`
+- **WHEN** the row is written
+- **THEN** it SHALL carry an `agent-message` block
+
+#### Scenario: An agent's message renders its markdown
+- **GIVEN** a `user` row with an `agent-message` block and a markdown list
+- **WHEN** the chat draws it
+- **THEN** the list SHALL be rendered as a list, not as raw text
+
+### Requirement: CHAT-LIVEBAR-01 — The status of a running turn is always in sight
+
+While a turn runs, its status line (elapsed time, tokens, speed) SHALL be on
+screen without hovering: under the turn's live row when that row is in view,
+otherwise in a dock laid over the bottom of the transcript, above the composer.
+The dock SHALL be out of the flow, so showing and hiding it moves nothing, and
+SHALL not be drawn while the turn waits on a question to the person.
+
+#### Scenario: The live row is out of view
+- **GIVEN** a running turn whose live row is not on screen (scrolled away, or the last row is not the live one)
+- **WHEN** the chat renders
+- **THEN** the status dock SHALL be drawn with the turn's timer
+
+#### Scenario: The dock hides no part of a line
+- **GIVEN** the status dock drawn while the reader has scrolled away from the live row
+- **WHEN** a line of the transcript passes behind it
+- **THEN** the dock SHALL be an opaque band across the whole chat column, so the line passes under it whole, never with its first words hidden and the rest still readable
+
 ### Requirement: CHAT-QUEUE-01 — La coda del turno è durevole, la drena UNA finestra sola, e uno stop non fa partire niente
 
 Quando si scrive mentre un turno è in corso, il messaggio SHALL entrare in una
@@ -5931,10 +5985,14 @@ La tab e la riga della sidebar di una chat il cui turno è chiuso e che aspetta
 lavoro SHALL dire che aspetta, e cosa: `data-waiting-on` sul glifo vale
 `subagent` (un figlio di `spawn_agent`), `process` (un `run_command` che la
 sveglierà), `job` (un compito della CLI: un Agent, un Bash, un Monitor) o
-`resuming` (un report la sta già svegliando), in quest'ordine. Il movimento è
-quello lento di `wait` e il tooltip dice cosa si aspetta e che la chat è libera.
-Con un turno aperto il glifo è quello di chi scrive (`data-waiting-on` assente);
-a lavoro finito non resta niente, né sulla tab né sulla riga.
+`resuming` (un report la sta già svegliando), in quest'ordine. Il lavoro che
+gira è lavoro (ATTN-02): il glifo è il loader del lavoro, col movimento di ciò
+che gira (`delegate` per i sottoagenti e gli Agent, `run` per un comando), MAI il
+movimento lento di `wait`, che resta a ciò che aspetta la persona (23/11: una
+chat con quattro agenti al lavoro sotto si leggeva come ferma). Il tooltip dice
+cosa gira, quanti agenti, e che la chat è libera. Con un turno aperto il glifo è
+quello di chi scrive (`data-waiting-on` assente); a lavoro finito non resta
+niente, né sulla tab né sulla riga.
 
 I figli di `spawn_agent` sono righe di `subagents` che né lo snapshot della CLI né
 il registro dei processi conoscono: lo stato di attenzione li SHALL avere come UN
@@ -5951,9 +6009,11 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
 - La cartella di progetto continua a contare la chat come «con lavoro dentro»
   (ATTN-12): questa clausola riguarda tab e riga.
 - La riga della sidebar SHALL dirlo anche a parole, al posto dell'ultimo
-  messaggio: «Aspetta un sottoagente», «Aspetta un processo», «Aspetta un
-  lavoro in background», «Sta per riprendere» (`topic-waiting-on`, con lo stesso
-  `data-waiting-on` del glifo). Con un turno aperto non c'è.
+  messaggio: «N sottoagenti al lavoro» quando ce n'è almeno uno al lavoro
+  (SUBAGENT-30, `data-agents`), «Aspetta un sottoagente» quando i figli devono
+  solo consegnare, «Processo in corso», «Lavoro in background in corso», «Sta
+  per riprendere» (`topic-waiting-on`, con lo stesso `data-waiting-on` del
+  glifo). Con un turno aperto non c'è.
 - Un figlio finito SHALL essere detto UNA volta: quando la sua card di esito è
   già nella trascrizione (`subagent-result-card`, che dice come è finito:
   «fermato prima di finire», «completato»), la striscia sotto la chat NON SHALL
@@ -6800,6 +6860,22 @@ suonare, come fa un browser con una scheda in secondo piano.
 - **GIVEN** una scheda browser che riproduce audio
 - **WHEN** la persona passa a un'altra scheda o topic
 - **THEN** alla pagina non arriva nessuna pausa
+
+### Requirement: CHAT-BROWSER-05 — Chiudere una scheda ferma la sua pagina
+
+Chiudere UNA scheda della finestra browser di una topic con la sua X SHALL fermare l'audio
+e i video di quella pagina, e SHALL lasciare la finestra e le altre schede dove sono. Sul
+motore nativo la vista della scheda chiusa SHALL essere chiusa (distrutta), non solo nascosta.
+
+#### Scenario: una scheda che suona, poi la sua X
+- **GIVEN** una finestra con due schede, la prima riproduce un audio vero
+- **WHEN** la persona chiude la prima scheda con la sua X
+- **THEN** nessun media suona più e la seconda scheda resta nella finestra
+
+#### Scenario: la vista nativa della scheda chiusa viene chiusa
+- **GIVEN** una scheda con la sua vista nativa aperta
+- **WHEN** la scheda viene chiusa (il suo pannello si smonta)
+- **THEN** la shell riceve `browser_close` per quella vista
 
 ### Requirement: CHAT-COMPACT-05 — La compattazione compra margine, non pochi giri
 

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { AppContext, RouteHandler } from "../types";
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, ROSTER_RECONCILED_HEADER, TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT, TERMINAL_WS_CLOSE_REPLAY_UNANSWERED } from "../../shared/terminal-messages";
@@ -13,7 +14,7 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
-import { endedSubagents, getSubagent, insertSubagent, resumeVerdict, setSubagentState } from "../lib/subagent-store";
+import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
 import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
@@ -741,6 +742,9 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // `$HOME` for every chat: 55 children out of 55 spawned without `cwd`
         // landed there, projects and card worktrees included.
         let cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : (parent?.cwd || topicCwd || process.env.HOME || "/");
+        // SUBAGENT-36: a folder that vanished (moved project, removed worktree) is a caller error with
+        // its own name, not a 500 from deep inside a git probe.
+        if (!existsSync(cwd)) return errorResponse(400, `working directory does not exist: ${cwd}`);
         // PROJECT QUOTA BRAKE (limiti-consumo-progetto, USAGE-32), before any // allow-italian: openspec change name
         // worktree or process is paid for. The project is the one of whoever
         // LAUNCHES (the parent chat or tab), never the folder the child is
@@ -824,6 +828,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             model: launch.model, modelSource: launch.modelSource, modelNote: launch.modelNote,
             effort: launch.effort, agentType: launch.agent,
             runtime: body.runtime,
+            machine: body.machine === "local" || body.machine === "node" ? body.machine : null,
             runtimeReason: body.runtime === "topics" ? "asked" : "default",
             parentSessionKey: parentKey,
           });
@@ -958,8 +963,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       if (listM && method === "GET") {
         if (!agentAuthOk(req)) return errorResponse(401, "unauthorized");
         const parentKey = decodeURIComponent(listM.sessionKey);
+        // Where the child runs: this machine, or the name of the node that holds its run.
+        const machineOf = (remoteMachineId: string | null | undefined): string =>
+          remoteMachineId ? (ctx.machineStore.list().find((m) => m.id === remoteMachineId)?.name ?? remoteMachineId) : "local";
         const live = liveChildrenOf(parentKey).map(s => ({
           agentId: s.id,
+          machine: "local",
           name: getSubagent(getDatabase(), s.id)?.name ?? s.name,
           cwd: s.cwd,
           // An isolated child's branch, re-read from its directory: the parent
@@ -970,12 +979,17 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           state: "running",
           phase: childPhase(s.id),
         }));
-        live.push(...(liveNativeChildren(parentKey) as typeof live));
+        live.push(...liveNativeChildren(parentKey).map(({ remoteMachineId, ...a }) => ({ ...a, machine: machineOf(remoteMachineId) })) as typeof live);
+        // A child running on a node has no PTY here and is no native chat: only its row says it is alive.
+        for (const r of runningSubagents(getDatabase(), parentKey)) {
+          if (!r.remoteMachineId || live.some((a) => a.agentId === r.id)) continue;
+          live.push({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, busy: true, state: "running", phase: null } as unknown as (typeof live)[number]);
+        }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         const liveIds = new Set(live.map((a) => a.agentId));
         const ended = endedSubagents(getDatabase(), parentKey)
           .filter((r) => !liveIds.has(r.id))
-          .map((r) => ({ agentId: r.id, name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
+          .map((r) => ({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
         return json({ agents: [...live, ...ended] });
       }
 
@@ -1028,7 +1042,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             // wakes the parent it was born under, which the answer names.
             if (!input) return errorResponse(400, "input (string) is required");
             const owner = row.parentSessionKey;
-            if (row.state !== "running") {
+            // An adopted chat has no window to close and holds no slot: it is a chat (card 43ff321b).
+            if (row.state !== "running" && !isAdoptedSubagent(getDatabase(), row.id)) {
               const verdict = resumeVerdict(row);
               if (!verdict.ok) return errorResponse(verdict.status, `cannot resume sub-agent "${row.name}": ${verdict.reason}`);
               const refusal = subagentLimitRefusal(owner, { depth: spawnedAgentDepth(owner), childIds: liveChildrenOf(owner).map((c) => c.id) });
@@ -1183,7 +1198,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           }
           if (row?.runtime === "topics") {
             if (row.parentSessionKey !== parentKey) return errorResponse(404, subAgentNotFound(agentId));
-            await stopNativeChild(row, { archive: true });
+            // An adopted chat is stopped, never archived: a person opened it and still reads it.
+            await stopNativeChild(row, { archive: !isAdoptedSubagent(getDatabase(), row.id) });
             return json({ ok: true, branch: row.branch });
           }
         }

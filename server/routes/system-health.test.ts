@@ -77,3 +77,20 @@ describe("GET /api/system/agents-health: consistency checks", () => {
     expect(after.problems.map((p) => p.type)).toEqual([]);
   });
 });
+
+describe("GET /api/system/agents-health: ?fresh=1", () => {
+  test("the cached list is served for 30 s, and a fresh read shows a fix at once", async () => {
+    const db = getDatabase();
+    const router = createSystemHealthRouter({ db, json: (data) => Response.json(data) });
+    const get = async (q: string) => {
+      const url = new URL(`http://x/api/system/agents-health${q}`);
+      const res = await router(new Request(url), url, "/api/system/agents-health", "GET");
+      return ((await res!.json()) as { problems: Array<{ id: string }> }).problems.map((p) => p.id);
+    };
+    db.run("INSERT INTO ui_state (key, value) VALUES ('sidebar-state', ?)", [JSON.stringify({ pinnedItems: ["project:/work/fresh-missing"] })]);
+    expect(await get("")).toContain("project-pin-orphan:project:/work/fresh-missing");
+    db.run("DELETE FROM ui_state");
+    expect(await get("")).toContain("project-pin-orphan:project:/work/fresh-missing");
+    expect(await get("?fresh=1")).not.toContain("project-pin-orphan:project:/work/fresh-missing");
+  });
+});
