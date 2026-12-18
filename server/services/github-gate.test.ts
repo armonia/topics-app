@@ -151,7 +151,7 @@ describe("bulk script", () => {
     const local = async (argv: string[]) => { seen.push(argv); return { code: 0, out: "", err: "" }; };
     const remote = async (argv: string[]) => { seen.push(argv); return { code: 255, out: "__topics_github_bulk__ 0 0\n", err: "connection closed" }; };
     const calls = [["gh", "run", "cancel", "1"], ["gh", "run", "cancel", "2"]];
-    const r = await runGithubBulk(calls, "/", local, { rate: 1, burst: 3, bulkRemote: ["remote"], bulkMin: 2 }, remote);
+    const r = await runGithubBulk(calls, "/", local, { rate: 1, burst: 3, bulkRemote: ["remote"], bulkMin: 2, maxQueue: 500 }, remote);
     expect(r.via).toBe("remote");
     expect(r.results.map((x) => x.code)).toEqual([0, 0]);
     expect(seen.map((a) => a[0])).toEqual(["remote", "gh"]);
