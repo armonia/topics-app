@@ -25,7 +25,7 @@ export const KEYCHAIN_SOURCES: ReadonlyArray<{ name: FreeCredentialName; service
 
 /** The NIM key lived in jcode's OpenAI-compatible env file, not in the Keychain. */
 export const NIM_ENV_FILE = join(homedir(), "Library", "Application Support", "jcode", "openai-compatible.env");
-const NIM_ENV_VAR = "OPENAI_COMPAT_API_KEY";
+const NIM_ENV_NAME = "OPENAI_COMPAT_API_KEY";
 
 /** Reads one generic password without any prompt; null when absent or refused. */
 export type KeychainReader = (service: string, account: string) => string | null;
@@ -75,7 +75,7 @@ export function importFreeKeysFromKeychain(opts: ImportOptions = {}): ImportResu
     if (value) found[source.name] = value;
     else missing.push(source.name);
   }
-  const nim = readEnvFileValue(opts.nimEnvFile ?? NIM_ENV_FILE, NIM_ENV_VAR);
+  const nim = readEnvFileValue(opts.nimEnvFile ?? NIM_ENV_FILE, NIM_ENV_NAME);
   if (nim) found.nim = nim;
   else missing.push("nim");
   if (opts.cloudflareAccount?.trim()) found["cloudflare-account"] = opts.cloudflareAccount.trim();

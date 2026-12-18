@@ -21,8 +21,8 @@ import type { FreeUsageReport } from "../../../shared/free-models";
 
 /** Bench length per failure kind. A hung channel tends to stay hung for minutes:
  *  60 s cost another timeout on the next round. */
-export const COOLDOWN_MS = { "429": 300_000, "5xx": 120_000, net: 300_000, dead: 3_600_000 } as const;
-type BenchReason = keyof typeof COOLDOWN_MS;
+export const BENCH_MS = { "429": 300_000, "5xx": 120_000, net: 300_000, dead: 3_600_000 } as const;
+type BenchReason = keyof typeof BENCH_MS;
 
 const FIRST_BYTE_TIMEOUT_MS = 90_000;
 /** Bytes of the stream tail kept to read the final `usage` event from. */
@@ -62,7 +62,7 @@ export function createFreeRouter(deps: FreeRouterDeps): FreeRouter {
   const log = deps.log ?? (() => {});
   const bench = new Map<string, { reason: BenchReason; until: number }>();
 
-  const putOnBench = (id: string, reason: BenchReason) => bench.set(id, { reason, until: now() + COOLDOWN_MS[reason] });
+  const putOnBench = (id: string, reason: BenchReason) => bench.set(id, { reason, until: now() + BENCH_MS[reason] });
   const benched = (id: string): BenchReason | null => {
     const entry = bench.get(id);
     if (entry && entry.until > now()) return entry.reason;

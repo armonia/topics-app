@@ -52,17 +52,16 @@ const GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai";
 const GROQ = "https://api.groq.com/openai/v1";
 const NIM = "https://integrate.api.nvidia.com/v1";
 const KILO = "https://api.kilo.ai/api/gateway";
-const AMD = "https://developer.amd.com.cn/radeon/api/v1";
-const GLM_API = "https://api.z.ai/api/paas/v4";
+const TOKEN_FACTORY = "https://developer.amd.com.cn/radeon/api/v1";
 const INCEPTION = "https://api.inceptionlabs.ai/v1";
-const CLOUDFLARE = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1";
+const WORKERS_AI = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1";
 
 export const FREE_CHANNELS: readonly FreeChannel[] = [
   { id: "gemini-3.8-flash", aa: 30, cap: { unit: "requests", limit: 20, period: "day" }, base: GEMINI,
     model: "gemini-3.8-flash", key: "gemini", note: "~20 requests a day" },
   // AMD Token Factory: free with a daily cap in points, does not train, personal use only.
-  { id: "amd-deepseek-v4.1-flash", aa: 29, base: AMD, model: "DeepSeek-V4.1-Flash", key: "amd", note: "daily cap in points" },
-  { id: "amd-glm-5.3-flash", aa: 28, base: AMD, model: "GLM-5.3-Flash", key: "amd", note: "same cap as above" },
+  { id: "amd-deepseek-v4.1-flash", aa: 29, base: TOKEN_FACTORY, model: "DeepSeek-V4.1-Flash", key: "amd", note: "daily cap in points" },
+  { id: "amd-glm-5.3-flash", aa: 28, base: TOKEN_FACTORY, model: "GLM-5.3-Flash", key: "amd", note: "same cap as above" },
   { id: "groq-qwen3.8-27b", aa: 18, cap: { unit: "tokens", limit: 200_000, period: "day" }, base: GROQ,
     model: "qwen/qwen3.8-27b", key: "groq", note: "1K requests, 200K tokens a day" },
   { id: "nim-nemotron-ultra", aa: 12, base: NIM, model: "nvidia/nemotron-3-ultra-550b-a55b", key: "nim" },
@@ -74,10 +73,10 @@ export const FREE_CHANNELS: readonly FreeChannel[] = [
   { id: "mercury-2.5", aa: 7, base: INCEPTION, model: "mercury-2.5", key: "inception", note: "100M tokens once" },
   { id: "groq-gpt-oss-120b", aa: 4, cap: { unit: "tokens", limit: 200_000, period: "day" }, base: GROQ,
     model: "openai/gpt-oss-120b", key: "groq", note: "1K requests, 200K tokens a day" },
-  { id: "cf-gpt-oss-120b", aa: 4, base: CLOUDFLARE, model: "@cf/openai/gpt-oss-120b", key: "cloudflare",
+  { id: "cf-gpt-oss-120b", aa: 4, base: WORKERS_AI, model: "@cf/openai/gpt-oss-120b", key: "cloudflare",
     accountKey: "cloudflare-account", dailyNeurons: 9000, note: "10K neurons a day free, then paid" },
-  { id: "glm-4.7-flash", aa: null, base: GLM_API, model: "glm-4.7-flash", key: "zai", note: "concurrency 1, often overloaded" },
-  { id: "glm-4.5-flash", aa: null, base: GLM_API, model: "glm-4.5-flash", key: "zai", note: "concurrency 1" },
+  { id: "glm-4.7-flash", aa: null, base: "https://api.z.ai/api/paas/v4", model: "glm-4.7-flash", key: "zai", note: "concurrency 1, often overloaded" },
+  { id: "glm-4.5-flash", aa: null, base: "https://api.z.ai/api/paas/v4", model: "glm-4.5-flash", key: "zai", note: "concurrency 1" },
 ];
 
 /** Providers for models outside the chain, asked for by name as `<provider>/<model>`:
@@ -87,7 +86,7 @@ export const FREE_PROVIDERS: Readonly<Record<string, { base: string; key: FreeCr
   nim: { base: NIM, key: "nim" },
   gemini: { base: GEMINI, key: "gemini" },
   inception: { base: INCEPTION, key: "inception" },
-  zai: { base: GLM_API, key: "zai" },
+  zai: { base: "https://api.z.ai/api/paas/v4", key: "zai" },
   groq: { base: GROQ, key: "groq" },
 };
 

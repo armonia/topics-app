@@ -6,7 +6,7 @@
  * @covers FREE-02
  */
 import { describe, expect, test } from "bun:test";
-import { createFreeRouter, COOLDOWN_MS } from "./router";
+import { createFreeRouter, BENCH_MS } from "./router";
 import { FREE_CHANNELS, type FreeCredentialName } from "./channels";
 import { freeUsageReport } from "./usage";
 import { completion, scratchUsageStore } from "./test-support";
@@ -55,9 +55,9 @@ describe("failover before the first byte", () => {
     expect(h.calls[0]!.auth).toBe("Bearer k-gemini");
 
     const rows = h.report().channels;
-    const amd = rows.find((c) => c.id === "amd-deepseek-v4.1-flash")!;
+    const answered = rows.find((c) => c.id === "amd-deepseek-v4.1-flash")!;
     const gemini = rows.find((c) => c.id === "gemini-3.8-flash")!;
-    expect([amd.requests, amd.tokens, amd.estimated]).toEqual([1, 150, 0]);
+    expect([answered.requests, answered.tokens, answered.estimated]).toEqual([1, 150, 0]);
     expect([gemini.requests, gemini.tokens]).toEqual([0, 0]);
     expect(gemini.benched).toBe("429");
   });
@@ -68,7 +68,7 @@ describe("failover before the first byte", () => {
     h.calls.length = 0;
     await h.router.chat(ask);
     expect(h.calls.map((c) => c.model)).toEqual(["DeepSeek-V4.1-Flash"]);
-    h.advance(COOLDOWN_MS["429"] + 1);
+    h.advance(BENCH_MS["429"] + 1);
     h.calls.length = 0;
     await h.router.chat(ask);
     expect(h.calls.map((c) => c.model)).toEqual(["gemini-3.8-flash", "DeepSeek-V4.1-Flash"]);
