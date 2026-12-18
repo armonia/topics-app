@@ -111,11 +111,11 @@ test.describe("a turn that calls a tool and then writes its answer", () => {
       // The watcher's sockets, to drop them; and its frames, to stop them as a background window does.
       await watcher.addInitScript(() => {
         const w = window as unknown as { __sockets: WebSocket[]; __rafPaused: boolean; __resumeRaf: () => void };
-        const nativeRaf = window.requestAnimationFrame.bind(window);
+        const nativeFrameCallback = window.requestAnimationFrame.bind(window);
         const held: FrameRequestCallback[] = [];
         w.__rafPaused = false;
-        w.__resumeRaf = () => { w.__rafPaused = false; for (const cb of held.splice(0)) nativeRaf(cb); };
-        window.requestAnimationFrame = (cb: FrameRequestCallback) => (w.__rafPaused ? (held.push(cb), -1) : nativeRaf(cb));
+        w.__resumeRaf = () => { w.__rafPaused = false; for (const cb of held.splice(0)) nativeFrameCallback(cb); };
+        window.requestAnimationFrame = (cb: FrameRequestCallback) => (w.__rafPaused ? (held.push(cb), -1) : nativeFrameCallback(cb));
         const Native = window.WebSocket;
         w.__sockets = [];
         window.WebSocket = class extends Native {
