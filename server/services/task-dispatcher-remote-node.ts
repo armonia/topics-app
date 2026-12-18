@@ -291,7 +291,6 @@ const CHIP_STARTING = "starting";
 const CHIP_WORKING = "working";
 const CHIP_BLOCKED = "blocked";
 const CHIP_WAITING = "waiting";
-const CHIP_QUEUED = "queued";
 
 /**
  * The part of the dispatcher's `RunSlot` this lane may look at: the run's
@@ -356,7 +355,6 @@ export interface RemoteNodeHost {
   ) => Task;
   deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
-  /** MACHINE-47: another machine, none of `skip`, has a free seat now. Absent = never, so no run leaves its node. */
   seatElsewhere?: (skip: readonly string[]) => boolean;
   /** The board's effective answer language (`langFor`). Absent = no language block. */
   languageOf?: (projectId: string) => OutputLanguage;
@@ -1706,12 +1704,8 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
    * and then nothing else happens: re-queueing would hand the same mirror back.
    */
   async function retirePreviousMirror(taskId: string, node: NodeSlot): Promise<boolean> {
-    try {
-      await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
-    } catch (err) {
-      log(`nodo: la copia vecchia ${node.runId} non si è cancellata`, err);
-      return false;
-    }
+    try { await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); }
+    catch (err) { log(`nodo: la copia vecchia ${node.runId} non si è cancellata`, err); return false; }
     lastNodeRun.delete(taskId);
     // The slot goes first, as in `landNodeDelivery`: a card still «in flight» is never dispatched again.
     inFlight.delete(taskId);
@@ -1810,12 +1804,8 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // that still owns a slot here is always a local stop.
       if (task && (task.status === "todo" || task.status === "backlog" || leftThisNode)) {
         inFlight.delete(taskId);
-        try {
-          await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
-          lastNodeRun.delete(taskId);
-        } catch (err) {
-          log(`nodo: la corsa ${node.runId} di ${taskId} non si è cancellata dopo il cambio di stato o di nodo`, err);
-        }
+        try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
+        catch (err) { log(`nodo: la corsa ${node.runId} di ${taskId} non si è cancellata dopo il cambio di stato o di nodo`, err); }
         continue;
       }
       let report: NodeRunReport;
@@ -1898,26 +1888,6 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         catch (err) { log(`nodo: attesa dichiarata di ${taskId} non applicata`, err); }
         continue;
       }
-      // MACHINE-47, work stealing: a run the overflow sent here that the node still keeps in
-      // its own queue after `STEAL_AFTER_MS` (its heavy guard, its floor) leaves for a machine
-      // with a free seat. A run a person sent here (no `overflowedAt`) waits where it was put.
-      const launchedAtMs = task?.inProgressAt ? Date.parse(task.inProgressAt) : Number.NaN;
-      if (
-        task && task.status === "in_progress" && task.overflowedAt && !svc.isArchived?.(taskId)
-        && report.status === "todo" && report.dispatchState === CHIP_QUEUED
-        && (host.now ?? Date.now)() - launchedAtMs >= STEAL_AFTER_MS
-        && host.seatElsewhere?.([...(task.overflowSkipMachines ?? []), node.machineId]) === true
-      ) {
-        inFlight.delete(taskId);
-        try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
-        catch (err) { log(`nodo: la corsa in coda ${node.runId} di ${taskId} non si è cancellata, la cancella il prossimo avvio`, err); }
-        try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
-        requeueOffMachine(taskId,
-          `La card era in coda sul nodo «${nodeName(node.machineId)}» da oltre ${STEAL_AFTER_MS / 60_000} minuti mentre un'altra macchina ha posto. ` +
-            "La rimetto in coda col tentativo rimborsato: parte dove c'è posto.",
-          undefined, node.machineId);
-        continue;
-      }
       // The node parked the run ITSELF (`backlog` + `failed`/`blocked`: its own
       // dispatch ran out of road, e.g. no runtime for the model). It will never
       // come back no matter how many more times this polls it, and mirroring
@@ -1944,14 +1914,18 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         launchedAt: task?.inProgressAt ? Date.parse(task.inProgressAt) : null,
       });
       node.stall = observed.watch;
-      if (observed.stalled && task && task.status === "in_progress" && !svc.isArchived?.(taskId)) {
+      // MACHINE-47, work stealing: an overflow-placed run (a person's pin has no `overflowedAt`) queued on the node too long.
+      const stolen = !!task?.overflowedAt && report.status === "todo" && report.dispatchState === "queued"
+        && (host.now ?? Date.now)() - Date.parse(task.inProgressAt ?? "") >= STEAL_AFTER_MS
+        && host.seatElsewhere?.([...(task.overflowSkipMachines ?? []), node.machineId]) === true;
+      if ((observed.stalled || stolen) && task && task.status === "in_progress" && !svc.isArchived?.(taskId)) {
         inFlight.delete(taskId);
         try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
         catch (err) { log(`nodo: la corsa ferma ${node.runId} di ${taskId} non si è cancellata, la cancella il prossimo avvio`, err); }
         try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
-        log(`nodo: la corsa ${node.runId} di ${taskId} non si muove da oltre ${NODE_STALL_MS / 3_600_000} h, la rimetto in coda`);
-        requeueOffMachine(taskId,
-          `La corsa sul nodo «${nodeName(node.machineId)}» risponde ma non si muove da oltre ${NODE_STALL_MS / 3_600_000} ore (stato «${report.status}»). ` +
+        requeueOffMachine(taskId, stolen
+          ? `La card era in coda sul nodo «${nodeName(node.machineId)}» da oltre ${STEAL_AFTER_MS / 60_000} minuti mentre un'altra macchina ha posto. La rimetto in coda col tentativo rimborsato: parte dove c'è posto.`
+          : `La corsa sul nodo «${nodeName(node.machineId)}» risponde ma non si muove da oltre ${NODE_STALL_MS / 3_600_000} ore (stato «${report.status}»). ` +
             "La chiudo e rimetto la card in coda col tentativo rimborsato: riparte su un'altra macchina.",
           undefined, node.machineId);
         continue;
