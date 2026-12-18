@@ -49,6 +49,7 @@ import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker, wake
 import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
+import { workRefRefusalForBranch } from "../services/work-ref-gate";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -59,6 +60,7 @@ const fseventsdSeatBrake = createFseventsdSeatBrake({
 import { isThisServerPrimary } from "../lib/primary-role";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
 import { emptyRunBlocks } from "../services/task-dispatcher-remote-node-empty";
+import { dispatchTopicIsLive } from "../services/dispatch-topic-live";
 import { cloudPaceHoldReason } from "../usage/cloud-pace";
 import { decodeCol } from "../../shared/message-blob";
 
@@ -105,6 +107,11 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
     proveDelivery: (taskId, branch) => late.proveNodeDelivery ? late.proveNodeDelivery(taskId, branch) : Promise.resolve(null),
+    workRefBeforeReview: async (taskId, branch) => {
+      const projectId = dispatcherSvc.get(taskId)?.task.projectId;
+      const repo = projectId ? projectPathForNode(projectId) : null;
+      return repo ? workRefRefusalForBranch(repo, branch) : null;
+    },
     measureBeforeReview: (taskId) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
     saveNodeMedia,
@@ -123,7 +130,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Self-heal dead bindings: a todo task linked to a topic that was reaped
     // (agent tab deleted after a prior run) would never dispatch. tick() clears
     // the dead link so the task runs again.
-    topicExists: (id) => !!ctx.getTopicById(id),
+    topicExists: (id) => dispatchTopicIsLive(ctx.getTopicById(id)),
     // Which runtime a selection resolves to, whether an unconstrained Auto task
     // has a runtime that is not held, and the automatic pick itself (AGPT-01).
     // Built in task-auto-model.ts, where the dispatcher tests drive the same hooks.
