@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
 import { createTaskService } from "./tasks";
-import { createCures, resourceFloorActiveNow } from "./topics-check-cures";
+import { createCures, cureDepsOf, resourceFloorActiveNow } from "./topics-check-cures";
 import { DEFAULT_THRESHOLDS, type Sample } from "./topics-check";
 
 const NOW = Date.parse("2026-11-22T12:00:00.000Z");
@@ -47,5 +47,12 @@ describe("the memory floor the cures read is the runtime's", () => {
 
   test("CLI: the same 8 GB is under its 12 GB floor", () => {
     expect(at(8, "cli")).toBe(true);
+  });
+});
+
+describe("the disk the cures read is the dispatcher's", () => {
+  test("a worktrees folder that cannot be read is no floor, whatever the home volume says", () => {
+    const mk = (path?: () => string) => cureDepsOf(new Database(":memory:"), {} as never, { reassignFromForbidden: () => false, emitTask: () => {} }, path);
+    expect(mk(() => "/no/such/worktrees/dir").resourceFloorActive!()).toBe(false);
   });
 });
