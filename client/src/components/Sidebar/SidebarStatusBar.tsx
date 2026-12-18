@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ConnectionStatusRow } from './ConnectionStatusRow';
 import { IdentityBlock } from './IdentityBlock';
-import { SystemRow } from './SystemRow';
 import type { SidebarCommands } from './ProfileMenu';
 import { SEGNALE_ATTESA } from './chromeSignals';
 import type { ConnectionStatus } from '@/types';
@@ -189,12 +188,7 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
   );
 }
 
-export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = false, systemFocused = false, onCloseSystem }: {
-  /** The System page is open in a tab: its row has the open fill and the circle. */
-  systemOpen?: boolean;
-  /** The System page is the tab in front: its row shows as selected. */
-  systemFocused?: boolean;
-  onCloseSystem?: () => void;
+export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
   wsStatus?: ConnectionStatus;
   dataNotice?: string | null;
   /** The commands of the column, on their way to the user card's menu: on the
@@ -202,6 +196,8 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = 
    *  here rather than hanging off a dropdown at the top. */
   commands: SidebarCommands;
 }) {
+  const tr = useT();
+  const offline = wsStatus !== undefined && wsStatus !== 'connected';
   return (
     <>
       {/* The very same rows that on the phone live in the bottom band
@@ -215,13 +211,14 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = 
           block that already had `pb-1`, and the foot ended up 10px deep against
           6px at the sides — measured 2026-08-31. */}
       <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
-        <SystemRow open={systemOpen} focused={systemFocused} onClose={onCloseSystem} />
+        {/* «Sistema» is not a row here any more (18/12): it is an entry of
+            the user menu, and its problem count rides on the card. */}
         <IdentityBlock
           commands={commands}
-          // The alarm the title dot used to carry. It rides on the card's dot
-          // now, because the title is no longer a control: same rule as before,
-          // one dot, and the alarm outranks the load tint on it.
-          alarm={(wsStatus !== undefined && wsStatus !== 'connected') || !!dataNotice}
+          // The alarm the title dot used to carry. It rides on the card's Mac
+          // mark, and outranks the load tint on it; the words say which alarm.
+          alarm={offline || !!dataNotice}
+          alarmText={offline ? tr('userBar.alarm.offline') : dataNotice ? tr('userBar.alarm.data', { text: dataNotice }) : null}
         />
       </div>
     </>
