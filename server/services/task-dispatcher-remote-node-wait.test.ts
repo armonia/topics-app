@@ -3,7 +3,7 @@
  * `todo` + `waiting` report. The card must end in `todo` with a deferral and a closed node run,
  * the way a local turn's wait does, instead of sitting `in_progress` with nobody working on it.
  *
- * @covers KANBAN-117
+ * @covers KANBAN-117, MACHINE-37
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import { MACHINE, TASK, dispatch, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
