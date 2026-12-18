@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Sidebar/AgentsRow.tsx",
+    "widths": {
+      "375": "tavola-375.png",
+      "768": "tavola-1440.png",
+      "1440": "tavola-1440.png",
+      "3440": "tavola-1440.png"
+    },
+    "reference": "evidence/s1-sidebar-1440.jpg"
+  }
+]
