@@ -1,5 +1,5 @@
 /**
- * @covers HEAVY-REMOTE-01
+ * @covers HEAVY-REMOTE-01, HEAVY-REMOTE-02
  */
 import { describe, expect, test } from "bun:test";
 import type { CheckRun, ReviewCheck } from "../../shared/board-contract";
@@ -58,6 +58,20 @@ describe("remote heavy checks", () => {
     await withRemoteFallback<O>(inner, "")(heavy, opts);
     await withRemoteFallback<O>(inner, TEMPLATE)({ name: "l", cmd: "bun run lint" }, opts);
     expect(calls).toEqual(["bun run test:e2e", "bun run lint"]);
+  });
+
+  test("separate light probe: the check goes remote even if the queue command is slow to start", async () => {
+    const seen: string[] = [];
+    const exec = withRemoteFallback<O>(async (c) => {
+      seen.push(c.cmd);
+      // The queue command never answers a contact within the deadline; the probe does.
+      if (c.cmd.startsWith("contact-node") && c.cmd.includes("'true'")) return new Promise<CheckRun>(() => {});
+      return run({});
+    }, TEMPLATE, 50, "ping-node {cwd}");
+    const r = await exec(heavy, opts);
+    expect(r.ranOn).toBe("remote");
+    expect(seen[0]).toBe("ping-node '/w'");
+    expect(seen.at(-1)).toContain("contact-node '/w' 'bun run test:e2e'");
   });
 
   test("a cwd containing {cmd} is not substituted twice", () => {

@@ -24,6 +24,8 @@ import {
 import { validateDirectEndpoint, type DirectEndpointConfig } from "../../shared/direct-endpoints";
 import { OpenAICompatibleProvider } from "../providers/openai-compatible";
 import { FREE_ENDPOINT_ID } from "../../shared/free-models";
+import { handleFreeRouterRequest, isInServerFreeRouter, sharedFreeRouter } from "./free-router";
+import type { FreeRouter } from "../providers/free-router/router";
 
 /** What a client is allowed to see: everything except the secret. */
 export function publicEndpointView(
@@ -57,10 +59,12 @@ interface EndpointRouterDeps {
   /** Bring the provider registry back in line with the file on disk. */
   sync: () => void;
   stateDir?: string;
+  /** The in-server free router; tests hand in one over a scratch DB. */
+  freeRouter?: () => FreeRouter;
 }
 
 export function createDirectEndpointsRouter(deps: EndpointRouterDeps) {
-  const { json, sync, stateDir } = deps;
+  const { json, sync, stateDir, freeRouter } = deps;
 
   return async function directEndpointsRouter(
     req: Request,
@@ -78,12 +82,20 @@ export function createDirectEndpointsRouter(deps: EndpointRouterDeps) {
       });
     }
 
+    // The in-server free router (OpenAI-compatible, under /free-router/v1).
+    const freeRouterResponse = await handleFreeRouterRequest(req, pathname, method, json, freeRouter);
+    if (freeRouterResponse) return freeRouterResponse;
+
     // GET /api/providers/endpoints/free-router/usage: today's free tokens per
-    // channel, read from the router (shared/free-models.ts). The client cannot
-    // reach 127.0.0.1:18791 itself from another device, so the server relays.
+    // channel (shared/free-models.ts), read from the DB the in-server router
+    // writes. While the configured endpoint still points at the standalone
+    // router, that one holds the count, so the server relays it: the client
+    // cannot reach a loopback port from another device.
     if (method === "GET" && pathname === `/api/providers/endpoints/${FREE_ENDPOINT_ID}/usage`) {
       const endpoint = getDirectEndpoint(FREE_ENDPOINT_ID, stateDir);
-      if (!endpoint) return json({ ok: false, error: "free-router is not configured." }, 404);
+      if (!endpoint || isInServerFreeRouter(endpoint.baseUrl)) {
+        return json({ ok: true, usage: (freeRouter ?? sharedFreeRouter)().usageReport() });
+      }
       try {
         const res = await fetch(`${endpoint.baseUrl}/usage`, { signal: AbortSignal.timeout(5_000) });
         if (!res.ok) return json({ ok: false, error: `free-router answered ${res.status}.` }, 502);

@@ -6,6 +6,10 @@
  * locally as before. Hosts, addresses and credentials belong to the external
  * command the template calls; none of them is in this repo.
  *
+ * With `TOPICS_HEAVY_CHECK_PROBE` set, contact runs that command instead of the
+ * queue template: a template that copies the whole checkout before running
+ * anything would otherwise never answer within the deadline.
+ *
  * Contact is probed first with a short deadline (`CONTACT_TIMEOUT_MS`): a node
  * that does not answer, or a contact command that fails, sends the check back
  * to this machine long before the check's own timeout. Once the node has
@@ -14,6 +18,8 @@
 import type { CheckRun, ReviewCheck } from "../../shared/board-contract";
 
 export const HEAVY_QUEUE_ENV = "TOPICS_HEAVY_CHECK_QUEUE";
+/** Optional light contact command (same `{cwd}` placeholder): empty = probe with the queue template. */
+export const HEAVY_PROBE_ENV = "TOPICS_HEAVY_CHECK_PROBE";
 /** How long the node has to answer a probe before the check runs locally. */
 export const CONTACT_TIMEOUT_MS = 30_000;
 
@@ -56,11 +62,12 @@ export function withRemoteFallback<O extends ExecOpts>(
   inner: Exec<O>,
   template: string,
   contactMs: number = CONTACT_TIMEOUT_MS,
+  probeTemplate: string = "",
 ): Exec<O> {
   if (!template.trim()) return inner;
   return async (check, opts) => {
     if (!isHeavyCheck(check.cmd)) return inner(check, opts);
-    const probeCheck: ReviewCheck = { name: `${check.name} (contatto)`, cmd: remoteCommand(template, opts.cwd, "true") };
+    const probeCheck: ReviewCheck = { name: `${check.name} (contatto)`, cmd: remoteCommand(probeTemplate.trim() ? probeTemplate : template, opts.cwd, "true") };
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), contactMs);
     const signal = opts.signal ? AbortSignal.any([opts.signal, deadline.signal]) : deadline.signal;

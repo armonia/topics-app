@@ -76,4 +76,14 @@ EOS
 [ "$(lane "$tmp/paused.json" permanent-overflow "$tmp/mut-offline.sh")" = "" ] &&
   { echo "FAIL mutation (paused counts as open) survived"; fail=1; } || echo "ok   mutation (paused counts as open) is caught"
 
+# The workflow must run the lane check for every event, pull requests included (18/12/2026, card 3e3dda94).
+ci="$here/../.github/workflows/ci.yml"
+cond=$(awk '/name: Light lane still served\?/{f=1} f&&/if: /{print; exit}' "$ci")
+ok "ci.yml lane step is not limited to merge groups" "$(grep -c "merge_group" <<<"$cond")" "0"
+ok "ci.yml lane step still needs a self-hosted label" "$(grep -c "place.outputs.label != ''" <<<"$cond")" "1"
+# PR path through the real script: paused or busy lane -> '' (GitHub), idle -> the node label.
+ok "pull request, lane paused -> GitHub" "$(EVENT_NAME=pull_request lane "$tmp/paused.json" permanent-light)" ""
+ok "pull request, lane busy -> GitHub" "$(EVENT_NAME=pull_request lane "$tmp/busy.json" permanent-light)" ""
+ok "pull request, runner idle -> node label" "$(EVENT_NAME=pull_request lane "$tmp/open.json" permanent-overflow)" "permanent-overflow"
+
 exit $fail

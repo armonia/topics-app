@@ -4,7 +4,8 @@
  *
  * The rules, in one place:
  * - only a wait longer than `FALLBACK_MIN_WAIT_MS` moves a card: a window that
- *   resets within hours is cheaper to wait for;
+ *   resets within hours is cheaper to wait for; Claude's early-stop brake is
+ *   the exception (`FallbackWait.brake`): it moves a card whatever its length;
  * - the order is `FALLBACK_ORDER`, and a free model is never a fallback: they
  *   closed 2 cards out of 10 well, so they stay a manual choice;
  * - when the fallback engine has less than `RESERVE_REMAINING_PCT` of its
@@ -46,7 +47,14 @@ const ENGINE_MODEL: Record<Engine, { model: string; label: string }> = {
 const ENGINE_LABEL: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
 /** What a wait looks like to this module (a subset of `taskPlanWait`'s answer). */
-export interface FallbackWait { untilMs?: number; provider: "claude" | "codex"; asksAPerson?: true }
+/**
+ * `brake` marks Claude's own early stop (`claudeEarlyStop`, the five-hour
+ * window near its limit): it always ends within hours, yet it stopped the
+ * board for three hours on 17/12 while Codex had 93% of its week left, so it
+ * moves a card regardless of `FALLBACK_MIN_WAIT_MS`. `giveBack` brings the
+ * card home once the brake lifts (`heldUntil("claude")` reads it).
+ */
+export interface FallbackWait { untilMs?: number; provider: "claude" | "codex"; asksAPerson?: true; brake?: true }
 
 export function createFallback(ctx: DispatcherCtx) {
   const { clock, deps, log } = ctx.core;
@@ -127,7 +135,7 @@ export function createFallback(ctx: DispatcherCtx) {
    * when it stays and the thread says when, or null when nothing applies.
    */
   function onWall(task: Task, wait: FallbackWait): "moved" | "reserved" | null {
-    if (wait.untilMs === undefined || wait.untilMs - clock() <= FALLBACK_MIN_WAIT_MS) return null;
+    if (wait.untilMs === undefined || (!wait.brake && wait.untilMs - clock() <= FALLBACK_MIN_WAIT_MS)) return null;
     if (isFreeModelId(task.model ?? "")) return null;
     const label = ENGINE_LABEL[wait.provider] ?? wait.provider;
     const until = holdUntilLabel({ untilMs: wait.untilMs }, clock());

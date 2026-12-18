@@ -2,7 +2,7 @@
 //! `bg_jobs`. Qui solo la lettura e la registrazione: chi li guarda nel tempo e riferisce in chat è il tick.
 use crate::bg::{self, NewJob};
 use crate::store::{self, Db};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -34,6 +34,10 @@ pub trait Probe: Send + Sync {
     /// Come `script_output`, con il file che Topics segue per quel comando (`follows`: lo stdout rediretto), se c'è.
     fn script_log(&self, process_id: &str) -> Result<(String, Option<String>), String> {
         self.script_output(process_id).map(|o| (o, None))
+    }
+    /// `POST /api/digest/reply`: the owner's text as a possible reply to the decision digest. Without a reading the message goes on as a normal one.
+    fn digest_reply(&self, _text: &str) -> Result<Value, String> {
+        Err("riepilogo non raggiungibile".into())
     }
     /// L'ultima risposta finita di un sottoagente di Topics (`agent` = il suo agentId, che è anche la sua chat), letta dalla
     /// sua chat: serve quando il risveglio col suo esito non arriva al padre. `Ok(None)` = Topics ha risposto ma un esito
@@ -118,6 +122,9 @@ impl HttpProbe {
 }
 
 impl Probe for HttpProbe {
+    fn digest_reply(&self, text: &str) -> Result<Value, String> {
+        crate::card::Topics::new(self.base(), self.token(), "").call("POST", "/api/digest/reply", Some(&json!({ "text": text })))
+    }
     fn topic_for(&self, conv: &str) -> Option<String> {
         crate::engine::topic_id(&self.home, conv)
     }

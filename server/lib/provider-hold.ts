@@ -23,7 +23,8 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { dirname } from "node:path";
 import type { DispatchBrake, PlanUsage, PlanUsageWindow, ProviderHold, UsageWindowKind } from "../../shared/provider-hold";
 import { currentFiveHour } from "../usage/quota-readings";
-import { PLAN_DISPATCH_HOLD_AT, providerHoldKey, readDeclaredReset } from "../../shared/provider-hold";
+import { PLAN_CLIENT_MARGIN_AT, PLAN_DISPATCH_HOLD_AT, providerHoldKey, readDeclaredReset } from "../../shared/provider-hold";
+import { anthropicBaseUrl } from "../providers/native/base-url";
 import { deviceTimeZone } from "./device-time-zone";
 export type { PlanUsage, ProviderHold, UsageWindowKind };
 
@@ -313,6 +314,29 @@ function live(w: PlanUsageWindow | null, nowMs: number): PlanUsageWindow | null 
   return w;
 }
 
+/**
+ * Whether Claude's requests go through the account rotation on this machine
+ * (a base URL on loopback, `base-url.ts`): then the window that decides is the
+ * one of the account the rotation will pick, not the Keychain login's. Read at
+ * most once a minute: the dispatcher asks for every card at every tick.
+ */
+function baseUrlOnLoopback(): boolean {
+  try {
+    const host = new URL(anthropicBaseUrl()).hostname;
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  } catch { return false; }
+}
+let rotationCache: { atMs: number; value: boolean } | null = null;
+const ROTATION_PROBE_TTL_MS = 60_000;
+
+function behindRotation(nowMs: number): boolean {
+  if (rotationCache && Math.abs(nowMs - rotationCache.atMs) < ROTATION_PROBE_TTL_MS) return rotationCache.value;
+  let value = false;
+  try { value = baseUrlOnLoopback(); } catch { /* unreadable: no rotation */ }
+  rotationCache = { atMs: nowMs, value };
+  return value;
+}
+
 /** The reading in force at `nowMs`, or null once both windows have reset. */
 export function planUsage(nowMs: number = Date.now()): PlanUsage | null {
   const base = memoUsage(nowMs);
@@ -320,8 +344,11 @@ export function planUsage(nowMs: number = Date.now()): PlanUsage | null {
   // reading `/api/quota-readings` serves) wins when it is newer than the memo.
   // The memo is fed by turns only: a fleet running on the CLI left it empty
   // while the account was at 56%, and the early stop never saw it.
-  const hist = currentFiveHour(nowMs);
-  if (!hist || (base?.fiveHour && base.observedAtMs >= hist.observedAtMs)) return base;
+  // Behind the rotation the history always wins: it is the one source that
+  // knows every account, and the memo is whichever account served last.
+  const rotating = behindRotation(nowMs);
+  const hist = currentFiveHour(nowMs, undefined, undefined, rotating);
+  if (!hist || (!rotating && base?.fiveHour && base.observedAtMs >= hist.observedAtMs)) return base;
   return { fiveHour: { utilization: hist.utilization, resetsAtMs: hist.resetsAtMs }, sevenDay: base?.sevenDay ?? null, observedAtMs: Math.max(hist.observedAtMs, base?.observedAtMs ?? 0) };
 }
 
@@ -354,6 +381,7 @@ export function onPlanUsage(cb: (usage: PlanUsage | null) => void): () => void {
 
 /** Tests only: the memo is process-global, so one file's reading would reach the next. */
 export function clearPlanUsage(): void {
+  rotationCache = null; // the base URL is read again with the next reading
   if (!usage) return;
   usage = null;
   for (const cb of usageListeners) { try { cb(null); } catch { /* idem */ } }
@@ -400,44 +428,48 @@ export function holdAsksAPerson(hold: Pick<ProviderHold, "untilMs">, nowMs: numb
 }
 
 /**
- * The reset instant of the five-hour window whose early stop a person lifted
- * («Togli il freno a Claude», HUBBR-20), or null. The early stop is Topics' own
- * margin (`PLAN_DISPATCH_HOLD_AT`), not the plan's wall: lifting it lets the
- * cards start up to the window's real limit, where the hold takes over. It is
- * keyed to one window, so the next window brakes again on its own, and kept in
+ * Until when a person lifted Claude's early stop («Togli il freno a Claude»,
+ * HUBBR-20), or null. The early stop is Topics' own margin
+ * (`PLAN_DISPATCH_HOLD_AT`, and the client margin `PLAN_CLIENT_MARGIN_AT`), not
+ * the plan's wall: lifting it lets the cards start up to the window's real
+ * limit, where the hold takes over. It lasts until the reset of the window in
+ * force when it was lifted, an instant fixed at the lift: keyed to the reset
+ * as later readings report it, the lift was undone by the next reading that
+ * moved it by a minute. The next window brakes again on its own. Kept in
  * memory only: a restart puts the margin back, which is the safe side.
  */
-let earlyStopLiftedFor: number | null = null;
+let earlyStopLiftedUntil: number | null = null;
 
 /**
- * Claude's early stop in force at `nowMs`: the five-hour window at
- * `PLAN_DISPATCH_HOLD_AT` or more with its reset still ahead, unless a person
- * lifted it for this window. The dispatcher, the automatic picker and the
- * chip all ask this, so the three never disagree about the margin.
+ * Claude's early stop in force at `nowMs`: the five-hour window at `atPct`
+ * (`PLAN_DISPATCH_HOLD_AT` by default) or more with its reset still ahead,
+ * unless a person lifted it for this window. The dispatcher, the automatic
+ * picker and the chip all ask this, so the three never disagree about the margin.
  */
 export function claudeEarlyStop(nowMs: number = Date.now(), atPct: number = PLAN_DISPATCH_HOLD_AT): { utilization: number; resetsAtMs: number } | null {
   const five = planUsage(nowMs)?.fiveHour;
   if (!five || five.utilization < atPct || five.resetsAtMs == null || five.resetsAtMs <= nowMs) return null;
-  if (earlyStopLiftedFor === five.resetsAtMs) return null;
+  if (earlyStopLiftedUntil != null && nowMs < earlyStopLiftedUntil) return null;
   return { utilization: five.utilization, resetsAtMs: five.resetsAtMs };
 }
 
 /**
- * Lift Claude's early stop for the current five-hour window. Returns false when
- * there is no early stop to lift: a hold (a spent window, a plan limit, an API
- * outage) is the provider's wall, and starting cards into it only burns retries.
+ * Lift Claude's early stop for the current five-hour window: the 90% stop and
+ * the 70% client margin alike. Returns false when there is no margin to lift:
+ * a hold (a spent window, a plan limit, an API outage) is the provider's wall,
+ * and starting cards into it only burns retries.
  */
 export function liftClaudeEarlyStop(nowMs: number = Date.now()): boolean {
   if (providerHold(nowMs, DEFAULT_KEY)) return false;
-  const stop = claudeEarlyStop(nowMs);
+  const stop = claudeEarlyStop(nowMs, Math.min(PLAN_CLIENT_MARGIN_AT, PLAN_DISPATCH_HOLD_AT));
   if (!stop) return false;
-  earlyStopLiftedFor = stop.resetsAtMs;
+  earlyStopLiftedUntil = stop.resetsAtMs;
   return true;
 }
 
 /** Tests only: put the margin back. */
 export function resetClaudeEarlyStopLift(): void {
-  earlyStopLiftedFor = null;
+  earlyStopLiftedUntil = null;
 }
 
 /**
@@ -456,7 +488,9 @@ export function dispatchBrakes(nowMs: number = Date.now()): DispatchBrake[] {
     const read = claude.window === "five_hour" ? usage?.fiveHour : claude.window === "seven_day" ? usage?.sevenDay : null;
     out.push({ provider: "claude", window: claude.window, utilization: read?.utilization ?? null, untilMs: claude.window === "api-down" ? null : claude.untilMs });
   } else {
-    const five = claudeEarlyStop(nowMs);
+    // The 90% stop, else the client margin: the dispatcher holds a card at
+    // either, so the chip names it and a person can lift it.
+    const five = claudeEarlyStop(nowMs) ?? claudeEarlyStop(nowMs, PLAN_CLIENT_MARGIN_AT);
     if (five) out.push({ provider: "claude", window: "five_hour", utilization: five.utilization, untilMs: five.resetsAtMs, liftable: true });
   }
   const codex = providerHold(nowMs, "codex");

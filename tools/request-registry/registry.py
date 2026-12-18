@@ -854,12 +854,14 @@ def extract_items(messages, stats):
         "groq": ("groq", GROQ_MODEL, GROQ_URL, PROVIDERS["groq"]["keychain_service"]),
     }
     providers = [known[name] for name in PROVIDER_ORDER]
+    dead_reason = {}  # why each dead provider died: later batches skip it, but the final error must still name it
     dead = set()  # a provider that ran out of attempts on one batch is not tried on the others: with a provider returning 503 every batch cost 2 minutes
     def request_batch(batch):
         mapped = [item for _, item in batch]
         failures = []
         for provider in providers:
             if provider[0] in dead:
+                failures.append(dead_reason[provider[0]])
                 continue
             try:
                 parsed_result, used_model = call_provider(provider, batch, stats["llm"]["providers"])
@@ -879,7 +881,11 @@ def extract_items(messages, stats):
                 return by_index, used_model
             except (RuntimeError, ValueError, TypeError) as error:
                 failures.append(str(error))
-                dead.add(provider[0])
+                # only a quota or an HTTP failure retires the provider for the run; a timeout or an
+                # invalid answer hits one batch and must not push every later batch onto the other provider's quota
+                if "HTTP" in str(error):
+                    dead_reason[provider[0]] = str(error)
+                    dead.add(provider[0])
         raise ExtractionFailure("; ".join(failures) or "every provider already failed in this run")
 
     for batch in make_batches(missing):
