@@ -120,6 +120,8 @@ export function AppSidebar({
           // after a drag: React and the gesture write the SAME element,
           // and two copies of the same strings would diverge at the first touch-up.
           width: isMobile ? mobileDrawerStyle(sidebarCollapsed).width : `${sidebarWidth}px`,
+          // Starts below the signing-key alarm banner (personKeyAlarm.ts) when it is up.
+          ...(isMobile ? {} : { top: 'var(--person-key-alarm-h, 0px)' }),
           transform: isMobile
             ? mobileDrawerStyle(sidebarCollapsed).transform
             : (sidebarCollapsed ? 'translateX(-100%)' : 'translateX(0)'),
