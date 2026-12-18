@@ -69,7 +69,7 @@ export function createAdmission(ctx: DispatcherCtx) {
     }
   }
   /** What the board's cards weighed once they ran (`dispatch-card-weight.ts`), fed by the host's minute reading. */
-  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null });
+  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null, livePeakGB: (taskId) => deps.cardLastPeakGB?.(taskId) ?? null });
   /** What one more card is priced at in memory, per board (`dispatch-card-price.ts`); no board in hand reads the dearer price. */
   const cardPrices: ReturnType<typeof createCardPrices> = createCardPrices({
     measured: (projectId) => cardWeights.measuredGB(projectId),
@@ -79,6 +79,8 @@ export function createAdmission(ctx: DispatcherCtx) {
     board: (projectId) => deps.svc.getBoardSettings(projectId),
     taskOf: (taskId) => deps.svc.get(taskId)?.task,
     observedGB: (taskId) => deps.cardLiveTreeGB?.(taskId) ?? null,
+    liveGB: (taskId) => deps.cardLiveGB?.(taskId) ?? null,
+    burstGB: (taskId) => deps.cardCheckBurstGB?.(taskId) ?? null,
     ownPeakGB: (taskId) => deps.cardObservedPeakGB?.(taskId) ?? null,
     measuredPeaks: () => deps.measuredCardPeaksGB?.() ?? [],
   });

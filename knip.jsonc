@@ -259,6 +259,9 @@
         // guarda cosa risponde il tetto automatico. Si lancia a mano, occupa la
         // macchina un paio di minuti, e nessuno lo importa.
         "scripts/dispatch-brake-bench.ts",
+        // Hand-run probe of the live card weight (MACHINE-40): the sampling
+        // cost on the real process table. Nobody imports it.
+        "scripts/card-live-weight-bench.ts",
         // `bun run test:unit:junit [paths...]` - the unit suite with a junit
         // report on a path derived per run. Launched as a command, never
         // imported except by its own bench.

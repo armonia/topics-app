@@ -487,7 +487,7 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   let peakKB = 0;
   const onTreeKB = (kb: number) => {
     if (kb > peakKB) peakKB = kb;
-    if (opts.taskId) recordCardLiveTree(opts.taskId, (kb * 1024) / 1e9);
+    if (opts.taskId) recordCardLiveTree(opts.taskId, kb / 1024);
   };
   const roundStartedAt = Date.now();
   try {
@@ -518,8 +518,8 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
     if (opts.taskId) recordCardLiveTree(opts.taskId, null);
   }
   // An aborted round measured a card cut in half: its peak would price the
-  // next agent low, so it is not recorded. KB to the gate's gigabytes (1e9).
-  if (opts.taskId && peakKB > 0 && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, (peakKB * 1024) / 1e9);
+  // next agent low, so it is not recorded. KB to the gate's gigabytes (one base with the live weight: 1024 MB per GB).
+  if (opts.taskId && peakKB > 0 && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, peakKB / (1024 * 1024));
   return runs;
 }
 

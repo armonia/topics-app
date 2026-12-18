@@ -113,7 +113,7 @@ ok "  ... the pr-overlap run started by the close (17) and a push on the branch 
 ok "  ... a run whose head an open PR also has (19) and another fork's main (20) run on" \
   "$(grep -c 'cancelled run 19:\|cancelled run 20:' "$tmp/out")" "0"
 
-# A closed PR, with what pull_request_target gives: number, head sha, head repo, head ref, closed_at.
+# A closed PR, with what pull_request gives: number, head sha, head repo, head ref, closed_at.
 ok "pr 3857 closed: its CI run (6), not the pr-overlap run of the close (17), not a push (18)" \
   "$(run "$tmp/night.json" pr_closed 3857 x1 "$R" claude/x 2026-12-17T07:30:00Z)" "6"
 ok "REDELIVERY: #3870 closed 4 s after #3882 opened on the same commit: only #3870's run (15)" \
