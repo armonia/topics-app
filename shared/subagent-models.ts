@@ -6,3 +6,4 @@
  */
 export const SUBAGENT_MODELS = ["inherit", "sonnet", "opus", "fable", "haiku"] as const;
 export const SUBAGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const PLAIN_SUBAGENT_MODEL = "claude-sonnet-5-5";

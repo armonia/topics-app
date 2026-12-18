@@ -29,6 +29,9 @@ import { budgetShare, capMode } from "../../shared/board";
 import type { AfterListen } from "./scope";
 import { late } from "./late";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
+import { cardLiveWeights } from "../lib/card-live-weight";
+import { sampleCardLiveWeights } from "../services/card-live-sampler";
+import { getSessionConsumption } from "../services/session-consumption-wiring";
 
 export function bootGovernor(scope: AfterListen) {
   const { broadcastToAll, claudeSessionTracker, ctx, db, delegatedRevocations, dispatcherSvc, memSignal, memoryOwners, memoryPressureSignal, recordDispatchMemoryHistory, swapFreezeLedger, taskDispatcher, turniInVolo } = scope;
@@ -340,6 +343,9 @@ export function bootGovernor(scope: AfterListen) {
     }
     void delegatedRevocations.tick().catch((err) => console.error("[delegated-revoke] retry failed", err));
     void freshFleet.then(() => budgetGovernor.sampleOnce()).catch((err) => console.error("[budget] sample failed", err));
+    // The live weight of every card, from the same table (`card-live-weight.ts`).
+    void freshFleet.then(() => sampleCardLiveWeights(getSessionConsumption(ctx), cardLiveWeights))
+      .catch((err) => console.error("[card-live-weight] sample failed", err));
     // LA QUOTA DI CORE SI RILEGGE QUI, sullo stesso giro che fa nascere e morire
     // gli agenti — cioè l'unico momento in cui il denominatore («quanti stanno
     // compilando accanto a me») può essere cambiato. L'ambiente di un processo si
