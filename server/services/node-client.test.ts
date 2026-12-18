@@ -242,6 +242,10 @@ describe("node-client · i guasti hanno un nome", () => {
     expect(await reasonOf(jsonResponse({ error: "project paused", code: "project_paused" }, 409))).toBe("paused");
   });
 
+  test("409 blocks_live_dependent is `blocked_copy`, a live node refusing to replace its copy", async () => {
+    expect(await reasonOf(jsonResponse({ error: "card aaa still blocks 'wait' (bbb)", code: "blocks_live_dependent" }, 409))).toBe("blocked_copy");
+  });
+
   test("413 e' payload_too_large, non server_error, e createRun dice quanti byte ha mandato", async () => {
     expect(await reasonOf(new Response("too big", { status: 413 }))).toBe("payload_too_large");
     const c = createNodeClient({

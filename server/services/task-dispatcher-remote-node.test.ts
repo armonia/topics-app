@@ -39,7 +39,7 @@ import { NODE_BRANCH_GRACE_POLLS, NODE_DEAD_POLLS, NODE_MEDIA_RETRY_POLLS, NODE_
 import { createNodeBranchPlanter } from "./node-branch-plant";
 import { createDeliveryCapture, type DeliveryCapture, type DeliveryRef } from "./task-delivery-capture";
 import type { TaskFile } from "../../shared/task-labels";
-import { NODE_RUN_BODY_LIMIT_BYTES, NodeError, type NodeRunReport } from "./node-client";
+import { createNodeClient, NODE_RUN_BODY_LIMIT_BYTES, NodeError, type NodeRunReport } from "./node-client";
 
 import { wakeBreaker, nodeBlocked } from "./wake-breaker";
 import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE } from "./red-bounce";
@@ -171,6 +171,37 @@ describe("la card parte sul nodo, non qui", () => {
     const t = h.task();
     expect(t.status).toBe("todo");
     expect(t.machineId ?? null).toBeNull();
+  });
+
+  it("the node answers the real 409 of a blocking copy: not a silent node, the note names the blocker, no retry on that node", async () => {
+    let calls = 0;
+    const client = createNodeClient({
+      fetch: async () => new Response(JSON.stringify({
+        error: "cannot archive: card \"waits for copy\" (14c613a9) still waits on it",
+        code: "blocks_live_dependent",
+      }), { status: 409 }),
+      now: () => 0, wait: async () => {}, version: "1", hostname: "h",
+    } as never);
+    const h = harness({
+      createRun: () => {
+        calls++;
+        return client.createRun({ baseUrl: BASE_URL, token: "t", body: { originTaskId: TASK, originUrl: "u", text: "x", description: "d", model: null, effort: null } }) as never;
+      },
+    });
+    h.seed();
+
+    await dispatch(h);
+    await dispatch(h);
+
+    const t = h.task();
+    expect(t.dispatchError).not.toBe("node_unreachable");
+    expect(t.dispatchDeferredUntil ?? null).toBeNull();
+    expect(t.machineId ?? null).toBeNull();
+    expect(calls).toBe(1);
+    const notes = h.svc.get(TASK)?.comments.map((c) => c.content).join("\n") ?? "";
+    expect(notes).toContain("14c613a9");
+    expect(notes).toContain("è vivo");
+    expect(notes).not.toContain("non risponde");
   });
 
   it("the node refuses because the project is paused: the card goes back to the queue, attempt refunded, machine kept", async () => {

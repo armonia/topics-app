@@ -1022,6 +1022,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         catch (e) { log(`nodo: la card ${task.id} non è tornata in coda dopo la pausa`, e); }
         return;
       }
+      // The node is alive but refuses to replace its old copy of this card: another card there
+      // waits on it. Retrying the same node every round changes nothing, so the card leaves it
+      // (skipped for a while) and the thread names the blocker the node reported.
+      if (nodeFailureReason(err) === "blocked_copy") {
+        const why = err instanceof Error ? err.message : String(err);
+        const note = `Il nodo «${name}» è vivo ma non sostituisce la vecchia copia di questa card, perché una sua card la aspetta come blocco: ${why}.`;
+        if (!requeueOffMachine(task.id, `${note} Tolgo la macchina fissa e la rimetto in coda: riparte su un'altra macchina.`, undefined, machineId)) {
+          parkNodeCard(task, note);
+        }
+        return;
+      }
       // The node does not run this card's model: another machine may. The card
       // goes back to the queue with no fixed machine and says so in its thread.
       if (nodeFailureReason(err) === "model_rejected") {

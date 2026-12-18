@@ -641,6 +641,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
       // would make every rerun after a DELETE (KANBAN-77) fail with a
       // constraint error instead of starting.
       const key = RUN_KEY_PREFIX + originTaskId;
+      let repointBlockers: string[] = [];
       const prior = db.query("SELECT id, project_id, archived, status, dispatch_state, text, base_branch FROM tasks WHERE claude_task_id = ?").get(key) as
         | { id: string; project_id: string; archived: number; status: string; dispatch_state: string | null; text: string; base_branch: string | null }
         | null;
@@ -676,7 +677,24 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // those two statuses the refusal is an error and no new copy is
           // created. A `review`/`done` copy is not reclaimable that way, so
           // leaving it unarchived and starting the new run anyway is safe.
-          if (code !== "blocks_live_dependent" || prior.status === "todo" || prior.status === "backlog") return resp;
+          const claimable = prior.status === "todo" || prior.status === "backlog";
+          if (code !== "blocks_live_dependent") return resp;
+          if (claimable) {
+            // A blocker born only on this node (no mirror key) has no origin card to
+            // disagree with: unhook it, archive the stale copy, and the new copy
+            // takes its place below. A mirrored blocker stays a refusal.
+            const dependents = db.query("SELECT id, claude_task_id FROM tasks WHERE blocked_by_task_id = ? AND archived = 0").all(prior.id) as
+              Array<{ id: string; claude_task_id: string | null }>;
+            const nativeOnly = dependents.length > 0 && dependents.every((d) => !d.claude_task_id?.startsWith(RUN_KEY_PREFIX));
+            if (!nativeOnly) return resp;
+            for (const d of dependents) db.run("UPDATE tasks SET blocked_by_task_id = NULL WHERE id = ?", [d.id]);
+            const retry = await opts.deleteBoardTask(prior.project_id, prior.id);
+            if (!retry?.ok) {
+              for (const d of dependents) db.run("UPDATE tasks SET blocked_by_task_id = ? WHERE id = ?", [prior.id, d.id]);
+              return retry ?? resp;
+            }
+            repointBlockers = dependents.map((d) => d.id);
+          }
         }
       }
       if (prior) db.run("UPDATE tasks SET claude_task_id = NULL WHERE id = ?", [prior.id]);
@@ -726,6 +744,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           idempotencyKey: key,
         });
         if (nodeCaller) recordNodeRunCaller(db, task.id, nodeCaller);
+        for (const id of repointBlockers) db.run("UPDATE tasks SET blocked_by_task_id = ? WHERE id = ?", [task.id, id]);
         svc.addComment({
           taskId: task.id,
           author: "system",

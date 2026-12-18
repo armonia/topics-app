@@ -44,6 +44,7 @@ export type NodeFailureReason =
   | "rejected"
   | "model_rejected"
   | "paused"
+  | "blocked_copy"
   | "not_found"
   | "server_error";
 
@@ -446,6 +447,8 @@ async function nodeErrorFromResponse(res: Response, what: string, url: string): 
   // a verdict, not a silence.
   // The origin project (or the node's own) is paused: nothing started, the card waits for "Continua".
   if (body.code === "project_paused") return new NodeError("paused", msg, res.status);
+  // The node's old copy of the card cannot be replaced: a card there still waits on it. The node is alive.
+  if (body.code === "blocks_live_dependent") return new NodeError("blocked_copy", msg, res.status);
   if (body.code === "invalid_task_model") return new NodeError("model_rejected", msg, res.status);
   if (res.status === 400 || res.status === 422) return new NodeError("rejected", msg, res.status);
   return new NodeError("server_error", msg, res.status);
