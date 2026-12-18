@@ -62,7 +62,7 @@ export function ciNoVerdictLandNote(): string {
 }
 
 export function alreadyOnMainNote(): string {
-  return "Il lavoro è già su main: la card si chiude senza rimisurare la barra.";
+  return "Già su main: la card si chiude senza rimisurare la barra.";
 }
 
 export function realignedMeasuredNote(measuredCommit: boolean): string {
