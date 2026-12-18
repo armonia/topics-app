@@ -2,7 +2,7 @@
  * A card sent back to a node while its delivery branch exists only in the local checkout:
  * the branch is pushed to origin BEFORE the node brief; a failed push keeps the card in todo.
  *
- * @covers KANBAN-76
+ * @covers KANBAN-NODE-PUSH-01
  */
 import { describe, it, expect } from "bun:test";
 import { TASK, MACHINE, harness, dispatch } from "./task-dispatcher-remote-node-test-support";

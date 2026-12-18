@@ -6521,3 +6521,21 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.
+
+### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
+
+Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
+origin, anche se la card è delegata. Se la spinta fallisce la card SHALL restare in coda (todo) con il motivo scritto
+sulla card; NON SHALL essere parcheggiata in backlog.
+
+#### Scenario: ramo solo in locale
+- **GIVEN** una card con il ramo di consegna presente solo nel checkout locale, assegnata a un nodo
+- **WHEN** il dispatcher la manda al nodo
+- **THEN** il ramo viene spinto su origin prima del brief
+
+#### Scenario: spinta fallita
+- **GIVEN** la stessa card e un origin che rifiuta la spinta
+- **WHEN** il dispatcher prova a mandarla
+- **THEN** la card resta in todo con il motivo e non finisce in backlog
+
+> Tests: `server/services/task-dispatcher-remote-node-push.test.ts`.
