@@ -5,6 +5,8 @@
  * turn, so the mode has to reach `applyPromptCache` from `buildRoundRequest`:
  * a session turn keeps its 1h mark on the last message, a one-shot call writes
  * no message to the cache.
+ *
+ * @covers CHAT-CACHE-01
  */
 import { describe, expect, test } from "bun:test";
 import { buildRoundRequest, type AgentMessage } from "./agent-loop";
@@ -14,7 +16,8 @@ type Block = Record<string, unknown>;
 function marksOf(body: Record<string, unknown>): { system: unknown[]; messages: unknown[] } {
   const system = (body.system as Block[]).map((b) => b.cache_control).filter(Boolean);
   const messages = (body.messages as AgentMessage[]).flatMap((m) =>
-    Array.isArray(m.content) ? (m.content as Block[]).map((b) => b.cache_control).filter(Boolean) : [],
+    // The loop's own Block type is a closed union with no index signature: go through unknown to read cache_control.
+    Array.isArray(m.content) ? (m.content as unknown as Block[]).map((b) => b.cache_control).filter(Boolean) : [],
   );
   return { system, messages };
 }
