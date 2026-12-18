@@ -47,6 +47,15 @@ import {
   type GcForeignMode,
 } from "../../shared/worktree-settings";
 import {
+  DEFAULT_MEM_GATE_COMPRESSOR_PCT,
+  DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  DEFAULT_MEM_GATE_SWAP_PCT,
+  MEM_GATE_COMPRESSOR_PCT_RANGE,
+  MEM_GATE_PRESSURE_LEVEL_RANGE,
+  MEM_GATE_SWAP_PCT_RANGE,
+} from "../../shared/memory-gate-settings";
+import type { MacMemoryPressureThresholds } from "./mac-memory-pressure-gate";
+import {
   OUTPUT_LANGUAGES,
   type OutputLanguage,
   DISCORD_DETAIL_LEVELS,
@@ -182,6 +191,12 @@ export interface AppSettings {
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
   finishedSeenAfterHours: number | null; // NULL or 0 = never
   finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
+  /** macOS pressure gate: swap used, % of the allocated swap, above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_SWAP_PCT`. */
+  memGateSwapPct: number | null;
+  /** macOS pressure gate: compressor RAM, % of total RAM, above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_COMPRESSOR_PCT`. */
+  memGateCompressorPct: number | null;
+  /** macOS pressure gate: kernel pressure level at or above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_PRESSURE_LEVEL`. */
+  memGatePressureLevel: number | null;
 }
 
 const EMPTY: AppSettings = {
@@ -236,6 +251,9 @@ const EMPTY: AppSettings = {
   dockCount: null,
   finishedSeenAfterHours: null,
   finishedSessionPhrases: null,
+  memGateSwapPct: null,
+  memGateCompressorPct: null,
+  memGatePressureLevel: null,
 };
 
 interface Row {
@@ -290,6 +308,9 @@ interface Row {
   dock_count: string | null;
   finished_seen_after_hours: number | null;
   finished_session_phrases: string | null;
+  mem_gate_swap_pct: number | null;
+  mem_gate_compressor_pct: number | null;
+  mem_gate_pressure_level: number | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -353,6 +374,9 @@ function rowToSettings(r: Row): AppSettings {
     dockCount: r.dock_count ?? null,
     finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
     finishedSessionPhrases: r.finished_session_phrases ?? null,
+    memGateSwapPct: r.mem_gate_swap_pct ?? null,
+    memGateCompressorPct: r.mem_gate_compressor_pct ?? null,
+    memGatePressureLevel: r.mem_gate_pressure_level ?? null,
   };
 }
 
@@ -384,7 +408,8 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases,
+                mem_gate_swap_pct, mem_gate_compressor_pct, mem_gate_pressure_level
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -459,6 +484,9 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   dockCount: "dock_count",
   finishedSeenAfterHours: "finished_seen_after_hours",
   finishedSessionPhrases: "finished_session_phrases",
+  memGateSwapPct: "mem_gate_swap_pct",
+  memGateCompressorPct: "mem_gate_compressor_pct",
+  memGatePressureLevel: "mem_gate_pressure_level",
 };
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
@@ -732,6 +760,15 @@ export function resolveWorktreeMaxPerProject(s = getAppSettings()): number {
 /** Free GB under which the dispatcher stops admitting cards (replaces the old constant, which is now the default). */
 export function resolveWorktreeDiskFloorGb(s = getAppSettings()): number {
   return clampInto(s.worktreeDiskFloorGb, WORKTREE_DISK_FLOOR_RANGE, DEFAULT_WORKTREE_DISK_FLOOR_GB);
+}
+
+/** The macOS pressure gate's thresholds: each setting, else its default (`shared/memory-gate-settings.ts`). */
+export function resolveMacMemoryGateThresholds(s = getAppSettings()): MacMemoryPressureThresholds {
+  return {
+    swapPct: clampInto(s.memGateSwapPct, MEM_GATE_SWAP_PCT_RANGE, DEFAULT_MEM_GATE_SWAP_PCT),
+    compressorPct: clampInto(s.memGateCompressorPct, MEM_GATE_COMPRESSOR_PCT_RANGE, DEFAULT_MEM_GATE_COMPRESSOR_PCT),
+    pressureLevel: clampInto(s.memGatePressureLevel, MEM_GATE_PRESSURE_LEVEL_RANGE, DEFAULT_MEM_GATE_PRESSURE_LEVEL),
+  };
 }
 
 export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {

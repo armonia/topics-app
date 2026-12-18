@@ -215,6 +215,12 @@ export interface AppBehaviorSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
+  /** macOS pressure gate: swap used (% of allocated) above which dispatch stops. `null` = 60. */
+  memGateSwapPct: number | null;
+  /** macOS pressure gate: compressor RAM (% of total) above which dispatch stops. `null` = 20. */
+  memGateCompressorPct: number | null;
+  /** macOS pressure gate: kernel pressure level at or above which dispatch stops. `null` = 2 (warn). */
+  memGatePressureLevel: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;
