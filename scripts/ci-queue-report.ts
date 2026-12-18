@@ -12,9 +12,9 @@
  *
  * USAGE (needs `gh` logged in)
  *   bun run scripts/ci-queue-report.ts [--hours 24] [--json]
- *   --alarm  exit 1 when PR verdict p50 > 15 min (run hourly over 6 h by ci-slow-alarm.yml)
- *   --bar  exit 1 when job wait p50 > 2 min, job wait p90 > 10 min or PR verdict p50 > 15 min;
- *          also prints the PR verdict p50 against the 3 min target, which does not gate
+ *   --alarm  exit 1 when PR verdict p50 > 15 min, the tripwire (run hourly over 6 h by ci-slow-alarm.yml)
+ *   --bar  exit 1 when job wait p50 > 2 min, job wait p90 > 10 min or PR verdict p50 > 3 min;
+ *          the 3 min verdict gate is BAR_VERDICT_P50_MIN
  *
  * The text output also says where a PR verdict's minutes go: for each job of the PR runs, when it ends
  * (minutes from the run's creation, p50), how long it waited and how long it ran. The job that ends last
