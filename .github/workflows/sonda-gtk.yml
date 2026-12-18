@@ -38,6 +38,7 @@ jobs:
 
       - name: Dipendenze di sistema (WebKitGTK + Xvfb)
         run: |
+          bash scripts/ci-apt-drop-microsoft.sh
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \

@@ -146,6 +146,8 @@ export interface TasksRouterOpts {
    * straight to the land queue as before.
    */
   integrationRepo?: (taskId: string) => Promise<string | null>;
+  /** Test seam: the merge queue state behind a card (default: asked to GitHub through the repo's origin). */
+  mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
   readPrChecksNow?: (cwd: string, branch: string) => Promise<import("../services/pr-checks-reread").PrChecksNow>;
   /** Replaces the scheduled review's own doors (checkout and tests, the reviewer model, git proofs); absent = the real ones. */
@@ -164,6 +166,8 @@ export interface TasksRouterOpts {
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
   /** Tests: how long an idle integration queue collects cards before measuring. */
   integrationCollectMs?: number;
+  /** How long a land may wait on a bar with no verdict before a person is asked. Default 3 hours; tests shorten it. */
+  landWaitCapMs?: number;
   /** Tests: the files between two commits of a card (git diff --name-only). */
   integrationFilesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
   taskDeliveryRef?: (taskId: string) => Promise<{
@@ -302,6 +306,12 @@ export interface TasksRouterOpts {
    */
   /** Starts the release to production after a confirmed land (`late.releaseToProduction`); fire and forget, it reports in the log. Absent = none. */
   releaseAfterLand?: (repoPath: string, commit: string) => void;
+  /**
+   * Asks for the release of the live checkout's main (`requestMainRelease`, release mode).
+   * `commit` = the landed main commit, `null` = the newest main on origin (a land the merge
+   * queue merged). Absent = the real one. Test seam.
+   */
+  releaseMain?: (repoPath: string, commit: string | null) => Promise<"started" | "already" | "off">;
   pushMainAfterLand?: (repoPath: string) => Promise<{ ok: true; pushed: number } | { ok: false; reason: string }>;
   /**
    * Close the delivery's draft pull request and delete its branch on origin.

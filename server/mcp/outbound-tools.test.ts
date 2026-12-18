@@ -228,3 +228,54 @@ describe("callGoogleCall", () => {
     ).rejects.toThrow(/nothing was done/);
   });
 });
+
+describe("a Mac asleep is not topics-app unreachable", () => {
+  // Replay of 16/12 (topic:a8e641bb): a `google_call` write waiting for a
+  // confirmation; the lid closes, both processes freeze, and at wake the
+  // overdue request timeouts fire together. The wall clock had run 175 s,
+  // 157 of them asleep: the call died with "lost contact ... 175s over 2
+  // attempts", the agent redid it, and the person was asked again.
+  test("time spent asleep between two failed legs does not use up the grace", async () => {
+    let t = 0;
+    let call = 0;
+    const holds: unknown[] = [];
+    const fetchImpl = stubFetch(async (_input, init) => {
+      call++;
+      holds.push((JSON.parse(String(init?.body)) as { hold?: unknown }).hold);
+      if (call === 1) return jsonResponse({ pending: true, hold: "h-1" });
+      // The leg in flight when the lid closed times out at wake: 45 s awake.
+      if (call === 2) { t += 45_000; throw new TypeError("fetch failed"); }
+      // The retry hangs through a second sleep of 157 s, then times out.
+      if (call === 3) { t += 175_000; throw new TypeError("fetch failed"); }
+      // Awake again: the person confirms and the write runs.
+      return jsonResponse({ ok: true, call: "calendar events patch", output: "{}" });
+    });
+    const out = await callGoogleCall(
+      args,
+      { service: "calendar", resource: "events", method: "patch", params: { eventId: "e1" } },
+      fetchImpl,
+      { backoffMs: [0], now: () => t },
+    );
+    expect(out).toContain("calendar events patch");
+    expect(call).toBe(4);
+    // The same request all along: every leg after the first carries its hold.
+    expect(holds.slice(1)).toEqual(["h-1", "h-1", "h-1"]);
+  });
+
+  test("a server that is really silent still runs out the grace", async () => {
+    let t = 0;
+    let call = 0;
+    const fetchImpl = stubFetch(async () => {
+      call++;
+      if (call === 1) return jsonResponse({ pending: true, hold: "h-1" });
+      t += 45_000; // every attempt times out while the process is awake
+      throw new TypeError("fetch failed");
+    });
+    await expect(
+      callGoogleCall(args, { service: "calendar", resource: "events", method: "patch" }, fetchImpl, {
+        backoffMs: [0],
+        now: () => t,
+      }),
+    ).rejects.toThrow(/lost contact with topics-app for 135s over 4 attempts/);
+  });
+});

@@ -9,6 +9,7 @@ export interface BoardSettingsRow {
   dispatch_effort: string | null;
   dispatch_use_worktree: number | null;
   dispatch_auto_merge: number | null;
+  delegate_sight_ok?: number | null;
   deploy_command: string | null;
   dispatch_timeout_min: number | null;
   dispatch_idle_min: number | null;

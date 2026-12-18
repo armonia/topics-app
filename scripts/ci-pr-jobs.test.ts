@@ -12,6 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { judgeEvent } from "./ci-changes.ts";
+import { declaredQueueChanges, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
@@ -339,10 +340,12 @@ export function mergeGroupGaps(text: string): string[] {
       if (!runs(doc, job, c)) gaps.push(`${event}: ${job} does not run`);
     }
     if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups without macOS`);
-    // Even with an answer that says "no macOS file", the queue runs the macOS leg.
+    // Push runs the macOS leg whatever the answer; the merge group follows the files it adds (ci-changes.ts).
     const noMac = ctx(event);
     (noMac.needs as { changes: { outputs: Record<string, string> } }).changes.outputs.macos = "false";
-    if (JSON.stringify(matrix(doc, "process-groups", noMac, "os")) !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups macOS follows the diff`);
+    const noMacLegs = JSON.stringify(matrix(doc, "process-groups", noMac, "os"));
+    if (event === "push" && noMacLegs !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups macOS follows the diff`);
+    if (event === "merge_group" && noMacLegs !== '["ubuntu-latest"]') gaps.push(`${event}: process-groups macOS runs on a group with no macOS file`);
     const shards = matrix(doc, "e2e", c, "shard");
     if (JSON.stringify(shards) !== JSON.stringify(FULL_SHARDS)) gaps.push(`${event}: e2e shards ${JSON.stringify(shards)}`);
     // The whole tier: the plan of prepare-e2e reduces only on a pull request.
@@ -362,10 +365,10 @@ export function mergeGroupGaps(text: string): string[] {
     if (!planFrom("true", "") || planFrom("false", "true")) gaps.push(`${event}: e2e plan not from prepare-e2e`);
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
     // gates and gates-2 walked step by step: every step runs here (setup included, so no
-    // measure is skipped behind it), except the PR share of gates that the queue runs elsewhere.
+    // measure is skipped behind it), except the PR share of gates and, on push, D24 (no unit of work).
     for (const job of ["gates", "gates-2"]) {
       for (const [name, go] of walkSteps(doc, job, c)) {
-        if (job === "gates" && PR_ONLY_GATES.includes(name)) continue;
+        if (job === "gates" && (PR_ONLY_GATES.includes(name) || (event === "push" && name.includes("(spec-flow D24)")))) continue;
         if (!go) gaps.push(`${event}: ${job} skips ${name}`);
       }
     }
@@ -455,6 +458,12 @@ export function pullRequestGaps(text: string): string[] {
     const st = step(doc, "gates", name);
     if (st && truthy(evaluate(String(st.if ?? "true"), prepared))) gaps.push(`gates runs ${name} on a PR`);
   }
+  // Click-to-ink on a PR: judged in `e2e (0)`, only when the diff touches what it measures.
+  const inkStep = step(doc, "e2e", "Click-to-ink budget (pull request)");
+  const inkAt = (ink: string, shard: number, event = "pull_request") => truthy(evaluate(String(inkStep?.if ?? "false"), { ...c, matrix: { shard }, github: { ...(c.github as object), event_name: event }, steps: { "ink-scope": { outputs: { ink } } } }));
+  if (!inkStep || !inkAt("true", 0) || !inkStep.run?.includes("check:ink")) gaps.push("e2e (0) does not judge click-to-ink on a PR that touches the client");
+  if (inkAt("false", 0)) gaps.push("e2e (0) judges click-to-ink on a PR that does not touch it");
+  if (inkAt("true", 3) || inkAt("true", 0, "merge_group")) gaps.push("click-to-ink runs outside e2e (0) of a PR");
   const browsers = step(doc, "gates", "browsers");
   if (browsers && truthy(evaluate(String(browsers.if ?? "true"), c))) gaps.push("gates installs the browsers on a PR");
   if (!step(doc, "gates", "Lint client + relay worker + server (eslint)")?.run?.includes("scripts/lint.ts touched")) gaps.push("gates lints the whole tree on a PR");
@@ -541,6 +550,11 @@ describe("a pull request takes the fast path", () => {
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a wide PR run in"))).toBe(true);
   });
 
+  it("mutation: click-to-ink removed from the PR, or judged on a PR that does not touch it, red", () => {
+    expect(pullRequestGaps(TEXT.replace("- name: Click-to-ink budget (pull request)", "- name: gone"))).toContain("e2e (0) does not judge click-to-ink on a PR that touches the client");
+    expect(pullRequestGaps(TEXT.replace("steps.ink-scope.outputs.ink == 'true' && ", ""))).toContain("e2e (0) judges click-to-ink on a PR that does not touch it");
+  });
+
   it("mutation: the shards also run on a narrow PR, the touched tests run twice, red", () => {
     const m = TEXT.replace("(github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}", "true }}");
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a narrow PR run in"))).toBe(true);
@@ -600,7 +614,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(10);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(15);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
@@ -737,10 +751,10 @@ describe("the queue holes the evergreen verifier found (M1, M3, M4, failed diff)
 });
 
 describe("macOS legs (5 slots in all)", () => {
-  it("mutation: the macOS leg cut on merge_group too, red", () => {
-    const m = TEXT.replace("github.event_name == 'pull_request' && needs.changes.outputs.macos == 'false'", "needs.changes.outputs.macos == 'false'");
+  it("mutation: the macOS leg cut on push too, red", () => {
+    const m = TEXT.replace("github.event_name != 'push' && needs.changes.outputs.macos == 'false'", "needs.changes.outputs.macos == 'false'");
     expect(m).not.toBe(TEXT);
-    expect(mergeGroupGaps(m)).toContain("merge_group: process-groups macOS follows the diff");
+    expect(mergeGroupGaps(m)).toContain("push: process-groups macOS follows the diff");
   });
 
   it("mutation: the macOS leg back on every PR, red", () => {
@@ -764,8 +778,8 @@ describe("merge_group and push are the same as on main", () => {
     return r.exitCode === 0 ? r.stdout.toString() : TEXT;
   })();
 
-  it("every job and step that runs on the queue and on push is what origin/main runs", () => {
-    expect(queueDrift(baseText, TEXT)).toEqual([]);
+  it("every job and step that runs on the queue and on push is what origin/main runs, or is declared", () => {
+    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges())).toEqual([]);
   });
 
   it("mutation: a step of unit-shard left off the queue, red", () => {
@@ -780,7 +794,7 @@ describe("merge_group and push are the same as on main", () => {
   });
 
   it("mutation: the queue e2e waits for one more job, red", () => {
-    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle, gates]");
+    const m = TEXT.replace("    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane]\n", "    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane, gates]\n");
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
   });
 });

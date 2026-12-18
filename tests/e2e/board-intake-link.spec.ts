@@ -32,6 +32,13 @@ const NEW_FEEDBACK = "Altri feedback grafici sulla landing: il contrasto dei chi
 let projectTopicId: string | null = null;
 const createdTasks: string[] = [];
 
+// A card queued behind another waits, so Todo folds it under the waiting group: open it.
+async function openWaitingGroup(page: Page) {
+  const toggle = page.getByTestId("kanban-todo-waiting-toggle");
+  await expect(toggle).toBeVisible({ timeout: 10000 });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function openProjectBoard(page: Page) {
   const projectsSection = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await projectsSection.count()) > 0) {
@@ -129,6 +136,7 @@ test.describe("Intake che collega", () => {
     await page.getByTestId("composer-send").click();
 
     // Il collegamento si vede su ENTRAMBE le card.
+    await openWaitingGroup(page);
     const nuova = page.locator("[data-task-card]").filter({ hasText: /Altri feedback grafici/ });
     await expect(nuova).toBeVisible({ timeout: 10000 });
     await expect(nuova).toContainText(/aspetta:/);

@@ -33,6 +33,7 @@
 
 import { join } from "path";
 import net from "net";
+import os from "os";
 import { chatSourceId, createChatPreviews, isChatSource, CHAT_SOURCE_PREFIX } from "./preview-chat";
 import { holdsOwnEvidence } from "./preview-own-evidence";
 import { NO_RELEVANT_PAGE } from "../../shared/preview-view";
@@ -407,6 +408,13 @@ const DEFAULT_RANGE: [number, number] = [3400, 3450];
  */
 const DEEP_LINK_WAIT_MS = 120_000;
 
+/** The deep-link wait follows the machine load: up to 4x the base when the 1-minute load is above the core count. */
+function deepLinkWaitMs(): number {
+  const cores = Math.max(1, os.cpus().length);
+  const factor = Math.min(4, Math.max(1, os.loadavg()[0] / cores));
+  return Math.round(DEEP_LINK_WAIT_MS * factor);
+}
+
 /**
  * The pool from TOPICS_PREVIEW_PORTS ("low-high"), else the default. A Topics node that
  * shares its machine with CI runners (the permanent node, deploy/permanent-node/ci-runners.sh) moves
@@ -731,11 +739,12 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
       let announced = false;
       let noRelevantPage = false;
       const promised = Boolean(deepLinkFile && deps.readDeepLink);
+      const deepLinkWait = deepLinkWaitMs();
       if (deepLinkFile && deps.readDeepLink) {
         // The command writes the file once its data is seeded, so waiting for it
         // is the real "ready to be photographed": the server answering only says
         // the port is open.
-        const until = now() + DEEP_LINK_WAIT_MS;
+        const until = now() + deepLinkWait;
         for (;;) {
           let found: string | null = null;
           try { found = deps.readDeepLink(deepLinkFile); } catch { found = null; }
@@ -767,7 +776,7 @@ export function createPreviewManager(deps: PreviewManagerDeps): PreviewManager {
         log(`[preview] no page announced for ${taskId} on :${port} — refusing to photograph the bare home`);
         await spegniAlbero(proc, taskId);
         return no(
-          `l'anteprima è partita su :${port} ma non ha mai annunciato la pagina da fotografare entro ${Math.round(DEEP_LINK_WAIT_MS / 1000)}s ` +
+          `l'anteprima è partita su :${port} ma non ha mai annunciato la pagina da fotografare entro ${Math.round(deepLinkWait / 1000)}s ` +
           "(i dati di esempio non sono stati creati): fotografare la `/` nuda darebbe l'app senza nessun topic aperto, cioè un'evidenza falsa",
         );
       }

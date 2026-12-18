@@ -104,3 +104,50 @@ export async function callResolveTab(
   }
   return JSON.stringify(body, null, 2);
 }
+
+interface MoveChatResp { topic?: { id?: string; name?: string; projectPath?: string }; undo?: { parent?: string | null; projectPath?: string | null }; changed?: boolean }
+
+/**
+ * `move_chat` (card 43ff321b): place a chat under another chat (its parent then
+ * hears every turn it ends, like a spawned child's), into another project, or
+ * back on its own. `:sessionKey` is this session: the server allows a chat that
+ * is not this session's own only with a person's permission (403 otherwise).
+ */
+export async function callMoveChat(
+  args: ParsedArgs,
+  toolArgs: { topic_id?: unknown; under?: unknown; project_path?: unknown; detach?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.topic_id !== "string" || !toolArgs.topic_id) {
+    throw new Error("move_chat: 'topic_id' (string) is required");
+  }
+  const payload: Record<string, unknown> = { topicId: toolArgs.topic_id };
+  const wantsDetach = toolArgs.detach === true;
+  if (typeof toolArgs.under === "string" && toolArgs.under) payload.parent = toolArgs.under === "self" ? args.sessionKey : toolArgs.under;
+  if (typeof toolArgs.project_path === "string" && toolArgs.project_path) payload.projectPath = toolArgs.project_path;
+  if (wantsDetach) payload.parent = null;
+  if (wantsDetach && typeof toolArgs.under === "string" && toolArgs.under) throw new Error("move_chat: pass either 'under' or 'detach', not both");
+  if (!("parent" in payload) && !("projectPath" in payload)) {
+    throw new Error("move_chat: say where: 'under' (a chat's topic id or session key, or \"self\"), 'project_path', or detach:true");
+  }
+  const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/move-chat`;
+  const body = await httpJson<MoveChatResp>(args, "POST", path, payload, fetchImpl);
+  const name = body?.topic?.name ?? toolArgs.topic_id;
+  if (body?.changed === false) return `"${name}" is already there: nothing moved`;
+  const where = wantsDetach
+    ? "it stands on its own again"
+    : typeof payload.parent === "string"
+      ? `it is now under ${payload.parent === args.sessionKey ? "this chat: its results wake this chat when its turns end, and you write to it with send_to_agent(agent_id=\"" + (body?.topic?.id ?? toolArgs.topic_id) + "\")" : String(payload.parent)}`
+      : `it is now in project ${body?.topic?.projectPath ?? payload.projectPath}`;
+  return `moved "${name}": ${where}. To undo: ${undoHint(toolArgs.topic_id, body?.undo ?? {})}`;
+}
+
+/** The undo the server answered, said in this tool's own arguments. */
+function undoHint(topicId: string, undo: { parent?: string | null; projectPath?: string | null }): string {
+  const args: Record<string, unknown> = { topic_id: topicId };
+  if (undo.parent === null) args.detach = true;
+  else if (typeof undo.parent === "string") args.under = undo.parent;
+  if (typeof undo.projectPath === "string") args.project_path = undo.projectPath;
+  if (undo.projectPath === null) return `move it out of the project from the chat's menu (a project cannot be removed with this tool); ${JSON.stringify(args)}`;
+  return `move_chat(${JSON.stringify(args)})`;
+}

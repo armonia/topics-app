@@ -8,6 +8,7 @@ import { DEFAULT_WHEN_OPEN, parseWhenOpen } from "./push-devices";
 import { deliverableSubscriptions } from "./push-recipients";
 import { deliverPush, type VapidDetails } from "./push-delivery";
 import type { NotifyAction, NotifyActionRequest } from "../shared/notify-actions";
+import { quietSkip } from "./lib/quiet-mode";
 
 interface VapidKeys {
   publicKey: string;
@@ -155,6 +156,8 @@ export interface OutgoingPushPayload {
 }
 
 export async function sendPushToAll(payload: OutgoingPushPayload) {
+  // Every web push goes through here: quiet mode sends none.
+  if (quietSkip("push notifications")) return { delivered: 0, failed: 0, expired: [] as string[] };
   initVapid();
   const db = getDatabase();
   // Chi riceve lo decide `deliverableSubscriptions`, e la decisione sta in un
@@ -166,7 +169,7 @@ export async function sendPushToAll(payload: OutgoingPushPayload) {
   // One payload PER DEVICE: the "when open" preference decides who draws the
   // banner (service worker or page) and travels with the message, so the
   // worker never keeps a copy of it that can go stale.
-  await deliverPush(
+  return deliverPush(
     subs.map((sub) => ({
       endpoint: sub.endpoint,
       keys_p256dh: sub.keys_p256dh,

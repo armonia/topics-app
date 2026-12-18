@@ -1,5 +1,1543 @@
 [
   {
+    "version": "2.5.151",
+    "date": "2026-12-17",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "una copia del DB non pulisce worktree, ref e cartelle del principale vero (#3805)",
+          "en": "",
+          "scope": "quiete",
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "lista della board senza scorrere ogni commento né ogni card chiusa (#3798)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "topics/papery-bridle (card 081b8508) (#3804)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/unwary-icicle (card 00c44a7c) (#3722)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/wild-glade (card 16176f31) (#3721)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Le tab anteprima di una card chiusa non restano come righe chiuse fantasma nella colonna (#3806)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Menu col tasto destro (e tocco lungo) su ogni oggetto dell'app: sidebar, notifiche, chat, board, impostazioni, git (#3760)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/shaggy-newt (card c627b21a) (#3818)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/robust-heath (card 0d83c2da) (#3761)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/soaring-warden (card 76f72581) (#3797)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/cloudy-stag (card 2049556e) (#3756)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-78197760-406e-pzy74c (card 78197760) (#3821)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/neutral-reed (card 5f828e59) (#3630)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/verily-cottage (card bc16fce8) (#3827)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una card fissata a una macchina senza i suoi requires la lascia; niente trailer Claude (prompt cloud + controllo CI) (#3825)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Invio subito dopo l'ultimo tasto apre il risultato della query intera, non la riga di una battuta precedente (#3830)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/haunted-apple (card 23c19e38) (#3820)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il banco dei server veri segue la porta su cui il server ascolta davvero (#3819)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il verdetto della revisione automatica firmato con la sessione conta, quello anonimo no (#3836)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/wild-glade (card 16176f31) (#3829)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sandy-solstice (card eca06c84) (#3757)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/fragrant-tower (card f54edd6b) (#3835)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il conto delle card sta nella riga della chat (#3867)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "e2e auto-merge intent: ogni caso crea la propria card (#3871)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/colossal-cove (card 3f8a6da3) (#3875)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/teal-foal (card 709a23c4) (#3841)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il principale su Linux misura la propria memoria, macOS invariato (T21, MACHINE-25) (#3822)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-6c7b841a-0001-3ze4rz (card 6c7b841a) (#3886)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/grand-bay (card b435ac9b) (#3850)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics-check: una catena è parcheggiata solo attraverso card ancora in coda (#3893)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/limpid-crane (card 84e17126) (#3828)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ripiego su GitHub con la corsia in pausa e cancellazione dei run superati (#3896)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Una richiesta senza credenziali non vale come la persona per spostare le chat (#3848)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "openspec usability-polish-chat-sidebar: allinea tasks, proposal e D24 al lavoro fatto (card bc16fce8) (#3903)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Tetto per card su tentativi e spesa: oltre il budget chiede a una persona (#3914)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "show the cards an option approves (card be52a064) (#3910)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Un allarme ricorrente riapre la sua card invece di aprirne una nuova (#3907)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "archivia 11 change finite e già su main (#3916)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Kickoff dimezzato: una regola vive in un posto solo (#3917)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-218c8517-04f1-n6t0n4 (card 218c8517) (#3882)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "jarvis-channels: elenco delle menzioni Discord ad Attilio in sola lettura (#3925)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il lavoro entra da un requisito: ogni PR nomina il requisito che cambia (spec-flow D24) (#3924)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.150",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-43ff321b-60b6-i8i72p (card 43ff321b) (#3778)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.149",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Una copia del DB non agisce fuori: ripresa turni solo dal principale con la lease, e TOPICS_QUIET (#3783)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.148",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "il sonno del Mac non conta come server irraggiungibile (#3776)",
+          "en": "",
+          "scope": "mcp",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Sblocca la coda di merge: Vite senza l'avviso critico e topic mai aperto sotto i 100 ms (#3794)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Uno stop a metà giro non fa più rifare al modello i tool già eseguiti (#3777)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.147",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/global-horse (card af4257b1) (#3711)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.146",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-3e96841e-540e-0q1344 (card 3e96841e) (#3771)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.145",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/marigold-queen (card 052130a8) (#3696)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/electric-nova (card 51d94416) (#3707)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mammoth-scribble (card 1e5ff0d2) (#3754)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "override semver in root, voce tolta dalla baseline (#3751)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mottled-seam (card 686e522c) (#3729)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/prime-chisel (card 4bcc7bcf) (#3755)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/bashful-pinecone (card 5371def8) (#3656)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Browser panel on the PC does not hold the shared pw-remote runs.lock (card f2311940) (#3594)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "jc cron runs: accetta l'id abbreviato invece di dare una lista vuota (#3619)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/quiet-comet (card e76100eb) (#3720)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/whispering-cobra (card 1e5ff0d2) (#3758)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la chat resta dopo la coda e un «ok» d'agente non rimanda più indietro la card (#3695)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il controllo della CI si adatta alla RAM libera del nodo senza perdere il suo autotest (#3767)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.144",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "congela il baseline delle dipendenze dopo la correzione di semver (#3731)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/briny-atrium (card 6611de41) (#3739)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il cloud-first non perde la guardia sui file non committati e l'opt-out dei conti cloud (#3611) (#3724)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/idyllic-hatch (card e8165801) (#3742)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Project quota walk: skip re-stat of old transcripts (sync stall at the 5 minute sweep) (#3717)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "chiuse le righe NON PARITÀ di mailwatch (sospetta, conferma dubbia, registrazione, prefiltro) (#3714)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/prime-chisel (card 4bcc7bcf) (#3719)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.143",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/spectral-bough (card 8fbf0dc3) (#3688)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/gauzy-pier (card 4909faab) (#3709)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.142",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "install rifiuta se il test del muro è rosso (#3716)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.141",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "dal muro non si leggono più argomenti e ambiente dei processi del proprietario (#3713)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/timely-fawn (card 0f97cbaa) (#3715)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.140",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il connettore del CRM nel muro, col gettone OAuth dell'agente nello stato del servizio (#3701)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.139",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "check-bloat (eccezioni scadute il 15/12) e dipendenze (semver) insieme, per sbloccare le PR (#3704)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "intestazione del progetto aperto a filo della card, tre tessere allineate (#3698)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.138",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la card diventa una chat con uno stato (#3694)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "le card aperte da una chat tornano sotto quella chat (#3693)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.137",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/vexing-sapling (card 87663958) (#3687)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "muro degli ospiti a negazione di default, Claude chiuso nel sandbox, cartelle per gruppo (#3621)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.136",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/mysterious-thimble (card 2049556e) (#3501)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.135",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/magic-stable (card 1a943ed3) (#3685)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.134",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Limiti dei progetti in %: base fissa sulla settimana di un account (#3682)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.133",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Revert \"board: topics/limpid-hedge (card 8366b92b) (#3641)\" (#3647)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il ruolo del principale ha una sola fonte, la lease quando è configurata (T23) (#3639)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/hushed-guild (card 5f572718) (#3645)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Card senza progetto: una chat senza progetto le crea, «Sposta su…» offre «Senza progetto» (#3634)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/limpid-crane (card 84e17126) (#3626)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/shaggy-flint (card c3e35f8a) (#3654)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/winter-finch (card 14c58dfd) (#3661)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/arctic-totem (card 5837be63) (#3591)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/small-finch (card 4c74a3e9) (#3666)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/meager-puzzle (card 31f9b46b) (#3662)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/lustrous-scribble (card b3a53f78) (#3646)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "WhatsApp, Discord e cron del principale seguono la lease su R2 (T23) (#3665)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Broker offload JIT, tunnel ssh e dead man's switch dietro machines.offload_config (#3643)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/vibrant-lyre (card aeb2c71f) (#3651)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/lambent-pillar (card fe2cb986) (#3671)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/meek-fin (#3585)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Lo sweep di origin non cancella più un ramo riusato da lavoro vivo (#3681)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "un lavoro in corso non attira più nel suo thread ogni messaggio della stessa persona (#3683)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/hushed-mantle (card 1e158148) (#3637)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "misura F0.4, il cx53 fisso conviene (24 h di campioni) (#3684)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/slender-queen (card b1931ea3) (#3655)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.132",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/frugal-thread (card 3fe2fb02) (#3638)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.131",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/limpid-hedge (card 8366b92b) (#3641)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.130",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "late-scan-past-cap scales the bridge stall forgiveness with the shrunk ack windows (#3592)",
+          "en": "",
+          "scope": "ci",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la corsa durante la rimozione aggancia solo il remove del suo checkout (#3616)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il loop non si ferma più per chat in attesa, salute agenti e censimento sessioni (LOOPLAG-04) (#3608)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il cloud di Claude prende per primo le card libere finché la quota settimanale del placement lo consente (#3611)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "PALETTE-19 legge il fondo della lista solo a ricerca dei messaggi finita (#3624)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il test attende che la TERM porti via il sleep prima di contare i residui (#3627)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Lavori delegati: dove girano (Mac, PC, cloud) nella lista lavori e nel tray (#3612)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il riavvio simulato di late-scan chiude anche la rotta del server «morto» (#3631)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il principale tiene una lease su R2: un riavvio non aspetta più Mac e PC che dormono (#3620)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.129",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "gli ospiti non allegano file del Mac, non leggono i terminali, non lasciano processi né vedono i segreti dell'ambiente (#3565)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mild-cocoon (#3539)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.128",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "la coda dei runner macOS non annulla più process-groups (#3607)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sweep idle native-chat checkouts (31 GB on 14/12) (#3613)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.127",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il 403 di packages.microsoft.com non fa più cadere unit (#3597)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "due test instabili della coda curati alla causa (#3598)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ogni [LAG] dice in quali funzioni JS si è fermato il loop (LOOPLAG-03) (#3604)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il principale sta fisso sul server, il Mac è un nodo (studio del 14/12) (#3606)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.126",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "un'azione automatica non firma più come persona (#3596)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "l'archivio delle chat finite non blocca più il loop (query quadratica) (#3599)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.125",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Barra laterale: la chat che lavora tramite un sottoagente lo dice (#3493)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.124",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Il nodo non pubblica i rami delle card specchiate; una corsa nodo ferma da ore torna in coda (#3560)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.123",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Pannelli macchine istantanei: si risponde con l'ultimo dato e si rinfresca dietro (#3569)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "chi aspetta la barra risponde waiting, tetto unico in land-stall.ts, test che cadono se si toglie una condizione (#3540, su main dopo #3535 e #3552) (#3540)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il browser non scansiona più tutta la tabella topics a ogni navigazione (#3575)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/novel-dogwood (#3472)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "con la merge queue accesa un e2e-ci non misurato entra in review (#3574)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.122",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "il test del recupero dopo il riavvio aspetta la fine della lettura, non un tick fortunato (#3519)",
+          "en": "",
+          "scope": "attention",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "niente profilo del proprietario agli ospiti, e la prova delle fughe dal Bash murato (#3531)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "La notturna e2e lanciata a mano su un ramo non scrive le durate su ci-state né apre issue (#3529)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "La prova di atterraggio legge tutte le PR unite del ramo, non solo l'ultima (#3530)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "bench-latency restores the suite's storage baseline after clearing it. Cause of the red nightly: an empty localStorage opens the board on the For you preset, which hides the API-seeded cards nobody owns (0 of 50 painted); the wiped tabsPosition was the earlier click timeout. Also check:safe-area-source compares forward-slash paths so it stops failing on Windows (#3542)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "La barra unit ignora nella /tmp vera le voci di un altro utente (#3547)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "un cancello senza il suo strumento non è un rosso del ramo (#3551)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "jc send-to: rifiuta subito un'opzione al posto di canale o chat (id d'esempio neutri) (#3538)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "runGit risponde 127 se la cartella non esiste (spawn_agent 500) (#3533)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/canny-lyre (#3543)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "le draft dei giri vecchi di una card si chiudono davvero (#3556)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Consegna in review sotto i 30 s: l'hook di push guarda solo ciò che spinge (#3559)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Una card che torna all'agente riprende il suo ramo, non riparte da main (#3566)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Server senza blocchi: niente scansione completa delle chat a ogni navigazione, pid letti una volta per giro (#3584)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/lithe-mantle (#3536)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "con origin/main non aggiornabile il ramo non si giudica più (#3535)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Le domande scritte dal server restano a una persona (#3552)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.121",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Il node-pool riallinea il nodo spostando main, non con la testa staccata (#3525)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.120",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Il land riconosce la PR del ramo già unita con squash quando il main locale è indietro (#3492)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "I test del land provano anche la testa della PR che discende dal commit consegnato e quello spinto dopo il merge (#3495)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "il PC Windows ammesso sulla RAM misurata (MACHINE-34) (#3463)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "niente menzioni @ dei file nei turni degli ospiti (#3494)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/curious-equator (card bf5e04b9) (#3498)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Nodo Hetzner: il riallineo dichiara lo spostamento al guardiano del checkout di produzione (#3505)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/still-ember (#3150)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "landing-files: test per riportare la mutation sopra la baseline (#3504)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/elegant-verbena (#3480)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "riga di memoria del Mac sul peso misurato delle card (MACHINE-36) (#3478)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il land chiude come atterrata la card con la PR della board unita, anche a ramo pari a main o cancellato (#3511)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.119",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "harness-sync: toglie da nodo e PC il privato che la configurazione non elenca piu (#3455)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Prove visive: tolto il visual-proof.json orfano in radice di _visual-proof-auto (#3461)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/timid-obsidian (#3394)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Prove visive: tolti i visual-proof.json senza immagini di _visual-proof-auto (#3464)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/meadow-reed (#3395)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Ok a vista: niente blocco per un brief che solo lo nomina, e un «ok» semplice porta al land (#3466)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/youthful-memoir (card 2e686774) (#3474)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/static-scope (#3393)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.118",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "il bump di versione aspetta che la coda di merge sia vuota (#3404)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3419)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "browser di Playwright scritti su main e letti ovunque, librerie senza apt-get update (GATE-39) (#3438)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/tranquil-thimble (#3412)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/massive-chalice (#3388)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mindful-pyre (card de4d4fe0) (#3275)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il rosso di e2e (0) di una PR carica screenshot ed error-context (#3427)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il sì semplice in review con land già deciso non rimanda la card (55a0c2ef) (#3398)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/still-whisker (#3250)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3435)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test dei due server: porte pescate al primo avvio e sonda con scadenza, errore che dice se il processo è vivo (#3443)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "notOnMain prova anche la testa del ramo riallineato dopo la consegna (#3451)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "anche la fine di un gruppo della coda fa partire il bump (#3453)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.117",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/epic-moat (card d892b8eb) (#3365)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Revisione a orario: una card con land deciso o in fase CI non è dovuta e un giro già accodato non scrive (#3350)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "pty-bridge: la sonda di avvio rilascia il suo pty; prune ignora spawn-helper orfani (#3354)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/taut-pewter (#3392)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/piercing-estate (#3346)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.116",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "make the stale-lock reap atomic against other reapers, with regression tests (#3371)",
+          "en": "",
+          "scope": "gate-slot",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.115",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/crested-cocoon (#3378)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/magic-jubilee (card 15e1e4d9) (#3128)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Pausa di progetto per quota: la causa si legge nel log, sulla card e nell'API, e l'avviso senza destinatari arriva comunque (USAGE-36) (#3333)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/mottled-heron (#3033)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un cambio voluto alla coda di merge si dichiara (GATE-37) (#3382)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.114",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Consegne dal nodo: il board aspetta il push quanto il push stesso (KANBAN-142) (#3380)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.113",
     "date": "2026-12-13",
     "sections": {

@@ -239,6 +239,44 @@ fn cron_run_json_answers_like_openclaw() {
     assert_eq!(missing.status.code(), Some(1), "un job che non c'è non risulta partito");
 }
 
+/// `cron list` shows the first 8 characters of the id, so `cron runs` must take them too. On 14/12 `runs 6bd671c6`
+/// answered `{"entries":[]}` for a job that had run, and an empty list read as "never started".
+#[test]
+fn cron_runs_resolves_the_short_id_that_list_shows() {
+    let h = home("runs-prefisso");
+    let job = |id: &str, name: &str| json!({"id": id, "name": name, "paused": false, "schedule": {"kind": "every", "minutes": 30}, "run": {"kind": "command", "argv": ["/bin/true"]}, "deliver": Value::Null});
+    let full = "6bd671c6-a7e9-498c-be37-a6315d591eb9";
+    std::fs::write(h.join("jobs.json"), json!([job(full, "Riflessione"), job("abcd0001-x", "Uno"), job("abcd0002-y", "Due")]).to_string()).unwrap();
+    drop(jarvis_channels::store::open(h.join("channels.sqlite").to_str().unwrap()).unwrap());
+    let c = rusqlite::Connection::open(h.join("channels.sqlite")).unwrap();
+    // a removed job keeps its history in the registry: its short id must still reach it
+    for job in [full, "dead0000-gone"] {
+        c.execute("INSERT INTO cron_runs (job, start, end, status) VALUES (?1, 1000, 2000, 'ok')", [job]).unwrap();
+    }
+    drop(c);
+
+    let short = &full[..8];
+    let v: Value = serde_json::from_str(&out(&run(&h, &["cron", "runs", short]))).unwrap();
+    let entries = v["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "il prefisso trova le corse del job: {v}");
+    assert_eq!(entries[0]["jobId"], full, "la corsa porta l'id intero: {v}");
+    let v: Value = serde_json::from_str(&out(&run(&h, &["cron", "runs", "dead0000"]))).unwrap();
+    assert_eq!(v["entries"].as_array().map(Vec::len), Some(1), "un job tolto si legge ancora dal registro: {v}");
+
+    let missing = run(&h, &["cron", "runs", "ffff0000"]);
+    assert_eq!(missing.status.code(), Some(1), "un prefisso che non c'è è un errore, non una lista vuota");
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("id non trovato: ffff0000"), "{}", String::from_utf8_lossy(&missing.stderr));
+
+    let twice = run(&h, &["cron", "runs", "abcd"]);
+    let err = String::from_utf8_lossy(&twice.stderr);
+    assert_eq!(twice.status.code(), Some(1), "un prefisso ambiguo non sceglie");
+    assert!(err.contains("abcd0001-x") && err.contains("abcd0002-y"), "l'errore elenca i candidati: {err}");
+
+    // `run` went with the first prefix match: an ambiguous one must start nothing
+    let started = run(&h, &["cron", "run", "abcd", "--json"]);
+    assert_eq!(started.status.code(), Some(1), "run su un prefisso ambiguo non parte: {}", String::from_utf8_lossy(&started.stdout));
+}
+
 /// Un jobs.json rovinato non ferma il servizio: vale l'ultima copia buona.
 #[test]
 fn a_broken_jobs_file_falls_back_to_the_last_good_one() {
@@ -448,10 +486,11 @@ fn a_walled_group_note_keeps_the_wall_and_the_group_key() {
     let tools = h.join("strumenti");
     std::fs::create_dir_all(&tools).unwrap();
     std::fs::write(tools.join("wall.mjs"), "// finto\n").unwrap();
-    std::fs::write(tools.join("bridge.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.REG + '.bridge', Object.entries(process.env).filter(([k]) => k.startsWith('JARVIS_TURN_')).map(([k, v]) => k + '=' + v).join('\\n'));\nconsole.log('http://127.0.0.1:9/');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n").unwrap();
+    // il ponte scrive il profilo di claude (qui tutto ammesso: il claude è finto) e stampa i suoi indirizzi
+    std::fs::write(tools.join("bridge.mjs"), "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.env.REG + '.bridge', Object.entries(process.env).filter(([k]) => k.startsWith('JARVIS_TURN_')).map(([k, v]) => k + '=' + v).join('\\n'));\nwriteFileSync(process.env.JARVIS_CLAUDE_PROFILE, '(version 1)\\n(allow default)\\n');\nconsole.log('http://127.0.0.1:9/ http://127.0.0.1:8');\nprocess.stdin.resume();\nprocess.stdin.on('end', () => process.exit(0));\n").unwrap();
     std::fs::write(h.join("engine.json"), json!({"agents": {"main": {"workspace": ws.display().to_string()}}, "policy": policy.display().to_string(), "model": "claude-opus-4-1"}).to_string()).unwrap();
     let fake = h.join("claude");
-    std::fs::write(&fake, "#!/bin/sh\ncat > /dev/null\nprintf '{\"session_id\":\"s1\",\"result\":\"nota murata\",\"is_error\":false}\\n'\n").unwrap();
+    std::fs::write(&fake, "#!/bin/sh\n[ \"$1\" = --version ] && { echo '2.1.339 (Claude Code)'; exit 0; }\ncat > /dev/null\nprintf '{\"session_id\":\"s1\",\"result\":\"nota murata\",\"is_error\":false}\\n'\n").unwrap();
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -469,6 +508,7 @@ fn a_walled_group_note_keeps_the_wall_and_the_group_key() {
         .env("JC_ALLOW_UNCONFINED_GUESTS", "1")
         .env("REG", &reg)
         .env("JARVIS_CHANNELS_TOOLS", &tools)
+        .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
         .output()
         .unwrap();
     assert_eq!(out(&o).trim(), "nota murata");

@@ -12,7 +12,7 @@ import { expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { freePort, PROJECT_ROOT, spawnedServerHostEnv, testTmpDir } from "./helpers";
+import { freePort, PROJECT_ROOT, spawnedServerHostEnv, testTmpDir, waitForSpawnedServer } from "./helpers";
 import { slackMs } from "../helpers/time-slack";
 import { guardAgainstOrphans, registerOrphanRoot, releaseFromOrphanGuard, retireOrphanGuard } from "../helpers/orphan-guard";
 import { removeFinishedTestTmpDirs } from "../setup/test-tmp-dirs";
@@ -68,20 +68,30 @@ export const logOf = (s: ServerUnderTest) => {
 // draw of every dynamic port and one retry turns that race into a flake nobody
 // chases instead of a red `unit` job.
 export async function boot(s: ServerUnderTest): Promise<void> {
+  // The ports are drawn HERE on the first boot, not in `makeServer`: that runs
+  // at test discovery, and a free port held idle for the minutes the fleet
+  // takes to boot and pair (the third server boots last) is a port the kernel
+  // hands to anybody else's outgoing socket in the meantime. Later boots keep
+  // the numbers, because the pairing already recorded them in the other servers.
+  if (s.boots === 0) redrawPorts(s);
   try {
     await bootOnce(s);
   } catch (err) {
     const log = logOf(s);
     if (!/EADDRINUSE/.test(log)) throw err;
-    s.port = freePort();
-    s.tunnelPort = freePort();
-    s.tunnelHttpPort = freePort();
-    s.modelProxyPort = freePort();
+    redrawPorts(s);
     await bootOnce(s);
   }
 }
 
-export async function bootOnce(s: ServerUnderTest): Promise<void> {
+function redrawPorts(s: ServerUnderTest): void {
+  s.port = freePort();
+  s.tunnelPort = freePort();
+  s.tunnelHttpPort = freePort();
+  s.modelProxyPort = freePort();
+}
+
+export async function bootOnce(s: ServerUnderTest, opts: { deadlineMs?: number } = {}): Promise<void> {
   s.boots += 1;
   const home = join(s.root, "home");
   const logFd = openSync(join(s.root, `server-${s.boots}.log`), "w");
@@ -129,14 +139,18 @@ export async function bootOnce(s: ServerUnderTest): Promise<void> {
   // still booting is exactly how the orphans of card 617a7a68 were born.
   guardAgainstOrphans({ groupLeaderPid: s.child.pid, root: s.root });
   if (!running.includes(s)) running.push(s);
-  const until = Date.now() + slackMs(90_000);
-  while (Date.now() < until) {
-    if (s.child.exitCode !== null) break;
-    const res = await fetch(`${base(s)}/api/system/status`).catch(() => null);
-    if (res?.ok) return;
-    await Bun.sleep(200);
-  }
-  throw new Error(`server ${s.name} boot ${s.boots} did not answer\n${logOf(s)}`);
+  const startedAt = Date.now();
+  const bound = await waitForSpawnedServer({
+    child: s.child,
+    topicsHome: join(s.root, "topics-home"),
+    port: s.port,
+    deadlineMs: opts.deadlineMs ?? slackMs(90_000),
+  });
+  // A squatter on the drawn port moved the server to an ephemeral one: every
+  // later call, and every later boot, goes where it really listens.
+  if (bound !== null) { s.port = bound; return; }
+  const alive = s.child.exitCode === null;
+  throw new Error(`server ${s.name} boot ${s.boots} did not answer (${alive ? "process alive, never answered" : `process exited with ${s.child.exitCode}`}, port ${s.port}, after ${Math.round((Date.now() - startedAt) / 1000)}s)\n${logOf(s)}`);
 }
 
 export async function stop(s: ServerUnderTest): Promise<void> {

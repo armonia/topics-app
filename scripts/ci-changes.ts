@@ -125,7 +125,7 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell)\.(ts|sh)$/,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
@@ -299,7 +299,7 @@ export function renderOutputs(verdict: Verdict): string[] {
   return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`, `macos=${verdict.macos}`];
 }
 
-type EventPayload = { pull_request?: { number?: number }; before?: string; after?: string; forced?: boolean };
+type EventPayload = { pull_request?: { number?: number }; merge_group?: { base_sha?: string; head_sha?: string }; before?: string; after?: string; forced?: boolean };
 
 const NO_COMMIT = /^0+$/;
 
@@ -322,6 +322,17 @@ export async function judgeEvent(input: EventInput, fetcher: Fetcher = fetch as 
       if (!(await previousPushIsGreen(repo, before, token, fetcher))) return runEverything("the previous commit of main has no green push run: everything runs");
       const files = await pushFiles(repo, before, after, token, fetcher);
       return files ? classify(files, osSensitive) : runEverything("the file list of the push is unreadable, too long or not a straight line: everything runs");
+    }
+    if (event === "merge_group") {
+      // The group is main plus the queued commits: the files between its base and its head are what the group adds.
+      // Without this every group ran every macOS leg, and the 5-slot macOS pool starved the queue (card 68810404).
+      const { base_sha: base, head_sha: head } = payload.merge_group ?? {};
+      if (!base || !head) return runEverything("a merge group without base or head: everything runs");
+      const files = await pushFiles(repo, base, head, token, fetcher);
+      if (!files) return runEverything("the file list of the merge group is unreadable, too long or not a straight line: everything runs");
+      // The queue still runs every surface whatever the diff; only the macOS legs follow the files.
+      const narrowed = classify(files, osSensitive);
+      return { ...runEverything("a merge group runs every job"), tauriSystems: narrowed.macos ? [...ALL_TAURI_SYSTEMS] : [...SERVER_ONLY_TAURI_SYSTEMS], macos: narrowed.macos };
     }
     return runEverything(`the ${event ?? "unknown"} event is judged in full: everything runs`);
   } catch (error) {

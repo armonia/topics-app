@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.113",
+  "version": "2.5.151",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -56,6 +56,7 @@
     "check:nul": "bun run scripts/check-nul-bytes.ts",
     "check:eol": "bun run scripts/check-eol.ts",
     "check:api-door": "bun run scripts/check-api-door.ts",
+    "check:primary-role": "bun run scripts/check-primary-role-reads.ts",
     "check:quality-bar": "bun run scripts/quality-bar.ts",
     "check:instance-strings": "bun test tests/unit/no-instance-strings.test.ts",
     "ci:latency": "bun run scripts/ci-latency.ts",
@@ -71,7 +72,7 @@
     "check:comment-language": "bun run scripts/check-comment-language.ts",
     "check:safe-area-source": "bun run scripts/check-safe-area-source.ts",
     "check:identifier-language": "bun run scripts/check-identifier-language.ts",
-    "check:names": "npx -y @armonia-io/spec-flow@0.10.0 check-names --base origin/main",
+    "check:names": "npx -y @armonia-io/spec-flow@0.13.1 check-names --base origin/main",
     "check:eslint-disable": "bun run scripts/check-eslint-disable.ts",
     "check:test-skips": "bun run scripts/check-test-skips.ts",
     "check:sleeps": "bun run scripts/check-e2e-sleeps.ts",
@@ -89,7 +90,7 @@
     "check:security": "bun run scripts/check-security.ts",
     "check:spec-coverage": "bun run scripts/check-spec-coverage.ts",
     "check:untraced-tests": "bun run scripts/check-untraced-tests.ts",
-    "gates:fast": "bun run check:untraced-tests && bun run check:sleeps && bun run check:bloat && bun run check:dup && bun run check:comment-language && bun run check:safe-area-source && bun run check:migrations && bun test tests/unit/git-env-nei-test.test.ts",
+    "gates:fast": "bun run check:untraced-tests && bun run check:sleeps && bun run check:bloat && bun run check:dup && bun run check:comment-language && bun run check:safe-area-source && bun run check:migrations && bun test tests/unit/git-env-nei-test.test.ts && bun run check:primary-role",
     "obscura:check": "bun run scripts/obscura-track.ts check",
     "obscura:status": "bun run scripts/obscura-track.ts status",
     "obscura:build": "bun run scripts/obscura-track.ts build",
@@ -98,6 +99,7 @@
     "heavy-slot": "bun run scripts/heavy-slot.ts",
     "maintainer": "bun scripts/maintainer.ts",
     "report:placement": "bun scripts/test-placement-report.ts",
+    "offload:broker": "bun scripts/offload-broker.ts",
     "offload:strip": "bun scripts/offload-strip.ts",
     "check:deadcode": "bun run scripts/slot.ts check:deadcode -- './node_modules/.bin/knip-bun'",
     "check:deadcode-prod": "bun run scripts/slot.ts check:deadcode-prod -- bun run scripts/check-deadcode-prod.ts",
@@ -189,13 +191,15 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.1",
     "@xterm/headless": "^6.0.0",
+    "imapflow": "2.12.2",
     "node-pty": "^1.0.0",
     "playwright-core": "^1.59.1",
+    "unbash": "4.0.10",
     "web-push": "^3.6.7",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@armonia-io/spec-flow": "0.8.1",
+    "@armonia-io/spec-flow": "0.13.1",
     "@hughescr/stryker-bun-runner": "1.6.0",
     "@playwright/test": "^1.58.2",
     "@stryker-mutator/core": "10.1.1",
@@ -212,6 +216,7 @@
     "qs": "^6.16.1",
     "minimatch": "^11.0.10",
     "ws": "^8.23.1",
-    "cross-spawn": "^7.1.0"
+    "cross-spawn": "^7.1.0",
+    "semver": "^7.8.6"
   }
 }

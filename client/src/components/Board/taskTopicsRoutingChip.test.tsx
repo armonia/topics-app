@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { readFileSync } from 'node:fs';
 import { DndContext } from '@dnd-kit/core';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { mount, type HostNode } from '../../test/reactHarness';
 import type { BoardSettings, BoardTask } from '../../lib/board';
 import type { ProvidersSnapshot } from '../../types';
 
@@ -211,5 +212,47 @@ describe('the card routing chip in its board column', () => {
     );
     expect(html).toContain('Sonnet 5 · via Claude Code');
     expect(html).not.toContain('Sonnet 5 · via Topics');
+  });
+});
+
+describe('the Done column with closed cards left on the server', () => {
+  // A capped read (`useBoardFeed`), kept small so the mount stays cheap: 30 closed cards on hand, 270 on the server.
+  const closed = Array.from({ length: 30 }, (_, i) => ({ ...task, id: `closed-${i}`, status: 'done' }) as BoardTask);
+  const doneProps = { ...props, status: 'done', tasks: closed, tasksById: new Map(closed.map((t) => [t.id, t])) } satisfies ComponentProps<typeof Column>;
+  const host = (h: ReturnType<typeof mount>, id: string) => h.last().hosts.find((n) => n.props['data-testid'] === id);
+  const text = (node: HostNode | undefined): string => {
+    const walk = (c: unknown): string => (Array.isArray(c) ? c.map(walk).join('') : typeof c === 'string' || typeof c === 'number' ? String(c) : '');
+    return walk(node?.props.children);
+  };
+
+  test('the header counts them and "show more" offers them', () => {
+    const html = renderToStaticMarkup(<DndContext><Column {...doneProps} unloaded={270} /></DndContext>);
+    expect(html).toMatch(/data-testid="kanban-column-count-done"[^>]*>300</);
+    const more = /data-testid="kanban-column-more-done"[^>]*>([^<]*)</.exec(html)?.[1] ?? '';
+    expect(more).toContain('275');
+  });
+
+  test('a page past the loaded rows keeps the row, with what the server still holds', () => {
+    // No DndContext: the harness has no `useReducer`, and the droppable reads the context's default.
+    // The cards' effects reach for a browser: the least of one, for this mount only.
+    const g = globalThis as Record<string, unknown>;
+    const noop = () => {};
+    const media = () => ({ matches: false, addEventListener: noop, removeEventListener: noop, addListener: noop, removeListener: noop });
+    g.window = { addEventListener: noop, removeEventListener: noop, setInterval: () => 0, clearInterval: noop, setTimeout: () => 0, clearTimeout: noop, matchMedia: media, innerWidth: 1600, innerHeight: 900 };
+    g.getComputedStyle = () => ({ getPropertyValue: () => '' });
+    g.document = { documentElement: {}, addEventListener: noop, removeEventListener: noop, visibilityState: 'visible' };
+    const h = mount(<Column {...doneProps} unloaded={270} />);
+    try {
+      const click = () => h.batch(() => (host(h, 'kanban-column-more-done')!.props.onClick as () => void)());
+      expect(text(host(h, 'kanban-column-more-done'))).toContain(String(300 - 25));
+      click();
+      // Page 2 reaches past the 30 on hand: every loaded row is drawn and the row still says what the
+      // server holds, until the full read lands.
+      expect(h.last().hosts.filter((n) => n.props['data-task-card'] !== undefined).length).toBe(30);
+      expect(text(host(h, 'kanban-column-more-done'))).toContain('270');
+    } finally {
+      h.unmount();
+      delete g.window; delete g.getComputedStyle; delete g.document;
+    }
   });
 });

@@ -129,8 +129,8 @@ describe("assemblePersona", () => {
     }
   });
 
-  // (b) guests behind the wall get identity and profile, nothing else.
-  test("walled: only identity and profile, nothing of base, rules, SOUL or AGENTS", () => {
+  // (b) guests behind the wall get the identity, nothing else: USER.md holds the owner's personal data.
+  test("walled: identity only, nothing of base, rules, profile, SOUL or AGENTS", () => {
     const home = tmp();
     const ws = tmp();
     writeFileSync(join(home, "RULES.md"), "RULE-MARKER");
@@ -141,10 +141,9 @@ describe("assemblePersona", () => {
 
     const persona = assemblePersona("guest", ws, paths(home), { walled: true });
 
-    expect(persona.layers.map((l) => l.name)).toEqual(["profile", "identity"]);
+    expect(persona.layers.map((l) => l.name)).toEqual(["identity"]);
     expect(persona.text).toContain("IDENT-MARKER");
-    expect(persona.text).toContain("PROFILE-MARKER");
-    for (const out of [BASE_SOUL, "RULE-MARKER", "SOUL-MARKER", "AGENTS-MARKER"]) expect(persona.text).not.toContain(out);
+    for (const out of [BASE_SOUL, "RULE-MARKER", "PROFILE-MARKER", "SOUL-MARKER", "AGENTS-MARKER"]) expect(persona.text).not.toContain(out);
   });
 
   // (c) before the migration the profile comes from the agent's folder; once

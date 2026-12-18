@@ -18,11 +18,14 @@ import { pruneLandCarryRefs } from "../services/land-carry";
 import { defaultRunGit } from "../services/own-commits";
 import { readBranchLives, sweepFinishedBranchesOnOrigin } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
+import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterReattach } from "./scope";
+import { createNativeChatSweeper } from "../services/native-chat-sweep";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
-  const { HOLD_RECHECK_MS, auditWiring, broadcastToAll, ctx, dispatcherSvc, listSelectableProjectDirs, worktreeGc } = scope;
-  function scheduleHoldRecheck(): void {
+  const { HOLD_RECHECK_MS, activeStreams, auditWiring, broadcastToAll, ctx, dispatcherSvc, listSelectableProjectDirs, turnLedger, worktreeGc } = scope;
+  function scheduleHoldRecheck(delay = HOLD_RECHECK_MS): void {
     const t = setTimeout(() => {
       void (async () => {
         try {
@@ -46,17 +49,19 @@ export function bootDeliveryAudit(scope: AfterReattach) {
           scheduleHoldRecheck();
         }
       })();
-    }, HOLD_RECHECK_MS);
+    }, delay);
     t.unref?.();
   }
 
-  scheduleHoldRecheck();
+  // Both rechecks ask the provider's usage endpoint and the account engine: quiet mode arms neither.
+  const recheckHold = !quietSkip("provider hold recheck (usage endpoint)");
+  if (recheckHold) scheduleHoldRecheck(bootTimerDelay(HOLD_RECHECK_MS));
 
   // A plan hold just set is asked to the account engine at once, not at the
   // next 90 s tick: a hold read off one spent account would otherwise stop
   // the dispatcher and the wakes for that long every time it comes back.
   let engineCheckQueued = false;
-  onProviderHold((hold) => {
+  if (recheckHold) onProviderHold((hold) => {
     if (!hold || hold.window === "api-down" || engineCheckQueued) return;
     engineCheckQueued = true;
     const t = setTimeout(() => {
@@ -75,9 +80,17 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // il primo giro dopo il boot e la scopa periodica. Il runner si costruisce piu'
   // in alto, prima dei tre punti che lo usano, cosi' non si regge piu'
   // sull'hoisting di una `function` dichiarata in fondo al file.
-  const worktreeGcBoot = setTimeout(() => { void worktreeGc.runWorktreeGc(); }, worktreeGc.bootDelayMs);
+  // Native-chat checkouts ride the same timer, throttled to hourly inside (see native-chat-sweep.ts).
+  const nativeChatSweep = createNativeChatSweeper({
+    liveSessionKeys: () => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)],
+  });
+  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); };
+  // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
+  // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
+  const sweepWorktreesOn = !quietSkip("worktree GC and native-chat checkout sweep");
+  const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
-  const worktreeGcTimer = setInterval(() => { void worktreeGc.runWorktreeGc(); }, worktreeGc.intervalMs);
+  const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
 
 
   const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;
@@ -155,13 +168,15 @@ export function bootDeliveryAudit(scope: AfterReattach) {
 
   const runLandingAudit = async () => {
     await runLandingAuditPass(auditWiring);
-    await pruneKeptDeliveries();
-    await sweepFinishedBranches();
+    // Dropping delivery and land-carry refs writes into the project repos, outside the data dir.
+    if (!quietSkip("delivery and land-carry refs pruned in project repos")) await pruneKeptDeliveries();
+    // Deleting branches on origin is a push: quiet mode keeps the local half of the pass only.
+    if (!quietSkip("finished branches removed from origin")) await sweepFinishedBranches();
   };
 
 
   // Offset from the GC pass so the two git sweeps don't collide on the same repo.
-  const landingAuditBoot = setTimeout(runLandingAudit, 180_000);
+  const landingAuditBoot = setTimeout(runLandingAudit, bootTimerDelay(180_000));
 
   const landingAuditTimer = setInterval(runLandingAudit, LANDING_AUDIT_INTERVAL_MS);
 
@@ -230,11 +245,15 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     await p.exited;
     if (out) console.warn(`[live-checkout] ${out}`);
   };
-  setInterval(() => { void checkProductionCheckout().catch((e) => console.warn("[live-checkout] controllo fallito", e)); }, 10 * 60_000).unref?.();
+  // The check script posts its alarm to the notifications route on port 3333 and to the desktop banner.
+  if (!quietSkip("production checkout check")) {
+    setInterval(() => { void checkProductionCheckout().catch((e) => console.warn("[live-checkout] controllo fallito", e)); }, 10 * 60_000).unref?.();
+  }
 
-  setTimeout(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, 240_000).unref?.();
-
-  setInterval(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, 10 * 60_000).unref?.();
+  if (!quietSkip("unpushed lands sweep (git push)")) {
+    setTimeout(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, bootTimerDelay(240_000)).unref?.();
+    setInterval(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, 10 * 60_000).unref?.();
+  }
 
   return { landingAuditBoot, landingAuditTimer, worktreeGcBoot, worktreeGcTimer };
 }

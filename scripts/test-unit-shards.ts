@@ -54,7 +54,7 @@
  *   bun run scripts/slot.ts test:unit -- 'bun run scripts/test-unit-shards.ts'
  */
 
-import { readFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "fs";
+import { readFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, lstatSync } from "fs";
 import { resolve, join } from "path";
 import { tmpdir, loadavg, cpus } from "os";
 import { randomBytes } from "crypto";
@@ -558,6 +558,22 @@ export function isSystemTempEntry(name: string): boolean {
   return SYSTEM_TEMP_ENTRY_PATTERNS.some((pattern) => pattern.test(name));
 }
 
+/**
+ * Whether `path` belongs to another user. The tests run as the runner's user and cannot create an entry
+ * owned by someone else, so such an entry is another tenant of the server: on 13/12 the Topics node on
+ * the same host wrote `/tmp/topics-mcp` (user `topics`) during a merge-queue run and failed it.
+ * An entry that cannot be read stays judged (false): it may be a test's. The entry itself is asked
+ * (`lstat`), never what a symlink points to: a test's link to a root-owned file is still the test's.
+ */
+export function isOtherUsersEntry(path: string, userId: number | undefined = process.getuid?.()): boolean {
+  if (userId === undefined) return false;
+  try {
+    return lstatSync(path).uid !== userId;
+  } catch {
+    return false;
+  }
+}
+
 // ── CLI ──────────────────────────────────────────────────────────────────────
 if (import.meta.main) {
   const argv = process.argv.slice(2);
@@ -703,7 +719,8 @@ if (import.meta.main) {
           .filter((name) => !(dir === tmpdir() && name === TEST_TMP_BASE_NAME))
           // A self-hosted runner is a whole server with its own services.
           .filter((name) => !isSystemTempEntry(name))
-          .map((name) => join(dir, name)))
+          .map((name) => join(dir, name))
+          .filter((path) => !isOtherUsersEntry(path)))
     : [];
 
   // Reprint the output of the red files: the bar must see WHICH tests failed.

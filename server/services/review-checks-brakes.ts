@@ -203,13 +203,29 @@ export const RELEASE_SPACING_MS = 120_000;
 
 /** The floor the server mounts for pre-review checks. Built here, not inline in the router, so a test can
  *  hold the boot-window wiring: a floor without `bootedAt` silently turns the restart cure off. */
+/**
+ * Where the check brakes READ the memory window. Only macOS, on purpose, even
+ * though the card floor now measures Linux too (MACHINE-25, T21): these brakes
+ * (120 s after boot, 120 s between deliveries, load 2 per core, 3 GB floor) are
+ * calibrated on the Mac, and on the server the CI load passes 32 in 5.8% of the
+ * samples, so a check would wait up to 30 minutes. On Linux a window that is not
+ * measurable releases every command at once, which is what main did. Turning them
+ * on there is an F1 decision (note on T21 in `nodo-principale-a-mano/tasks.md`).
+ */
+export function checksBrakesMeasure(platform: NodeJS.Platform = process.platform): boolean {
+  return platform === "darwin";
+}
+
+const CHECKS_NOT_MEASURED: HeldMemory = { measurable: false, latestGB: null, heldGB: null, coveredMs: 0 };
+
 export function serverChecksMemoryFloor(deps: {
   held: MemoryFloor["held"]; swap: MemoryFloor["swap"]; floorGB: () => number; loadPerCore: () => number;
-  uptimeSec?: () => number; nowMs?: () => number;
+  uptimeSec?: () => number; nowMs?: () => number; platform?: NodeJS.Platform;
 }): MemoryFloor {
   const uptimeSec = deps.uptimeSec ?? (() => process.uptime());
   const nowMs = deps.nowMs ?? Date.now;
-  return { held: deps.held, swap: deps.swap, floorGB: deps.floorGB, loadPerCore: deps.loadPerCore, bootedAt: () => nowMs() - uptimeSec() * 1000 };
+  const held = checksBrakesMeasure(deps.platform) ? deps.held : () => CHECKS_NOT_MEASURED;
+  return { held, swap: deps.swap, floorGB: deps.floorGB, loadPerCore: deps.loadPerCore, bootedAt: () => nowMs() - uptimeSec() * 1000 };
 }
 
 export type WaitReason = "swap" | "load" | "measuring" | "room" | "spacing" | "turn";

@@ -35,14 +35,45 @@ export function persistPath(): string {
   return join(getPersistDir(), "scripts.json");
 }
 
+/**
+ * Writing `scripts.json` is a synchronous tmp + write + rename on the server's
+ * one loop, and a start, an output rotation and an exit each asked for it
+ * (card b435ac9b: `[LAG]` profiles caught `writeFileSync` under the scheduler
+ * tick holding the loop for 1 to 2 s while the disk was busy). The in-memory
+ * registry is what everything reads, so the file only has to catch up: calls
+ * within one window share one write, and the exit hook flushes what is
+ * pending, so a clean stop loses nothing.
+ */
+export const SAVE_STATE_COALESCE_MS = 250;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let exitHookSet = false;
+
 export function saveState() {
   invalidateScriptsCache();
+  if (saveTimer) return;
+  if (!exitHookSet) {
+    exitHookSet = true;
+    process.on("exit", () => flushState());
+  }
+  saveTimer = setTimeout(() => { saveTimer = null; writeStateNow(); }, SAVE_STATE_COALESCE_MS);
+  saveTimer.unref?.();
+}
+
+/** Writes the registry now if a save is pending. For the shutdown and for readers of the file. */
+export function flushState() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  writeStateNow();
+}
+
+function writeStateNow() {
   const data = {
     // Detected processes are ephemeral (re-discovered every detector cycle) and
-    // were not spawned by us, so never persist them — only Topics-launched scripts.
-    // Le shell in background stanno nella stessa categoria, e in più: un pid
-    // scritto su disco e riletto dopo un riavvio può essere stato riciclato dal
-    // sistema, e ci si appenderebbe un bottone «Stop».
+    // were not spawned by us, so never persist them, only Topics-launched scripts.
+    // Background shells are in the same category: a pid written to disk and read
+    // back after a restart may have been recycled by the system, and a "Stop"
+    // button would hang on it.
     // A command is Topics' own child like a script: it is re-adopted after a
     // restart the same way, and its metadata says whom to wake.
     running: Array.from(runningScripts.values()).filter(sp => !sp.source || sp.source === "script" || sp.cmd).map(persisted),
