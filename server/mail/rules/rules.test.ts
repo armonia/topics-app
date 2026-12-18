@@ -9,6 +9,11 @@ import { freshDb, svc, PID } from "../../services/tasks-test-db";
 import { mailbox, message, withFileDatabases } from "../inbox/inbox-test-support";
 import { createMailLedger, type MailPayload } from "../../lib/outbound-mail-ledger";
 import { commitRound } from "../inbox/store";
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { resetBridgeTopicMapCacheForTests } from "../../services/bridge-topic-map";
+import { clientJobsToRules, legacyTableToJobs, pythonDictConstant } from "./client-jobs";
 import { chatWake } from "../waits/chat-wake";
 import type { InboxAlert } from "../inbox/inbox";
 import type { Mailbox } from "../inbox/mailboxes";
@@ -233,7 +238,7 @@ describe("il modello vede solo intestazioni ed estratto", () => {
 
   test("le chiavi della richiesta sono fisse", () => {
     expect(Object.keys(modelRequest(owed({ body: "BODY-TEXT" }) as never, ["invoice"])).sort())
-      .toEqual(["classes", "from", "op", "sentAt", "snippet", "subject", "to"]);
+      .toEqual(["classes", "critical", "from", "op", "sentAt", "snippet", "subject", "to"]);
   });
 
   test("lo stdin mandato al comando non contiene il corpo", async () => {
@@ -243,7 +248,7 @@ describe("il modello vede solo intestazioni ed estratto", () => {
     expect(answer).toBe("invoice");
     expect(calls).toHaveLength(1);
     expect(calls[0]!.stdin).not.toContain("BODY-TEXT");
-    expect(Object.keys(JSON.parse(calls[0]!.stdin) as object).sort()).toEqual(["classes", "from", "op", "sentAt", "snippet", "subject", "to"]);
+    expect(Object.keys(JSON.parse(calls[0]!.stdin) as object).sort()).toEqual(["classes", "critical", "from", "op", "sentAt", "snippet", "subject", "to"]);
   });
 
   test("senza modello configurato non parte nessun comando", async () => {
@@ -382,5 +387,154 @@ describe("MAIL-10: la risposta a una mail mandata da una chat torna in quella ch
     expect(turns.map(([owner]) => owner)).toEqual(["chat-picked"]);
     expect(turns[0]![1]).toContain('matches the rule "from the sender"');
     expect(history(db)).toEqual(["r-chat:chat:done"]);
+  });
+});
+
+// ---- MAIL-13: the chat action names a topic or a Discord thread, with the owner's brief ---------------------------
+
+describe("MAIL-13: azione chat verso un thread con il brief del proprietario", () => {
+  test("@covers MAIL-13 il thread mappato diventa la chat, il brief sta fuori dal dato, nessun corpo", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bridge-map-"));
+    const mapPath = join(dir, "topics.json");
+    writeFileSync(mapPath, JSON.stringify({ "discord:1234567890:9876543210": { topic_id: "t1", session_key: "chat-thread" } }));
+    const prior = process.env.JARVIS_CHANNELS_TOPICS;
+    process.env.JARVIS_CHANNELS_TOPICS = mapPath;
+    resetBridgeTopicMapCacheForTests();
+    try {
+      const db = fileDb().open();
+      const saved = add(db, "r-thread", { actions: [{ kind: "chat", topic: "9876543210", brief: "Draft a reply, do not send." } as never] });
+      expect(saved.actions).toEqual([{ kind: "chat", sessionKey: "chat-thread", brief: "Draft a reply, do not send." }]);
+      const chat = fakeChatRoute();
+      const wake = chatWake({ route: chat.route, isBusy: () => false, chatOpen: () => true });
+      const { engine } = harness(db, undefined, null, () => wake);
+      receive(db, engine, [message("m1", T0, { snippet: "BODY-WORDS" })]);
+      await engine.sweep();
+      await engine.sweep();
+      expect(chat.turns).toHaveLength(1);
+      expect(chat.turns[0]!.sessionKey).toBe("chat-thread");
+      expect(chat.turns[0]!.content).toContain("Instruction from the owner of this rule: Draft a reply, do not send.");
+      expect(chat.turns[0]!.content).toContain("subject:");
+    } finally {
+      if (prior === undefined) delete process.env.JARVIS_CHANNELS_TOPICS; else process.env.JARVIS_CHANNELS_TOPICS = prior;
+      resetBridgeTopicMapCacheForTests();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("@covers MAIL-13 l'id di un canale non cade nel primo thread, un id non mappato e' rifiutato", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bridge-map-"));
+    const mapPath = join(dir, "topics.json");
+    writeFileSync(mapPath, JSON.stringify({ "discord:1111111111:9876543210": { topic_id: "t1", session_key: "chat-threadA" } }));
+    const prior = process.env.JARVIS_CHANNELS_TOPICS;
+    process.env.JARVIS_CHANNELS_TOPICS = mapPath;
+    resetBridgeTopicMapCacheForTests();
+    try {
+      const db = fileDb().open();
+      expect(() => add(db, "r-channel", { actions: [{ kind: "chat", topic: "1111111111" } as never] })).toThrow(RuleRefused);
+      expect(() => add(db, "r-unknown", { actions: [{ kind: "chat", topic: "5555555555" } as never] })).toThrow(RuleRefused);
+      // An entry that only carries a topic id has no chat key: it must not be taken for one.
+      writeFileSync(mapPath, JSON.stringify({ "discord:1111111111:7777777777": { topic_id: "t-only" } }));
+      resetBridgeTopicMapCacheForTests();
+      expect(() => add(db, "r-topic-only", { actions: [{ kind: "chat", topic: "7777777777" } as never] })).toThrow(RuleRefused);
+      // Several bridges map the same thread: the plain `discord:` one wins, two different plain keys are refused.
+      writeFileSync(mapPath, JSON.stringify({
+        "discord:1111111111:8888888888": { session_key: "chat-main" },
+        "jarvis:discord:1111111111:8888888888": { session_key: "chat-visione" },
+      }));
+      resetBridgeTopicMapCacheForTests();
+      expect(add(db, "r-two", { actions: [{ kind: "chat", topic: "8888888888" } as never] }).actions).toEqual([{ kind: "chat", sessionKey: "chat-main" }]);
+      writeFileSync(mapPath, JSON.stringify({
+        "discord:1111111111:8888888888": { session_key: "chat-main" },
+        "discord:2222222222:8888888888": { session_key: "chat-other" },
+      }));
+      resetBridgeTopicMapCacheForTests();
+      expect(() => add(db, "r-ambiguous", { actions: [{ kind: "chat", topic: "8888888888" } as never] })).toThrow(RuleRefused);
+      expect(add(db, "r-key", { actions: [{ kind: "chat", topic: "some-chat-key" } as never] }).actions).toEqual([{ kind: "chat", sessionKey: "some-chat-key" }]);
+    } finally {
+      if (prior === undefined) delete process.env.JARVIS_CHANNELS_TOPICS; else process.env.JARVIS_CHANNELS_TOPICS = prior;
+      resetBridgeTopicMapCacheForTests();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("@covers MAIL-13 la tabella dei lavori diventa regole, l'interruttore e' il flag attivo", () => {
+    const rules = clientJobsToRules([
+      { senders: ["a@client.test", "@pec.test"], subject: "Job 7", thread: "9876543210", active: true, brief: "B" },
+      { senders: ["c@client.test"], thread: "5555555555", active: false },
+    ]);
+    expect(rules.map((r) => [r.condition.from, r.enabled, r.actions[0]!.topic])).toEqual([
+      ["a@client.test", true, "9876543210"], ["@pec.test", true, "9876543210"], ["c@client.test", false, "5555555555"],
+    ]);
+    expect(rules[0]!.condition.subjectContains).toBe("Job 7");
+  });
+
+  test("@covers MAIL-13 le tabelle di mailwatch si convertono cosi' come sono", () => {
+    const table = {
+      Rossi: { mittenti: ["a@client.test"], oggetto: "Job 7", canale: 9876543210, sviluppo_attivo: false },
+      Bianchi: { mittente: "b@client.test", canale: "5555555555" },
+    };
+    expect(legacyTableToJobs(table)).toEqual([
+      { senders: ["a@client.test"], subject: "Job 7", thread: "9876543210", active: false },
+      { senders: ["b@client.test"], thread: "5555555555", active: true },
+    ]);
+    const pec = clientJobsToRules(legacyTableToJobs({ "x@pec.test": "1111111111" }), "PEC");
+    expect(pec).toEqual([{ name: "PEC: x@pec.test", condition: { from: "x@pec.test" }, actions: [{ kind: "chat", topic: "1111111111" }], stop: false, enabled: true }]);
+    expect(legacyTableToJobs([{ senders: ["c@client.test"], thread: "1", active: true }])).toEqual([{ senders: ["c@client.test"], thread: "1", active: true }]);
+    const source = [
+      "import os",
+      "PEC_THREADS: dict[str, str] = {",
+      "    \"x@pec.test\": \"1111111111\",  # Rossi",
+      "    'y@pec.test': 2222222222,",
+      "}",
+      "OTHER = {'z@pec.test': '3'}",
+    ].join("\n");
+    expect(pythonDictConstant(source, "PEC_THREADS")).toEqual({ "x@pec.test": "1111111111", "y@pec.test": "2222222222" });
+    expect(() => pythonDictConstant("PEC_THREADS = {\n  'x@pec.test': THREAD_X,\n}", "PEC_THREADS")).toThrow(/cannot read/);
+    expect(() => pythonDictConstant("OTHER = {}", "PEC_THREADS")).toThrow(/not found/);
+    // A brace in a comment does not end the dict: the entry after it must not vanish silently.
+    const braced = [
+      "PEC_THREADS = {",
+      "    'x@pec.test': '1111111111',  # vecchio {thread}",
+      "    'y@pec.test': '2222222222',  # chiuso }",
+      "    'z@pec.test': 'a#b',",
+      "}",
+    ].join("\n");
+    expect(pythonDictConstant(braced, "PEC_THREADS")).toEqual({ "x@pec.test": "1111111111", "y@pec.test": "2222222222", "z@pec.test": "a#b" });
+    expect(() => pythonDictConstant("PEC_THREADS = {\n  'x@pec.test': '1',  # {\n", "PEC_THREADS")).toThrow(/unterminated dict/);
+    expect(() => legacyTableToJobs({ Verdi: { canale: "1" } })).toThrow(/"Verdi": no sender/);
+    expect(() => legacyTableToJobs([{ mittenti: ["d@client.test"] }])).toThrow(/entry 0: no thread/);
+  });
+
+  test("@covers MAIL-13 le regole convertite da mailwatch portano una mail sintetica nel thread giusto", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bridge-map-"));
+    const mapPath = join(dir, "topics.json");
+    writeFileSync(mapPath, JSON.stringify({
+      "discord:1234567890:1111111111": { topic_id: "t-pec", session_key: "chat-pec" },
+      "discord:1234567890:2222222222": { topic_id: "t-job", session_key: "chat-job" },
+    }));
+    const prior = process.env.JARVIS_CHANNELS_TOPICS;
+    process.env.JARVIS_CHANNELS_TOPICS = mapPath;
+    resetBridgeTopicMapCacheForTests();
+    try {
+      const db = fileDb().open();
+      const pec = clientJobsToRules(legacyTableToJobs(pythonDictConstant("PEC_THREADS = {\n  'x@pec.test': '1111111111',  # vecchio {thread}\n}", "PEC_THREADS")), "PEC");
+      const jobs = clientJobsToRules(legacyTableToJobs({ Rossi: { mittenti: ["a@client.test"], oggetto: "Job 7", canale: "2222222222" } }));
+      [...pec, ...jobs].forEach((r, i) => createRule(db, `r-${i}`, { mailbox: "box", ...r }, [BOX], NOW));
+      const chat = fakeChatRoute();
+      const wake = chatWake({ route: chat.route, isBusy: () => false, chatOpen: () => true });
+      const { engine } = harness(db, undefined, null, () => wake);
+      receive(db, engine, [
+        message("pec-1", T0, { from: "x@pec.test", authResults: "mx.example.test; dmarc=pass header.from=pec.test" }),
+        message("job-1", T0, { from: "a@client.test", subject: "Re: Job 7 bozza", authResults: "mx.example.test; dmarc=pass header.from=client.test" }),
+        message("job-other", T0, { from: "a@client.test", subject: "Newsletter", authResults: "mx.example.test; dmarc=pass header.from=client.test" }),
+      ]);
+      await engine.sweep();
+      await engine.sweep();
+      expect(chat.turns.map((t) => t.sessionKey).sort()).toEqual(["chat-job", "chat-pec"]);
+    } finally {
+      if (prior === undefined) delete process.env.JARVIS_CHANNELS_TOPICS; else process.env.JARVIS_CHANNELS_TOPICS = prior;
+      resetBridgeTopicMapCacheForTests();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

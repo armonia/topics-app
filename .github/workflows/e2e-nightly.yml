@@ -306,7 +306,7 @@ jobs:
       # giorno prima. Un `::warning::` per file, niente di piu' — questo
       # informa, non giudica, come fa e2e-failed-titles.ts coi rossi.
       - name: Chi e' diventato piu' lento stanotte
-        if: steps.update.outputs.changed == 'true'
+        if: steps.update.outputs.changed == 'true' && github.ref == 'refs/heads/main'
         run: |
           bun run scripts/e2e-duration-regressions.ts /tmp/e2e-durations-before.json scripts/e2e-durations.json | while IFS= read -r riga; do
             if [[ "$riga" == "("* ]]; then
@@ -316,10 +316,11 @@ jobs:
             fi
           done
 
+      # Only main's nightly writes them: a manual run on a card's branch would put its timings in main's history.
       # The durations go to the `ci-state` branch, not to main: a bot push to main changes the
       # base of the merge queue and GitHub rebuilds every group waiting in it (scripts/ci-state-file.sh).
       - name: Scrivi le durate aggiornate sul ramo ci-state
-        if: steps.update.outputs.changed == 'true'
+        if: steps.update.outputs.changed == 'true' && github.ref == 'refs/heads/main'
         run: |
           # NOT main: a bot push there resets every group in the merge queue.
           bash scripts/ci-state-file.sh put e2e-durations.json scripts/e2e-durations.json "e2e durations from the nightly of $(date -u +%F)"
@@ -336,7 +337,8 @@ jobs:
     name: esito nightly + segnalazione
     runs-on: ubuntu-latest
     needs: e2e-full
-    if: always()
+    # A manual run on a card's branch proves that branch: it opens no issue for main.
+    if: always() && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       issues: write

@@ -20,6 +20,7 @@
  * that starts after the close) is asserted in `lib/shell/paneMedia.test.ts`.
  *
  * @covers CHAT-BROWSER-04
+ * @covers CHAT-BROWSER-05
  */
 import { describe, test, expect, beforeEach, afterEach, beforeAll, afterAll, mock } from 'bun:test';
 import { createElement } from 'react';
@@ -199,5 +200,21 @@ describe('useTauriBrowser: una superficie chiusa non suona', () => {
     const stops = mediaPauses().filter((p) => String(p.args.js).includes("addEventListener('play'"));
     expect(stops.length).toBeGreaterThanOrEqual(1);
     harness.unmount();
+  });
+
+  test('closing a tab destroys its native view, it does not only hide it', async () => {
+    function Probe(): null {
+      useTauriBrowser('ctx-closed-tab', 'http://127.0.0.1:3333/api/media?path=song.mp3', true, undefined, true, false);
+      return null;
+    }
+    const harness = mount(createElement(Probe));
+    await settle();
+    invocations = [];
+    harness.unmount();
+    // The close is deferred by a short grace so a remount can cancel it.
+    await new Promise((r) => setTimeout(r, 600));
+    await settle();
+    const closes = invocations.filter((i) => i.cmd === 'browser_close' && i.args.id === 'ctx-closed-tab');
+    expect(closes.length).toBe(1);
   });
 });

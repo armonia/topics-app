@@ -523,6 +523,7 @@ export interface GithubPort {
   openPullRequest(cwd: string, repo: string, branch: string): Promise<Got<PullRequestRef | null>>;
   draftPullRequest(cwd: string, repo: string, branch: string, title: string, body: string): Promise<Got<PullRequestRef>>;
   closePullRequest(cwd: string, repo: string, pr: number, comment: string): Promise<Got<"closed">>;
+  setPullRequestTitle?(cwd: string, repo: string, pr: number, title: string): Promise<Got<"titled">>; // optional: older fakes keep compiling
   /** Takes a draft pull request out of draft, so GitHub will actually merge it. */
   markReady(cwd: string, repo: string, pr: number): Promise<Got<"ready">>;
   /**
@@ -566,8 +567,8 @@ export type PullRequestState = {
   checksGreen?: boolean;
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
-export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean };
-export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string };
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean };
+export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };
 
 type Spawned = { code: number; out: string; err: string };
 
@@ -769,8 +770,8 @@ export function githubPort(): GithubPort {
       if (r.code === 1) return { ok: true, value: false };
       return failed(argv, r);
     },
-    closePullRequest: (cwd, repo, pr, comment) => call(
-      ["gh", "pr", "close", String(pr), "--repo", repo, "--comment", comment], cwd, () => "closed" as const),
+    closePullRequest: (cwd, repo, pr, comment) => call(["gh", "pr", "close", String(pr), "--repo", repo, "--comment", comment], cwd, () => "closed" as const),
+    setPullRequestTitle: (cwd, repo, pr, title) => call(["gh", "pr", "edit", String(pr), "--repo", repo, "--title", title], cwd, () => "titled" as const),
     markReady: (cwd, repo, pr) => call(["gh", "pr", "ready", String(pr), "--repo", repo], cwd, () => "ready" as const),
     // Behind a merge queue the method and the message are the queue's (a squash per the ruleset): passing
     // --merge or --subject would contradict it, so `--auto` alone puts the pull request in line.
@@ -786,16 +787,16 @@ export function githubPort(): GithubPort {
     queueState: (cwd, repo, branch) => {
       const [owner, name] = repo.split("/");
       return call(["gh", "api", "graphql",
-        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
+        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state baseRefName headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
         "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
-        type Node = { number: number; state: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
-        const parsed = JSON.parse(o) as { data?: { repository?: { pullRequests?: { nodes?: Node[] } } | null } };
+        type Node = { number: number; state: string; baseRefName?: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
+        const parsed = JSON.parse(o) as { data?: { repository?: { defaultBranchRef?: { name?: string } | null; pullRequests?: { nodes?: Node[] } } | null } };
         const nodes = parsed.data?.repository?.pullRequests?.nodes;
         if (!nodes) throw new Error("no pull requests in the answer");
         const p = nodes[0]; if (!p) return null;
         const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
         const last = p.timelineItems?.nodes?.at(-1)?.__typename;
-        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent" };
+        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name };
       });
     },
     disableAutoMerge: (cwd, repo, pr) => call(
@@ -838,7 +839,7 @@ export function githubPort(): GithubPort {
       (o) => String((JSON.parse(o) as Record<string, unknown>).mergeable ?? "")),
     rerun: (repo, runId) => call(["gh", "run", "rerun", String(runId), "--repo", repo], process.cwd(), () => undefined),
     openPullRequests: (cwd, repo) => call(
-      ["gh", "pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,headRefOid,title", "--limit", "200"], cwd,
+      ["gh", "pr", "list", "--repo", repo, "--state", "open", "--json", "number,url,headRefName,headRefOid,title,isDraft", "--limit", "200"], cwd,
       (o) => JSON.parse(o) as OpenPullRequest[]),
     branchRuns: (repo, branch) => conditionalCall(`repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`,
       (o) => listField<GithubRun>(o, "workflow_runs")),

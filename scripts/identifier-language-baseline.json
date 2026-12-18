@@ -2799,9 +2799,6 @@
       "testo",
       "verbo"
     ],
-    "server/lib/compress-json.ts": [
-      "gzip"
-    ],
     "server/lib/detect-project-path.test.ts": [
       "ESEGUIBILE",
       "MESSAGGIO"

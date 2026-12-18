@@ -13,7 +13,7 @@
  * agent's own subprocess is a rule the agent enforces on itself.
  */
 import { randomUUID } from "node:crypto";
-import { httpJson, HttpAnswerError, type ParsedArgs } from "./topics-http";
+import { createOutageClock, httpJson, HttpAnswerError, type ParsedArgs } from "./topics-http";
 
 /**
  * The annotations, written out instead of imported from the dispatcher.
@@ -45,7 +45,7 @@ export const OUTBOUND_TOOLS = [
   {
     name: "send_mail",
     description:
-      "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body.",
+      "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason; come back when it is closed, do not open a second one, and do not wait for a comment before calling.",
     inputSchema: {
       type: "object",
       properties: {
@@ -67,7 +67,7 @@ export const OUTBOUND_TOOLS = [
   {
     name: "google_call",
     description:
-      "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
+      "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME, as for `send_mail`: do not ask in the thread first and do not wait for a comment before calling. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
     inputSchema: {
       type: "object",
       properties: {
@@ -154,7 +154,7 @@ async function pollOutbound(
   let hold: string | undefined;
 
   let transportFailures = 0;
-  let firstFailureAt: number | null = null;
+  const outage = createOutageClock(now);
   for (let leg = 0; leg < maxLegs; leg++) {
     let body: OutboundLegResponse | null | undefined;
     try {
@@ -166,7 +166,7 @@ async function pollOutbound(
         fetchImpl,
       );
       transportFailures = 0;
-      firstFailureAt = null;
+      outage.reset();
     } catch (err) {
       // AN ANSWER IS NEVER RE-SENT. The file said so and did the opposite: a
       // status outside 2xx throws out of `httpJson` exactly like a lost socket,
@@ -181,8 +181,7 @@ async function pollOutbound(
       // A dropped socket is retried; a server that has been unreachable for the
       // whole grace window is reported.
       transportFailures++;
-      if (firstFailureAt === null) firstFailureAt = now();
-      const downMs = now() - firstFailureAt;
+      const downMs = outage.fail();
       if (downMs > transportGraceMs) {
         throw new Error(
           `${tool}: lost contact with topics-app for ${Math.round(downMs / 1000)}s over ${transportFailures} attempts (${err instanceof Error ? err.message : String(err)})`,

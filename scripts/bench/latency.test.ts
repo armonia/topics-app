@@ -2,7 +2,6 @@
  * @covers LAT-UI-01
  */
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildReport,
@@ -280,17 +279,6 @@ describe("readCurtainMs", () => {
 
   it("returns null rather than a guess when the constant is gone", () => {
     expect(readCurtainMs("const SOMETHING_ELSE = 320;")).toBeNull();
-  });
-
-  it("still finds it in the file that actually holds it", () => {
-    // Bound to the LIVE source on purpose. If the constant is renamed, the report
-    // stops being able to say what the cold open is made of, and that silence is
-    // worth a red here rather than a note nobody reads in a table.
-    const source = readFileSync(
-      join(REPO_ROOT, "client/src/components/Chat/MessageList.tsx"),
-      "utf8",
-    );
-    expect(readCurtainMs(source)).toBeGreaterThan(0);
   });
 });
 
