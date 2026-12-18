@@ -715,7 +715,7 @@ describe("board router (human, project-scoped)", () => {
     // The person clicks the confirm button on the OLD row.
     const ack = await (await call(r, "POST", `/api/boards/pX/tasks/${root.id}/comments`, {
       content: "Conferma", answerTo: superseded.askId,
-    }))!.json();
+    }, { "X-Topics-Action-Origin": "interface" }))!.json();
     expect(ack.delivery).toBe("note");
     // The open question is still the current one: an answer that was not its
     // own did not close it.
@@ -726,7 +726,7 @@ describe("board router (human, project-scoped)", () => {
     // On the right row, instead, it is delivered.
     const ok = await (await call(r, "POST", `/api/boards/pX/tasks/${root.id}/comments`, {
       content: "Conferma", answerTo: current.askId,
-    }))!.json();
+    }, { "X-Topics-Action-Origin": "interface" }))!.json();
     expect(ok.delivery).toBe("answered");
     expect(pendingRoutedAsk(root.id)).toBeNull();
     _resetRoutedAsks();

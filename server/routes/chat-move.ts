@@ -14,6 +14,7 @@
 import { existsSync, statSync } from "node:fs";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import { agentAuthOk } from "../lib/agent-auth";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { resolveRequestSigner } from "../lib/request-signer";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
@@ -92,11 +93,10 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
     if (grant && (method === "GET" || method === "PUT")) {
       const sessionKey = decodeURIComponent(grant.sessionKey);
       if (method === "GET") return json({ sessionKey, granted: hasMoveGrant(db, sessionKey) });
-      // Only the person's signature grants: an agent credential is refused, and so is a request
-      // with no credential and no interface mark (an agent's bare curl), which used to pass.
-      if (resolveRequestSigner(req, db).kind !== "human") return json({ error: "only a person can let a session move chats", code: "grant_forbidden" }, 403);
       const body = ((await readJSON(req).catch(() => null)) ?? {}) as Record<string, unknown>;
       if (typeof body.granted !== "boolean") return json({ error: "granted (boolean) is required" }, 400);
+      // Only the direction that CONCEDES is the person's: taking a grant away is open to anyone.
+      if (body.granted && (agentAuthOk(req) || !(await isVerifiedPerson(req, db)))) return json({ ...personOnlyBody("letting a session move chats"), code: "grant_forbidden" }, 403);
       setMoveGrant(db, sessionKey, body.granted, "human");
       return json({ sessionKey, granted: body.granted });
     }

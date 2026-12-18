@@ -1,11 +1,10 @@
 /**
  * The landing audit and the sweep of lands left behind.
  */
-import { onProviderHold, providerHold } from "../lib/provider-hold";
-import { releaseCodexHoldIfLoginChanged } from "../lib/codex-login-watch";
-import { getAccessToken } from "../providers/native/auth";
-import { releaseHoldIfEngineFree, releaseHoldIfFreed } from "../providers/native/usage-window";
+import { onProviderHold } from "../lib/provider-hold";
+import { releaseHoldIfEngineFree } from "../providers/native/usage-window";
 import { engineHasFreeAccount } from "../providers/native/base-url";
+import { recheckProviderHolds } from "./hold-recheck";
 import { existsSync } from "fs";
 import { join } from "path";
 import { spawnBounded } from "../lib/bounded-spawn";
@@ -21,6 +20,7 @@ import { runLandingAudit as runLandingAuditPass } from "../services/landing-audi
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterReattach } from "./scope";
+import { startSessionWorktreeReap } from "../services/worktree-session-reap";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
@@ -29,20 +29,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     const t = setTimeout(() => {
       void (async () => {
         try {
-          // The account engine first: the usage endpoint reads one account,
-          // and on 18/11 it answered 429 for hours while the hold sat on.
-          if (providerHold() && await releaseHoldIfEngineFree(engineHasFreeAccount)) {
-            console.log("[provider-hold] lifted: the account engine has an account that can serve");
-          }
-          if (providerHold()) {
-            const token = await getAccessToken();
-            if (token && await releaseHoldIfFreed(token)) {
-              console.log("[provider-hold] lifted: the usage endpoint no longer marks any window spent (current credential)");
-            }
-          }
-          if (releaseCodexHoldIfLoginChanged()) {
-            console.log("[provider-hold] lifted: the Codex CLI is logged in as a different account");
-          }
+          await recheckProviderHolds();
         } catch (err) {
           console.error("[provider-hold] recheck failed", err);
         } finally {
@@ -91,6 +78,10 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
+  // The round serves expired sub-agents and user-archived chats (card 3b4b54a4).
+  if (sweepWorktreesOn) startSessionWorktreeReap({
+    db: ctx.db, chatActive: (key) => activeStreams.has(key), log: (line) => console.log(line),
+  }, bootTimerDelay(10 * 60_000));
 
 
   const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;
