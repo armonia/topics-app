@@ -1585,10 +1585,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           return;
         } catch (err) { log(`nodo: card ${taskId} rossa non tornata all'agente`, err); }
       }
-      if (red && parkWhenSpent) {
-        const card = svc.get(taskId)?.task;
-        if (card) { parkNodeCard(card, nodePreReviewExhaustedReason(name, red)); return; }
-      }
+      const spent = red && parkWhenSpent ? svc.get(taskId)?.task : undefined;
+      if (red && spent) { parkNodeCard(spent, nodePreReviewExhaustedReason(name, red)); return; }
       const reason = planted.planted
         ? `Consegnato dal nodo «${name}»: il ramo \`${branch}\` è stato piantato in questo checkout` +
           (planted.commit ? ` su \`${planted.commit.slice(0, 8)}\`.` : ".")

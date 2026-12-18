@@ -1683,17 +1683,16 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
     hold: { on: boolean } = { on: false },
     prove?: (taskId: string, branch: string) => Promise<string | null>,
-    // The tips the node reports and the board plants: a test changes them to stand for a new delivery.
-    tip: { reported: string; planted: string } = { reported: "deadbeefdeadbeef", planted: "c0ffeec0ffee" },
   ) {
     let created = 0;
     let capture: DeliveryCapture | null = null;
     const asked: string[] = [];
     const measured: Array<{ taskId: string; commit: string | null }> = [];
-    const plantedTip = { planted: true, commit: tip.planted, commitCount, reason: null };
+    // The tip the node reports and the one the board plants: `newTip` moves both to stand for a new delivery.
+    const tip = { reported: "deadbeefdeadbeef", planted: { planted: true, commit: "c0ffeec0ffee", commitCount, reason: null } };
     const h = harness({
       bundle: new Uint8Array([1, 2, 3]),
-      planted: plantedTip,
+      planted: tip.planted,
       createRun: () => Promise.resolve({ runId: `run-${++created}` }),
       cancelRun: () => (hold.on ? new Promise<void>(() => {}) : Promise.resolve()),
       readRun: () => Promise.resolve(report({ status: "review", deliveryBranch: BRANCH, deliveryCommit: tip.reported, baseSha: "abcdef0123456789", ...(dispatchError ? { dispatchError } : {}) })),
@@ -1712,8 +1711,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
       ownCommitFiles: async () => { throw new Error("no worktree to read"); },
       ownBranchFiles: async (repoPath, branch) => { asked.push(`${repoPath}#${branch}`); return own.files; },
     });
-    /** A new delivery: the node reports, and the board plants, another commit. */
-    const newTip = (reported: string, planted: string) => { tip.reported = reported; plantedTip.commit = planted; };
+    const newTip = (reported: string, planted: string) => { tip.reported = reported; tip.planted.commit = planted; };
     return { h, asked, measured, newTip };
   }
 
@@ -1959,64 +1957,51 @@ describe("la consegna del nodo è una consegna come le altre", () => {
 
   /** The refusal exactly as the board writes it: spec-flow's output through `workRefReason`. */
   const WORK_REF_RED = workRefReason("commit c0ffeec: no `Req:` or `Change:` trailer");
-  const preReviewNotes = (h: ReturnType<typeof harness>) =>
-    h.comments().filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE));
+  const preReviewNotes = (h: ReturnType<typeof harness>) => h.comments().filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE));
   /** One full round: the card is dispatched to the node, the node delivers, the board concludes. */
   const round = async (h: ReturnType<typeof harness>) => { await dispatch(h); await poll(h); await flush(); };
+  /** A node delivery whose work-ref check answers `red()`: the refusal text, or null for green. */
+  const workRefHarness = (red: () => string | null = () => WORK_REF_RED) =>
+    plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { workRefBeforeReview: async () => red() });
 
   it("the work-ref refusal reaches the agent: the rerun's brief carries the check's own text (18/12, 806f17f3 and seven more)", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {
-      workRefBeforeReview: async () => WORK_REF_RED,
-    });
+    const { h } = workRefHarness();
     h.seed();
     await round(h);
     expect(preReviewNotes(h)).toHaveLength(1);
     await dispatch(h);
     const rerun = (h.created.at(-1)!.body as { description: string }).description;
-    expect(h.created.length).toBeGreaterThanOrEqual(2);
-    expect(rerun).toContain(`${NODE_PRE_REVIEW_RED_NOTE} (1 di ${MAX_AUTO_BOUNCES})`);
-    expect(rerun).toContain("no `Req:` or `Change:` trailer");
-    expect(rerun).toContain("git commit --allow-empty");
+    for (const part of [`${NODE_PRE_REVIEW_RED_NOTE} (1 di ${MAX_AUTO_BOUNCES})`, "no `Req:` or `Change:` trailer", "git commit --allow-empty"]) expect(rerun).toContain(part);
   });
 
   it("with the refusals spent and work-ref still red the delivery does not enter review: the card is parked with one readable line", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {
-      workRefBeforeReview: async () => WORK_REF_RED,
-    });
+    const { h } = workRefHarness();
     h.seed();
     for (let i = 0; i < MAX_AUTO_BOUNCES; i++) await round(h);
     expect(preReviewNotes(h)).toHaveLength(MAX_AUTO_BOUNCES);
     expect(h.task().status).not.toBe("review");
-
     await round(h);
     expect(h.task().status).not.toBe("review");
     expect(h.task().dispatchState).toBe("blocked");
-    const why = h.task().dispatchError ?? "";
-    expect(why).toContain(`rifiutata ${MAX_AUTO_BOUNCES} volte`);
-    expect(why).toContain("no commit of your branch declares the requirement");
-    expect(why).not.toContain("\n");
+    expect(h.task().dispatchError).toMatch(new RegExp(`^[^\n]*rifiutata ${MAX_AUTO_BOUNCES} volte[^\n]*no commit of your branch declares the requirement[^\n]*$`));
     // No fourth refusal is written: the card waits for a person, it is not sent round again.
     expect(preReviewNotes(h)).toHaveLength(MAX_AUTO_BOUNCES);
   });
 
   it("after a reviewer sends the card back, the new delivery has its refusals again", async () => {
     let red = true;
-    const { h, newTip } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {
-      workRefBeforeReview: async () => (red ? WORK_REF_RED : null),
-    }, { on: false }, undefined, { reported: "deadbeefdeadbeef", planted: "c0ffeec0ffee" });
+    const { h, newTip } = workRefHarness(() => (red ? WORK_REF_RED : null));
     h.seed();
     for (let i = 0; i < MAX_AUTO_BOUNCES; i++) await round(h);
     expect(preReviewNotes(h)).toHaveLength(MAX_AUTO_BOUNCES);
     red = false;
     await round(h);
     expect(h.task().status).toBe("review");
-
     // The reviewer's send-back as the board route makes it for a node card: reject, then back to todo (`requeueUnboundReject`).
     h.svc.reviewDecision({ taskId: TASK, by: "user", decision: "reject", comment: "manca il test del caso vuoto" });
     h.svc.update({ taskId: TASK, actor: "human", by: "user", projectId: PID, patch: { status: "todo" } });
     expect(h.task().status).toBe("todo");
-    red = true;
-    newTip("feedfacefeedface", "5eed5eed5eed");
+    red = true; newTip("feedfacefeedface", "5eed5eed5eed");
     // A review round takes minutes, not milliseconds: past the 10 s window in which `addComment` drops an identical note.
     h.db.run("UPDATE task_comments SET created_at = ? WHERE task_id = ?", [new Date(Date.now() - 3_600_000).toISOString(), TASK]);
     await round(h);
