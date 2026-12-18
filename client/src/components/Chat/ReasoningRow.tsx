@@ -32,7 +32,7 @@ function useNearScreen(el: HTMLElement | null): boolean {
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver((entries) => {
       for (const entry of entries) setNear(entry.isIntersecting);
-    }, { root: scrollParent(el), rootMargin: `${TRANSLATE_AHEAD_PX}px 0px` });
+    }, { root: scrollParent(el), rootMargin: `${TRANSLATE_AHEAD_PX}px 0%` });
     io.observe(el);
     return () => {
       io.disconnect();
