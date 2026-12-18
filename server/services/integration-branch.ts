@@ -24,7 +24,7 @@ export async function integrationBranch(repoPath: string, run: GitRunner = defau
 export function integrationBranchSync(repoPath: string): string {
   const read = (args: string[]): string => {
     try {
-      const r = Bun.spawnSync(["git", ...args], { cwd: repoPath, stdout: "pipe", stderr: "ignore" });
+      const r = Bun.spawnSync(["git", ...args], { cwd: repoPath, stdout: "pipe", stderr: "ignore", timeout: 5000 });
       return r.exitCode === 0 ? r.stdout.toString().trim() : "";
     } catch { return ""; }
   };
