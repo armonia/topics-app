@@ -132,6 +132,96 @@ class Realign(unittest.TestCase):
         self.assertZeroOnlyInsideARealign()
 
 
+class RealignOnlyWhenNodeCodeChanged(unittest.TestCase):
+    """The node restarts for a commit that changes what it runs, and at most once per REALIGN_MIN_S:
+    16 restarts in 12.5 h (one per main commit) cost 8-10 s of outage each and cut a card at 09:14 on 18/12."""
+
+    HOUR = 3600
+
+    def setUp(self):
+        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "log", "changed_files")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in self.saved.items()])
+        self.cmds, self.changed = [], ["server/app.ts"]
+        def fake_ssh(ip, cmd, timeout=120, inp=None):
+            self.cmds.append(cmd)
+            if "healthz" in cmd:
+                return R(0, '{"losslessRestart":true}')
+            return R(0)
+        np.ssh, np.slot_busy, np.log = fake_ssh, (lambda m, running_only=False: 0), (lambda m: None)
+        np.mac = lambda method, path, body=None, timeout=30: None
+        np.changed_files = lambda aligned, target: self.changed
+        self.sl = {"machine_id": "m1", "aligned": "old", "aligned_at": 1000, "slots": 3}
+
+    def run_at(self, t, c="new"):
+        np.align_permanent(self.sl, "1.2.3.4", "1", c, 0, now=t)
+
+    def restarts(self): return [c for c in self.cmds if "systemctl restart" in c]
+
+    def test_a_commit_that_only_touches_client_or_docs_never_realigns(self):
+        self.changed = ["client/src/App.tsx", "docs/notes.md", "openspec/changes/x/tasks.md", ".github/workflows/ci.yml"]
+        self.run_at(1000 + 10 * self.HOUR)
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(self.sl["aligned"], "old", "the node did not move: the next lap diffs from its commit again")
+        self.assertEqual(self.sl["realign_deferred"], {"commit": "new", "why": "no-node-code"})
+        self.assertNotIn("behind_since", self.sl, "a deferred commit does not start the clock «behind»")
+
+    def test_tests_and_fixtures_inside_server_do_not_count(self):
+        self.changed = ["server/routes/x.test.ts", "server/fixtures/a.json", "shared/types.md"]
+        self.run_at(1000 + 10 * self.HOUR)
+        self.assertEqual(self.restarts(), [])
+
+    def test_a_server_commit_after_the_interval_realigns(self):
+        self.run_at(1000 + 2 * self.HOUR)
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(self.sl["aligned"], "new")
+        self.assertEqual(self.sl["aligned_at"], 1000 + 2 * self.HOUR)
+        self.assertNotIn("realign_deferred", self.sl)
+
+    def test_a_server_commit_inside_the_interval_is_deferred_and_picked_up_later(self):
+        self.run_at(1000 + 119 * 60)
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(self.sl["realign_deferred"]["why"], "min-interval")
+        self.run_at(1000 + 121 * 60, c="newer")   # main moved meanwhile: the node jumps to the latest
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(self.sl["aligned"], "newer")
+
+    def test_a_commit_deferred_for_code_is_picked_up_with_the_next_one_that_changes_code(self):
+        self.changed = ["docs/a.md"]
+        self.run_at(1000 + 5 * self.HOUR, c="docs-only")
+        self.assertEqual(self.restarts(), [])
+        self.changed = ["docs/a.md", "package.json"]   # the diff is from the aligned commit: it sees both
+        self.run_at(1000 + 5 * self.HOUR + 60, c="deps")
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_git_that_cannot_say_realigns(self):
+        self.changed = None
+        self.run_at(1000 + 10)   # inside the interval but no verdict on the paths: only the interval holds it
+        self.assertEqual(self.restarts(), [])
+        self.run_at(1000 + 3 * self.HOUR)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_a_node_with_no_realign_time_recorded_realigns(self):
+        del self.sl["aligned_at"]
+        self.run_at(1010)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_server_code_imports_nothing_the_node_checkout_would_not_pull(self):
+        """The list of paths is the contract: a client/ file imported by server code would be a change the node never gets."""
+        repo = os.path.abspath(os.path.join(HERE, "..", ".."))
+        files = subprocess.run(["git", "-C", repo, "ls-files", "server", "shared", "services", "native", "server.ts"],
+                               capture_output=True, text=True).stdout.split()
+        bad = []
+        for f in files:
+            if not re.search(r"\.[cm]?[jt]sx?$", f) or np.NODE_CODE_IGNORED.search(f) or not os.path.exists(os.path.join(repo, f)):
+                continue
+            with open(os.path.join(repo, f), errors="ignore") as fh:
+                for m in re.finditer(r"""(?:from|import\()\s*["']((?:\.\./)+)([^"']+)["']""", fh.read()):
+                    target = os.path.normpath(os.path.join(os.path.dirname(f), m.group(1) + m.group(2)))
+                    if not target.startswith("..") and not np.runs_on_node(target + ".ts") and not np.runs_on_node(target):
+                        bad.append(f"{f} -> {target}")
+        self.assertEqual(bad, [])
+
+
 class FakeNode:
     """A stateful stand-in for the permanent node: the unit's drop-in directory is a real folder, the
     drop-in script runs in real bash against it (with a fake systemctl), and the repo, the environment of
@@ -228,8 +318,9 @@ class LosslessRealign(unittest.TestCase):
         self.node = FakeNode(self.tmp)
         self.mac_commit, self.running = "mac1", 0
         self.patches, self.scp, self.logs = [], [], []
-        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "commit_of_mac", "tunnel_alive", "save_state", "log", "ST", "APP_DIR")}
+        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "commit_of_mac", "tunnel_alive", "save_state", "log", "ST", "APP_DIR", "REALIGN_MIN_S")}
         self.saved_run = np.subprocess.run
+        np.REALIGN_MIN_S = 0   # these benches realign commit after commit: the interval has its own bench below
         np.ssh = self.node.ssh
         np.mac = lambda method, path, body=None, timeout=30: self.patches.append(body["slots"])
         np.slot_busy = lambda m, running_only=False: self.running
@@ -254,6 +345,8 @@ class LosslessRealign(unittest.TestCase):
         out = ""
         if args[0] == "git" and "rev-parse" in args:
             out = self.mac_commit + "\n"
+        elif args[0] == "git" and "diff" in args:
+            out = "server/app.ts\n"   # the Mac commits since the aligned one touch node code
         elif args[0] == "scp":
             self.scp.append(args)
         return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})()
