@@ -32,7 +32,7 @@ const setup = async (brief = "card") => {
   };
   const land = () => call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
   const turn = (on: boolean) => call(router, "PATCH", `/api/boards/${t.projectId}/settings`, { delegateSightOk: on }, person);
-  const setChecks = (state: string | null, commit = "abc123456789") => db.prepare("UPDATE tasks SET checks_state = ?, checks_commit = ? WHERE id = ?").run(state, commit, t.id);
+  const setChecks = (state: string | null, commit: string | null = "abc123456789") => db.prepare("UPDATE tasks SET checks_state = ?, checks_commit = ? WHERE id = ?").run(state, commit, t.id);
   const forceLand = () => call(router, "POST", `/api/boards/pX/tasks/${t.id}/land`, { force: true });
   return { db, svc, router, t, review, land, turn, setChecks, forceLand };
 };
@@ -73,7 +73,7 @@ describe("delegated sight-ok", () => {
     expect((await land())?.status).toBe(409);
   });
 
-  test("no visual proof, no verdict, or a human eye asked: the card stays held", async () => {
+  test("no proof at all, no verdict, or a human eye asked: the card stays held", async () => {
     for (const [content, media] of [[VERDICT, []], ["Sembra a posto", ["/tmp/proof.png"]], [`${VERDICT} Serve occhio umano.`, ["/tmp/proof.png"]]] as const) {
       const { review, land, turn } = await setup();
       await turn(true);
@@ -98,23 +98,45 @@ describe("delegated sight-ok", () => {
     expect(bare?.status).toBe(403);
   });
 
-  test("CI red, running or absent never lands, and force does not open the delegated way", async () => {
-    for (const state of ["fail", "running", null, "unknown"]) {
+  test("CI red on the delivered commit (or on an unknown one) never lands, and force does not open the delegated way", async () => {
+    for (const commit of ["abc123456789", null]) {
       const { review, land, forceLand, turn, setChecks } = await setup();
       await turn(true);
       review("agent:reviewer-1");
-      setChecks(state);
+      setChecks("fail", commit);
       expect((await land())?.status).toBe(409);
       expect((await forceLand())?.status).toBe(409);
     }
   });
 
-  test("a green CI measured on another commit does not count", async () => {
-    const { review, forceLand, turn, setChecks } = await setup();
+  test("checks not yet measured on the delivered commit do not hold: the land's CI phase measures them (card 7354187b)", async () => {
+    for (const [state, commit] of [[null, null], ["running", "abc123456789"], ["unknown", "abc123456789"], ["pass", "deadbeef0000"]] as const) {
+      const { review, land, turn, setChecks } = await setup();
+      await turn(true);
+      review("agent:reviewer-1");
+      setChecks(state, commit as string);
+      const r = await land();
+      expect(r?.status).not.toBe(409);
+    }
+  });
+
+  test("a red measured on an older commit is not the sight-ok gate's business: the CI-red gate rechecks it (card 7354187b)", async () => {
+    const { review, land, turn, setChecks } = await setup();
     await turn(true);
     review("agent:reviewer-1");
-    setChecks("pass", "deadbeef0000");
-    expect((await forceLand())?.status).toBe(409);
+    setChecks("fail", "deadbeef0000");
+    const r = await land();
+    const body = r?.status === 409 ? ((await r.json()) as { code?: string }) : null;
+    expect(body?.code).not.toBe("visual_ok_missing");
+  });
+
+  test("a verdict with tests and mutations but no image lands the card and names its evidence (card 7354187b)", async () => {
+    const { t, review, land, turn, router } = await setup();
+    await turn(true);
+    review("agent:reviewer-1", "Verdetto: unire.\nbun test server/x.test.ts esce 0; mutazioni rosse su server/x.ts:42.", []); // allow-italian: the reviewer's words
+    expect((await land())?.status).not.toBe(409);
+    const list = await (await call(router, "GET", `/api/boards/${t.projectId}/delegated-sight-oks`))!.json();
+    expect(list.items[0].note).toContain("x.ts:42");
   });
 
   test("a later contrary verdict withdraws the earlier one", async () => {
@@ -132,7 +154,7 @@ describe("delegated sight-ok", () => {
     expect((await land())?.status).toBe(409);
   });
 
-  test("only an image or a video is a visual proof", async () => {
+  test("a log or a document with no evidence named in the verdict is not a proof", async () => {
     const { review, land, turn } = await setup();
     await turn(true);
     review("agent:reviewer-1", VERDICT, ["/tmp/run.log", "/tmp/notes.pdf"]);
