@@ -11,23 +11,45 @@ coppia: sono due mezze coppie. Uno scatto che rappresenta uno stato a sé
 che è, e finisce fra i singoli.
 """
 
-import json, os, glob
+import json, os, glob, sys
 
 RESULTS_DIR = os.path.join(os.environ.get("PROJECT_DIR", "."), "test-results")
 OUTPUT_FILE = os.path.join(RESULTS_DIR, "ai-review.json")
 
+
+def find_screenshots(recursive):
+    """test-results/*.png, or with --recursive every png below it.
+
+    --recursive is for the `screens` job of CI, which reads the merged
+    `e2e-screens` artifact: there the shots of a test keep its folder
+    (artifacts-<port>/<test>/...). The html-report* folders are skipped: their
+    data/ holds a hashed copy of every attachment.
+    """
+    if not recursive:
+        return sorted(glob.glob(os.path.join(RESULTS_DIR, "*.png")))
+    found = []
+    for root, dirs, files in os.walk(RESULTS_DIR):
+        dirs[:] = [d for d in dirs if not d.startswith("html-report") and not d.startswith(".")]
+        found += [os.path.join(root, f) for f in files if f.endswith(".png")]
+    return sorted(found)
+
+
 def main():
-    screenshots = sorted(glob.glob(os.path.join(RESULTS_DIR, "*.png")))
+    recursive = "--recursive" in sys.argv[1:]
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    screenshots = find_screenshots(recursive)
     if not screenshots:
         print("No screenshots found — skipping AI review")
         json.dump({"screenshots": [], "summary": {"total": 0}}, open(OUTPUT_FILE, "w"))
         return
 
-    # Group BEFORE/AFTER pairs
+    # Group BEFORE/AFTER pairs. The key is the path below test-results/, so two
+    # folders that hold the same names never pair with each other; for a shot
+    # directly in test-results/ it is the bare name, as before.
     groups = {}
     singles = []
     for img in screenshots:
-        base = os.path.basename(img).replace(".png", "")
+        base = os.path.relpath(img, RESULTS_DIR)[: -len(".png")]
         if "-BEFORE-" in base:
             groups.setdefault(base.replace("-BEFORE-", "-"), {})["before"] = img
         elif "-AFTER-" in base:

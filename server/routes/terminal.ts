@@ -14,7 +14,7 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
-import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, setSubagentState } from "../lib/subagent-store";
+import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
 import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
@@ -828,6 +828,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             model: launch.model, modelSource: launch.modelSource, modelNote: launch.modelNote,
             effort: launch.effort, agentType: launch.agent,
             runtime: body.runtime,
+            machine: body.machine === "local" || body.machine === "node" ? body.machine : null,
             runtimeReason: body.runtime === "topics" ? "asked" : "default",
             parentSessionKey: parentKey,
           });
@@ -962,8 +963,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       if (listM && method === "GET") {
         if (!agentAuthOk(req)) return errorResponse(401, "unauthorized");
         const parentKey = decodeURIComponent(listM.sessionKey);
+        // Where the child runs: this machine, or the name of the node that holds its run.
+        const machineOf = (remoteMachineId: string | null | undefined): string =>
+          remoteMachineId ? (ctx.machineStore.list().find((m) => m.id === remoteMachineId)?.name ?? remoteMachineId) : "local";
         const live = liveChildrenOf(parentKey).map(s => ({
           agentId: s.id,
+          machine: "local",
           name: getSubagent(getDatabase(), s.id)?.name ?? s.name,
           cwd: s.cwd,
           // An isolated child's branch, re-read from its directory: the parent
@@ -974,12 +979,17 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           state: "running",
           phase: childPhase(s.id),
         }));
-        live.push(...(liveNativeChildren(parentKey) as typeof live));
+        live.push(...liveNativeChildren(parentKey).map(({ remoteMachineId, ...a }) => ({ ...a, machine: machineOf(remoteMachineId) })) as typeof live);
+        // A child running on a node has no PTY here and is no native chat: only its row says it is alive.
+        for (const r of runningSubagents(getDatabase(), parentKey)) {
+          if (!r.remoteMachineId || live.some((a) => a.agentId === r.id)) continue;
+          live.push({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, busy: true, state: "running", phase: null } as unknown as (typeof live)[number]);
+        }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         const liveIds = new Set(live.map((a) => a.agentId));
         const ended = endedSubagents(getDatabase(), parentKey)
           .filter((r) => !liveIds.has(r.id))
-          .map((r) => ({ agentId: r.id, name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
+          .map((r) => ({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
         return json({ agents: [...live, ...ended] });
       }
 

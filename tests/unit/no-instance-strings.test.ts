@@ -36,6 +36,9 @@ const ROOT = resolve(import.meta.dir, "../..");
 const BASELINE_PATH = join(import.meta.dir, "instance-strings-baseline.json");
 
 const TEXT_EXT = /\.(ts|tsx|js|mjs|cjs|py|sh|ps1|yml|yaml|plist|toml|md)$/;
+// Rust and JSON sources are scanned only where the module is born at zero: the older imports carry
+// protocol constants and synthetic ids in them that are not instance data.
+const ZERO_RS_JSON = /^(services\/(hub|mcp|mcp-gateway)|scripts\/ops)\/.*\.(rs|json)$/;
 const TEST_FILE = /(\.test\.|\.spec\.|(^|\/)(tests?|fixtures|__tests__)\/|(^|\/)test_[^/]+$)/;
 const CODE_DIRS = /^(server|shared|client\/src|scripts|cli|relay|deploy|services|harness)\//;
 const ZERO_DIRS = /^(services|scripts\/ops|harness)\//;
@@ -61,7 +64,7 @@ type Baseline = { files: Record<string, Counts>; openspec: Counts };
 function trackedFiles(): string[] {
   const all = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: gitEnv() })
     .split("\0")
-    .filter((f) => f && TEXT_EXT.test(f) && !TEST_FILE.test(f));
+    .filter((f) => f && (TEXT_EXT.test(f) || ZERO_RS_JSON.test(f)) && !TEST_FILE.test(f));
   const only = process.env.INSTANCE_STRINGS_FILES;
   if (only === undefined) return all;
   const pushed = new Set(only.split("\n").map((l) => l.trim()).filter(Boolean));

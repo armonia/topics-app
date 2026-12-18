@@ -5,6 +5,7 @@ pub mod awake;
 pub mod bg;
 pub mod card;
 pub mod card_reply;
+pub mod digest_reply;
 pub mod channel;
 pub mod chat_beat;
 pub mod channels;

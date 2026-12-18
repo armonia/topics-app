@@ -18,6 +18,10 @@
  * The cards exist only while a brake is in force: they are made after it and
  * deleted before the next test clears it, so no card is ever dispatched.
  *
+ * The board's engine order is Claude alone: the early stop now moves a card to
+ * a free Codex (MP-FALLBACK-01), and this spec is about the cards that stay
+ * held, so it takes the fallback out of the picture.
+ *
  * The hub is a fake (helpers/fake-hub.ts) on the port the test server reads;
  * the real :3360 is never touched.
  *
@@ -128,7 +132,7 @@ async function dispatchingBench(request: APIRequestContext): Promise<void> {
 
 /** Two Todo cards pinned to the Claude runtime, on a board that dispatches, and the server's word that both are held. */
 async function heldCards(request: APIRequestContext): Promise<string[]> {
-  const settings = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/settings`, { data: { autoDispatch: true } });
+  const settings = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/settings`, { data: { autoDispatch: true, dispatchFallbackOrder: ["claude"] } });
   expect(settings.ok(), await settings.text()).toBe(true);
   const ids: string[] = [];
   for (const text of CARDS) {

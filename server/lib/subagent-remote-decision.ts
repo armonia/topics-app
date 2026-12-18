@@ -41,6 +41,10 @@ export interface RemoteSpawnRequest {
   isGitRepo: boolean;
   /** A mac-only resource this spawn would need alive, if any; null/undefined = none. */
   macOnlyResource?: MacOnlyResource | null;
+  /** Explicit constraint of the caller: "local" pins the child here, "node" asks for a node. */
+  machine?: "local" | "node" | null;
+  /** Why `cwd` or the prompt belongs to this machine's own places (see `localPlaceOf`); null/undefined = no such tie. */
+  localPlace?: string | null;
 }
 
 export interface RemoteSpawnDecision {
@@ -64,14 +68,43 @@ export function decideRemoteSpawn(request: RemoteSpawnRequest): RemoteSpawnDecis
   if (request.runtime === "claude-code") {
     return { remote: false, reason: "runtime \"claude-code\" opens a PTY on this machine: no CLI road on a node yet" };
   }
+  if (request.machine === "local") {
+    return { remote: false, reason: "the caller pinned the child to this machine" };
+  }
   if (request.macOnlyResource) {
     return {
       remote: false,
       reason: `needs ${MAC_ONLY_RESOURCE_LABEL[request.macOnlyResource]}, the same reason a card's stayLocal keeps it here`,
     };
   }
+  // Without an explicit "node", a place that only exists on this machine keeps the child here.
+  if (request.machine !== "node" && request.localPlace) {
+    return { remote: false, reason: `${request.localPlace}: a node does not have it` };
+  }
   if (!request.isGitRepo) {
     return { remote: false, reason: "cwd is not a git repository: a node has nothing to clone or push" };
   }
   return { remote: true, reason: "cwd is a git repository (GitHub origin or local-only): a node can clone and push to it" };
+}
+
+const LOOPBACK = /\b127\.0\.0\.1\b|\blocalhost\b|\[::1\]/i;
+
+/** Whether `child` is `root` or inside it (both absolute, already resolved). */
+function isInside(child: string, root: string): boolean {
+  const r = root.replace(/\/+$/, "");
+  return !!r && (child === r || child.startsWith(`${r}/`));
+}
+
+/**
+ * What ties a spawn to THIS machine without anyone saying so: a working directory that is the
+ * server's own checkout, its data folder or a scratch folder, or a prompt that reads a service
+ * on 127.0.0.1 (the live DB, logs and API of this server do not exist on a node).
+ * `null` = nothing ties it. Pure: the caller hands over the folders.
+ */
+export function localPlaceOf(input: { cwd: string; prompt: string; ownCheckout: string; dataDirs: readonly string[]; scratchDirs: readonly string[] }): string | null {
+  if (isInside(input.cwd, input.ownCheckout)) return "cwd is this server's own checkout";
+  if (input.dataDirs.some((d) => isInside(input.cwd, d))) return "cwd is inside this machine's data folder";
+  if (input.scratchDirs.some((d) => isInside(input.cwd, d))) return "cwd is a scratch folder of this machine";
+  if (LOOPBACK.test(input.prompt)) return "the prompt names 127.0.0.1, a service of this machine";
+  return null;
 }

@@ -41,6 +41,7 @@
  */
 import { AGENT_COST_FLOOR_MEM_GB as AGENT_COST_FLOOR, estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
 import { boardHasNoLocalChecks, reservationForRuntime } from "./dispatch-no-check-exemption";
+import { HEAVY_QUEUE_ENV, runsRemotely } from "../lib/remote-check";
 
 /** Fewest completed measurements before the gate leaves the list for the measured price. */
 export const MIN_MEASURED_CARDS = 3;
@@ -74,11 +75,20 @@ export interface CardPriceBoard {
  * A worktree board with NO declared check keeps the dearer price: it says
  * nothing about where its gates run, so the repo gates are assumed local.
  * A board with a local check runs it on this machine, in place or not.
+ *
+ * With the remote queue set (`TOPICS_HEAVY_CHECK_QUEUE`), a heavy check bound
+ * for the node is not local either: a worktree board whose checks all leave
+ * this machine (CI evidence or the node) is light, like a CI-only board.
  */
-export function cardWeightOf(board: CardPriceBoard | null | undefined, dispatchWeight?: string | null): CardWeight {
+export function cardWeightOf(
+  board: CardPriceBoard | null | undefined,
+  dispatchWeight?: string | null,
+  remoteTemplate: string = process.env[HEAVY_QUEUE_ENV] ?? "",
+): CardWeight {
   if (!board || dispatchWeight === "heavy") return "standard";
-  if (!boardHasNoLocalChecks(board.reviewChecks)) return "standard";
-  return !board.dispatchUseWorktree || board.reviewChecks.some(isCiEvidenceCheck) ? "light" : "standard";
+  if (!boardHasNoLocalChecks(board.reviewChecks, remoteTemplate)) return "standard";
+  const declaredElsewhere = board.reviewChecks.some((c) => isCiEvidenceCheck(c) || runsRemotely(remoteTemplate, c.cmd));
+  return !board.dispatchUseWorktree || declaredElsewhere ? "light" : "standard";
 }
 
 export function createCardPrices(deps: {

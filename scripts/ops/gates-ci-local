@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""The "gates" job of the topics-app CI, run locally before a push.
+
+`bun run gates:fast` covers only part of the job (and lint is a separate step of it): sessions have lost
+whole CI rounds (~20 min each) on checks the job runs and gates:fast does not, and on unit tests that read the
+source of the touched files.
+
+The list is read from .github/workflows/ci.yml every time, so it never falls behind.
+Then it runs `bun test` on the tests that name a file changed against origin/main.
+
+    gates-ci-local [repo dir]      exit 0 all green · 1 something red
+"""
+import os, pathlib, re, shutil, subprocess, sys
+
+repo = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+ci = (repo / ".github/workflows/ci.yml").read_text()
+
+# Many gates list files with `git ls-files`: a new untracked file is seen by none of them, and the green
+# is fake (green here before the commit, then red in CI on the new files). An impossible measure is a red.
+_new = subprocess.run(["git", "-C", str(repo), "ls-files", "--others", "--exclude-standard"],
+                      capture_output=True, text=True).stdout.splitlines()
+_new = [f for f in _new if re.search(r"\.(tsx?|[cm]?js|rs|css)$", f)]
+if _new:
+    print(f"ROSSO: {len(_new)} file di codice non tracciati, che i cancelli (git ls-files) non vedono: "
+          f"committali, poi rilanciami. Primi: {', '.join(_new[:3])}")
+    sys.exit(1)
+
+# The same Bun as CI (.bun-version, via scripts/pinned-bun.sh), not the machine's global one:
+# a different version made the client lint red here where CI passed.
+_pin = repo / "scripts/pinned-bun.sh"
+if _pin.exists():
+    _bun = pathlib.Path(subprocess.run([str(_pin)], capture_output=True, text=True).stdout.strip())
+    if _bun.is_file() and _bun.parent != pathlib.Path.home() / ".bun/bin":
+        _bunx = _bun.parent / "bunx"
+        if not _bunx.exists():
+            _bunx.symlink_to(_bun)  # bun recognises argv0 "bunx"
+        os.environ["PATH"] = f"{_bun.parent}:{os.environ['PATH']}"
+
+# The static guard rails step: from its `- name:` to the next one.
+m = re.search(r"- name: Static guard rails.*?\n(.*?)(?=\n\s+- name:)", ci, re.S)
+if not m:
+    sys.exit("passo «Static guard rails» non trovato in ci.yml")
+cmds = re.findall(r"^\s+(bun run (?:check|gates|lint):[\w:-]+)\s*$", m.group(1), re.M)
+# Lint is a step of its own in the gates job, outside the guard rails: a file split once left dozens of
+# unused imports, all green here and main red in CI. With the content-based eslint cache it costs ~2 s.
+if re.search(r"^\s+run: bun run lint\s*$", ci, re.M):
+    cmds.append("bun run lint")
+
+def run(cmd: list[str]) -> bool:
+    p = subprocess.run(["nice", "-n", "10", *cmd], cwd=repo, capture_output=True, text=True)
+    if p.returncode != 0:
+        tail = (p.stdout + p.stderr).strip().splitlines()[-25:]
+        print(f"ROSSO {' '.join(cmd[:3])} (exit {p.returncode})\n  " + "\n  ".join(tail))
+    return p.returncode == 0
+
+red = [c for c in cmds if not run(c.split())]
+print(f"gates della CI: {len(cmds) - len(red)}/{len(cmds)} verdi")
+
+# CI also runs check-design-system (raw checks and visual proof of the touched .tsx), only if the installed
+# spec-flow knows it. A worktree's node_modules lag behind package.json, so no check, all green and CI red.
+# If the repo's package does not know it, the one in PATH is used.
+if "spec-flow check-design-system" in ci:
+    for flow in (str(repo / "node_modules/.bin/spec-flow"), shutil.which("spec-flow") or ""):
+        try:
+            knows = flow and "check-design-system" in subprocess.run([flow, "--help"], capture_output=True, text=True).stdout
+        except OSError:
+            knows = False
+        if knows:
+            if run([flow, "check-design-system"]):
+                print("design system: verde")
+            else:
+                red.append("check-design-system")
+            break
+    else:
+        print("design system: NON MISURATO, nessuno spec-flow qui conosce check-design-system")
+
+# The tests that read the source of the touched files: by the file name between quotes.
+diff = subprocess.run(["git", "-C", str(repo), "diff", "--name-only", "origin/main...HEAD"],
+                      capture_output=True, text=True).stdout.split()
+names = {pathlib.Path(f).name for f in diff if not re.search(r"\.test\.tsx?$", f)}
+tests = set()
+if names:
+    pat = "|".join(re.escape(n) for n in names)
+    for root in ("client/src", "tests/unit", "shared", "server"):
+        base = repo / root
+        if not base.exists():
+            continue
+        for t in base.rglob("*.test.ts*"):
+            if "node_modules" in t.parts:
+                continue
+            if re.search(rf"['\"/]({pat})['\"]", t.read_text(errors="ignore")):
+                tests.add(str(t.relative_to(repo)))
+# The tests that scan the WHOLE tree (Bun `new Glob(`) name no file, so the
+# rule above never picks them. Any source change runs them.
+if names:
+    for root in ("tests/unit", "scripts"):
+        base = repo / root
+        if base.exists():
+            for t in base.glob("*.test.ts"):
+                # Also the hand-rolled walks (`readdirSync(`), which name no file either.
+                # Few tests and some seconds here, against a CI cycle of minutes.
+                src = t.read_text(errors="ignore")
+                if "new Glob(" in src or "readdirSync(" in src:
+                    tests.add(str(t.relative_to(repo)))
+# The gates job also runs `bun run typecheck`: a type error in a server test passed here and turned CI red.
+# The server typecheck is cheap.
+if any(re.search(r"\.tsx?$", f) and not f.startswith("client/") for f in diff):
+    if run(["bun", "run", "typecheck:server"]):
+        print("typecheck del server: verde")
+    else:
+        red.append("typecheck:server")
+if tests:
+    ok = run(["bun", "test", *sorted(tests)])
+    print(f"test che nominano i file cambiati: {len(tests)} file, {'verdi' if ok else 'ROSSI'}")
+    if not ok:
+        red.append("bun test (contratti)")
+sys.exit(1 if red else 0)
