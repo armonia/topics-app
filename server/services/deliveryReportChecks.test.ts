@@ -47,7 +47,7 @@ import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { extractClaims, checkReport, declaredSymbols, type RepoProbe } from "./deliveryReportChecks";
+import { extractClaims, checkReport, declaredSymbols, gitQuestions, type RepoProbe } from "./deliveryReportChecks";
 import { probeForRoot } from "./deliveryReportProbe";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
@@ -541,5 +541,20 @@ describe("l'estrattore non scambia il rumore per una dichiarazione", () => {
     expect(checkReport("migration a **102**", probe).map((f) => f.code)).not.toContain("migration-missing");
     // Below the tip the accusation stands: that number would have a file.
     expect(checkReport("migration 099", probe).map((f) => f.code)).toContain("migration-missing");
+  });
+});
+
+describe("card ids are not commits", () => {
+  const missingProbe: RepoProbe = { ...realProbe, shaExists: () => false };
+  const sentence = "Tre card (33d74061, 83439716, 65ed253f) restano aperte.";
+  const ids = new Set(["33d7406100000000", "83439716aaaaaaaa", "65ed253fbbbbbbbb"].map((s) => s.toLowerCase()));
+
+  test("una frase che elenca id di card non accusa nessun commit", () => {
+    expect(checkReport(sentence, missingProbe, ids).filter((f) => f.code !== "nothing-to-check")).toEqual([]);
+    expect(gitQuestions(sentence, ids).shas).toEqual([]);
+  });
+
+  test("senza gli id noti gli stessi token restano sha (il filtro e' quello che li toglie)", () => {
+    expect(gitQuestions(sentence).shas).toEqual(["33d74061", "65ed253f"]);
   });
 });
