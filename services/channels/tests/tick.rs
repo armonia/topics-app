@@ -1745,7 +1745,7 @@ fn working_agent(id: &str, preview: &str) -> Value {
 /// Before: «⏳ Revisione offerta Consorzio: come migliorarla: è ancora in corso, 15 min, manca circa 25 min» and then
 /// «⏳ Revisore offerta Consorzio prima della pubblicazione: è ancora in corso, 15 min, stima non data». The second agent
 /// continues the same work in the same thread: it keeps the work's name, clock and estimate.
-/// @covers CHANNELS-04
+/// @covers CHANNELS-PROGRESS-01
 #[tokio::test]
 async fn a_new_job_in_the_same_thread_keeps_the_name_the_clock_and_the_estimate_of_the_work() {
     let h = Harness::new("work-joined", "printf mai");
@@ -1792,7 +1792,7 @@ async fn an_estimate_that_goes_up_is_told_as_revised() {
 /// Before: «…: è ancora in corso, 2 h 30 min, oltre la stima di 40 min. Ultimo passo: ⚠️ API 429: usage window exhausted,
 /// resets at 2026-12-23T04:00:00.000Z», then «…3 h 30 min, oltre la stima di 40 min. Ultimo passo: In testa ci sono Calendr
 /// al 99% di CPU…». What the person needs is that the work is stopped and until when, in local time.
-/// @covers CHANNELS-04
+/// @covers CHANNELS-PROGRESS-01
 #[tokio::test]
 async fn a_quota_error_is_told_as_what_stops_the_work_and_until_when() {
     let h = Harness::new("quota-fermo", "printf mai");
@@ -1882,7 +1882,7 @@ async fn sub_jobs_of_the_same_chat_make_one_line() {
 }
 
 /// The real steps of 17-18/12, as the line now reads them.
-/// @covers CHANNELS-04
+/// @covers CHANNELS-PROGRESS-01
 #[test]
 fn a_step_is_what_a_person_reads() {
     use jarvis_channels::tick::{blocker, human_step, step_media};

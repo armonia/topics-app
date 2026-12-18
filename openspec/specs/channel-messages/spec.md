@@ -46,7 +46,7 @@ minutes).
 - **WHEN** its regression test runs
 - **THEN** the test fails
 
-### Requirement: CHANNELS-04 — A progress line says where the work stands, not the raw log
+### Requirement: CHANNELS-PROGRESS-01 — A progress line says where the work stands, not the raw log
 
 A progress line of a running job SHALL tell the person waiting where the work
 stands. A new job of the same work (same turn, same agent, a relaunch, or the
