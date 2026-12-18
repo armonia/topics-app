@@ -7,7 +7,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/MessageBubble.tsx",
@@ -17,7 +17,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/MessageList.tsx",
@@ -27,7 +27,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/MessageMetaFooter.tsx",
@@ -37,7 +37,17 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ProviderModelPicker.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/ReasoningRow.tsx",
@@ -47,7 +57,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/TaskWorkAccordion.tsx",
@@ -57,7 +67,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/ToolCallRow.tsx",
@@ -67,7 +77,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/ToolGroupRow.tsx",
@@ -77,6 +87,6 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   }
 ]
