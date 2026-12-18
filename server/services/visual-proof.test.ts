@@ -8,7 +8,7 @@ import { join } from "path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { worktreeRealDirt } from "./task-automerge";
 import { resetGitIdentityCache } from "../lib/git-identity";
-import { gitOwnNames, hasTouchedUiFiles, proofBaseRef, writeVisualProof, type VisualProofDeps } from "./visual-proof";
+import { gitDiffNames, hasTouchedUiFiles, proofBaseRef, proofDirFor, writeVisualProof, type VisualProofDeps } from "./visual-proof";
 
 function git(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
@@ -137,30 +137,6 @@ describe("writeVisualProof", () => {
     const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "any" });
 
     expect(result && "dir" in result ? result.dir : null).toBe("openspec/changes/my-change");
-    rmSync(cwd, { recursive: true, force: true });
-  });
-
-  test("never writes into a change the branch did not write itself (stale base, two changes in the diff)", async () => {
-    const cwd = makeCwd();
-    const deps = fakeDeps();
-    deps.diffNames = () => ["client/src/Foo.tsx", "openspec/changes/card-live-weight/proposal.md", "openspec/changes/usability/proposal.md"];
-    deps.ownNames = () => ["client/src/Foo.tsx", "openspec/changes/usability/proposal.md"];
-
-    const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "any" });
-
-    expect(result && "dir" in result ? result.dir : null).toBe("openspec/changes/usability");
-    rmSync(cwd, { recursive: true, force: true });
-  });
-
-  test("a single foreign change in the diff and none of the branch's own falls to the branch folder", async () => {
-    const cwd = makeCwd();
-    const deps = fakeDeps();
-    deps.diffNames = () => ["client/src/Foo.tsx", "openspec/changes/card-live-weight/proposal.md"];
-    deps.ownNames = () => ["client/src/Foo.tsx"];
-
-    const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "my-branch" });
-
-    expect(result && "dir" in result ? result.dir : null).toBe("openspec/changes/_visual-proof-auto/my-branch");
     rmSync(cwd, { recursive: true, force: true });
   });
 
@@ -387,31 +363,69 @@ describe("proofBaseRef", () => {
   });
 });
 
-describe("gitOwnNames", () => {
-  test("skips files of main commits that enter the branch through a merge", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "own-names-"));
-    try {
-      git(cwd, "init", "-q", "-b", "main");
-      git(cwd, "config", "user.email", "t@example.com");
-      git(cwd, "config", "user.name", "t");
-      writeFileSync(join(cwd, "a.txt"), "a");
-      git(cwd, "add", "-A"); git(cwd, "commit", "-q", "-m", "base");
-      const base = git(cwd, "rev-parse", "HEAD");
-      git(cwd, "checkout", "-q", "-b", "feat");
-      mkdirSync(join(cwd, "client"), { recursive: true });
-      writeFileSync(join(cwd, "client/Own.tsx"), "x");
-      git(cwd, "add", "-A"); git(cwd, "commit", "-q", "-m", "own");
-      git(cwd, "checkout", "-q", "main");
-      mkdirSync(join(cwd, "openspec/changes/other"), { recursive: true });
-      writeFileSync(join(cwd, "openspec/changes/other/p.md"), "x");
-      git(cwd, "add", "-A"); git(cwd, "commit", "-q", "-m", "main change");
-      git(cwd, "checkout", "-q", "feat");
-      git(cwd, "merge", "-q", "--no-ff", "-m", "merge main", "main");
-      const names = gitOwnNames(cwd, base);
-      expect(names).toContain("client/Own.tsx");
-      expect(names.some((n) => n.startsWith("openspec/changes/other"))).toBe(false);
-    } finally {
+describe("proof folder after main is merged into the branch (card a5e6cdeb)", () => {
+  /**
+   * Main grows another card's `openspec/changes/other-card/` after the branch was
+   * born; the branch merges main; the local `origin/main` is still the old
+   * one (a node fetches rarely). The other card's files reach the branch
+   * through the merge only, so they are not the branch's own.
+   */
+  function mergedMainRepo(ownChange: string | null): string {
+    const cwd = makeRepo();
+    git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(cwd, "checkout", "-q", "-b", "topics/coral-card");
+    writeFileSync(join(cwd, "client/src/components/Foo.tsx"), "export const Foo = () => 1;\n");
+    if (ownChange) {
+      mkdirSync(join(cwd, `openspec/changes/${ownChange}`), { recursive: true });
+      writeFileSync(join(cwd, `openspec/changes/${ownChange}/proposal.md`), "# mine\n");
+    }
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-q", "-m", "own work");
+    git(cwd, "checkout", "-q", "main");
+    mkdirSync(join(cwd, "openspec/changes/other-card"), { recursive: true });
+    writeFileSync(join(cwd, "openspec/changes/other-card/proposal.md"), "# other card\n");
+    writeFileSync(join(cwd, "openspec/changes/other-card/visual-proof.json"), "[]\n");
+    git(cwd, "add", "-A");
+    git(cwd, "commit", "-q", "-m", "other card lands on main");
+    git(cwd, "checkout", "-q", "topics/coral-card");
+    git(cwd, "merge", "-q", "--no-edit", "main");
+    return cwd;
+  }
+
+  test("only the branch's own commits count: the merged change is not ours", () => {
+    const cwd = mergedMainRepo(null);
+    const names = gitDiffNames(cwd, "origin/main");
+    expect(names).toContain("client/src/components/Foo.tsx");
+    expect(names.some((f) => f.startsWith("openspec/changes/other-card/"))).toBe(false);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("the proof never lands in the other card's change", async () => {
+    for (const own of [null, "mine"]) {
+      const cwd = mergedMainRepo(own);
+      const deps = fakeDeps();
+      deps.diffNames = gitDiffNames;
+      const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "topics/coral-card" });
+      const dir = result && "dir" in result ? result.dir : "";
+      expect(dir).toBe(own ? `openspec/changes/${own}` : "openspec/changes/_visual-proof-auto/topics-coral-card");
+      expect(git(cwd, "diff", "--name-only", "HEAD~1", "HEAD", "--", "openspec/changes/other-card")).toBe("");
       rmSync(cwd, { recursive: true, force: true });
     }
+  });
+
+  test("the card's authored change wins over one holding only proof artifacts", () => {
+    expect(proofDirFor([
+      "openspec/changes/other-card/visual-proof.json",
+      "openspec/changes/other-card/visual-proof/Foo-375.jpg",
+      "openspec/changes/mine/tasks.md",
+    ], "x")).toBe("openspec/changes/mine");
+  });
+
+  test("a proof already misplaced into another card's change does not pull the next round there", () => {
+    expect(proofDirFor([
+      "openspec/changes/other-card/visual-proof.json",
+      "openspec/changes/other-card/visual-proof/Foo-375.jpg",
+      "client/src/components/Foo.tsx",
+    ], "topics-coral-card")).toBe("openspec/changes/_visual-proof-auto/topics-coral-card");
   });
 });

@@ -22,6 +22,7 @@ import { projectIsPaused } from "../project-pause";
 import { isNodeChildRun } from "../node-child-run";
 import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
+import { reportClosesItself } from "../../schedule/recurring-report";
 
 /**
  * A run that holds no seat on its machine: in progress, and its chip says it
@@ -1009,6 +1010,12 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (patch.status === "done" && current !== "done" && row.parent_task_id) {
         childLeftFlight(row.parent_task_id as string, by, this);
       }
+      // A recurring agent card that only reports closes itself: review is for a question or for code (SCHED-11).
+      if (patch.status === "review" && current !== "review" && actor === "agent" && !systemAction && !row.parent_task_id
+        && reportClosesItself(db, taskId, { hasRealQuestion: !!humanAsk && !askFromFallback, summary: patch.summary }) && !hasActiveChildren(taskId)) {
+        return this.update({ taskId, actor: "agent", by: "system", patch: { status: "done" }, projectId, statusReason: "recurring report with no question",
+          systemAction: { reason: "recurring_report", closeProof: (patch.summary ?? "").trim() } });
+      }
       return rowToTask(getTaskRow(taskId));
     },
 
@@ -1063,7 +1070,10 @@ countOnMachine(machineId: string): number {
                          WHERE bk.id = tasks.blocked_by_task_id AND bk.status = 'done' AND bk.archived = 0)
                        OR EXISTS (
                         SELECT 1 FROM tasks bk
-                         WHERE bk.id = tasks.blocked_by_task_id AND bk.archived = 1)))
+                         WHERE bk.id = tasks.blocked_by_task_id AND bk.archived = 1)
+                       OR EXISTS (
+                        SELECT 1 FROM tasks bk
+                         WHERE bk.id = tasks.blocked_by_task_id AND bk.status = 'review' AND bk.landing_state = 'landed')))
             )
             AND NOT (${RESTING_RUN_SQL})`,
       ).get(machineId) as { n: number } | null;
@@ -1133,7 +1143,9 @@ claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption,
             AND scheduled_by IS NULL ${mailWaitHoldSql(db)}
             AND (blocked_by_task_id IS NULL OR EXISTS (
                   SELECT 1 FROM tasks bk
-                   WHERE bk.id = tasks.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1)))`,
+                   WHERE bk.id = tasks.blocked_by_task_id
+                     AND (bk.status = 'done' OR bk.archived = 1
+                          OR (bk.status = 'review' AND bk.landing_state = 'landed'))))`,
       ).run(agentId ?? null, ts, ts, taskId, maxAttempts, ts);
       if (res.changes !== 1) return null; // lost the race / not todo / attempts exhausted
       logStatus(taskId, "todo", "in_progress", "dispatcher");
@@ -1162,7 +1174,12 @@ isDispatchBlocked(taskId): boolean {
         `SELECT 1 AS b FROM tasks t
           WHERE t.id = ? AND t.blocked_by_task_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM tasks bk
-                             WHERE bk.id = t.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1))`,
+                             WHERE bk.id = t.blocked_by_task_id
+                               AND (bk.status = 'done' OR bk.archived = 1
+                                    -- Delivered and already on the integration branch (the landing audit
+                                    -- compares the delivery commit with main): the work exists, so a
+                                    -- blocker still parked in review must not hold its dependents.
+                                    OR (bk.status = 'review' AND bk.landing_state = 'landed')))`,
       ).get(taskId);
       return !!r;
     },

@@ -43,8 +43,6 @@ interface ProofEntry {
 export interface VisualProofDeps {
   /** `git diff --name-only <baseRef>...HEAD` in `cwd`. Injected so tests never touch git. */
   diffNames(cwd: string, baseRef: string): string[];
-  /** Files written by the branch's OWN commits (merges excluded): the diff against a stale base also carries files of main, which must never pick the proof folder. Absent = the diff names are trusted. */
-  ownNames?(cwd: string, baseRef: string): string[];
   /** Same contract as `PreviewBrowser.screenshot`, plus an optional lossy format for the proof shots (3440px PNGs never leave the repo history). */
   screenshot(url: string, outPath: string, opts: { width: number; format?: "png" | "jpeg"; quality?: number }): Promise<boolean>;
   log?(msg: string, err?: unknown): void;
@@ -76,34 +74,40 @@ function touchedUiFiles(touched: string[], cfg: DesignSystemConfig): string[] {
     && !exclude.some((re) => re.test(f)));
 }
 
+/** A file our own `commitProofDir` writes: the proof manifest or one of its images. */
+function isProofArtifact(rel: string): boolean {
+  return /\/visual-proof\.json$/.test(rel) || /\/visual-proof\/[^/]+$/.test(rel) || /\.(jpe?g|png|webp)$/i.test(rel);
+}
+
 /**
  * Where the proof lives: inside the `openspec/changes/<name>/` the same PR
- * already touches, when there is one — that is the home D20 expects. A card
- * with no openspec proposal (most of them: see CLAUDE.md on `openspec/`
- * being for larger changes) still needs a proof, so it falls back to a
- * generic, consumer-wide folder named after its own branch — never a
- * person's path, never hand-picked.
+ * already touches, when there is one: that is the home D20 expects. When the
+ * branch touches several changes, only one it actually authored (a proposal,
+ * a task list, a design) counts: a change where the branch only wrote proof
+ * artifacts never does, so a proof once misplaced into another card's change
+ * does not keep pulling the next rounds there. A card with no openspec proposal (most of them: see
+ * CLAUDE.md on `openspec/` being for larger changes) still needs a proof, so
+ * it falls back to a generic, consumer-wide folder named after its own
+ * branch: never a person's path, never hand-picked.
  */
-function proofDirFor(touched: string[], branchSlug: string): string {
-  const inChange = [...touched].sort().find((f) => /^openspec\/changes\/[^/]+\//.test(f));
-  const match = inChange?.match(/^(openspec\/changes\/[^/]+)\//);
-  return match ? match[1]! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
+export function proofDirFor(touched: string[], branchSlug: string): string {
+  const changeOf = (f: string): string | null => f.match(/^(openspec\/changes\/[^/]+)\//)?.[1] ?? null;
+  const authored = touched.find((f) => changeOf(f) && !changeOf(f)!.endsWith("/_visual-proof-auto") && !isProofArtifact(f));
+  return authored ? changeOf(authored)! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
 }
 
-/** Files touched by the commits the branch wrote itself (first-parent line, no merges: main commits arriving through a merge are skipped). */
-export function gitOwnNames(cwd: string, baseRef: string, tipRef: string = "HEAD"): string[] {
-  try {
-    return execFileSync("git", ["log", "--first-parent", "--no-merges", "--name-only", "--format=", `${baseRef}..${tipRef}`], { cwd, encoding: "utf8", timeout: 5000 })
-      .split("\n").filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
+/**
+ * The files the branch's OWN commits touched since `baseRef`: the
+ * first-parent line from `tipRef`, merge commits skipped. A merge of main
+ * into the branch brings in other cards' commits (and their
+ * `openspec/changes/<other>/`) on the second parent; a three-dot diff
+ * against a stale `origin/main` would count them as ours and the proof would
+ * land in another card's change.
+ */
 export function gitDiffNames(cwd: string, baseRef: string, tipRef: string = "HEAD"): string[] {
   try {
-    return execFileSync("git", ["diff", "--name-only", `${baseRef}...${tipRef}`], { cwd, encoding: "utf8", timeout: 5000 })
-      .split("\n").filter(Boolean);
+    const out = execFileSync("git", ["log", "--first-parent", "--no-merges", "--name-only", "--format=", `${baseRef}..${tipRef}`], { cwd, encoding: "utf8", timeout: 5000 });
+    return [...new Set(out.split("\n").filter(Boolean))];
   } catch {
     return [];
   }
@@ -210,7 +214,7 @@ export async function writeVisualProof(
   }
 
   const branchSlug = (args.branchName ?? "worktree").replace(/[^a-z0-9-]+/gi, "-").replace(/^-+|-+$/g, "") || "worktree";
-  const dirRel = proofDirFor(deps.ownNames ? deps.ownNames(args.cwd, args.baseRef) : touched, branchSlug);
+  const dirRel = proofDirFor(touched, branchSlug);
   const dirAbs = join(args.cwd, dirRel);
 
   const proofPath = join(dirAbs, "visual-proof.json");
