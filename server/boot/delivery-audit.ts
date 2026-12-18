@@ -157,6 +157,9 @@ export function bootDeliveryAudit(scope: AfterReattach) {
       if (!path || seen.has(path) || !existsSync(path)) continue;
       seen.add(path);
       // Pause between repositories: ls-remote on twenty repos back to back wakes the OS signature checks each time.
+      // A repo with no topics/* branch (local or remembered from origin) has nothing a finished card could have left.
+      const topicsRefs = await defaultRunGit(path, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/heads/topics", "refs/remotes/origin/topics"]).catch(() => null);
+      if (topicsRefs && topicsRefs.code === 0 && !topicsRefs.stdout.trim()) continue;
       if (seen.size > 1) await new Promise((r) => setTimeout(r, REPO_PAUSE_MS));
       try {
         const done = await sweepFinishedBranchesOnOrigin(path, readLives);
@@ -260,8 +263,11 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   }
 
   if (!quietSkip("unpushed lands sweep (git push)")) {
-    setTimeout(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, bootTimerDelay(240_000)).unref?.();
-    setInterval(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, 10 * 60_000).unref?.();
+    // The interval starts after the first run, so it never lines up with the 30 min audit timer.
+    setTimeout(() => {
+      void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e));
+      setInterval(() => { void sweepUnpushedLands().catch((e) => console.warn("[land-push] spazzata fallita", e)); }, 10 * 60_000).unref?.();
+    }, bootTimerDelay(240_000)).unref?.();
   }
 
   return { landingAuditBoot, landingAuditTimer, worktreeGcBoot, worktreeGcTimer };
