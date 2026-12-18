@@ -222,6 +222,16 @@ test.describe("the user bar", () => {
 
 const SHOTS_DIR = process.env.USER_BAR_SHOTS_DIR;
 
+/** The page is still: every running animation (a menu opening, a sheet sliding) has finished, then two frames painted. */
+async function settled(page: Page) {
+  await page.evaluate(async () => {
+    // An endless animation (a spinner, a pulsing dot) never finishes: only the finite ones are waited for.
+    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    await Promise.all(finite.map((a) => a.finished.catch(() => {})));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  });
+}
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`shots ${scheme}`, () => {
     test.skip(!SHOTS_DIR, "USER_BAR_SHOTS_DIR not set");
@@ -234,7 +244,9 @@ for (const scheme of ["light", "dark"] as const) {
       // Settled: the figures and at least one frame-rate sample landed (the
       // old bundle has neither chip, so it waits on the numbers alone).
       await expect(card.getByTestId("metrics-total")).toContainText("%", { timeout: 20_000 });
-      await page.waitForTimeout(5_000);
+      // The old bundle has no frame-rate chip: wait for it only where it exists.
+      await card.getByTestId("figure-fps").waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+      await settled(page);
       await page.mouse.move(900, 500);
       const column = page.locator('[aria-label="Topics sidebar"]');
       const box = (await column.boundingBox())!;
@@ -243,14 +255,14 @@ for (const scheme of ["light", "dark"] as const) {
       await card.click();
       const menu = page.getByTestId("profile-menu");
       await expect(menu).toBeVisible({ timeout: 10_000 });
-      await page.waitForTimeout(600);
+      await settled(page);
       const m = (await menu.boundingBox())!;
       const top = Math.min(m.y, footTop) - 8;
       await page.screenshot({ path: join(SHOTS_DIR!, `menu-1440-${scheme}.png`), clip: { x: 0, y: Math.max(0, top), width: Math.max(m.x + m.width, box.width) + 16, height: 900 - Math.max(0, top) } });
       // And scrolled to its end: the rows under the fold of the body, with the
       // pinned version still under them.
       await menu.locator(".overflow-y-auto").first().evaluate((el) => { el.scrollTop = el.scrollHeight; });
-      await page.waitForTimeout(300);
+      await settled(page);
       await page.screenshot({ path: join(SHOTS_DIR!, `menu-1440-${scheme}-end.png`), clip: { x: 0, y: Math.max(0, top), width: Math.max(m.x + m.width, box.width) + 16, height: 900 - Math.max(0, top) } });
     });
 
@@ -262,12 +274,12 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto("/");
       mkdirSync(SHOTS_DIR!, { recursive: true });
       await page.getByTestId("mobile-chrome-bar").waitFor({ timeout: 20_000 });
-      await page.waitForTimeout(3_000);
+      await settled(page);
       await page.screenshot({ path: join(SHOTS_DIR!, `foot-375-${scheme}.png`) });
       const tools = await openPhoneHomeTools(page);
       await tools.getByTestId("sidebar-topics-menu").click();
       await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
-      await page.waitForTimeout(600);
+      await settled(page);
       await page.screenshot({ path: join(SHOTS_DIR!, `menu-375-${scheme}.png`) });
     });
   });
