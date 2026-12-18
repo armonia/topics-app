@@ -355,6 +355,11 @@ When a turn dies on "usage limit", a 429 "usage window exhausted" or "credit bal
 - **WHEN** the turn fails with an exhausted-plan error
 - **THEN** the chat is pinned to the other provider and the notice names it.
 
+#### Scenario: Claude's early stop on a board card
+- **GIVEN** a board card on Claude held by the five-hour early stop, and Codex free
+- **WHEN** the dispatcher evaluates the card, whatever the wait length
+- **THEN** the card moves to Codex, and returns to Claude when the stop lifts; with Codex blocked, or the board's engine order set to Claude alone, it stays held.
+
 ### Requirement: FREE-01 — Free models for mechanical cards, behind a billed reader
 
 When a board or a card selects `free:auto` or a free model, a mechanical card (translation, sweep, documentation, tests to write, refactor under green tests, read from the title) SHALL run on jcode with a free-router model, which keeps MP-DIRECT-04: the endpoint itself stays chat-only, and jcode is the task runtime. A card on a private board (jarvis, attilio, private, incognito), or one that touches security, merges, data migrations or real people's data, SHALL NOT run on a free model. A delivery from a free model SHALL reach review only with a green bar AND an approving billed verifier on its diff; two rejections SHALL send the card back to a billed model, with the reason in the thread.
