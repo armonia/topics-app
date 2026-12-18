@@ -3,9 +3,10 @@ import type { CiEvidence, GithubPort } from "./ci-evidence";
 /**
  * The part of a failed CI job log a delivery needs: the `(fail)` rows of the test
  * runner and the few rows before each one (the error text and stack frames name the
- * files). `gh run view --log-failed` prefixes every row with `job<TAB>step<TAB>timestamp`.
+ * files). The log comes from `gh api .../jobs/N/logs`, which works once the job is done while the run is still
+ * live (`gh run view --log-failed` refuses then): every row starts with an ISO timestamp, no tabs.
  */
-const ROW_PREFIX = /^[^\t]*\t[^\t]*\t\S+\s?/;
+const ROW_PREFIX = /^(?:[^\t]*\t[^\t]*\t)?\d{4}-\d\d-\d\dT[\d:.]+Z\s?/;
 const BEFORE = 6;
 const MAX_ROWS = 80;
 

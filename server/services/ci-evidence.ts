@@ -847,7 +847,7 @@ export function githubPort(): GithubPort {
     branchRuns: (repo, branch) => conditionalCall(`repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
     cancelRun: (repo, runId) => call(["gh", "run", "cancel", String(runId), "--repo", repo], process.cwd(), () => undefined),
-    failedLog: (repo, jobId) => call(["gh", "run", "view", "--job", String(jobId), "--log-failed", "-R", repo], process.cwd(), (o) => o),
+    failedLog: (repo, jobId) => call(["gh", "api", `repos/${repo}/actions/jobs/${jobId}/logs`], process.cwd(), (o) => o),
   };
 }
 

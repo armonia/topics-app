@@ -86,9 +86,9 @@ export async function ownBranchFiles(cwd: string, branch: string, mainRef = "mai
   return mergeNameStatus(outputs);
 }
 
-/** The non-merge commits after `since` with the files each touched; null when git cannot say (unknown base). */
+/** The branch's OWN non-merge commits after `since` (what main brought in through a merge is excluded) with the files each touched; null when git cannot say (unknown base). */
 export async function ownCommitsSince(cwd: string, since: string): Promise<{ sha: string; files: string[] }[] | null> {
-  const r = await runGitCap(cwd, ["log", "--no-merges", "--name-only", "--format=%x01%H", `${since}..HEAD`]);
+  const r = await runGitCap(cwd, ["log", "--no-merges", "--name-only", "--format=%x01%H", `${since}..HEAD`, "--not", "origin/main"]);
   if (r.code !== 0) return null;
   return r.out.split("\x01").filter((b) => b.trim()).map((b) => {
     const [sha, ...files] = b.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
