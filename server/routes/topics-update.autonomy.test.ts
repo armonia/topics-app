@@ -45,6 +45,15 @@ describe("PATCH /api/topics/:id autonomyLevel", () => {
     expect(h.ctx.getTopicById(h.topic.id)?.autonomyLevel).toBe("yolo");
   });
 
+  // A single step looser is already a loosening: a `> rank + 1` slip would let an agent climb one rung at a time.
+  test.each([["ask", "auto-apply"], ["auto-apply", "yolo"]] as const)("one step looser (%s to %s) unsigned is 403", async (from, to) => {
+    const h = await rig(from);
+    expect((await h.patch({ autonomyLevel: to })).status).toBe(403);
+    expect(h.ctx.getTopicById(h.topic.id)?.autonomyLevel).toBe(from);
+    expect((await h.patch({ autonomyLevel: to }, true)).status).toBe(200);
+    expect(h.ctx.getTopicById(h.topic.id)?.autonomyLevel).toBe(to);
+  });
+
   test("tightening passes without a signature", async () => {
     const h = await rig("yolo");
     expect((await h.patch({ autonomyLevel: "ask" })).status).toBe(200);
