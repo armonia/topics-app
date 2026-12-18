@@ -3,13 +3,18 @@
  *
  * @covers SEC-01
  */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createTaskService } from "../services/tasks";
 import { freshDb, PID } from "../services/tasks-test-db";
-import { CHANNELS_CI_TOPIC, createDependencyAuditRound, parseGithubRepo, type AuditRun } from "./dependency-audit-alert";
+import { CHANNELS_CI_FILE, CHANNELS_CI_TOPIC, createDependencyAuditRound, createLatestRun, parseGithubRepo, pickVerdictRun, type AuditRun, type AuditSource } from "./dependency-audit-alert";
 
 function setup(projectId: string | null) {
   const db = freshDb();
+  db.run("INSERT INTO projects (id) VALUES (?)", [PID]);
   let run: AuditRun | null = null;
   const svc = createTaskService(db);
   const round = createDependencyAuditRound({
@@ -83,6 +88,7 @@ test("the repo comes out of a github remote", () => {
 
 test("the channels CI is watched by the same round: red on main opens its own card, green closes it, the audit card is separate", async () => {
   const db = freshDb();
+  db.run("INSERT INTO projects (id) VALUES (?)", [PID]);
   const svc = createTaskService(db);
   let run: AuditRun | null = { id: 7, conclusion: "failure", url: "https://github.com/x/y/actions/runs/7" };
   const round = createDependencyAuditRound({
@@ -96,4 +102,44 @@ test("the channels CI is watched by the same round: red on main opens its own ca
   await round();
   expect(cards().map((c) => c.status)).toEqual(["done"]);
   expect(db.query("SELECT 1 FROM tasks WHERE claude_task_id LIKE 'security:dependency-audit%'").all()).toHaveLength(0);
+});
+
+test("a cancelled or skipped run is no verdict: the run before it still stands", () => {
+  const runs = [
+    { id: 3, conclusion: "cancelled", html_url: "u3" },
+    { id: 2, conclusion: "skipped", html_url: "u2" },
+    { id: 1, conclusion: "failure", html_url: "u1" },
+  ];
+  expect(pickVerdictRun(runs)).toEqual({ id: 1, conclusion: "failure", url: "u1" });
+  expect(pickVerdictRun(runs.slice(0, 2))).toBeNull();
+});
+
+test("the board setting may be a project id or the board id (slug): cards land on the real project", async () => {
+  const db = freshDb();
+  db.run("INSERT INTO projects (id) VALUES (?)", [PID]);
+  db.run("UPDATE projects SET slug = 'topics-app-heb33m' WHERE id = ?", [PID]);
+  const round = createDependencyAuditRound({
+    db, svc: createTaskService(db), broadcast: () => {}, projectId: () => "topics-app-heb33m", latestRun: async () => red, topic: CHANNELS_CI_TOPIC,
+  });
+  await round();
+  expect(db.query("SELECT project_id FROM tasks WHERE claude_task_id LIKE 'security:channels-ci%'").all()).toEqual([{ project_id: PID }]);
+});
+
+test("the channels read goes to channels.yml on main, in the repo of the board's project", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "channels-ci-"));
+  try {
+    mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(dir, ".github", "workflows", CHANNELS_CI_FILE), "name: x\n");
+    execFileSync("git", ["-C", dir, "init", "-q"]);
+    execFileSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+    const db = freshDb();
+    db.run("INSERT INTO projects (id, path, slug) VALUES (?, ?, 'b-1')", [PID, dir]);
+    const seen: AuditSource[] = [];
+    const got = await createLatestRun(db, () => "b-1", CHANNELS_CI_FILE, { branch: "main" }, async (s) => { seen.push(s); return red; })();
+    expect(got).toEqual(red);
+    expect(seen).toEqual([{ repo: "o/r", workflow: CHANNELS_CI_FILE, branch: "main" }]);
+    expect(await createLatestRun(db, () => null, CHANNELS_CI_FILE, { branch: "main" }, async () => red)()).toBeNull();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

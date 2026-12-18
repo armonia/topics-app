@@ -92,12 +92,40 @@ async function githubToken(): Promise<string | null> {
   return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || (await run("gh", ["auth", "token"])) || null;
 }
 
+interface GithubRun { id: number; conclusion: string | null; html_url: string }
+
+/** The newest run that says something: a cancelled or skipped run (a newer push cancels the nightly) is no verdict, the one before it still stands. */
+export function pickVerdictRun(runs: GithubRun[]): AuditRun | null {
+  const run = runs.find((r) => r.conclusion && r.conclusion !== "cancelled" && r.conclusion !== "skipped");
+  return run?.conclusion ? { id: run.id, conclusion: run.conclusion, url: run.html_url } : null;
+}
+
+/** The board setting may hold a project id or the board id the UI shows (the project slug): the real project id, or `null`. */
+export function resolveAlertProject(db: AppContext["db"], ref: string | null): { id: string; path: string | null } | null {
+  if (!ref) return null;
+  return (db.query("SELECT id, path FROM projects WHERE id = ? OR slug = ? ORDER BY (id = ?) DESC LIMIT 1").get(ref, ref, ref) as { id: string; path: string | null } | null) ?? null;
+}
+
+/** The `latestRun` of a round: resolves the board's project, then reads one workflow (optionally one branch). */
+export function createLatestRun(
+  db: AppContext["db"],
+  ref: () => string | null,
+  file?: string,
+  opts?: { branch?: string },
+  fetcher: (source: AuditSource) => Promise<AuditRun | null> = fetchLatestAuditRun,
+): () => Promise<AuditRun | null> {
+  return async () => {
+    const source = await resolveAuditSource(resolveAlertProject(db, ref())?.path ?? null, file, opts ? { ...opts, envOverrides: !file } : undefined);
+    return source ? fetcher(source) : null;
+  };
+}
+
 /** The latest finished run, or `null` when there is none or GitHub did not answer (the reason is logged). */
 export async function fetchLatestAuditRun(source: AuditSource, log: (msg: string) => void = console.warn): Promise<AuditRun | null> {
   try {
     const token = await githubToken();
     const res = await fetch(
-      `https://api.github.com/repos/${source.repo}/actions/workflows/${source.workflow}/runs?status=completed&per_page=1${source.branch ? `&branch=${encodeURIComponent(source.branch)}&exclude_pull_requests=true` : ""}`,
+      `https://api.github.com/repos/${source.repo}/actions/workflows/${source.workflow}/runs?status=completed&per_page=10${source.branch ? `&branch=${encodeURIComponent(source.branch)}&exclude_pull_requests=true` : ""}`,
       {
         headers: { Accept: "application/vnd.github+json", "User-Agent": "topics", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         signal: AbortSignal.timeout(15_000),
@@ -107,9 +135,7 @@ export async function fetchLatestAuditRun(source: AuditSource, log: (msg: string
       log(`[dependency-audit] GitHub answered ${res.status} for ${source.repo}${token ? "" : " (no token: set GITHUB_TOKEN or sign in with gh)"}`);
       return null;
     }
-    const latest = ((await res.json()) as { workflow_runs?: Array<{ id: number; conclusion: string | null; html_url: string }> }).workflow_runs?.[0];
-    if (!latest?.conclusion || latest.conclusion === "cancelled" || latest.conclusion === "skipped") return null;
-    return { id: latest.id, conclusion: latest.conclusion, url: latest.html_url };
+    return pickVerdictRun(((await res.json()) as { workflow_runs?: GithubRun[] }).workflow_runs ?? []);
   } catch (err) {
     log(`[dependency-audit] could not read the audit run: ${err instanceof Error ? err.message : String(err)}`);
     return null;
@@ -120,9 +146,9 @@ export interface AuditBoardDeps {
   db: AppContext["db"];
   svc: TaskService;
   broadcast: (event: { type: "task:updated"; projectId: string; task: unknown }) => void;
-  /** The board that receives the cards; `null` = none. */
+  /** The board that receives the cards (project id or board id); `null` = none. */
   projectId: () => string | null;
-  latestRun: (projectId: string) => Promise<AuditRun | null>;
+  latestRun: () => Promise<AuditRun | null>;
   /** Which workflow this round watches; default the dependency audit. */
   topic?: AuditTopic;
 }
@@ -130,9 +156,9 @@ export interface AuditBoardDeps {
 export function createDependencyAuditRound(deps: AuditBoardDeps) {
   const topic = deps.topic ?? DEPENDENCY_AUDIT_TOPIC;
   return async (): Promise<void> => {
-    const projectId = deps.projectId();
+    const projectId = resolveAlertProject(deps.db, deps.projectId())?.id;
     if (!projectId) return;
-    const run = await deps.latestRun(projectId);
+    const run = await deps.latestRun();
     if (!run) return; // no reading is not a green reading
     const keyOf = (id: number | string) => `${topic.key}${EPISODE_SEP}${id}`;
     const open = deps.db
