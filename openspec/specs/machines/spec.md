@@ -376,3 +376,21 @@ MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/di
 #### Scenario: nothing measured yet
 - **GIVEN** fewer than five measured cards in the last 24 hours
 - **THEN** the price SHALL stay the list's
+
+### Requirement: MACHINE-45 - A card that names a coding runtime leaves the Mac only for a node that reports that runtime ready
+
+A card whose model names a coding runtime other than the Claude defaults (`codex`, a `gpt-*` id, `jcode:`, `muse:`) SHALL be sent by the overflow, the reassignment and the wake probe only to a node whose last heartbeat reported that runtime ready (the `ready` providers of its `/api/providers/snapshot`). A node that reported no runtimes SHALL count as lacking it (fail closed). When no free machine has it, the card SHALL wait on this machine. A Claude card (no runtime, `claude-code:`, `topics:`, an alias or a `claude-*` id) SHALL overflow as before. A node's «X is unavailable. Connect it in Settings» refusal SHALL read as a verdict on that machine, like a missing model.
+
+MISURA: `bun test server/services/task-dispatcher-overflow-runtime.test.ts` green.
+
+#### Scenario: Codex card, node without Codex
+- **GIVEN** the Mac under its floor, a card with model `codex` and a node that reports only `claude-code` ready
+- **THEN** the card SHALL NOT be sent to the node and SHALL wait here
+
+#### Scenario: Codex card, node with Codex
+- **GIVEN** the same card and a node that reports `codex` ready
+- **THEN** the card SHALL go to that node
+
+#### Scenario: Claude card
+- **GIVEN** the Mac under its floor, a card with model `sonnet` and a node that reports only `claude-code` ready
+- **THEN** the card SHALL go to the node as before
