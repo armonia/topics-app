@@ -27,6 +27,7 @@ export interface GcRow {
   id: string;
   projectId: string;
   absPath: string;
+  archivedCheckoutRef?: string;
   branchName: string | null;
   mode: "branch" | "reuse" | "detached";
   status?: string;
