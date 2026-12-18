@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { buildNodeVersionReport } from "./node-version-report";
 import { fullestWorktreeVolume, readVolume, type StatFs } from "./worktree-disk";
 import { worktreeDiskPct } from "./machine-metrics";
-import { worktreeDiskRoots } from "../services/worktree-root";
+import { nodeWorktreeFreeGb, worktreeDiskRoots } from "../services/worktree-root";
+import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
 import { createNodeClient, type FetchLike } from "../services/node-client";
 import { diskUnderFloor, effectiveSlots, type OverflowMachine } from "../services/dispatch-overflow";
 import { dispatchResourceVerdict } from "../services/dispatch-capacity";
@@ -75,6 +76,19 @@ describe("the node measures the disk its worktrees are born on", () => {
   test("the node's own floor refuses new cards on the worktree volume", () => {
     const verdict = dispatchResourceVerdict(ROOT, (p) => readVolume(p, stat)?.freeGb ?? null, undefined, true, undefined, [], DEFAULT_WORKTREE_DISK_FLOOR_GB);
     expect(verdict.kind).toBe("disk");
+  });
+
+  test("the node's dispatcher floor reads the worktree volume through the server wiring", () => {
+    // The root the node's manager names, not created yet: read on the volume it will be born on.
+    const ctx = { worktreeManager: { worktreesDir: () => join(ROOT, "not-yet") }, ...noRows };
+    const block = createDispatchResourceBlockFromInputs({
+      worktreesPath: () => ctx.worktreeManager.worktreesDir(),
+      readFreeGB: () => nodeWorktreeFreeGb(ctx, stat),
+      inputs: { heldMemory: () => ({ measurable: false, latestGB: null, heldGB: null, coveredMs: 0 }), isCliRuntime: () => true },
+    });
+    const verdict = block({ cardGB: 0.5, reservedGB: 0, reservedCards: 0, spendingHere: false, ourWorkRunning: false });
+    expect(verdict.kind).toBe("disk");
+    expect(nodeWorktreeFreeGb(ctx, stat)).toBeCloseTo(5, 3);
   });
 
   test("the disk gauge is the worktree volume's, not the home's", () => {

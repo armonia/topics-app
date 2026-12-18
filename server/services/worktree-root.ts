@@ -3,6 +3,7 @@ import { pastRootsFromRows } from "./worktree-root-ledger";
 import { topicsHome } from "./daemon-state";
 import { resolveWorktreeRootSetting } from "./app-settings";
 import { WORKTREE_ROOT_FOLDER } from "../../shared/worktree-settings";
+import { fullestWorktreeVolume, type StatFs } from "../lib/worktree-disk";
 
 /**
  * THE WORKTREE ROOT, and why it is not `homedir()`.
@@ -97,6 +98,18 @@ export function nodeWorktreeDiskRoots(ctx: {
   let current: string;
   try { current = ctx.worktreeManager?.worktreesDir() ?? worktreeRootDir(); } catch { current = worktreeRootDir(); }
   return worktreeDiskRoots(current, ctx);
+}
+
+/**
+ * Free GB the node's OWN disk floor reads (`dispatchResourceVerdict`): the fullest volume among its
+ * worktree roots, the same figure its heartbeat reports, so the node and its primary close on one number.
+ * A root not created yet is read on the volume it will be born on; `null` is "not measured", never zero.
+ */
+export function nodeWorktreeFreeGb(
+  ctx: Parameters<typeof nodeWorktreeDiskRoots>[0],
+  stat?: StatFs,
+): number | null {
+  return fullestWorktreeVolume(nodeWorktreeDiskRoots(ctx), stat)?.freeGb ?? null;
 }
 
 /** `ownedWorktreeRoots` read off the two stores, as one list; a store that cannot list counts as empty. */
