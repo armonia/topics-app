@@ -13,6 +13,7 @@ import { buildEngine, fakeRunner, migratedDb, runsOf } from "../schedule/command
 import { isGuestAllowedPath } from "../lib/grants";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import type { AppContext } from "../types";
+import { INTERFACE_MARK } from "../lib/person-signature-test-support";
 
 let db: Database;
 let clock = { now: new Date("2026-01-01T08:50:00.000Z") };
@@ -38,7 +39,8 @@ beforeEach(() => {
 
 async function call(method: string, path: string, body?: unknown): Promise<{ status: number; data: any }> {
   const url = new URL(`http://x${path}`);
-  const req = new Request(url, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  // The person's own interface: creating a job switched on is reserved to them (lib/person-signature.ts).
+  const req = new Request(url, { method, headers: { "content-type": "application/json", ...INTERFACE_MARK }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const res = await router(req, url, url.pathname, method);
   if (!res) return { status: 404, data: null };
   return { status: res.status, data: await res.json() };
