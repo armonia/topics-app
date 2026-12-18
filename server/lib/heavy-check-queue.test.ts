@@ -34,7 +34,9 @@ describe("check route", () => {
     expect(checkRoute("bun run test:unit", { cardPeakGB: 3, peaksGB: peaks, env: {}, which })).toEqual({ place: "remote", env: {} });
   });
   test("a light heavy check stays here and tells the scripts not to send it away", () => {
-    expect(checkRoute("bun run build", { cardPeakGB: 0.4, peaksGB: peaks, env: {}, which }).env).toEqual({ TOPICS_TEST_LOCAL: "1" });
+    expect(checkRoute("bun run test:touched", { cardPeakGB: 0.4, peaksGB: peaks, env: {}, which }).env).toEqual({ TOPICS_TEST_LOCAL: "1" });
+    // a build has no remote road: it stays local and keeps the memory wait
+    expect(checkRoute("bun run build", { cardPeakGB: 9, peaksGB: peaks, env: {}, which })).toEqual({ place: "local", env: {} });
   });
   test("with no remote everything is local", () => {
     expect(checkRoute("bun run test:unit", { cardPeakGB: 3, peaksGB: peaks, env: {}, which: () => null }).place).toBe("local");
