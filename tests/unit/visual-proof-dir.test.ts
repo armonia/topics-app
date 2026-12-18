@@ -1,3 +1,6 @@
+/**
+ * @covers KANBAN-129
+ */
 import { describe, expect, test } from "bun:test";
 import { proofDirFor } from "../../server/services/visual-proof";
 

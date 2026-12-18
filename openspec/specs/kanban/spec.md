@@ -6230,6 +6230,10 @@ no UI file, SHALL leave no trace.
 - **GIVEN** a touched `.tsx` and a touched `openspec/changes/<name>/` file in the same diff
 - **THEN** the proof SHALL be written inside that change's own folder
 
+#### Scenario: several changes in the diff never pick another card's folder
+- **GIVEN** a diff that names two `openspec/changes/<name>/` folders (a stale local base drags in files of main)
+- **THEN** the proof SHALL be written in the generic folder named after the branch, never in either change
+
 #### Scenario: no UI touched, no proof
 - **GIVEN** a diff with no file under the declared UI roots
 - **THEN** no `visual-proof.json` SHALL be written or modified
