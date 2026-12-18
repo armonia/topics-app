@@ -286,7 +286,7 @@ export function createReconcile(ctx: DispatcherCtx) {
       const topicId = t.assignedTopicId;
       if ((t.dispatchState === CHIP_WORKING || t.dispatchState === CHIP_QUEUED) && topicId) {
         let alive = true;
-        try { alive = deps.topicExists ? deps.topicExists(topicId) : true; } catch { alive = true; }
+        try { const probe = deps.topicPresent ?? deps.topicExists; alive = probe ? probe(topicId) : true; } catch { alive = true; }
         if (alive && !autoOn) {
           // The switch is off: nothing may start, but nothing is lost either.
           // The binding stays, the chip says "in coda", and the poll resumes
