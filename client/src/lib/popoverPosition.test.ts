@@ -1,0 +1,200 @@
+/**
+ * @covers GESTURE-05
+ */
+import { describe, test, expect } from 'bun:test';
+import { computeMenuPosition, placeAtPoint } from './popoverPosition';
+
+// Fixed viewport so the math is deterministic without a DOM.
+const vp = { viewportWidth: 1000, viewportHeight: 800 };
+
+test('opens below-left, gapped, when it fits', () => {
+  const r = computeMenuPosition({ top: 100, bottom: 120, left: 200, right: 260 }, { width: 150, height: 200 }, vp);
+  expect(r.placement).toBe('below');
+  expect(r.top).toBe(124); // anchor.bottom + gap(4)
+  expect(r.left).toBe(200); // anchor.left
+});
+
+test('flips above when there is no room below', () => {
+  const r = computeMenuPosition({ top: 700, bottom: 760, left: 200, right: 260 }, { width: 150, height: 200 }, vp);
+  expect(r.placement).toBe('above');
+  expect(r.top).toBe(496); // anchor.top - height - gap = 700 - 200 - 4
+});
+
+test('clamps against the right viewport edge', () => {
+  const r = computeMenuPosition({ top: 100, bottom: 120, left: 950, right: 990 }, { width: 150, height: 100 }, vp);
+  expect(r.left).toBe(842); // vw - width - margin = 1000 - 150 - 8
+});
+
+test('align=right pins the menu right edge to the trigger', () => {
+  const r = computeMenuPosition({ top: 100, bottom: 120, left: 500, right: 600 }, { width: 150, height: 100 }, { ...vp, align: 'right' });
+  expect(r.left).toBe(450); // anchor.right - width = 600 - 150
+});
+
+test('align=right near the left edge clamps to the left margin', () => {
+  const r = computeMenuPosition({ top: 100, bottom: 120, left: 4, right: 40 }, { width: 150, height: 100 }, { ...vp, align: 'right' });
+  expect(r.left).toBe(8); // right-aligned would be -110 → clamp to margin
+});
+
+test('a menu wider than the viewport pins to the left margin', () => {
+  const r = computeMenuPosition({ top: 100, bottom: 120, left: 50, right: 90 }, { width: 2000, height: 100 }, vp);
+  expect(r.left).toBe(8);
+});
+
+describe('il tetto d\'altezza', () => {
+  // La meta' che mancava, e senza la quale il flip non basta: con poco spazio
+  // da entrambi i lati, ribaltare sceglie il lato meno peggio e taglia lo
+  // stesso. Il difetto vero: le tendine dei rami ricavavano il tetto dallo
+  // spazio SOTTO il bottone, e con le sezioni della barra collassate sotto ne
+  // restavano 33px — cioe' 21 di tetto contro un'intestazione di lista da
+  // 24,5: ZERO righe visibili.
+  test('sotto il trigger c\'e posto: il tetto e lo spazio che resta', () => {
+    const p = computeMenuPosition({ top: 100, right: 200, bottom: 130, left: 100 }, { width: 200, height: 300 }, vp);
+    expect(p.placement).toBe('below');
+    // 800 - 8 (margine) - (130 + 4) = 658
+    expect(p.maxHeight).toBe(658);
+  });
+
+  test('il menu non scende MAI sotto il minimo, per stretto che sia lo spazio', () => {
+    // Il trigger e' a 33px dal fondo: sotto ci sono 21px. Prima era il tetto;
+    // ora e' il pavimento a decidere, e il menu scorre.
+    const p = computeMenuPosition({ top: 737, right: 200, bottom: 767, left: 100 }, { width: 200, height: 300 }, vp);
+    expect(p.maxHeight).toBeGreaterThanOrEqual(160);
+  });
+
+  test('il minimo e un PAVIMENTO, non un tetto: sopra, vince lo spazio vero', () => {
+    // Con 725px liberi sopra, `minHeight: 240` non deve rimpicciolire niente.
+    const largo = computeMenuPosition(
+      { top: 737, right: 200, bottom: 767, left: 100 },
+      { width: 200, height: 300 },
+      { ...vp, minHeight: 240 },
+    );
+    expect(largo.maxHeight).toBe(725);
+
+    // In una finestra bassa lo spazio vero e' meno del minimo: li' il pavimento
+    // si vede, e il menu scorre invece di ridursi a una fessura.
+    const stretto = computeMenuPosition(
+      { top: 130, right: 200, bottom: 160, left: 100 },
+      { width: 200, height: 300 },
+      { viewportWidth: 1000, viewportHeight: 300, minHeight: 240 },
+    );
+    expect(stretto.maxHeight).toBe(240);
+  });
+
+  test('il tetto non supera mai la finestra meno i due margini', () => {
+    const p = computeMenuPosition({ top: 0, right: 200, bottom: 0, left: 100 }, { width: 200, height: 50 }, vp);
+    expect(p.maxHeight).toBeLessThanOrEqual(800 - 16);
+  });
+
+  test('ribaltando, il tetto e quello del lato SCELTO', () => {
+    // Poco sotto (100px) e molto sopra (600): ribalta, e il tetto e' quello
+    // sopra, non quello sotto.
+    const p = computeMenuPosition({ top: 692, right: 200, bottom: 700, left: 100 }, { width: 200, height: 300 }, vp);
+    expect(p.placement).toBe('above');
+    expect(p.maxHeight).toBeGreaterThan(300);
+  });
+});
+
+describe('side=right, the submenu placement', () => {
+  // A submenu sits BESIDE its row, not under it: the top edges align and the
+  // horizontal flip is the one that matters. Nothing here changes the default
+  // side, which the tests above keep pinned.
+  const row = { top: 300, bottom: 330, left: 200, right: 400 };
+
+  test('opens to the right of the row, top edges aligned, when there is room', () => {
+    const p = computeMenuPosition(row, { width: 180, height: 200 }, { ...vp, side: 'right' });
+    expect(p.left).toBe(404); // row.right + gap(4)
+    expect(p.top).toBe(300); // row.top, untouched
+    expect(p.placement).toBe('below');
+    // Room from the top down to the bottom margin: 800 - 8 - 300
+    expect(p.maxHeight).toBe(492);
+  });
+
+  test('flips to the left edge of the row against the right viewport edge', () => {
+    const nearEdge = { top: 300, bottom: 330, left: 700, right: 900 };
+    const p = computeMenuPosition(nearEdge, { width: 180, height: 200 }, { ...vp, side: 'right' });
+    expect(p.left).toBe(516); // row.left - width - gap = 700 - 180 - 4
+    expect(p.top).toBe(300);
+  });
+
+  test('when neither side fits it takes the roomier one, clamped inside the viewport', () => {
+    // 100 to the left, 96 to the right (1000 - 8 - 896): left wins, clamped to the margin.
+    const wide = { top: 300, bottom: 330, left: 112, right: 892 };
+    const p = computeMenuPosition(wide, { width: 300, height: 200 }, { ...vp, side: 'right' });
+    expect(p.left).toBe(8);
+  });
+
+  test('near the bottom edge the top is pushed up just enough, and says so', () => {
+    const low = { top: 700, bottom: 730, left: 200, right: 400 };
+    const p = computeMenuPosition(low, { width: 180, height: 200 }, { ...vp, side: 'right' });
+    expect(p.top).toBe(592); // vh - margin - height = 800 - 8 - 200
+    expect(p.left).toBe(404); // the horizontal rule is unchanged by the push
+    expect(p.placement).toBe('above');
+    expect(p.maxHeight).toBe(200);
+  });
+
+  test('a level taller than the viewport pins to the top margin and scrolls', () => {
+    const p = computeMenuPosition(row, { width: 180, height: 2000 }, { ...vp, side: 'right' });
+    expect(p.top).toBe(8);
+    expect(p.maxHeight).toBe(800 - 16);
+  });
+
+  test('the height floor holds beside the row too', () => {
+    const p = computeMenuPosition(row, { width: 180, height: 200 }, { viewportWidth: 1000, viewportHeight: 320, side: 'right' });
+    expect(p.maxHeight).toBeGreaterThanOrEqual(160);
+  });
+
+  test('align is a bottom-side concept and does not move a side placement', () => {
+    const a = computeMenuPosition(row, { width: 180, height: 200 }, { ...vp, side: 'right', align: 'left' });
+    const b = computeMenuPosition(row, { width: 180, height: 200 }, { ...vp, side: 'right', align: 'right' });
+    expect(a).toEqual(b);
+  });
+});
+
+describe('placeAtPoint (context menu at the pointer)', () => {
+  const size = { width: 200, height: 300 };
+  test('opens right of and below the point when it fits', () => {
+    expect(placeAtPoint({ x: 100, y: 100 }, size, vp)).toEqual({ left: 100, top: 100 });
+  });
+  test('flips to the left of the point near the right edge instead of sliding under it', () => {
+    // 900 + 200 + 8 > 1000: the menu ends at the pointer, it does not cover it.
+    expect(placeAtPoint({ x: 900, y: 100 }, size, vp).left).toBe(700);
+  });
+  test('flips above the point near the bottom edge', () => {
+    expect(placeAtPoint({ x: 100, y: 700 }, size, vp).top).toBe(400);
+  });
+  test('flips on both axes in the bottom-right corner', () => {
+    expect(placeAtPoint({ x: 990, y: 790 }, size, vp)).toEqual({ left: 790, top: 490 });
+  });
+  test('clamps inside the margin when the flipped side does not fit either', () => {
+    // 150px from the top, 300px tall, 400px of window: neither side fits, the
+    // flipped top (-150) is clamped onto the margin and the menu stays whole.
+    expect(placeAtPoint({ x: 100, y: 150 }, size, { ...vp, viewportHeight: 400 }).top).toBe(8);
+  });
+  test('a menu taller than the viewport sits on the margin', () => {
+    expect(placeAtPoint({ x: 100, y: 50 }, { width: 200, height: 900 }, vp).top).toBe(8);
+  });
+});
+
+// Revision 2026-10-04 §4.2, AC-10: when the panel fits on neither side, its
+// placement, its top and its ceiling all come from the SAME side, the roomier
+// one. Before, `top` went above while `maxHeight` came from the space below:
+// a composer in the middle of an empty chat opened a panel over its own chip.
+describe('fits on neither side: one side for placement, top and ceiling (AC-10)', () => {
+  const vp768 = { viewportWidth: 1024, viewportHeight: 768 };
+
+  test('more room below: opens below, sized for below', () => {
+    // 300 above, 416 below, a 600 px panel.
+    const p = computeMenuPosition({ top: 312, bottom: 340, left: 100, right: 300 }, { width: 400, height: 600 }, vp768);
+    expect(p.placement).toBe('below');
+    expect(p.top).toBe(344);
+    expect(p.maxHeight).toBe(768 - 8 - 344);
+  });
+
+  test('more room above: opens above, sized for above, and never covers the trigger', () => {
+    // The chip at y=420 of 1024x768: 408 above, 320 below.
+    const p = computeMenuPosition({ top: 420, bottom: 448, left: 100, right: 300 }, { width: 400, height: 600 }, vp768);
+    expect(p.placement).toBe('above');
+    expect(p.maxHeight).toBe(420 - 4 - 8);
+    expect(p.top + Math.min(600, p.maxHeight)).toBeLessThanOrEqual(420);
+  });
+});

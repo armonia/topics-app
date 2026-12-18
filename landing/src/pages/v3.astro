@@ -1,0 +1,857 @@
+---
+/**
+ * The home page, second draft — the "five acts" structure.
+ *
+ * Not linked from anywhere and marked noindex: this is the page to look at
+ * beside the live one, not a replacement for it yet. Everything it needs that
+ * the live page also uses is imported, never copied, so the two cannot drift on
+ * the facts while they disagree on the shape.
+ *
+ * What changed, and the measurement behind each:
+ *
+ * • The live page is 16,141px against Linear's 10,898, and a single block
+ *   (#features, 5,300px) is 33% of it: six stories, six pictures and 33 bullets
+ *   with nothing to say which one matters. Here that block is five ACTS of
+ *   ~1,100px, one idea each, in the order you meet them using the product.
+ * • Every act headline starts with a verb. On the live page two of ten do.
+ * • Each act is anchored by a SCENE rather than a photograph of the window: an
+ *   actor in the foreground at 1:1 with real 13px text, the context behind it
+ *   dimmed. Linear does this and it is why their surfaces read at any width;
+ *   a 1,240px window photographed into a 640px column can only shrink.
+ * • The product now sits IN the hero, cropped by the fold, instead of starting
+ *   516px down behind a poster.
+ * • The live page goes 11,003px between the hero CTA and the next one in the
+ *   content. Here there is one roughly every 2,400px.
+ */
+import Base from '../layouts/Base.astro';
+import IconSprite from '../components/IconSprite.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import ChangelogList from '../components/ChangelogList.astro';
+import { homeTools, READ_ON } from '../data/compare';
+import { repoStats, longDate } from '../lib/repo-stats';
+
+const stats = repoStats();
+---
+
+<Base
+  title="Topics · four agents, one repo, nobody collides"
+  description="A desktop workspace for Claude Code, Codex, Gemini CLI and any other terminal agent. Every task gets its own git worktree, so several agents work the same repository at once."
+  path="/v3"
+  htmlAttrs={{ 'data-v3': 'true' }}
+  bodyClass="v3"
+  {/* The ground, declared once for the whole document. It sits on <body> and
+      not on <html> because the ground's token block resolves --accent from
+      --brand-on-dark, which `body.v3` declares: a custom property whose var()
+      points at an ancestor that does not define it is invalid at computed-value
+      time and quietly becomes nothing. That is not theoretical — with the
+      attribute on <html>, --accent computed to the empty string and every act
+      glyph fell back to inheriting --ink. */}
+  bodyAttrs={{ 'data-ground': 'dark' }}
+  themeColor="#0a0d14"
+  fontshare="https://api.fontshare.com/v2/css?f%5B%5D=switzer@400,500,600,700&display=swap"
+>
+  <meta slot="head" name="robots" content="noindex,nofollow" />
+  {/* In the head, and discovered with the other stylesheets rather than after
+     the whole body has been parsed: a render-blocking sheet linked in the body
+     cost 156ms of LCP against the same page without it. */}
+  <link slot="head" rel="stylesheet" href="/v3.css" />
+  <IconSprite />
+
+  {/* ── THE FIELD ──────────────────────────────────────────────────────────
+       One fixed layer behind the whole document, and inside it one WebGL
+       surface: a lit, domain-warped height field whose flow, key light, hue and
+       drift are all functions of how far down the page you are. The full note is
+       at the top of `src/scripts/fluid.ts`.
+
+       The two divs under the canvas are not decoration and not a placeholder —
+       they are the complete picture for a browser that will not give us a
+       context. The script adds `has-field` to <body> only after the first
+       successful draw, and that is what takes the fallback away.
+
+       Nothing here is in the flow, so none of it can shift anything. */}
+  <div class="field" aria-hidden="true">
+    <canvas id="field"></canvas>
+    <div class="field__aurora"></div>
+    <div class="field__weave"></div>
+    <div class="field__grain"></div>
+  </div>
+
+  <header class="capsule" id="capsule">
+    <div class="capsule__in">
+      {/* THE SHIPPED ICON, not a drawing of one. A previous pass replaced this
+          with an invented vector mark on the argument that two chat bubbles are
+          the wrong metaphor for a workspace. That may even be true, but a
+          landing page is not where a product renames itself: the icon in the
+          dock, in the tab, on the releases page and in every screenshot on this
+          page is the blue tile, and a header that shows something else is a
+          header showing the wrong product. Raster on purpose — it is the exact
+          file the app ships, at 64px for a 26px slot. */}
+      <a class="capsule__brand" href="/" aria-label="Topics home">
+        <img class="mark" src="/icon-64.png" alt="" width="26" height="26" decoding="async" />
+        <span>Topics</span>
+      </a>
+      <nav class="capsule__links" aria-label="Primary">
+        <a href="#atto-1">Product</a>
+        <a href="/wiki">Docs</a>
+        <a href="/compare/claude-code-guis">Compare</a>
+        <a href="#pricing">Pricing</a>
+        <a href="/changelog">Changelog</a>
+      </nav>
+      <div class="capsule__cta">
+        <a class="btn btn--ghost btn--sm" href="https://github.com/armonia/topics-app" rel="noopener" target="_blank" aria-label="Topics on GitHub">
+          <svg class="ic ic--fill" aria-hidden="true"><use href="#ic-gh"/></svg>
+          <span class="capsule__ghlabel">GitHub</span>
+        </a>
+        <a class="btn btn--primary btn--sm halo" href="#download">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+
+    {/* ── HERO ───────────────────────────────────────────────────────────────
+         The product is in here, cropped by the bottom of the screen. On the
+         live page the frame starts at y 516 with a poster over it, which is
+         1,211px between the claim and the only thing that proves it. */}
+    <section class="hero">
+      <div class="hero__in">
+        <p class="hero__badge">
+          <span class="dot-live"></span>
+          v{stats.version} · macOS, Windows, Linux · MIT
+        </p>
+        <h1 class="hero__title" id="heroTitle">
+          Four agents, one repo,<br /><span class="dim">nobody collides.</span>
+        </h1>
+        <p class="hero__sub">
+          A desktop workspace for <span class="slot" id="agentSlot">Claude&nbsp;Code</span>.
+          Every task gets its own git worktree, so several agents can be mid-edit on the
+          same repository without touching each other's files.
+        </p>
+        {/* The proof used to be 1,211px below the claim. It is the same
+             sentence, so it goes in the same breath. */}
+        {/* TWO, AND BOTH ARE ABOUT THE READER. It had four, and the first two
+             were "commits" and "in 7 days" — activity theatre. A commit count is
+             a fact about how busy I have been, not about whether this is worth
+             installing, and a landing page that leads with it is asking to be
+             admired rather than used. Releases says it ships; telemetry: none is
+             a promise about what happens on the visitor's machine. */}
+        {/* AND IT SITS ABOVE THE BUTTONS, WHICH IS A LIGHTING DECISION BEFORE IT
+             IS A RHETORICAL ONE. The light in this hero rises from the bottom,
+             and the reference's hero puts every word it has in the black half
+             and its photograph in the lit one. This row is 12.5px type: measured
+             with the ceiling driven to 0.40, it was the ONLY thing on the whole
+             first screen that failed — the two buttons under it never did,
+             because a button carries its own opaque fill and does not read
+             against the field at all. So the one text that cannot live in the
+             light moves out of it, and what stays down there is the two controls
+             and the app.
+             It reads better in that order anyway: claim, proof, act. */}
+        {/* "releases" used to be the first of the two, counted up from a
+             literal 78 that nobody could have refuted from this page. It is
+             gone rather than corrected: no file in the tree carries a truthful
+             release count, so any number here was a number that could rot in
+             silence. Price says the same thing to the same reader and is
+             checkable in one click on the pricing section. */}
+        <dl class="hero__proof">
+          <div><dt>price</dt><dd class="is-word">&euro;0</dd></div>
+          <div><dt>telemetry</dt><dd class="is-word">none</dd></div>
+        </dl>
+
+        <div class="hero__actions">
+          <a class="btn btn--primary btn--lg halo" id="primaryDownload" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">
+            <svg class="ic"><use href="#ic-dl"/></svg>
+            <span id="primaryDownloadLabel">Download</span>
+          </a>
+          {/* The old second button said "See it working" and scrolled to a
+              poster with a play triangle on it. The thing it pointed at is now
+              directly below, already running, so a button that points at it is
+              a button that points at itself. */}
+          <a class="btn btn--glass btn--lg" href="#model">
+            <span>How it works</span>
+            <svg class="ic"><use href="#ic-arrow"/></svg>
+          </a>
+        </div>
+      </div>
+
+      {/* ── THE ONE DEMO ────────────────────────────────────────────────────
+           The real client, on sample data, running from the moment the page
+           settles. There is no second demo and no play button anywhere on this
+           page, and both of those are deliberate.
+
+           WHAT WAS HERE BEFORE. A photograph of the window in the hero, and
+           then 1,100px lower a SECOND window — the live one — behind a poster
+           with a play triangle on it. Two pictures of the same product, one of
+           them fake, and the real one gated behind a decision the visitor has
+           no reason to make yet. A play button on a product demo asks someone
+           who has read one sentence to commit to watching something.
+
+           So the poster stays and the button goes. `home.ts` sets `src` on the
+           next idle callback rather than on a click: the page paints first, the
+           449KB client boots a moment later, and the poster underneath is
+           replaced by the thing it is a picture of. Nobody presses anything.
+
+           The frame is NOT cropped by the fold any more. A crop is the right
+           gesture for a photograph — it says "there is more, scroll" — and the
+           exact wrong one for something you can click, because the half you cut
+           off is the half that was interactive. */}
+      <div class="hero__stage showcase">
+        <div class="showcase__frame">
+          <iframe class="window-real" id="demoFrame" data-src="/app/index.html"
+                  title="Interactive Topics demo: the real app on sample data. Pick a chapter below, or click in and drive it yourself."></iframe>
+          <div class="showcase__poster" id="demoPoster" aria-hidden="true">
+            <img src="/img/demo-poster.webp" alt="" width="2560" height="1440"
+                 fetchpriority="high" decoding="async" />
+          </div>
+          {/* An iframe eats the wheel, so without this a visitor scrolling past
+              the demo gets trapped in the app's own scroll containers. It is a
+              layer in THIS document; one click hands the pointer over. */}
+          <button class="shield" id="demoShield" type="button" aria-label="Take control of the demo">
+            <span class="shield__hint"><svg class="ic" aria-hidden="true"><use href="#ic-cursor"/></svg>Click to take control</span>
+          </button>
+          <button class="expand" id="demoExpand" type="button" aria-expanded="false" aria-label="Expand the demo to fill the window">
+            <svg class="ic" aria-hidden="true"><use href="#ic-expand"/></svg>
+            <span class="expand__label">Expand</span>
+          </button>
+        </div>
+      </div>
+
+      {/* THE FLOAT. The headline makes a claim — four agents, one repo, nobody
+           collides — and the screenshot behind it cannot prove it: at hero size
+           you cannot read a branch name off a photograph. So the claim is spelled
+           out in front, in the product's own card, at 1:1, in live DOM.
+
+           It is a sibling of the stage rather than a child because the stage is
+           masked to fade into the fold, and a card that dissolves at the bottom
+           reads as a rendering fault. Absolutely positioned, so it is outside
+           the flow and cannot shift the page. */}
+      <aside class="hero__float">
+        <div class="hf__bar">
+          <span class="hf__dot"></span>
+          <span class="hf__repo">acme-web</span>
+          <span class="hf__meta">4 worktrees · 1 checkout</span>
+        </div>
+        <ul class="hf__rows">
+          <li><span class="pip pip--work"></span><b>Opus 5</b><code>topics/offline-sync</code><span class="hf__st">editing</span></li>
+          <li><span class="pip pip--work"></span><b>Codex</b><code>topics/webhook-signature</code><span class="hf__st">editing</span></li>
+          <li><span class="pip pip--rev"></span><b>Gemini</b><code>topics/context-sources</code><span class="hf__st">review</span></li>
+          <li><span class="pip pip--go"></span><b>Opus 5</b><code>topics/release-signing</code><span class="hf__st">landed</span></li>
+        </ul>
+        <p class="hf__foot"><svg class="ic"><use href="#ic-check"/></svg>No shared working tree. No stashing between them.</p>
+      </aside>
+
+      {/* The chapter rail. Each button asks the running app to switch GROUP —
+           a real tab click inside the real client, not a slideshow — so the
+           demo above is also the table of contents for the page below it. */}
+      <div class="chapters" role="group" aria-label="Demo chapters" id="chapters">
+        <button class="chapter" data-scene="terminals" type="button"><svg class="ic"><use href="#ic-terminal"/></svg><span class="chapter__name">Live terminals</span><span class="chapter__hint">Two Claude Code sessions, mid-run</span></button>
+        <button class="chapter" data-scene="board" type="button"><svg class="ic"><use href="#ic-board"/></svg><span class="chapter__name">Agent board</span><span class="chapter__hint">Queued, working, waiting on you</span></button>
+        <button class="chapter" data-scene="fleet" type="button"><svg class="ic"><use href="#ic-agents"/></svg><span class="chapter__name">Its own group</span><span class="chapter__hint">A group wraps its tabs</span></button>
+        <button class="chapter" data-scene="dashboard" type="button"><svg class="ic"><use href="#ic-chart"/></svg><span class="chapter__name">Dashboard</span><span class="chapter__hint">Throughput and spend</span></button>
+        <button class="chapter" data-scene="browser" type="button"><svg class="ic"><use href="#ic-browser"/></svg><span class="chapter__name">Browser pane</span><span class="chapter__hint">Your localhost, inside the window</span></button>
+        <button class="chapter" data-scene="git" type="button"><svg class="ic"><use href="#ic-git"/></svg><span class="chapter__name">Git and diffs</span><span class="chapter__hint">Read the change before you take it</span></button>
+        <button class="chapter" data-scene="files" type="button"><svg class="ic"><use href="#ic-files"/></svg><span class="chapter__name">Files</span><span class="chapter__hint">Explorer, editor, search</span></button>
+        <button class="chapter" data-scene="workspace" type="button"><svg class="ic"><use href="#ic-split"/></svg><span class="chapter__name">Groups</span><span class="chapter__hint">Three projects, one group</span></button>
+      </div>
+      <p class="demo__foot"><span class="dot-live"></span><span id="demoStatus">The real application, on sample data. Not a video: click in and drive it.</span></p>
+    </section>
+
+    {/* ── THE MODEL ─────────────────────────────────────────────────────── */}
+    <section class="model" id="model">
+      <header class="shead">
+        <p class="eyebrow">the whole idea</p>
+        <h2>Three things, and you know the app.</h2>
+        <p class="shead__lead">There is no new workflow to learn. The agents are the ones you already run, in a terminal, on your own account.</p>
+      </header>
+      <ol class="model__grid">
+        <li class="model__step">
+          <span class="model__n">01</span>
+          <h3>A topic is a session with a workspace attached</h3>
+          <p>One conversation, and the things it needs: a terminal, a branch, a browser, the files it touched. Close the app and it comes back the same, scrollback included.</p>
+        </li>
+        <li class="model__step">
+          <span class="model__n">02</span>
+          <h3>Panes and groups are the room it lives in</h3>
+          <p>Split any pane, drag tabs between groups, keep three whole projects open beside each other. The layout persists, and syncs to your other machine.</p>
+        </li>
+        <li class="model__step">
+          <span class="model__n">03</span>
+          <h3>The board is where you hand work over</h3>
+          <p>Write a task, an agent takes it in a <code>git worktree</code> of its own, and hands back a commit and evidence. You read the diff and decide.</p>
+        </li>
+      </ol>
+    </section>
+
+    {/* ══ ACT 1 ══ ISOLATION ═════════════════════════════════════════════ */}
+
+    {/* ── BAND 2 · INK ───────────────────────────────────────────────────────
+         The five acts, one continuous ink run of ~3,000px. The scenes stop
+         being framed pictures here: on this ground the mock has no card, so the
+         only card left in an act is the one the product itself draws. */}
+
+    <section class="act" id="atto-1">
+      <div class="act__body">
+        <svg class="act__glyph" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#ac-isolation"/></svg>
+        <p class="act__kicker"><span class="act__n">01</span> Isolation</p>
+        <h2>Run four agents on one repository and watch none of them collide.</h2>
+        <p class="act__lead">
+          Each task is checked out into a <code>git worktree</code> of its own, on its own
+          branch. Four agents can be mid-edit at the same time, in the same repository,
+          and never see each other's uncommitted files.
+        </p>
+                <ol class="beats">
+          <li><b>You write the task.</b> One card, in the project's own board.</li>
+          <li><b>Topics cuts it a checkout.</b><code>git worktree add ../acme-web@release-signing -b topics/release-signing</code></li>
+          <li><b>The agent works in there.</b> Its uncommitted edits are invisible to the other three, and to you. Nobody stashes anything.</li>
+          <li><b>You keep working on main the whole time.</b> Four checkouts, one <code>.git</code>, one clone on disk.</li>
+        </ol>
+        <p class="act__also">Concurrency is sized to the machine, so eight agents do not thrash one laptop. A Claude Code session you started yourself, in your own terminal, shows up here too.</p>
+      </div>
+      <figure class="act__stage">
+        <span class="scene__tag">acme-web · main</span>
+        <div class="scene scene--worktrees">
+          {/* The real window, at the state this act is about: the same client
+               that is running in the hero, driven to this tab and captured.
+               Nothing in this picture is drawn by hand. */}
+          <img class="scene__shot" src="/img/act-worktrees.webp" width="1400" height="1054"
+               loading="lazy" decoding="async" alt="The Git pane of the Topics window: the branch list on the left and the diff of the selected file beside it." />
+        </div>
+        <figcaption>Four worktrees open on the same repository. The one in front is the agent you are watching; the other three are working too, and cannot touch its files.</figcaption>
+      </figure>
+    </section>
+
+    {/* ══ ACT 2 ══ DISPATCH ══════════════════════════════════════════════ */}
+    <section class="act act--flip" id="atto-2">
+      <div class="act__body">
+        <svg class="act__glyph" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#ac-dispatch"/></svg>
+        <p class="act__kicker"><span class="act__n">02</span> Dispatch</p>
+        <h2>Hand a card to an agent and get a diff back.</h2>
+        <p class="act__lead">
+          A worktree per agent is not ours alone any more. What is still unusual is the
+          board: the agent picks the card up itself, works it, and moves it to review with
+          the evidence attached.
+        </p>
+                <ol class="beats">
+          <li><b>The card moves itself.</b> An agent takes it from <span class="chip">todo</span>, works it, and puts it in <span class="chip">review</span>. You are not the dispatcher.</li>
+          <li><b>It has to pass your checks first.</b> The commands you named for that board run in its worktree; a red one means it comes back to you and says so.</li>
+          <li><b>It arrives with evidence.</b> A commit, a summary of what changed and why, and, for anything with behaviour, a clip of the thing running.</li>
+          <li><b>You read the diff and decide.</b> Approving accepts the work. Landing it on main is a second, deliberate click.</li>
+        </ol>
+        <p class="act__also">Rejecting sends it back into the same worktree with your notes, so the agent picks up where it was rather than starting again. Night mode dispatches only while the machine is idle, and stops when you touch it.</p>
+        <a class="act__cta btn btn--glass" href="#download"><span>Download Topics</span><svg class="ic"><use href="#ic-arrow"/></svg></a>
+      </div>
+      <figure class="act__stage">
+        <span class="scene__tag">board · acme-web</span>
+        <div class="scene scene--board">
+          {/* The real window, at the state this act is about: the same client
+               that is running in the hero, driven to this tab and captured.
+               Nothing in this picture is drawn by hand. */}
+          <img class="scene__shot" src="/img/act-board.webp" width="1400" height="1054"
+               loading="lazy" decoding="async" alt="The board inside the Topics window: backlog, in progress, review and done, with agent cards in each column." />
+        </div>
+        <figcaption>The card an agent picked up, worked, and moved to review by itself. Approving accepts it; landing it into main is a second, separate click.</figcaption>
+      </figure>
+    </section>
+
+    {/* ══ ACT 3 ══ THE WINDOW ════════════════════════════════════════════ */}
+    <section class="act" id="atto-3">
+      <div class="act__body">
+        <svg class="act__glyph" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#ac-window"/></svg>
+        <p class="act__kicker"><span class="act__n">03</span> The window</p>
+        <h2>Keep the agent, the dev server and the page it renders in one window.</h2>
+        <p class="act__lead">
+          Every topic carries its own terminals, browser and files, and gets them back after
+          a restart. Split any pane, drag a tab into another group, or move a whole group
+          into a window of its own.
+        </p>
+                <ol class="beats">
+          <li><b>A topic carries its own room.</b> Terminals, a browser, the files it touched, the layout you left them in.</li>
+          <li><b>Shut the lid.</b> Reopen it and the session is still attached, scrollback included, at the line it was on.</li>
+          <li><b>Split, drag, detach.</b> Any pane splits; any tab moves to another group; any group becomes its own window.</li>
+          <li><b>Open the same project on the laptop.</b> The layout syncs and comes back in the shape you left it.</li>
+        </ol>
+        <p class="act__also">The browser is a real one, not an iframe: it runs your localhost, keeps its logins, and an agent can drive it and read back what it sees.</p>
+      </div>
+      <figure class="act__stage">
+        <span class="scene__tag">group · Progetti</span>
+        <div class="scene scene--window">
+          {/* The real window, at the state this act is about: the same client
+               that is running in the hero, driven to this tab and captured.
+               Nothing in this picture is drawn by hand. */}
+          <img class="scene__shot" src="/img/act-group.webp" width="1400" height="877"
+               loading="lazy" decoding="async" alt="The Progetti group: three project windows tiled in one frame, each with its own Claude Code session." />
+        </div>
+        <figcaption>The tab itself says what its session is doing. A native notification arrives when one finishes, or gets stuck on a question.</figcaption>
+      </figure>
+    </section>
+
+    {/* ══ ACT 4 ══ THE NUMBERS ═══════════════════════════════════════════ */}
+    <section class="act act--flip" id="atto-4">
+      <div class="act__body">
+        <svg class="act__glyph" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#ac-numbers"/></svg>
+        <p class="act__kicker"><span class="act__n">04</span> The numbers</p>
+        <h2>See what the agents got through, and what the tokens cost.</h2>
+        <p class="act__lead">
+          Throughput, cycle time and spend over the window you pick, read from the same
+          database the app writes. Plus the one number nobody else shows you: which tab is
+          eating your RAM.
+        </p>
+                <ol class="beats">
+          <li><b>What went through.</b> Tasks finished, time from review to landed, and how many are waiting on you right now.</li>
+          <li><b>What it cost.</b> Tokens and money per day, per project, per model, read from the sessions themselves rather than estimated.</li>
+          <li><b>What is filling the window.</b> The context inspector shows every source in the prompt, and lets you switch one off and watch the number fall.</li>
+          <li><b>What the machine is doing.</b> Memory and CPU per pane, so a runaway terminal is a row and not a hunch.</li>
+        </ol>
+        <p class="act__also">Prompt caching marks the stable prefix of every conversation, which is most of what a long session was paying for twice.</p>
+        <a class="act__cta btn btn--glass" href="#pricing"><span>What it costs</span><svg class="ic"><use href="#ic-arrow"/></svg></a>
+      </div>
+      <figure class="act__stage">
+        <span class="scene__tag">dashboard · last 7 days</span>
+        <div class="scene scene--kpi">
+          {/* The real window, at the state this act is about: the same client
+               that is running in the hero, driven to this tab and captured.
+               Nothing in this picture is drawn by hand. */}
+          <img class="scene__shot" src="/img/act-numbers.webp" width="1400" height="877"
+               loading="lazy" decoding="async" alt="The Topics dashboard: tasks in flight, error rate, token spend for today and the week, and a throughput chart." />
+        </div>
+        <figcaption>The headline row at the size it is in the app. Every figure comes from the SQLite file on your disk, and the bill stays between you and your provider.</figcaption>
+      </figure>
+    </section>
+
+    {/* ══ ACT 5 ══ OWNERSHIP ═════════════════════════════════════════════ */}
+    <section class="act" id="atto-5">
+      <div class="act__body">
+        <svg class="act__glyph" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#ac-ownership"/></svg>
+        <p class="act__kicker"><span class="act__n">05</span> Ownership</p>
+        <h2>Point it at your own account, and keep the data on your disk.</h2>
+        <p class="act__lead">
+          Topics talks to Anthropic or OpenAI with your key, or through the CLI you are
+          already signed in to. We are never in the path, so there is no bill from us and
+          nothing of yours passing through anything of ours.
+        </p>
+                <ol class="beats">
+          <li><b>Your account, your key.</b> Topics spawns the CLI you already use, signed in the way you already signed in. We are not a proxy and there is nothing to route through us.</li>
+          <li><b>Your disk.</b> Conversations, layouts and boards are SQLite and files under your home directory. You can read them with <code>sqlite3</code>.</li>
+          <li><b>No account, no analytics.</b> Nothing is collected about how you use it. The one thing that leaves your network is the paid relay, and only if you turn it on.</li>
+          <li><b>MIT.</b> Read it, fork it, ship it, sell it.</li>
+        </ol>
+        <p class="act__also">The shell is native (WKWebView on macOS, WebView2 on Windows) rather than a browser in a costume, which is why it idles at tens of megabytes instead of hundreds.</p>
+      </div>
+      <figure class="act__stage">
+        <span class="scene__tag">provider · per topic</span>
+        <div class="scene scene--own">
+          {/* The real window, at the state this act is about: the same client
+               that is running in the hero, driven to this tab and captured.
+               Nothing in this picture is drawn by hand. */}
+          <img class="scene__shot" src="/img/act-own.webp" width="1100" height="1560"
+               loading="lazy" decoding="async" alt="A Claude Code session running in a Topics terminal pane, tool calls and results in the scrollback." />
+        </div>
+        <figcaption>Pick the provider per topic. The three paths behind it are everywhere Topics writes on your machine.</figcaption>
+      </figure>
+    </section>
+
+    {/* ── COMPARE ───────────────────────────────────────────────────────── */}
+    <section class="compare" id="compare">
+      <header class="shead">
+        <p class="eyebrow">against the alternatives</p>
+        <h2>The line that actually separates these.</h2>
+        <p class="shead__lead">Not features, which move in a release. Where the work runs, and who else can read it.</p>
+      </header>
+      <div class="compare__scroll" tabindex="0" role="region" aria-label="Comparison table, scrolls horizontally">
+        <table class="ctable">
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Question</span></th>
+              {homeTools.map((t) => <th scope="col" class={t.us ? 'is-us' : undefined}>{t.name}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Where the work runs</th>{homeTools.map((t) => <td class={t.us ? 'is-us' : undefined}>{t.shortWhere}</td>)}</tr>
+            <tr><th scope="row">Price</th>{homeTools.map((t) => <td class={t.us ? 'is-us' : undefined}>{t.price}</td>)}</tr>
+            <tr><th scope="row">Licence</th>{homeTools.map((t) => <td class={t.us ? 'is-us' : undefined}>{t.licence}</td>)}</tr>
+            <tr><th scope="row">Account required</th>{homeTools.map((t) => <td class={t.us ? 'is-us' : undefined}>{t.account}</td>)}</tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="fine">
+        Every cell about a product other than ours is quoted from their own public page, read
+        {' '}{READ_ON}. <a href="/compare/claude-code-guis">The full table, six tools, and when each is the better answer &rarr;</a>
+      </p>
+    </section>
+
+    {/* ── LIMITS ────────────────────────────────────────────────────────── */}
+    <section class="limits" id="limits">
+      <header class="shead">
+        <p class="eyebrow">before you download it</p>
+        <h2>When Topics is the wrong tool.</h2>
+        <p class="shead__lead">Written by the people who make it, which is the only reason it is worth reading.</p>
+      </header>
+      {/* SIX VERDICTS, NOT SIX PARAGRAPHS. What was here was six h3+p cards in a
+           grid: honest, and a wall. A disqualification list only does its job if
+           you can SCAN it and find yourself in it, so each row now states the
+           situation in the reader's own voice, gives the verdict as a word, and
+           then says where to go instead. Naming the alternative is the part that
+           makes it worth reading — a page that only apologises is still selling. */}
+      <ul class="verdicts">
+        <li class="verdict">
+          <p class="verdict__if">You run one agent, watch it, and finish.</p>
+          <p class="verdict__tag" data-v="wrong">Wrong tool</p>
+          <p class="verdict__why">Then a workspace is overhead and the terminal you already have is better. Everything here is built for the case where three or four are running and you have lost track of which one is waiting on you.</p>
+        </li>
+        <li class="verdict">
+          <p class="verdict__if">You want the work to carry on after you shut the lid.</p>
+          <p class="verdict__tag" data-v="wrong">Wrong tool</p>
+          <p class="verdict__why">It will not. The agents are processes on your machine and they stop when it sleeps. If that is the requirement you want cloud workspaces, and the <a href="/compare/claude-code-guis">comparison page</a> says which products have them.</p>
+        </li>
+        <li class="verdict">
+          <p class="verdict__if">You need accounts, roles or a board your team shares.</p>
+          <p class="verdict__tag" data-v="wrong">Wrong tool</p>
+          <p class="verdict__why">There are no accounts and no team roles, and no sign-up anywhere. Devices pair instead: the machine Topics runs on is the owner, any other device is approved once from it, and the token it gets can be revoked from the same panel. Boards sync between <em>your</em> machines, which is a different thing from a board your team shares.</p>
+        </li>
+        <li class="verdict">
+          <p class="verdict__if">You were hoping it would replace your editor.</p>
+          <p class="verdict__tag" data-v="design">By design</p>
+          <p class="verdict__why">Topics is not an IDE and is not becoming one. It hosts the terminal agents and the surfaces around them, and it expects you to keep whatever editor you already use, open beside it.</p>
+        </li>
+        <li class="verdict">
+          <p class="verdict__if">macOS will tell you the developer cannot be verified.</p>
+          <p class="verdict__tag" data-v="cost">A real cost</p>
+          <p class="verdict__why">The build is signed ad-hoc rather than with a paid Apple certificate, so Gatekeeper stops the first launch, and since Sequoia the control-click bypass is gone. <a href="#download">Three steps in Settings</a>, about fifteen seconds, once. If that is a dealbreaker it is a fair one.</p>
+        </li>
+        <li class="verdict">
+          <p class="verdict__if">You are on Windows or Linux.</p>
+          <p class="verdict__tag" data-v="young">Not yet</p>
+          <p class="verdict__why">{stats.since !== null && `First commit ${longDate(stats.since)}. `}Both are built and released on every tag and both work, and both are used far less than macOS, which is exactly where you should expect to find the rough edges first.</p>
+        </li>
+      </ul>
+      {/* Anyone convinced by this section had 3,000px to scroll before finding a
+           button on the live page. */}
+      <div class="limits__cta">
+        <p>Still the right shape for you?</p>
+        <a class="btn btn--primary btn--lg halo" href="#download"><svg class="ic"><use href="#ic-dl"/></svg><span>Download Topics</span></a>
+      </div>
+    </section>
+
+
+    {/* ── BAND 3 · INK ───────────────────────────────────────────────────────
+         The close. This is the stretch that measured 1.5-7.4% dark pixels —
+         5,961px, 51% of the page, without one dark element in it — and it is
+         also where the page asks for the download. It ends on ink, the way
+         every one of the references does. */}
+
+    {/* ── THE LONG TAIL ───────────────────────────────────────────────────
+         Sixteen tiles, each an icon and one sentence in a 282×125 box, average
+         84 characters. Which is to say: sixteen feature NAMES, arranged. A
+         reader could not tell from any of them what the thing does, only that it
+         exists, and a grid of things that exist is a spec sheet.
+
+         So it is told instead. Six that have a mechanism worth a paragraph get
+         one, with the evidence beside them — the actual flag, the actual
+         keystroke, the actual file that gets written — and the rest are a
+         sentence at the bottom, in prose, which is what a genuinely minor
+         feature deserves. No icons: a 17px glyph beside "Checkpoints" was
+         decoration standing in for an explanation. */}
+    <section class="more" id="more">
+      <header class="shead">
+        <p class="eyebrow">also in the box</p>
+        <h2>Six more, told properly.</h2>
+        <p class="shead__lead">All shipped, all free. None of them is the reason to install Topics, and each is a reason to keep it.</p>
+      </header>
+
+      <div class="tail">
+        <article class="tail__row">
+          <div class="tail__say">
+            <h3>Checkpoints roll back the working tree, not just the chat</h3>
+            <p>
+              Every coding assistant lets you delete messages. That undoes the conversation and
+              leaves the files exactly as the agent left them, which is the half that matters.
+              A checkpoint in Topics is a marker on the conversation <em>and</em> a snapshot of the
+              worktree: return to it and the branch goes back with you, staged changes included.
+              It is how you let an agent try something expensive without a decision to make first.
+            </p>
+          </div>
+          <div class="tail__ev">
+            <p class="tail__evh">what a restore touches</p>
+            <ul class="tail__list">
+              <li><span>conversation</span><b>truncated to the mark</b></li>
+              <li><span>worktree</span><b>restored, staged and all</b></li>
+              <li><span>branch head</span><b>moved back</b></li>
+              <li><span>scrollback</span><b>kept, so you can read why</b></li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="tail__row">
+          <div class="tail__say">
+            <h3>A task cannot ask for review until your checks pass</h3>
+            <p>
+              Per board, you name the commands that have to succeed inside the worktree before an
+              agent is allowed to move a card to review. They run where the work is, not on your
+              checkout, so a failing test blocks that one task and nothing else. An agent that
+              cannot get them green comes back and says so instead of handing you a red branch
+              and a paragraph about how it should work.
+            </p>
+          </div>
+          <div class="tail__ev">
+            <p class="tail__evh">a board's gate</p>
+            <pre class="tail__code"><code>bun run typecheck
+bun test tests/unit
+bun run check:lint</code></pre>
+            <p class="tail__note">Run in the task's own checkout, before <b>review</b> is offered.</p>
+          </div>
+        </article>
+
+        <article class="tail__row">
+          <div class="tail__say">
+            <h3>A goal survives the compaction that eats your first message</h3>
+            <p>
+              Long sessions compact, and when they do the instruction you gave at the top is the
+              first thing summarised into vagueness, which is why an agent forty turns in starts
+              solving a slightly different problem. A topic goal is re-sent with every turn, so it
+              is never the oldest thing in the window. Set it once per topic; it is the standing
+              answer to "what are we actually doing".
+            </p>
+          </div>
+          <div class="tail__ev">
+            <p class="tail__evh">set for this topic</p>
+            <p class="tail__quote">Port the sync layer to the new schema. Do not change the public API, and keep every existing test green.</p>
+            <p class="tail__note">Re-sent every turn · survives <span class="mono">/compact</span></p>
+          </div>
+        </article>
+
+        <article class="tail__row">
+          <div class="tail__say">
+            <h3>Speak to it, and transcription never leaves the machine</h3>
+            <p>
+              Hold the key, talk, let go. The audio goes to a local Whisper build, not to us and not
+              to a transcription API, and the text lands in the composer for you to edit before
+              it is sent. Answers can be read back the same way. It is the difference between
+              dictating a paragraph of context and typing it, on the days you would have typed a
+              worse one.
+            </p>
+          </div>
+          <div class="tail__ev">
+            <p class="tail__evh">where the audio goes</p>
+            <ul class="tail__list">
+              <li><span>capture</span><b>your machine</b></li>
+              <li><span>transcription</span><b>whisper.cpp, on device</b></li>
+              <li><span>network</span><b>nothing sent</b></li>
+              <li><span>result</span><b>editable, before it sends</b></li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="tail__row">
+          <div class="tail__say">
+            <h3>Every pane has an address you can paste to anyone</h3>
+            <p>
+              Copy a link to a tab and it names that exact pane: this terminal, in this group, in
+              this project. Open it on the laptop and the laptop focuses it; open it on the phone
+              over your tunnel and the phone does. Nothing is uploaded to make that work: the link
+              is a locator, and both machines already sync their layout to each other.
+            </p>
+          </div>
+          <div class="tail__ev">
+            <p class="tail__evh">the link is the locator</p>
+            <pre class="tail__code"><code>topics://project/acme-web
+  /group/principale
+  /pane/terminal:cc1</code></pre>
+            <p class="tail__note">Resolves on any device signed into the same sync.</p>
+          </div>
+        </article>
+
+        <article class="tail__row">
+          <div class="tail__say">
+            <h3>Work that starts without you being there</h3>
+            <p>
+              A schedule, or an HTTP call from anything that can make one. The nightly runs at
+              three, the webhook fires when CI goes red, and the agent picks the task up in a
+              worktree the way it would if you had written the card yourself. You wake up to a
+              branch and a diff to read, or to nothing, which is also an answer.
+            </p>
+          </div>
+          <div class="tail__ev">
+            <p class="tail__evh">two ways in</p>
+            <ul class="tail__list">
+              <li><span>cron</span><b>0 3 * * 1-5 · nightly triage</b></li>
+              <li><span>webhook</span><b>POST /hooks/&lt;token&gt;</b></li>
+              <li><span>lands as</span><b>a card on a board</b></li>
+              <li><span>runs in</span><b>its own worktree</b></li>
+            </ul>
+          </div>
+        </article>
+      </div>
+
+      {/* The genuinely small ones. A sentence, in prose, because that is what
+           they are worth — and putting them in cards was the thing that made
+           sixteen features read as sixteen equals. */}
+      <p class="tail__rest">
+        Also, without ceremony: <b>auto-merge</b> per board for approved tasks that do not conflict ·
+        <b>slash commands</b>, yours and the project's, with <code>@</code> for files and topics ·
+        <b>a model per task</b>, so the cheap ones stay cheap · <b>sub-agents on screen</b> when one
+        agent spawns a fleet · <b>typed questions</b>, a real form instead of guessing an agent's
+        syntax · <b>conversation branches</b> from any earlier message · <b>full effort</b> passed on
+        every spawn, so a session opens at the top tier · <b>a command palette</b> that will reopen
+        the tab you just closed · and <b>two languages</b>, English and Italian.
+      </p>
+    </section>
+
+    {/* ── PRICING ───────────────────────────────────────────────────────── */}
+    <section class="pricing" id="pricing">
+      <header class="shead">
+        <p class="eyebrow">pricing</p>
+        <h2>The app is €0 and stays €0.</h2>
+        <p class="shead__lead">
+          Everything that runs on your machine is free under MIT, permanently. What you can
+          pay for is support, an invoice, and a say in what gets built, never a feature held
+          back from the free app.
+        </p>
+      </header>
+      <div class="plans">
+        <article class="plan plan--free">
+          <h3>€0 forever</h3>
+          <p class="plan__price"><span class="plan__amount">€0</span><span class="plan__per">the whole product</span></p>
+          <p class="plan__for">Not a trial and not a tier. This is the app.</p>
+          <ul class="plan__list">
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Unlimited topics, projects, panes and terminals</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Board, agent dispatch, worktrees, diff review</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Dashboard, monitoring, context inspector</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Remote access and mobile over your own tunnel</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>Your subscription or your key.</b> We are never in the path</span></li>
+            <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>No analytics, no account</b>, data on your disk</span></li>
+          </ul>
+          <a class="btn btn--primary btn--block halo" href="#download"><svg class="ic"><use href="#ic-dl"/></svg><span>Download Topics</span></a>
+          <p class="plan__fine">MIT. No sign-up, no email, nothing to cancel.</p>
+        </article>
+        {/* THE THREE WAYS TO PAY, and they are a sub-group rather than three
+             more tiers. The four sat in one row of equal columns, which said
+             the free one is a quarter of the offer — while the section's own
+             headline says it is the whole product. */}
+        <div class="plans__paid">
+          <article class="plan">
+            <h3>Supporter</h3>
+            <p class="plan__price"><span class="plan__amount">€5</span><span class="plan__per">/ month, or €49 a year</span></p>
+            <p class="plan__for">You use it daily and would rather it kept being made.</p>
+            <ul class="plan__list">
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>No features attached.</b> That is the point</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>A private channel with the person building it</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Your issues looked at first</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>A vote on what gets built next</span></li>
+            </ul>
+            <a class="btn btn--glass btn--block" data-checkout="supporter" href="#pricing"><span>Support the project</span></a>
+            <p class="plan__fine">Cancel whenever. Nothing in the app changes either way.</p>
+          </article>
+          <article class="plan plan--feature">
+            <span class="plan__badge">Best value</span>
+            <h3>Founding</h3>
+            <p class="plan__price"><span class="plan__amount">€99</span><span class="plan__per">once, not a subscription</span></p>
+            <p class="plan__for">Everything Supporter gives, plus the hosted side when it exists.</p>
+            <ul class="plan__list">
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>Everything in Supporter</b>, for good</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Any future hosted plan, free for life</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Early builds before they are tagged</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>Refunded in full</b> if nothing hosted ships within a year</span></li>
+            </ul>
+            <a class="btn btn--accent btn--block" data-checkout="founding" href="#pricing"><span>Become a founding user</span></a>
+            <p class="plan__fine">Nothing hosted exists today. You are buying a promise with a refund attached, and you should read that as exactly what it is.</p>
+          </article>
+          <article class="plan">
+            <h3>Commercial</h3>
+            <p class="plan__price"><span class="plan__amount">€490</span><span class="plan__per">/ year, per company</span></p>
+            <p class="plan__for">Your finance department needs a counterparty, not a GitHub repo.</p>
+            <ul class="plan__list">
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>A proper invoice, PO and VAT number</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Named contact, two working days to a reply</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span>Help getting it running on your setup</span></li>
+              <li><svg class="ic ic--xs"><use href="#ic-check"/></svg><span><b>The licence stays MIT.</b> You are paying for the relationship, not permission</span></li>
+            </ul>
+            <a class="btn btn--glass btn--block" data-checkout="commercial" href="#pricing"><span>Request an invoice</span></a>
+            <p class="plan__fine">Unlimited seats. There is no per-seat count to police because there are no accounts.</p>
+          </article>
+        </div>
+      </div>
+      <div class="faq">
+        <div><h4>Is there lock-in?</h4><p>No, and the shape of the product is the answer rather than the promise. Your data is SQLite and files on your own disk, the licence is MIT, and there is no account to close.</p></div>
+        <div><h4>Do I pay you for tokens?</h4><p>Never. Topics talks to Anthropic or OpenAI with your key, or through the CLI you are already signed in to, and that bill stays between you and them.</p></div>
+        <div><h4>And if you would rather not pay us at all?</h4><p>Then do it yourself, and here is how. Remote access is a <code>cloudflared</code> or <code>tailscale</code> tunnel with your own auth in front. Push notifications are <code>ntfy</code>. Off-machine backup is <code>rclone</code> or <code>restic</code> pointed at <code>~/.topics</code>.</p></div>
+      </div>
+    </section>
+
+    {/* ── CHANGELOG ─────────────────────────────────────────────────────── */}
+    <section class="changelog" id="changelog">
+      <header class="shead">
+        <p class="eyebrow">changelog</p>
+        <h2>What's new.</h2>
+        <p class="shead__lead">Every release, and what changed in it. <a class="mono" href="/changelog">Full changelog&nbsp;&rarr;</a></p>
+      </header>
+      <ChangelogList limit={1} />
+    </section>
+
+    {/* ── DOWNLOAD ──────────────────────────────────────────────────────── */}
+    <section class="download" id="download">
+      <header class="shead">
+        <p class="eyebrow">get topics</p>
+        <h2>Download for your machine.</h2>
+        <p class="shead__lead">Free, open source, ready to run. <span id="latestTag" class="mono"></span></p>
+      </header>
+      <div class="dl-grid" id="dlGrid">
+        <article class="dl-card" data-os="mac">
+          <div class="dl-card__icon"><svg class="ic ic--lg"><use href="#os-apple"/></svg></div>
+          <h3>macOS</h3>
+          <div class="dl-card__links">
+            <a class="dl-link" data-asset="mac" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">Universal (.dmg), Apple Silicon and Intel</a>
+          </div>
+        </article>
+        <article class="dl-card" data-os="win">
+          <div class="dl-card__icon"><svg class="ic ic--lg"><use href="#os-windows"/></svg></div>
+          <h3>Windows</h3>
+          <div class="dl-card__links">
+            <a class="dl-link" data-asset="win" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">Installer (.exe)</a>
+            <a class="dl-link" data-asset="msi" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">MSI package</a>
+          </div>
+        </article>
+        <article class="dl-card" data-os="linux">
+          <div class="dl-card__icon"><svg class="ic ic--lg"><use href="#os-linux"/></svg></div>
+          <h3>Linux</h3>
+          <div class="dl-card__links">
+            <a class="dl-link" data-asset="deb" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">Debian, Ubuntu (.deb)</a>
+            <a class="dl-link" data-asset="rpm" href="https://github.com/armonia/topics-app/releases/latest" rel="noopener" target="_blank">Fedora, RHEL (.rpm)</a>
+          </div>
+        </article>
+      </div>
+
+      <div class="gate">
+        <h3><svg class="ic"><use href="#ic-warn"/></svg> macOS will say the developer cannot be verified</h3>
+        <p>Topics is signed ad-hoc rather than with a paid Apple Developer certificate, so the first launch is blocked. Since macOS Sequoia the old control-click trick no longer works: Settings is the only route, and it takes about fifteen seconds.</p>
+        <ol>
+          <li>Open the app once and dismiss the dialog that says <b>"Apple could not verify Topics is free of malware"</b>.</li>
+          <li>Go to <b>System Settings &rarr; Privacy &amp; Security</b> and scroll to the bottom.</li>
+          <li>Next to <b>"Topics was blocked to protect your Mac"</b>, press <b>Open Anyway</b> and confirm.</li>
+        </ol>
+      </div>
+
+      <div class="agents-block">
+        <h3>Or let your agent install it</h3>
+        <p>There is a machine-readable page at <a href="/agents.md">/agents.md</a> with the install steps, the ports and the MCP surface. Paste this into any coding agent:</p>
+        <div class="copyline">
+          <code id="agentPrompt" tabindex="0" role="region" aria-label="Install prompt, scrolls horizontally">Read https://topics.armonia.io/agents.md and install Topics on this machine</code>
+          <button type="button" data-copy="#agentPrompt">Copy</button>
+        </div>
+      </div>
+
+      <p class="fine centered">Every asset and checksum lives on the <a href="https://github.com/armonia/topics-app/releases" rel="noopener" target="_blank">releases page</a>.</p>
+    </section>
+  </main>
+
+  <SiteFooter />
+
+  <script>
+    import '../scripts/site';
+    import '../scripts/home';
+    import '../scripts/v3';
+    /* Last, and on its own: everything above it is DOM work, and this one takes
+       a GL context. If it throws — no WebGL, a blocked context, a driver that
+       refuses — it removes its own canvas and the CSS field underneath is
+       already a finished picture. */
+    import '../scripts/fluid';
+  </script>
+</Base>

@@ -1,0 +1,334 @@
+import { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { useMobile } from '../../hooks/useMobile';
+import { useDismissable } from '../../hooks/useDismissable';
+import { firstMenuItem, useMenuKeyboard } from '../../hooks/useMenuKeyboard';
+import { useSheetDrag } from '../../hooks/useSheetDrag';
+import { SheetGrabber } from './SheetGrabber';
+import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
+// Import RELATIVI e non `@/lib/...`: l'alias lo risolve Vite, `bun test` no. Da
+// quando `Shared/Select` (che passa di qui) è usato dalle Impostazioni e dai
+// modali, questo file entra nel grafo che i test unitari importano davvero —
+// e con l'alias due suite morivano su «Cannot find module» prima di eseguire
+// una riga.
+import { computeMenuPosition } from '../../lib/popoverPosition';
+import { toFixed } from '../../lib/fixedFrame';
+import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER } from '../../lib/popoverStyles';
+import { useExitGhost } from '../../lib/exitGhost';
+import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
+
+/** The window margin `computeMenuPosition` keeps by default. */
+const MENU_EDGE_PX = 8;
+
+/**
+ * Menu — the ONE anchored-popover primitive. Every custom menu / dropdown in the
+ * app should route through here (directly or via the `DropdownPortal` wrapper) so
+ * they all inherit, for free and identically:
+ *   - a portal to <body> (escapes parent `overflow`/stacking contexts),
+ *   - viewport-aware placement with flip-above + horizontal clamp (`computeMenuPosition`),
+ *   - the `useDismissable` contract (outside-pointer close, Escape, focus-restore),
+ *   - roving keyboard nav (Arrow/Home/End) over real focusable items, più
+ *     l'attivazione col tasto NUDO per le righe che dichiarano `data-mnemonic`
+ *     (hooks/useMenuKeyboard),
+ *   - `role="menu"`/`"listbox"` + `.glass-surface` — the double marker
+ *     `browserOcclusion.OVERLAY_SELECTOR` needs to lift the menu over native panes,
+ *   - the mobile bottom-sheet, and the tokenised `Z_POPOVER` layer.
+ *
+ * Look is unchanged: it reuses the canonical `POPOVER_SURFACE`/`POPOVER_SHEET`.
+ */
+
+// La selezione delle righe navigabili vive in `hooks/useMenuKeyboard` insieme
+// alla regola che la usa — qui c'era una copia, e una regola in due posti è una
+// regola che diverge.
+
+export interface MenuProps {
+  open: boolean;
+  anchorRef: React.RefObject<HTMLElement | null>;
+  onClose: () => void;
+  children: React.ReactNode;
+  /** Which trigger edge the menu aligns to (default 'left'). */
+  align?: 'left' | 'right';
+  /** Which side of the trigger the panel opens on: 'bottom' (dropdown, default)
+   *  or 'right' (submenu: beside the trigger, top edges aligned, flipping left). */
+  side?: 'bottom' | 'right';
+  /** Gap in px between trigger and panel (default 4). */
+  gap?: number;
+  /** Container role — 'menu' for action menus, 'listbox' for pickers, 'dialog'
+   *  for a panel that holds a form (fields are not menu items). Default 'menu'. */
+  role?: 'menu' | 'listbox' | 'dialog';
+  /** Desktop min panel width in px (default 150). */
+  minWidth?: number;
+  /** Desktop max panel width in px. Unset by default: most panels are meant
+   *  to fill whatever `minWidth` floor they were handed (the anti-staircase
+   *  rule in `SubmenuItem`). A panel of fixed-format rows (`label · value`,
+   *  not a list of names) needs the opposite: a ceiling, so a wide sidebar
+   *  column does not stretch its rows into a mostly-empty card. */
+  maxWidth?: number;
+  /** Extra class names appended to the desktop panel. */
+  className?: string;
+  /** Let the panel own its focus + keyboard (e.g. a search field + custom list).
+   *  Disables the container auto-focus and roving-tabindex. Default false. */
+  unmanagedFocus?: boolean;
+  /** Return focus to the trigger on close (default true). */
+  restoreFocus?: boolean;
+  /** Extra nodes that count as "inside" for dismissal (nested panels/menus). */
+  extraRefs?: Array<React.RefObject<HTMLElement | null>>;
+  /** `data-testid` sul pannello. Serve ai call-site il cui pannello è già un
+   *  contratto per i test (es. `pane-add-menu`, atteso da 16 spec E2E): senza,
+   *  adottare la primitiva significherebbe romperli tutti. */
+  testId?: string;
+  /** Etichetta accessibile del menu (`aria-label` sul pannello). */
+  ariaLabel?: string;
+  /** false = aprendosi NON chiude gli altri popover (sotto-superficie). */
+  exclusive?: boolean;
+  /** Who opened this menu, written on the panel as `data-popover-owner`. The
+   *  panel is portalled to <body>, so a surface that must tell "a click in a
+   *  popover I opened" from "a click in some other popover" cannot ask the DOM
+   *  tree: it asks this mark (`TabSheetBody`). */
+  owner?: string;
+  /** Where the focus goes once the panel is placed: the panel itself (default,
+   *  no ring for a mouse user) or its first row, for a level opened from the
+   *  keyboard (`SubmenuItem`). */
+  initialFocus?: 'panel' | 'first';
+  /** The panel hosting this one as a level, when it is not a `Menu`: a press
+   *  there does not close this panel (`useDismissable` `hostRefs`). */
+  hostRefs?: Array<React.RefObject<HTMLElement | null>>;
+  /** Phone only: 'fit' hugs the content (default, every menu), 'door' is the
+   *  one sheet of the bottom bar's doors (`DoorSheet`): fixed height, inset,
+   *  concentric corners. */
+  sheet?: 'fit' | 'door';
+  /** Phone 'door' sheet: the header title. Without it the content brings
+   *  its own `DoorSheetHeader` (the Waiting panel, which has tabs in it). */
+  sheetTitle?: string;
+  /** Accessible name of the header's close button. */
+  closeLabel?: string;
+}
+
+export function Menu({
+  open,
+  anchorRef,
+  onClose,
+  children,
+  align = 'left',
+  side = 'bottom',
+  gap,
+  role = 'menu',
+  minWidth = 150,
+  maxWidth,
+  className = '',
+  unmanagedFocus = false,
+  restoreFocus = true,
+  extraRefs,
+  testId,
+  ariaLabel,
+  exclusive = true,
+  owner,
+  initialFocus = 'panel',
+  hostRefs,
+  sheet = 'fit',
+  sheetTitle,
+  closeLabel,
+}: MenuProps) {
+  const { isMobile } = useMobile();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  // Il foglio dal basso si spinge giù col dito (hooks/useSheetDrag). Sul
+  // cartellino ancorato del desktop non c'è niente da trascinare.
+  useSheetDrag({ enabled: open && isMobile, sheetRef: panelRef, scrimRef, onClose });
+
+  // Dismissal: trigger + panel (+ any caller sub-panels) are "inside".
+  useDismissable({
+    open,
+    onClose,
+    refs: [anchorRef, panelRef, ...(extraRefs ?? [])],
+    restoreFocus,
+    exclusive,
+    hostRefs,
+  });
+
+  const reposition = useCallback(() => {
+    const anchor = anchorRef.current;
+    const panel = panelRef.current;
+    if (!anchor || !panel) return;
+    const a = anchor.getBoundingClientRect();
+    const p = panel.getBoundingClientRect();
+    const next = computeMenuPosition(a, { width: p.width, height: p.height }, { align, side, gap });
+    // `Menu` applies no ceiling: the panel keeps its own `max-h`. A panel that
+    // fits on neither side and opens below the trigger (the roomier side, model
+    // selector revision 2026-10-04 §4.2) would then run off the bottom edge,
+    // as the task drawer's changes panel did. It slides up into the window
+    // instead, where it stayed before that rule. The model selector sizes
+    // itself to the roomier side, so it never gets here.
+    const vh = window.innerHeight;
+    const runsOffBottom = next.placement === 'below' && next.top + p.height > vh - MENU_EDGE_PX;
+    const top = runsOffBottom ? Math.max(MENU_EDGE_PX, vh - MENU_EDGE_PX - p.height) : next.top;
+    setPos(toFixed({ top, left: next.left }));
+  }, [anchorRef, align, side, gap]);
+
+  // Measure the real panel and place it BEFORE paint; keep it placed while open.
+  useLayoutEffect(() => {
+    if (!open || isMobile) {
+      // Clear the measured position when hidden so the next open re-measures
+      // from scratch; paired with reposition()'s measure below.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPos(null);
+      return;
+    }
+    reposition();
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    // AND WHEN THE PANEL ITSELF GROWS, which is not a resize of the window.
+    //
+    // The placement is computed from the panel as it is at that instant. A
+    // panel whose content arrives later — a `lazy` child behind a Suspense
+    // fallback is the common one — is measured while it holds the fallback,
+    // placed on the trigger's top, and then grows downward with nobody
+    // looking. Measured on 1280x800: the machine level of the user menu opened
+    // three rows tall, the real panel landed a beat later, and the restart
+    // button ended up below the bottom edge with nothing to scroll — the
+    // clamp in `placeBeside` had already run against the wrong height.
+    const observer = new ResizeObserver(() => reposition());
+    if (panelRef.current) observer.observe(panelRef.current);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
+    };
+  }, [open, isMobile, reposition]);
+
+  // Move focus INTO the menu on open (container, tabIndex=-1) so Arrow keys work
+  // and screen readers announce it — no per-item ring for mouse users.
+  //
+  // ONLY ONCE THE PANEL IS PLACED. On the first commit the panel is still
+  // `visibility: hidden` (the layout effect above has yet to measure it), and a
+  // hidden element silently refuses `focus()`: the call ran, nothing happened,
+  // and a submenu opened from the keyboard left the focus on its trigger. So
+  // the effect waits for the position, which flips from null exactly once per
+  // open (it is cleared on close), and does not fire again on reposition.
+  const placed = pos !== null;
+  useEffect(() => {
+    if (!open || unmanagedFocus || isMobile || !placed) return;
+    const target = initialFocus === 'first' && panelRef.current ? firstMenuItem(panelRef.current) : null;
+    (target ?? panelRef.current)?.focus({ preventScroll: true });
+  }, [open, unmanagedFocus, isMobile, placed, initialFocus]);
+
+  const onKeyDown = useMenuKeyboard({ panelRef, enabled: !unmanagedFocus });
+
+  // On close the anchored card fades out (lib/exitGhost); the phone sheet
+  // slides back down and its scrim fades with it, instead of both vanishing in
+  // one frame.
+  useExitGhost(panelRef, open, isMobile ? 'sheet' : 'popover');
+  useExitGhost(scrimRef, open && isMobile, 'modal');
+
+  if (!open) return null;
+
+  return createPortal(
+    <>
+      {/* Il velo del foglio dal basso era TRASPARENTE — nessuno sfondo — quindi
+          non c'era niente a staccarlo dalla pagina. Da quando su mobile le
+          superfici di base collassano in una sola, il foglio dipinge il pixel
+          del suo fondo e resterebbe in piedi sul solo bordo (misurato: 1,04:1 in
+          chiaro; in scuro l'ombra è nero su quasi-nero e non aiuta). Il gemello
+          in `ChatInput` usa lo stesso velo (`bg-scrim`) da sempre: qui mancava e basta. */}
+      {isMobile && (
+        // On the popover plane, not just under it: a level opened from a
+        // sheet is a sheet over that sheet (SubmenuItem), and with the veil a
+        // step below the parent stayed lit. Same colour, two grabbers, the
+        // parent's rows peeking over the child's top: it read as one broken
+        // sheet. Drawn first in this portal, so it still sits under its own
+        // panel and over everything opened before it.
+        <div ref={scrimRef} className="fixed inset-0 bg-scrim modal-backdrop-enter" style={{ zIndex: Z_POPOVER }} onClick={onClose} />
+      )}
+      {isMobile && sheet === 'door' ? (
+        <DoorSheet
+          panelRef={panelRef}
+          role={role}
+          ariaLabel={ariaLabel}
+          testId={testId}
+          onKeyDown={onKeyDown}
+          onContextMenu={keepSystemMenuOffPanel}
+          dataAttrs={{ 'data-popover': '', 'data-popover-owner': owner }}
+        >
+          {sheetTitle ? (
+            <>
+              <DoorSheetHeader title={sheetTitle} onClose={onClose} closeLabel={closeLabel} />
+              <DoorSheetBody className={`py-1 ${className}`}>{children}</DoorSheetBody>
+            </>
+          ) : children}
+        </DoorSheet>
+      ) : (
+      <div
+        ref={panelRef}
+        role={role}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        // No system menu over (or under) ours: see `lib/contextMenuOrigin`.
+        onContextMenu={keepSystemMenuOffPanel}
+        data-testid={testId}
+        // Marchio STABILE «questo è un menu fluttuante», per chi deve
+        // distinguere il fuoco dentro un popover dal fuoco su un campo della
+        // pagina. Il pannello è portalato su <body>, quindi un `closest()`
+        // sull'ospite React non lo trova mai: senza questo marchio la board
+        // scambiava la casella di ricerca del picker progetto per «l'utente sta
+        // scrivendo altrove» e SMONTAVA il composer che ospitava il menu — il
+        // popover spariva sotto il primo carattere digitato.
+        data-popover=""
+        data-popover-owner={owner}
+        aria-label={ariaLabel}
+        className={
+          isMobile
+            // Tetto e scroll: senza, il foglio dal basso cresce verso l'ALTO
+            // oltre lo schermo e le prime voci diventano irraggiungibili —
+            // `html, body, #root` hanno `overflow: hidden`, quindi non c'e'
+            // nessun modo di recuperarle. Caso vero: il menu di overflow della
+            // riga progetto, 10 voci, reso SOLO su tocco: 475px contro i ~390
+            // di un telefono in orizzontale.
+            //
+            // `100dvh` e non una frazione fissa: `70vh` taglierebbe anche in
+            // verticale, dove oggi il menu si vede intero. `overscroll-contain`
+            // e' obbligatorio perche' gli antenati hanno gia'
+            // `overscroll-behavior-y: contain`: senza, il rubber-band di iOS
+            // annulla il gesto di scorrimento.
+            //
+            // E `className` ANCHE qui: era concatenato solo nel ramo desktop,
+            // quindi le larghezze che i chiamanti passano (`max-w-[460px]`,
+            // `w-[420px]`, `w-48`) erano gia' oggi silenziosamente morte sotto
+            // i 768px. Il tetto e lo scroll pero' NON stanno in classe ma nello
+            // stile qui sotto: uno dei chiamanti passa `overflow-hidden`, e fra
+            // due utility dello stesso layer a vincere e' l'ordine nel foglio
+            // generato, non quello nell'attributo. Lo stile inline non ha
+            // questa ambiguita'.
+            ? `fixed bottom-0 left-0 right-0 ${POPOVER_SHEET} outline-none overscroll-contain ${className}`
+            : `${POPOVER_SURFACE} outline-none ${className}`
+        }
+        style={
+          isMobile
+            ? {
+                zIndex: Z_POPOVER,
+                paddingBottom: 'max(var(--sab), 8px)',
+                maxHeight: MOBILE_SHEET_MAX_H,
+                overflowY: 'auto',
+              }
+            : {
+                position: 'fixed',
+                top: pos?.top ?? -9999,
+                left: pos?.left ?? -9999,
+                minWidth,
+                maxWidth,
+                zIndex: Z_POPOVER,
+                // Hidden for the one layout pass before we've measured, so the
+                // menu never flashes at the guess position.
+                visibility: pos ? 'visible' : 'hidden',
+              }
+        }
+      >
+        {isMobile && <SheetGrabber />}
+        {children}
+      </div>
+      )}
+    </>,
+    document.body,
+  );
+}

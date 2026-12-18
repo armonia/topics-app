@@ -1,0 +1,400 @@
+/**
+ * THE PARTS OF A TAB THAT CARRY STATE: its one slot, the corner of its lead
+ * icon, and the label's tooltip.
+ *
+ * A tab is three zones (TABSLOT-01): lead icon, label, slot. Before, every
+ * signal sat in flow between the label and the edge (project marker, org
+ * badge, board counts, the spawned-browser globe, the cloud, console and
+ * download cues, the badge, the pin, the elapsed time, the loader, the freeze
+ * word), and each one that appeared or changed text squeezed and moved the
+ * label. On a busy project tab the label went to zero.
+ *
+ * Where each of them went:
+ *  · the SLOT (`TabSlot`): freeze, working, attention, by `tabSlotSignal`; on
+ *    hover or keyboard focus it becomes the one command, by `tabSlotCommand`;
+ *  · the CORNER of the lead icon (`ProjectTabLead`, `BrowserTabCornerMark`):
+ *    org sharing, a browser's kind or console errors, the project marker,
+ *    zero width;
+ *  · the TOOLTIP and the accessible name: pin, elapsed time, spawned browser,
+ *    cloud, the exact board counts.
+ *
+ * They live here and not in `PaneTabBar` because each one calls hooks, and the
+ * tab bar draws its tabs inside a `panes.map`.
+ */
+import { useState, type ReactNode } from 'react';
+import { BellRing, FolderTree } from 'lucide-react';
+import type { PaneType } from '../../types';
+import { tabSlotCommand, tabSlotSignal } from '../../lib/tabSlot';
+import { useT } from '../../hooks/useT';
+import { useChildRow, useTopicAtWork } from '../../state/childWork';
+import { loaderArcClass } from './loaderState';
+import { childBasis, runningLine, workLine } from '../../lib/workLine';
+import { usePanePendingStatus } from '../../contexts/PendingActionContext';
+import { PendingActionRing } from '../Shared/PendingActionRing';
+import { NotificationBadge } from '../Shared/NotificationBadge';
+import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
+import { ProjectFavicon } from '../Shared/ProjectFavicon';
+import { useProjectIcon } from '../Shared/projectIconStore';
+import { useSharedOrg } from '../../lib/projectSharingStore';
+import { SharedOrgBadge } from '../Shared/SharedOrgBadge';
+import type { SwapFreezeView } from '../../state/swapFreeze';
+import {
+  useTopicLoading, useProjectLoading,
+  useTerminalLoading, useBrowserLoading, useSessionActivity, useSubjectLastActivity, useProjectWorkStart,
+} from '../../state/signals';
+import { deriveSubjectTime, formatElapsedCompact } from '../../state/workLongevity';
+import { ensurePaneUsageFresh } from '../../lib/paneUsage';
+import { STATUS_LABEL } from '../../lib/board';
+import { ROW_ACTION_BOX, ROW_ACTION_GLYPH, ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
+import {
+  TopicStreamingSpinner, ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner,
+  SparkLoader, LoaderSlot,
+} from './StreamingIndicator';
+import { useBoardAttention, useBoardRunning, useBoardTabCounts } from './BoardTabCounts';
+
+/** The slot's width, in px. Fixed and always reserved (TABSLOT-02). */
+const SLOT_PX = 20;
+
+interface TabSlotProps {
+  paneId: string;
+  type: PaneType;
+  /** The tab's name, for the accessible names of its commands. */
+  label: string;
+  topicId?: string;
+  terminalSessionId?: string | null;
+  projectPath?: string;
+  /** The board this kanban tab counts, when it is a project board. */
+  boardProjectPath?: string;
+  freeze: SwapFreezeView | null;
+  /** Unread / awaiting count the host composed for this tab. */
+  attention: number;
+  /** Tooltip of the attention number (a project names its children). */
+  attentionTitle?: string;
+  onFill: boolean;
+  closable: boolean;
+  onClose: (paneId: string) => void;
+  /** The composer's stop for this chat (`useChat.stopSession` via the layout). */
+  onStop?: () => void;
+}
+
+/**
+ * The tab's last zone. Picks the per-type source of "working" (hooks cannot
+ * be called by type inside one component) and hands the answer to `SlotView`.
+ */
+export function TabSlot(props: TabSlotProps) {
+  if (props.type === 'chat') return <ChatSlot {...props} />;
+  if (props.type === 'project') return <ProjectSlot {...props} />;
+  if (props.type === 'terminal') return <TerminalSlot {...props} />;
+  if (props.type === 'browser') return <BrowserSlot {...props} />;
+  if (props.type === 'board' || props.type === 'kanban') return <BoardSlot {...props} />;
+  return <SlotView {...props} working={false} glyph={null} />;
+}
+
+function ChatSlot(props: TabSlotProps) {
+  const loading = useTopicLoading(props.topicId);
+  // At work: its turn or a job it left (attention), or agents of its own at work
+  // beneath it (a board agent's chat is idle in attention by rule 2, its agents are not).
+  const { atWork, agents } = useTopicAtWork(props.topicId);
+  // Parked on a question for the user: a bell on the tab face, not only in the tooltip.
+  const waiting = useSessionActivity(props.topicId ?? undefined)?.tier === 'input';
+  return (
+    <SlotView
+      {...props}
+      waiting={waiting}
+      working={atWork}
+      agents={agents}
+      canStop={loading && !!props.onStop}
+      glyph={<TopicStreamingSpinner topicId={props.topicId} onFill={props.onFill} />}
+    />
+  );
+}
+
+function ProjectSlot(props: TabSlotProps) {
+  // Not gated on the tab being open: the glyph is the same one the sidebar row draws.
+  const path = props.projectPath;
+  const loading = useProjectLoading(path);
+  return (
+    <SlotView
+      {...props}
+      working={loading}
+      glyph={<ProjectStreamingSpinner projectPath={path} onFill={props.onFill} />}
+    />
+  );
+}
+
+function TerminalSlot(props: TabSlotProps) {
+  const working = useTerminalLoading(props.terminalSessionId ?? undefined);
+  return <SlotView {...props} working={working} glyph={<TerminalStreamingSpinner sessionId={props.terminalSessionId ?? undefined} />} />;
+}
+
+function BrowserSlot(props: TabSlotProps) {
+  const working = useBrowserLoading(props.paneId);
+  return <SlotView {...props} working={working} glyph={<BrowserStreamingSpinner paneId={props.paneId} />} />;
+}
+
+/**
+ * A board says what asks for you (its lit cards: review, parked, a wait
+ * mid-turn, ATTN-16) as the number and what is being worked on (cards in
+ * progress) as the ring. The exact counts are in the tooltip: the slot has
+ * room for one number.
+ */
+function BoardSlot(props: TabSlotProps) {
+  const tr = useT();
+  const projectPath = props.type === 'kanban' ? props.boardProjectPath : undefined;
+  const counts = useBoardTabCounts(projectPath);
+  const lit = useBoardAttention(projectPath);
+  const inProgress = counts.find((c) => c.status === 'in_progress')?.n ?? 0;
+  const timeLeft = runningLine(tr, useBoardRunning(projectPath));
+  // The tooltip says what the NUMBER is made of: the same lit cards, by why
+  // they wait (steps included), then the cards in progress the ring stands for.
+  const summary = [
+    ...lit.groups.map((g) => tr(`attention.board.reason.${g.status}`, { n: g.count })),
+    ...(inProgress > 0 ? [`${STATUS_LABEL.in_progress}: ${inProgress}${timeLeft ? ` (${timeLeft})` : ''}`] : []),
+  ].join(' · ');
+  return (
+    <SlotView
+      {...props}
+      attention={lit.count}
+      attentionTitle={summary || undefined}
+      attentionTestId="tab-board-count-review"
+      working={inProgress > 0}
+      workingTestId="tab-board-count-in_progress"
+      workingCount={inProgress}
+      glyph={<LoaderSlot title={summary} />}
+    />
+  );
+}
+
+function SlotView({
+  paneId, type, label, freeze, attention, attentionTitle, onFill, closable, onClose, onStop,
+  working, agents = 0, canStop = false, waiting = false, glyph, attentionTestId, workingTestId, workingCount,
+}: TabSlotProps & {
+  working: boolean;
+  /** Agents at work for this tab's subject: the number in the ring when nothing asks for you. */
+  agents?: number;
+  canStop?: boolean;
+  /** Chat parked on a question for the user: the bell shows when nothing else takes the slot. */
+  waiting?: boolean;
+  /** The type's own loader, drawn when working and nothing asks for you. */
+  glyph: ReactNode;
+  attentionTestId?: string;
+  workingTestId?: string;
+  /** What the ring stands for when it is a count (board cards in progress). */
+  workingCount?: number;
+}) {
+  const tr = useT();
+  const pendingStatus = usePanePendingStatus(paneId);
+  const signal = tabSlotSignal({ frozen: !!freeze, working, attention, agents });
+  const command = tabSlotCommand({ canStop, closable, isProject: type === 'project' });
+  const display = signal.kind === 'working' || signal.kind === 'attention'
+    ? (signal.count > 99 ? '99+' : String(signal.count))
+    : '';
+
+  return (
+    // Divs, not spans, for every box around the signal: a text locator on the
+    // tab ("the span that reads 3") must find the number and nothing else.
+    <div className="tab-slot" data-testid="pane-tab-slot" data-signal={signal.kind} data-command={command ?? undefined}>
+      <div className="tab-slot-signal">
+        {signal.kind === 'freeze' && freeze && <SwapFreezeLabel freeze={freeze} variant="glyph" />}
+        {signal.kind === 'working' && signal.count === 0 && signal.agents === 0 && (
+          <div className="inline-flex" data-testid={workingTestId} data-count={workingCount}>{glyph}</div>
+        )}
+        {signal.kind === 'working' && signal.count === 0 && signal.agents > 0 && (
+          // THE RING AROUND THE AGENTS: how many work for this tab, in the
+          // loader's own ink, so it never reads as the number of what asks
+          // for you (that one is the text ink, and outranks it).
+          <div
+            className="relative inline-flex items-center justify-center"
+            style={{ width: SLOT_PX, height: SLOT_PX }}
+            data-loader-state="working"
+            data-testid="pane-tab-agents"
+            data-agents={signal.agents}
+            title={tr(signal.agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: signal.agents })}
+          >
+            <div className="absolute inset-0 flex">
+              <SparkLoader size={SLOT_PX} onFill={onFill} hollow />
+            </div>
+            <span
+              className={`relative ${signal.agents > 99 ? 'text-nano tracking-tight' : 'text-mini'} font-semibold leading-none tabular-nums cap-box ${loaderArcClass('working', onFill)}`}
+              aria-label={tr(signal.agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: signal.agents })}
+            >
+              {signal.agents > 99 ? '99+' : signal.agents}
+            </span>
+          </div>
+        )}
+        {signal.kind === 'working' && signal.count > 0 && (
+          // THE RING AROUND THE NUMBER: working and asking for you at once,
+          // in one slot. The same orbit as the loader, at the slot's size.
+          <div
+            className="relative inline-flex items-center justify-center"
+            style={{ width: SLOT_PX, height: SLOT_PX }}
+            data-loader-state="working"
+            data-testid={workingTestId}
+            data-count={workingCount}
+            title={attentionTitle}
+          >
+            {/* The orbit's own box is `relative`, and a class passed to it
+                cannot win over that: the wrapper takes it out of flow, or it
+                becomes a flex item squeezed beside the number. */}
+            <div className="absolute inset-0 flex">
+              <SparkLoader size={SLOT_PX} onFill={onFill} hollow />
+            </div>
+            <span
+              data-notification-count={display}
+              data-testid={attentionTestId}
+              // "99+" at the micro step is 20.1px, a hair wider than the ring:
+              // three figures drop to nano, as they do in the badge.
+              className={`relative ${display.length > 2 ? 'text-nano tracking-tight' : 'text-mini'} font-semibold leading-none tabular-nums cap-box ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text'}`}
+              aria-label={`${signal.count} unread`}
+            >
+              {display}
+            </span>
+          </div>
+        )}
+        {waiting && signal.kind === 'none' && (
+          <BellRing size={SLOT_PX - 4} className={onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} aria-label={tr('sidebar.state.needsYou')} data-testid="pane-tab-waiting" />
+        )}
+        {signal.kind === 'attention' && (
+          <NotificationBadge count={signal.count} variant={onFill ? 'onFill' : 'default'} title={attentionTitle} testId={attentionTestId} compact />
+        )}
+      </div>
+      {command && (
+        <div className="tab-slot-command" data-pending={pendingStatus ? 'true' : undefined}>
+          {command === 'stop' ? (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onStop?.(); }}
+              className={`${ROW_ACTION_BOX} tap-expand-y flex-shrink-0 inline-flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer`}
+              title={tr('tab.stopTurn')}
+              aria-label={tr('tab.stopTurnOn', { name: label })}
+              data-testid="pane-tab-stop"
+            >
+              {/* A filled square: the universal stop, told apart from the
+                  close ring by its shape at a glance. */}
+              <span className="bg-app-text rounded-[2px]" style={{ width: 8, height: 8 }} />
+            </button>
+          ) : (
+            <PendingActionRing
+              status={pendingStatus}
+              size={ROW_ACTION_GLYPH}
+              boxClassName={ROW_ACTION_BOX}
+              className="tap-expand-y"
+              testId="pane-tab-close"
+              onIdleClick={() => onClose(paneId)}
+              idleTitle={tr('tab.close')}
+              // The NAME, not the id. The prefix stays first because locators
+              // hook onto it and a spoken action comes before its subject.
+              idleAriaLabel={tr('tab.closeNamed', { name: label })}
+              pendingTitle={tr('tab.cancelClose')}
+              pendingAriaLabel={tr('tab.cancelClose')}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A project tab's lead icon, with its corner mark (TABSLOT-03, CHROME-14).
+ *
+ * A project with a shipped icon shows it, and the "this is a project" marker
+ * rides on its corner. Without one, the project-type glyph IS the lead icon,
+ * so the marker is always there and the box is always 14px: an icon that was
+ * zero wide until the probe answered moved the label when it did. The corner
+ * holds one mark at a time, and the org warning wins over the marker, because
+ * it is the one that says somebody else reads this session.
+ */
+export function ProjectTabLead({ path, onFill }: { path: string; onFill: boolean }) {
+  const tr = useT();
+  const { status } = useProjectIcon(path);
+  const org = useSharedOrg(path);
+  const ink = onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary';
+  const markerGlyph = (size: number) => <FolderTree size={size} />;
+  return (
+    <span className="relative flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
+      {status === 'none' ? (
+        <span className={`flex ${ink}`} data-testid="tab-project-marker" title={tr('tab.project')} aria-label={tr('tab.project')} role="img">
+          {markerGlyph(14)}
+        </span>
+      ) : (
+        <ProjectFavicon path={path} size={14} />
+      )}
+      {org ? (
+        <span className="tab-corner-mark bg-app-bg text-app-text-secondary ring-1 ring-app-bg">
+          <SharedOrgBadge path={path} size={8} />
+        </span>
+      ) : status !== 'none' && (
+        <span className="tab-corner-mark bg-app-bg text-app-text-secondary ring-1 ring-app-bg" data-testid="tab-project-marker" title={tr('tab.project')} aria-label={tr('tab.project')} role="img">
+          {markerGlyph(8)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The label: the only zone that flexes, with a floor of 56px (TABSLOT-01).
+ *
+ * Its tooltip now also carries what left the tab's face, the elapsed time
+ * above all. It is read when the pointer arrives rather than ticking on every
+ * tab: a clock nobody looks at is not worth a render every few seconds.
+ */
+export function TabLabel({
+  title, subjectId, projectPath, className, onClick, sheetDoor, children,
+}: {
+  title: string;
+  /** Chat topic or terminal session whose time the tooltip tells. */
+  subjectId?: string | null;
+  /** A closed project folder: the oldest turn still running inside. */
+  projectPath?: string;
+  className: string;
+  onClick?: (e: React.MouseEvent) => void;
+  sheetDoor?: boolean;
+  children: ReactNode;
+}) {
+  const tr = useT();
+  const activity = useSessionActivity(subjectId ?? undefined);
+  const lastActivityAt = useSubjectLastActivity(subjectId ?? undefined);
+  const projectStart = useProjectWorkStart(projectPath);
+  const [hoveredAt, setHoveredAt] = useState(0);
+  // A sub-agent's own tab: what is left of its work and what it weighs, from the rows its chat's strip shows.
+  const child = useChildRow(subjectId);
+  let elapsed = '';
+  if (hoveredAt > 0) {
+    if (projectStart) {
+      const label = formatElapsedCompact(hoveredAt - projectStart);
+      if (label) elapsed = tr('activity.runningFor', { label, approx: '' });
+    } else {
+      const time = deriveSubjectTime(activity, lastActivityAt, hoveredAt);
+      const label = time ? formatElapsedCompact(time.ms) : '';
+      if (time && label) {
+        elapsed = time.kind === 'working'
+          ? tr('activity.runningFor', { label, approx: time.approx ? tr('activity.atLeast') : '' })
+          : time.kind === 'waiting'
+            ? tr('activity.waitingFor', { label })
+            : tr('activity.finishedAgo', { label });
+      }
+    }
+  }
+  if (child && hoveredAt > 0) {
+    const line = workLine(tr, { basis: childBasis(child.estimateMs, child.estimateHistoryMs), elapsedMs: hoveredAt - Date.parse(child.startedAt), weight: child.weight });
+    if (line) elapsed = elapsed ? `${elapsed}\n${line}` : line;
+  }
+  return (
+    <span
+      // A stable anchor for whoever counts tabs from outside: layout
+      // utilities are shared with file-tree and git rows.
+      data-testid="pane-tab-label"
+      // One of the doors of the browser sheet: pressed while the sheet is
+      // open, it closes it instead of opening it again.
+      data-sheet-door={sheetDoor ? '' : undefined}
+      className={className}
+      onClick={onClick}
+      onMouseEnter={() => { ensurePaneUsageFresh(); setHoveredAt(Date.now()); }}
+      title={elapsed ? `${title}\n${elapsed}` : title}
+    >
+      {children}
+    </span>
+  );
+}

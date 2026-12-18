@@ -1,0 +1,7 @@
+{
+  "appFootprintMB": { "min": 619, "max": 745, "unit": "MB" },
+  "projects": { "min": 22, "max": 40, "unit": "projects" },
+  "sessions200ServerMB": { "min": 0, "max": 162, "unit": "MB" },
+  "sessions200WallSeconds": { "min": 0, "max": 5.7, "unit": "s" },
+  "perProjectMB": { "min": 0, "max": 0.08, "unit": "MB" }
+}

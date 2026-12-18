@@ -1,0 +1,94 @@
+/**
+ * WHERE THE WINDOW COMMANDS LAND, in numbers, so the row can make room for them.
+ *
+ * On Windows the three commands (close, minimise, maximise) are drawn INSIDE the
+ * Topics title wrapper, absolutely positioned (`WindowControls.tsx`, which is
+ * where the why lives). On the Mac the three traffic lights are NATIVE: AppKit
+ * draws them over the webview, and the Tauri shell pins their frames. Absolute
+ * and native both mean the same thing for layout: they reserve nothing, so the
+ * room they need has to be DECLARED here. A system font is not a layout
+ * contract: on Windows 11 (Segoe UI) the word measured narrower and the group
+ * ended flush against the chevron, two or three pixels apart (card 3198947b).
+ *
+ * The title is not a trigger any more on the desktop, so both sets of commands
+ * are permanently visible and the word sits to their RIGHT. What is declared is
+ * therefore an INSET on the title wrapper, one per system, because the two
+ * clusters are not the same width and the Windows cells are hit targets that
+ * must not shrink to match the Mac's dots.
+ *
+ * ONE SOURCE OF NUMBERS. Every figure below is derived from the few that
+ * describe the clusters; nothing is repeated as a literal. The Rust side has
+ * the same two numbers for the Mac (`LEFT_INSET` and `PITCH` in
+ * `desktop-tauri/src-tauri/src/lib.rs`, `apply_traffic_lights`): if one moves,
+ * the other must move with it, and the test in `WindowControls.test.tsx` pins
+ * the arithmetic so the class and the number cannot drift apart.
+ *
+ * The arithmetic, in coordinates local to the title wrapper (which is the
+ * positioning context of the group and starts at ROW_INSET from the window
+ * edge):
+ *
+ *     mac:      lights at window x=12, 52 wide
+ *               12 + 52 - ROW_INSET               =  58
+ *     windows:  cells at `left-[6px]`, 3 x 18 with 4 of air between them
+ *               6 + 54 + 8                        =  68
+ *
+ * The inset stops at the commands' edge. The one ROW_INSET of air after them
+ * belongs to what follows: the word's own margin while the word shows, the
+ * row's gap when it does not (`.sidebar-wordmark` in index.css), so the
+ * column's toggle never sits further than one step from the lights.
+ *
+ * The air between the commands and the word is ROW_INSET on purpose: it is the
+ * same step the search and add pair keeps at the other end of the row, so the
+ * chrome row has one rhythm from edge to edge.
+ */
+import { ROW_INSET } from '../selectionStyles';
+
+/** One macOS traffic light, a circle 12px across. */
+export const TRAFFIC_LIGHT_DOT_PX = 12;
+/** The air between two lights on macOS. */
+export const TRAFFIC_LIGHT_GAP_PX = 8;
+/** Close, minimise, maximise. */
+const CONTROLS = 3;
+/** The whole cluster of three lights: 3 x 12 + 2 x 8 = 52. */
+export const TRAFFIC_LIGHTS_WIDTH_PX =
+  TRAFFIC_LIGHT_DOT_PX * CONTROLS + TRAFFIC_LIGHT_GAP_PX * (CONTROLS - 1);
+/**
+ * Where the first light starts, in WINDOW coordinates. This mirrors the Rust
+ * constant `LEFT_INSET` in `desktop-tauri/src-tauri/src/lib.rs`
+ * (`apply_traffic_lights`): the shell pins the close button there, and the
+ * client has no way to read it back, so the number is repeated on purpose and
+ * this comment is the only link between the two.
+ */
+export const WINDOW_CONTROLS_INSET_PX = 12;
+
+/**
+ * The same numbers as classes, written out in full because Tailwind scans the
+ * SOURCE: a class assembled at runtime from the constants would never be
+ * generated. The test in `WindowControls.test.tsx` keeps each pair in step.
+ */
+export const TITLE_INSET_WITH_CONTROLS_MAC = 'pl-[58px]';
+export const TITLE_INSET_WITH_CONTROLS_WINDOWS = 'pl-[68px]';
+
+/**
+ * THE ROOM THE CONTENT KEEPS WHEN THE SIDEBAR IS AWAY, on the Mac only.
+ *
+ * With the sidebar collapsed the content's top bar becomes the window's top
+ * edge, and the native lights stay where they are: over its first 64 pixels.
+ * The bar therefore reserves the lights plus one ROW_INSET of air, in WINDOW
+ * coordinates this time: 12 + 52 + 6 = 70. The same air the title keeps on the
+ * other side of the same lights, so the word and the tab strip start the same
+ * distance from the cluster whichever of the two is under it.
+ */
+export const CONTENT_CHROME_INSET_PX =
+  WINDOW_CONTROLS_INSET_PX + TRAFFIC_LIGHTS_WIDTH_PX + ROW_INSET;
+
+/**
+ * The custom property that carries CONTENT_CHROME_INSET_PX from the root of the
+ * content (`#main-content`, App.tsx, which knows whether the sidebar is
+ * collapsed) to the one top bar that consumes it (the chrome row that owns the
+ * sidebar toggle, StandaloneChatGroup.tsx) and to the floating toggle shown
+ * when no pane is open. The transition that eases it lives in `index.css`
+ * (`.content-chrome-inset`), next to `.sidebar-transition`, because the two
+ * must run on the same clock.
+ */
+export const CONTENT_CHROME_INSET_PROPERTY = '--content-chrome-inset';

@@ -1,0 +1,11 @@
+-- app_settings.time_zone: the time zone the user wants every time of day shown to them in.
+--
+-- NULL (the default, and the value nobody has to choose) means "the device's own zone":
+-- `deviceTimeZone()` (server/lib/device-time-zone.ts) then reads $TZ or the system link
+-- /etc/localtime on every call, so a laptop that crosses a border speaks the new local
+-- time the same day, with no restart. A non-null value is an IANA name picked in
+-- Settings; it wins over the device. No CHECK on purpose: the set of valid names lives in
+-- the ICU data of the runtime, not in SQL, and the PUT route validates it with Intl.
+--
+-- Nothing is rewritten: a row that never touched the setting behaves as the device says.
+ALTER TABLE app_settings ADD COLUMN time_zone TEXT;

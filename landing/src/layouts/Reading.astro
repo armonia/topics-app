@@ -1,0 +1,40 @@
+---
+/**
+ * The frame for anything you read rather than scan: blog articles, wiki
+ * entries, and the two index pages.
+ *
+ * Slimmer chrome than the home page on purpose. A reader who arrived from a
+ * search result wants the text; the product pitch belongs at the end, once the
+ * piece has earned it, and it is one block rather than a form.
+ */
+import Base from './Base.astro';
+import '../styles/prose.css';
+import IconSprite from '../components/IconSprite.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+
+export interface Props {
+  title: string;
+  description: string;
+  path: string;
+  jsonLd?: unknown;
+  /** Which nav item to mark. */
+  current?: 'docs' | 'blog' | 'compare';
+}
+const { title, description, path, jsonLd, current } = Astro.props;
+---
+
+<Base title={title} description={description} path={path} jsonLd={jsonLd}>
+  <IconSprite />
+  <div class="grain" aria-hidden="true"></div>
+
+  <SiteHeader current={current} />
+
+  <main class="prose-page">
+    <slot />
+  </main>
+
+  <SiteFooter />
+
+  <script>import '../scripts/site';</script>
+</Base>

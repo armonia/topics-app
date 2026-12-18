@@ -1,0 +1,27 @@
+#!/bin/sh
+# Example Claude Code hook (UserPromptSubmit): adds matching memory cards to the
+# prompt through Topics' one recall route, and a pending handoff addressed to
+# this exact session or card. Needs `curl` and `jq`. Settings: TOPICS_URL
+# (default http://127.0.0.1:3333). TOPICS_CARD_ID is set by Topics for card sessions.
+set -eu
+base="${TOPICS_URL:-http://127.0.0.1:3333}"
+input="$(cat)"
+prompt="$(printf '%s' "$input" | jq -r '.prompt // empty')"
+session="$(printf '%s' "$input" | jq -r '.session_id // empty')"
+
+out=""
+handoff="$(curl -fsS -G "$base/api/handoffs/next" --data-urlencode "session=$session" --data-urlencode "card=${TOPICS_CARD_ID:-}" 2>/dev/null | jq -r '.handoff.body // empty' || true)"
+[ -n "$handoff" ] && out="Handoff for this session:
+$handoff
+"
+
+# First word of 4+ letters as the query: the route does a plain substring search.
+q="$(printf '%s' "$prompt" | tr -cs '[:alnum:]' '\n' | awk 'length($0) >= 4 { print; exit }')"
+if [ -n "$q" ]; then
+  recalled="$(curl -fsS -G "$base/api/memory-stores/recall" --data-urlencode "q=$q" --data-urlencode "session=$session" 2>/dev/null | jq -r '.results[]? | "- \(.name): \(.snippet)"' || true)"
+  [ -n "$recalled" ] && out="${out}Memory:
+$recalled
+"
+fi
+[ -n "$out" ] && printf '%s' "$out"
+exit 0

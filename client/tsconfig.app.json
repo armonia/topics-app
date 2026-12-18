@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    /* Must match the tsc major: "5.0" for tsc 5.x ("6.0" here errors TS5103 under 5.9
+       and silently breaks the typecheck gate). TypeScript 7 (alias `typescript7`) accepts it. */
+    "ignoreDeprecations": "5.0",
+    "tsBuildInfoFile": "../.cache/checks/client-app.tsbuildinfo",
+    "target": "ES2023",
+    "useDefineForClassFields": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "types": ["vite/client"],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+
+    /* Path mapping. No baseUrl (TypeScript 7 removed it): `paths` resolves from this file. */
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src", "../shared"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "../shared/**/*.test.ts", "../shared/message-blob.ts"]
+}

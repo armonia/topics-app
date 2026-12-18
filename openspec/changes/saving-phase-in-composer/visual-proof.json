@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Chat/ActionsPanel.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the saving-phase panel is new. It is the existing ask_user_question form (ToolInputForm) with an `actions` variant: two Button primitives, same card container; the old radio form with \u00abAltro\u00bb and \u00abInvia\u00bb is replaced for this panel only."
+  },
+  {
+    "component": "client/src/components/Chat/ToolCallRow.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the saving-phase panel is new. It is the existing ask_user_question form (ToolInputForm) with an `actions` variant: two Button primitives, same card container; the old radio form with \u00abAltro\u00bb and \u00abInvia\u00bb is replaced for this panel only."
+  },
+  {
+    "component": "client/src/components/Chat/ToolInputForm.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the saving-phase panel is new. It is the existing ask_user_question form (ToolInputForm) with an `actions` variant: two Button primitives, same card container; the old radio form with \u00abAltro\u00bb and \u00abInvia\u00bb is replaced for this panel only."
+  }
+]
