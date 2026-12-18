@@ -128,8 +128,16 @@ export function createLaunch(ctx: DispatcherCtx) {
         resolveProvider: (value) => deps.resolveTaskProvider?.(value, false),
       });
       if (free.note) log(`task ${taskId}: ${free.note}`);
-      const requestedSelection = free.selection;
-      const requested = taskModelSelection(requestedSelection);
+      let requestedSelection = free.selection;
+      let requested = taskModelSelection(requestedSelection);
+      // A pinned model the runtime's discovered catalog no longer offers never
+      // parks the card: it runs on the board's automatic model and says so.
+      let pinFallbackNote: string | null = null;
+      if (!reuseTopicId && requested.provider && requested.model && deps.pinnedModelMissing?.(requested.provider, requested.model)) {
+        pinFallbackNote = `Il modello fissato ${requested.model} non è offerto da ${requested.provider}: la card parte sul modello automatico della board.`;
+        requestedSelection = undefined;
+        requested = {};
+      }
       let chosenModel: string | undefined = requested.model;
       let chosenProvider: string | undefined = requested.provider;
       const reusedSession = reuseTopicId ? deps.topicModelSelection?.(reuseTopicId) : null;
@@ -188,6 +196,7 @@ export function createLaunch(ctx: DispatcherCtx) {
         // retains Auto, so retry cannot lose the effort half of the plan.
       }
 
+      if (pinFallbackNote) { try { deps.svc.addComment({ taskId, author: "system", content: pinFallbackNote }); } catch { /* the note never blocks the launch */ } }
       if (ctx.hold.deferHeldLaunch(task, chosenModel)) return;
 
       if (!reuseTopicId && settings.useWorktree) {

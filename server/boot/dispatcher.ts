@@ -31,6 +31,7 @@ import { worktreeRootDir } from "../services/worktree-manager";
 import { getDefaultProviderName, tryGetProvider, resolveTurnAlive, freeModelsConfigured } from "../providers";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { automaticDispatchHooks } from "../services/task-auto-model";
+import { pinnedModelMissing } from "../services/task-auto-model";
 import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/dispatch-topic-identity";
 import { commandWakeState, stopCardCommandProcesses } from "../routes/processes";
 import { subagentWakeOwed } from "../lib/subagent-runtime";
@@ -134,6 +135,11 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       getProvider: tryGetProvider,
       log: (message) => console.log(dispatcherLogLine(message)),
     }),
+    pinnedModelMissing: (provider, model) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy like the other snapshot reads of this file
+      const { getSnapshotManager } = require("../providers/snapshot-manager") as typeof import("../providers/snapshot-manager");
+      return pinnedModelMissing(provider, model, getSnapshotManager().getSnapshot());
+    },
     setTopicRouting: (id, topicsRouting) => {
       const topic = ctx.getTopicById(id);
       if (!topic || topic.topicsRouting != null) return;

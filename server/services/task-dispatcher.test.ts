@@ -16,6 +16,8 @@ import { commitStatusFromRepo } from "./branch-status";
 import { classifyLanding } from "./landing-audit";
 import { ARCHIVE_PARKED_LABEL, E2E_CI_CHECK, UNIT_CI_CHECK, PARKED_WAITED_OUT, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, PREVIEW_CARD_MAX_RATIO, PREVIEW_RULE, PROMOTE_PARKED_LABEL, PUBLISH_ACTION_LABEL, UNRESOLVED_PROJECT_PARK_REASON, REQUEUE_PARKED_LABEL, REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, TAKE_OVER_PARKED_LABEL, WAIT_STREAK_CAP, formatStatusEvent } from "../../shared/board";
 import { toolsForProfile } from "../mcp/topics-mcp-server";
+import { resolveDispatchTopicIdentity } from "./dispatch-topic-identity";
+import { pinnedModelMissing } from "./task-auto-model";
 import { createTaskService, LAND_ACTION_LABEL, type TaskService } from "./tasks";
 import { createTaskDispatcher, summarizeToolInput, type DispatcherDeps } from "./task-dispatcher";
 import { longCommandsRule, rotateFrom } from "./task-dispatcher-support";
@@ -5329,5 +5331,69 @@ describe("task-dispatcher: the card nobody owns (f2289637)", () => {
         metadata: expect.objectContaining({ projectId: PID, createdBy: "agent:jarvis", waitedMinutes: 12 }),
       }),
     ]);
+  });
+});
+
+/** @covers MSEL-12 */
+describe("task-dispatcher: pinned model missing from the runtime catalog", () => {
+  const PIN = "claude-code:claude-haiku-5-5";
+  type Snap = import("../../shared/types").ProvidersSnapshot;
+  const snap = (status: "ready" | "loading" | "error", models: string[]): Snap => ({
+    defaultProvider: "claude-code",
+    providers: [{ name: "claude-code", label: "Claude Code", status, models, requirements: [] }],
+  } as unknown as Snap);
+
+  function pinnedHarness(state: { snapshot: Snap }) {
+    const h = harness({
+      // The real identity resolution, as the boot wires it.
+      createTopic: (opts) => {
+        resolveDispatchTopicIdentity(opts as never, state.snapshot);
+        h.topicsCreated.push({ name: opts.name, projectPath: opts.projectPath, model: opts.model, provider: opts.provider });
+        h.db.run("INSERT OR IGNORE INTO topics (id) VALUES ('topic-pin')");
+        return { topicId: "topic-pin", sessionKey: "topic:pin" };
+      },
+      pinnedModelMissing: (provider, model) => pinnedModelMissing(provider, model, state.snapshot),
+      pickAutoModel: async () => ({ model: "claude-sonnet-5-5", provider: "claude-code", effort: "medium" }),
+    });
+    h.svc.updateBoardSettings(PID, { autoDispatch: true });
+    return h;
+  }
+
+  it("(a) catalog not discovered: the card stays queued and starts once the catalog is ready", async () => {
+    const state = { snapshot: snap("error", []) };
+    const h = pinnedHarness(state);
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Pinned", model: PIN });
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.task(task.id)?.status).toBe("todo");
+    expect(h.task(task.id)?.dispatchState).toBe("queued");
+    expect(h.task(task.id)?.dispatchAttempts).toBe(0);
+    state.snapshot = snap("ready", ["claude-haiku-5-5"]);
+    h.svc.updateBoardSettings(PID, { dispatchEffort: "auto" });
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.turns).toHaveLength(1);
+    expect(h.topicsCreated[0]?.model).toBe("claude-haiku-5-5");
+  });
+
+  it("(b) catalog ready without the pinned model: the card runs on the automatic model and says so", async () => {
+    const h = pinnedHarness({ snapshot: snap("ready", ["claude-sonnet-5-5"]) });
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Pinned", model: PIN });
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.task(task.id)?.dispatchState).not.toBe("blocked");
+    expect(h.topicsCreated[0]?.model).toBe("claude-sonnet-5-5");
+    expect(h.turns).toHaveLength(1);
+    expect(h.svc.get(task.id)?.comments.some(c => c.content.includes("claude-haiku-5-5") && c.content.includes("automatico"))).toBe(true);
+  });
+
+  it("(c) the pinned model is offered: nothing changes", async () => {
+    const h = pinnedHarness({ snapshot: snap("ready", ["claude-haiku-5-5", "claude-sonnet-5-5"]) });
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Pinned", model: PIN });
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated[0]?.model).toBe("claude-haiku-5-5");
+    expect(h.turns).toHaveLength(1);
+    expect(h.svc.get(task.id)?.comments.some(c => c.content.includes("modello automatico"))).toBe(false);
   });
 });
