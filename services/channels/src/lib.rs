@@ -26,6 +26,7 @@ pub mod outbox;
 pub mod owner_beat;
 pub mod policy;
 pub mod primary_lease;
+pub mod probe;
 pub mod prod_guard;
 pub mod promises;
 pub mod quota;
