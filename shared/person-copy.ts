@@ -16,7 +16,6 @@ const FORBIDDEN: Array<[string, RegExp]> = [
 
 /**
  * Kinds of forbidden content found in `text`, empty when it is clean.
- * @knipignore used by the copy test only: it is the gate, not runtime code.
  */
 export function humanTextViolations(text: string): string[] {
   return FORBIDDEN.filter(([, re]) => re.test(text)).map(([kind]) => kind);
