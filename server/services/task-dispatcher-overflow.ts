@@ -362,7 +362,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     const skip = [...new Set([...(t.overflowSkipMachines ?? []), from])];
     // The same filters the placement applies: a card that needs a tool, a model or the Mac bridge
     // must not be unpinned for a seat it could not use (it would fall back to the Mac).
-    const cloudOnly = needsMacBridge({ ...t, delegated: false, description: t.description ?? t.descriptionPreview }, repoOf(t));
+    const cloudOnly = needsMacBridge({ text: t.text, description: t.description ?? t.descriptionPreview, requires: t.requires }, repoOf(t));
     const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
     const cardMb = predictedMbOf(t, settings);
     let candidates: OverflowMachine[] = [];
