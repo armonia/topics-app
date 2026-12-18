@@ -1,14 +1,15 @@
 import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
 import { useT } from '../../hooks/useT';
 import type { WithCardWeights } from '../../../../shared/card-live-weight';
-import { checkQueueLabel } from './cardWeightLabel';
+import { fmtMem } from './liveWeight';
 
 /** Heavy checks waiting for a place, with the memory they would take; absent when nothing waits. */
 export function CheckQueueChip() {
   const tr = useT();
   const { capacity } = useGlobalDispatchCap();
-  const label = checkQueueLabel((capacity as WithCardWeights | null)?.checkQueue);
-  if (!label) return null;
+  const q = (capacity as WithCardWeights | null)?.checkQueue;
+  if (!q || !(q.waiting > 0)) return null;
+  const label = { waiting: q.waiting, running: q.running, mem: fmtMem(q.waitingMemMB) };
   return (
     <span
       data-testid="check-queue-weight"

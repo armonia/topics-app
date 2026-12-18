@@ -11,14 +11,15 @@
  * davvero: un `rm -rf` con il percorso sbagliato, un `reset --hard` su lavoro
  * non committato.
   * @covers RT-07
+  * @covers RT-12
  */
 import { describe, expect, test } from "bun:test";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy } from "./permissions";
+import { homedir, tmpdir } from "node:os";
+import { decide, levelFor, DEFAULT_AUTONOMY, turnTempDir, pathsCreatedBy, recordTurnCreatedPaths } from "./permissions";
 
 describe("il livello di autonomia", () => {
   test("il default NON è `yolo`", () => {
@@ -118,21 +119,16 @@ describe("`auto-apply`: lavora, ma non fa danni irreversibili", () => {
       "grep -rf pattern .",         // -rf, ma non è rm
       "echo 'rm -rf' >> note.md",   // lo NOMINA, non lo esegue... vedi sotto
     ];
-    for (const cmd of ok.slice(0, 4)) {
+    for (const cmd of ok) {
       expect(decide("bash", { command: cmd }, "auto-apply").allow, `doveva passare: ${cmd}`).toBe(true);
     }
   });
 
-  /**
-   * Un limite VERO, scritto invece che nascosto: il filtro guarda il testo del
-   * comando, quindi un `echo 'rm -rf /'` in un file viene bloccato pur essendo
-   * innocuo. È il verso giusto in cui sbagliare (si nega qualcosa di innocuo
-   * invece di permettere qualcosa di distruttivo) e chi ha davvero bisogno di
-   * scrivere quella stringa usa `write_file`, che non passa da qui.
-   */
-  test("il filtro è sul TESTO: un falso positivo è possibile, e va saputo", () => {
+  // The pre-parser guard is the floor (RT-12): text that only NAMES rm stays refused as it was,
+  // because the parser cannot prove a string an interpreter might run is inert.
+  test("rm named inside a string stays refused as before, rm run by another shell is refused", () => {
     expect(decide("bash", { command: "echo 'rm -rf /' > note.md" }, "auto-apply").allow).toBe(false);
-    // La via d'uscita esiste ed è ovvia.
+    expect(decide("bash", { command: "bash -c 'rm -rf /'" }, "auto-apply").allow).toBe(false);
     expect(decide("write_file", { path: "note.md", content: "rm -rf /" }, "auto-apply").allow).toBe(true);
   });
 });
@@ -244,5 +240,429 @@ describe("il checkout di produzione non cambia ramo", () => {
     const other = realpathSync(mkdtempSync(join(tmpdir(), "other-repo-")));
     git(other, "init", "-q", "-b", "main");
     expect(decide("bash", { command: "git checkout -b x" }, "yolo", { cwd: other, productionRoot: root }).allow).toBe(true);
+  });
+});
+
+describe("RT-12: rm is judged on the parsed command and the real path", () => {
+  const TURN = "/tmp/topics-turn-rt12"; // allow-shared-tmp: a path the guard judges as text, never created on disk
+  const inTurn = { tempDir: TURN, cwd: TURN };
+  const allowed = (command: string, scope?: Parameters<typeof decide>[3]) =>
+    decide("bash", { command }, "auto-apply", scope).allow;
+
+  test("every form of the options counts (card c8826924)", () => {
+    for (const cmd of [
+      "rm --recursive ~/Projects",
+      "rm -v -rf ~/Projects",
+      "rm -v -r -f ~/Projects",
+      "rm --rec ~/Projects",
+      "rm --force ~/Projects/a.txt",
+      "rm ~/Projects -rf",
+      "rm -Rv ~/Projects",
+      "rm --no-preserve-root -r /",
+      "rm -x ~/Projects",
+      "rm -vR ~/Projects",
+      "rm -rf /home/x/tmp/y",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+  });
+
+  test("~ and $HOME are the home folder, never a name relative to a cwd under /tmp", () => {
+    for (const cmd of ["rm -rf ~", "rm -rf ~/", "rm -rf $HOME", 'rm -rf "$HOME"', "rm -rf ${HOME}/Projects"]) {
+      const d = decide("bash", { command: cmd }, "auto-apply", inTurn);
+      expect(d.allow, `must be refused: ${cmd}`).toBe(false);
+    }
+    const d = decide("bash", { command: "rm -rf ~" }, "auto-apply", inTurn);
+    expect(d.allow === false && d.reason).toContain("radice o sulla home");
+    // Plain rm of the home folder itself stays refused too.
+    expect(allowed("rm ~", inTurn)).toBe(false);
+  });
+
+  test("a target that does not resolve to a literal path is refused", () => {
+    for (const cmd of [
+      "rm${IFS}-rf${IFS}~/Projects",
+      "rm -rf $(echo ~/Projects)",
+      "rm -rf `echo ~/Projects`",
+      `rm -rf {/a,${TURN}/x}`,
+      `rm -rf ${TURN}/a~b`,
+      `rm -rf ${TURN}/$NAME`,
+      `rm -rf "${TURN}/$(whoami)"`,
+      "rm -rf $dir",
+      `rm $FLAGS ${TURN}/x`,
+      "HOME=/tmp/fake; rm -rf ~",
+      "rm -rf (",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+  });
+
+  test("a cd before rm moves where a relative target lands", () => {
+    for (const cmd of [
+      "cd ~/Projects && rm -rf node_modules",
+      "cd /home/x/project; rm -rf build",
+      "cd /home/x && cd project && rm -rf build",
+      "if true; then cd /home/x; fi; rm -rf build",
+      "cd $SOMEWHERE && rm -rf build",
+      "cd - && rm -rf build",
+      "cd && rm -rf build",
+      "env -C /home/x rm -rf build",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+    // Into the turn folder from elsewhere: the relative target is the turn's own.
+    // The proof follows a cd only into a folder that exists: the turn folder here is real.
+    const realTurn = realpathSync(mkdtempSync(join(tmpdir(), "topics-turn-cd-")));
+    try {
+      expect(allowed(`cd ${realTurn} && rm -rf scratch`, { tempDir: realTurn, cwd: "/home/x/project" })).toBe(true);
+    } finally {
+      rmSync(realTurn, { recursive: true, force: true });
+    }
+    expect(allowed(`cd ${TURN} && rm -rf scratch`, { tempDir: TURN, cwd: "/home/x/project" })).toBe(false);
+    // A cd inside a subshell does not move the shell that runs the next rm.
+    expect(allowed("(cd /home/x) && rm -rf scratch", inTurn)).toBe(true);
+  });
+
+  test("rm is found wherever the shell would run it", () => {
+    for (const cmd of [
+      "sudo rm -rf ~/Projects",
+      "nohup rm -rf ~/Projects",
+      "echo ~/Projects | xargs rm -rf",
+      "find ~/Projects -exec rm -rf {} \\;",
+      "bash -c 'rm -rf ~/Projects'",
+      "sh -ec 'rm -rf ~/Projects'",
+      "zsh -c 'rm -rf ~/Projects'",
+      "dash -c 'rm -rf ~/Projects'",
+      "ksh -c 'rm -rf ~/Projects'",
+      "parallel rm -rf ::: a b",
+      'eval "rm -rf ~"',
+      "eval $CMD rm",
+      "echo 'rm -rf ~' | sh",
+      "bash <<EOF\nrm -rf ~\nEOF",
+      "echo $(rm -rf ~/Projects)",
+      "true && (rm -rf ~/Projects)",
+      "for d in a b; do rm -rf ~/$d; done",
+      "case x in x) rm -rf ~/Projects;; esac",
+      "while false; do rm -rf ~/Projects; done",
+      "f() { rm -rf ~/Projects; }; f",
+      "$(echo rm) -rf ~/Projects",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+  });
+
+  test("a symlink with a trailing slash is judged on the folder it points to", () => {
+    const base = mkdtempSync(join(tmpdir(), "rt12-"));
+    try {
+      symlinkSync(homedir(), join(base, "link"));
+      expect(allowed(`rm -rf ${base}/link/`)).toBe(false);
+      expect(allowed(`rm -rf ${base}/link/.`)).toBe(false);
+      expect(allowed(`rm -rf ${base}/link/Projects`)).toBe(false);
+      // Without the slash rm removes the link itself, which lives in /tmp.
+      expect(allowed(`rm -rf ${base}/link`)).toBe(true);
+      // A turn folder that is itself a link out of /tmp is not a temp folder.
+      expect(allowed("rm -rf scratch", { tempDir: join(base, "link"), cwd: join(base, "link") })).toBe(false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("a file the turn created is still its to remove through a symlinked parent", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "rt12-")));
+    try {
+      mkdirSync(join(base, "real"));
+      symlinkSync(join(base, "real"), join(base, "alias"));
+      const created = new Set([join(base, "alias", "out.txt")]);
+      expect(allowed(`rm -f ${base}/alias/out.txt`, { createdPaths: created })).toBe(true);
+      expect(allowed(`rm -f ${base}/alias/other.txt`, { createdPaths: created })).toBe(true); // under /tmp anyway
+      expect(allowed("rm -f /home/x/other.txt", { createdPaths: created })).toBe(false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("temp cleanup with a literal target still passes", () => {
+    for (const cmd of [
+      "rm -rf /tmp/work-abc",
+      'rm -rf "/tmp/my dir"',
+      "rm -rf /tmp/x 2>/dev/null",
+      "rm -rf -- /tmp/x/",
+      "rm -r -f /tmp/a /tmp/b",
+      "rm --recursive --force /tmp/x",
+      `rm -rf ${TURN}`,
+      "rm -rf scratch",
+      "rm -rf ./scratch",
+      "mkdir -p out && rm -rf out",
+      "sudo rm -rf /tmp/x",
+      "\\rm -rf /tmp/x",
+      "/bin/rm -rf /tmp/x",
+      "rm -i notes.txt",
+      "rm -v notes.txt",
+      "rm -vI notes.txt",
+      "rm --interactive --verbose --dir --one-file-system --preserve-root notes.txt",
+      "rm --help",
+      "rm --version",
+      "printf 'rm -rf ~'",
+      "grep -r 'rm -rf' .",
+      "rg rm -rf",
+      "rm",
+    ]) {
+      expect(allowed(cmd, inTurn), `must pass: ${cmd}`).toBe(true);
+    }
+  });
+
+  // Security review of PR #3900 (card 1134608c): forms main refused that the first parser let through.
+  test("a shell behind a launcher is judged as that shell", () => {
+    for (const cmd of [
+      "sudo bash -c 'rm -rf ~/Projects'",
+      "timeout 60 bash -c 'rm -rf ~/Projects'",
+      "env bash -c 'rm -rf ~/Projects'",
+      "echo x | xargs sh -c 'rm -rf ~/Projects'",
+      "find . -exec sh -c 'rm -rf ~/Projects' \\;",
+      "nice -n 5 zsh -c 'rm -rf ~/Projects'",
+      "sudo timeout 5 bash -c 'rm -rf ~/Projects'",
+      "sudo eval 'rm -rf ~/Projects'",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+  });
+
+  test("the code a shell runs is found past its own options", () => {
+    for (const cmd of [
+      "bash -c -- 'rm -rf ~/Projects'",
+      "bash -e -o pipefail -c 'rm -rf ~/Projects'",
+      "bash -c -e 'rm -rf ~/Projects'",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+  });
+
+  test("code handed to a shell that is not literal is refused when the command mentions rm", () => {
+    for (const cmd of [
+      `C='rm -rf ~/Projects'; bash -c "$C"`,
+      `C='rm -rf ~/Projects'; eval "$C"`,
+      "bash <(echo rm -rf ~/Projects)",
+      "source <(echo rm -rf ~/Projects)",
+      ". <(echo rm -rf ~/Projects)",
+      "echo 'rm -rf ~/Projects' | source /dev/stdin",
+      "env -S 'rm -rf ~/Projects'",
+      "env -i -S 'bash -c \"rm -rf ~/Projects\"'",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+    // Without rm anywhere a script from a substitution is not this guard's business.
+    expect(allowed("bash <(echo ls)", inTurn)).toBe(true);
+  });
+
+  test("HOME, TMPDIR and TMP set without `=` are no longer the environment's", () => {
+    const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP };
+    try {
+      process.env.TMPDIR = "/tmp/agent-tmp";
+      process.env.TMP = "/tmp/agent-tmp";
+      for (const cmd of [
+        'for TMPDIR in ~/Projects; do rm -rf "$TMPDIR/x"; done',
+        "read TMP <<< ~/Projects; rm -rf $TMP/x",
+        'printf -v TMPDIR %s ~/Projects; rm -rf "$TMPDIR/x"',
+        "export TMPDIR; rm -rf $TMPDIR/x",
+        "for HOME in /; do rm -rf ~; done",
+      ]) {
+        expect(allowed(cmd, { cwd: "/home/x" }), `must be refused: ${cmd}`).toBe(false);
+      }
+      expect(allowed('rm -rf "$TMPDIR/x"', { cwd: "/home/x" })).toBe(true);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  test("a command the parser cannot read is refused, rm written or not", () => {
+    for (const cmd of ["r\\\nm -rf ~/Projects (", "echo 'x", "if true; then", "ls )"]) {
+      const d = decide("bash", { command: cmd }, "auto-apply", inTurn);
+      expect(d.allow, `must be refused: ${JSON.stringify(cmd)}`).toBe(false);
+      expect(d.allow === false && d.reason).toContain("analizzare");
+    }
+  });
+
+  test("rm is rm only as a command name, and a glob past a literal prefix in /tmp passes", () => {
+    for (const cmd of [
+      "git rm --cached f",
+      "npm rm -g p",
+      "rm -rf /tmp/build-*",
+      `rm -rf ${TURN}/out-?`,
+      "rm -f -- /tmp/log-*.txt",
+      "rm -rf /tmp/mywork/*",
+      `rm -rf ${TURN}/*`,
+      "rm -rf /tmp/x-{a,b}",
+      "rm -rf /tmp/build-$$",
+      'rm -rf "/tmp/build-$$"',
+    ]) {
+      expect(allowed(cmd, inTurn), `must pass: ${cmd}`).toBe(true);
+    }
+    for (const cmd of [
+      "rm -rf /tmp/*",
+      "rm -rf /tmp/.*",
+      "rm -rf /tmp/*/x",
+      "rm -rf /tmp/build-*/",
+      "rm -rf /tmp/../build-*",
+      "rm -rf ~/build-*",
+      "git rm -rf src",
+      "git rm --force f",
+      'rm -rf "/tmp/run-$RUN_ID"',
+      "rm -rf /tmp/x-{a,../..}",
+      "rm -rf /tmp/{a,b}/../..",
+      "rm -{r,f} ~/Projects",
+      "rm -rf /tmp/x/{a..z}",
+      "rm -rf $$/x",
+    ]) {
+      expect(allowed(cmd, inTurn), `must be refused: ${cmd}`).toBe(false);
+    }
+    // A relative glob in the project is the project's, not the turn's (RT-07).
+    expect(allowed("rm -rf build-*", { tempDir: TURN, cwd: "/home/x/project" })).toBe(false);
+  });
+
+  test("RT-07 is unchanged: build output in the project stays refused, the turn's own passes", () => {
+    const project = { tempDir: TURN, cwd: "/home/x/project" };
+    for (const cmd of ["rm -rf node_modules", "rm -rf dist", "rm -rf ./build"]) {
+      expect(allowed(cmd, project), `must be refused: ${cmd}`).toBe(false);
+    }
+    expect(allowed("rm -rf dist", { ...project, createdPaths: new Set(["/home/x/project/dist"]) })).toBe(true);
+  });
+
+  test("$TMPDIR resolves only when the shell has one", () => {
+    const saved = process.env.TMPDIR;
+    try {
+      process.env.TMPDIR = "/tmp/agent-tmp";
+      expect(allowed('rm -rf "$TMPDIR/x"', { cwd: "/home/x" })).toBe(true);
+      expect(allowed("rm -rf ${TMPDIR}/x", { cwd: "/home/x" })).toBe(true);
+      expect(allowed("rm -rf '$TMPDIR/x'", { cwd: "/home/x" })).toBe(false);
+      process.env.TMP = "/tmp/agent-tmp";
+      expect(allowed("rm -rf $TMP/x", { cwd: "/home/x" })).toBe(true);
+      delete process.env.TMP;
+      delete process.env.TMPDIR;
+      // Unset, `$TMPDIR/x` is `/x`: never the temp folder.
+      expect(allowed("rm -rf $TMPDIR/x", { cwd: "/home/x" })).toBe(false);
+      process.env.TMPDIR = "relative/dir";
+      expect(allowed("rm -rf $TMPDIR/x", { cwd: "/tmp" })).toBe(false);
+      process.env.TMPDIR = "/tmp/with space";
+      expect(allowed("rm -rf $TMPDIR/x", { cwd: "/home/x" })).toBe(false);
+      expect(allowed('rm -rf "$TMPDIR/x"', { cwd: "/home/x" })).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
+  });
+});
+
+describe("the refusal names the irreversible operation it stopped", () => {
+  const refusal = (command: string): string => {
+    const v = decide("bash", { command }, "auto-apply");
+    expect(v.allow).toBe(false);
+    return v.allow ? "" : v.reason;
+  };
+
+  test("each destructive form is caught with any spacing, and its name reaches the agent", () => {
+    expect(refusal("git  reset   --hard HEAD~1")).toContain("(git reset --hard)");
+    expect(refusal("git  clean   -fd")).toContain("(git clean -f)");
+    expect(refusal("git  push origin x --force")).toContain("(git push forzato)");
+    expect(refusal("git  branch   -D old")).toContain("(cancellazione forzata di un ramo)");
+    expect(refusal("mkfs.ext4 /dev/sdb1; mkfs /dev/sdb1")).toContain("(scrittura diretta su disco)");
+    expect(refusal("chmod -R 777 .")).toContain("(chmod -R 777)");
+    expect(refusal("echo x >/dev/sda")).toContain("(scrittura su un device)");
+    expect(refusal("echo x >  /dev/disk2")).toContain("(scrittura su un device)");
+  });
+
+  test("forced git rm: grouped, reordered, trailing and long forms", () => {
+    for (const command of ["git  rm   -rf src", "git rm -fr src", "git rm src/a.ts -f", "git rm  --force src"]) {
+      expect(refusal(command)).toContain("(git rm forzato)");
+    }
+    expect(decide("bash", { command: "git rm -r --cached dist" }, "auto-apply").allow).toBe(true);
+  });
+
+  test("an rm refusal says it is irreversible, not yolo, and what stays allowed", () => {
+    const reason = refusal("rm -rf ~/Projects");
+    expect(reason).toContain("non si annulla");
+    expect(reason).toContain("«yolo»");
+    expect(reason).toContain("rm su /tmp");
+  });
+
+  test("the destructive refusal points back to the user", () => {
+    expect(refusal("git reset --hard")).toContain("chiedilo all'utente");
+  });
+
+  test("`ask` explains why it refused", () => {
+    const v = decide("bash", { command: "ls" }, "ask");
+    expect(v.allow).toBe(false);
+    if (!v.allow) expect(v.reason).toContain("«chiedi prima»");
+  });
+
+  test("every read-only tool passes even in `ask`", () => {
+    for (const tool of ["read_file", "grep", "glob", "todo_write", "web_fetch", "tool_search"]) {
+      expect(decide(tool, {}, "ask").allow).toBe(true);
+    }
+  });
+});
+
+describe("the kill and live-checkout guards hold in yolo, and only for bash", () => {
+  test("a misordered pkill is refused in yolo too", () => {
+    const v = decide("bash", { command: "pkill foo -P 1" }, "yolo");
+    expect(v.allow).toBe(false);
+    if (!v.allow) expect(v.reason.length).toBeGreaterThan(0);
+  });
+
+  test("a non-bash tool is not judged on a `command` field", () => {
+    expect(decide("write_file", { command: "pkill foo -P 1", path: "/tmp/x" }, "yolo").allow).toBe(true);
+  });
+
+  test("without a production root, or without the call's cwd, a branch switch is free", () => {
+    expect(decide("bash", { command: "git checkout topics/card" }, "yolo").allow).toBe(true);
+    expect(decide("bash", { command: "git checkout topics/card" }, "yolo", { productionRoot: tmpdir() }).allow).toBe(true);
+  });
+});
+
+describe("recordTurnCreatedPaths", () => {
+  const ws = "/work/space";
+
+  test("write_file and edit_file own their path, relative to the workspace", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "write_file", { path: "out/a.txt" }, ws);
+    recordTurnCreatedPaths(created, "edit_file", { path: "/abs/b.txt" }, ws);
+    expect([...created]).toEqual(["/work/space/out/a.txt", "/abs/b.txt"]);
+  });
+
+  test("a write without a path owns nothing", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "write_file", {}, ws);
+    expect(created.size).toBe(0);
+  });
+
+  test("bash owns what it created, resolved against its own cwd", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir -p build", cwd: "sub" }, ws);
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir dist", cwd: "/elsewhere" }, ws);
+    recordTurnCreatedPaths(created, "bash", { command: "mkdir tmp1" }, ws);
+    expect([...created]).toEqual(["/work/space/sub/build", "/elsewhere/dist", "/work/space/tmp1"]);
+  });
+
+  test("other tools own nothing, even with a path or a command", () => {
+    const created = new Set<string>();
+    recordTurnCreatedPaths(created, "read_file", { path: "a.txt", command: "mkdir x" }, ws);
+    recordTurnCreatedPaths(created, "bash", {}, ws);
+    expect(created.size).toBe(0);
+  });
+});
+
+describe("pathsCreatedBy: git worktree add", () => {
+  test("any spacing between the words", () => {
+    expect(pathsCreatedBy("git  worktree   add  ../wt", "/r")).toEqual(["/wt"]);
+  });
+
+  test("the path is the first argument that is not a flag", () => {
+    expect(pathsCreatedBy("git worktree add --detach ../wt", "/r/x")).toEqual(["/r/wt"]);
+    expect(pathsCreatedBy("git worktree add --detach  /abs/wt", "/r")).toEqual(["/abs/wt"]);
+  });
+
+  test("only flags: nothing created", () => {
+    expect(pathsCreatedBy("git worktree add --detach", "/r")).toEqual([]);
   });
 });

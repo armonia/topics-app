@@ -10,11 +10,12 @@
         "imapflow": "2.12.2",
         "node-pty": "^1.0.0",
         "playwright-core": "^1.59.1",
+        "unbash": "4.0.10",
         "web-push": "^3.6.7",
         "zod": "^4.6.6",
       },
       "devDependencies": {
-        "@armonia-io/spec-flow": "0.13.0",
+        "@armonia-io/spec-flow": "0.13.1",
         "@hughescr/stryker-bun-runner": "1.6.0",
         "@playwright/test": "^1.58.2",
         "@stryker-mutator/core": "10.1.1",
@@ -39,7 +40,7 @@
   "packages": {
     "@anthropic-ai/sdk": ["@anthropic-ai/sdk@0.91.1", "", { "dependencies": { "json-schema-to-ts": "^3.1.1" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-LAmu761tSN9r66ixvmciswUj/ZC+1Q4iAfpedTfSVLeswRwnY3n2Nb6Tsk+cLPP28aLOPWeMgIuTuCcMC6W/iw=="],
 
-    "@armonia-io/spec-flow": ["@armonia-io/spec-flow@0.13.0", "", { "peerDependencies": { "@playwright/test": ">=1.40.0" }, "optionalPeers": ["@playwright/test"], "bin": { "spec-flow": "dist/cli.mjs" } }, "sha512-N3tY9gvSoqmQISmEH7IvG6umh3gsdcKv0zp/Qw1S+ZaefZ0UjaLF4cM88PfxzP81PbP7bOXzueVYCxFBV7IUgw=="],
+    "@armonia-io/spec-flow": ["@armonia-io/spec-flow@0.13.1", "", { "peerDependencies": { "@playwright/test": ">=1.40.0" }, "optionalPeers": ["@playwright/test"], "bin": { "spec-flow": "dist/cli.mjs" } }, "sha512-cilxub68J7B0cXuPOBCDyBqcNHZkdeYLJVe+XzYMZYIySw+Z6jbxa3RHBvjLT/38XK58Y8iPkv6009iPi/nr1A=="],
 
     "@babel/code-frame": ["@babel/code-frame@8.0.6", "", { "dependencies": { "@babel/helper-validator-identifier": "^8.0.6", "js-tokens": "^10.0.0" } }, "sha512-uMHhvmDmwFiLuiozaoRYTZHqMFuu3fem/X9JY78lohAuLoh8LSGGC8JqUzo2cVuBsBxkjMZNk56CE7ock8Xxkw=="],
 

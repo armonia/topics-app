@@ -40,28 +40,14 @@ Un giro di check interrotto SHALL NOT entrare nelle misure, una misura più vecc
 
 ### Requirement: MACHINE-38 — Il peso vivo di ogni card si vede
 
-La capacità di dispatch SHALL portare per ogni card con un albero di processi misurato la memoria attuale e il picco, e la card in corso SHALL mostrarli. Oggi l'albero è misurato mentre girano i check prima della review; mentre l'agente nativo ragiona vive dentro il server e non ha un albero suo (fase 2, card 157b364b).
+La capacità di dispatch SHALL portare per ogni card con un albero di processi misurato la memoria attuale e il picco, e la card in corso SHALL mostrare il suo peso misurato. Il chip sulla card è uno solo: quello del peso vivo dell'intera sessione (MACHINE-44, change `card-live-weight`), che scrive la memoria attuale e porta il picco nel titolo.
 
 #### Scenario: chip sulla card
 - **GIVEN** una card con 142 MB attuali e picco di 310 MB
 - **WHEN** la board disegna la card in corso
-- **THEN** il chip mostra `142 MB` e il suo titolo il picco `310 MB`
+- **THEN** il chip mostra `142 MB`, senza CPU finché la CPU non è misurata
 
-### Requirement: MACHINE-40 — Ogni card mostra CPU e disco misurati, a costo dichiarato
-
-Per ogni albero di processi di una card, il server SHALL leggere CPU e byte di disco con un campionamento unico a ogni lettura della memoria, senza un processo di monitoraggio per card, e SHALL pubblicare il costo medio di un campione. Un dato non misurabile sulla piattaforma SHALL essere assente (null), mai zero.
-
-#### Scenario: due letture danno una velocità
-- **GIVEN** un albero campionato due volte a un secondo di distanza
-- **WHEN** il secondo campione è letto
-- **THEN** la CPU è una percentuale maggiore di zero e il costo del campionatore è dichiarato
-
-#### Scenario: piattaforma senza contatori
-- **GIVEN** una piattaforma senza `/proc`
-- **WHEN** si leggono i contatori
-- **THEN** CPU e disco sono null
-
-### Requirement: MACHINE-41 — I check pesanti aspettano fuori dal Mac e la coda si vede
+### Requirement: MACHINE-40 — I check pesanti aspettano fuori dal Mac e la coda si vede
 
 Un check SHALL girare in locale solo se il picco misurato della sua card sta sotto la mediana dei picchi misurati su questa macchina; altrimenti SHALL aspettare un posto remoto (offload, nodo, CI) quando esiste. Senza posto remoto SHALL girare in locale. Il peso della coda (check in attesa, in corso, memoria che gli in attesa prenderebbero) SHALL essere nel payload di capacità.
 
