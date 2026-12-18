@@ -125,8 +125,9 @@ describe("worktree-base-ref: il fetch", () => {
   test("un fetch limitato (--no-tags, solo quel ref) PRIMA di risolvere", async () => {
     const { runGit, calls } = runner(0, true);
     const r = await resolveWorktreeBaseRef("/repo", { runGit });
-    expect(calls[0]).toEqual(["fetch", "--no-tags", "origin", "main"]);
-    expect(calls[1]![0]).toBe("rev-parse");
+    const after = calls.filter((c) => c[0] !== "config" && c[0] !== "symbolic-ref");
+    expect(after[0]).toEqual(["fetch", "--no-tags", "origin", "main"]);
+    expect(after[1]![0]).toBe("rev-parse");
     expect(r).toEqual({ baseRef: "origin/main", fallback: false, reason: "" });
   });
 
