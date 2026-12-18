@@ -4,7 +4,7 @@
  * Route level: the move to review asks `taskWorkRef`; a refusal is a 409
  * `review_needs_work_ref` with the reason and the card does not move.
  */
-import { test, expect, describe, beforeEach } from "bun:test";
+import { test, expect, describe, beforeEach, spyOn } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
@@ -49,5 +49,17 @@ describe("the work-ref gate on the move to review", () => {
     expect((await deliver(mk(async () => { throw new Error("spawn failed"); }))).resp.status).toBe(200);
     db = freshDb();
     expect((await deliver(mk(() => new Promise(() => {}), 20))).resp.status).toBe(200);
+  });
+
+  test("a check that throws or hangs leaves a warning", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await deliver(mk(async () => { throw new Error("spawn failed"); }));
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("work-ref check failed"))).toBe(true);
+      warn.mockClear();
+      db = freshDb();
+      await deliver(mk(() => new Promise(() => {}), 20));
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("exceeded the ceiling"))).toBe(true);
+    } finally { warn.mockRestore(); }
   });
 });

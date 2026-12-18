@@ -75,16 +75,32 @@ export function specFlowCli(): string | null {
   }
 }
 
-async function defaultCheck(worktreePath: string, base: string): Promise<WorkRefRun | null> {
-  const cli = specFlowCli();
-  if (!cli) return null;
-  const r = await runBounded([process.execPath, cli, "check-work-ref", "--base", base], {
+export interface CheckSeams {
+  cli?: () => string | null;
+  run?: typeof runBounded;
+}
+
+/** Runs spec-flow's check; every way of not getting a verdict warns and returns null (the delivery goes on, CI holds). */
+export async function defaultCheck(worktreePath: string, base: string, seams: CheckSeams = {}): Promise<WorkRefRun | null> {
+  const cli = (seams.cli ?? specFlowCli)();
+  if (!cli) {
+    console.warn(`[work-ref-gate] spec-flow CLI not installed with the server: check skipped for ${worktreePath}`);
+    return null;
+  }
+  const r = await (seams.run ?? runBounded)([process.execPath, cli, "check-work-ref", "--base", base], {
     cwd: worktreePath,
     stderr: "pipe",
     timeoutMs: SPAWN_TIMEOUT.query,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1" },
   });
-  if (r.spawnFailed || r.timedOut) return null;
+  if (r.spawnFailed) {
+    console.warn(`[work-ref-gate] spec-flow could not be spawned in ${worktreePath}: check skipped`);
+    return null;
+  }
+  if (r.timedOut) {
+    console.warn(`[work-ref-gate] spec-flow check-work-ref timed out in ${worktreePath}: check skipped`);
+    return null;
+  }
   return { code: r.exitCode, output: `${r.stderr}\n${r.stdout}`.trim() };
 }
 

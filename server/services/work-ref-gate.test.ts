@@ -3,12 +3,12 @@
  *
  * @covers KANBAN-WORK-REF-01
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spyOn, afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
-import { specFlowCli, workRefRefusal, workRefRefusalForBranch } from "./work-ref-gate";
+import { defaultCheck, specFlowCli, workRefRefusal, workRefRefusalForBranch } from "./work-ref-gate";
 
 const sh = (cwd: string, cmd: string) => {
   const r = Bun.spawnSync(["bash", "-c", cmd], { cwd, env: gitEnv() });
@@ -101,5 +101,34 @@ describe("the gate fails open", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the gate warns whenever it cannot reach a verdict", () => {
+  const warned = async (seams: Parameters<typeof defaultCheck>[2]) => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const out = await defaultCheck("/tmp/wt", "refs/remotes/origin/main", seams);
+      return { out, msgs: warn.mock.calls.map((c) => String(c[0])) };
+    } finally { warn.mockRestore(); }
+  };
+  const fakeRun = (r: Record<string, unknown>) => (async () => ({ exitCode: null, stdout: "", stderr: "", spawnFailed: false, timedOut: false, ...r })) as any;
+
+  test("spec-flow binary missing: null and a warning", async () => {
+    const { out, msgs } = await warned({ cli: () => null });
+    expect(out).toBeNull();
+    expect(msgs.some((m) => m.includes("not installed"))).toBe(true);
+  });
+
+  test("spawn failed: null and a warning", async () => {
+    const { out, msgs } = await warned({ cli: () => "/x/cli.js", run: fakeRun({ spawnFailed: true }) });
+    expect(out).toBeNull();
+    expect(msgs.some((m) => m.includes("could not be spawned"))).toBe(true);
+  });
+
+  test("timeout: null and a warning", async () => {
+    const { out, msgs } = await warned({ cli: () => "/x/cli.js", run: fakeRun({ timedOut: true }) });
+    expect(out).toBeNull();
+    expect(msgs.some((m) => m.includes("timed out"))).toBe(true);
   });
 });
