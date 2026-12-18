@@ -141,6 +141,7 @@ import { __resetPendingForTests } from "./auth";
 import { reloadAttentionTable } from "../attention/store";
 import type { SwapFreezeView } from "../../shared/swap-freeze";
 import { setReasoningHelperOverride } from "../reasoning-translation/default";
+import { setCloudRefusalHold } from "../services/dispatch-block-signal";
 
 /** The `sleep` children `POST /api/test/session-usage` spawned (a bun process holding memory), by session key. */
 const e2eSessionChildren = new Map<string, { pid: number; kill: () => void }>();
@@ -748,7 +749,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
     // la colonna si scrive a mano, ed è l'unico punto in cui questo file lo fa.
     const gate = /^\/api\/test\/tasks\/([^/]+)\/dispatch-gate$/.exec(pathname);
     if (method === "POST" && gate) {
-      const body = (await req.json().catch(() => null)) as { attempts?: number; deferMinutes?: number; deferReason?: string } | null;
+      const body = (await req.json().catch(() => null)) as { attempts?: number; deferMinutes?: number; deferReason?: string; cloudRefusal?: { repo: string; until: string } } | null;
       const taskId = decodeURIComponent(gate[1]);
       try {
         const svc = createTaskService(db);
@@ -762,6 +763,8 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
             minutes: body.deferMinutes,
           });
         }
+        // The overflow round writes this hold when every cloud account is refused the repo.
+        if (body?.cloudRefusal) setCloudRefusalHold(taskId, body.cloudRefusal);
         const task = svc.get(taskId)?.task ?? null;
         if (!task) return json({ error: "task_not_found" }, 404);
         return json({ ok: true, task });

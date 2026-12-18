@@ -355,6 +355,39 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     await review.screenshot({ path: "test-results/queue-reason-review.png" });
   });
 
+  /**
+   * CLOUD REFUSED BY EVERY ACCOUNT. A card whose repository the GitHub app refuses to all cloud
+   * accounts says so in its chip, with the hour the refusal expires. Shot at phone and desktop widths.
+   * The hold is the one the overflow round writes, seeded through the suite's setup verb.
+   */
+  test("cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440", async ({ page, request }) => {
+    const until = new Date(Date.now() + 6 * 3600_000).toISOString();
+    const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
+    const refused = await createTask(request, { text: "Card col cloud rifiutato", status: "todo" });
+    await setGlobalCap(request, 1);
+    await bindTopic(request, busy.id, projectTopicId!, "working");
+    await setAutoDispatch(request, true);
+    await dispatchGate(request, refused.id, { cloudRefusal: { repo: "acme/widgets", until } });
+
+    await page.goto("/");
+    await openProjectBoard(page);
+    await expect(page.locator(`[data-task-card="${refused.id}"]`)).toBeVisible({ timeout: 10000 });
+    const chip = chipOf(page, refused.id);
+    await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 15000 });
+    await expect(chip).toHaveText(/^cloud rifiutato fino alle \d{1,2}[:.]\d{2}$/);
+
+    for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.locator(`[data-task-card="${refused.id}"]`).scrollIntoViewIfNeeded();
+      await expect(chip).toBeVisible();
+      // The text stays readable and inside the card border.
+      const box = await chip.boundingBox();
+      const cardBox = await page.locator(`[data-task-card="${refused.id}"]`).boundingBox();
+      expect(box && cardBox && box.x >= cardBox.x - 1 && box.x + box.width <= cardBox.x + cardBox.width + 1).toBe(true);
+      await page.screenshot({ path: `test-results/queue-reason-cloud-refused-${name}.png` });
+    }
+  });
+
   test("le etichette di visibilità restano un'altra cosa, e non si mescolano", async ({ page, request }) => {
     // Barra n.4. `visibile`/`invisibile`/`decisione` dicono CHI chiude la card
     // e si derivano alla consegna; la ragione della coda dice perché non è
