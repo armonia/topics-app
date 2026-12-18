@@ -49,7 +49,6 @@ export interface CardMemWeight {
   peakMB: number;
 }
 
-/** The capacity reading as it travels: the memory of each measured card. */
 /** Checks waiting for a place and running, with the memory the waiting ones would take. */
 export interface CheckQueueWeight {
   waiting: number;
@@ -57,6 +56,7 @@ export interface CheckQueueWeight {
   waitingMemMB: number;
 }
 
+/** The capacity reading as it travels: the memory of each measured card, and the check queue. */
 export interface WithCardWeights {
   checkQueue?: CheckQueueWeight;
   cardWeights?: CardMemWeight[];
