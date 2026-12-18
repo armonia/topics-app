@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
-import { ChevronRight, ChevronDown, Eye, EyeOff, Edit3, Save, X } from 'lucide-react';
+import { ChevronRight, ChevronDown, Copy, Eye, EyeOff, Edit3, FileText, Save, X } from 'lucide-react';
 import type { ContextSource } from '../../lib/api';
+import { useT } from '../../hooks/useT';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 
 const CATEGORY_ICONS: Record<string, string> = {
   memory: '\u{1F7E3}',    // purple circle
@@ -60,8 +62,28 @@ export function ContextSourceRow({ source, onToggle, onEdit }: ContextSourceRowP
     setEditing(false);
   };
 
+  const tr = useT();
+  const copy = useCopyWithToast();
+  // The header's buttons (expand, edit, toggle) plus copies of the label and preview.
+  const sourceMenu = useObjectMenu({
+    label: source.label,
+    testId: 'context-source-row-menu',
+    items: [
+      expanded
+        ? { id: 'collapse', label: tr('objectMenu.collapse'), icon: ChevronDown, run: () => setExpanded(false) }
+        : { id: 'expand', label: tr('objectMenu.expand'), icon: ChevronRight, run: () => setExpanded(true) },
+      source.editable && !editing && { id: 'edit', label: tr('objectMenu.edit'), icon: Edit3, run: handleStartEdit },
+      onToggle && (source.enabled
+        ? { id: 'disable', label: tr('objectMenu.disable'), icon: EyeOff, run: () => onToggle(source.id, false) }
+        : { id: 'enable', label: tr('objectMenu.enable'), icon: Eye, run: () => onToggle(source.id, true) }),
+      { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(source.label), separated: true },
+      !!source.preview && { id: 'copy-text', label: tr('objectMenu.copyText'), icon: FileText, run: () => copy(source.preview!) },
+    ],
+  });
+
   return (
-    <div data-testid="context-source-row" className={`border-b border-app-border last:border-b-0 transition-colors ${!source.enabled ? 'opacity-50' : ''}`}>
+    <div {...sourceMenu.target} data-testid="context-source-row" className={`border-b border-app-border last:border-b-0 transition-colors ${!source.enabled ? 'opacity-50' : ''}`}>
+      {sourceMenu.menu}
       {/* Row header */}
       <div className="flex items-center gap-2 px-4 py-2 hover:bg-app-hover/50 transition-colors">
         <button

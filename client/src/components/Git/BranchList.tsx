@@ -4,6 +4,7 @@ import { gitApi } from '../../lib/api';
 import { useToast } from '../Shared/Toast';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SELECTED_SURFACE } from '../../lib/selectionStyles';
+import { Button } from '../../ui/primitives/Button';
 import { Spinner } from '../Shared/Spinner';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { useMobile } from '../../hooks/useMobile';
@@ -57,7 +58,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
    * secondo da tenere allineato.
    */
   const [rowMenu, setRowMenu] = useState<
-    { kind: 'branch' | 'remote'; name: string; x: number; y: number } | null
+    { kind: 'branch' | 'remoteBranch' | 'remote'; name: string; x: number; y: number } | null
   >(null);
   const [showRemoteInput, setShowRemoteInput] = useState(false);
   const [newRemoteName, setNewRemoteName] = useState('origin');
@@ -293,18 +294,13 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             // con un nome qualsiasi, non solo `origin`.
             const localName = branch.shortName ?? branch.name.replace(/^(?:remotes\/)?[^/]+\//, '');
             return (
-              <div
+              <RemoteBranchRow
                 key={branch.name}
-                className="flex items-center gap-2 px-2 py-0.75 cursor-pointer hover:bg-app-hover text-app-text-secondary transition-colors"
-                onClick={() => handleCheckout(localName)}
-              >
-                {switching === localName ? (
-                  <Spinner size="sm" className="flex-shrink-0" />
-                ) : (
-                  <Globe size={12} className="flex-shrink-0 opacity-30" />
-                )}
-                <span className="truncate text-mini">{localName}</span>
-              </div>
+                name={localName}
+                switching={switching === localName}
+                onCheckout={() => handleCheckout(localName)}
+                onOpenMenu={(x, y) => setRowMenu({ kind: 'remoteBranch', name: localName, x, y })}
+              />
             );
           })}
         </>
@@ -381,6 +377,20 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       // chiuderebbe aprendosi, e morirebbe con lei. Vedi ContextMenuPortal.
       exclusive={false}
     >
+      {/* A remote branch has one verb, the same as its click: check it out
+          locally (by its short name). */}
+      {rowMenu?.kind === 'remoteBranch' && (
+        <Button
+          variant="ghost"
+          size="compact"
+          icon={GitBranch}
+          testId="remote-branch-menu-checkout"
+          className="w-full justify-start"
+          onClick={() => { const n = rowMenu.name; setRowMenu(null); handleCheckout(n); }}
+        >
+          Checkout
+        </Button>
+      )}
       {rowMenu?.kind === 'branch' && (
         <>
           <button
@@ -490,6 +500,47 @@ function BranchRow({ branch, switching, deleting, onCheckout, onDelete, onOpenMe
           )}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * A remote branch: its click checks it out, and a right-click (or a held
+ * finger) opens the list's shared menu with that same verb. A component for the
+ * same reason as `BranchRow`: `useLongPress` cannot live in the `.map()`.
+ */
+function RemoteBranchRow({ name, switching, onCheckout, onOpenMenu }: {
+  name: string;
+  switching: boolean;
+  onCheckout: () => void;
+  onOpenMenu: (x: number, y: number) => void;
+}) {
+  const { isTouch } = useMobile();
+  const press = useLongPress(openContextMenuAt, { enabled: isTouch });
+  return (
+    <div
+      data-testid="remote-branch-row"
+      data-branch={name}
+      className="flex items-center gap-2 px-2 py-0.75 cursor-pointer hover:bg-app-hover text-app-text-secondary transition-colors select-none"
+      {...press.handlers}
+      data-pressing={press.pressed || undefined}
+      onContextMenu={e => {
+        e.preventDefault();
+        e.stopPropagation();
+        onOpenMenu(e.clientX, e.clientY);
+      }}
+      onClick={() => {
+        // The synthetic click after a successful hold must not check out under the menu.
+        if (press.consumeClick()) return;
+        onCheckout();
+      }}
+    >
+      {switching ? (
+        <Spinner size="sm" className="flex-shrink-0" />
+      ) : (
+        <Globe size={12} className="flex-shrink-0 opacity-30" />
+      )}
+      <span className="truncate text-mini">{name}</span>
     </div>
   );
 }

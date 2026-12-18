@@ -255,11 +255,11 @@ describe("mayLandAloneByPlace / classifyDelivery: technical code lands alone, a 
 });
 
 describe("createAutoLander", () => {
-  const base = (over: { files?: string[] | null; board?: AutoLandBoard; card?: ReturnType<typeof card>; thread?: AutoLandComment[] } = {}) => {
+  const base = (over: { files?: string[] | null; board?: AutoLandBoard; card?: ReturnType<typeof card>; thread?: AutoLandComment[]; delegated?: boolean } = {}) => {
     const state = {
       card: over.card ?? card(), board: over.board ?? BOARD, thread: over.thread ?? ([] as AutoLandComment[]),
       lands: 0, notes: [] as string[], files: ("files" in over ? over.files : ["docs/note.md"]) as string[] | null,
-      cardLive: false, turns: 0, fileReads: 0, turnAsks: [] as Array<{ insideLand?: boolean } | undefined>,
+      delegated: over.delegated ?? false, cardLive: false, turns: 0, fileReads: 0, turnAsks: [] as Array<{ insideLand?: boolean } | undefined>,
       /** What the bar's configuration names, per ask. */
       named: [] as string[] | null, namedAsks: 0,
       /** The board's own paths (its workflow rules); `null` = they cannot be read. */
@@ -280,6 +280,7 @@ describe("createAutoLander", () => {
       referenced: async () => { state.namedAsks += 1; return state.named; },
       liveTurns: async (how) => { state.turnAsks.push(how); return state.turns; },
       cardTurnLive: () => state.cardLive,
+      sightDelegated: () => state.delegated,
       personPaths: () => { if (state.boardPaths === null) throw new Error("unreadable"); return state.boardPaths; },
       pollMs: 5,
     });
@@ -289,6 +290,24 @@ describe("createAutoLander", () => {
   const OFFERED = "abc1234def5678";
   /** A delivery of tests that sits inside `server/`: it lands alone, and it reloads the live server. */
   const serverTest = ["server/lib/git-numstat.test.ts"];
+
+  test("a delegated sight-ok lands a UI card on its own, but never what is security, money or the judge", async () => {
+    const ui = card({ labels: [{ label: "visibile" }] });
+    const lands = base({ files: ["client/src/components/Board/BoardSettingsPanel.tsx"], card: ui, delegated: true });
+    const r1 = await lands.lander.tryLand("p1", "t1");
+    expect(r1).toBe("queued");
+    expect(lands.state.lands).toBe(1);
+    const off = base({ files: ["client/src/components/Board/BoardSettingsPanel.tsx"], card: ui, delegated: false });
+    expect(await off.lander.tryLand("p1", "t1")).toBe("refused");
+    const mixed = base({ files: ["client/src/App.tsx", "server/auth-token.ts"], card: ui, delegated: true });
+    expect(await mixed.lander.tryLand("p1", "t1")).toBe("refused");
+    expect(mixed.state.lands).toBe(0);
+  });
+
+  test("a delegated sight-ok does not skip a bar that is not green", async () => {
+    const red = base({ files: ["client/src/App.tsx"], card: card({ labels: [{ label: "visibile" }], checksState: "fail" }), delegated: true });
+    expect(await red.lander.tryLand("p1", "t1")).toBe("refused");
+  });
 
   test("a delivery touching a path a person must look at is refused", async () => {
     const { state, lander } = base({ files: ["server/push-triggers.ts"] });

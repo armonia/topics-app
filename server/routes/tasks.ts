@@ -246,7 +246,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
 
   const guards = createTasksGuards(core, late);
   Object.assign(late, guards);
-  const { filterMedia, acceptPreview, rejectDeliveryPatch, provenSession, provenGlobalOrchestrator, resolveGlobalTask, resolveExplicitGlobalBoard, rejectUnexpectedGlobalFields, asTaskStatus, fail, checksRedGate, fanOutGate, reviewDeliveryGate, patchGlobalOrchestratorTask } = guards;
+  const { filterMedia, acceptPreview, rejectDeliveryPatch, resolveSession, provenSession, provenGlobalOrchestrator, resolveGlobalTask, resolveExplicitGlobalBoard, rejectUnexpectedGlobalFields, asTaskStatus, fail, checksRedGate, fanOutGate, reviewDeliveryGate, patchGlobalOrchestratorTask } = guards;
   const guests = createTasksGuests(core);
   Object.assign(late, guests);
   const { handleGuestComment, handleGuestEdit } = guests;
@@ -256,7 +256,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     emitReviewReadyEdge, titoloInSottofondo, resolveBoardId, sweepRemoteDelivery, captureDelivery, capturaConsegna,
     triggerUrlProbe, cutLiveTurn, enqueueLand, enqueueLandOnDone, enterCiPhase, landDirect, proposeDeployIfConfigured, runDeploy,
     publishProject, filterMedia, acceptPreview, rejectDeliveryPatch, asTaskStatus, fail, checksRedGate,
-    holdDoneForSilentCi,
+    holdDoneForSilentCi, boardOfSession: (sessionKey) => resolveSession(sessionKey)?.projectId ?? null,
   });
   const tasksRouter = async function tasksRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // An old board id (project folder moved, symlink left behind) is rewritten
@@ -839,7 +839,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         if (!picked) return json({ error: "attempt not found", code: "not_found" }, 404);
         const winner = picked.winner;
 
-        let task = svc.bindTopic({ taskId, topicId: winner.topicId! });
+        let task = svc.bindTopic({ taskId, topicId: winner.topicId!, ownChat: true });
 
         // La consegna è di ADESSO: branch e commit dell'audit sono quelli del
         // vincitore, non quelli del tentativo 1 a cui il task era legato un

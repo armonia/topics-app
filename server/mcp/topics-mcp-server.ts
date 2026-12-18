@@ -40,7 +40,7 @@ import {
 } from "./browser-pane-tools";
 import { callCloseGoal, callGetGoal, callSetGoal, callUpdateGoalSteps } from "./goal-tools";
 import { callListProcesses, callReadProcessOutput, callRunScript, callStopProcess, callWaitForProcess } from "./process-tools";
-import { callCreateProject, callMoveToProject, callNewTopic, callOpenProject, callResolveTab, callSwitchTopic } from "./topic-tools";
+import { callCreateProject, callMoveChat, callMoveToProject, callNewTopic, callOpenProject, callResolveTab, callSwitchTopic } from "./topic-tools";
 import { callListAgents, callReadAgent, callSendToAgent, callSpawnAgent, callStopAgent } from "./agent-tools";
 import { callReadChatMessages, callSendChatMessage } from "./chat-tools";
 import {
@@ -130,6 +130,7 @@ const DISPATCH_EXCLUDED_TOOLS = new Set([
   "switch_topic",
   "import_chrome",
   "move_session_to_project",
+  "move_chat",
   "create_project",
   "open_project",
 ]);
@@ -419,6 +420,7 @@ export const TOOL_HANDLERS: Record<
   read_mail: (a, t) => callReadMail(a, t),
   search_mail: (a, t) => callSearchMail(a, t),
   move_session_to_project: (a, t) => callMoveToProject(a, t as { project_path?: unknown }),
+  move_chat: (a, t) => callMoveChat(a, t as { topic_id?: unknown; under?: unknown; project_path?: unknown; detach?: unknown }),
   // `onProgress` for the foreground wait: a beat per empty leg (SUBAGENT-13).
   spawn_agent: (a, t, ctx) =>
     callSpawnAgent(a, t, fetch, {

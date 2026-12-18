@@ -20,3 +20,10 @@ describe("topics ui-audit", () => {
     expect(runUiAudit(["--opts", "{nope"]).code).toBe(2);
   });
 });
+
+test("--axe prints a snippet carrying axe-core and the run call", () => {
+  const r = runUiAudit(["--axe"]);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("axe.run()");
+  expect(r.out.length).toBeGreaterThan(100000);
+});

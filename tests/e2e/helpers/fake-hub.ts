@@ -418,7 +418,7 @@ function liveProjects(budgets: Record<string, number | null>): unknown[] {
   const row = (name: string, claude: number, codex: number, muse: number) =>
     ({ name, title: name, label: null, claude, codex, muse, total: Math.round((claude + codex + muse) * 10) / 10, budgetPct: budgets[name] ?? null, state: "attivo", why: "", what: name === "acme-web" ? "Sito di acme (esempio)" : null });
   // studio-x sits at its cap on the Claude week exactly: the hub's brake holds it (claude >= budget).
-  return [row("acme-web", 30, 2, 6), row("studio-x", 25, 0, 2), row("acme-api", 10, 1, 3), row("acme-docs", 5, 0, 1), row("misc-a", 2, 0, 0), row("misc-b", 1, 0, 0)];
+  return [row("acme-web", 30, 2, 6), row("studio-x", 25, 0, 2), row("acme-api", 10, 1, 3), row("acme-docs", 5, 0, 1), row("misc-a", 2, 0, 0), row("Jarvis", 1, 0, 0)];
 }
 
 /** The project row's fixture: the folders the spec gives the hub's names, and the priorities written. */

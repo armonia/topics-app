@@ -12,7 +12,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   accountShares, bucketTotals, chartLayers, formatCurrency, headAndRest, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, planPriceUsd,
-  projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, savingOf, tokenParts, exchangeRateOf, type HubUsage,
+  familiesByProject, projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, savingOf, tokenParts, exchangeRateOf, type HubUsage,
 } from './hubUsage';
 
 const NOW = 1_800_000_000_000;
@@ -164,12 +164,20 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
 
   test('per project the requests and who made them; Muse per folder; the proxy\'s attribution', () => {
     const report = {
-      projects: [{ name: 'acme-web', requests: 9231, tokens: 2.5e8, lastAt: NOW, subRequests: 7522, subWeekPct: 15.3, jarvisRequests: 0, jarvisWeekPct: 0, jcodeRequests: 75, jcodeWeekPct: 0.1 }],
+      projects: [{ name: 'acme-web', requests: 9231, tokens: 2.5e8, lastAt: NOW, }],
       muse: { projects: [{ name: 'b', weekPct: 4.5, requests: 302, tokens: 4.5e7, lastAt: NOW }, { name: 'a', weekPct: 51.7, requests: 3499, tokens: 5.2e8 }] },
       proxy: { available: true, requests: 14569, withoutCwd: 0, blindSessions: 27, coverage: { from: NOW - 1000, to: NOW }, projects: [{ name: 'tmp', tokens: 3e8, requests: 11251, needsLogs: false }, { name: 'x', requests: 3, needsLogs: true }] },
     };
-    const d = projectDetails(report).get('acme-web')!;
-    expect(d).toMatchObject({ requests: 9231, sub: { pct: 15.3, requests: 7522 }, jarvis: null, jcode: { pct: 0.1, requests: 75 } });
+    const quota = [{ projectPath: '/work/Acme-Web/', families: { personal: { points24h: 0, points7d: 0.4 }, topics: { points24h: 0, points7d: 15.4 } } }] as never;
+    const d = projectDetails(report, familiesByProject(quota)).get('acme-web')!;
+    expect(d).toMatchObject({ requests: 9231, personal: { pct: 0.4 }, topics: { pct: 15.4 } });
+    expect(projectDetails(report).get('acme-web')).toMatchObject({ personal: null, topics: null });
+    // jcode comes from the hub's own report (no Claude transcript behind it) and counts as the person's.
+    const withJcode = { projects: [{ name: 'acme-web', jcodeRequests: 12, jcodeWeekPct: 2.1 }, { name: 'solo', jcodeWeekPct: 1.5 }] };
+    expect(projectDetails(withJcode, familiesByProject(quota)).get('acme-web')).toMatchObject({ personal: { pct: 2.5 }, topics: { pct: 15.4 } });
+    // Codex has its own unit: it never enters the person's percentage.
+    expect(projectDetails({ projects: [{ name: 'acme-web', codex: 9 }] }, familiesByProject(quota)).get('acme-web')!.personal).toEqual({ pct: 0.4 });
+    expect(projectDetails(withJcode).get('solo')).toMatchObject({ personal: { pct: 1.5 }, topics: null });
     expect(museFolders(report)!.map((f) => f.name)).toEqual(['a', 'b']);
     expect(museFolders({})).toBeNull();
     expect(proxyAttribution(report)).toMatchObject({ requests: 14569, blindSessions: 27, folders: [{ name: 'tmp', fromLogs: false }, { name: 'x', fromLogs: true, tokens: 0 }] });

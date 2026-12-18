@@ -305,6 +305,11 @@ MUX_DIR = os.path.join(HOME, ".ssh", "cm")
 MUX = ["-o", "ControlMaster=auto", "-o", f"ControlPath={MUX_DIR}/topics-node-%C", "-o", "ControlPersist=10m",
        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
 
+# A tunnel is never a mux master: a ControlMaster/ControlPersist from ~/.ssh/config would fork it into the
+# background, so the pid we keep exits at once, every lap opens another one and the forked masters pile up
+# (15/12: one of them spun a core for 23 hours with a dead -L listener).
+NO_MUX = ["-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no"]
+
 
 def ssh(ip, cmd, timeout=120, inp=None):
     known = known_file(ip)
@@ -453,12 +458,35 @@ def tunnel_alive(sl):
     return port_open(LPORT + sl["n"])
 
 
+def stray_tunnels(sl):
+    """Every ssh still carrying this slot's -L, recorded or not. A tunnel whose local listener died stays
+    alive, holds the remote -R port (so every new ssh exits on ExitOnForwardFailure) and can spin a whole
+    core: on 15/12 one ran at 85% CPU for 23 hours after the state had already forgotten its pid."""
+    mark = f"127.0.0.1:{LPORT + sl['n']}:127.0.0.1:3341"
+    try:
+        out = subprocess.run(["pgrep", "-f", "--", mark], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {int(x) for x in out.split() if x.isdigit() and int(x) != os.getpid()}
+
+
 def open_tunnel(sl):
     _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
     if tunnel_alive(sl):
         return True
+    # Not answering means broken: end the old ssh before opening a new one, or the old one lingers forever.
+    close_tunnel(sl)
+    for pid in stray_tunnels(sl):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    for _ in range(10):  # the node frees the -R port only once the old session is gone
+        if not stray_tunnels(sl):
+            break
+        time.sleep(0.5)
     known = known_file(sl['ip'])
-    p = subprocess.Popen(["ssh", "-N", "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+    p = subprocess.Popen(["ssh", "-N", *NO_MUX, "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                           "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "StrictHostKeyChecking=accept-new",
                           "-o", f"UserKnownHostsFile={known}", "-L", f"127.0.0.1:{LPORT + sl['n']}:127.0.0.1:3341",
                           "-R", f"127.0.0.1:{rport(sl)}:127.0.0.1:{PROXY}", f"root@{sl['ip']}"],
@@ -1283,7 +1311,7 @@ def uplink_wants_hub(c):
 
 
 def uplink_argv(c, hub):
-    argv = ["ssh", "-N"]
+    argv = ["ssh", "-N", *NO_MUX]
     if c.get("key"):
         argv += ["-i", c["key"], "-o", "IdentitiesOnly=yes"]
     argv += ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15",

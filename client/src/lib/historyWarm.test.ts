@@ -66,3 +66,36 @@ describe('chatApi.warmHistory', () => {
     expect(historyRequests()).toHaveLength(1);
   });
 });
+
+describe('chatApi.prefetchHistory', () => {
+  const realNow = Date.now;
+  let now = 1_000_000;
+  beforeEach(() => { now = realNow(); Date.now = () => now; });
+  afterEach(() => { Date.now = realNow; });
+
+  test('a prefetch on intent is adopted by the read that follows the click', async () => {
+    chatApi.prefetchHistory('topic:pre-1');
+    await Promise.resolve();
+    now += 800;
+    await chatApi.getHistory('topic:pre-1', { limit: HISTORY_FIRST_PAGE });
+    expect(historyRequests()).toHaveLength(1);
+  });
+
+  test('an answer older than the freshness window is not adopted: the page is read again', async () => {
+    chatApi.prefetchHistory('topic:pre-2');
+    // Let the answer land, then let it age past the window.
+    await new Promise((r) => setTimeout(r, 0));
+    now += 5_000;
+    const r = await chatApi.getHistory('topic:pre-2', { limit: HISTORY_FIRST_PAGE });
+    expect(historyRequests()).toHaveLength(2);
+    expect((r as unknown as { n: number }).n).toBe(2);
+  });
+
+  test('a stale answer does not block a new warm read of the same page', async () => {
+    chatApi.prefetchHistory('topic:pre-3');
+    await new Promise((r) => setTimeout(r, 0));
+    now += 5_000;
+    chatApi.warmHistory('topic:pre-3');
+    expect(historyRequests()).toHaveLength(2);
+  });
+});

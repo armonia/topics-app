@@ -459,6 +459,42 @@ describe("applyJobQuota — cosa lascia sull'ambiente di uno spawn", () => {
   });
 });
 
+describe("applyJobQuota: one shared Rust build directory per project", () => {
+  function twoWorktrees() {
+    const root = temporaryRoot();
+    process.env.TOPICS_WORKTREES_DIR = root;
+    const db = dbVivo();
+    db.run("CREATE TABLE projects (id TEXT PRIMARY KEY, slug TEXT)");
+    db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT, abs_path TEXT)");
+    db.run("ALTER TABLE topics ADD COLUMN worktree_id TEXT");
+    db.run("INSERT INTO projects VALUES ('p1', 'acme')");
+    for (const n of [1, 2]) {
+      aliveAgent(db, n);
+      db.run("INSERT INTO worktrees VALUES (?, 'p1', ?)", [`w${n}`, join(root, "acme", `wt-${n}`)]);
+      db.run("UPDATE topics SET worktree_id = ? WHERE id = ?", [`w${n}`, `t${n}`]);
+    }
+    return { db, root };
+  }
+  afterEach(() => { delete process.env.TOPICS_WORKTREES_DIR; });
+
+  test("two agents in two worktrees of one project receive the same CARGO_TARGET_DIR", () => {
+    const { db, root } = twoWorktrees();
+    const a: Record<string, string> = { PATH: "/usr/bin" };
+    const b: Record<string, string> = { PATH: "/usr/bin" };
+    applyJobQuota(db, "topic:1", a);
+    applyJobQuota(db, "topic:2", b);
+    expect(a.CARGO_TARGET_DIR).toBe(join(root, "_cache", "cargo", "acme"));
+    expect(b.CARGO_TARGET_DIR).toBe(a.CARGO_TARGET_DIR);
+  });
+
+  test("a CARGO_TARGET_DIR the person already set is left alone", () => {
+    const { db } = twoWorktrees();
+    const env: Record<string, string> = { PATH: "/usr/bin", CARGO_TARGET_DIR: "/mine/target" };
+    applyJobQuota(db, "topic:1", env);
+    expect(env.CARGO_TARGET_DIR).toBe("/mine/target");
+  });
+});
+
 describe("jobQuotaEnv — le due variabili che portano la quota nella toolchain", () => {
   test("cargo e make dicono lo stesso numero", () => {
     expect(jobQuotaEnv(3)).toEqual({ CARGO_BUILD_JOBS: "3", MAKEFLAGS: "-j3" });

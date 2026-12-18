@@ -326,7 +326,7 @@ describe("the checks waiter: the window, the swap, one release per window", () =
 
   test("the floor the server mounts carries the boot window: a just-restarted server holds past the budget", async () => {
     const clock = steppedClock();
-    const floor = serverChecksMemoryFloor({ held: () => fullWindow(11), swap: () => SUSTAINED, floorGB: () => 6, loadPerCore: () => 0, uptimeSec: () => 30, nowMs: clock.now });
+    const floor = serverChecksMemoryFloor({ held: () => fullWindow(11), swap: () => SUSTAINED, floorGB: () => 6, loadPerCore: () => 0, uptimeSec: () => 30, nowMs: clock.now, platform: "darwin" });
     const wait = memoryWaiter({ ...floor, maxWaitMs: 60_000, pollMs: 5_000, now: clock.now, sleep: clock.sleep });
     let done = false;
     void wait("x").then(() => { done = true; });

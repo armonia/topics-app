@@ -107,6 +107,7 @@ export function AppDialogs({
             void stopSession(contextMenu.topic.sessionKey);
           }}
           onSplit={splitLayoutAvailable ? (side) => requestSplit(contextMenu.topic.id, side) : undefined}
+          moveTargets={{ topics, projects: workspaceProjects }}
         /></Suspense>
       )}
 

@@ -42,7 +42,7 @@ export type { AttachResult, SessionHandlers, SessionInfo, SpawnOpts } from "./ai
 // Env overrides for tests — production never sets these.
 // TOPICS_AI_BRIDGE_ACK_MS, TOPICS_AI_BRIDGE_WATCHDOG_MS, TOPICS_AI_BRIDGE_PONG_MS,
 // TOPICS_AI_BRIDGE_STALL_TICK_MS let a test shrink the wait windows without
-// sitting through the real production timers.
+// sitting through the real production timers. Shrink TOPICS_AI_BRIDGE_STALL_FORGIVE_MS with them.
 const ACK_TIMEOUT_MS = Number(process.env.TOPICS_AI_BRIDGE_ACK_MS) || 5_000;
 const SPAWN_ACK_TIMEOUT_MS = Number(process.env.TOPICS_AI_BRIDGE_SPAWN_ACK_MS) || 20_000;
 const ATTACH_ACK_TIMEOUT_MS = Number(process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS) || 15_000;
@@ -78,7 +78,7 @@ const STALL_TICK_MS = Number(process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS) || 1_00
  * ritardo non va addebitato al daemon, o basterebbe un blocco nostro per
  * dichiarare perso un ack che stava per arrivare.
  */
-const LOOP_STALL_FORGIVENESS_MS = 2_000;
+const LOOP_STALL_FORGIVENESS_MS = Number(process.env.TOPICS_AI_BRIDGE_STALL_FORGIVE_MS) || 2_000;
 /** Tentativi totali per una richiesta (il primo più i ritentativi). */
 const REQUEST_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS = 250;

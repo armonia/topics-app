@@ -33,6 +33,7 @@ export function framesCovered(): boolean {
 
 export function setFramesCovered(next: boolean): void {
   covered = next;
-  const layer = document.querySelector<HTMLElement>(`[${FRAME_LAYER_ATTR}]`);
-  if (layer) layer.style.visibility = next ? 'hidden' : '';
+  for (const layer of document.querySelectorAll<HTMLElement>(`[${FRAME_LAYER_ATTR}]`)) {
+    layer.style.visibility = next ? 'hidden' : '';
+  }
 }

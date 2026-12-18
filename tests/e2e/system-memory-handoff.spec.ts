@@ -32,7 +32,7 @@ async function openMemory(page: Page, handoff: { deliveredAt: string | null; del
   await page.route("**/api/agent-config/persona**", (r) => r.fulfill(json({ layers: [] })));
   await page.route("**/api/agent-channels**", (r) => r.fulfill(json({ titles: {}, days: 7, rows: [], turns: [] })));
   await page.route("**/api/hub/**", (r) => r.fulfill({ status: 404, body: "" }));
-  await page.route("**/api/system/agents-health", (r) => r.fulfill(json({ problems: [], count: 0, types: [] })));
+  await page.route("**/api/system/agents-health*", (r) => r.fulfill(json({ problems: [], count: 0, types: [] })));
   await page.route("**/api/memory-stores", (r) => r.fulfill(json({ stores: STORES, problems: [], outside: [] })));
   await page.route("**/api/handoffs", (r) => r.fulfill(json({ handoffs: [{ id: "h1", fromSession: "s-old", toSession: null, toCard: CARD, body: "continue from step 3", createdAt: "2026-12-02T10:00:00.000Z", ...handoff }] })));
   await goToApp(page);

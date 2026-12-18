@@ -75,7 +75,7 @@ async function stage(page: Page) {
   });
   await page.route("**/api/agent-channels", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ titles: { "100": "#operazioni", "101": "#segnalazioni", "39001@g.us": "Famiglia" } }) }));
   await page.route("**/api/agent-channels/places", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ places: { "100": { server: "Armonia" }, "101": { server: "Armonia" }, "100:t1": { server: "Armonia", channel: "operazioni", thread: "Migrazione siti" } } }) }));
-  await page.route("**/api/system/agents-health", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ problems: [{ id: "jobs:j2", sentence: "Un lavoro a orario non ha un agente scritto.", destination: { section: "jobs", agentId: "main" } }], count: 1, types: [] }) }));
+  await page.route("**/api/system/agents-health*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ problems: [{ id: "jobs:j2", sentence: "Un lavoro a orario non ha un agente scritto.", destination: { section: "jobs", agentId: "main" } }], count: 1, types: [] }) }));
   await page.route("**/api/agent-channels/activity", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
     days: 7,
     rows: [{ agent: "main", channel: "discord", handled: 3, failed: 1, quota: 0, merged: 0, lastError: "boom" }],

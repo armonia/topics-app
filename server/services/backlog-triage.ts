@@ -32,6 +32,7 @@
 import type { Database } from "bun:sqlite";
 import type { TaskService } from "./tasks";
 import { tryGetProvider } from "../providers";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { CompletionOptions } from "../providers/types";
 import { defaultRunGit } from "./own-commits";
 import { resolveLandingBase } from "./worktree-base-ref";
@@ -347,5 +348,5 @@ export function startBacklogTriage(db: Database, svc: Svc): void {
   setTimeout(() => {
     safeRun();
     setInterval(safeRun, CHECK_EVERY_MS).unref?.();
-  }, 90_000).unref?.();
+  }, bootTimerDelay(90_000)).unref?.();
 }

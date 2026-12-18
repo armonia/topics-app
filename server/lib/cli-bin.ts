@@ -46,7 +46,10 @@ export interface CliBinSpec {
 /**
  * Builds the resolver of one CLI binary. Order: the path chosen in Settings (the
  * one answer that is not a probe), then the env override, then PATH
- * (`Bun.which`), then the known install locations. The result is memoized.
+ * (`Bun.which`), then the known install locations. The result is memoized
+ * only while the file is still there: an uninstalled CLI must stop reading as
+ * connected (and stop receiving fallback chats) without a server restart, so a
+ * cached path that vanished from disk is dropped and the probe runs again.
  * A launchd-spawned server or the Tauri sidecar inherits a bare PATH, so a plain
  * spawn would ENOENT and leave a blank terminal tab.
  */
@@ -55,7 +58,10 @@ export function createBinResolver(spec: CliBinSpec): { resolve: () => string | n
   let cached: string | null = null;
 
   function resolve(): string | null {
-    if (cached) return cached;
+    if (cached) {
+      if (existsSync(cached)) return cached;
+      cached = null;
+    }
 
     const chosen = agentBinPath(spec.agentId);
     if (chosen) return (cached = chosen);

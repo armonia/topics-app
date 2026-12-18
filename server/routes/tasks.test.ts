@@ -2029,8 +2029,10 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     const { tasks } = await (await call(router, "GET", `/api/boards/${pid}/tasks`))!.json();
     const card = tasks.find((x: any) => x.id === id);
     expect(card.status).toBe("done");
-    expect(card.doneActor).toBe("human");
     expect(card.reopenedAt).toBeNull();
+    // doneActor is a detail-only field: the board list drops it (board-feed.ts).
+    const detail = await (await call(router, "GET", `/api/boards/${pid}/tasks/${id}`))!.json();
+    expect(detail.task.doneActor).toBe("human");
   });
 
   test("quando la card ESCE da done, l'API della board lo dice: reopenedAt/By/Actor sulla card", async () => {
@@ -2045,10 +2047,10 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     expect(typeof card.reopenedAt).toBe("string");
     expect(card.reopenedActor).toBe("human");
     expect(card.reopenedBy).toBeTruthy();
-    expect(card.doneActor).toBeNull();
     // Il segno vive sulla CARD, non nei commenti: chi disegna la colonna lo vede.
     const detail = await (await call(router, "GET", `/api/boards/${pid}/tasks/${id}`))!.json();
     expect(detail.task.reopenedAt).toBe(card.reopenedAt);
+    expect(detail.task.doneActor).toBeNull();
   });
 });
 

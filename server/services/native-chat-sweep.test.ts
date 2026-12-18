@@ -132,7 +132,9 @@ describe("native-chat sweep", () => {
     const ws = await checkout("topic:turn-mid-remove");
     let turn = null as Promise<boolean> | null;
     const g = async (cwd: string, args: string[]) => {
-      if (args[0] === "worktree" && args[1] === "remove" && !turn) {
+      // Only on the removal of THIS checkout: the shared root still holds removable
+      // checkouts from earlier tests, and a turn started on theirs claims ws first.
+      if (args[0] === "worktree" && args[1] === "remove" && args[2] === ws && !turn) {
         // The turn asks while git removes; its tools run only after ensure resolves.
         turn = ensureIsolatedWorkspace(prod, "topic:turn-mid-remove", prod, { root }).then((p) => existsSync(join(p!, ".git")));
       }
@@ -161,6 +163,18 @@ describe("native-chat sweep", () => {
     expect((await sweep()).removed).toContain(ws);
     expect(git(prod, "worktree", "list", "--porcelain")).toContain(other);
     git(prod, "worktree", "prune");
+  });
+
+  test("a branch deleted on the remote no longer vouches for the checkout", async () => {
+    const ws = await checkout("topic:gone-remote", (w) => {
+      git(w, "commit", "-q", "--allow-empty", "-m", "only-here");
+      git(w, "push", "-q", "origin", "HEAD:refs/heads/doomed");
+    });
+    git(prod, "fetch", "-q", "origin");
+    Bun.spawnSync(["git", "-C", remote, "branch", "-q", "-D", "doomed"], { env: gitEnv({}) });
+    const r = await sweep();
+    expect(existsSync(ws)).toBe(true);
+    expect(r.kept.find((k) => k.path === ws)?.reason).toBe("not-on-remote");
   });
 
   test("cap per run and hourly throttle", async () => {

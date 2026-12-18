@@ -2,6 +2,226 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.151 — 2026-12-17
+
+### Correzioni
+- **quiete** · una copia del DB non pulisce worktree, ref e cartelle del principale vero (#3805)
+
+### Prestazioni
+- **board** · lista della board senza scorrere ogni commento né ogni card chiusa (#3798)
+
+### Sotto il cofano
+- topics/papery-bridle (card 081b8508) (#3804)
+- topics/unwary-icicle (card 00c44a7c) (#3722)
+- topics/wild-glade (card 16176f31) (#3721)
+- Le tab anteprima di una card chiusa non restano come righe chiuse fantasma nella colonna (#3806)
+- Menu col tasto destro (e tocco lungo) su ogni oggetto dell'app: sidebar, notifiche, chat, board, impostazioni, git (#3760)
+- topics/shaggy-newt (card c627b21a) (#3818)
+- topics/robust-heath (card 0d83c2da) (#3761)
+- topics/soaring-warden (card 76f72581) (#3797)
+- topics/cloudy-stag (card 2049556e) (#3756)
+- claude/card-78197760-406e-pzy74c (card 78197760) (#3821)
+- topics/neutral-reed (card 5f828e59) (#3630)
+- topics/verily-cottage (card bc16fce8) (#3827)
+- una card fissata a una macchina senza i suoi requires la lascia; niente trailer Claude (prompt cloud + controllo CI) (#3825)
+- Invio subito dopo l'ultimo tasto apre il risultato della query intera, non la riga di una battuta precedente (#3830)
+- topics/haunted-apple (card 23c19e38) (#3820)
+- il banco dei server veri segue la porta su cui il server ascolta davvero (#3819)
+- il verdetto della revisione automatica firmato con la sessione conta, quello anonimo no (#3836)
+- topics/wild-glade (card 16176f31) (#3829)
+- topics/sandy-solstice (card eca06c84) (#3757)
+- topics/fragrant-tower (card f54edd6b) (#3835)
+- il conto delle card sta nella riga della chat (#3867)
+- e2e auto-merge intent: ogni caso crea la propria card (#3871)
+- topics/colossal-cove (card 3f8a6da3) (#3875)
+- topics/teal-foal (card 709a23c4) (#3841)
+- il principale su Linux misura la propria memoria, macOS invariato (T21, MACHINE-25) (#3822)
+- claude/card-6c7b841a-0001-3ze4rz (card 6c7b841a) (#3886)
+- topics/grand-bay (card b435ac9b) (#3850)
+- topics-check: una catena è parcheggiata solo attraverso card ancora in coda (#3893)
+- topics/limpid-crane (card 84e17126) (#3828)
+- ripiego su GitHub con la corsia in pausa e cancellazione dei run superati (#3896)
+- Una richiesta senza credenziali non vale come la persona per spostare le chat (#3848)
+- openspec usability-polish-chat-sidebar: allinea tasks, proposal e D24 al lavoro fatto (card bc16fce8) (#3903)
+- Tetto per card su tentativi e spesa: oltre il budget chiede a una persona (#3914)
+- show the cards an option approves (card be52a064) (#3910)
+- Un allarme ricorrente riapre la sua card invece di aprirne una nuova (#3907)
+- archivia 11 change finite e già su main (#3916)
+- Kickoff dimezzato: una regola vive in un posto solo (#3917)
+- claude/card-218c8517-04f1-n6t0n4 (card 218c8517) (#3882)
+- jarvis-channels: elenco delle menzioni Discord ad Attilio in sola lettura (#3925)
+- Il lavoro entra da un requisito: ogni PR nomina il requisito che cambia (spec-flow D24) (#3924)
+
+## 2.5.150 — 2026-12-16
+
+### Sotto il cofano
+- claude/card-43ff321b-60b6-i8i72p (card 43ff321b) (#3778)
+
+## 2.5.149 — 2026-12-16
+
+### Sotto il cofano
+- Una copia del DB non agisce fuori: ripresa turni solo dal principale con la lease, e TOPICS_QUIET (#3783)
+
+## 2.5.148 — 2026-12-16
+
+### Correzioni
+- **mcp** · il sonno del Mac non conta come server irraggiungibile (#3776)
+
+### Sotto il cofano
+- Sblocca la coda di merge: Vite senza l'avviso critico e topic mai aperto sotto i 100 ms (#3794)
+- Uno stop a metà giro non fa più rifare al modello i tool già eseguiti (#3777)
+
+## 2.5.147 — 2026-12-16
+
+### Sotto il cofano
+- topics/global-horse (card af4257b1) (#3711)
+
+## 2.5.146 — 2026-12-16
+
+### Sotto il cofano
+- claude/card-3e96841e-540e-0q1344 (card 3e96841e) (#3771)
+
+## 2.5.145 — 2026-12-16
+
+### Sotto il cofano
+- topics/marigold-queen (card 052130a8) (#3696)
+- topics/electric-nova (card 51d94416) (#3707)
+- topics/mammoth-scribble (card 1e5ff0d2) (#3754)
+- override semver in root, voce tolta dalla baseline (#3751)
+- topics/mottled-seam (card 686e522c) (#3729)
+- topics/prime-chisel (card 4bcc7bcf) (#3755)
+- topics/bashful-pinecone (card 5371def8) (#3656)
+- Browser panel on the PC does not hold the shared pw-remote runs.lock (card f2311940) (#3594)
+- jc cron runs: accetta l'id abbreviato invece di dare una lista vuota (#3619)
+- topics/quiet-comet (card e76100eb) (#3720)
+- topics/whispering-cobra (card 1e5ff0d2) (#3758)
+- la chat resta dopo la coda e un «ok» d'agente non rimanda più indietro la card (#3695)
+- Il controllo della CI si adatta alla RAM libera del nodo senza perdere il suo autotest (#3767)
+
+## 2.5.144 — 2026-12-16
+
+### Correzioni
+- congela il baseline delle dipendenze dopo la correzione di semver (#3731)
+
+### Sotto il cofano
+- topics/briny-atrium (card 6611de41) (#3739)
+- il cloud-first non perde la guardia sui file non committati e l'opt-out dei conti cloud (#3611) (#3724)
+- topics/idyllic-hatch (card e8165801) (#3742)
+- Project quota walk: skip re-stat of old transcripts (sync stall at the 5 minute sweep) (#3717)
+- chiuse le righe NON PARITÀ di mailwatch (sospetta, conferma dubbia, registrazione, prefiltro) (#3714)
+- topics/prime-chisel (card 4bcc7bcf) (#3719)
+
+## 2.5.143 — 2026-12-16
+
+### Sotto il cofano
+- topics/spectral-bough (card 8fbf0dc3) (#3688)
+- topics/gauzy-pier (card 4909faab) (#3709)
+
+## 2.5.142 — 2026-12-16
+
+### Sotto il cofano
+- install rifiuta se il test del muro è rosso (#3716)
+
+## 2.5.141 — 2026-12-16
+
+### Sotto il cofano
+- dal muro non si leggono più argomenti e ambiente dei processi del proprietario (#3713)
+- topics/timely-fawn (card 0f97cbaa) (#3715)
+
+## 2.5.140 — 2026-12-16
+
+### Sotto il cofano
+- il connettore del CRM nel muro, col gettone OAuth dell'agente nello stato del servizio (#3701)
+
+## 2.5.139 — 2026-12-16
+
+### Sotto il cofano
+- check-bloat (eccezioni scadute il 15/12) e dipendenze (semver) insieme, per sbloccare le PR (#3704)
+- intestazione del progetto aperto a filo della card, tre tessere allineate (#3698)
+
+## 2.5.138 — 2026-12-15
+
+### Sotto il cofano
+- la card diventa una chat con uno stato (#3694)
+- le card aperte da una chat tornano sotto quella chat (#3693)
+
+## 2.5.137 — 2026-12-15
+
+### Sotto il cofano
+- topics/vexing-sapling (card 87663958) (#3687)
+- muro degli ospiti a negazione di default, Claude chiuso nel sandbox, cartelle per gruppo (#3621)
+
+## 2.5.136 — 2026-12-15
+
+### Sotto il cofano
+- topics/mysterious-thimble (card 2049556e) (#3501)
+
+## 2.5.135 — 2026-12-15
+
+### Sotto il cofano
+- topics/magic-stable (card 1a943ed3) (#3685)
+
+## 2.5.134 — 2026-12-15
+
+### Sotto il cofano
+- Limiti dei progetti in %: base fissa sulla settimana di un account (#3682)
+
+## 2.5.133 — 2026-12-15
+
+### Sotto il cofano
+- Revert "board: topics/limpid-hedge (card 8366b92b) (#3641)" (#3647)
+- Il ruolo del principale ha una sola fonte, la lease quando è configurata (T23) (#3639)
+- topics/hushed-guild (card 5f572718) (#3645)
+- Card senza progetto: una chat senza progetto le crea, «Sposta su…» offre «Senza progetto» (#3634)
+- topics/limpid-crane (card 84e17126) (#3626)
+- topics/shaggy-flint (card c3e35f8a) (#3654)
+- topics/winter-finch (card 14c58dfd) (#3661)
+- topics/arctic-totem (card 5837be63) (#3591)
+- topics/small-finch (card 4c74a3e9) (#3666)
+- topics/meager-puzzle (card 31f9b46b) (#3662)
+- topics/lustrous-scribble (card b3a53f78) (#3646)
+- WhatsApp, Discord e cron del principale seguono la lease su R2 (T23) (#3665)
+- Broker offload JIT, tunnel ssh e dead man's switch dietro machines.offload_config (#3643)
+- topics/vibrant-lyre (card aeb2c71f) (#3651)
+- topics/lambent-pillar (card fe2cb986) (#3671)
+- topics/meek-fin (#3585)
+- Lo sweep di origin non cancella più un ramo riusato da lavoro vivo (#3681)
+- un lavoro in corso non attira più nel suo thread ogni messaggio della stessa persona (#3683)
+- topics/hushed-mantle (card 1e158148) (#3637)
+- misura F0.4, il cx53 fisso conviene (24 h di campioni) (#3684)
+- topics/slender-queen (card b1931ea3) (#3655)
+
+## 2.5.132 — 2026-12-15
+
+### Sotto il cofano
+- topics/frugal-thread (card 3fe2fb02) (#3638)
+
+## 2.5.131 — 2026-12-15
+
+### Sotto il cofano
+- topics/limpid-hedge (card 8366b92b) (#3641)
+
+## 2.5.130 — 2026-12-15
+
+### Correzioni
+- **ci** · late-scan-past-cap scales the bridge stall forgiveness with the shrunk ack windows (#3592)
+
+### Sotto il cofano
+- la corsa durante la rimozione aggancia solo il remove del suo checkout (#3616)
+- il loop non si ferma più per chat in attesa, salute agenti e censimento sessioni (LOOPLAG-04) (#3608)
+- il cloud di Claude prende per primo le card libere finché la quota settimanale del placement lo consente (#3611)
+- PALETTE-19 legge il fondo della lista solo a ricerca dei messaggi finita (#3624)
+- il test attende che la TERM porti via il sleep prima di contare i residui (#3627)
+- Lavori delegati: dove girano (Mac, PC, cloud) nella lista lavori e nel tray (#3612)
+- il riavvio simulato di late-scan chiude anche la rotta del server «morto» (#3631)
+- Il principale tiene una lease su R2: un riavvio non aspetta più Mac e PC che dormono (#3620)
+
+## 2.5.129 — 2026-12-14
+
+### Sotto il cofano
+- gli ospiti non allegano file del Mac, non leggono i terminali, non lasciano processi né vedono i segreti dell'ambiente (#3565)
+- topics/mild-cocoon (#3539)
+
 ## 2.5.128 — 2026-12-14
 
 ### Sotto il cofano

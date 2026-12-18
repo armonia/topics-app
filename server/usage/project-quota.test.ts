@@ -3,6 +3,7 @@
  * model weight, a card that outlives its worktree, one folder under two
  * spellings, one-shot calls), the surfaces, the limit, and the sum.
  * @covers USAGE-31
+ * @covers HUBBR-12
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -14,7 +15,7 @@ import type { ProjectQuotaRow } from "../../shared/usage-shapes";
 import { createUsageRouter } from "../routes/usage";
 import { callWeight, listTranscripts } from "./project-calls";
 import { pointsPerHour, type QuotaHistorySample } from "./person-usage";
-import { PROJECT_QUOTA_TTL_MS, projectQuota, sharedProjectQuota } from "./project-quota";
+import { PROJECT_QUOTA_TTL_MS, freshProjectQuota, projectQuota, refreshProjectQuota, setProjectQuotaRunnerForTests, sharedProjectQuota, type ProjectQuotaRunner } from "./project-quota";
 import { PROJECT_QUOTA_SCHEMA } from "../../tests/helpers/project-quota-schema";
 
 const QUOTA_MIGRATION = PROJECT_QUOTA_SCHEMA;
@@ -22,11 +23,11 @@ const QUOTA_MIGRATION = PROJECT_QUOTA_SCHEMA;
 const scratch = mkdtempSync(join(tmpdir(), "project-quota-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-function makeDb(): Database {
-  const db = new Database(":memory:");
+function makeDb(path = ":memory:"): Database {
+  const db = new Database(path);
   db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, slug TEXT NOT NULL DEFAULT '', path TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0)`);
   db.run(`CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, abs_path TEXT NOT NULL)`);
-  db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', session_key TEXT NOT NULL, provider TEXT, project_path TEXT, model TEXT)`);
+  db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', session_key TEXT NOT NULL, provider TEXT, project_path TEXT, model TEXT, icon TEXT)`);
   db.run(`CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, role TEXT NOT NULL, timestamp TEXT NOT NULL, model TEXT,
     usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER, cache_creation_1h_tokens INTEGER)`);
   db.run(`CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT NOT NULL, session_key TEXT, claude_session_id TEXT, cwd TEXT NOT NULL,
@@ -35,7 +36,7 @@ function makeDb(): Database {
     topic_id TEXT, model TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, purpose TEXT, provider TEXT,
     cache_read_tokens INTEGER, cache_creation_tokens INTEGER, cache_creation_1h_tokens INTEGER, measured INTEGER NOT NULL DEFAULT 1, project_path TEXT)`);
   db.run(`CREATE TABLE system_chats (topic_id TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at TEXT NOT NULL)`);
-  db.run(`CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, assigned_topic_id TEXT, chat_id TEXT,
+  db.run(`CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, assigned_topic_id TEXT, chat_id TEXT, channel_topic_id TEXT,
     node_run_id TEXT, updated_at TEXT NOT NULL DEFAULT '', agent_tokens INTEGER NOT NULL DEFAULT 0, agent_cache_read_tokens INTEGER NOT NULL DEFAULT 0, agent_cost_cents INTEGER NOT NULL DEFAULT 0)`);
   db.run(`CREATE TABLE agent_spend (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, at TEXT NOT NULL, cents INTEGER NOT NULL, unpriced_cost_tokens INTEGER NOT NULL DEFAULT 0)`);
   db.run(`CREATE TABLE task_attempts (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, topic_id TEXT)`);
@@ -157,6 +158,45 @@ describe("1a: nested Claude Code transcripts", () => {
     expect(a.surfaces.chat.points7d).toBe(5);
     expect(a.surfaces.chatSubagent.points7d).toBe(5);
     expect(a.surfaces.outside.points7d).toBe(0);
+  });
+});
+
+describe("personal harness vs Topics: one family per call", () => {
+  test("jcode, a hand-opened chat, a card, a cron card and Jarvis on a channel land in the right family", () => {
+    const db = makeDb();
+    project(db, "/proj/A");
+    // A session Topics never opened (jcode, Claude Code, Codex by hand): only its transcript exists.
+    const outside = transcriptFile("fam/outside.jsonl", [transcriptLine("claude-opus-5-5", 100_000, "/proj/A", "o1")]);
+    const human = topic(db, "human", { path: "/proj/A" });
+    nativeCall(db, human, "claude-opus-5-5", 100_000);
+    const humanSub = nativeSubagent(db, human, "humanSub");
+    nativeCall(db, humanSub, "claude-opus-5-5", 100_000);
+    const manual = topic(db, "manual", { path: "/proj/A" });
+    nativeCall(db, manual, "claude-opus-5-5", 100_000);
+    topic(db, "cardChat", { path: "/proj/A" });
+    card(db, "cardChat", projectIdForPath("/proj/A"));
+    nativeCall(db, "sk-cardChat", "claude-opus-5-5", 100_000);
+    topic(db, "cronChat", { path: "/proj/A" });
+    card(db, "cronChat", projectIdForPath("/proj/A"));
+    db.run("UPDATE tasks SET id = 'cron-task' WHERE assigned_topic_id = 'cronChat'");
+    nativeCall(db, "sk-cronChat", "claude-opus-5-5", 100_000);
+    topic(db, "jarvis", { path: "/proj/A" });
+    db.run("INSERT INTO tasks (id, project_id, channel_topic_id) VALUES ('t-ch', ?, 'jarvis')", [projectIdForPath("/proj/A")]);
+    nativeCall(db, "sk-jarvis", "claude-opus-5-5", 100_000);
+    // Jarvis on Discord with no card at all: only the channel icon marks it.
+    topic(db, "discordChat", { path: "/proj/A" });
+    db.run("UPDATE topics SET icon = 'Discord' WHERE id = 'discordChat'");
+    nativeCall(db, "sk-discordChat", "claude-opus-5-5", 100_000);
+    const result = projectQuota(db, {
+      now: NOW, historyFile: writeHistory(60),
+      listTranscripts: () => [{ path: outside, mtimeMs: T0, sessionId: "o1", nested: false }],
+    });
+    const a = row(result.projects, "/proj/A")!;
+    // 8 equal calls: outside, human chat, its subagent, a second human chat (personal = 4), card, cron card, Jarvis with a card, Jarvis on Discord without one (Topics = 4).
+    const unit = a.surfaces.outside.points7d!;
+    expect(a.families!.personal.points7d).toBeCloseTo(unit * 4, 0);
+    expect(a.families!.topics.points7d).toBeCloseTo(unit * 4, 0);
+    expect(a.surfaces.chat.points7d).toBeCloseTo(unit * 4, 0);
   });
 });
 
@@ -299,7 +339,7 @@ describe("surfaces, chats and limits", () => {
     const [, idB, idC] = ["/proj/A", "/proj/B", "/proj/C"].map((p) => project(db, p));
     db.run("INSERT INTO project_quota (project_id, limit_24h_pct, updated_at) VALUES (?, 20, 'x'), (?, NULL, 'x')", [idB!, idC!]);
     const result = projectQuota(db, { now: NOW, historyFile: NO_HISTORY, listTranscripts: NONE });
-    expect(["/proj/A", "/proj/B", "/proj/C"].map((p) => row(result.projects, p)!.limit)).toEqual([null, 20, null]);
+    expect(["/proj/A", "/proj/B", "/proj/C"].map((p) => row(result.projects, p)!.limit)).toEqual([10, 20, 10]);
   });
 
   test("without quota history points are null and only the weighted spend is real", () => {
@@ -346,7 +386,7 @@ describe("GET /api/usage/projects/quota", () => {
     expect(res!.status).toBe(200);
     const body = await res!.json() as { cachedAt: string; projects: Array<{ projectPath: string | null; limit: number | null }> };
     expect(typeof body.cachedAt).toBe("string");
-    expect(body.projects.find((p) => p.projectPath === "/proj/A")?.limit).toBeNull();
+    expect(body.projects.find((p) => p.projectPath === "/proj/A")?.limit).toBe(10);
   }, 30_000);
 });
 
@@ -380,18 +420,71 @@ describe("a run on a node counts in the project of its card", () => {
 });
 
 describe("sharedProjectQuota", () => {
-  // A reader that only shows the quota must not recompute it: one run walks every
-  // transcript on the event loop, and the pause route asks once per project on
-  // every socket reconnect (2026-12-02: 203 runs in an hour, 10 s stalls).
-  test("one reading per minute per database, a fresh one after the minute", () => {
+  // A reader that only shows the quota must never compute it on its own thread:
+  // one run walks every transcript (about 1.7 s) and was the top cause of
+  // `[LAG] loop stopped` (2026-12-15).
+  const slowRunner = (calls: { n: number }, ms: number): ProjectQuotaRunner => async () => {
+    calls.n++;
+    await new Promise((r) => setTimeout(r, ms));
+    return { quotaHistory: false, projects: [] };
+  };
+  afterAll(() => setProjectQuotaRunnerForTests());
+
+  test("an expired reading is served at once while the recompute runs behind it", async () => {
     const db = makeDb();
+    const calls = { n: 0 };
+    setProjectQuotaRunnerForTests(slowRunner(calls, 1_000));
     const t0 = 1_800_000_000_000;
-    const first = sharedProjectQuota(db, t0);
-    expect(sharedProjectQuota(db, t0 + 30_000)).toBe(first);
-    expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS - 1)).toBe(first);
-    const later = sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS);
-    expect(later).not.toBe(first);
-    expect(later.at).toBe(t0 + PROJECT_QUOTA_TTL_MS);
-    expect(sharedProjectQuota(makeDb(), t0)).not.toBe(later);
+    expect(sharedProjectQuota(db, t0)).toBeNull(); // cold start returns null
+    const first = await refreshProjectQuota(db, t0);
+    expect(first?.at).toBe(t0);
+    expect(calls.n).toBe(1);
+
+    const started = performance.now();
+    const served = sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS); // expired
+    expect(performance.now() - started).toBeLessThan(50);
+    expect(served).toBe(first); // the old reading, not a wait
+    expect(calls.n).toBe(2); // the recompute started
+    sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS + 1); // joins the one in flight
+    expect(calls.n).toBe(2);
+    await refreshProjectQuota(db, t0); // joins too, and waits for it
+    expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS + 2)?.at).toBe(t0 + PROJECT_QUOTA_TTL_MS);
   });
+
+  test("a fresh reading is reused, one per database", async () => {
+    const db = makeDb();
+    const calls = { n: 0 };
+    setProjectQuotaRunnerForTests(slowRunner(calls, 0));
+    const t0 = 1_800_000_000_000;
+    const first = await refreshProjectQuota(db, t0);
+    expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS - 1)).toBe(first);
+    expect(calls.n).toBe(1);
+    expect(sharedProjectQuota(makeDb(), t0)).toBeNull();
+  });
+
+  test("a click waits out a run that predates it and gets one started after it", async () => {
+    // Setting a limit below the spend must open the pause at once: the route
+    // reads the spend, and a run already in flight was started before the change.
+    const db = makeDb();
+    const calls = { n: 0 };
+    setProjectQuotaRunnerForTests(slowRunner(calls, 30));
+    const t0 = 1_800_000_000_000;
+    const before = refreshProjectQuota(db, t0); // in flight when the click lands
+    const clicked = await freshProjectQuota(db, t0 + 1);
+    expect(calls.n).toBe(2);
+    expect(clicked?.at).toBe(t0 + 1);
+    expect((await before)?.at).toBe(t0);
+  });
+
+  test("the real Worker computes from a file database without touching the caller's thread", async () => {
+    setProjectQuotaRunnerForTests(); // the default runner, a real Worker
+    const dir = mkdtempSync(join(tmpdir(), "quota-worker-"));
+    const file = join(dir, "t.db");
+    try {
+      const db = makeDb(file);
+      const reading = await refreshProjectQuota(db);
+      expect(Array.isArray(reading?.data.projects)).toBe(true);
+      db.close();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 30_000);
 });

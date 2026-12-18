@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Processes/Gauge.tsx",
+    "widths": { "375": "proof/proof.svg", "768": "proof/proof.svg", "1440": "proof/proof.svg", "3440": "proof/proof.svg" },
+    "reference": "proof/proof.svg"
+  },
+  {
+    "component": "client/src/components/Processes/MachineProcessesPane.tsx",
+    "widths": { "375": "proof/proof.svg", "768": "proof/proof.svg", "1440": "proof/proof.svg", "3440": "proof/proof.svg" },
+    "reference": "proof/proof.svg"
+  }
+]

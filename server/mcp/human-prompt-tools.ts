@@ -1,5 +1,5 @@
 /** Tools that block on a human: ask_user_question and the approval_prompt permission channel. */
-import { httpJson } from "./topics-http";
+import { createOutageClock, httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
 import { sleep } from "./bridge-shared";
 import { existsSync } from "node:fs";
@@ -114,11 +114,11 @@ export async function callAskUserQuestion(
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/ask-user`;
   const payload = { questions: toolArgs.questions, legMs };
 
-  // Quando è cominciata la serie di guasti IN CORSO (`null` = si sta parlando).
-  // Il conteggio serve solo a scegliere il backoff; a decidere quando arrendersi
-  // è il tempo, perché è il tempo la cosa che un riavvio del server consuma.
+  // The count only picks the backoff; giving up is decided by TIME, because
+  // time is what a server restart consumes - awake time only, see
+  // `createOutageClock` (a Mac asleep with the lid closed is not an outage).
   let transportFailures = 0;
-  let firstFailureAt: number | null = null;
+  const outage = createOutageClock(now);
   for (let leg = 0; leg < maxLegs; leg++) {
     let body: AskLegResponse | null | undefined;
     try {
@@ -127,15 +127,14 @@ export async function callAskUserQuestion(
       // message below.
       body = await httpJson<AskLegResponse>(args, "POST", path, payload, fetchImpl);
       transportFailures = 0;
-      firstFailureAt = null;
+      outage.reset();
     } catch (err) {
       // Could be a dropped socket (retry — the panel is still up) or a real
       // server rejection (give up once we've clearly exhausted the benefit of
       // the doubt). We can't reliably tell them apart through httpJson, so we
       // bound the retries and report the last error if they run out.
       transportFailures++;
-      if (firstFailureAt === null) firstFailureAt = now();
-      const downMs = now() - firstFailureAt;
+      const downMs = outage.fail();
       if (downMs > transportGraceMs) {
         throw new Error(
           `ask_user_question: lost contact with topics-app for ${Math.round(downMs / 1000)}s over ${transportFailures} attempts (${err instanceof Error ? err.message : String(err)})`,
@@ -259,18 +258,17 @@ export async function callApprovalPrompt(
   const payload = { toolName, input, toolUseId, legMs };
 
   let transportFailures = 0;
-  let firstFailureAt: number | null = null;
+  const outage = createOutageClock(now);
 
   for (let leg = 0; leg < maxLegs; leg++) {
     let body: PermissionLegResponse | null | undefined;
     try {
       body = await httpJson<PermissionLegResponse>(args, "POST", path, payload, fetchImpl);
       transportFailures = 0;
-      firstFailureAt = null;
+      outage.reset();
     } catch {
       transportFailures++;
-      if (firstFailureAt === null) firstFailureAt = now();
-      const downMs = now() - firstFailureAt;
+      const downMs = outage.fail();
       if (downMs > transportGraceMs) {
         // Topics non risponde da un minuto e mezzo: un hot-reload lungo è già
         // coperto dalla grazia, quindi qui è successo qualcosa di vero. Niente

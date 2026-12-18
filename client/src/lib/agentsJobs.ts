@@ -125,6 +125,8 @@ export interface JobRow {
   queuedAt?: number | null;
   /** The automation a gate waits in: the row opens it in Automazioni. */
   automationKey?: string | null;
+  /** Where a delegated job runs, from the hub's `where`; null when the hub did not say. */
+  place?: JobPlace | null;
 }
 
 export type SectionId = 'topics' | 'outside' | 'subagents' | 'proxy' | 'queue' | 'workflows' | 'decide' | 'line' | 'quota' | 'failed' | 'today' | 'yesterday';
@@ -223,6 +225,17 @@ export function isBoardCard(item: Record<string, unknown>): boolean {
   return task !== null && CARD_TEXT.test(task.slice(0, 400));
 }
 
+/** The machines a delegated job can run on, as the hub's queue writes `where`. */
+export type JobPlace = 'mac' | 'pc' | 'cloud';
+
+const PLACES: readonly JobPlace[] = ['mac', 'pc', 'cloud'];
+
+/** The hub's `where` to a known place; anything else (missing, `wait`, a new word) is no place at all. */
+export function placeOf(where: unknown): JobPlace | null {
+  const s = str(where)?.toLowerCase();
+  return s && (PLACES as readonly string[]).includes(s) ? (s as JobPlace) : null;
+}
+
 const PRIORITY: Record<string, number> = { alta: 0, normale: 1, bassa: 2 }; // allow-italian: the hub's wire values
 
 interface QueueItem {
@@ -234,6 +247,7 @@ interface QueueItem {
   endedAt: number | null;
   waitUntil: number | null;
   provider: string | null;
+  place: JobPlace | null;
   project: string | null;
   priority: number;
   exit: number | null;
@@ -260,7 +274,9 @@ function queueItems(raw: unknown): QueueItem[] {
       startedAt: num(q.startedAt),
       endedAt: num(q.endedAt),
       waitUntil: num(q.waitUntil),
-      provider: providerLabel(q.provider),
+      // A job sent away carries the place as its provider too («cloud»): that is no executor's name.
+      provider: placeOf(q.provider) && placeOf(q.provider) === placeOf(q.where) ? null : providerLabel(q.provider),
+      place: placeOf(q.where),
       project: str(q.project),
       priority: PRIORITY[str(q.priority) ?? 'normale'] ?? 1, // allow-italian: the hub's wire value
       exit: num(q.exit),
@@ -494,6 +510,7 @@ function sameLabel(a: JobRow, b: JobRow): boolean {
   return a.title === b.title && a.fallback === b.fallback && (a.repairOf ?? null) === (b.repairOf ?? null)
     && (a.channel ?? null) === (b.channel ?? null) && (a.project ?? null) === (b.project ?? null) && (a.model ?? null) === (b.model ?? null)
     && (a.account ?? null) === (b.account ?? null) && (a.runner ?? null) === (b.runner ?? null)
+    && (a.place ?? null) === (b.place ?? null)
     && !!a.onCommand === !!b.onCommand && (a.pausedWhy ?? null) === (b.pausedWhy ?? null);
 }
 
@@ -572,6 +589,7 @@ const queueRow = (q: QueueItem, tone: JobTone, at: number | null, icons: Map<str
   fallback: q.title || q.repairOf ? null : 'job',
   at,
   provider: q.provider,
+  place: q.place,
   project: q.project,
   exit: q.exit,
   durationMs: q.startedAt !== null && q.endedAt !== null ? q.endedAt - q.startedAt : null,

@@ -1009,6 +1009,16 @@ The production launcher relaunches the server in a loop. A variable removed or c
 - **WHEN** the line is commented out and the server relaunches
 - **THEN** the second server does not have the variable, and a newly added one is present
 
+### Requirement: PROCESS-15 — Saving the process registry never blocks the loop once per call
+
+The registry file (`scripts.json`) is written synchronously, so calls to save it within one short window SHALL share a single write, and a pending save SHALL be written at once before the file is read back or the process exits.
+
+#### Scenario: A burst of saves is one deferred write
+- **GIVEN** twenty saves in a row
+- **WHEN** nothing has flushed yet
+- **THEN** the file SHALL not have been written
+- **AND** flushing SHALL write it once, and flushing again with nothing pending SHALL write nothing
+
 ### Requirement: PORTS-IN-USE-01 — An agent sees which ports are taken and by which project
 
 Two cards working in parallel on different worktrees can start a dev server on the same port, and the second one fails or tests against the other's server. The process listing an agent reads before starting a server SHALL include the TCP ports in use on the machine, each with the project or worktree that holds it. System ports SHALL be left out, and no port or project is hardcoded. The task kickoff SHALL tell the agent to pick a free port.

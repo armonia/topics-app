@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runVision } from "./vision";
+import { runJury, runWatch } from "./vis-video";
 
 export const VIS_USAGE = `usage: topics vis <command> ...
   ocr FILE [--lang eng]          text from an image (tesseract)
@@ -17,6 +18,8 @@ export const VIS_USAGE = `usage: topics vis <command> ...
   meta FILE                      size, format, EXIF
   crop FILE X Y W H [--out F]    crop (0-1 fractions or pixels)
   shrink FILE [--max N] [--out F]  downscale to fit a context
+  watch VIDEO "question" [--fps N] [--from S --to S]   read a video in motion (Gemini; the video leaves the machine)
+  giuria VIDEO --atteso X --scelte "A; B"       blind jury of models, exit 0 green / 1 red / 3 uncertain
   doctor                         what is installed and what is missing
 Needs imagemagick, ffmpeg, tesseract, zbar on PATH where used.`;
 
@@ -114,6 +117,12 @@ export async function runVis(args: string[]): Promise<Result> {
       if (cmd === "point") return runVision([file, "--point", rest[1] ?? ""]);
       return runVision(rest.includes("--long") ? [file, "--long"] : [file]);
     }
+    case "watch":
+    case "video":
+      return runWatch(rest);
+    case "giuria":
+    case "jury":
+      return runJury(rest);
     case "diff":
       return cmdDiff(rest);
     case "frames": {

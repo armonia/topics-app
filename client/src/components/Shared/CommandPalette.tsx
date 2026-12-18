@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore, useDeferredValue } from 'react';
 import {
   Search, Moon, Sun, Monitor, File, TerminalSquare, RotateCcw, Grid2x2, Link2, MonitorCog, Gauge, Workflow, BarChart3, Blocks, Bot, Layers, ScrollText} from 'lucide-react';
 import { useHubEverRead } from '../../state/hubLive';
@@ -17,7 +17,7 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { Topic, SearchResult } from '../../types';
 import type { ClosedTabRecord } from '../../state/pane/adapters';
 import { searchApi } from '../../lib/api';
-import { openTopicFromPalette } from './paletteOpenTopic';
+import { openTopicFromPalette, prefetchTopicTail } from './paletteOpenTopic';
 import { keepOrder, rankOf } from './paletteStableOrder';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { PANE_CONFIG, tabTargetForPane } from '../../state/pane/adapters';
@@ -52,6 +52,8 @@ export interface CommandAction {
   category: 'project' | 'topic' | 'action' | 'command' | 'file' | 'message' | 'recent-closed' | 'recent-file';
   shortcut?: string;
   action: () => void;
+  /** Cheap warm-up run when the row is highlighted, ahead of Enter. */
+  prefetch?: () => void;
   /** Raw content for highlight rendering in message results */
   _rawContent?: string;
   /** Sort timestamp used when mixing topics with recently-closed in the main list. */
@@ -147,7 +149,10 @@ export function CommandPalette({
   // The machine's Processes read the usage hub: no hub, no entry (HUBBR-04).
   const hubPresent = useHubEverRead();
   const [query, setQuery] = useState('');
+  // Row filtering runs on the deferred value so a keystroke paints the input first and the 1000-topic filters yield to it.
+  const deferredQuery = useDeferredValue(query);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const pendingEnterRef = useRef(false);
   // The filters of the full history (HISTORY-03). They live here, next to the
   // query, because they reset with it every time the panel opens: a filter
   // left on from last time reads as history that went missing.
@@ -252,7 +257,7 @@ export function CommandPalette({
       } finally {
         if (!stale) setSearchLoading(false);
       }
-    }, 300);
+    }, 120);
     return () => {
       stale = true;
       if (searchTimeout.current) clearTimeout(searchTimeout.current);
@@ -344,7 +349,7 @@ export function CommandPalette({
     const rows = buildHistoryRows({
       closedTabs: onReopenClosedTab ? closedTabs : [],
       pages: onOpenHistoryUrl ? pages : [],
-      query,
+      query: deferredQuery,
       kind: scope === 'history' ? historyKind : undefined,
       range: scope === 'history' ? historyRange : 'all',
       limit: scope === 'history' ? undefined : 40,
@@ -386,7 +391,7 @@ export function CommandPalette({
         },
       };
     });
-  }, [closedTabs, pages, query, scope, historyKind, historyRange, onReopenClosedTab, onOpenHistoryUrl, onClose]);
+  }, [closedTabs, pages, deferredQuery, scope, historyKind, historyRange, onReopenClosedTab, onOpenHistoryUrl, onClose]);
 
   // ── Topics for SEARCH (rendered only when there's a query, sorted by recency) ──
   // Includes ARCHIVED (= closed) topics on purpose: in the 2-state model a
@@ -414,6 +419,7 @@ export function CommandPalette({
           category: 'topic' as const,
           _ts: ts,
           action: () => openTopicFromPalette(topic, onOpenTopic, onClose),
+          prefetch: () => prefetchTopicTail(topic),
         };
       })
       .sort((a, b) => (b._ts || 0) - (a._ts || 0));
@@ -510,14 +516,14 @@ export function CommandPalette({
 
   // ── File search results (only when query has text) ──────────────────────
   const searchFileItems = useMemo((): CommandAction[] => {
-    if (!projectPath || !query.trim() || !onOpenFile) return [];
+    if (!projectPath || !deferredQuery.trim() || !onOpenFile) return [];
     // Ordina PRIMA, taglia DOPO. Era il contrario, e il difetto si misura:
     // cercando `store.ts` gli 11 file veri esistevano nella lista e NESSUNO
     // entrava nelle 20 righe mostrate, perché il taglio prendeva i primi venti
     // che il filesystem aveva incontrato. `rankPaths` premia i caratteri
     // consecutivi e il nome del file sul path (lib/fuzzyScore) — lo stesso
     // matcher che usa la ricerca per nome di ⌘P: uno solo, non tre.
-    return rankPaths(fileList, query, 20)
+    return rankPaths(fileList, deferredQuery, 20)
       .map(f => {
         const name = basename(f) || f;
         return {
@@ -529,31 +535,31 @@ export function CommandPalette({
           action: () => { onOpenFile(projectPath + '/' + f); onClose(); },
         };
       });
-  }, [projectPath, query, fileList, onOpenFile, onClose]);
+  }, [projectPath, deferredQuery, fileList, onOpenFile, onClose]);
 
   // ── Query-based filtering ───────────────────────────────────────────────
   // Files are pre-filtered by the search effect above and the history by
   // `buildHistoryRows`; for the other lists we filter on label/description
   // here. With empty query everything is shown.
   const filterByQuery = useCallback((arr: CommandAction[]) => {
-    if (!query.trim()) return arr;
-    const q = query.toLowerCase();
+    if (!deferredQuery.trim()) return arr;
+    const q = deferredQuery.toLowerCase();
     return arr.filter(a =>
       a.label.toLowerCase().includes(q) ||
       (a.description && a.description.toLowerCase().includes(q))
     );
-  }, [query]);
+  }, [deferredQuery]);
 
   const filteredProjects = useMemo(() => filterByQuery(projectItems), [projectItems, filterByQuery]);
   // Topic rows keep their order while the query stays the same; a new query
   // ranks them afresh (paletteStableOrder.ts).
   const topicOrderRef = useRef<{ query: string; rank: Map<string, number> } | null>(null);
   const filteredMain = useMemo(() => {
-    const frozen = topicOrderRef.current?.query === query ? topicOrderRef.current.rank : null;
+    const frozen = topicOrderRef.current?.query === deferredQuery ? topicOrderRef.current.rank : null;
     const ordered = keepOrder(filterByQuery(topicItems), frozen);
-    topicOrderRef.current = { query, rank: rankOf(ordered) };
+    topicOrderRef.current = { query: deferredQuery, rank: rankOf(ordered) };
     return ordered;
-  }, [topicItems, filterByQuery, query]);
+  }, [topicItems, filterByQuery, deferredQuery]);
   const filteredActions = useMemo(() => filterByQuery(actionItems), [actionItems, filterByQuery]);
   const filteredCreate = useMemo(() => filterByQuery(createItems), [createItems, filterByQuery]);
 
@@ -575,9 +581,9 @@ export function CommandPalette({
     // azionabile e' quella che fa nascere qualcosa, ed e' l'unico modo per cui
     // le frecce ci arrivino sopra (prima era una barra di pill, fuori dalla
     // navigazione da tastiera).
-    if (!query.trim()) return [...filteredCreate, ...filteredProjects, ...historyItems];
+    if (!deferredQuery.trim()) return [...filteredCreate, ...filteredProjects, ...historyItems];
     return [...filteredProjects, ...filteredCreate, ...filteredActions, ...filteredMain, ...historyItems, ...searchFileItems, ...searchResults];
-  }, [scope, query, filteredProjects, filteredCreate, filteredActions, historyItems, filteredMain, searchFileItems, searchResults]);
+  }, [scope, deferredQuery, filteredProjects, filteredCreate, filteredActions, historyItems, filteredMain, searchFileItems, searchResults]);
 
   // O(1) id→index lookup, built once per `allItems` change. Rendering each
   // section calls `indexOf` per row; a findIndex there made render O(n²) over
@@ -591,7 +597,7 @@ export function CommandPalette({
   // Reset selection on filter change
   useEffect(() => {
     setSelectedIndex(0);
-  }, [query, historyKind, historyRange]);
+  }, [deferredQuery, historyKind, historyRange]);
 
   // Reset on open. Il focus iniziale sull'input lo mette useModalDialog qui
   // sotto — un solo posto che decide dove va il focus, invece di un setTimeout
@@ -616,6 +622,9 @@ export function CommandPalette({
   const rootRef = useRef<HTMLDivElement>(null);
   useExitGhost(rootRef, isOpen, 'modal');
 
+  // The highlighted result warms its chat tail, so Enter finds the read done.
+  useEffect(() => { allItems[selectedIndex]?.prefetch?.(); }, [allItems, selectedIndex]);
+
   // Keyboard navigation
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -626,6 +635,12 @@ export function CommandPalette({
       setSelectedIndex(i => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      // The rows still belong to an earlier keystroke: Enter would open
+      // whatever that stale list had first. Wait for the rows of this query.
+      if (query !== deferredQuery) {
+        pendingEnterRef.current = true;
+        return;
+      }
       if (allItems[selectedIndex]) {
         allItems[selectedIndex].action();
       }
@@ -633,7 +648,14 @@ export function CommandPalette({
       e.preventDefault();
       onClose();
     }
-  }, [allItems, selectedIndex, onClose]);
+  }, [allItems, selectedIndex, onClose, query, deferredQuery]);
+
+  // Runs the Enter that came in while the rows were behind the typed query.
+  useEffect(() => {
+    if (!pendingEnterRef.current || query !== deferredQuery) return;
+    pendingEnterRef.current = false;
+    allItems[0]?.action();
+  }, [query, deferredQuery, allItems]);
 
   // A filter is picked with the pointer, and the keyboard carries on from the
   // field: ↑↓ and ↵ are handled there, and a focus left on the button would

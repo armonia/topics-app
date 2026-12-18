@@ -234,7 +234,9 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261204152558: what the card needs from the machine that runs it (MACHINE-20), NULL = undeclared.
   requires TEXT,
   -- 20261214010000: 'agent' when the server proved an agent wrote the human_ask, NULL otherwise.
-  human_ask_by TEXT
+  human_ask_by TEXT,
+  -- 20261215223600: the card's own chat, stable across runs (KANBAN-150), NULL = none yet.
+  topic_id TEXT
 )`;
 
 /**

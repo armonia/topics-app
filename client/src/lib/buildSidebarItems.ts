@@ -385,15 +385,18 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   }
   const terminalIds = new Set(terminalSessions.map((ts) => ts.id));
   const chatChildrenByParent = new Map<string, Topic[]>();
+  // A chat nests under the chat that spawned it, or the one a person (or an
+  // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
+  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy;
   for (const t of Object.values(topics)) {
-    const parent = t.subagentOf;
+    const parent = nestParentOf(t);
     if (!parent || parent === t.sessionKey) continue;
     if (!topicBySessionKey.has(parent) && !terminalIds.has(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
     chatChildrenByParent.set(parent, arr);
   }
-  const isNestedChat = (t: Topic) => !!t.subagentOf && chatChildrenByParent.get(t.subagentOf)?.includes(t) === true;
+  const isNestedChat = (t: Topic) => { const p = nestParentOf(t); return !!p && chatChildrenByParent.get(p)?.includes(t) === true; };
 
   for (const t of Object.values(topics)) {
     if (isNestedChat(t)) continue;
@@ -568,7 +571,10 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       // window (detachedTopicIds) is the fifth; a live sub-agent is the sixth —
       // same `||` escape pattern.
       // Closed inside the window and not archived: a closed row (lib/closedRows.ts).
-      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && !!opts.closedProjectChatIds?.has(t.id);
+      // A chat created for the person (`listed`: a hand-off, a topic opened with
+      // its first message) is a closed row too while nothing holds it open, so
+      // work started on their behalf shows up without opening it by hand.
+      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && (!!opts.closedProjectChatIds?.has(t.id) || !!t.listed);
       if (!t.archived && !hasInternalTab && !hasTopLevelTab && notificationCount === 0 && !pinnedIds.has(t.id) && !detachedTopicIds.has(t.id) && !subAgentsHold && !chatClosed) continue;
       // Sfissandola, resta qualcosa a tenerla su? Per una chat ARCHIVIATA no,
       // qualunque cosa abbia aperta: la taglia il filtro qui sopra (`:413`),

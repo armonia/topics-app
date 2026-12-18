@@ -96,7 +96,7 @@ struct VoceConfig {
 
 fn usage() -> ! {
     eprintln!(
-        "uso: jarvis-channels run | thread chiudi|pausa|riprendi <id thread> [motivo] | send [testo] | send-to <canale> <chat> [--thread T] [--key K] [--fuori-turno] [testo] | revoke <canale> <chat> <id> | revoke <id in coda> | bg start|done|fail|ls | chats [nome] | health | resume < righe.jsonl | cron-list | cron-runs <id> [n] | cron-run <id> | job-fire < definizione.json | cron-pause-spent | migrate <openclaw-cron.json> <jobs.json> | import-whatsapp <cartella-baileys> <store.db> | echo <testo> | speak <testo> | fake-engine [prefisso] [secondi] [codice] | test-turn <chiave> dm|group [--walled] [--id N] testo | chiama [--prova] [chat|nome] [motivo]"
+        "uso: jarvis-channels run | thread chiudi|pausa|riprendi <id thread> [motivo] | send [testo] | send-to <canale> <chat> [--thread T] [--key K] [--fuori-turno] [testo] | revoke <canale> <chat> <id> | revoke <id in coda> | bg start|done|fail|ls | chats [nome] | health | resume < righe.jsonl | cron-list | cron-runs <id> [n] | cron-run <id> | job-fire < definizione.json | cron-pause-spent | migrate <openclaw-cron.json> <jobs.json> | import-whatsapp <cartella-baileys> <store.db> | echo <testo> | speak <testo> | fake-engine [prefisso] [secondi] [codice] | test-turn <chiave> dm|group [--walled] [--id N] [--config <file>] [--group-chat <canale>:<chat>] testo | chiama [--prova] [chat|nome] [motivo]"
     );
     std::process::exit(2)
 }
@@ -239,13 +239,29 @@ async fn main() {
         }
         Some("cron-list" | "cron-elenco") => println!("{}", jarvis_channels::topics_cron::merged_listing(&home(), jarvis_channels::cron::listing(&db(&home()), &load_jobs(&home()), chrono::Utc::now()))),
         Some("cron-runs" | "cron-giri") if args.len() >= 2 => {
-            let lim = args.get(2).and_then(|n| n.parse().ok()).unwrap_or(20);
-            let file = jarvis_channels::cron::runs_json(&db(&home()), &args[1], lim);
+            use jarvis_channels::{cron, topics_cron as tc};
+            let (h, lim) = (home(), args.get(2).and_then(|n| n.parse().ok()).unwrap_or(20));
+            let (db, base) = (db(&h), tc::base(&h));
+            // the id is resolved like `cron list` shows it (a prefix is enough) among everything that may have runs:
+            // the file, the registry (removed jobs keep their history) and the native Topics jobs
+            let mut known: Vec<serde_json::Value> = serde_json::to_value(load_all_jobs(&h)).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            known.extend(cron::run_job_ids(&db).into_iter().map(|id| serde_json::json!({"id": id})));
+            known.extend(base.as_deref().and_then(|b| tc::fetch(b).ok()).unwrap_or_default());
+            let mut seen = std::collections::HashSet::new();
+            known.retain(|j| seen.insert(j["id"].as_str().unwrap_or_default().to_string()));
+            let id = match cron::find_job(&known, &args[1]) {
+                Ok(i) => known[i]["id"].as_str().unwrap_or_default().to_string(),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1)
+                }
+            };
+            let file = cron::runs_json(&db, &id, lim);
             // a native Topics job has no rows in the old registry: its runs come from Topics
             let native = file["entries"].as_array().is_some_and(|e| e.is_empty())
-                .then(|| jarvis_channels::topics_cron::base(&home()))
+                .then_some(base)
                 .flatten()
-                .and_then(|b| jarvis_channels::topics_cron::runs(&b, &args[1], lim).ok())
+                .and_then(|b| tc::runs(&b, &id, lim).ok())
                 .filter(|v| v["entries"].as_array().is_some_and(|e| !e.is_empty()));
             println!("{}", native.unwrap_or(file))
         }
@@ -282,15 +298,39 @@ async fn main() {
                 }
             }
         }
-        // un turno vero sul motore, fuori dal servizio: `test-turn <chiave> dm|group [--walled] testo`
+        // un turno vero sul motore, fuori dal servizio e senza consegnare niente (canale «-»):
+        // `test-turn <chiave> dm|group [--walled] [--id N] [--config <file>] [--group-chat <canale>:<chat>] testo`
         Some("test-turn") if args.len() >= 4 => {
-            let walled = args.iter().any(|a| a == "--walled");
-            // --id N: lo stesso turno rilanciato, per provare la ripresa dopo un'interruzione
-            let id_at = args.iter().position(|a| a == "--id");
-            let id: Option<i64> = id_at.and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok());
-            let text = args[3..].iter().enumerate().filter(|(i, a)| *a != "--walled" && id_at.is_none_or(|p| i + 3 != p && i + 3 != p + 1)).map(|(_, a)| a.clone()).collect::<Vec<_>>().join(" ");
-            let meta = jarvis_channels::turn::Meta { agent: "main".into(), walled, owner: !walled, sender_id: "Prova".into(), ..Default::default() };
-            let t = jarvis_channels::engine::Turn { id: id.unwrap_or(-(store::now_ms())), key: &args[1], channel: "-", chat: "prova", thread: None, chat_type: &args[2], text: &text, meta: &meta };
+            let (mut walled, mut id, mut config, mut group_chat, mut words) = (false, None::<i64>, None::<String>, None::<String>, Vec::new());
+            let mut rest = args[3..].iter();
+            while let Some(a) = rest.next() {
+                match a.as_str() {
+                    "--walled" => walled = true,
+                    // --id N: lo stesso turno rilanciato, per provare la ripresa dopo un'interruzione
+                    "--id" => id = rest.next().and_then(|v| v.parse().ok()),
+                    "--config" => config = rest.next().cloned(),
+                    "--group-chat" => group_chat = rest.next().cloned(),
+                    _ => words.push(a.clone()),
+                }
+            }
+            let text = words.join(" ");
+            // con --group-chat il turno porta la chat del gruppo (la sua cartella di lavoro è quella), sul canale «-» che non consegna
+            let chat = group_chat.as_deref().and_then(|g| g.split_once(':')).map_or("prova".to_string(), |(_, c)| c.to_string());
+            let meta = match group_chat {
+                None => jarvis_channels::turn::Meta { agent: "main".into(), walled, owner: !walled, sender_id: "Prova".into(), ..Default::default() },
+                // la regola di quel gruppo, letta da --config (default config.json del servizio), passa per `admit` come un messaggio vero
+                Some(gc) => {
+                    let file = config.map(PathBuf::from).unwrap_or_else(|| home().join("config.json"));
+                    match test_turn_group_meta(&file, &gc, &args[2], &text) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            eprintln!("test-turn: {e}");
+                            std::process::exit(2)
+                        }
+                    }
+                }
+            };
+            let t = jarvis_channels::engine::Turn { id: id.unwrap_or(-(store::now_ms())), key: &args[1], channel: "-", chat: &chat, thread: None, chat_type: &args[2], text: &text, meta: &meta };
             match jarvis_channels::engine::run(&home(), &t).await {
                 Ok(out) => println!("{out}"),
                 Err(e) => {
@@ -312,6 +352,49 @@ async fn main() {
         }
         _ => usage(),
     }
+}
+
+/// Il turno di prova di un ospite in un gruppo della configurazione: le regole vengono da `file` (un config.json, basta
+/// la sua parte `rules`), il messaggio arriva da un mittente qualunque che menziona Jarvis. Il turno deve uscire murato:
+/// serve a provare ciò che il gruppo dà agli ospiti (sistema, strumenti tolti, server MCP) senza un canale vero.
+fn test_turn_group_meta(file: &Path, group_chat: &str, chat_type: &str, text: &str) -> Result<jarvis_channels::turn::Meta, String> {
+    if chat_type != "group" {
+        return Err("--group-chat vuole il tipo «group»".into());
+    }
+    let (channel, chat) = group_chat.split_once(':').filter(|(c, g)| !c.is_empty() && !g.is_empty()).ok_or("--group-chat vuole <canale>:<chat>")?;
+    let raw = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", file.display()))?;
+    let rules: Rules = serde_json::from_value(v.get("rules").or_else(|| v.get("regole")).cloned().unwrap_or_default()).map_err(|e| format!("{}: regole: {e}", file.display()))?;
+    // il server Discord della regola esatta, se ne ha uno: il messaggio di prova arriva da lì
+    let space = rules.groups.iter().find(|g| g.channel == channel && g.chat == chat).and_then(|g| g.space.clone());
+    let m = Inbound {
+        channel: channel.into(),
+        account: "default".into(),
+        space,
+        chat: chat.into(),
+        user: "prova-ospite".into(),
+        user_name: Some("Prova".into()),
+        chat_type: "group",
+        text: text.into(),
+        mentioned: true,
+        ..Default::default()
+    };
+    let a = rules.admit(&m).map_err(|why| format!("{group_chat}: messaggio non ammesso ({why})"))?;
+    if !a.walled {
+        return Err(format!("{group_chat}: il mittente di prova non risulta ospite (fiducia?), il turno non sarebbe murato"));
+    }
+    Ok(jarvis_channels::turn::Meta {
+        agent: a.agent,
+        model: a.model,
+        system: a.system,
+        denied: a.denied,
+        mcp: a.mcp,
+        paths: a.paths,
+        walled: true,
+        explicit_send_only: a.explicit_send_only,
+        sender_id: "Prova".into(),
+        ..Default::default()
+    })
 }
 
 fn db(home: &Path) -> store::Db {
@@ -683,6 +766,10 @@ async fn fire_definition(home: &Path, j: &jarvis_channels::cron::Job) -> bool {
     turn_queue.set_main_chat(p.clone());
     let sch = Scheduler::new(db, outbox, Arc::clone(&turn_queue));
     *sch.main_chat.lock().unwrap() = p;
+    // a job of the main node run by hand passes through the primary lease like a scheduled one
+    if let Some(l) = jarvis_channels::primary_lease::reader_for_manual_run().await {
+        let _ = sch.lease.set(l);
+    }
     // un giro saltato (Claude senza quota, o il giro di prima ancora in corso) esce 0: non è un errore di chi lo lancia
     if !sch.fire(j).await {
         println!("saltato: {} (il motivo è nel registro)", j.name);
@@ -806,11 +893,29 @@ async fn send_cmd(home: &Path, args: &[String]) {
     } else {
         args.join(" ")
     };
-    let (text, file) = jarvis_channels::media::take_media_lines(&text, file).unwrap_or_else(|why| {
-        println!("non mandato: {why}");
-        std::process::exit(2)
-    });
     let db = store::open(home.join("channels.sqlite").to_str().unwrap()).expect("channels.sqlite");
+    // dal muro una riga `MEDIA:` non allega mai: si toglie qui (la coda la allegherebbe), l'ospite lo legge e il registro
+    // lo annota. L'allegato degli ospiti è solo `--file`, che il ponte controlla e copia. Murato è il turno che la riga
+    // dice murato, o un invio con le cartelle del turno nell'ambiente (le mette il motore nel ponte): una delle due basta,
+    // così una riga del turno mancante non riapre gli allegati
+    let walled = jarvis_channels::turn::origin_walled(&db, &format!("invio:{id}")) || std::env::var_os("JARVIS_GUEST_DIRS").is_some();
+    let (text, file) = if walled {
+        let (text, dropped) = jarvis_channels::media::drop_media_lines(&text);
+        for p in &dropped {
+            store::note(&db, "allegato_dal_muro_tolto", &format!("turno:{id} MEDIA:{p}"));
+            println!("muro: allegato tolto, MEDIA:{p} (dal muro un file parte solo con --file)");
+        }
+        if text.trim().is_empty() && file.is_none() {
+            println!("non mandato: niente da mandare");
+            std::process::exit(2)
+        }
+        (text, file)
+    } else {
+        jarvis_channels::media::take_media_lines(&text, file).unwrap_or_else(|why| {
+            println!("non mandato: {why}");
+            std::process::exit(2)
+        })
+    };
     let thread = (!thread.is_empty()).then_some(thread.as_str());
     for line in jarvis_channels::turn::send_explicit(home, &db, &channel, &chat, thread, &id, &text, file.as_deref()).await {
         println!("{line}");
@@ -954,6 +1059,17 @@ async fn run(home: &Path) {
     jarvis_channels::media::set_dir(home.join("media").join("in"));
     // l'esito delle chiamate per conto va nella chat principale del proprietario
     let report_to = main_chat(&cfg).filter(|d| d.channel == "whatsapp").map(|d| d.chat);
+    // the primary lease (primary_lease.rs, T23 of nodo-principale-a-mano): when configured the reader exists whatever the
+    // role, and a machine that would open the channels opens them only once it holds the lease, so two machines never
+    // have WhatsApp open together
+    let lease = jarvis_channels::primary_lease::reader_from_env();
+    if let Some(l) = lease.as_ref().filter(|_| opens) {
+        l.until_held(|why| note(&db, "attesa_lease", &format!("canali chiusi finché questa macchina non tiene la lease del principale: {why}"))).await;
+        note(&db, "lease_presa", "lease del principale valida: si aprono i canali");
+    }
+    if let Some(l) = &lease {
+        l.spawn_poller();
+    }
     let channels = if opens { channels_from(&cfg.channels, &cfg.rules, &db, report_to) } else { relay_channels(&cfg.channels) };
     if !opens {
         let how = if channels.is_empty() { "nessun JARVIS_RELAY_CMD: i messaggi restano in coda qui" } else { "messaggi inoltrati al principale" };
@@ -985,6 +1101,9 @@ async fn run(home: &Path) {
     scheduler.set_booted(booted);
     // the role is re-read from the folder before every occurrence; the scheduler gets every job, not only today's
     scheduler.set_role(jarvis_channels::host_role::RoleSource::file(home));
+    if let Some(l) = &lease {
+        jarvis_channels::primary_lease::attach(l, opens, &outbox, &scheduler);
+    }
     *scheduler.main_chat.lock().unwrap() = main_chat;
     let jobs = load_all_jobs(home);
 
@@ -1004,6 +1123,13 @@ async fn run(home: &Path) {
     for ch in channels.values() {
         if let Err(e) = ch.start(tx.clone()).await {
             note(&db, "canale_non_partito", &format!("{} {e}", ch.name()));
+        }
+    }
+    // the owner's Discord mentions for local apps (mentions.rs): only where the gateway is open, on loopback
+    let mentions_port = jarvis_channels::mentions::port_from_env();
+    if opens && !cfg.channels.discord.is_empty() && mentions_port != 0 {
+        if let Err(e) = jarvis_channels::mentions::serve(db.clone(), mentions_port) {
+            note(&db, "menzioni_non_servite", &format!("127.0.0.1:{mentions_port} {e}"));
         }
     }
     // i giri a comando ancora vivi dal processo di prima: prima di `start`, che altrimenti li rilancerebbe
@@ -1165,7 +1291,18 @@ async fn run(home: &Path) {
         }
     });
 
-    wait_for_stop().await;
+    // a lease lost (expired, taken by another machine, store mute past the lease) stops the service the same way a
+    // SIGTERM does; launchd starts it again, and the new process waits for the lease before opening the channels
+    let lost = async {
+        match lease.as_ref().filter(|_| opens) {
+            Some(l) => Some(l.until_lost().await),
+            None => std::future::pending::<Option<jarvis_channels::primary_lease::Refusal>>().await,
+        }
+    };
+    let lost = tokio::select! { _ = wait_for_stop() => None, why = lost => why };
+    if let Some(why) = &lost {
+        note(&db, "lease_persa", &format!("{why}: chiudo i canali e mi fermo"));
+    }
     let stop_at = std::time::Instant::now();
     // da qui i giri staccati (turni nel muro, cron a comando) restano vivi: li riprende il servizio nuovo
     jarvis_channels::detach_run::set_shutting_down();
@@ -1188,7 +1325,8 @@ async fn run(home: &Path) {
     note(&db, "fine", &format!("in {} ms{}{}", stop_at.elapsed().as_millis(), if closed { "" } else { ", un turno a metà consegna" }, if drained { "" } else { ", un invio a metà" }));
     // senza aspettare le chiamate ancora aperte (lo stream di un turno su Topics, un invio appeso): il runtime le
     // aspetterebbe fino al SIGKILL di launchd, 20 s dopo. Il lavoro vero vive altrove e il servizio nuovo lo riprende
-    std::process::exit(0);
+    // not a clean exit, and not the 75 the systemd unit keeps off: launchd and systemd start the service again to wait
+    std::process::exit(if lost.is_some() { jarvis_channels::primary_lease::LEASE_LOST_EXIT } else { 0 });
 }
 
 #[cfg(unix)]

@@ -20,6 +20,7 @@ import {
   REPO_READ_DIRS,
 } from "../services/mac-bridge";
 import { connectRelay, createRelayReader, relaySwitches } from "../services/mac-bridge-relay";
+import { quietSkip } from "../lib/quiet-mode";
 
 export interface MacBridgeWiring {
   cloud: CloudBridge;
@@ -41,7 +42,8 @@ export function createMacBridgeWiring(opts: {
   threadNote?: (taskId: string, content: string) => void;
 }): MacBridgeWiring | undefined {
   const cfg = opts.cfg ?? bridgeConfig({ env: opts.env });
-  if (!cfg.enabled) return undefined;
+  // Quiet mode turns the bridge off too: it would connect out to its relay.
+  if (!cfg.enabled || quietSkip("Mac bridge relay")) return undefined;
   const now = opts.now ?? Date.now;
   const outDir = join(opts.stateDir, "mac-bridge");
   mkdirSync(outDir, { recursive: true });

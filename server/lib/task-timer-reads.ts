@@ -64,6 +64,21 @@ export const UNOWNED_BACKLOG_SQL = `SELECT id, project_id FROM tasks
               AND (unowned_alerted_at IS NULL OR unowned_alerted_at < updated_at)
             ORDER BY updated_at`;
 
+/**
+ * The root cards waiting for memory: the rows of the dispatch memory queue,
+ * rebuilt after every dispatch tick and every run that ends. Only the ids: the
+ * queue hydrates these few cards and no other todo of any board. The first
+ * term is the predicate of idx_tasks_memory_waiters (migration 20261216150000),
+ * word for word; the unary `+` keeps `archived` and `status` out of index
+ * selection, or the planner walks idx_tasks_archived. Same cut as `canWait`'s
+ * first gate: `dispatch_error = 'waiting-memory'` and the `queued` chip.
+ */
+export const MEMORY_WAITER_IDS_SQL = `SELECT id FROM tasks
+            WHERE dispatch_error = 'waiting-memory'
+              AND dispatch_state = 'queued'
+              AND parent_task_id IS NULL
+              AND +archived = 0 AND +status = 'todo'`;
+
 /** Cards with a running checks light. Run by `clearStaleChecksRuns` every 30 s. */
 export const CHECKS_RUNNING_SQL = "SELECT id FROM tasks WHERE checks_state = 'running'";
 

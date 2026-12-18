@@ -8,14 +8,15 @@
 import { createSpawnAdapter, type AdapterRunner } from "../../schedule/deliver/adapter";
 import { withoutGatewayToken } from "../../lib/child-env";
 import type { Mailbox } from "../inbox/mailboxes";
+import { isCriticalSubject } from "./prefilter";
 import type { OwedMessage } from "./store";
 
 export const CLASSIFY_TIMEOUT_MS = 30_000;
 
-export interface ModelRequest { op: "classify"; classes: string[]; from: string; to: string[]; subject: string; snippet: string; sentAt: string | null }
+export interface ModelRequest { op: "classify"; classes: string[]; from: string; to: string[]; subject: string; snippet: string; sentAt: string | null; critical: boolean }
 
 export function modelRequest(message: OwedMessage, classes: string[]): ModelRequest {
-  return { op: "classify", classes, from: message.from, to: message.to, subject: message.subject, snippet: message.snippet, sentAt: message.sentAt };
+  return { op: "classify", classes, from: message.from, to: message.to, subject: message.subject, snippet: message.snippet, sentAt: message.sentAt, critical: isCriticalSubject(message.subject) };
 }
 
 /** The class the model gives, or null when it answered nothing usable: no class, so no class rule fires. */

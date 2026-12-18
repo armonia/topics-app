@@ -57,6 +57,9 @@ jobs:
       - name: Cargo test
         run: cargo test --manifest-path services/channels/Cargo.toml
 
+      - name: Broker of the wall (push only proposes, gh never merges)
+        run: node --test services/channels/tools/broker.test.mjs
+
       - name: Host migration script
         run: python3 services/channels/scripts/test_cron_host_migrate.py
 

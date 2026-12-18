@@ -38,7 +38,7 @@ function isLoopback(url: string): boolean {
   try { return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname); } catch { return false; }
 }
 
-function loopbackFetchOptions(url: string): RequestInit {
+export function loopbackFetchOptions(url: string): RequestInit {
   return (isLoopback(url) ? { tls: { rejectUnauthorized: false } } : {}) as RequestInit;
 }
 

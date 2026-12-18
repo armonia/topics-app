@@ -186,6 +186,17 @@ export function setNodeWaking(taskId: string, note: { node: string; nextAt: stri
   if (note) nodeWakings.set(taskId, note); else nodeWakings.delete(taskId);
 }
 
+/** The cloud's spend pace holds a card in the local queue: the sentence to show, keyed by card, written by the overflow round. */
+const cloudPaceHolds = new Map<string, string>();
+
+export function setCloudPaceHold(taskId: string, reason: string | null): void {
+  if (reason) cloudPaceHolds.set(taskId, reason); else cloudPaceHolds.delete(taskId);
+}
+
+export function cloudPaceHoldOf(taskId: string): string | null {
+  return cloudPaceHolds.get(taskId) ?? null;
+}
+
 export function nodeWakingOf(taskId: string): { node: string; nextAt: string } | null {
   return nodeWakings.get(taskId) ?? null;
 }

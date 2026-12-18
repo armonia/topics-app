@@ -361,7 +361,7 @@ export interface BoardSettings {
    * nessuna board esistente cambia comportamento finché non lo si accende. Ha
    * senso solo con `dispatchUseWorktree` acceso (un task in-place non ha branch).
    */
-  dispatchAutoMerge: boolean;
+  dispatchAutoMerge: boolean; delegateSightOk: boolean; // delegateSightOk: an independent reviewer may give the sight-ok; a person turns it on
   /**
    * The generic analogue of `dispatchAutoMerge` for a board whose "done" does
    * not mean "merge to main" but "run this deploy script" — an external

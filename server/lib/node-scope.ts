@@ -37,6 +37,7 @@
  * route is shut to a node credential until somebody names it here.
  */
 import type { Database } from "bun:sqlite";
+import { readChannelDeviceId } from "./primary-role";
 
 type Db = Pick<Database, "query">;
 
@@ -134,8 +135,8 @@ export function restrictMachineLikeDevices(db: Database, now = Date.now()): Arra
  * the node scope, or the one machine credential when it is the only one.
  */
 export function mayDriveNodeRuns(db: Db, deviceId: string): boolean {
-  const channel = db.query("SELECT channel_device_id FROM primary_state WHERE id = 1").get() as { channel_device_id: string | null } | null;
-  if (channel?.channel_device_id) return channel.channel_device_id === deviceId;
+  const channelDevice = readChannelDeviceId(db);
+  if (channelDevice) return channelDevice === deviceId;
   const live = db.query(`SELECT n.device_id, n.origin FROM node_devices n JOIN devices d ON d.id = n.device_id
       WHERE d.revoked_at IS NULL`).all() as { device_id: string; origin: string }[];
   const own = live.find((n) => n.device_id === deviceId);

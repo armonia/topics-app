@@ -146,7 +146,7 @@ export function MemoryChart({ history, startGB, now, width: initialWidth = 372, 
         )}
         <path d={line} fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinejoin="round" />
         <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="var(--primary)" stroke="var(--popover-bg, var(--bg-surface))" strokeWidth="2" />
-        <text x={x(last.t)} y={lastLabelY} textAnchor="end" fontSize="10.5" fontWeight="600" fill="currentColor" className="text-app-text">{gb(last.v)}</text>
+        <text x={x(last.t)} y={lastLabelY} textAnchor="end" fontSize="11" fontWeight="600" fill="currentColor" className="text-app-text">{gb(last.v)}</text>
         {hasRunning && (
           <g className="text-app-text-secondary" fontSize="11" fill="currentColor">
             {/* the height stops at 2 cards, the written number is the real one */}
@@ -154,7 +154,7 @@ export function MemoryChart({ history, startGB, now, width: initialWidth = 372, 
             <line x1={PL} x2={W - PR} y1={SY + SH} y2={SY + SH} stroke="var(--border)" />
             {/* a tick where the number of working cards changes, with the number */}
             {bars.map((b, i) => <line key={`s${i}`} x1={b.x} x2={b.x} y1={SY - 3} y2={SY + SH} stroke="currentColor" />)}
-            {bars.map((b, i) => showLabel[i] && <text key={`l${i}`} x={b.x + 3} y={SY + 6 + (b.c > 1 ? 4 : 0)} fontSize="9.5" fill="currentColor" className="text-app-text-body">{tr('board.dash.chartN', { n: b.c })}</text>)}
+            {bars.map((b, i) => showLabel[i] && <text key={`l${i}`} x={b.x + 3} y={SY + 6 + (b.c > 1 ? 4 : 0)} fontSize="11" fill="currentColor" className="text-app-text-body">{tr('board.dash.chartN', { n: b.c })}</text>)}
             <text x={PL - 5} y={SY + SH - 2} textAnchor="end">{tr('board.dash.chartCards')}</text>
           </g>
         )}

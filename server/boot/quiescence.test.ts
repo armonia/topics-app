@@ -424,7 +424,9 @@ describe("the incremental vacuum: an open question does not skip the round", () 
     expect(now.busy).not.toBeNull();
     expect(now.workingBusy).toBeNull();
 
-    const outcome = await runIncrementalVacuum({ db: vacuumDb, busy: async () => (await whatIsStillWorking()).workingBusy });
+    // The load is pinned low: a CI runner's real load1 would skip the round
+    // before the predicate this test is about is ever asked.
+    const outcome = await runIncrementalVacuum({ db: vacuumDb, load: () => 0, busy: async () => (await whatIsStillWorking()).workingBusy });
 
     expect(outcome.action).toBe("vacuumed");
     expect(outcome.action === "vacuumed" && outcome.pages).toBeGreaterThan(0);
@@ -436,9 +438,32 @@ describe("the incremental vacuum: an open question does not skip the round", () 
     const { whatIsStillWorking } = gate();
     const vacuumDb = dbWithFreePages();
 
-    const outcome = await runIncrementalVacuum({ db: vacuumDb, busy: async () => (await whatIsStillWorking()).workingBusy });
+    const outcome = await runIncrementalVacuum({ db: vacuumDb, load: () => 0, busy: async () => (await whatIsStillWorking()).workingBusy });
 
     expect(outcome.action).toBe("skipped");
+    vacuumDb.close();
+  });
+
+  test("parked chat and parked card on a loaded machine: the round is skipped without asking", async () => {
+    addStream(ASKING, "m-asking");
+    beginAsk(ASKING);
+    addStream(CARD, "m-card");
+    beginAsk(CARD);
+    const { whatIsStillWorking } = gate(undefined, true, { cards: [CARD_TURN] });
+    const vacuumDb = dbWithFreePages();
+    const freeBefore = Object.values(vacuumDb.query("PRAGMA freelist_count").get() as Record<string, number>)[0];
+    let censuses = 0;
+
+    const outcome = await runIncrementalVacuum({
+      db: vacuumDb,
+      load: () => 3,
+      busy: async () => { censuses++; return (await whatIsStillWorking()).workingBusy; },
+    });
+
+    expect(outcome).toEqual({ action: "skipped", reason: "load 3.00 per core > 1" });
+    expect(censuses).toBe(0);
+    const freeAfter = Object.values(vacuumDb.query("PRAGMA freelist_count").get() as Record<string, number>)[0];
+    expect(freeAfter).toBe(freeBefore);
     vacuumDb.close();
   });
 });

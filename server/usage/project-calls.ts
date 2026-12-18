@@ -20,13 +20,14 @@
  * A card keeps its project even after its worktree is gone: the card's task
  * names the project, the folder is only the fallback.
  */
+import { channelKindOfIcon } from "../../shared/channel-origin";
 import type { Database } from "bun:sqlite";
 import { readdirSync, statSync } from "node:fs";
 import { readTranscript } from "./transcript-calls";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { modelPrice } from "../../shared/model-pricing";
-import type { QuotaSurface } from "../../shared/usage-shapes";
+import { usageFamily, type QuotaSurface, type UsageFamily } from "../../shared/usage-shapes";
 import { calculateCostWithCache } from "./pricing";
 import { HOUR_MS } from "./person-usage";
 import type { FolderResolver } from "./project-folders";
@@ -55,6 +56,8 @@ export interface QuotaCall {
   projectPath: string | null;
   /** The topic of the chat the call belongs to (a subagent's call counts for its root chat); `null` for a session Topics never opened. */
   chatId: string | null;
+  /** Personal (driven by hand) or Topics (automatic): see `usageFamily`. */
+  family: UsageFamily;
   points?: number;
 }
 
@@ -98,7 +101,19 @@ function loadOwners(db: Database) {
     for (let i = 0; i < MAX_DEPTH && subBySk.has(k); i++) { sub ??= subBySk.get(k)!; k = subBySk.get(k)!.parent_session_key; }
     return { topic: topicBySk.get(k) ?? null, viaSubagent: sub !== null, sub };
   };
-  return { topicBySk, topicById, subByClaudeId, claudeSessions, cards, rootOf };
+  // Chats an automatic source drives: made by the system, or answering a channel (Jarvis on a messaging app).
+  const automated = new Set<string>();
+  /** A harness without one of these tables simply has no such chats. */
+  const ids = (sql: string): string[] => { try { return (db.query(sql).all() as Array<{ id: string }>).map((r) => r.id); } catch { return []; } };
+  for (const id of ids("SELECT topic_id id FROM system_chats")) automated.add(id);
+  for (const id of ids("SELECT channel_topic_id id FROM tasks WHERE channel_topic_id IS NOT NULL")) automated.add(id);
+  try {
+    for (const r of db.query("SELECT id, icon FROM topics WHERE icon IS NOT NULL").all() as Array<{ id: string; icon: string }>) {
+      if (channelKindOfIcon(r.icon)) automated.add(r.id);
+    }
+  } catch { /* no icon column: no channel chats */ }
+  for (const sk of ids("SELECT session_key id FROM channel_recalls")) { const t = topicBySk.get(sk); if (t) automated.add(t.id); }
+  return { topicBySk, topicById, subByClaudeId, claudeSessions, cards, automated, rootOf };
 }
 type Owners = ReturnType<typeof loadOwners>;
 
@@ -125,7 +140,7 @@ export function collectProjectCalls(db: Database, folders: FolderResolver, o: Co
     return { projectId: r.id, projectPath: r.path };
   };
   const push = (ts: number, weight: number, surface: QuotaSurface, topic: TopicRow | null, folder: string | null, strict: boolean) => {
-    calls.push({ ts, weight, surface, chatId: topic?.id ?? null, ...place(topic, folder, strict) });
+    calls.push({ ts, weight, surface, chatId: topic?.id ?? null, family: usageFamily(surface, !!topic && owners.automated.has(topic.id)), ...place(topic, folder, strict) });
   };
   const chatSurface = (topic: TopicRow | null, subagent: boolean) => surfaceOf(!!topic && owners.cards.has(topic.id), subagent);
 
@@ -193,7 +208,7 @@ function collectNodeCards(db: Database, o: CollectOptions, calls: QuotaCall[], f
   ).all() as Array<{ id: string; project_id: string | null; updated_at: string; tokens: number; cr: number }>;
   const ledger = db.query("SELECT at, cents FROM agent_spend WHERE task_id = ? AND cents > 0");
   for (const c of cards) {
-    const where = { projectId: c.project_id, projectPath: c.project_id ? folders.pathOfId(c.project_id) : null, chatId: null, surface: "card" as const };
+    const where = { projectId: c.project_id, projectPath: c.project_id ? folders.pathOfId(c.project_id) : null, chatId: null, surface: "card" as const, family: "topics" as const };
     const rows = ledger.all(c.id) as Array<{ at: string; cents: number }>;
     if (rows.length === 0) {
       const ts = Date.parse(c.updated_at);
@@ -223,11 +238,25 @@ function collectRecords(db: Database, owners: Owners, o: CollectOptions, push: P
   }
 }
 
+const OLD_FILE_AGE_MS = 9 * 24 * HOUR_MS;
+const OLD_STAT_REFRESH_MS = 6 * HOUR_MS;
+const oldStats = new Map<string, number>();
+let oldStatsResetAt = 0;
+
 /** Every transcript under `~/.claude/projects`, a session's own file and its nested `subagents/` files. */
 export function listTranscripts(root: string = join(homedir(), ".claude", "projects")): TranscriptFile[] {
   const out: TranscriptFile[] = [];
+  const now = Date.now();
+  if (now - oldStatsResetAt > OLD_STAT_REFRESH_MS) { oldStats.clear(); oldStatsResetAt = now; }
   const add = (path: string, sessionId: string, nested: boolean) => {
-    try { out.push({ path, mtimeMs: statSync(path).mtimeMs, sessionId, nested }); } catch { /* raced with a delete */ }
+    // A file far older than the window is not stat'ed again for a while: ~19k stats were most of the sync stall (LAG-PROFILE 2026-12-16).
+    const known = oldStats.get(path);
+    if (known !== undefined) { out.push({ path, mtimeMs: known, sessionId, nested }); return; }
+    try {
+      const mtimeMs = statSync(path).mtimeMs;
+      if (mtimeMs < now - OLD_FILE_AGE_MS) oldStats.set(path, mtimeMs);
+      out.push({ path, mtimeMs, sessionId, nested });
+    } catch { /* raced with a delete */ }
   };
   /** The `.jsonl` files under a session's folder, at any depth. */
   const walk = (dir: string, sessionId: string, depth: number) => {

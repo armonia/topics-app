@@ -15,6 +15,8 @@ pub mod detached;
 #[cfg(feature = "whatsapp")]
 pub mod whatsapp_import;
 pub mod markup;
+pub mod mcp_auth;
+pub mod mentions;
 pub mod media;
 pub mod migrate;
 pub mod engine;
@@ -22,6 +24,7 @@ pub mod fuso;
 pub mod outbox;
 pub mod owner_beat;
 pub mod policy;
+pub mod primary_lease;
 pub mod promises;
 pub mod quota;
 pub mod route;
@@ -44,6 +47,7 @@ pub mod texts;
 pub mod threads;
 pub mod turn;
 pub mod voice;
+pub mod wall_reap;
 
 /// La cartella dei dati: `JARVIS_CHANNELS_HOME`, altrimenti quella del servizio (Library su macOS, XDG altrove).
 /// Una sola fonte: il 03/11 il motore leggeva la variabile da solo e un `resume` lanciato a mano girava senza cartella.

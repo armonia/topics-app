@@ -519,8 +519,9 @@ export function applyJobQuota(db: Database, sessionKey: string, env: Record<stri
   if (!congelato) return null;
   Object.assign(env, congelato);
   // One Rust build directory per project (`worktree-for-agent.ts`): `target/` is
-  // the one weight a worktree clone does not share.
-  Object.assign(env, worktreeCargoEnv(db, sessionKey));
+  // the one weight a worktree clone does not share. A directory the person
+  // already chose (their shell profile, a per-project setting) is never replaced.
+  if (!env.CARGO_TARGET_DIR) Object.assign(env, worktreeCargoEnv(db, sessionKey));
   claimChannelRoot(db);
   const jobs = Number(congelato.CARGO_BUILD_JOBS);
   writeLiveQuota(sessionKey, jobs);

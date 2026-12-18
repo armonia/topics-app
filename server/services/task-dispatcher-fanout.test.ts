@@ -254,7 +254,7 @@ describe("task-dispatcher fan-out", () => {
     for (const gate of ["typecheck", "lint", "check:deadcode", "test:unit"]) expect(k).toContain(gate);
     // E la regola che rende verde il terzo: lo script a mano si DICHIARA.
     expect(k).toContain("knip.jsonc");
-    expect(k).toContain("scripts/disk-report.ts!");
+    expect(k).toContain("scripts/x.ts!");
   });
 
   /**
@@ -278,8 +278,8 @@ describe("task-dispatcher fan-out", () => {
     const k = h.turns[0].content;
     expect(k).toContain("bun run bump");
     expect(k).toContain("bun run bump sync");
-    // Il PERCHÉ, non solo il comando: il posto dimenticato è quello generato.
-    expect(k).toContain("lockfile");
+    // The rule says WHEN not to bump too: never from a card.
+    expect(k).toContain("ON A CARD YOU DO NOT BUMP");
   });
 
   it("il confronto si scrive quando ha finito l'ULTIMO tentativo, non il primo", async () => {

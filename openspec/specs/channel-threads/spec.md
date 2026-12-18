@@ -27,6 +27,16 @@ lost: the main channel keeps one pointer line, which is what the earlier
 - **WHEN** it is answered
 - **THEN** a thread SHALL be opened on that message
 
+#### Scenario: A running job is not a topic
+<!-- @covers CHTHREAD-01 -->
+Born from 15/12 in a work channel: a guest talking inside the thread of
+an eleven-hour job asked something unrelated in the main channel, and the
+answer went into that thread with a pointer.
+- **GIVEN** a person with a job still running in a thread they were writing in, and a long message of theirs in the main channel that shares no topic word with that thread
+- **WHEN** it is answered
+- **THEN** a thread SHALL be opened on that message and no pointer to the old thread SHALL be written
+- **AND** a message on the same work (a topic word of the thread title) or a short status question SHALL still continue the job's thread, with its pointer
+
 ### Requirement: CHTHREAD-02 — Progress lines and child cards follow the thread of their work
 
 #### Scenario: A progress line goes to the thread of the job

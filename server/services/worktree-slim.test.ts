@@ -18,10 +18,11 @@ import {
   pickSlimTargets,
   slimWorktree,
 } from "./worktree-slim";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { resolveCargo } from "./worktree-idle-sweep";
 
 function git(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
@@ -236,5 +237,86 @@ describe("directorySizeBytes / formatMb", () => {
   test("formatMb arrotonda a una cifra", () => {
     expect(formatMb(0)).toBe("0.0 MB");
     expect(formatMb(260 * 1_048_576)).toBe("260.0 MB");
+  });
+});
+
+// The card asks for cargo's `target` to go "via cargo clean". A fake cargo records
+// how it was called, so the rule is proven without a Rust toolchain on the runner.
+describe.skipIf(process.platform === "win32")("slimWorktree — cargo clean for cargo's target", () => {
+  let dir: string;
+  let wt: string;
+
+  function fakeCargo(name: string, exitCode: number): string {
+    const bin = join(dir, name);
+    // Records its argv, then behaves like `cargo clean --target-dir X` (removes X) only on success.
+    writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${bin}.log"\n${exitCode === 0 ? 'while [ $# -gt 0 ]; do [ "$1" = --target-dir ] && rm -rf "$2"; shift; done\n' : ""}exit ${exitCode}\n`);
+    chmodSync(bin, 0o755);
+    return bin;
+  }
+
+  function cargoTree(): void {
+    rmSync(wt, { recursive: true, force: true });
+    mkdirSync(wt, { recursive: true });
+    git(wt, "init", "-q");
+    writeFileSync(join(wt, ".gitignore"), "target/\n");
+    mkdirSync(join(wt, "crate", "target", "debug"), { recursive: true });
+    writeFileSync(join(wt, "crate", "Cargo.toml"), "[package]\n");
+    writeFileSync(join(wt, "crate", "target", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
+    writeFileSync(join(wt, "crate", "target", "debug", "bin"), "x".repeat(4096));
+    // A target with no Cargo.toml next to it: cargo has no manifest to clean with, rm does it.
+    mkdirSync(join(wt, "loose", "target"), { recursive: true });
+    writeFileSync(join(wt, "loose", "target", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
+    git(wt, "add", ".gitignore", "crate/Cargo.toml");
+    git(wt, "commit", "-qm", "init");
+  }
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "slim-cargo-"));
+    wt = join(dir, "wt");
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("with cargo, cargo's target goes through `cargo clean` on its own manifest and target dir", async () => {
+    cargoTree();
+    const cargo = fakeCargo("cargo-ok", 0);
+    const r = await slimWorktree(wt, new Set(), { cargo });
+    expect(existsSync(join(wt, "crate", "target"))).toBe(false);
+    expect(existsSync(join(wt, "loose", "target"))).toBe(false);
+    expect(r.removed.map((d) => [d.relPath, d.via]).sort()).toEqual([["crate/target", "cargo clean"], ["loose/target", "rm"]]);
+    expect(r.bytes).toBeGreaterThan(4096);
+    expect(readFileSync(`${cargo}.log`, "utf8").trim()).toBe(
+      `clean --offline --manifest-path ${join(wt, "crate", "Cargo.toml")} --target-dir ${join(wt, "crate", "target")}`,
+    );
+  });
+
+  test("when cargo fails, rm still frees the folder", async () => {
+    cargoTree();
+    const cargo = fakeCargo("cargo-ko", 1);
+    const r = await slimWorktree(wt, new Set(), { cargo });
+    expect(existsSync(join(wt, "crate", "target"))).toBe(false);
+    expect(r.removed.find((d) => d.relPath === "crate/target")?.via).toBe("rm");
+    expect(existsSync(`${cargo}.log`)).toBe(true);
+    expect(r.errors).toEqual([]);
+  });
+
+  test("without the option, nothing calls cargo", async () => {
+    cargoTree();
+    const r = await slimWorktree(wt);
+    expect(r.removed.every((d) => d.via === "rm")).toBe(true);
+    expect(existsSync(join(wt, "crate", "target"))).toBe(false);
+  });
+
+  test("resolveCargo: $CARGO, then PATH, then ~/.cargo/bin (launchd's bare PATH), else null", () => {
+    const home = join(dir, "home");
+    mkdirSync(join(home, ".cargo", "bin"), { recursive: true });
+    expect(resolveCargo({ PATH: "", HOME: home })).toBe(null);
+    const homeCargo = join(home, ".cargo", "bin", "cargo");
+    writeFileSync(homeCargo, "#!/bin/sh\n");
+    chmodSync(homeCargo, 0o755);
+    expect(resolveCargo({ PATH: "/usr/bin:/bin", HOME: home })).toBe(homeCargo);
+    const onPath = fakeCargo("cargo", 0);
+    expect(resolveCargo({ PATH: dir, HOME: home })).toBe(onPath);
+    const explicit = fakeCargo("my-cargo", 0);
+    expect(resolveCargo({ CARGO: explicit, PATH: dir, HOME: home })).toBe(explicit);
   });
 });

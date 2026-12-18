@@ -173,6 +173,14 @@ fn split_media_lines(text: &str) -> (Vec<&str>, Vec<String>) {
     (kept, paths)
 }
 
+/// Un invio da un turno murato: le righe `MEDIA:` si tolgono tutte, senza guardare i file (il percorso lo sceglie
+/// l'ospite, e la coda le allegherebbe). Torna il testo che resta e i percorsi tolti; i file degli ospiti partono solo da
+/// `send --file`, che il ponte controlla e copia.
+pub fn drop_media_lines(text: &str) -> (String, Vec<String>) {
+    let (kept, paths) = split_media_lines(text);
+    if paths.is_empty() { (text.to_string(), paths) } else { (kept.join("\n"), paths) }
+}
+
 /// Il file locale che una riga `MEDIA:` indica, col percorso assoluto; altrimenti perché non si può allegare.
 fn check_media_path(raw: &str) -> Result<String, String> {
     if raw.is_empty() || raw.contains("://") {

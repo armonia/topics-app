@@ -17,6 +17,7 @@ import { BlockerRef, DispatchMemoryQueueReason } from './board-contract';
  * faccia sicura. L'ordine di `deriveQueueReason` è quello del dispatcher.
  */
 export type QueueReasonKind =
+  | 'cloud_pace'     // the cloud account is over its spend pace: the card waits in the local queue
   | 'node_waking'   // un nodo spento viene svegliato con una prova; la card aspetta un altro posto
   | 'slot'           // idoneo: aspetta solo il suo turno nella coda
   | 'blocked'        // `blocked_by_task_id` ancora aperto
@@ -125,6 +126,7 @@ export const QUEUE_REASON_MESSAGE_KEYS: Record<QueueReasonKind, string[]> = {
     'board.queue.noAgent.node', 'board.queue.noAgent.cloud', 'board.queue.noAgent.pr',
   ],
   node_waking: ['board.queue.nodeWaking'],
+  cloud_pace: ['board.queue.cloudPace'],
   unknown: ['board.queue.unknown'],
 };
 
@@ -202,6 +204,8 @@ export interface QueueContext {
   dispatchBlock?: { kind: 'resources' | 'pressure' | 'spend' | 'plan' | 'paused'; reason: string } | null;
   /** A sleeping node is being woken for this card (a probe, never a card move): its name and the next probe instant (ISO). */
   nodeWaking?: { node: string; nextAt: string } | null;
+  /** The cloud spend pace holds this card in the local queue: the sentence that says why. */
+  cloudPaceHold?: string | null;
   /** The card's project is paused by its quota limit (read from the project row, never the machine). */
   projectPaused?: boolean;
   /**
@@ -622,6 +626,10 @@ export function deriveQueueReason(
       kind: 'node_waking', tone: 'waiting', key: 'board.queue.nodeWaking',
       params: { node: ctx.nodeWaking.node, clock: (ctx.formatTime ?? formatClock)(ctx.nodeWaking.nextAt) },
     };
+  }
+
+  if (ctx.cloudPaceHold) {
+    return { kind: 'cloud_pace', tone: 'waiting', key: 'board.queue.cloudPace', params: { why: ctx.cloudPaceHold } };
   }
 
   return {

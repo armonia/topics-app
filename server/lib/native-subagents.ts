@@ -27,7 +27,7 @@ import { getDatabase } from "../db";
 import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
 import { cancelled, type TurnEndInfo } from "../providers/stop-reason";
-import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow } from "./subagent-store";
+import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isAdoptedSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow } from "./subagent-store";
 import { migratedChildPromptFor } from "./subagent-migration";
 import { childPhase, cliChildPhaseNow, noteChildSeeded, reportNativeChildTurn, setChildPhase, subagentWakeOwed } from "./subagent-runtime";
 import { onTurnEnd, onTurnStart, type TurnStartMeta } from "../providers/turn-end-registry";
@@ -446,6 +446,8 @@ interface LiveTree { native: SubagentRow[]; cli: SubagentRow[] }
  */
 function liveTreeUnder(sessionKey: string, into: LiveTree = { native: [], cli: [] }): LiveTree {
   for (const row of runningSubagents(getDatabase(), sessionKey)) {
+    // A person at work in an adopted chat is not stopped by a Stop on the chat above it.
+    if (isAdoptedSubagent(getDatabase(), row.id)) continue;
     if (row.runtime === "topics") {
       into.native.push(row);
       if (row.sessionKey) liveTreeUnder(row.sessionKey, into);
@@ -744,7 +746,8 @@ function closeTurn(id: string, completed: boolean): void {
   const retiredNow = row.state === "running";
   if (retiredNow) {
     setSubagentState(db, id, "retired");
-    try { deps?.stopOrphanServers?.(row.sessionKey); } catch (err) { deps?.log?.(`orphan servers ${id}: ${err instanceof Error ? err.message : String(err)}`); }
+    // An adopted chat's quiet commands are its person's (a dev server started there): they stay.
+    if (!isAdoptedSubagent(db, id)) try { deps?.stopOrphanServers?.(row.sessionKey); } catch (err) { deps?.log?.(`orphan servers ${id}: ${err instanceof Error ? err.message : String(err)}`); }
   }
   setChildPhase(id, "finished");
   const topic = retiredNow && completed ? deps?.getTopicBySessionKey(row.sessionKey) : null;

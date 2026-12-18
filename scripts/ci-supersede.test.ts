@@ -262,10 +262,16 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     expect(verdictHardened(text.replace(head, head.replace("always() && ", "")))).toEqual(["if"]);
   });
 
-  it("nothing but an event-free rule cuts the suite on a merge group: no reduction step is reachable", () => {
-    // Every diff-driven reduction is gated on pull_request; a `!= 'push'` or a bare `push`-only
-    // reduction would silently shrink the queue run.
-    expect(text).not.toMatch(/event_name != 'push'/);
+  it("the only event-tied reduction on a merge group is the macOS leg, decided by ci-changes", () => {
+    // Exactly one `!= 'push'` is allowed: the macOS matrix leg, cut only when ci-changes says
+    // the group touches nothing macOS-sensitive (fail-open). Any other one shrinks the queue run.
+    const hits = text.match(/event_name != 'push'/g) ?? [];
+    expect(hits).toHaveLength(1);
+    expect(text).toMatch(/event_name != 'push' && needs\.changes\.outputs\.macos == 'false'/);
+    // Mutation: a second event-tied reduction on another job turns this red.
+    const mutated = text.replace("if: ${{ always() && github.event_name == 'push' }}", "if: ${{ github.event_name != 'push' }}");
+    expect(mutated).not.toBe(text);
+    expect((mutated.match(/event_name != 'push'/g) ?? []).length).toBe(2);
   });
 
   const allGreen = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));

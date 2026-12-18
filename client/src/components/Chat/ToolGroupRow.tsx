@@ -1,6 +1,7 @@
-import { memo, useContext, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useT } from '../../hooks/useT';
 import { ChevronDown, ChevronRight, X, Workflow } from 'lucide-react';
+import { useObjectMenu } from '../Shared/ObjectMenu';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import type { ToolCall } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
@@ -88,6 +89,28 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
     disclose(e.currentTarget);
     setOpen((v) => !v);
   };
+  // The menu's verbs have no event: they anchor the disclosure on the summary
+  // row itself, as a click on it would.
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const groupMenu = useObjectMenu({
+    label: `${summary.total} azioni`,
+    testId: 'tool-group-menu',
+    items: [
+      {
+        id: expanded ? 'collapse' : 'expand',
+        label: tr(expanded ? 'objectMenu.collapse' : 'objectMenu.expand'),
+        icon: expanded ? ChevronDown : ChevronRight,
+        run: () => { disclose(summaryRef.current); setOpen((v) => !v); },
+      },
+      // The failure badge's own verb.
+      summary.errors > 0 && {
+        id: 'jump-to-failure',
+        label: tr('toolgroup.jumpToFailure'),
+        icon: X,
+        run: () => { setOpen(true); if (firstFailure) setFocusId(firstFailure.id); },
+      },
+    ],
+  });
 
   return (
     <div data-testid="tool-group-row" data-group-id={tools[0]?.id} className="text-compact">
@@ -96,6 +119,8 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
           HTML. A click anywhere on the row still toggles (it bubbles up to
           here); the keyboard uses the real toggle button. */}
       <div
+        {...groupMenu.target}
+        ref={summaryRef}
         onClick={toggle}
         className="group/toolgroup w-full py-0.5 text-left text-app-text-secondary hover:text-app-text transition-colors cursor-pointer coarse:py-0"
         data-testid="tool-group-summary"
@@ -191,6 +216,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
             {live && <SparkLoader className="flex-shrink-0" activity="tool" />}
           </span>
         </span>
+        {groupMenu.menu}
       </div>
       {/* Rientro + filo a sinistra: è la timeline verticale che il commento di
           MessageContent promette da sempre («connected by a left border line»)

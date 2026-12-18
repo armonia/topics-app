@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Board/DispatchDashboard.tsx",
+    "widths": {
+      "375": "visual-proof/after-375.png",
+      "768": "visual-proof/after-768.png",
+      "1440": "visual-proof/after-1440.png",
+      "3440": "visual-proof/after-3440.png"
+    },
+    "reference": "visual-proof/before-1440.png"
+  }
+]

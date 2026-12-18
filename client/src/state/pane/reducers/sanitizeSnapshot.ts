@@ -421,6 +421,11 @@ export function sanitizeSnapshot(raw: unknown, { keepDrafts = false }: { keepDra
           if (tb[id] && typeof v === 'number' && Number.isFinite(v) && v > 0) tb[id].seq = v;
         }
       }
+      if (isPlainObject(raw.tombstoneArchived)) {
+        for (const [id, v] of Object.entries(raw.tombstoneArchived)) {
+          if (tb[id] && typeof v === 'number' && Number.isFinite(v) && v > 0) tb[id].archivedAt = v;
+        }
+      }
       out.tombstones = tb;
     }
   }

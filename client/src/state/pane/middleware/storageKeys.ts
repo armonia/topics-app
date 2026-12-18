@@ -25,3 +25,6 @@
 
 /** Snapshot completo dello store (panes/groups/closedStack). */
 export const PANE_STORE_LOCAL_KEY = 'pane-store-v2';
+
+/** Durable "a local edit has not reached the server yet" flag (survives a crash). */
+export const PANE_STORE_OWED_KEY = 'pane-store-owed-push';

@@ -27,6 +27,7 @@
  */
 
 import { isNodeSessionKey } from "./task-dispatcher-remote-node";
+import { quietSkip } from "../lib/quiet-mode";
 import { effectiveSlots, type OverflowMachine } from "./dispatch-overflow";
 import type { DispatcherDeps, TaskDispatcher } from "./task-dispatcher-types";
 import { summarizeToolInput, parkedEdgeEvent } from "./task-dispatcher-support";
@@ -69,16 +70,19 @@ export function createTaskDispatcher(deps: DispatcherDeps): TaskDispatcher {
   ctx.reconcile = createReconcile(ctx);
   ctx.events = createBoardEvents(ctx);
   const { admissionCountingSince, inFlight, log, shared } = ctx.core;
+  const quiet = () => quietSkip("dispatcher (mirror cards included)");
 
 
   return {
     taskForSession: (...args) => ctx.runs.taskWaitingOnSession(...args),
     sessionsInFlight: () => [...inFlight.values()].map((slot) => slot.sessionKey).filter((sk): sk is string => typeof sk === "string" && !!sk),
-    tick: (...args) => ctx.tick.tick(...args), onEnterTodo: (...args) => ctx.events.onEnterTodo(...args), onLeaveTodo: (...args) => ctx.events.onLeaveTodo(...args), deferWait: (...args) => ctx.events.deferWait(...args), onBlockerDone: (...args) => ctx.events.onBlockerDone(...args), resume: (...args) => ctx.resume.resume(...args), reconcile: (...args) => ctx.reconcile.reconcile(...args), markInterrupted: (...args) => ctx.events.markInterrupted(...args),
+    // A quiet copy (TOPICS_QUIET=1) works no card at all, the mirror cards a secondary would run included:
+    // no launch, no side call, no fetch, no status change. `isActive` alone keeps the mirrors going.
+    tick: (...args) => quiet() ? Promise.resolve() : ctx.tick.tick(...args), onEnterTodo: (...args) => { if (!quiet()) ctx.events.onEnterTodo(...args); }, onLeaveTodo: (...args) => ctx.events.onLeaveTodo(...args), deferWait: (...args) => ctx.events.deferWait(...args), onBlockerDone: (...args) => { if (!quiet()) ctx.events.onBlockerDone(...args); }, resume: (...args) => quiet() ? Promise.resolve() : ctx.resume.resume(...args), reconcile: (...args) => quiet() ? Promise.resolve() : ctx.reconcile.reconcile(...args), markInterrupted: (...args) => ctx.events.markInterrupted(...args),
     revokeDelegatedCapability: (...args) => ctx.events.revokeDelegatedCapability(...args), shutdown: (...args) => ctx.events.shutdown(...args), nightStatus: (...args) => ctx.events.nightStatus(...args), admissionPreview: (...args) => ctx.admission.admissionPreview(...args), childAdmissionPreview: (...args) => ctx.admission.childAdmissionPreview(...args), memoryQueueSnapshot: ctx.queue.memoryQueueSnapshot, dispatchWork: (...args) => ctx.queue.dispatchWork(...args),
     sampleCardWeight: (treeGB) => ctx.admission.cardWeights.sample(treeGB, [...inFlight].filter(([, slot]) => !slot.node && !isNodeSessionKey(slot.sessionKey))
       .flatMap(([taskId]) => { try { const projectId = deps.svc.get(taskId)?.task.projectId; return projectId ? [{ taskId, projectId }] : []; } catch { return []; } })),
-    startAnyway: ctx.queue.manualMemoryStart.startAnyway,
+    startAnyway: (...args) => quiet() ? Promise.resolve({ ok: false, code: "quiet" }) : ctx.queue.manualMemoryStart.startAnyway(...args),
     // The episode IN FLIGHT is added at read time, not on every tick: a
     // counter that only grows when an episode closes would read zero exactly
     // while the queue is stuck, which is the one moment anyone looks at it.
