@@ -274,12 +274,9 @@ export interface CheckRun {
   code: number | null;
   ms: number;
   timedOut: boolean;
-  /**
-   * Il comando ha DICHIARATO di non aver misurato (uscita 97): `tsc` o `eslint`
-   * non c'erano, cioè un worktree senza `bun install` in client/. Campo suo e
-   * non `timedOut`, perché dire «fermato oltre il tempo massimo» di un binario
-   * che non esiste sarebbe una bugia, e il testo del commento la ripeterebbe.
-   */
+  /** Where a heavy check ran when a remote queue is set; absent = no queue. */
+  ranOn?: "local" | "remote";
+  /** Dichiarato non misurato (uscita 97): `tsc`/`eslint` assenti (worktree senza `bun install`). Non è `timedOut`: sarebbe una bugia. */
   notMeasured?: boolean;
   /**
    * A CI evidence row with nothing of its own to measure: the delivery's
@@ -361,7 +358,7 @@ export interface BoardSettings {
    * nessuna board esistente cambia comportamento finché non lo si accende. Ha
    * senso solo con `dispatchUseWorktree` acceso (un task in-place non ha branch).
    */
-  dispatchAutoMerge: boolean;
+  dispatchAutoMerge: boolean; delegateSightOk: boolean; // delegateSightOk: an independent reviewer may give the sight-ok; a person turns it on
   /**
    * The generic analogue of `dispatchAutoMerge` for a board whose "done" does
    * not mean "merge to main" but "run this deploy script" — an external

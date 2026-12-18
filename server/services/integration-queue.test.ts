@@ -4,7 +4,7 @@ import { createIntegrationQueue, type IntegrationMeasure } from "./integration-q
 
 /** A fake world: `bad` breaks the CI of any batch it is in, `conflicting` cannot be merged. */
 function world(opts: {
-  bad?: string[]; badTogether?: string[]; conflicting?: string[]; unmeasured?: boolean; maxBatch?: number; solo?: string[]; landed?: boolean; fault?: string;
+  alreadyMerged?: string[]; bad?: string[]; badTogether?: string[]; conflicting?: string[]; unmeasured?: boolean; maxBatch?: number; solo?: string[]; landed?: boolean; fault?: string;
   bisect?: (taskIds: string[]) => { guilty: string[]; why?: Record<string, string> } | null;
 } = {}) {
   const batches: string[][] = [];
@@ -19,6 +19,7 @@ function world(opts: {
   const dropped: string[] = [];
   const q = createIntegrationQueue({
     landed: opts.landed,
+    alreadyMerged: opts.alreadyMerged ? async (_p, id) => opts.alreadyMerged!.includes(id) : undefined,
     bisect: opts.bisect ? async (_p, ids) => opts.bisect!(ids) : undefined,
     note: (id, text) => { notes.push({ id, text }); },
     maxBatch: opts.maxBatch,
@@ -227,5 +228,18 @@ describe("integration queue, a card that is no longer wanted", () => {
     await w.q.idle("p");
     expect(w.dropped).toEqual(["a"]);
     expect(w.batches).toEqual([["b"]]);
+  });
+});
+
+/** @covers LAND-05 Card bff04b52 (13/12): squash-merged PR, branch deleted, its repo not found. */
+describe("integration queue, card already merged through its pull request", () => {
+  test("the merged card lands on its proof without a measure; the others are measured as before", async () => {
+    const w = world({ alreadyMerged: ["squashed"], unmeasured: true });
+    w.hold();
+    for (const id of ["squashed", "other"]) w.q.request("p", id);
+    w.release();
+    await w.q.idle("p");
+    expect(w.landed).toEqual(["squashed"]);
+    expect(w.batches).toEqual([["other"]]);
   });
 });

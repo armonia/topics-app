@@ -129,7 +129,7 @@ export function CalendarSection() {
             value={feedUrl}
             placeholder={configured ? t('calendar.feedUrl.set') : t('calendar.feedUrl.placeholder')}
             onChange={(e) => { setFeedUrl(e.target.value); setProbe(null); }}
-            className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text placeholder:text-app-text-muted focus:border-primary focus:outline-none coarse:min-h-11"
+            className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text placeholder:text-app-text-muted focus:border-primary focus:outline-none focus-visible:ring-1 focus-visible:ring-primary coarse:min-h-11"
           />
           <button
             type="button"

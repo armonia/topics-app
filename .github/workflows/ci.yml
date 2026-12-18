@@ -47,8 +47,15 @@ concurrency:
   # Everywhere else cancelling is still the right trade: only the tip of a
   # branch matters there, and the minutes are worth saving.
   group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'tip' }}
-  # A merge group has its own ref (gh-readonly-queue/main/pr-N-<sha>), so its own group;
-  # never cancelled here: the queue itself cancels the groups it invalidates.
+  # A merge group has its own ref (gh-readonly-queue/main/pr-N-<sha>), so its own group,
+  # never cancelled here. The queue does NOT cancel the runs of the groups it invalidates
+  # (17/12/2026: 5 cancelled by hand at 07:05Z, a group of #3820 from 06:24Z still queued at
+  # 08:30): ci-cancel-superseded.yml does, on every new group, on every closed PR and every
+  # 5 minutes. Not here, because the right key would be the PR number and an expression cannot
+  # cut it out of the ref; one key for all merge groups would cancel the valid groups the queue
+  # runs side by side. A pull request's runs keep cancel-in-progress per ref (refs/pull/N/merge),
+  # and a CLOSED pull request stops its run through this same group: ci-pr-closed.yml enters it
+  # on close (the group string there must stay identical to this one).
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
@@ -90,16 +97,19 @@ jobs:
     # median, 29 max, and every other job waits for them. Off until the runner exists
     # (rollout in openspec/changes/main-judges-its-tip): an absent label strands the run.
     runs-on: ${{ (vars.QUICK_RUNNER == '1' && (vars.PERMANENT_NODE_CI || '1') != '0' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
-    timeout-minutes: 3
+    # 3 minutes for the decision, plus the light lane check of a merge group (at most LANE_WAIT_S, 90 s).
+    timeout-minutes: 5
     if: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
     outputs:
-      label: ${{ steps.place.outputs.label }}
+      # The light lane check's answer when it ran and succeeded (empty = GitHub), the placement's otherwise.
+      label: ${{ steps.lane.outcome == 'success' && steps.lane.outputs.label || steps.lane.outcome != 'success' && steps.place.outputs.label || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
           sparse-checkout: |
             scripts/light-placement.sh
+            scripts/light-lane.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
           # Own directory: on node-0 (release PRs) the workspace is persistent, and a sparse
@@ -115,6 +125,23 @@ jobs:
           # A pull request never takes the overflow runners main books (light-placement.sh).
           EVENT_NAME: ${{ github.event_name }}
         run: echo "label=$(bash .placement/scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
+
+      # LIGHT LANE CHECK (card ba91c2b0, 17/12/2026): the decision above is made once, and a job's
+      # `runs-on` never changes after it is created. Merge groups #3848 and #3835 had their light jobs
+      # sent to `permanent-overflow` (a paused runner counts as free above) while the ci-governor kept
+      # those runners paused over its load cap: unit, gates and process-groups were still queued an hour
+      # later and the queue merged nothing. So a merge group keeps a self-hosted label only when a runner
+      # of it is online and idle within LANE_WAIT_S (90 s), GitHub otherwise (scripts/light-lane.sh).
+      # Continues on error: a failed or timed-out check keeps the label above (the job's `outputs`).
+      - name: Light lane still served?
+        id: lane
+        if: ${{ github.event_name == 'merge_group' && steps.place.outputs.label != '' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          LABEL: ${{ steps.place.outputs.label }}
+        run: echo "label=$(bash .placement/scripts/light-lane.sh "$LABEL")" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
   # scripts/ci-changes.ts; this job only runs it and hands the answer on.
@@ -494,6 +521,7 @@ jobs:
       - name: Install age
         if: ${{ runner.environment == 'github-hosted' }}
         run: |
+          bash scripts/ci-apt-drop-microsoft.sh
           for attempt in 1 2 3; do
             sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
             sleep $((attempt * 10))
@@ -685,6 +713,9 @@ jobs:
   # Skipped when nothing the four test files import has changed (a client-only
   # or docs-only change). The board does not read this job by name.
   process-groups:
+    # Every step keeps a 5 min ceiling (the job ran 0.7-1.3 min in 97 runs): a hung test fails fast.
+    # A macOS leg GitHub never placed is cancelled by GitHub at ~15 min whatever this says
+    # (run 49310332852, tauri at 45): the merge group verdict sets it aside (ci-supersede.ts).
     timeout-minutes: 15
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.process_groups != 'false' }}
@@ -693,44 +724,54 @@ jobs:
       matrix:
         # THE macOS LEG OF A PULL REQUEST RUNS ONLY WHEN ITS FILES CHANGE. Measured on 40 runs
         # (11/12): this leg runs in 0-1 min when it gets a runner, but 5 times in 18 it was
-        # cancelled without one after 8-15 min (5 macOS slots in all). Merge group and push
-        # always run both legs: an empty `macos` answer (fail open) runs both too.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+        # cancelled without one after 8-15 min (5 macOS slots in all). Merge group is judged by the files the group adds to main (ci-changes.ts); push
+        # always runs both legs: an empty `macos` answer (fail open) runs both too.
+        os: ${{ fromJSON(github.event_name != 'push' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macos-latest
     # stays on GitHub (card e2e2c6c9: macOS and Windows are out of scope).
     runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 5
 
       - name: Setup Bun
+        timeout-minutes: 5
         uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
 
       - name: Setup Node (node-pty native bridge used by route imports)
+        timeout-minutes: 5
         uses: actions/setup-node@v5
         with:
           node-version: 20
 
       - name: Install server deps
+        timeout-minutes: 5
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Rebuild node-pty
+        timeout-minutes: 5
         run: npm rebuild node-pty
 
       - name: Restore executable bit on node-pty helpers
+        timeout-minutes: 5
         run: bun run scripts/fix-node-pty-exec-bit.ts
 
       - name: Process group registry tests
+        timeout-minutes: 5
         run: bun test server/lib/command-process-groups.test.ts --timeout 500000
 
       - name: Command process tests
+        timeout-minutes: 5
         run: bun test server/lib/command-process.test.ts --timeout 500000
 
       - name: Card command route tests
+        timeout-minutes: 5
         run: bun test server/routes/processes.command.test.ts --timeout 500000
 
       - name: Card status process cleanup tests
+        timeout-minutes: 5
         run: bun test server/routes/tasks.process-groups.test.ts --timeout 500000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
@@ -859,6 +900,7 @@ jobs:
       - name: Install age (pull request unit)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}
         run: |
+          bash scripts/ci-apt-drop-microsoft.sh
           for attempt in 1 2 3; do
             sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
             sleep $((attempt * 10))
@@ -896,6 +938,10 @@ jobs:
           fi
           bash scripts/e2e-stop-on-red.test.sh
           bash scripts/e2e-placement.test.sh
+          bash scripts/e2e-lane.test.sh
+          bash scripts/light-lane.test.sh
+          bash scripts/prep-lane.test.sh
+          bash scripts/ci-cancel-superseded.test.sh
           python3 deploy/permanent-node/ci-governor.py --selftest
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
@@ -1299,6 +1345,32 @@ jobs:
           git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
           MIGRATION_BASE_REF=refs/remotes/origin/main bun run check:migrations
 
+      # spec-flow D24, "work enters from a requirement": the commits of this unit of work SHALL carry
+      # `Req: <ID>` (a `### Requirement:` of openspec/specs/) or `Change: <name>` (a folder of
+      # openspec/changes/), and every reference SHALL resolve. Merges and release commits do not count.
+      # Commits only, never the PR body: a merge group has no body, so a reference written only there
+      # would pass the pull request and then fail in the queue. The squash message keeps the commit
+      # trailers (squash_merge_commit_message = COMMIT_MESSAGES), so the group sees what the PR saw.
+      # Measured before it blocked: 2 of the last 30 merged pull requests would have passed.
+      - name: Il lavoro dichiara il requisito che cambia (spec-flow D24)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          # A shallow checkout lists commits down to the shallow boundary, main's included: the
+          # whole history between the base and HEAD must be here before the range means anything.
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags --unshallow origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" "$GITHUB_SHA" 2>/dev/null \
+              || git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+            BASE="origin/$BASE_REF"
+          else
+            git fetch --no-tags --unshallow origin "$GITHUB_SHA" 2>/dev/null || git fetch --no-tags origin "$GROUP_BASE"
+            BASE="$GROUP_BASE"
+          fi
+          node_modules/.bin/spec-flow check-work-ref --base "$BASE"
+
       # Guards a real production contract: the dev-only pane mutation log must
       # never reach the shipped bundle. The script has existed since phase 30
       # and, like typecheck:e2e, had never been wired to a workflow — so the
@@ -1453,6 +1525,18 @@ jobs:
           fi
           exit "$rc"
 
+      # The same budget read through spec-flow D12: blocking, and it also fails a
+      # gesture that was declared but never measured. Skipped when check:ink
+      # abstained, because no result file exists then and that is not a regression.
+      - name: Click-to-ink budget (spec-flow check-perf)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
+        run: |
+          if [ -f test-results/ink-latency.json ]; then
+            bunx spec-flow check-perf
+          else
+            echo "::warning title=check-perf non eseguito::check:ink non ha prodotto risultati su questo runner."
+          fi
+
       # WHAT A LONG SESSION ACCUMULATES: heap, DOM nodes and listeners after
       # fifty cycles of the same interaction (switch topic, close and reopen a
       # pane, stream a burst of messages), compared as a RATIO between cycle 5
@@ -1557,6 +1641,33 @@ jobs:
       - name: Posto degli shard e2e (e2e-placement)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e-placement.test.sh
+
+      # The second look at the shard map right before the shards exist (`e2e lane check`).
+      # The failure it guards: shards queued on a booked lane the ci-governor keeps paused,
+      # the merge queue stopped for 45 minutes (17/12). No network, under 1 s.
+      - name: Corsia degli shard e2e ancora viva (e2e-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e-lane.test.sh
+
+      # The same look for the light jobs of a merge group (`light job placement`, step `lane`).
+      # The failure it guards: unit, gates and process-groups of #3848 queued an hour on
+      # `permanent-overflow` while the ci-governor kept it paused (17/12). No network, under 1 s.
+      - name: Corsia dei job leggeri ancora viva (light-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/light-lane.test.sh
+
+      # The same look for prepare-e2e, last step of `e2e placement` (hcloud-runner.yml, step `prep`).
+      # The failure it guards: prepare-e2e queued on `<booking>-prep` while the ci-governor keeps the
+      # node paused, holding every shard and the verdict (review of 17/12). No network, under 1 s.
+      - name: Corsia di prepare-e2e ancora viva (prep-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/prep-lane.test.sh
+
+      # The cancel of superseded merge groups and closed PRs (ci-cancel-superseded.yml). The
+      # failure it guards: a live group or a merged one cancelled, or a dead one left running.
+      - name: Run superati annullati (ci-cancel-superseded)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-cancel-superseded.test.sh
 
       # The governor that pauses idle Listeners on the permanent node. The failure
       # it guards is a shard booked on a runner the governor keeps paused: GitHub
@@ -1947,6 +2058,64 @@ jobs:
     secrets:
       RUNNER_ADMIN_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
 
+  # THE SHARD MAP, CHECKED AGAIN WHEN THE SHARDS ARE ABOUT TO EXIST (card ba91c2b0).
+  #
+  # `e2e placement` books the node at the start of the run; the shards are created minutes
+  # later, when prepare-e2e and client-bundle end, and a job's `runs-on` never changes once it
+  # exists. On 17/12/2026 05:47-06:35Z the ci-governor paused the node's runners (load 27 over
+  # a cap of 16) after the merge groups had booked them, and their shards waited on the paused
+  # booking label: the queue merged nothing for ~45 minutes. This job waits for the two jobs
+  # the shards need and then looks at the booked runners: none online and idle for 90 s, and
+  # the shards of the booking label go to GitHub (scripts/e2e-lane.sh has the rule).
+  #
+  # IT IS ALSO THE GATE OF THE SHARDS (second pass of the card): `e2e` no longer needs
+  # client-bundle, which runs on the booking label and was the one job a pause could still strand
+  # with the shards behind it (a job waits for its `needs` however long they stay queued). This
+  # check waits for client-bundle instead, and stops waiting when it is still queued on a lane
+  # closed for 90 s: the shards go to GitHub and build the bundle themselves. So it runs whenever
+  # client-bundle can (push, merge group, an e2e to run), booked or not; with nothing booked it
+  # only waits and prints the map unchanged. It continues on error and an empty output means
+  # the map of `e2e placement`, so it can delay the shards (at most its timeout), never strand
+  # them or turn the run red. On ubuntu-latest, like `e2e placement`: it sees
+  # RUNNER_ADMIN_TOKEN and runs no code of the change but its two scripts. It starts with
+  # prepare-e2e, so its own wait in GitHub's queue overlaps the prep instead of following it.
+  e2e-lane:
+    name: e2e lane check
+    needs: [changes, hcloud]
+    # A re-run attempt needs no check of its own: `e2e` sends a re-run shard to GitHub (attempt guard).
+    # The same condition as client-bundle, whose place in the shards' `needs` this job takes.
+    if: ${{ !cancelled() && needs.changes.outputs.e2e != 'false' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      placement: ${{ steps.lane.outputs.placement }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/e2e-lane.sh
+            scripts/ci-permanent-reserve.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Is the booked lane still served?
+        id: lane
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          JOBS_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PLACEMENT: ${{ needs.hcloud.outputs.placement }}
+          LABEL: ${{ needs.hcloud.outputs.label }}
+        run: |
+          map=$(bash scripts/e2e-lane.sh "$PLACEMENT" "$LABEL")
+          echo "placement=$map" >> "$GITHUB_OUTPUT"
+          echo "map: $map"
+
   # THE CLIENT BUNDLE, BUILT ONCE PER RUN.
   #
   # Every e2e shard built the same client (8-9 builds per run, 23/11/2026, card
@@ -2024,8 +2193,12 @@ jobs:
     # good for the attempt that made it: "Re-run failed jobs" keeps the outputs of
     # the green `hcloud` job, and a shard sent back to that run's label would wait
     # forever for runners already given back. A re-run shard goes to ubuntu-latest.
-    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
-    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle]
+    # The map of `e2e lane check` first (the same map, minus a lane the governor paused meanwhile),
+    # that of `e2e placement` when the check was skipped or failed (empty output).
+    runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && fromJSON(needs.e2e-lane.outputs.placement || needs.hcloud.outputs.placement || '{}')[format('s{0}', matrix.shard)] || 'ubuntu-24.04' }}
+    # NOT client-bundle (card ba91c2b0): queued on a paused booking label it held the shards for the
+    # whole pause. `e2e lane check` waits for it instead, and lets go when that lane stays closed.
+    needs: [changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane]
     # On a pull request prepare-e2e is skipped on purpose and the plan comes from `pr-e2e-plan`.
     if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}
     # WHEN NOTHING THE SHARDS READ HAS CHANGED the matrix is the single job `e2e (0)`
@@ -2259,7 +2432,9 @@ jobs:
       # before the step's own script runs.
       - name: Download the client bundle (built once by client-bundle)
         id: bundle
-        if: ${{ needs.changes.outputs.e2e != 'false' && needs.client-bundle.result == 'success' }}
+        # No `needs.client-bundle` any more: the artifact is there when the job uploaded it, and a
+        # missing one (job red, still queued on a paused lane) fails this step and the shard builds.
+        if: ${{ needs.changes.outputs.e2e != 'false' && github.event_name != 'pull_request' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -2466,6 +2641,38 @@ jobs:
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
           E2E_STOP_TOKEN: ${{ github.token }}
 
+      # CLICK -> INK ON A PULL REQUEST. The PR tier excludes `ink-latency` (it is
+      # nightly-only), and `gates` leaves the budget to the merge queue, so a PR
+      # that slowed a gesture used to reach main unmeasured. Here, in `e2e (0)`
+      # which already has the bundle and the browser and runs beside the shards,
+      # the budget is judged only when the diff touches the client source, the
+      # probe, the spec or the gate (scripts/ci-ink-scope.ts). Exit 1 = measured
+      # and over budget: red. Exit 2 = not measured: a warning, as in the queue.
+      - name: Does this PR touch what click-to-ink measures
+        id: ink-scope
+        if: ${{ needs.changes.outputs.e2e != 'false' && matrix.shard == 0 && github.event_name == 'pull_request' }}
+        run: |
+          # Same one-commit-deep checkout as the step above: the base is needed for the diff.
+          git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" || true
+          bun run scripts/ci-ink-scope.ts --base "origin/${{ github.base_ref }}"
+
+      - name: Click-to-ink budget (pull request)
+        if: ${{ steps.ink-scope.outputs.ink == 'true' && matrix.shard == 0 && github.event_name == 'pull_request' }}
+        shell: bash scripts/e2e-stop-on-red.sh {0}
+        run: |
+          set +e
+          bun run check:ink
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "::warning title=Click-to-ink non misurato::Il banco non ha prodotto nessun numero su questo runner. Questo verde NON dice niente sulla latenza click-to-ink."
+            exit 0
+          fi
+          exit "$rc"
+        env:
+          CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
+          E2E_STOP_TOKEN: ${{ github.token }}
+
       # LA PROVA DELLA BRINA, anche quando e' verde. Le asserzioni di
       # `swap-freeze-ice.spec.ts` sono numeriche (alpha sotto il testo, disegni
       # a riposo); come SIA fatta la brina lo dicono solo le immagini e la clip,
@@ -2480,6 +2687,20 @@ jobs:
           path: |
             test-results/countdown-shots/
             test-results/artifacts/*board-work-countdown*/video.webm
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
+      - name: Upload live turn evidence
+        # Card 5371def8: the clip and the three shots of a real turn (reasoning open during and after, status line in sight).
+        # Pull requests only: the evidence is for the review, the queue and main need none.
+        if: ${{ always() && github.event_name == 'pull_request' && needs.changes.outputs.e2e != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-turn-evidence-${{ matrix.shard }}
+          path: |
+            test-results/artifacts*/*chat-live-turn-evidence*/*.png
+            test-results/artifacts*/*chat-live-turn-evidence*/video.webm
           if-no-files-found: ignore
           retention-days: 14
           overwrite: true
@@ -2516,6 +2737,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+      # THE SHOTS AND CLIPS OF EVERY SPEC, FOR THE REVIEW OF A UI CARD. The specs already
+      # write them (test-results/*.png, test-results/<test folder>/video.webm with
+      # `video: 'on'`), and before this step they died with the runner: three UI cards
+      # waited in review on 17/12 while an agent re-took the shots by hand, outside CI.
+      # Here each shard hands them to the `screens` job, which merges them into ONE
+      # artifact, `e2e-screens` (`gh run download <run> -n e2e-screens`).
+      # The list written into test-results/ is also the anchor of the paths: upload-artifact
+      # roots an artifact at the common folder of what it finds, and without a file at
+      # this level a shard whose files all sit in artifacts-<port>/ would lose that prefix.
+      # html-report* is left out: its data/ holds a hashed copy of every attachment.
+      - name: List the e2e screens of this shard
+        id: e2e-screens
+        if: ${{ always() && github.event_name == 'pull_request' && needs.changes.outputs.e2e != 'false' }}
+        run: |
+          mkdir -p test-results
+          list="test-results/e2e-screens-shard-${{ matrix.shard }}.txt"
+          find test-results -path 'test-results/html-report*' -prune -o -path '*/.*' -prune -o \
+            -type f \( -name '*.png' -o -name '*.webm' \) -print | sed 's|^test-results/||' | sort > "$list"
+          count=$(wc -l < "$list" | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "::notice title=e2e screens::shard ${{ matrix.shard }}: $count png/webm"
+
+      - name: Upload the e2e screens of this shard
+        if: ${{ always() && steps.e2e-screens.outputs.count != '' && steps.e2e-screens.outputs.count != '0' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screens-shard-${{ matrix.shard }}
+          path: |
+            test-results/e2e-screens-shard-${{ matrix.shard }}.txt
+            test-results/**/*.png
+            test-results/**/*.webm
+            !test-results/html-report*/**
+          if-no-files-found: ignore
+          # Only the way to `screens`, which keeps the merged copy for 7 days.
+          retention-days: 1
+          # png and webm are compressed already.
+          compression-level: 0
+          # A re-run of a failed shard uploads the same name again: without this, 409 and red.
+          overwrite: true
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -2538,6 +2799,67 @@ jobs:
           # UAT di quadra sono morti con "Artifact storage quota has been hit". Un report di
           # un rosso si guarda entro il giorno; tre giorni sono gia' larghi.
           retention-days: 3
+
+  # THE E2E SCREENS OF A PULL REQUEST, IN ONE ARTIFACT. Every shard uploads its
+  # shots and clips as `e2e-screens-shard-<n>` (the `e2e` job above); this job
+  # merges them, keeping the folders, into `e2e-screens` for 7 days, and runs the
+  # AI review manifest (scripts/ai-review-screenshots.py) on that merged tree, so
+  # the manifest sees every shard instead of "No screenshots found".
+  # A reviewer of a UI card: `gh run download <run> -n e2e-screens`.
+  # Non-blocking: the evidence is for the eye, not the verdict (continue-on-error,
+  # so scripts/ci-supersede.test.ts does not want it among the verdict's needs).
+  screens:
+    name: e2e screens
+    needs: [changes, e2e]
+    if: ${{ always() && github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.e2e != 'false' && needs.e2e.result != 'skipped' && needs.e2e.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/ai-review-screenshots.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download the screens of every shard
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-screens-shard-*
+          merge-multiple: true
+          path: test-results
+
+      - name: AI review manifest
+        id: review
+        run: |
+          mkdir -p test-results
+          count=$(find test-results -type f \( -name '*.png' -o -name '*.webm' \) | wc -l | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          python3 scripts/ai-review-screenshots.py --recursive
+          {
+            echo "### e2e screens"
+            echo
+            if [ "$count" = 0 ]; then
+              echo "No spec of this run wrote a png or a webm."
+            else
+              echo "$count png/webm. \`gh run download $GITHUB_RUN_ID -R $GITHUB_REPOSITORY -n e2e-screens\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload e2e-screens
+        if: ${{ steps.review.outputs.count != '0' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screens
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+          compression-level: 0
+          # A re-run of a failed shard runs this job again: without this, 409 and red.
+          overwrite: true
 
   # THE LIVING-DOC ON specflow.armonia.io, REPUBLISHED BY EVERY PUSH TO MAIN.
   #
@@ -2728,6 +3050,7 @@ jobs:
         run: |
           mkdir -p ~/apt-debs/partial
           sudo rm -f /var/lib/man-db/auto-update
+          bash scripts/ci-apt-drop-microsoft.sh
           sudo apt-get update
           sudo apt-get install -y -o Dir::Cache::Archives="$HOME/apt-debs" \
             libwebkit2gtk-4.1-dev libgtk-3-dev \
@@ -2907,6 +3230,10 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -2923,4 +3250,6 @@ jobs:
       - name: Red when a blocking job failed or was cancelled
         env:
           NEEDS: ${{ toJSON(needs) }}
+          # Reads the run's jobs and their annotations: a macOS leg GitHub never placed is not a red (ci-supersede.ts).
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS" --event "${{ github.event_name }}"

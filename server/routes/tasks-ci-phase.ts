@@ -46,6 +46,8 @@ export interface CiPhaseDeps {
   integrationCollectMs?: number;
   /** Is GitHub's merge queue on for the repo behind this card? Absent = never skip the measure. */
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
+  /** True when the card's merged pull request carries `commit` (`TaskAutoMerge.landedPullRequestProof`). */
+  landedByPullRequest?: (taskId: string, commit: string) => Promise<boolean>;
   /**
    * main's own CI, for the red no card owns (`services/main-ci-watch.ts`): git and GitHub of the
    * repository behind a project. `null` = this project has none. Absent = the watch is inert.
@@ -356,6 +358,13 @@ export function createCiPhase(deps: CiPhaseDeps) {
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.
     // Only "on" counts; "off" and "unknown" keep the measure. The land checks the commit it was cleared on.
+    // Already merged through its pull request: the land closes it on that proof, nothing is measured.
+    alreadyMerged: deps.landedByPullRequest ? async (projectId, taskId) => {
+      const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
+      if (!commit || !(await deps.landedByPullRequest!(taskId, commit))) return false;
+      ciMeasured.set(taskId, commit);
+      return true;
+    } : undefined,
     viaMergeQueue: deps.mergeQueueMode ? async (projectId, taskId) => {
       if ((await deps.mergeQueueMode!(taskId)) !== "on") return false;
       const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
@@ -398,6 +407,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
       // deduction. A deduced `landed` after a land that merged nothing is exactly what kept card
       // 572f8a09 in the phase, measured again and again "as already landed" (c2908b93).
       if (landedOnMain(deps.db, after)) return;
+      // The land already handed the card to a person with its own reason (`land-stall.ts`): keep that one.
+      if ((after.humanAsk ?? "").trim()) return;
       // Still in review after a green CI: the land refused (dirty checkout, open steps, nothing to land...).
       // Measuring again would pay a CI run for the same refusal, so a person reads why.
       giveUp(projectId, taskId, "il land dopo la CI verde non è andato: leggi l'ultima riga del sistema nel thread");
@@ -790,7 +801,13 @@ export function createCiPhase(deps: CiPhaseDeps) {
     if (!port.quarantine) return;
     for (const c of quarantineCards(projectId, await port.quarantine())) {
       if (deps.db.query("SELECT 1 FROM tasks WHERE claude_task_id = ?").get(c.key)) continue;
+      // One quarantine entry is one problem: its fingerprint is the entry key, so a return reopens the card.
+      const gate = gateAutomationCard(deps.svc, {
+        projectId, text: c.title, description: c.description, createdBy: "cron:ci-quarantine", fingerprint: c.key,
+      });
+      if (gate.kind === "merged") continue;
       const task = deps.svc.create({
+        fingerprint: c.key,
         projectId, text: c.title, status: "todo", createdBy: "cron:ci-quarantine", idempotencyKey: c.key, model: MAIN_RED_MODEL,
         description: c.description, bar: c.bar,
       });

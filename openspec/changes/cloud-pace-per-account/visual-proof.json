@@ -1,0 +1,7 @@
+[
+  {
+    "component": "client/src/components/Settings/NodesSection.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "No earlier version: the Cloud row of the machine picker gains per-account used quota, pace and renewal. Sketch in proof.svg with placeholder account names; real-width shots to be taken on the CI node."
+  }
+]

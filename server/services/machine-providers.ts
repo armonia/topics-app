@@ -11,6 +11,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MachineMoney, ProviderFacts } from "../../shared/machine-overview";
+import { createStaleCache } from "../lib/stale-cache";
 
 /** A server as a provider lists it, before it is matched to a machine. */
 export interface ProviderServer {
@@ -163,7 +164,18 @@ export function createProviderRegistry(opts: {
   const list = opts.adapters ?? [hetznerAdapter];
   const fetchImpl = opts.fetchImpl ?? fetch;
   const now = opts.now ?? Date.now;
-  const cache = new Map<string, { at: number; token: string; servers?: ProviderServer[]; error?: string }>();
+  // Served from the last listing and refreshed behind: a slow provider API never holds the overview.
+  const cache = createStaleCache<string, { servers?: ProviderServer[]; error?: string }>({
+    // First listing is waited for, as before: without it a powered-off node would read unreachable instead of stopped.
+    ttlMs: CACHE_MS, timeoutMs: 10_000, firstWaitMs: 10_000, now,
+    load: async (key) => {
+      const [id, token] = key.split("\0");
+      const a = list.find((x) => x.id === id);
+      if (!a) return { servers: [] };
+      try { return { servers: await a.listServers(token, fetchImpl, now()) }; }
+      catch (err) { return { error: err instanceof Error ? err.message : "failed" }; }
+    },
+  });
   return {
     adapters: () => list,
     configured: (id) => readProviderToken(opts.stateDir, id) !== null,
@@ -173,12 +185,8 @@ export function createProviderRegistry(opts: {
       await Promise.all(list.map(async (a) => {
         const token = readProviderToken(opts.stateDir, a.id);
         if (!token) return;
-        let hit = cache.get(a.id);
-        if (!hit || hit.token !== token || now() - hit.at > CACHE_MS) {
-          try { hit = { at: now(), token, servers: await a.listServers(token, fetchImpl, now()) }; }
-          catch (err) { hit = { at: now(), token, error: err instanceof Error ? err.message : "failed" }; }
-          cache.set(a.id, hit);
-        }
+        // The token is part of the key: a new token is read fresh, never answered with the old account's servers.
+        const hit = await cache.get(`${a.id}\0${token}`).then((r) => r.value, () => ({ error: "timeout" }) as { servers?: ProviderServer[]; error?: string });
         if (hit.error) errors[a.id] = hit.error;
         else for (const s of hit.servers ?? []) servers.push({ ...s, adapterId: a.id });
       }));

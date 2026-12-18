@@ -149,7 +149,7 @@ export interface AppSettings {
   productionCheckout: string | null; // folder served in production; NULL = no release after a land
   /** The limit proposed when a person sets one for a project, written in `quotaDefaultUnit`. NULL = 10. */
   quotaDefaultLimit: number | null;
-  /** `pct` | `points` | `currency`. NULL = pct (a share of the day's quota). */
+  /** `pct` | `points` | `currency`. NULL = pct (a share of one account's week). */
   quotaDefaultUnit: string | null;
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice (migration `app-settings-task-model`).
