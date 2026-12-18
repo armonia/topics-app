@@ -2,7 +2,7 @@
  * Delivery of a job's outcome and the failure alert, against a fake adapter that
  * records the arguments, the stdin and the environment it was given.
  *
- * @covers SCHED-05, SCHED-06, SCHED-07
+ * @covers SCHED-05, SCHED-06, SCHED-07, SCHED-11
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -13,7 +13,7 @@ import { freshDb } from "../../services/tasks-test-db";
 import { adapterCall, expandArgv } from "./adapter";
 import { createOwnerAlert } from "./owner-alert";
 import { createDeliveryRegistry } from "./registry";
-import { createRunDelivery } from "./run-delivery";
+import { createRunDelivery, DELIVERED_CHARS } from "./run-delivery";
 import { createSender } from "./send";
 import { parseDeliverySettings, type DeliverySettings } from "./settings";
 import type { AdapterCall, AdapterResult } from "./adapter";
@@ -285,5 +285,174 @@ describe("failure alert (R24)", () => {
     await delivery.sweep();
     expect(calls).toHaveLength(1);
     expect(calls[0].stdin).toContain("Job j1 has failed 3 times in a row");
+  });
+});
+
+describe("SCHED-11: a recurring agent card speaks when its card is delivered", () => {
+  const AGENT_CARD = { kind: "card", text: "Weekly report", status: "todo", labels: [], prompt: "Summarise the week" };
+  const DAY = 24 * 3_600_000;
+
+  function addCardJob(id: string, action: object = AGENT_CARD) {
+    db.prepare(`INSERT INTO scheduled_jobs (id, name, schedule_json, action_json, deliver_json, policy_json, enabled, created_at, updated_at)
+      VALUES (?, ?, '{"kind":"every","minutes":10}', ?, '{"to":"owner"}', '{}', 1, ?, ?)`)
+      .run(id, `Job ${id}`, JSON.stringify(action), clock.now.toISOString(), clock.now.toISOString());
+  }
+  /** A run that made card `taskId`, finished `agoMs` before the clock. */
+  function addCardRun(jobId: string, taskId: string, agoMs = 60_000) {
+    runSerial++;
+    const id = `run-${runSerial}`;
+    const at = new Date(clock.now.getTime() - agoMs).toISOString();
+    db.prepare(`INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at, finished_at, task_id)
+      VALUES (?, ?, ?, ?, 'ok', ?, ?, ?)`).run(id, jobId, `k${runSerial}`, at, at, at, taskId);
+    return id;
+  }
+  function addCard(id: string, status = "todo") {
+    db.prepare("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES (?, 'board', 'Weekly report', ?, ?, ?)")
+      .run(id, status, clock.now.toISOString(), clock.now.toISOString());
+  }
+  const setCard = (id: string, patch: { status?: string; humanAsk?: string | null; archived?: number }) =>
+    db.prepare("UPDATE tasks SET status = COALESCE(?, status), human_ask = ?, archived = COALESCE(?, archived) WHERE id = ?")
+      .run(patch.status ?? null, patch.humanAsk ?? null, patch.archived ?? null, id);
+  let commentSerial = 0;
+  function comment(taskId: string, content: string, kind = "delivery", at = clock.now) {
+    commentSerial++;
+    db.prepare("INSERT INTO task_comments (id, task_id, author, content, created_at, kind) VALUES (?, ?, 'agent', ?, ?, ?)")
+      .run(`c${commentSerial}`, taskId, content, at.toISOString(), kind);
+  }
+
+  test("while the card is open the run is neither recorded nor delivered; once done its delivery summary goes, once", async () => {
+    const { delivery, registry } = build();
+    addCardJob("j1");
+    addCard("t1");
+    const runId = addCardRun("j1", "t1");
+    await delivery.sweep();
+    setCard("t1", { status: "in_progress" });
+    await delivery.sweep();
+    expect(calls).toHaveLength(0);
+    expect(registry.get(runId)).toBeNull();
+
+    comment("t1", "  Three cards closed this week.  ");
+    setCard("t1", { status: "done" });
+    await delivery.sweep();
+    await delivery.sweep();
+    expect(calls.map((call) => call.stdin)).toEqual(["Three cards closed this week."]);
+    expect(calls[0].env).toMatchObject({ TOPICS_JOB_RUN_ID: runId });
+  });
+
+  test("in review with a question, the question follows the summary", async () => {
+    const { delivery } = build();
+    addCardJob("j1");
+    addCard("t1");
+    addCardRun("j1", "t1");
+    comment("t1", "Report.");
+    setCard("t1", { status: "review", humanAsk: "  Shall I archive the stale cards?  " });
+    await delivery.sweep();
+    expect(calls.map((call) => call.stdin)).toEqual(["Report.\n\nQuestion: Shall I archive the stale cards?"]);
+  });
+
+  test("in review with a question and no summary, the question alone goes", async () => {
+    const { delivery } = build();
+    addCardJob("j1");
+    addCard("t1", "review");
+    addCardRun("j1", "t1");
+    setCard("t1", { status: "review", humanAsk: "Which board?" });
+    await delivery.sweep();
+    expect(calls.map((call) => call.stdin)).toEqual(["Question: Which board?"]);
+  });
+
+  test("a done card never carries the question, and only the latest delivery comment is the summary", async () => {
+    const { delivery } = build();
+    addCardJob("j1");
+    addCard("t1");
+    addCardRun("j1", "t1");
+    comment("t1", "First draft.", "delivery", new Date(clock.now.getTime() - 5_000));
+    comment("t1", "Final report.");
+    comment("t1", "A chat line, not a delivery.", "comment", new Date(clock.now.getTime() + 5_000));
+    setCard("t1", { status: "done", humanAsk: "Old question" });
+    await delivery.sweep();
+    expect(calls.map((call) => call.stdin)).toEqual(["Final report."]);
+  });
+
+  test("in review with no question, the summary alone goes", async () => {
+    const { delivery } = build();
+    addCardJob("j1");
+    addCard("t1", "review");
+    addCardRun("j1", "t1");
+    comment("t1", "Report.");
+    await delivery.sweep();
+    expect(calls.map((call) => call.stdin)).toEqual(["Report."]);
+  });
+
+  test("an agent job's run that points at a card keeps its own output and does not wait for the card", async () => {
+    const { delivery } = build();
+    addCardJob("j1", { kind: "agent", prompt: "Summarise the week", chatMode: "fresh" });
+    addCard("t1", "in_progress");
+    const runId = addCardRun("j1", "t1");
+    db.run("UPDATE scheduled_job_runs SET stdout_tail = 'The agent answered.' WHERE id = ?", [runId]);
+    await delivery.sweep();
+    expect(calls.map((call) => call.stdin)).toEqual(["The agent answered."]);
+  });
+
+  test("a summary longer than the limit is cut to it", async () => {
+    const { delivery } = build();
+    addCardJob("j1");
+    addCard("t1", "done");
+    addCardRun("j1", "t1");
+    comment("t1", "x".repeat(DELIVERED_CHARS + 50));
+    await delivery.sweep();
+    expect(calls[0].stdin).toHaveLength(DELIVERED_CHARS);
+  });
+
+  test("a done card with nothing delivered, and an archived card, close the run with nothing sent", async () => {
+    const { delivery, registry } = build();
+    addCardJob("j1");
+    addCard("t1", "done");
+    comment("t1", "Only a chat line.", "comment");
+    const silent = addCardRun("j1", "t1");
+    addCard("t2", "in_progress");
+    setCard("t2", { archived: 1 });
+    const archived = addCardRun("j1", "t2");
+    // A card deleted under the run, as an old database without the foreign key may hold.
+    db.run("PRAGMA foreign_keys = OFF");
+    const gone = addCardRun("j1", "no-such-card");
+    db.run("PRAGMA foreign_keys = ON");
+    await delivery.sweep();
+    expect(calls).toHaveLength(0);
+    expect(registry.get(silent)?.state).toBe("empty");
+    expect(registry.get(archived)?.state).toBe("empty");
+    expect(registry.get(gone)?.state).toBe("empty");
+  });
+
+  test("a card job without a prompt keeps the behaviour of before: the run closes at once, the card open", async () => {
+    const { delivery, registry } = build();
+    addCardJob("j1", { kind: "card", text: "Check the board", status: "todo", labels: [] });
+    addCardJob("j2", { kind: "card", text: "Check the board", status: "todo", labels: [], prompt: "   " });
+    addCard("t1");
+    addCard("t2");
+    const plain = addCardRun("j1", "t1");
+    const blank = addCardRun("j2", "t2");
+    await delivery.sweep();
+    expect(calls).toHaveLength(0);
+    expect(registry.get(plain)?.state).toBe("empty");
+    expect(registry.get(blank)?.state).toBe("empty");
+  });
+
+  test("a card run waits up to a week for its card; other runs are history after a day", async () => {
+    const { delivery, registry } = build();
+    addCardJob("j1");
+    addCard("t1", "done");
+    comment("t1", "Late report.");
+    addCard("t2", "done");
+    comment("t2", "Too late.");
+    addCardRun("j1", "t1", 6 * DAY);
+    const stale = addCardRun("j1", "t2", 8 * DAY);
+    addJob("j2");
+    clock.now = new Date(clock.now.getTime() - 2 * DAY);
+    const old = addRun("j2", "ok", { stdout: "old output" });
+    clock.now = new Date(clock.now.getTime() + 2 * DAY - 60_000);
+    await delivery.sweep();
+    expect(calls.map((call) => call.stdin)).toEqual(["Late report."]);
+    expect(registry.get(stale)).toBeNull();
+    expect(registry.get(old)).toBeNull();
   });
 });

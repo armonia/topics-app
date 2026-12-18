@@ -43,6 +43,12 @@ export interface NodeDeliveryCheckout {
   release(): Promise<void>;
 }
 
+/** What a caller of the measure before review may hear back while it runs. */
+export interface MeasureBeforeReviewOpts {
+  /** The measure got its slot and starts working now (it may have waited in the queue for it). */
+  onSlot?: () => void;
+}
+
 interface NodeDeliveryMeterDeps {
   readTask(taskId: string): { status: string; projectId: string; deliveryBranch: string | null; deliveryCommit: string | null } | undefined;
   declaredChecks(projectId: string): readonly ReviewCheck[];
@@ -134,8 +140,11 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
   /**
    * `beforeReview`: the same bar, measured while the card is still with its agent. The delivery commit is recaptured but nothing is offered
    * to the land; the answer is the red the agent has to read (null = go on to review).
+   * `onSlot` fires once the measure holds one of the `maxParallel` slots: a caller's wall-clock ceiling starts there,
+   * never while the card only waits in the queue (18/12: 20+ deliveries resumed at one boot, the ones queued behind
+   * the first three ran out their 90 minutes waiting and were never measured).
    */
-  async function measureBeforeReview(taskId: string): Promise<string | null | undefined> {
+  async function measureBeforeReview(taskId: string, opts?: MeasureBeforeReviewOpts): Promise<string | null | undefined> {
     if (measuring.has(taskId)) return undefined; // not measured: another measure of the card concludes it
     const task = deps.readTask(taskId);
     if (!task || !task.deliveryBranch || !task.deliveryCommit || !deps.redComment) return null;
@@ -143,6 +152,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     measuring.add(taskId);
     await acquire();
     try {
+      opts?.onSlot?.();
       const lease = await deps.checkout(taskId);
       if (!lease) return null;
       try {
