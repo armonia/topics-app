@@ -40,6 +40,7 @@ import { openTaskInApp } from '../../lib/openTaskLink';
 import { changedFileOpen } from '../../lib/changesStripOpen';
 import { CHAT_STRIP_NEUTRAL, CHAT_STRIP_ROW } from '../../lib/chatStripStyles';
 import type { DiffPanelSource } from '../../lib/board';
+import { Button } from '../../ui/primitives/Button';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
 import type { Topic, WSMessage } from '../../types';
@@ -52,7 +53,7 @@ const UnifiedDiff = lazy(async () => {
 });
 
 const ACTION_CLASS =
-  'min-h-6 rounded px-1.5 py-0.5 text-mini text-app-text-secondary coarse:min-h-11 hover:bg-app-hover hover:text-app-text';
+  'coarse:min-h-11';
 
 interface ChangedFilesStripProps {
   /** Id for the endpoint, folder to open a diff in, worktree binding for the branch. */
@@ -125,32 +126,17 @@ export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps
         </span>
       </button>
       <div data-testid="chat-changes-actions" className="flex flex-wrap items-center gap-1 px-2.5 pb-1">
-        <button
-          type="button"
-          data-testid="chat-changes-see-diff"
-          onClick={() => setOpen(true)}
-          className={ACTION_CLASS}
-        >
+        <Button variant="ghost" size="sm" testId="chat-changes-see-diff" onClick={() => setOpen(true)} className={ACTION_CLASS}>
           {tr('chat.changes.seeDiff')}
-        </button>
+        </Button>
         {taskId && against.kind === 'branch' && (
           <>
-            <button
-              type="button"
-              data-testid="chat-changes-merge"
-              onClick={() => openTaskInApp({ taskId })}
-              className={ACTION_CLASS}
-            >
+            <Button variant="ghost" size="sm" testId="chat-changes-merge" onClick={() => openTaskInApp({ taskId })} className={ACTION_CLASS}>
               {tr('chat.changes.merge', { base: against.base })}
-            </button>
-            <button
-              type="button"
-              data-testid="chat-changes-discard"
-              onClick={() => openTaskInApp({ taskId })}
-              className={ACTION_CLASS}
-            >
+            </Button>
+            <Button variant="ghost" size="sm" testId="chat-changes-discard" onClick={() => openTaskInApp({ taskId })} className={ACTION_CLASS}>
               {tr('chat.changes.discard')}
-            </button>
+            </Button>
           </>
         )}
       </div>
