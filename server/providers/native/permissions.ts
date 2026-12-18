@@ -67,31 +67,6 @@ export type TurnScope = {
   deletableFolders?: readonly string[];
 };
 
-/** Folders a build or install brings back, so removing one inside a worktree loses nothing. */
-const GENERATED_DIRS: ReadonlySet<string> = new Set(["node_modules", ".next", "dist", "target", "test-results", "playwright-report"]);
-
-/** True when `abs` is a regenerable folder inside a copy (at least `<copy>/<dir>`) under the worktree root. */
-function generatedInWorktree(abs: string, root: string | undefined): boolean {
-  if (!root || !isAbsolute(root)) return false;
-  const rel = relative(resolve(root), abs);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
-  const parts = rel.split("/");
-  return parts.length >= 2 && GENERATED_DIRS.has(parts[parts.length - 1]!);
-}
-
-/** True when `abs` sits strictly under one of the configured prefixes (never the prefix itself, never `/`). */
-function underAllowedFolder(abs: string, prefixes: readonly string[] | undefined): boolean {
-  for (const raw of prefixes ?? []) {
-    if (!isAbsolute(raw)) continue;
-    const prefix = resolve(raw);
-    if (prefix === "/") continue;
-    const rel = relative(prefix, abs);
-    if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return true;
-  }
-  return false;
-}
-
-
 /** `/tmp/topics-turn-<id>`, one per call to `runAgentTurn`. */
 export function turnTempDir(turnId: string): string {
   return resolve(tmpdir(), `topics-turn-${turnId}`);
