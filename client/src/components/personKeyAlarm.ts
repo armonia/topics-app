@@ -37,6 +37,7 @@ function PersonKeyAlarm() {
     if (status) setAlarm(status.state === 'ok' ? null : status);
   }, []);
   // The frame handler outlives a render: it reads the latest of these.
+  const bannerRef = useRef<HTMLDivElement>(null);
   const say = useRef({ tr, info });
   useEffect(() => {
     say.current = { tr, info };
@@ -60,14 +61,35 @@ function PersonKeyAlarm() {
     };
   }, [show]);
 
+  const visible = alarm != null && alarm.state !== 'ok';
+  // The banner takes room in the layout: the app root pads itself by this height
+  // (`--person-key-alarm-h`, read in App.tsx), so the sidebar head starts below it.
+  useEffect(() => {
+    const el = bannerRef.current;
+    const root = document.documentElement;
+    if (!visible || !el) {
+      root.style.removeProperty('--person-key-alarm-h');
+      return;
+    }
+    const publish = () => root.style.setProperty('--person-key-alarm-h', `${el.offsetHeight}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--person-key-alarm-h');
+    };
+  }, [visible]);
+
   if (!alarm || alarm.state === 'ok') return null;
   const canReplace = alarm.state !== 'keychain_error';
   return createElement(
     'div',
     {
+      ref: bannerRef,
       role: 'alert',
       'data-testid': 'person-key-alarm',
-      className: 'fixed inset-x-0 top-0 z-[10000] flex items-start gap-2 px-3 py-2 bg-amber-600 text-white text-mini font-medium shadow-lg',
+      className: 'fixed inset-x-0 top-0 z-[10000] flex items-start gap-2 px-3 py-2 border-b border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 text-mini font-medium shadow-lg',
     },
     createElement(ShieldAlert, { size: 14, className: 'flex-shrink-0 mt-0.5' }),
     createElement('span', { 'data-testid': 'person-key-alarm-text', className: 'flex-1 min-w-0 break-words' }, tr(MESSAGE_KEY[alarm.state])),
@@ -77,7 +99,7 @@ function PersonKeyAlarm() {
         variant: 'ghost',
         size: 'sm',
         testId: 'person-key-alarm-action',
-        className: 'flex-shrink-0 !text-white hover:!bg-white/15',
+        className: 'flex-shrink-0 !text-amber-900 underline hover:!bg-amber-900/10 dark:!text-amber-100 dark:hover:!bg-white/15',
         // A retry is the only thing that asks the keychain again.
         onClick: () => void (canReplace ? replacePersonKey() : readPersonKeyStatus(true)).then(show),
         children: tr(canReplace ? 'personKey.action.replace' : 'personKey.action.retry'),
