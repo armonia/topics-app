@@ -26,7 +26,7 @@ export function recursiveSearchTargets(command: string, cwd: string): string[] {
   return out
 }
 
-function sizeBytes(dir: string): number {
+export function sizeBytes(dir: string): number {
   const r = spawnSync("du", ["-sk", dir], { encoding: "utf8", timeout: 5000 })
   // A walk too slow to measure in 5 s is by definition too big to grep blindly.
   if (r.error || r.status === null) return Infinity
@@ -34,9 +34,10 @@ function sizeBytes(dir: string): number {
   return Number.isFinite(kb) ? kb * 1024 : 0
 }
 
-export function verdict(command: string, cwd: string): string | null {
+/** `measure` defaults to the real `du` walk; tests pass a fake so they don't depend on the machine. */
+export function verdict(command: string, cwd: string, measure: (dir: string) => number = sizeBytes): string | null {
   for (const dir of recursiveSearchTargets(command, cwd)) {
-    if (sizeBytes(dir) > LIMIT_BYTES) {
+    if (measure(dir) > LIMIT_BYTES) {
       return `Recursive grep refused: ${dir} is over 1 GB. Run \`memrecall "<topic>"\` once and read the cards it returns; if it finds nothing, go on without searching further.`
     }
   }
