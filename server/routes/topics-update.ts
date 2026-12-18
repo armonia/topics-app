@@ -12,6 +12,7 @@ import { parkTopicSession } from "../lib/session-parking";
 import { EFFORT_TIERS } from "../../shared/effort";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
 
 /** Is this topic the agent of a board task? (`session-environment.ts` asks the same.) */
@@ -173,6 +174,12 @@ export function createTopicUpdateRoutes(
             return json({ error: `autonomyLevel must be one of ${valid.join(', ')}`, code: 'invalid_autonomy_level' }, 400);
           }
           const next = body.autonomyLevel as Topic['autonomyLevel'];
+          // Moving a chat toward less control (ask < auto-apply < yolo) is the person's: an agent that
+          // could PATCH its own topic would otherwise free itself (card 3d385474). Tightening stays open.
+          const autonomyRank = (level: Topic['autonomyLevel'] | undefined) => valid.indexOf(level ?? 'auto-apply');
+          if (autonomyRank(next) > autonomyRank(topic.autonomyLevel) && !(await isVerifiedPerson(req, db))) {
+            return json(personOnlyBody('loosening the autonomy of a chat'), 403);
+          }
           // L'autonomia decide `--permission-mode`, quindi è un flag di SPAWN
           // come provider e modello: senza il respawn la scelta non avrebbe
           // effetto finché la chat non riparte da sola — cioè sembrerebbe
