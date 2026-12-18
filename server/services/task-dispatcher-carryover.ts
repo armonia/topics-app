@@ -118,8 +118,10 @@ export async function probeResumeGit(input: {
   const worktreeGone = !input.worktreePath || !existsSync(input.worktreePath);
   const facts: ResumeFacts = { pendingOp: null, landed: false, base, worktreePath: input.worktreePath, worktreeGone };
   const fail = (error: string): ResumeFacts => ({ ...facts, error });
-  // No recorded base at all = the `worktrees` row is gone: the base is read from git below.
-  const deriveBase = input.recordedBase == null;
+  // No usable recorded base = the `worktrees` row is gone, or it holds a sha / an attempt branch (a node's
+  // checkout records what it was born from, not a branch name): the base is read from git below, which
+  // still refuses a branch born from ANOTHER branch. Before, a node's card lost its turn at every restart.
+  const deriveBase = base == null;
   // A recorded base that is unknown or different: blocked already, no need to ask git anything else.
   if (!deriveBase && (!base || base !== input.baseBranch)) return facts;
   if (!worktreeGone) {

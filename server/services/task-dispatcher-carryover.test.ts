@@ -309,14 +309,37 @@ describe("fail-closed: when in doubt, from scratch", () => {
     } finally { g.cleanup(); }
   });
 
-  test("base recorded as a sha → from scratch", async () => {
+  test("base recorded as a sha or an attempt branch (a node's lossless restart) → the attempt is resumed, not restarted", async () => {
     const g = gitRepo();
     try {
       const sha = g.run(g.repo, "rev-parse", "main").trim();
-      const { r, created } = await resumeWith(g, { recordedBase: sha });
+      for (const recordedBase of [sha, "topics/other"]) {
+        const { r, created } = await resumeWith(g, { recordedBase });
+        expect(r.freshReason).toBeNull();
+        expect(r.reused).toBe(true);
+        expect(created).toEqual([]);
+      }
+    } finally { g.cleanup(); }
+  });
+
+  test("base recorded as a sha but the branch was born from ANOTHER branch → from scratch", async () => {
+    const g = gitRepo();
+    try {
+      g.run(g.repo, "branch", "feature-x", "topics/prev");
+      g.run(g.repo, "worktree", "add", "-q", "-b", "topics/child", join(g.root, "wt2"), "feature-x");
+      const sha = g.run(g.repo, "rev-parse", "main").trim();
+      const attempts = store();
+      const a = attempts.create({ taskId: "t", idx: 1, model: null });
+      attempts.bind(a.id, { worktreeId: "prev", branch: "topics/child" });
+      attempts.finish(a.id, { state: "delivered" });
+      const r = await resolveCarriedWorktree({
+        taskId: "t", projectStoreId: "p", attempts, baseBranch: "main",
+        worktreeBranch: () => "topics/child",
+        createWorktree: async () => "fresh",
+        resumeProbe: ({ branch, baseBranch }) => probeResumeGit({ repoPath: g.repo, worktreePath: join(g.root, "wt2"), branch, baseBranch, recordedBase: sha }),
+      });
       expect(r.reused).toBe(false);
-      expect(r.freshReason).toContain("base is not a known branch");
-      expect(created).toEqual([{ baseBranch: "main" }]);
+      expect(r.freshReason).toContain("not a known branch");
     } finally { g.cleanup(); }
   });
 });
