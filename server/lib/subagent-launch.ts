@@ -10,12 +10,12 @@
  * parent topic's override because the child was created with no topic.
  */
 import type { AgentProfile } from "./agent-profiles";
-import { SUBAGENT_MODELS, SUBAGENT_EFFORTS } from "../../shared/subagent-models";
+import { SUBAGENT_MODELS, SUBAGENT_EFFORTS, PLAIN_SUBAGENT_MODEL } from "../../shared/subagent-models";
 
 export { SUBAGENT_MODELS, SUBAGENT_EFFORTS };
 
 /** Where the model came from: the call, the board task floor, the profile, the role default, the parent (`inherit`), or nowhere (CLI default). */
-export type ModelSource = "call" | "taste" | "task" | "profile" | "parent" | "default" | "role";
+export type ModelSource = "call" | "taste" | "task" | "profile" | "parent" | "default" | "role" | "plain";
 
 /**
  * Mechanical roles (sweeps, search, bulk reading): without an explicit model
@@ -171,6 +171,13 @@ export function resolveSubagentLaunch(input: {
   } else if (!callModel && profileModel) {
     model = profileModel;
     modelSource = "profile";
+  } else if (!callModel && !agentType && isClaudeModel(parent.model)) {
+    // A bare spawn (no model, no profile) used to inherit the parent's model,
+    // so an Opus parent fanned out Opus children. Cheap by default: Opus only
+    // when asked for in words (model "opus" or "inherit"), never the [1m] variant.
+    // The concrete id, not the CLI alias: price and context window are read from it.
+    model = PLAIN_SUBAGENT_MODEL;
+    modelSource = "plain";
   } else if (isMechanicalAgentType(agentType) && isClaudeModel(parent.model)) {
     // An explicit "inherit" on a mechanical role counts as the default: models
     // pass the enum value out of habit, not as a choice. Only under a Claude
