@@ -2,8 +2,8 @@
  * A land the merge queue merged asks for the release.  @covers RELEASE-09
  *
  * 15-17/12: every land went through GitHub's merge queue. The queue merged the
- * pull request, the next land found it on main (`tasks-land-proof.ts`, «Già su
- * main») and closed the card, and nobody asked for a release: 68 pull requests
+ * pull request, the next land found it on main (`tasks-land-proof.ts`, the
+ * "already on main" proof) and closed the card, and nobody asked for a release: 68 pull requests
  * on main, production still on 15/12. Here: the card closed by the proof asks
  * for ONE release of the newest main (`null`, read from origin) and says so in
  * its thread; a card with no proof asks for nothing.

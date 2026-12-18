@@ -63,7 +63,7 @@ const asked = new Map<string, string>();
 /** One request at a time: the dedup reads then writes `asked`. */
 let chain: Promise<unknown> = Promise.resolve();
 
-/** Test seam: forget what this process asked. */
+/** @internal Test seam: forget what this process asked. */
 export function resetMainReleaseMemory(): void {
   asked.clear();
 }
