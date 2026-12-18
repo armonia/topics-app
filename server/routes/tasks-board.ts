@@ -1823,10 +1823,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // origin branches too: nothing will ever land them, and nobody will
           // ever look at them again. No `landed` here - not one of these
           // branches is on its way into main, so every draft gets closed.
-          // Not when a node archives its OWN old run because the origin card restarts (`?keepRemote=1`):
-          // the branch and the draft pull request belong to the origin card, which is about to
-          // start again from them. Sweeping closed the PR and deleted the branch a second before the
-          // new run fetched it (84514a12, 18/12).
+          // Not for a node archiving its OWN old run (`?keepRemote=1`): the PR and branch belong to the
+          // origin card, which restarts from them (84514a12, 18/12).
           if (!keepRemote) {
             void sweepRemoteDelivery(projectId, taskId,
               "Closed by the Topics board: the card was archived, this branch will not land.",
