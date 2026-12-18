@@ -559,7 +559,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           )}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (
             <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-duration">
-              {formatDurationMs(toolCall.endedAt - toolCall.startedAt)}
+              {formatDurationMs(toolCall.endedAt - toolCall.startedAt, locale)}
             </span>
           )}
           {/* Costo di QUESTA azione, accanto alla durata: la chiamata che l'ha

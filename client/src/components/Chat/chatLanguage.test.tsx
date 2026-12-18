@@ -23,5 +23,7 @@ describe('chat speaks one language', () => {
     expect(html).toContain('letti dalla cache');
     expect(html).toContain('nuovi');
     expect(html).not.toMatch(/\d\.\d{3,}/);
+    // The turn duration says what it measures, so it cannot be read as the tools' sum.
+    expect(html).toContain('title="Durata del turno: dalla richiesta all&#x27;ultima uscita"');
   });
 });

@@ -204,7 +204,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
             )}
             {summary.durationMs !== undefined && !live && (
               <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-group-duration">
-                {tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs) })}
+                {tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs, locale) })}
               </span>
             )}
             {/* Costo sommato delle azioni del gruppo — la sua parte del turno. */}

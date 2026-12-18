@@ -176,10 +176,14 @@ export function ProviderModelPicker({ override, defaultProviderLabel, pinnedMode
       chatProvider || !pinnedModel ? value : { provider: appDefault, model: pinnedModel },
       { snapshot, tr, surface: 'chat', viaTopics: route.via === 'topics', topicsMarked: route.via === 'topics', automaticWho },
     ));
+  // The choice, and who runs it (« · Claude Code»): the second part gives way on a narrow composer.
+  const whoAt = chipText.indexOf(' · ');
+  const chipHead = whoAt < 0 ? chipText : chipText.slice(0, whoAt);
+  const chipWho = whoAt < 0 ? '' : chipText.slice(whoAt);
   const failed = loadState === 'failed' || loadState === 'broken';
   const chipTitle = loadState === 'failed'
     ? tr('chat.picker.menuFailed')
-    : loadState === 'broken' ? tr('chat.picker.menuBroken') : tr('chat.picker.title');
+    : loadState === 'broken' ? tr('chat.picker.menuBroken') : `${chipText}\n${tr('chat.picker.title')}`;
 
   return (
     <>
@@ -219,8 +223,13 @@ export function ProviderModelPicker({ override, defaultProviderLabel, pinnedMode
             </span>
           </span>
         )}
+        {/* On a narrow composer the chip says the choice alone («Automatico», «Opus 5.5»),
+            readable, instead of the whole line cut by an ellipsis. The « · who» part is
+            only hidden: the label's text stays whole, and so do the title and the menu
+            (CHAT-USAB-17). */}
         <span data-testid="provider-model-picker-label" className="max-w-55 truncate @max-[380px]:max-w-27.5 coarse:min-w-0 coarse:@max-[380px]:max-w-55">
-          {chipText}
+          {chipHead}
+          {chipWho && <span data-testid="provider-model-picker-who" className="@max-[420px]:hidden">{chipWho}</span>}
         </span>
         {loadState === 'loading' ? (
           <Spinner size="sm" tone="current" />

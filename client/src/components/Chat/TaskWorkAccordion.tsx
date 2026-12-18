@@ -16,7 +16,7 @@
  */
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, FileDiff, Users, Workflow, X } from 'lucide-react';
-import { useT } from '../../hooks/useT';
+import { useT, useLocale } from '../../hooks/useT';
 import type { ChatMessage, ToolCall } from '../../types';
 import { formatDurationMs, formatToolCounts, isWhollyFailed } from './toolGrouping';
 import { useDisclosureToggle } from './transcriptDisclosure';
@@ -43,6 +43,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
   foldedTexts?: readonly string[];
 }) {
   const tr = useT();
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   // The chat find bar landed on a result inside the fold (CHAT-FIND-02): it
   // opens on that edge, as the rows inside do, and stays open.
@@ -140,7 +141,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
               data-testid="task-work-duration"
               className="flex-shrink-0 tabular-nums text-mini text-app-text-muted"
             >
-              {tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs) })}
+              {tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs, locale) })}
             </span>
           )}
         </span>

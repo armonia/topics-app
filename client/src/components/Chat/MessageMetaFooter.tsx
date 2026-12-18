@@ -121,8 +121,9 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
   if (safeLatency > 0) {
     // Same formatter as the tool/turn timers so a slow turn reads "1m 30s",
     // not "90s" — one consistent duration language across the chat.
-    const shown = formatDurationMs(safeLatency);
-    parts.push({ text: latencyPrefix ? `${latencyPrefix} ${shown}` : shown, ...(latencyTitle ? { title: latencyTitle } : {}), testId: 'message-duration' });
+    const shown = formatDurationMs(safeLatency, locale);
+    // The title says what the figure measures: the whole turn, not the time inside tools (CHAT-USAB-11).
+    parts.push({ text: latencyPrefix ? `${latencyPrefix} ${shown}` : shown, title: latencyTitle ?? tr('chat.meta.turnDurationTitle'), testId: 'message-duration' });
   }
   if (total > 0) {
     // IL NUMERO IN CHIARO E' QUANTO E' COSTATO, come sulla card e sul grafico.

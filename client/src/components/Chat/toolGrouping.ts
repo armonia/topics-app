@@ -225,9 +225,10 @@ export function formatToolCounts(counts: ToolGroupSummary['counts'], tr?: (key: 
 
 /** Human duration: "0.8s" under 10s, "41s" under a minute, "1m 05s" under an
  *  hour, "1h 02m" above (seconds dropped at the hour scale). */
-export function formatDurationMs(ms: number): string {
+export function formatDurationMs(ms: number, locale: string = 'en'): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
+  // The decimal separator follows the interface language: «0,9s» in Italian (CHAT-USAB-10).
+  if (ms < 10_000) return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)}s`;
   const totalS = Math.round(ms / 1000);
   if (totalS < 60) return `${totalS}s`;
   const totalM = Math.floor(totalS / 60);

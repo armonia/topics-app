@@ -243,6 +243,7 @@ describe('formatters', () => {
 
   test('formatDurationMs tiers', () => {
     expect(formatDurationMs(840)).toBe('0.8s');
+    expect(formatDurationMs(840, 'it')).toBe('0,8s');
     expect(formatDurationMs(9_400)).toBe('9.4s');
     expect(formatDurationMs(41_000)).toBe('41s');
     expect(formatDurationMs(65_000)).toBe('1m 05s');

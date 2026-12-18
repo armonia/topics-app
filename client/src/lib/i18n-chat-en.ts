@@ -281,6 +281,7 @@ const CHAT_EN: Dict = {
   'chat.meta.fresh': '{n} new',
   'chat.meta.cacheCost': '{cost} for cache',
   'chat.meta.inTools': '{duration} in tools',
+  'chat.meta.turnDurationTitle': 'Turn duration: from the request to the last output',
   ...VIEWS_EN,
 };
 
