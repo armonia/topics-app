@@ -2,7 +2,7 @@
  * The process reaper runner, mounted with an injected snapshot and a kill that
  * records: the real chain minus the trigger. Nothing here signals a real process.
  *
- * @covers MACHINE-27
+ * @covers MACHINE-42
  */
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_PROCESS_REAPER_SETTINGS, type ProcessReaperSettings } from "../lib/process-reaper";
