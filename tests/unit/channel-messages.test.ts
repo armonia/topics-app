@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -21,4 +21,12 @@ test("the three closed channel failures keep their regression tests", () => {
   expect(file).toContain("fn the_gap_recovery_rereads_private_chats_seen_as_turns_and_as_stopped_messages");
   expect(file).toContain("fn health_reports_a_whatsapp_message_stuck_in_the_queue_for_over_fifteen_minutes");
   expect((file.match(/#\[(tokio::)?test\]/g) ?? []).length).toBe(3);
+});
+
+test("the production guard keeps its probe test and stays wired into engine::call", () => {
+  const guard = readFileSync(join(SRC, "prod_guard.rs"), "utf8");
+  const engine = readFileSync(join(SRC, "engine.rs"), "utf8");
+  expect(guard).toContain("fn engine_call_without_engine_json_hits_the_guard");
+  expect(guard).toContain("production request reached the probe");
+  expect(engine).toContain("crate::prod_guard::check_url(url)?;");
 });
