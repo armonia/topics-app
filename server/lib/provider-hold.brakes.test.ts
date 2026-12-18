@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { clearPlanUsage, clearProviderHold, dispatchBrakes, liftClaudeEarlyStop, recordPlanUsage, resetClaudeEarlyStopLift, setProviderHold } from "./provider-hold";
-import { PLAN_DISPATCH_HOLD_AT } from "../../shared/provider-hold";
+import { PLAN_CLIENT_MARGIN_AT, PLAN_DISPATCH_HOLD_AT } from "../../shared/provider-hold";
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -14,9 +14,14 @@ const HOUR = 3_600_000;
 afterEach(() => { clearProviderHold(); clearProviderHold("codex"); clearPlanUsage(); resetClaudeEarlyStopLift(); });
 
 describe("dispatchBrakes", () => {
-  test("nothing held and the window below the line: no brake", () => {
-    recordPlanUsage({ fiveHour: { utilization: PLAN_DISPATCH_HOLD_AT - 1, resetsAtMs: NOW + HOUR }, sevenDay: null }, NOW);
+  test("nothing held and the window below the client margin: no brake", () => {
+    recordPlanUsage({ fiveHour: { utilization: PLAN_CLIENT_MARGIN_AT - 1, resetsAtMs: NOW + HOUR }, sevenDay: null }, NOW);
     expect(dispatchBrakes(NOW)).toEqual([]);
+  });
+
+  test("past the client margin, below the early stop: a liftable brake until the reset", () => {
+    recordPlanUsage({ fiveHour: { utilization: PLAN_DISPATCH_HOLD_AT - 1, resetsAtMs: NOW + HOUR }, sevenDay: null }, NOW);
+    expect(dispatchBrakes(NOW)).toEqual([{ provider: "claude", window: "five_hour", utilization: PLAN_DISPATCH_HOLD_AT - 1, untilMs: NOW + HOUR, liftable: true }]);
   });
 
   test("Claude at the line with its reset ahead: held until the reset, with the share", () => {
