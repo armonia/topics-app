@@ -120,17 +120,23 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
   );
 }
 
-/** Asks the destination board and confirms: the server turns the job into a recurring card on it. */
-function ConvertToCard({ job, data, onDone }: { job: ScheduledJob; data: ScheduledJobsData; onDone(): void }) {
-  const tr = useT();
+/** Loads the board projects once; empty until they arrive or when the call fails. */
+function useBoardProjects(): BoardProjectRef[] {
   const [projects, setProjects] = useState<BoardProjectRef[]>([]);
-  const [projectId, setProjectId] = useState('');
-  const [busy, setBusy] = useState(false);
   useEffect(() => {
     let alive = true;
     void boardApi.projects().then((r) => { if (alive) setProjects(r.projects); }).catch(() => {});
     return () => { alive = false; };
   }, []);
+  return projects;
+}
+
+/** Asks the destination board and confirms: the server turns the job into a recurring card on it. */
+function ConvertToCard({ job, data, onDone }: { job: ScheduledJob; data: ScheduledJobsData; onDone(): void }) {
+  const tr = useT();
+  const projects = useBoardProjects();
+  const [projectId, setProjectId] = useState('');
+  const [busy, setBusy] = useState(false);
   const options = [{ value: '', label: tr('sj.convert.pick') }, ...projects.map((p) => ({ value: p.projectId, label: p.name }))];
   const confirmConvert = async () => {
     setBusy(true);
@@ -207,12 +213,7 @@ function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: string 
   const when = useDateWords();
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
-  const [projects, setProjects] = useState<BoardProjectRef[]>([]);
-  useEffect(() => {
-    let alive = true;
-    void boardApi.projects().then((r) => { if (alive) setProjects(r.projects); }).catch(() => {});
-    return () => { alive = false; };
-  }, []);
+  const projects = useBoardProjects();
   const set = <K extends keyof JobDraft>(key: K, value: JobDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   // The preview is read from the shared schedule module on every keystroke: it is the same arithmetic the server does.
   const preview = useMemo(() => previewOccurrences(scheduleOf(draft), new Date(), id === null), [draft, id]);
