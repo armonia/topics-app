@@ -31,7 +31,7 @@ import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity, projectPathOfAnyId } from "../lib/project-identity";
-import { DELIVERY_MISSING_CODE, createGitDeliveryProbe, deliveryMissingReason } from "../services/approve-delivery-guard";
+import { DELIVERY_MISSING_CODE, createGitDeliveryProbe, createGitPriorWorkProbe, deliveryMissingReason } from "../services/approve-delivery-guard";
 import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
@@ -172,8 +172,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     checksRedGate,
     boardOfSession,
   } = deps;
-  const deliveryProbe = opts?.deliveryProbe
-    ?? createGitDeliveryProbe((projectId) => projectPathOfAnyId(ctx.db, (id) => ctx.projectStore?.get(id)?.path, projectId));
+  const repoPathOfProject = (projectId: string) => projectPathOfAnyId(ctx.db, (id) => ctx.projectStore?.get(id)?.path, projectId);
+  const deliveryProbe = opts?.deliveryProbe ?? createGitDeliveryProbe(repoPathOfProject);
+  const priorWorkProbe = opts?.priorWorkProbe ?? createGitPriorWorkProbe(repoPathOfProject);
 
   const requestCardProcessStop = (cardId: string): void => {
     try {
@@ -977,9 +978,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // A card that names a delivery branch closes or lands only over a delivery that exists (card
         // 09047c0e, 18/12: branch absent on origin, no commit, approved and closed `done` with the work
         // orphaned elsewhere). `superseded` and a land already witnessed on main are the exceptions; `force`
-        // is not one (it overrides red checks, never a missing delivery). A branch git MEASURED as holding no
-        // code of its own (a reply-only or measure-only card: commit null, zero files) is not a missing
-        // delivery: it passes and closes as before (`verifiedNoOwnCode`).
+        // is not one (it overrides red checks, never a missing delivery). A null commit alone is not a missing
+        // delivery (a reply-only or measure-only card closes as before): it is refused only over earlier code
+        // of the card that main lacks (an earlier branch, `prior_commit`, a PR of its branches, even closed).
         if (cur && cur.status === "review" && cur.deliveryBranch && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
           // A branch with no commit ever captured for it (the periodic backfill has not run yet) is
           // captured NOW instead of waiting for the next pass (e73d7a2d, 16/11).
@@ -996,7 +997,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               }, 409);
             }
           }
-          const missing = await deliveryMissingReason(cur, deliveryProbe);
+          const missing = await deliveryMissingReason(cur, deliveryProbe, priorWorkProbe);
           if (missing) return json({ error: missing, code: DELIVERY_MISSING_CODE }, 409);
         }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
@@ -1048,8 +1049,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             catch { /* the phase is what matters */ }
           }
           // The guard above captured the commit and refused a missing delivery: what reaches here has a
-          // commit, or a branch measured as holding no code of its own, which `enterCiPhase` declines on its
-          // own `!deliveryCommit` guard and `holdForLand` lets close (`hasCodeToLand` false).
+          // commit, or a null commit with no earlier code of the card off main (a reply-only card), which
+          // `enterCiPhase` declines on its own `!deliveryCommit` guard and `holdForLand` lets close.
           const curForCi = cur;
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
             return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);

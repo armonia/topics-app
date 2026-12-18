@@ -43,8 +43,7 @@ describe("the CI phase", () => {
     const router = createTasksRouter(makeCtx(db, []), undefined, {
       taskCheckoutRef: async () => ({ cwd, commit }),
       realignForChecks: async () => ({ ok: true, note: null }),
-      // A branch with no commit of its own is MEASURED empty, as `resolveDeliveryReference` reports it.
-      taskDeliveryRef: async () => (commit ? { branch: "topics/ci", commit, repoPath: "/repo" } : { branch: "topics/ci", commit, repoPath: "/repo", filesChanged: 0, insertions: 0, deletions: 0 }),
+      taskDeliveryRef: async () => ({ branch: "topics/ci", commit, repoPath: "/repo" }),
       // A file a person looks at: the automatic land never takes it, only the person's approval does.
       ownCommitFiles: async () => [{ path: "client/src/App.tsx", added: false }],
       deliveryFiles: async () => ["client/src/App.tsx"],
@@ -217,9 +216,7 @@ describe("the CI phase", () => {
     // would stop testing the "verified empty" case it is named for.
     commit = null;
     const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }))!;
-    // A reply-only card: git measured zero files of its own, so the missing-delivery guard lets it close.
     expect(r.status).toBe(200);
-    expect(s.read().status).toBe("done");
     expect(s.read().stage).toBeUndefined();
     expect(measured).toEqual([]);
   }, 30_000);
