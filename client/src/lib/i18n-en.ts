@@ -3739,8 +3739,6 @@ const EN = {
   'worktrees.abandon.hint': 'Days without activity on a branch that was never merged.',
   'worktrees.quarantine': 'Leftover folders are deleted after',
   'worktrees.quarantine.hint': 'Cleanup never deletes a leftover folder at once: it moves it to .quarantine in the worktree folder, where it can be moved back.',
-  'worktrees.deletable': 'Folders agents may delete',
-  'worktrees.deletable.hint': 'One path prefix per line, e.g. /srv/scratch/. Agents may rm -r anything under these, also in an ssh <host> rm -r command. Empty = only regenerable folders (node_modules, dist, …) inside a worktree.',
   'worktrees.finished': 'Archive finished chats',
   'worktrees.finished.hint': 'One phrase per line. A chat whose last assistant message contains one of them (and does not negate it) is archived after 30 quiet minutes. Empty = the defaults ("you can close this", "puoi chiuderla"); write off to turn it off.',
   'worktrees.cargo': 'Rust build folder',

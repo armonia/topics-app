@@ -333,8 +333,7 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   dock_count TEXT,
   finished_seen_after_hours INTEGER,
   production_checkout TEXT,
-  finished_session_phrases TEXT,
-  agent_deletable_folders TEXT
+  finished_session_phrases TEXT
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 

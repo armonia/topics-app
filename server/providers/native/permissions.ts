@@ -63,8 +63,6 @@ export type TurnScope = {
   productionRoot?: string;
   /** Folder every Topics worktree lives in; regenerable folders inside a copy under it may be removed. */
   worktreeRoot?: string;
-  /** The `agentDeletableFolders` setting: absolute path prefixes whose contents an agent may `rm -r`. */
-  deletableFolders?: readonly string[];
 };
 
 /** `/tmp/topics-turn-<id>`, one per call to `runAgentTurn`. */

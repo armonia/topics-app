@@ -182,7 +182,6 @@ export interface AppSettings {
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
   finishedSeenAfterHours: number | null; // NULL or 0 = never
   finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
-  agentDeletableFolders: string | null; // path prefixes, one per line; NULL = none
 }
 
 const EMPTY: AppSettings = {
@@ -237,7 +236,6 @@ const EMPTY: AppSettings = {
   dockCount: null,
   finishedSeenAfterHours: null,
   finishedSessionPhrases: null,
-  agentDeletableFolders: null,
 };
 
 interface Row {
@@ -292,7 +290,6 @@ interface Row {
   dock_count: string | null;
   finished_seen_after_hours: number | null;
   finished_session_phrases: string | null;
-  agent_deletable_folders: string | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -356,7 +353,6 @@ function rowToSettings(r: Row): AppSettings {
     dockCount: r.dock_count ?? null,
     finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
     finishedSessionPhrases: r.finished_session_phrases ?? null,
-    agentDeletableFolders: r.agent_deletable_folders ?? null,
   };
 }
 
@@ -388,7 +384,7 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, agent_deletable_folders
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -463,7 +459,6 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   dockCount: "dock_count",
   finishedSeenAfterHours: "finished_seen_after_hours",
   finishedSessionPhrases: "finished_session_phrases",
-  agentDeletableFolders: "agent_deletable_folders",
 };
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
