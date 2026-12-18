@@ -686,6 +686,11 @@ periodico: un turno già ripreso non viene mai raddoppiato.
 - **WHEN** la riconciliazione gira
 - **THEN** il task torna in `todo` senza binding e il tentativo interrotto è rimborsato
 
+#### Scenario: topic archived counts as gone
+- **GIVEN** un task in `todo` legato a un topic con `archived=1`
+- **WHEN** la riconciliazione (boot o poll) gira
+- **THEN** il binding è azzerato come per un topic cancellato, e il task torna dispatchabile
+
 #### Scenario: auto-dispatch spento durante il downtime
 - **GIVEN** un task `in_progress` chip `working` e l'interruttore globale spento
 - **WHEN** la riconciliazione gira
