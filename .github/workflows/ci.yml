@@ -97,7 +97,7 @@ jobs:
     # median, 29 max, and every other job waits for them. Off until the runner exists
     # (rollout in openspec/changes/main-judges-its-tip): an absent label strands the run.
     runs-on: ${{ (vars.QUICK_RUNNER == '1' && (vars.PERMANENT_NODE_CI || '1') != '0' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository)) && 'permanent-quick' || contains(github.event.pull_request.labels.*.name, 'rilascio') && 'permanent-release' || 'ubuntu-latest' }}
-    # 3 minutes for the decision, plus the light lane check of a merge group (at most LANE_WAIT_S, 90 s).
+    # 3 minutes for the decision, plus the light lane check (at most LANE_WAIT_S, 90 s).
     timeout-minutes: 5
     if: ${{ (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.PERMANENT_NODE_CI || '1') != '0' }}
     continue-on-error: true
@@ -130,12 +130,13 @@ jobs:
       # `runs-on` never changes after it is created. Merge groups #3848 and #3835 had their light jobs
       # sent to `permanent-overflow` (a paused runner counts as free above) while the ci-governor kept
       # those runners paused over its load cap: unit, gates and process-groups were still queued an hour
-      # later and the queue merged nothing. So a merge group keeps a self-hosted label only when a runner
-      # of it is online and idle within LANE_WAIT_S (90 s), GitHub otherwise (scripts/light-lane.sh).
+      # later and the queue merged nothing. 18/12: the same for pull requests (16 runs queued, the oldest over
+      # an hour, governor-paused runners counted as free). So every event keeps a self-hosted label only when a
+      # runner of it is online and idle within LANE_WAIT_S (90 s), GitHub otherwise (scripts/light-lane.sh).
       # Continues on error: a failed or timed-out check keeps the label above (the job's `outputs`).
       - name: Light lane still served?
         id: lane
-        if: ${{ github.event_name == 'merge_group' && steps.place.outputs.label != '' }}
+        if: ${{ steps.place.outputs.label != '' }}
         continue-on-error: true
         timeout-minutes: 3
         env:
