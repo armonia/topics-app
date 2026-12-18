@@ -98,6 +98,8 @@ if (!process.env[PRIVATE_SCRATCH_ENV]) {
  * chose none; a test that needs a home of its own still sets one.
  */
 process.env.TOPICS_HOME ||= join(tmpdir(), `topics-test-no-home-${process.pid}`);
+// A test never reads the real macOS keychain for the person's key (lib/person-key-store.ts): the file store, under the isolated home.
+process.env.TOPICS_PERSON_KEY_STORE ||= "file";
 
 /**
  * THE LIVE AI BRIDGE STAYS OUT OF THE SUITE. A run started from inside a
