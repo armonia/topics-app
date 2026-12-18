@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { harness, PC, settleTwoRounds } from "./task-dispatcher-overflow.harness";
-import { capabilitiesFromWire, capabilityWaitReason, parseRequires, presentSecretNames, type MachineCapabilities } from "./machine-capabilities";
+import { capabilitiesFromWire, capabilityWaitReason, localCapabilities, parseRequires, presentSecretNames, type MachineCapabilities } from "./machine-capabilities";
 
 const LINUX: MachineCapabilities = { os: "linux", tools: ["git"], secrets: [] };
 const MACOS: MachineCapabilities = { os: "macos", tools: ["git", "launchctl"], secrets: ["GH_TOKEN"] };
@@ -50,6 +50,41 @@ describe("a card that needs macOS on a Linux primary", () => {
     card(h, "free", "aggiorna il README");
     await settleTwoRounds(h);
     expect(h.turns.length).toBe(1);
+  });
+});
+
+describe("a tool outside the closed list, declared by the machine", () => {
+  // A launchd-style PATH that finds none of the tools: the declaration alone has to carry them.
+  const noPath = () => null;
+  const needs = ["os:macos", "tool:example-cli", "tool:other-cli"];
+
+  it("TOPICS_DECLARED_TOOLS naming it: the card that requires it starts on this machine", async () => {
+    const localCaps = localCapabilities({ platform: "darwin", which: noPath, declared: "example-cli, other-cli" });
+    expect(localCaps.tools).toEqual(["example-cli", "other-cli"]);
+    const h = harness({ floor: false, localCaps, pcCaps: WINDOWS, cloudOnline: false });
+    card(h, "custom-tools", "usa gli strumenti dichiarati", needs);
+    await settleTwoRounds(h);
+    expect(h.task("custom-tools").dispatchError ?? null).toBeNull();
+    expect(h.turns.length).toBe(1);
+  });
+
+  it("without the declaration: the card waits, and the reason names the tools", async () => {
+    const localCaps = localCapabilities({ platform: "darwin", which: noPath, declared: undefined });
+    const h = harness({ floor: false, localCaps, pcCaps: WINDOWS, cloudOnline: false });
+    card(h, "custom-tools", "usa gli strumenti dichiarati", needs);
+    await settleTwoRounds(h);
+    expect(h.turns).toEqual([]);
+    expect(h.task("custom-tools").status).toBe("todo");
+    expect(h.task("custom-tools").dispatchError).toContain("lo strumento example-cli, lo strumento other-cli");
+  });
+
+  it("an invalid name in the declaration is ignored, a valid one kept", () => {
+    expect(localCapabilities({ platform: "linux", which: noPath, declared: "Bad Name,../x,example-cli" }).tools).toEqual(["example-cli"]);
+  });
+
+  it("a node reports the declared tool on the wire and the report keeps it", () => {
+    const caps = localCapabilities({ platform: "linux", which: noPath, declared: "example-cli" });
+    expect(capabilitiesFromWire(JSON.parse(JSON.stringify(caps)))?.tools).toEqual(["example-cli"]);
   });
 });
 
