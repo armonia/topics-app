@@ -39,7 +39,7 @@ describe("collectCardEvidence", () => {
     writeFileSync(join(other, "video.webm"), "x");
     const out = join(res, "card-evidence");
     const copied = collectCardEvidence({ resultsDir: res, outDir: out, changed: ["tests/e2e/chat/row-counter.spec.ts"], allSpecs: ["tests/e2e/chat/row-counter.spec.ts", "tests/e2e/board/filters.spec.ts"] });
-    expect(copied).toEqual(["chat-row-counter-shows-the-count-chromium/after-1440/375.png", "chat-row-counter-shows-the-count-chromium/video.webm"]);
+    expect(copied.map((c) => c.replaceAll("\\", "/"))).toEqual(["chat-row-counter-shows-the-count-chromium/after-1440/375.png", "chat-row-counter-shows-the-count-chromium/video.webm"]);
     expect(existsSync(join(out, copied[0]!))).toBe(true);
   });
 
