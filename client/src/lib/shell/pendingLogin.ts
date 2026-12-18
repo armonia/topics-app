@@ -1,7 +1,7 @@
 /**
  * A login typed halfway is held against the browser-pane cap (card 7a61541d).
  *
- * Why it is needed. Beyond `NATIVE_HIDDEN_CAP` hidden browser panes the least
+ * Why it is needed. Beyond `RESIDENCY_BUDGET.native` hidden browser panes the least
  * recently seen are unmounted, and unmounting closes the WKWebView
  * (`browser_close`). What a reload brings back: the cookies (the pane's data
  * store survives the close, so a login that was COMPLETED is still in) and, for

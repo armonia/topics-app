@@ -36,7 +36,7 @@ import { useT } from '../../hooks/useT';
 import { useToast } from '../Shared/Toast';
 import type { Topic } from '../../types';
 import { usePaneHold } from '../../state/pane/residency/holds';
-import { useLoginInProgress } from '../../hooks/useLoginInProgress';
+import { useBrowserPaneHold } from './useBrowserPaneHold';
 import { usePaneAlive } from '../../state/paneLiveness';
 import BrowserKeyboardCapture, { type BrowserKeyboardCaptureHandle } from './BrowserKeyboardCapture';
 import { useBrowserChromeBridge } from './useBrowserChromeBridge';
@@ -324,13 +324,10 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
   // atterra dentro invece che sul muro del login. Solo a pane viva (una URL
   // vera ⟺ il contesto nativo esiste).
   useTaskTabLoginState(contextId, !!browser.url && browser.url !== 'about:blank');
-  // No eviction while an agent drives it (unmounting takes away the server's
-  // executor, server/browser-native-delegate.ts), nor while it holds a login
-  // typed halfway: a reload restores cookies and a saved login, not a form in
-  // progress (lib/shell/pendingLogin.ts). The streaming twin below needs no
-  // such hold: its page lives on the server and an unmount does not close it.
-  const loginInProgress = useLoginInProgress(contextId, browser.ready, isVisible);
-  usePaneHold(browser.agentActive || loginInProgress);
+  // No eviction while an agent drives it, nor while it holds a login typed
+  // halfway (useBrowserPaneHold.ts). The streaming twin below needs no login
+  // hold: its page lives on the server and an unmount does not close it.
+  useBrowserPaneHold(contextId, { agentActive: browser.agentActive, ready: browser.ready, isVisible });
   const { history, push: pushHistory } = useBrowserHistory(contextId);
   const backToSpawner = useBackToSpawner(contextId, onFocusPanel, topics);
   // A page lent by a topic's window knows the way home, and says so here: with

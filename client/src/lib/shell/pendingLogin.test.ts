@@ -1,6 +1,8 @@
 /**
  * A login typed halfway holds its hidden browser pane against the cap
  * (card 7a61541d): what the page check sees, and when the hold starts and ends.
+ *
+ * @covers LEAK-01
  */
 import { describe, expect, test } from 'bun:test';
 import {
@@ -205,5 +207,18 @@ describe('createPendingLoginWatch', () => {
     await flush();
     expect(h.changes).toEqual([]);
     expect(h.pending()).toBe(0);
+  });
+
+  test('dispose while held clears the bound timer: nothing fires after the unmount', async () => {
+    const h = harness(async () => '1');
+    h.watch.update(true, true);
+    h.watch.update(true, false);
+    await flush();
+    expect(h.changes).toEqual([true]);
+    expect(h.pending()).toBe(1);
+    h.watch.dispose();
+    expect(h.pending()).toBe(0);
+    h.advance(LOGIN_HOLD_MAX_MS);
+    expect(h.changes).toEqual([true]);
   });
 });

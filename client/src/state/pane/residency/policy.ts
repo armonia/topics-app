@@ -118,7 +118,7 @@ export const RESIDENCY_BUDGET: Readonly<Record<ResidencyClass, number>> = {
   // the user cycled through inside ten minutes stay alive, and a hidden
   // WKWebView still keeps its WebContent process and its heap: measured on
   // 18/12, 16 WebKit processes and 6.2 GB, one pane alone 446 -> 1031 MB in
-  // five minutes. Beyond `NATIVE_HIDDEN_CAP` hidden panes the least recently
+  // five minutes. Beyond this many hidden panes the least recently
   // seen are unloaded (`browser_close` frees the process, see above) and a pane
   // that becomes visible again is admitted at once and reloads its page. The
   // user's switch (`evictIdleNative`) still turns every native eviction off.
@@ -145,8 +145,6 @@ export const NATIVE_IDLE_EVICT_MS = 600_000;
  * on a machine with free RAM, so they piled up (card 782b0aa8).
  */
 export const NATIVE_IDLE_KEEP = 2;
-/** Hidden browser panes kept loaded at most, idle or not (`RESIDENCY_BUDGET.native`). */
-export const NATIVE_HIDDEN_CAP = RESIDENCY_BUDGET.native;
 
 /** Possiede una WKWebView. */
 const NATIVE_TYPES = new Set<string>(['browser']);
@@ -169,10 +167,10 @@ export function residencyClassOf(paneType: string): ResidencyClass {
  *
  *  1. VISIBILE  — sempre residente. L'invariante testata è
  *                 `evicted ∩ visible = ∅`, e non ha eccezioni.
- *  2. TRATTENUTA — un agente sta guidando quella pane browser, quella pane
- *                 browser ha un login a metà, o c'è un upload in volo in
- *                 quella chat. Sfrattarla perde lavoro. Vale anche contro il
- *                 tetto delle native, e non ne consuma uno slot.
+ *  2. HELD      — an agent is driving that browser pane, that browser pane
+ *                 holds a login typed halfway, or an upload is in flight in
+ *                 that chat. Evicting it loses work. It holds against the
+ *                 native cap too, and does not take one of its slots.
  *  3. DWELL     — smessa di essere visibile da meno di `minDwellMs`. Antithrash:
  *                 A→B→A→B non deve smontare niente.
  *  4. MAI VISTA — chi non è mai stato visibile non entra, punto. Il tetto può

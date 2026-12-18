@@ -13,7 +13,6 @@ import {
   MIN_DWELL_MS,
   NATIVE_IDLE_EVICT_MS,
   NATIVE_IDLE_KEEP,
-  NATIVE_HIDDEN_CAP,
   type ResidencyCandidate,
   type ResidencyInput,
 } from './policy';
@@ -66,9 +65,9 @@ describe('residencyClassOf', () => {
   });
 
   test('oltre il tetto le pane browser nascoste più vecchie vengono scaricate (card 7a61541d)', () => {
-    // 18/12: 16 processi WebKit e 6,2 GB, perché ogni pane browser visitata
-    // nei dieci minuti restava viva. Ora oltre NATIVE_HIDDEN_CAP nascoste le
-    // meno recenti cadono, e dicono al rientro che sono state liberate.
+    // 18/12: 16 WebKit processes and 6.2 GB, because every browser pane visited
+    // within ten minutes stayed alive. Now beyond RESIDENCY_BUDGET.native hidden
+    // ones the least recent fall, and say on return that they were unloaded.
     const keys = Array.from({ length: 30 }, (_, i) => `browser-${i}`);
     const d = computeResident(
       input({
@@ -79,12 +78,12 @@ describe('residencyClassOf', () => {
         lastTouchedAt: touched(Object.fromEntries(keys.map((k, i) => [k, 60_000 + (keys.length - i) * 1000]))),
       }),
     );
-    // La visibile (la meno recente di tutte!) resta comunque: è un pavimento.
+    // The visible one (the least recent of all!) stays anyway: it is a floor.
     expect(d.resident.has(keys[0]!)).toBe(true);
-    expect(d.resident.size).toBe(1 + NATIVE_HIDDEN_CAP);
-    // Restano le NATIVE_HIDDEN_CAP toccate più di recente.
-    for (const k of keys.slice(-NATIVE_HIDDEN_CAP)) expect(d.resident.has(k)).toBe(true);
-    expect(d.evicted.size).toBe(30 - 1 - NATIVE_HIDDEN_CAP);
+    expect(d.resident.size).toBe(1 + RESIDENCY_BUDGET.native);
+    // The RESIDENCY_BUDGET.native most recently touched ones stay.
+    for (const k of keys.slice(-RESIDENCY_BUDGET.native)) expect(d.resident.has(k)).toBe(true);
+    expect(d.evicted.size).toBe(30 - 1 - RESIDENCY_BUDGET.native);
     for (const k of d.evicted) expect(d.memoryEvicted.has(k)).toBe(true);
   });
 
@@ -105,7 +104,7 @@ describe('residencyClassOf', () => {
   });
 
   test('una pane browser scaricata che torna visibile rientra subito', () => {
-    const keys = Array.from({ length: NATIVE_HIDDEN_CAP + 2 }, (_, i) => `browser-${i}`);
+    const keys = Array.from({ length: RESIDENCY_BUDGET.native + 2 }, (_, i) => `browser-${i}`);
     const base = {
       candidates: keys.map((key) => ({ key, cls: 'native' as const })),
       budget: RESIDENCY_BUDGET,
@@ -122,7 +121,7 @@ describe('residencyClassOf', () => {
   test('una pane browser trattenuta resta residente con 30 pane native e tetto 4 (card 7a61541d)', () => {
     // The hold (an agent driving it, a login typed halfway) is a floor: the
     // count cap must not unload it, and it does not take one of the cap's slots.
-    expect(NATIVE_HIDDEN_CAP).toBe(4);
+    expect(RESIDENCY_BUDGET.native).toBe(4);
     const keys = Array.from({ length: 30 }, (_, i) => `browser-${i}`);
     // browser-29 is visible; browser-0 is held AND the least recent of all.
     const ages = Object.fromEntries(keys.map((k, i) => [k, 60_000 + (keys.length - i) * 1000]));
@@ -141,7 +140,7 @@ describe('residencyClassOf', () => {
     expect(d.memoryEvicted.has(keys[0]!)).toBe(false);
     // Visible + held + the four most recent hidden ones.
     expect(sorted(d.resident)).toEqual(sorted(new Set([keys[0]!, ...keys.slice(25)])));
-    expect(d.evicted.size).toBe(30 - 2 - NATIVE_HIDDEN_CAP);
+    expect(d.evicted.size).toBe(30 - 2 - RESIDENCY_BUDGET.native);
   });
 
   test('una pane browser trattenuta resta anche oltre il tetto, idle da dieci minuti e sotto pressione', () => {
