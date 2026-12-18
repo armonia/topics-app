@@ -325,17 +325,25 @@ export function cwdPidsInsideAsync(names: readonly string[], bin = "lsof"): Prom
   });
 }
 
-/** Stops the processes working inside the folder: SIGTERM, then SIGKILL for what is still there after a short wait. */
+/**
+ * Stops the processes working inside the folder: SIGTERM, then SIGKILL after a short wait, but only
+ * for the pids lsof still finds inside on a second look (a pid that ended may have been reused by
+ * an unrelated process meanwhile; an lsof that cannot say kills nothing more).
+ */
 export async function stopProcessesInside(
   names: readonly string[],
   opts: { find?: (names: readonly string[]) => Promise<number[] | null>; graceMs?: number } = {},
 ): Promise<number[]> {
-  const pids = (await (opts.find ?? cwdPidsInsideAsync)(names)) ?? [];
-  const sig = (signal: NodeJS.Signals) => { for (const p of pids) { try { process.kill(p, signal); } catch { /* already gone */ } } };
+  const find = opts.find ?? cwdPidsInsideAsync;
+  const pids = (await find(names)) ?? [];
+  const send = (targets: readonly number[], signal: NodeJS.Signals) => {
+    for (const p of targets) { try { process.kill(p, signal); } catch { /* already gone */ } }
+  };
   if (pids.length === 0) return pids;
-  sig("SIGTERM");
+  send(pids, "SIGTERM");
   await new Promise((r) => setTimeout(r, opts.graceMs ?? 3000));
-  sig("SIGKILL");
+  const still = new Set((await find(names)) ?? []);
+  send(pids.filter((p) => still.has(p)), "SIGKILL");
   return pids;
 }
 

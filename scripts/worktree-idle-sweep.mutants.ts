@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 
 const SWEEP = "server/services/worktree-idle-sweep.ts";
 const SLIM = "server/services/worktree-slim.ts";
-const TESTS = ["server/services/worktree-idle-sweep.test.ts", "server/services/worktree-slim.test.ts"];
+const TESTS = ["server/services/worktree-idle-sweep.test.ts", "server/services/worktree-slim.test.ts", "server/services/worktree-session-reap.test.ts"];
 
 /** [name, file, line to switch off, the line that switches it off]. */
 const MUTATIONS: ReadonlyArray<readonly [string, string, string, string]> = [
@@ -48,6 +48,9 @@ const MUTATIONS: ReadonlyArray<readonly [string, string, string, string]> = [
   ["the disabled file does not switch it off", SWEEP, "return existsSync(file) ? `${file} exists` : null;", "return null;"],
   ["node_modules is not freed", SLIM, "  \"node_modules\",\n", ""],
   [".next is not freed", SLIM, "  \".next\",\n", ""],
+  ["stops every process with a cwd, not only those inside", SWEEP, " && pid > 0 && openInside([l.slice(1)], names)", " && pid > 0"],
+  ["removes with --force", SWEEP, "[\"worktree\", \"remove\", e.path]", "[\"worktree\", \"remove\", \"--force\", e.path]"],
+  ["SIGKILL without looking again", SWEEP, "send(pids.filter((p) => still.has(p)), \"SIGKILL\");", "send(pids, \"SIGKILL\");"],
   ["test-results is not freed", SLIM, "  \"test-results\",\n", ""],
   ["playwright-report is not freed", SLIM, "  \"playwright-report\",\n", ""],
   ["dist is not freed", SLIM, "  [\"dist\", \"package.json\"],\n", ""],

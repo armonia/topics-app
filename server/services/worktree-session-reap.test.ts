@@ -344,16 +344,48 @@ describe("processes working inside a worktree are stopped before it goes", () =>
   it("stops a process whose working directory is inside, and leaves one outside alive", async () => {
     const inside = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
     const outside = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    const neighbour = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    // A fake lsof that lists all three with their cwd: only the one inside the folder may be stopped,
+    // not one elsewhere nor one in a sibling folder that merely shares the prefix.
+    const fake = join(base, "fake-lsof-cwd-mixed");
+    writeFileSync(fake, `#!/bin/sh\nprintf 'p${inside.pid}\\nfcwd\\nn/inside/wt/sub\\np${outside.pid}\\nfcwd\\nn/elsewhere\\np${neighbour.pid}\\nfcwd\\nn/inside/wtx\\n'\n`);
+    chmodSync(fake, 0o755);
     try {
-      const stopped = await stopProcessesInside(["/inside/wt"], { find: async () => [inside.pid!], graceMs: 50 });
+      const stopped = await stopProcessesInside(["/inside/wt"], { find: (n) => cwdPidsInsideAsync(n, fake), graceMs: 50 });
       expect(stopped).toEqual([inside.pid!]);
       await new Promise((r) => setTimeout(r, 300));
       expect(inside.exitCode !== null || inside.signalCode !== null).toBe(true);
       expect(outside.exitCode === null && outside.signalCode === null).toBe(true);
+      expect(neighbour.exitCode === null && neighbour.signalCode === null).toBe(true);
     } finally {
-      inside.kill("SIGKILL");
-      outside.kill("SIGKILL");
+      for (const c of [inside, outside, neighbour]) c.kill("SIGKILL");
     }
+  });
+
+  it("sends SIGKILL only to a pid lsof still finds inside after the wait", async () => {
+    const stubborn = () => spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    const gone = stubborn();
+    const stays = stubborn();
+    await new Promise((r) => setTimeout(r, 300));
+    try {
+      // First look finds both; the second no longer finds `gone` (its pid could now be somebody else's).
+      let looks = 0;
+      const find = async () => (++looks === 1 ? [gone.pid!, stays.pid!] : [stays.pid!]);
+      await stopProcessesInside(["/inside/wt"], { find, graceMs: 100 });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(gone.exitCode === null && gone.signalCode === null).toBe(true);
+      expect(stays.signalCode).toBe("SIGKILL");
+    } finally {
+      gone.kill("SIGKILL");
+      stays.kill("SIGKILL");
+    }
+  });
+
+  it("keeps the worktree when a file changes between the checks and the removal (never --force)", async () => {
+    const w = addWorktree();
+    const out = await reapSessionWorktree(w.path, deps({ stopInside: async () => { writeFileSync(join(w.path, "a.txt"), "changed\n"); } }));
+    expect(out.removed).toBe(false);
+    expect(existsSync(join(w.path, "a.txt"))).toBe(true);
   });
 
   it("reads lsof killed by a signal as unknown", async () => {
