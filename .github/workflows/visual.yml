@@ -13,8 +13,9 @@
 #                dispatches update=true here, downloads the new baselines and
 #                pushes them from the developer's machine, so the PR CI runs.
 #                The `aggiorna-screenshot` label regenerates only (see publish).
-#   regenerate   a card branch (`topics/*`) whose compare is red with PIXEL diffs
-#                gets its baselines regenerated here and committed on the branch
+#   regenerate   a card branch (`topics/*`) that touched client/src or tests/visual
+#                and whose compare is red with PIXEL diffs gets ONLY the differing
+#                baselines (--update-snapshots=changed, listed in the commit and the PR) regenerated here and committed on the branch
 #                with the repo deploy key (MAIN_PUSH_DEPLOY_KEY): unlike the bot
 #                token, a deploy-key push starts the PR CI again, so the next
 #                compare runs on the new baselines with nobody in between. A red
@@ -132,6 +133,8 @@ jobs:
           # A tip that is already a regeneration and still red: another one would loop, a person looks.
           tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/${{ github.event.pull_request.head.sha }}" -q .commit.message | head -1)
           case "$tip" in "Baseline rifatte dalla CI"*) echo "pixels=false" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
+          # Only a branch that touched client code or the visual tests may move a baseline; one that touched nothing there has a real regression (or flutter) to look at.
+          if ! gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --paginate -q '.[].filename' | grep -Eq '^(client/src/|tests/visual/)'; then echo "pixels=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-diff -D diff || { echo "pixels=false" >> "$GITHUB_OUTPUT"; exit 0; }
           if find diff -name '*-diff.png' | grep -q .; then echo "pixels=true" >> "$GITHUB_OUTPUT"; else echo "pixels=false" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v5
@@ -157,11 +160,22 @@ jobs:
         if: ${{ steps.diffs.outputs.pixels == 'true' }}
         env:
           HOME: /root
-        run: bun run test:visual --update-snapshots=all --reporter=list
+        # `changed` rewrites only the screens that differ: a screen the branch did not move keeps its baseline.
+        run: bun run test:visual --update-snapshots=changed --reporter=list
       - name: Keep the regenerated baselines
         id: verdict
         if: ${{ steps.diffs.outputs.pixels == 'true' }}
-        run: echo "regenerated=true" >> "$GITHUB_OUTPUT"
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git status --porcelain tests/visual/__screenshots__ | awk '{print $2}' | sed 's#.*__screenshots__/##' > changed.txt
+          if [ -s changed.txt ]; then echo "regenerated=true" >> "$GITHUB_OUTPUT"; fi
+          mkdir -p out && cp changed.txt out/changed.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.diffs.outputs.pixels == 'true' }}
+        with:
+          name: visual-regenerated-list
+          path: out/changed.txt
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         if: ${{ steps.diffs.outputs.pixels == 'true' }}
         with:
@@ -194,16 +208,18 @@ jobs:
           # A push after this run started means the baselines are about an older tree: skip, the new push has its own run.
           [ "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}" ] || { echo "branch moved since this run: nothing committed"; exit 0; }
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-regenerated -D /tmp/new
-          rm -rf tests/visual/__screenshots__ && mkdir -p tests/visual/__screenshots__
+          # The artifact holds the whole folder, but only the files that differ from the tip end up in the commit.
           cp -R /tmp/new/. tests/visual/__screenshots__/
           git add -A tests/visual/__screenshots__
           git diff --cached --quiet && { echo "baselines already current"; exit 0; }
           git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "Baseline rifatte dalla CI
 
           Il confronto degli schermi era rosso con differenze di pixel sul ramo di una card: baseline rigenerate nell'immagine fissata, il confronto riparte da solo."
+          changed=$(git diff --cached --name-only | sed 's#.*__screenshots__/##' | sed 's/^/- /')
+          git commit -q --amend -m "Baseline rifatte dalla CI" -m "Schermi cambiati in modo voluto dalla card:"$'\n'"$changed"
           git push -q origin "HEAD:$BRANCH"
           pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
-          [ -z "$pr" ] || gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Baseline rifatte dalla CI su questo ramo (prima/dopo/diff nel commento sopra). Il confronto riparte da solo sul commit nuovo."
+          [ -z "$pr" ] || gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Baseline rifatte dalla CI su questo ramo, solo per questi schermi (prima/dopo/diff nel commento sopra). Il confronto riparte da solo sul commit nuovo."$'\n\n'"$changed"
 
   publish:
     needs: screens
