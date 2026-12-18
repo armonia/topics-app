@@ -1,6 +1,7 @@
 /**
  * Card 431c1fe7: a `running` attempt whose session has no live turn must not keep an approved card out
  * of the CI phase. Uses the REAL cardTurnIsLive of tasks-land (no stub).
+ * @covers LAND-16
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
