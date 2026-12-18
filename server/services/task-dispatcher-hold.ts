@@ -72,7 +72,7 @@ export function createProviderHold(ctx: DispatcherCtx) {
    * 31be77d3). The approaching-limit early warning stays Claude-only: it
    * comes from the five-hour usage window, which only Claude's plan reports.
    */
-  function taskPlanWait(task: Task, model?: string | null, starting = false, quiet = false): { untilMs?: number; reason: string; asksAPerson?: true; slot?: string; provider: "claude" | "codex" } | null {
+  function taskPlanWait(task: Task, model?: string | null, starting = false, quiet = false): { untilMs?: number; reason: string; asksAPerson?: true; slot?: string; provider: "claude" | "codex"; brake?: true } | null {
     const claudeHold = providerHold() ?? providerHold(Date.now(), BOARD_HOLD_KEY);
     const codexHold = providerHold(Date.now(), "codex");
     // The early stop at PLAN_DISPATCH_HOLD_AT, unless a person lifted it for this window.
@@ -171,9 +171,9 @@ export function createProviderHold(ctx: DispatcherCtx) {
       const why = margin === "chat"
         ? "c'e' una chat cliente in corso e il margine e' suo"
         : "parte solo il lavoro dei clienti e le card urgenti";
-      return { untilMs, provider: holdKey, reason: `${label}: finestra di 5 ore al ${pct}% (soglia ${PLAN_CLIENT_MARGIN_AT}%): ${why}. Attesa del reset delle ${at}.` }; // allow-italian: task queue reason
+      return { untilMs, provider: holdKey, brake: true, reason: `${label}: finestra di 5 ore al ${pct}% (soglia ${PLAN_CLIENT_MARGIN_AT}%): ${why}. Attesa del reset delle ${at}.` }; // allow-italian: task queue reason
     }
-    return { untilMs, provider: holdKey, reason: `${label}: finestra di 5 ore al ${pct}%. Nuovi task in attesa del reset delle ${at}.` }; // allow-italian: task queue reason
+    return { untilMs, provider: holdKey, brake: true, reason: `${label}: finestra di 5 ore al ${pct}%. Nuovi task in attesa del reset delle ${at}.` }; // allow-italian: task queue reason
   }
 
   function markPlanWait(task: Task, reason: string): void {
