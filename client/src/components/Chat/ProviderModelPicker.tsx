@@ -229,7 +229,7 @@ export function ProviderModelPicker({ override, defaultProviderLabel, pinnedMode
             (CHAT-USAB-17). */}
         <span data-testid="provider-model-picker-label" className="max-w-55 truncate @max-[380px]:max-w-27.5 coarse:min-w-0 coarse:@max-[380px]:max-w-55">
           {chipHead}
-          {chipWho && <span data-testid="provider-model-picker-who" className="@max-[420px]:hidden">{chipWho}</span>}
+          {chipWho && <span data-testid="provider-model-picker-who" className="@max-sm:hidden">{chipWho}</span>}
         </span>
         {loadState === 'loading' ? (
           <Spinner size="sm" tone="current" />
