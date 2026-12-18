@@ -35,7 +35,7 @@ import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type Tur
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { randomUUID } from "crypto";
 import { resolve } from "path";
-import { applyPromptCache } from "../prompt-cache";
+import { applyPromptCache, type PromptCacheMode } from "../prompt-cache";
 import {
   windowFor, clipToolResult, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS,
   estimateChars, DEFAULT_CHARS_PER_TOKEN, enforceImageHistoryBudget,
@@ -152,6 +152,12 @@ export interface AgentTurnOptions {
   toolContext: ToolContext;
   /** La conversazione finora. Viene ESTESA in place: è la memoria della sessione. */
   history: AgentMessage[];
+  /**
+   * How the prompt cache is marked (`prompt-cache.ts`). Default `conversation`:
+   * a session turn, continued later. `oneShot` for `complete()`, which is sent
+   * once and never continued, so writing its last message to the cache is pure cost.
+   */
+  cacheMode?: PromptCacheMode;
   /** Cosa l'agente può fare su questa macchina. Vedi `permissions.ts`. */
   autonomy?: AutonomyLevel;
   /**
@@ -350,12 +356,12 @@ export function buildRoundRequest(opts: RoundRequestOptions): { body: Record<str
   // cache_control may be provided. Found 5». Un turno che muore al quinto giro
   // per un'ottimizzazione di costo: il modo peggiore di risparmiare.
   stripMessageCacheMarks(opts.history);
-  applyPromptCache(body as never);
+  applyPromptCache(body as never, { mode: opts.cacheMode });
   return { body, longWindow };
 }
 
 /** What a request body is made of: the loop's options, or the keep-alive's copy of them. */
-export type RoundRequestOptions = Pick<AgentTurnOptions, "model" | "effort" | "maxTokens" | "system" | "history" | "tools">;
+export type RoundRequestOptions = Pick<AgentTurnOptions, "model" | "effort" | "maxTokens" | "system" | "history" | "tools" | "cacheMode">;
 
 function apiHeaders(token: string, longWindow: boolean, workspace?: string | null): Record<string, string> {
   return {
