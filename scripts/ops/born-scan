@@ -1,0 +1,27 @@
+#!/bin/bash
+# born-scan [MIN]: where the files BORN in the last MIN minutes (default 60) sit, grouped
+# three levels under each root, biggest first. disk-basins-check runs it when the loss-rate
+# basin (5) fires, so the alarm comes with a culprit instead of "bacino senza nome".
+# Typical culprits: test residues (hundreds of MB each, many per run) and cargo/pnpm bursts in $TMPDIR.
+# Skips the privacy-protected folders (Containers, Documents, Desktop, Downloads, Trash,
+# iCloud): reading them pops a "data of other apps" prompt at the user.
+# Note: sizes are apparent sizes; an APFS clone (cp -c) counts in full here but costs nothing.
+M=${1:-60}
+H=$HOME
+T=$(getconf DARWIN_USER_TEMP_DIR)
+skip='^(Library|Documents|Desktop|Downloads|\.Trash|Movies|Music|Pictures)$'
+{ for d in "$H"/* "$H"/.[!.]*; do b=${d##*/}; [[ $b =~ $skip ]] && continue; [ -d "$d" ] && [ ! -L "$d" ] && echo "$d"; done
+  for d in "$H"/Library/*; do case ${d##*/} in Containers|"Group Containers"|"Mobile Documents"|CloudStorage|Mail|Messages|Safari|Photos) continue;; esac; [ -d "$d" ] && echo "$d"; done
+  echo "${T%/}"; echo /private/tmp; } |
+tr '\n' '\0' | xargs -0 -P 8 -I{} sh -c 'find "$1" -xdev -type f -Bmin -'"$M"' -print0 2>/dev/null | xargs -0 stat -f "%z %N" 2>/dev/null' _ {} |
+awk -v t="${T%/}" '{p=substr($0,index($0,$2)); sub("^/private/var/","/var/",p); r=t; sub("^/private/var/","/var/",r)
+       # temp dirs: one entry per test family (trailing pid and random suffix stripped)
+       if (index(p, r"/")==1 || index(p,"/private/tmp/")==1) { q=(index(p,r"/")==1)?substr(p,length(r)+2):substr(p,14); split(q,b,"/"); f=b[1]; gsub(/[-.][A-Za-z0-9]*[0-9][A-Za-z0-9]*$/,"",f); gsub(/-[0-9]+(-[0-9]+)?$/,"",f); if (split(f,g,"-")>2) f=g[1]"-"g[2]"-*"; k=((index(p,r"/")==1)?"$TMPDIR/":"/tmp/") f }
+       else { n=split(p,a,"/"); k=""; for(i=2;i<=(n<7?n-1:6);i++) k=k"/"a[i] }
+       s[k]+=$1; c[k]++; tot+=$1}
+     END{printf "%7.2f GB  TOTAL born in the last '"$M"' min\n", tot/2^30; for(k in s) if(s[k]>=100*2^20) printf "%7.2f GB %6d files  %s\n", s[k]/2^30, c[k], k}' |
+sort -k1,1 -rn | head -21
+# Space no file shows: deleted files still held open (freed only when the holder exits) and swap.
+LC_ALL=C lsof -nP +L1 2>/dev/null | awk 'NR>1 && $5=="REG" {k=$2" "$NF; if (!(k in s)) {s[k]=1; p[$1" pid "$2]+=$7; t+=$7}}
+  END{printf "%7.2f GB  HELD by deleted-but-open files (own processes)\n", t/2^30; for (c in p) if (p[c]>=100*2^20) printf "%7.2f GB  held by %s\n", p[c]/2^30, c}' | sort -k1,1 -rn | head -6
+sysctl -n vm.swapusage | awk '{print "  swap: " $0}'
