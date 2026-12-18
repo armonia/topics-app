@@ -5393,8 +5393,7 @@ describe("task-dispatcher: pinned model missing from the runtime catalog", () =>
     expect(notes(h, task.id)).toHaveLength(1);
   });
   it("(e) a launch postponed after the worktree step does not leave the note, and the real launch leaves it once", async () => {
-    let held = true;
-    let worktreeCalls = 0;
+    let held = true, worktreeCalls = 0;
     const h = pinnedHarness({ snapshot: snap("ready", ["claude-sonnet-5-5"]) }, undefined, {
       createWorktree: async (storeId) => {
         worktreeCalls++;
@@ -5407,13 +5406,10 @@ describe("task-dispatcher: pinned model missing from the runtime catalog", () =>
     clearProviderHold(); clearProviderHold(BOARD_HOLD_KEY);
     try {
       await run(h);
-      expect(worktreeCalls).toBeGreaterThan(0);
-      expect(h.turns).toHaveLength(0);
-      expect(notes(h, task.id)).toHaveLength(0);
+      expect([worktreeCalls > 0, h.turns.length, notes(h, task.id).length]).toEqual([true, 0, 0]);
       held = false; clearProviderHold();
       await run(h);
-      expect(h.turns).toHaveLength(1);
-      expect(notes(h, task.id)).toHaveLength(1);
+      expect([h.turns.length, notes(h, task.id).length]).toEqual([1, 1]);
     } finally { clearProviderHold(); }
   });
   it("(c) the pinned model is offered: nothing changes", async () => {
