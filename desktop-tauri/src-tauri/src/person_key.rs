@@ -529,6 +529,8 @@ mod tests {
     #[test]
     fn a_different_registered_key_is_a_mismatch_and_is_not_overwritten() {
         let store = MemStore::new(true);
+        // Our private key exists; another public key was registered by someone else.
+        store.write(Account::Private, &encode_secret(&SigningKey::generate(&mut OsRng))).unwrap();
         let other = SigningKey::generate(&mut OsRng);
         store.write(Account::Public, &encode_public(&other)).unwrap();
         let session = open(&store);
@@ -542,6 +544,8 @@ mod tests {
     #[test]
     fn replace_registers_our_key_after_a_mismatch() {
         let store = MemStore::new(true);
+        // Our private key exists; another public key was registered by someone else.
+        store.write(Account::Private, &encode_secret(&SigningKey::generate(&mut OsRng))).unwrap();
         let other = SigningKey::generate(&mut OsRng);
         store.write(Account::Public, &encode_public(&other)).unwrap();
         assert_eq!(open(&store).state, KeyState::Mismatch);
