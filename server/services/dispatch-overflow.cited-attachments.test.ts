@@ -3,6 +3,7 @@
  */
 // A card that cites another card's attachments needs this machine's media folder: a node never has it.
 import { describe, expect, it } from "bun:test";
+import { bridgeCovers, type BridgeConfig } from "./mac-bridge";
 import { macOnlyMatch, overflowEligible } from "./dispatch-overflow";
 
 const base = { machineId: null, text: "Apply the patch" };
@@ -22,5 +23,11 @@ describe("a card citing another card's attachments", () => {
   it("declaring requires (even empty) frees it", () => {
     const task = { ...base, description: "patch attached to dc2c9a57", requires: [] as string[] };
     expect(overflowEligible(task, { dispatchOverflow: true }, "mac")).toBe(true);
+  });
+  it("the bridge does not cover it either: the cloud would get no attachments", () => {
+    const task = { ...base, description: "Apply the patch attached to dc2c9a57." };
+    expect(bridgeCovers({ enabled: true } as BridgeConfig, task)).toBe(false);
+    const covers = (t: typeof task) => bridgeCovers({ enabled: true } as BridgeConfig, t);
+    expect(overflowEligible(task, { dispatchOverflow: true }, "mac", undefined, { covers })).toBe(false);
   });
 });

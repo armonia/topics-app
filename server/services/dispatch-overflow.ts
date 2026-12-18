@@ -39,6 +39,7 @@
  * the remote run starts FROM that branch, pushed to origin first. A branch that
  * cannot reach origin keeps the card here (`overflowBranchReady`).
  */
+import { citedCardAttachments } from "./mac-bridge";
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
 import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
 import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
@@ -419,7 +420,6 @@ export function namesMacOnlyPaths(
   return macOnlyMatch(task, repo) != null;
 }
 
-const CITED_CARD_ATTACHMENTS = /\b(?:attachments?|attached|allegat[oiae]|allegati)\b[^\n]{0,80}?\b(?=[a-f]*\d)[0-9a-f]{8}\b|\b(?=[a-f]*\d)[0-9a-f]{8}\b[^\n]{0,40}?\b(?:attachments?|allegat[oiae])\b/i; // allow-italian: the words a card is written with
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -442,8 +442,7 @@ export function macOnlyMatch(
   const m = MAC_ONLY_PATH.exec(text);
   if (!m) {
     // Another card's attachments live under this machine's media folder, which a node never receives.
-    const cited = CITED_CARD_ATTACHMENTS.exec(text);
-    return cited ? cited[0].trim() : null;
+    return citedCardAttachments(text);
   }
   const at = m.index + (m[1]?.length ?? 0);
   return text.slice(at).split(/[\s`'")]/)[0] || m[0].trim();
