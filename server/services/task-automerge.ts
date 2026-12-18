@@ -46,6 +46,7 @@ import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
+import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader } from "./card-pull-request";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
 import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
@@ -537,6 +538,8 @@ export interface AutoMergeDeps {
   mergedPullRequestsFor?: (cwd: string, branch: string) => Promise<Got<QueuedPullRequest[]>>;
   /** Injected for tests. Default: `runStaticGates`. First red as text, or `null`. */
   staticGates?: (cwd: string) => Promise<StaticGateVerdict | null>;
+  /** Injected for tests. Default: the branch's newest pull request on GitHub (`readCardPullRequest`). */
+  cardPullRequest?: CardPullRequestReader;
 }
 
 /** What `buildClient` answers: the exit code, plus what is ON DISK afterwards. */
@@ -627,6 +630,11 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   const staticGates = deps.staticGates ?? defaultStaticGates;
   const verifyBundle = deps.verifyBundle ?? bundleBreakageReason;
   const log = deps.log ?? (() => {});
+  /** A waiting land while GitHub's merge queue holds the branch's pull request (`card-pull-request.ts`). */
+  const heldByMergeQueue = async (repoPath: string, branch: string): Promise<AutoMergeResult | null> => {
+    const reason = await mergeQueueHold(deps.cardPullRequest ?? readCardPullRequest, repoPath, branch);
+    return reason ? { status: "skipped", code: "pull-request-waiting-ci", reason } : null;
+  };
 
   // Serialize per repo path so two approvals on the same project never run
   // overlapping git operations against the same working tree (task e33820da).
@@ -773,6 +781,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     // so the agent fixes the merged tree in the same turn instead of redoing the
     // merge (often against a stale local main on a node) and bouncing again.
     keepMergeOnRed = false,
+    queueHold: () => Promise<AutoMergeResult | null> = () => heldByMergeQueue(target.repoPath, target.branch),
   ) {
     const { repoPath, defaultBranch } = target;
     async function branchWorktree(): Promise<string | null> {
@@ -1037,6 +1046,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       // Non un numero = git non ha risposto (e non che il ramo sia a posto): si
       // lascia fare al land di prima, che ha già i suoi cancelli per dirlo.
       if (!Number.isFinite(behind) || behind <= 0) return null;
+      const held = await queueHold(); // queued: a new head would take the PR out of the queue
+      if (held) return held;
 
       const live = await branchWorktree();
       const wtPath = live ?? join(scratchDir("realign"), scratchId(repoPath, target.branch));
@@ -1171,6 +1182,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       }
       const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n, c) => { note = n; commit = c ?? undefined; }, staticGates, true).realignOnMain();
       if (!blocked) return { ok: true, note, commit };
+      // Queued on GitHub: nothing merged, nothing to push; the checks measure the branch as it is.
+      if (blocked.status === "skipped" && blocked.code === "pull-request-waiting-ci") return { ok: true, note: null };
       if (blocked.status === "skipped" && blocked.code === "realign-gates-red-kept") return { ok: false, reason: blocked.reason, kept: true };
       if (blocked.status === "conflict") {
         const files = blocked.realignConflict?.files ?? [];
@@ -1332,10 +1345,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
      * checkoutato altrove: la scelta fra «fondo dove il ramo vive» e «me ne
      * creo uno» non è un'ottimizzazione, è l'unico modo di non fallire.
      */
+    let queueAnswer: Promise<AutoMergeResult | null> | undefined; // GitHub asked once per land
+    const queueHold = () => (queueAnswer ??= heldByMergeQueue(repoPath, branch));
     const realignOnMain = () => realignmentFor(
       { repoPath, defaultBranch: base, get branch() { return branch; } },
       (note) => { realigned = note; },
-      staticGates,
+      staticGates, false, queueHold,
     ).realignOnMain();
 
     /**
@@ -1739,6 +1754,9 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // DOPO il controllo qui sopra, non prima: se il ramo non porta niente
         // non c'è nessun land da salvare, e riallinearlo sarebbe un merge
         // gratuito su un ramo che sta per essere potato.
+        // In the merge queue the merge group decides: no realign, no local gate, no push (5f72fa4e).
+        const held = await queueHold();
+        if (held) return held;
         if (delivery?.noRealign) {
           // BOTH tips: the merge lands on the LOCAL main, which usually holds
           // commits origin has not seen. A branch that has `origin/main` but not

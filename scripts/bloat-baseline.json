@@ -655,7 +655,7 @@
 
     "server/services/task-automerge.test.ts": 1103,
 
-    "server/services/task-automerge.ts": 2246,
+    "server/services/task-automerge.ts": 2384,
 
     "server/services/task-dispatcher-admission.test.ts": 812,
 
@@ -817,7 +817,7 @@
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. 2366 -> 2384 by card 2cca858b: a branch whose pull request is in the merge queue is neither realigned nor judged by a local gate (the logic lives in card-pull-request.ts, only the two call sites stay here).",
       "expires": "2026-12-22"
     },
 

@@ -824,6 +824,18 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **THEN** SHALL prima scaricare da origin main e la testa della PR; se il fetch fallisce la card SHALL restare in attesa e il land SHALL riprovare, senza dirla unita né aprire una PR nuova
 - **AND** se il commit della card è nella testa o nel commit di unione la card SHALL risultare unita; se ha commit nuovi oltre la PR unita NON SHALL risultare unita e quei commit SHALL andare su una PR nuova
 
+#### Scenario: PR della card nella coda di merge, il ramo non si tocca
+- **GIVEN** la PR del ramo di una card ha `mergeQueueEntry` non nullo e main è avanti rispetto al ramo
+- **WHEN** il land o i check prima della review vorrebbero riportare main nel ramo
+- **THEN** il ramo NON SHALL muoversi né essere spinto: decide il gruppo di merge
+- **AND** il land SHALL restare in attesa senza far girare i cancelli locali, e un loro rosso NON SHALL rimandare la card all'agente
+
+#### Scenario: PR della card entrata su main, la card si chiude
+- **GIVEN** la PR del ramo di una card è MERGED su main mentre la card è in lavorazione, in review in coda o col land «unlanded»
+- **WHEN** passa la spazzata delle PR unite
+- **THEN** la card SHALL chiudersi come fatta col land `landed`, e nella sua cronaca SHALL esserci il commit di main
+- **AND** una PR aperta, chiusa o una risposta mancante di GitHub NON SHALL cambiare la card
+
 ### Requirement: LAND-24 — L'ok a vista dato in chat vale sulla card, quello di un agente no
 
 Una domanda in chat (`ask_user_question`) SHALL poter nominare, su un'opzione,
