@@ -82,7 +82,7 @@ export function createLateCommentGate(
         svc.addComment({
           taskId, author: "system", kind: "service",
           replaces: NODE_COMMENT_NOTE,
-          content: `${NODE_COMMENT_NOTE} \`${runId.slice(0, 8)}\`.`,
+          content: `${NODE_COMMENT_NOTE}.`,
         });
       } catch { /* best-effort */ }
     },

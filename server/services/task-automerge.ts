@@ -29,6 +29,7 @@
 //   • On any non-zero merge we `merge --abort`, so main is never left mid-conflict.
 //   • Serialized per repo path, so two approvals on the same project can't race.
 
+import { addedAfterDeliveryNote, deliveryNotOnBranchNote } from "../../shared/person-copy";
 import { isOwnGitRoot } from "../lib/git-own-root";
 import { join } from "path";
 import { existsSync, readFileSync, writeFileSync } from "fs";
@@ -740,14 +741,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         const n = Number(after.stdout.trim());
         if (after.code === 0 && Number.isFinite(n) && n > 0) {
           notes.push(
-            `il ramo porta ${n} commit ${n === 1 ? "aggiunto" : "aggiunti"} DOPO la consegna ` +
-            `(lo scatto approvato era \`${delCommit.slice(0, 8)}\`): ${n === 1 ? "lo pubblico" : "li pubblico"} anch${n === 1 ? "e lui" : "e loro"}`,
+            addedAfterDeliveryNote(n),
           );
         }
       } else {
         notes.push(
-          `il commit consegnato \`${delCommit.slice(0, 8)}\` non è raggiungibile da \`${branch}\` ` +
-          `(ribasato o riscritto dopo la consegna): pubblico la punta del ramo, che può non essere ciò che hai approvato`,
+          deliveryNotOnBranchNote(),
         );
       }
     }

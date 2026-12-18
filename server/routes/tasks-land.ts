@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
 import { hostname } from "node:os";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
 import { commitCiGreen } from "../services/commit-ci-green";
@@ -822,10 +823,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             : neverMeasured && queuedTask
               ? "La consegna non aveva nessun check: ho accodato la barra sul suo commit. Niente è stato fuso; atterra da sola appena la barra è verde."
               : noCiVerdict
-              ? `CI senza verdetto su ${commit}: il land aspetta che risponda. ` +
-                "Una CI guasta non vale come verde, quindi niente è stato fuso; la decisione di atterrare è tenuta e la card " +
-                "atterra da sola appena la CI dà un esito verde. Per fondere comunque, usa «Landa comunque» sulla card."
-              : `Land rifiutato prima del merge su ${commit}: ${unmeasured}${notQueuedWhy ? ` (${notQueuedWhy})` : ""}. La card resta in review.`,
+              ? ciNoVerdictLandNote()
+              : `Land rifiutato prima del merge: ${unmeasured}${notQueuedWhy ? ` (${notQueuedWhy})` : ""}. La card resta in review.`,
         });
         const fresh = svc.get(taskId, { projectId })?.task;
         if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
@@ -892,14 +891,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       if (res.status === "merged" && res.realigned) {
         const before = svc.get(taskId, { projectId })?.task;
         const measured = before?.checksState && before.checksState !== "running"
-          ? before.checksCommit ? `\`${before.checksCommit.slice(0, 8)}\`` : "il commit consegnato"
+          ? true
           : null;
         svc.addComment({
           taskId, author: "system", kind: "service",
           content: `Riallineato prima del land: ${res.realigned}.`
-            + (measured
-              ? ` I check (comandi locali e righe CI) hanno misurato ${measured}, non la fusione che sta atterrando: nessuno li ha rimisurati su quest'ultima.`
-              : ""),
+            + (measured ? ` ${realignedMeasuredNote(true)}` : ""),
         });
         try { svc.clearChecksCommit(taskId); } catch (err) { console.warn(`[land] checks_commit non azzerato per ${taskId}:`, err); }
       }

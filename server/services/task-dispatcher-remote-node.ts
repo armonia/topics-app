@@ -18,6 +18,7 @@
  * with a fake node, a fake clock and no repository at all
  * (`task-dispatcher-remote-node.test.ts`).
  */
+import { runsOnNodeNote, nodeKeepsOldCopyNote, branchFromNodeNote } from "../../shared/person-copy";
 import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
@@ -964,8 +965,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         svc.addComment({
           taskId: task.id, author: "system", kind: "service",
           content:
-            `Questa card gira sul nodo «${name}» (corsa \`${runId.slice(0, 8)}\`). ` +
-            "Stato e commenti di servizio arrivano qui a ogni giro; il ramo torna a consegna fatta.",
+            runsOnNodeNote(name),
         });
       } catch { /* best-effort: the note never blocks the dispatch */ }
     } catch (err) {
@@ -1533,10 +1533,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
           return;
         } catch (err) { log(`nodo: card ${taskId} rossa non tornata all'agente`, err); }
       }
-      const reason = planted.planted
-        ? `Consegnato dal nodo «${name}»: il ramo \`${branch}\` è stato piantato in questo checkout` +
-          (planted.commit ? ` su \`${planted.commit.slice(0, 8)}\`.` : ".")
-        : `Consegnato dal nodo «${name}», ma il ramo non è arrivato: ${planted.reason ?? "motivo non dichiarato"}.`;
+      const reason = branchFromNodeNote(name, planted.planted, planted.reason);
       const nextMove = planted.planted
         ? "Da qui l'atterraggio è quello di sempre: guarda il diff e approva, oppure rimandala indietro."
         : "Il lavoro è sul nodo, non qui: sistema quello che manca e rimanda indietro la card per farla riconsegnare.";
@@ -1801,8 +1798,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
           inFlight.delete(taskId);
           parkNodeCard(
             task,
-            `Il nodo «${nodeName(node.machineId)}» ha ancora la copia della consegna precedente (corsa \`${node.runId.slice(0, 8)}\`) ` +
-              "e non la cancella: cancellala là, poi rimetti la card in coda.",
+            nodeKeepsOldCopyNote(nodeName(node.machineId)),
           );
         }
         continue;
