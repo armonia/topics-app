@@ -1164,7 +1164,11 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           );
         }
       } else if (res.status === "skipped" && res.code === "pull-request-waiting-ci") {
-        // A land in progress, not a failure: no note, no stage change, no human_ask. The next sweep resumes it.
+        // A land in progress, not a failure: no stage change, no human_ask. The next sweep resumes it.
+        // The one note: the land put the pull request back in the merge queue after GitHub threw it out.
+        if (res.note) {
+          try { svc.addComment({ taskId, author: "system", kind: "service", content: res.note }); } catch (err) { console.warn(`[land] nota di rimessa in coda non scritta per ${taskId}:`, err); }
+        }
       } else if (res.status === "skipped") {
         svc.addComment({ taskId, author: "system", content: `⚠️ Land NON riuscito: ${res.reason}. Il branch del task NON è su main. Risolvi e rilancia "Landa su main".` });
         // Il thread lo diceva onestamente e lo STATO diceva il contrario: la card

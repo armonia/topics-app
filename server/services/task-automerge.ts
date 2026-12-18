@@ -104,7 +104,7 @@ export type AutoMergeResult =
       realignConflict?: { behind: number; files: string[] };
     }
   | { status: "nothing"; branch: string; deliveryDrift?: string | null }
-  | { status: "skipped"; reason: string; code?: LandSkipCode };
+  | { status: "skipped"; reason: string; code?: LandSkipCode; /** A sentence for the card's thread even though nothing failed (a pull request put back in the merge queue). */ note?: string };
 
 /**
  * PERCHÉ il land non ha atterrato niente. La frase (`reason`) è per l'umano; il
@@ -1938,7 +1938,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
          * `cwd` ends up fast-forwarded onto GitHub's merge commit on success,
          * same as a successful local `git merge` leaves it on the merge commit.
          */
-        async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | { ok: false; reason?: string; waiting?: boolean }> {
+        async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | { ok: false; reason?: string; waiting?: boolean; note?: string }> {
           const tip = pinnedSha ?? (await runGit(cwd, ["rev-parse", "--verify", `${branch}^{commit}`])).stdout.trim();
           if (tip) {
             // GitHub writes this merge commit, so the repo's pre-push never sees it: ask the hook first.
@@ -1962,7 +1962,11 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             }
             if (viaPr.status === "queued") {
               // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards.
-              return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true };
+              const reason = `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`;
+              if (!viaPr.requeued) return { ok: false, reason, waiting: true };
+              // Put back after the queue threw it out with a green head: said on the card, once per re-enqueue.
+              const note = `La PR #${viaPr.pr} è uscita dalla merge queue senza essere unita, ma è unibile e nessun controllo obbligatorio è rosso sulla sua testa: rimessa in coda (tentativo ${viaPr.requeued.attempt} di ${viaPr.requeued.max} per questa testa).`;
+              return { ok: false, reason, waiting: true, note };
             }
             if (viaPr.status === "queue-unknown") {
               // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
@@ -2035,7 +2039,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             if (!precheck.ok) return skippedByLiveWork(cwd, precheck, photo);
             const merged = await mergeBranchHere(wtPath);
             if (!merged.ok) {
-              if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+              if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
               return { status: "conflict", branch };
             }
             // Rewritten HERE, before the live folder moves: an amend in the live one would fold its staged files in.
@@ -2104,7 +2108,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // --no-ff keeps a merge commit so the landing is auditable even for a FF.
           const merged = await mergeBranchHere(cwd);
           if (merged.ok) return finishMerged(cwd, live, checkoutBranch, merged.viaPr);
-          if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+          if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
           return { status: "conflict", branch };
         };
         if (cur === defaultBranch) return mergeInOpenCheckout(repoPath, cur, true);
@@ -2147,7 +2151,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           if (stopped) return stopped;
           const merged = await mergeBranchHere(wtPath);
           if (merged.ok) return await finishMerged(wtPath, /*live*/ false, cur || "detached HEAD", merged.viaPr);
-          if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+          if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
           return { status: "conflict", branch };
         } finally {
           await discardWorktree(runGit, repoPath, wtPath);

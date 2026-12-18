@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { landViaPullRequest } from "./land-via-pull-request";
-import { githubPort, type GithubPort, type QueuedPullRequest } from "./ci-evidence";
+import { githubPort, type GithubPort, type QueuedPullRequest, type RequeueState } from "./ci-evidence";
 import { mergeQueueOn, resetMergeQueueCache, setMergeQueueStore, type QueueStore } from "./merge-queue";
 import { pushMainToOrigin, sweepUnpushedMains } from "./main-on-origin";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -104,6 +104,61 @@ describe("land con la merge queue", () => {
     const got = await landViaPullRequest(input, port, { mainIsBehindOrigin: async () => ({ ok: true, behind: false, originMain: "x" }) });
     expect(got).toEqual({ status: "main-ahead" });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("PR uscita dalla merge queue senza essere unita: rimessa in coda", () => {
+  const GREEN: RequeueState = { id: "PR_node7", headRefOid: H, mergeable: "MERGEABLE", requiredRed: [] };
+  /** A fake GitHub where the queue threw the card's pull request out `dequeues` times for this head. */
+  function dequeuedPort(calls: Calls, dequeues: number, state: RequeueState = GREEN): GithubPort {
+    return queuePort(calls, {
+      requeueState: async (_c, repo, pr) => { calls.push(["requeueState", repo, pr]); return { ok: true, value: state }; },
+      enqueuePullRequest: async (_c, id, head) => { calls.push(["enqueue", id, head]); return { ok: true, value: "enqueued" }; },
+    }, () => ({ ...OPEN, dequeued: true, dequeues }));
+  }
+
+  test("(a) uscita, MERGEABLE e testa verde: rimessa in coda una volta, land non fallito", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1), { fastForwardMain: ffNever });
+    // Mutation (re-enqueue removed): the land fails with «uscita dalla merge queue» and nothing is enqueued.
+    expect(got).toEqual({ status: "queued", pr: 7, requeued: { attempt: 1, max: 2 } });
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([["enqueue", "PR_node7", H]]);
+    // Never `gh pr merge` (enableAutoMerge), never a push.
+    expect(calls.map((c) => c[0])).toEqual(["requeueState", "enqueue"]);
+  });
+
+  test("(a2) seconda uscita per la stessa testa: rimessa in coda ancora (tentativo 2 di 2)", async () => {
+    const calls: Calls = [];
+    expect(await landViaPullRequest(input, dequeuedPort(calls, 2), { fastForwardMain: ffNever })).toEqual({ status: "queued", pr: 7, requeued: { attempt: 2, max: 2 } });
+    expect(calls.filter((c) => c[0] === "enqueue")).toHaveLength(1);
+  });
+
+  test("(b) un controllo obbligatorio rosso sulla testa: land fallito, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, { ...GREEN, requiredRed: ["e2e (6)"] }), { fastForwardMain: ffNever });
+    expect(got).toEqual({ status: "failed", reason: expect.stringContaining("e2e (6)"), noLocalMerge: true });
+    expect(calls.filter((c) => c[0] === "enqueue" || c[0] === "auto")).toEqual([]);
+  });
+
+  test("(c) terza uscita per la stessa testa: land fallito, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 3), { fastForwardMain: ffNever });
+    expect(got).toEqual({ status: "failed", reason: expect.stringContaining("uscita dalla merge queue"), noLocalMerge: true });
+    expect(calls).toEqual([]);
+  });
+
+  test("non unibile (CONFLICTING): land fallito, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, { ...GREEN, mergeable: "CONFLICTING" }), { fastForwardMain: ffNever });
+    expect(got.status).toBe("failed");
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([]);
+  });
+
+  test("unibilità ancora da calcolare (UNKNOWN): attesa, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, { ...GREEN, mergeable: "UNKNOWN" }), { fastForwardMain: ffNever });
+    expect(got.status).toBe("queue-unknown");
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([]);
   });
 });
 
