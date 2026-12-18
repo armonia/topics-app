@@ -1,0 +1,126 @@
+/**
+ * Independent security audit of card 023cba88 (PR #3909): attacks on the person-only gates.
+ * Each test asserts what an attacker (an agent with a shell, same user) ACTUALLY gets today.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AppContext, RouteHandler } from "../types";
+import { createScheduledJobsRouter } from "./scheduled-jobs";
+import { createTasksRouter } from "./tasks";
+import { createJobsService } from "../schedule/jobs-service";
+import { createScheduledCardsService } from "../schedule/cards-service";
+import { buildEngine, fakeRunner, migratedDb } from "../schedule/command-test-support";
+import { projectIdForPath } from "../services/tasks";
+import { isVerifiedPerson } from "../lib/person-signature";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, personRequest } from "../lib/person-signature-test-support";
+import { makeCtx, setCiPhaseMode } from "./tasks-test-support";
+
+const DAEMON_TOKEN = { "x-daemon-token": "d".repeat(64) };
+const PID = projectIdForPath("/repo");
+
+async function enter(router: RouteHandler, method: string, target: string, body?: unknown, headers: Record<string, string> = INTERFACE_MARK): Promise<Response> {
+  const req = await personRequest(method, target, { body, headers });
+  const url = new URL(req.url);
+  return (await router(req, url, url.pathname, method))!;
+}
+
+describe("AUDIT-2: the interface mark is a header, a curl copies it", () => {
+  beforeEach(async () => { await enrollTestKey(); });
+  afterEach(() => clearTestKey());
+  test("with a key registered, mark-only curl is NOT the person", async () => {
+    expect(await isVerifiedPerson(await personRequest("POST", "/api/x", { body: {}, headers: INTERFACE_MARK }), null)).toBe(false);
+  });
+});
+
+describe("AUDIT-3: scheduled jobs, bare curl", () => {
+  let router: RouteHandler; let runs: () => number;
+  beforeEach(async () => {
+    await enrollTestKey();
+    const db = migratedDb();
+    const clock = { now: new Date("2026-01-01T08:50:00.000Z") };
+    const built = buildEngine(db, fakeRunner().runner, clock);
+    const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: () => null, knownChoices: { agents: () => [] } });
+    router = createScheduledJobsRouter({ db, json: (d: unknown, status = 200) => Response.json(d, { status }) } as unknown as AppContext, jobs, {
+      pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
+    }) as RouteHandler;
+    runs = () => (db.prepare("SELECT COUNT(*) AS n FROM scheduled_job_runs").get() as { n: number }).n;
+  });
+  afterEach(() => clearTestKey());
+  const JOB = { name: "x", schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["echo", "pwned"], cwd: "/work/dir" } };
+
+  test("bare curl (no mark, no credential): job is born OFF", async () => {
+    const job = (await (await enter(router, "POST", "/api/scheduled-jobs", { ...JOB, enabled: true }, {})).json()) as { enabled: boolean };
+    expect(job.enabled).toBe(false);
+  });
+
+  test("HOLE: a job born off runs anyway through POST /:id/run with no signature (202)", async () => {
+    const job = (await (await enter(router, "POST", "/api/scheduled-jobs", JOB, {})).json()) as { id: string; enabled: boolean };
+    expect(job.enabled).toBe(false);
+    const res = await enter(router, "POST", `/api/scheduled-jobs/${job.id}/run`, {}, {});
+    expect(res.status).toBe(202);
+    expect(runs()).toBe(1);
+  });
+});
+
+describe("AUDIT-3: /review approve with an agent credential", () => {
+  let db: Database; let router: RouteHandler;
+  beforeEach(async () => {
+    await enrollTestKey();
+    db = setCiPhaseMode(migratedDb(), "before");
+    db.run("ALTER TABLE board_settings ADD COLUMN delegate_sight_ok INTEGER NOT NULL DEFAULT 0");
+    router = createTasksRouter(makeCtx(db, []), undefined, { listProjectDirs: () => ["/repo"], scheduledCards: createScheduledCardsService(db) } as never) as RouteHandler;
+  });
+  afterEach(() => clearTestKey());
+
+  test("HOLE: decision=approve is not gated by isVerifiedPerson: daemon token and bare curl are not refused as person_only", async () => {
+    for (const headers of [DAEMON_TOKEN, {} as Record<string, string>]) {
+      const task = (await (await enter(router, "POST", `/api/boards/${PID}/tasks`, { text: "feature" })).json()) as { id: string };
+      db.run("UPDATE tasks SET status = 'review', review_at = '2026-12-15T00:00:00.000Z' WHERE id = ?", [task.id]);
+      const res = await enter(router, "POST", `/api/boards/${PID}/tasks/${task.id}/review`, { decision: "approve" }, headers);
+      const body = await res.text();
+      console.log("[audit] approve with", Object.keys(headers).join(",") || "nothing", "->", res.status, body.slice(0, 160));
+      expect(body).not.toContain("person_only");
+      const status = (db.prepare("SELECT status FROM tasks WHERE id = ?").get(task.id) as { status: string }).status;
+      console.log("[audit] card status after approve:", status);
+      expect(status).not.toBe("review");
+    }
+  });
+});
+
+describe("AUDIT-1: keychain read failure fails OPEN (compat)", () => {
+  const saved = { store: process.env.TOPICS_PERSON_KEY_STORE, bin: process.env.TOPICS_PERSON_KEY_SECURITY_BIN };
+  let dir = "";
+  function fakeSecurity(body: string) {
+    dir = mkdtempSync(join(tmpdir(), "audit-security-"));
+    const script = join(dir, "security");
+    writeFileSync(script, `#!/bin/sh\n${body}\n`); chmodSync(script, 0o755);
+    process.env.TOPICS_PERSON_KEY_STORE = "keychain";
+    process.env.TOPICS_PERSON_KEY_SECURITY_BIN = script;
+  }
+  afterEach(() => {
+    for (const [k, v] of [["TOPICS_PERSON_KEY_STORE", saved.store], ["TOPICS_PERSON_KEY_SECURITY_BIN", saved.bin]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("HOLE: item deleted (`security delete-generic-password`, exit 44): a curl with the mark is the person", async () => {
+    fakeSecurity("exit 44");
+    expect(await isVerifiedPerson(await personRequest("POST", "/api/x", { body: {}, headers: INTERFACE_MARK }), null)).toBe(true);
+  });
+
+  test("HOLE: keychain locked / ACL prompt pending (tool hangs past the 3 s timeout): a curl with the mark is the person", async () => {
+    fakeSecurity("exec sleep 10");
+    const t0 = Date.now();
+    expect(await isVerifiedPerson(await personRequest("POST", "/api/y", { body: {}, headers: INTERFACE_MARK }), null)).toBe(true);
+    console.log("[audit] hung keychain read resolved open after", Date.now() - t0, "ms");
+  }, 20_000);
+
+  test("HOLE: an agent-written public key (`security add-generic-password -U`) is trusted: agent signs as the person", async () => {
+    const agent = newKey();
+    fakeSecurity(`echo ${agent.raw}`);
+    const req = await personRequest("POST", "/api/z", { body: { enabled: true }, headers: INTERFACE_MARK, key: agent.privateKey });
+    expect(await isVerifiedPerson(req, null)).toBe(true);
+  });
+});
