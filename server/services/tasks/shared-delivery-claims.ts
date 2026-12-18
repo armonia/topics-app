@@ -122,9 +122,16 @@ export function createSharedDeliveryClaims(db: Database, opts: ServiceOpts, { ge
         if (root) knownRoots.unshift(root);
       } catch { /* the server's own checkout, as before */ }
       const reports = rows.map((r) => r.content ?? "");
+      // Card and topic ids are not commits: see `extractClaims`.
+      const knownIds = new Set<string>();
+      for (const table of ["tasks", "topics"]) {
+        try {
+          for (const r of db.prepare(`SELECT id FROM ${table}`).all() as { id: string }[]) knownIds.add(String(r.id).replace(/-/g, "").toLowerCase());
+        } catch { /* a table that is missing: the other one is enough */ }
+      }
       /** True when a note was written. */
       const writeNote = (answers: RepoProbe): boolean => {
-        const findings = reports.flatMap((r) => checkDeliveryReport(r, answers));
+        const findings = reports.flatMap((r) => checkDeliveryReport(r, answers, knownIds));
         // "Nothing to check" is not a finding worth showing: that is a report
         // written in prose, which is legitimate. Only what was LOOKED UP and not
         // found gets annotated.
@@ -153,7 +160,7 @@ export function createSharedDeliveryClaims(db: Database, opts: ServiceOpts, { ge
       // is written now, and so is anything checked by a probe that answers
       // inline, as the injected ones in the tests do.
       const asksGit = reports.some((r) => {
-        const q = gitQuestions(r);
+        const q = gitQuestions(r, knownIds);
         return q.shas.length > 0 || q.citesFiles || q.symbols.length > 0;
       });
       if (!probe.prepare || !asksGit) { writeNote(probe); return; }
@@ -167,7 +174,7 @@ export function createSharedDeliveryClaims(db: Database, opts: ServiceOpts, { ge
           if (writeNote(answers)) opts.onLateDeliveryNote?.(taskId, projectId);
         } catch { /* as below */ }
       };
-      trackDeliveryNote(probe.prepare(reports, { knownRoots }).then(late, () => {}));
+      trackDeliveryNote(probe.prepare(reports, { knownRoots, knownIds }).then(late, () => {}));
     } catch {
       // See the docblock: a missing note is not a delivery failure.
     }
