@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+# Turn identical copies inside one or more folders (staging, plugin copies, dumps) into APFS clones.
+# Why: a bisect that writes a full copy of a tree for every step produces tens of GB of almost identical bytes.
+# The content stays byte-identical (checked with cmp before the swap): only the blocks change, now shared.
+# Mode and mtime are kept. The caller checks lsof +D first.
+# Usage: dedup-clones [--dry-run] <dir>...   prints the MB recovered (or recoverable).
+import os, sys, hashlib, shutil, subprocess, collections
+
+MIN = int(os.environ.get('DEDUP_MIN_KB', '16')) * 1024
+dry = len(sys.argv) > 1 and sys.argv[1] == '--dry-run'
+roots = [a for a in sys.argv[1:] if a != '--dry-run']
+
+by_size = collections.defaultdict(list)
+for r in roots:
+    for d, _, fs in os.walk(r):
+        for f in fs:
+            p = os.path.join(d, f)
+            try:
+                s = os.lstat(p)
+            except OSError:
+                continue
+            if os.path.isfile(p) and not os.path.islink(p) and s.st_size >= MIN and s.st_nlink == 1:
+                by_size[s.st_size].append(p)
+
+def digest(p):
+    h = hashlib.blake2b(digest_size=20)
+    with open(p, 'rb') as fh:
+        for b in iter(lambda: fh.read(1 << 20), b''):
+            h.update(b)
+    return h.digest()
+
+
+saved = 0
+for size, paths in by_size.items():
+    if len(paths) < 2:
+        continue
+    groups = collections.defaultdict(list)
+    for p in paths:
+        try:
+            groups[digest(p)].append(p)
+        except OSError:
+            pass
+    for same in groups.values():
+        src = same[0]
+        for dup in same[1:]:
+            if dry:
+                saved += size; continue
+            tmp = dup + '.clone-tmp'
+            st = os.stat(dup)
+            if subprocess.run(['cp', '-c', '-p', src, tmp]).returncode != 0:
+                continue
+            if subprocess.run(['cmp', '-s', tmp, dup]).returncode != 0:
+                os.unlink(tmp); continue
+            os.chmod(tmp, st.st_mode); os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+            os.replace(tmp, dup)
+            saved += size
+print(saved // (1 << 20))

@@ -167,6 +167,12 @@ passaggio esce non-zero con un segreto mancante.
 - **THEN** la card SHALL restare in coda con «serve macOS: aspetta il Mac»
 - **AND** SHALL partire quando il Mac torna come nodo
 
+#### Scenario: uno strumento fuori dalla lista fissa, dichiarato dalla macchina
+- **GIVEN** una macchina con `TOPICS_DECLARED_TOOLS` che nomina uno strumento fuori dalla lista fissa, anche se il PATH del servizio non lo trova
+- **AND** una card che dichiara `tool:<quel nome>`
+- **THEN** la macchina SHALL riportare lo strumento e la card SHALL poter partire lì
+- **AND** senza la dichiarazione la card SHALL restare in coda con il motivo che nomina lo strumento
+
 #### Scenario: segreto mancante prima del passaggio
 - **GIVEN** un lavoro del principale che dichiara un segreto assente dal deposito del server
 - **WHEN** parte il controllo prima del passaggio
