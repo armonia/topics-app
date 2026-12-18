@@ -15,7 +15,7 @@ import { classify, judgeEvent } from "./ci-changes.ts";
 import { declaredQueueChanges, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
-type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
+type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown> };
 type Job = { if?: string; needs?: string | string[]; strategy?: { matrix?: Record<string, unknown> }; steps?: Step[] };
 type Doc = { jobs: Record<string, Job> };
 
