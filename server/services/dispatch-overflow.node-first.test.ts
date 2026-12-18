@@ -31,6 +31,13 @@ describe("MACHINE-33 node before cloud", () => {
     const candidates = [node, cloud].filter((m) => !cloudOnly || m.kind === "cloud");
     expect(pickOverflowMachine(candidates, opts)?.id).toBe("cloud");
   });
+
+  it("a before/after at given widths is a visual proof: never to a node without a browser", () => {
+    const card = { text: "Header spacing", description: "Acceptance: prima/dopo a 375 e 1440" };
+    expect(needsMacBridge(card)).toBe(true);
+    expect(needsMacBridge({ text: "Header", description: "show before / after at 375" })).toBe(true);
+    expect(needsMacBridge({ text: "Refactor", description: "rename a helper" })).toBe(false);
+  });
 });
 
 // The real fleet: Hetzner (Linux, 50 seats) and the Windows PC (4 seats), in both store orders.

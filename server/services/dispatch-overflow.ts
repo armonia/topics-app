@@ -462,8 +462,8 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
   return Array.isArray(task.requires) ? task.requires : null;
 }
 
-/** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
-const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot/i; // allow-italian: the words a card is written with
+/** A card whose own text asks for a visual proof (screenshots, a before/after pair, `visual-proof.json`): a node has no browser to take it. */
+const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot|\bprima\s*\/\s*dopo\b|\bbefore\s*\/\s*after\b|\b(?:foto|immagini|screens?)\s+(?:prima|before)\b/i; // allow-italian: the words a card is written with
 
 /** Whether the bridge, when on, can carry what keeps this card on the Mac (`mac-bridge.ts#bridgeCovers`). */
 export interface MacBridgeCheck { covers: (task: { text?: string | null; description?: string | null }) => boolean }
