@@ -6398,7 +6398,7 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 
 ### Requirement: KANBAN-145 - The server's GitHub calls leave through one paced queue, and bulk operations can leave from a node
 
-Every GitHub call of the server (any `gh`, and git's push, fetch, pull, ls-remote and clone) SHALL wait in one queue, a token bucket configured by `TOPICS_GITHUB_RATE` (calls per second, default 1) and `TOPICS_GITHUB_BURST` (default 3): no burst above the bucket leaves, and no queued call is dropped. A bulk operation (the cancellation of many runs) SHALL run as one batch: with `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix and the batch at least `TOPICS_GITHUB_BULK_MIN` (default 5) large, the batch SHALL leave from that command in one invocation, not from this machine. No host or address is wired in the code.
+Every GitHub call of the server (any `gh`, git's push, fetch, pull, ls-remote and clone towards a network remote, and every HTTP request to api.github.com) SHALL wait in one queue, whatever door it leaves from (`spawnCapped`, `runBounded` and so every `runGit`, the files route's network git, revisione-pr, `githubFetch`), a token bucket configured by `TOPICS_GITHUB_RATE` (calls per second, default 1) and `TOPICS_GITHUB_BURST` (default 3): no burst above the bucket leaves, and no queued call is dropped. A bulk operation (the cancellation of many runs) SHALL run as one batch: with `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix and the batch at least `TOPICS_GITHUB_BULK_MIN` (default 5) large, the batch SHALL leave from that command in one invocation, not from this machine. No host or address is wired in the code.
 
 #### Scenario: fifty calls asked together
 - **GIVEN** a configured rate and burst
@@ -6410,8 +6410,13 @@ Every GitHub call of the server (any `gh`, and git's push, fetch, pull, ls-remot
 - **WHEN** the server cancels 28 runs
 - **THEN** the remote command runs once and every `gh run cancel` runs on its side, none from this machine
 
+#### Scenario: a call that skips the queue
+- **GIVEN** the server's source
+- **WHEN** a file launches `gh` or a remote git subcommand with a raw launcher, or fetches api.github.com without `githubFetch`
+- **THEN** the guard test names it; a git call to a local path or bundle does not wait
+
 > Born on 18/12/2026: 28 `gh run cancel` back to back from the Mac got the pair Mac -> api.github.com blocked by the router's IDS for an hour; no land, pull request or check went out from 11:15 to 12:13.
-> Tests: `server/services/github-gate.test.ts`.
+> Tests: `server/services/github-gate.test.ts`, `server/services/github-gate-doors.test.ts`.
 
 ### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
 

@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../types";
 import { ALERT_KEY_PREFIX } from "../lib/machine-security-alerts";
+import { githubFetch } from "../services/github-gate";
 import type { TaskService } from "../services/tasks-service-types";
 
 export const DEPENDENCY_AUDIT_KEY = `${ALERT_KEY_PREFIX}dependency-audit`;
@@ -62,11 +63,11 @@ async function githubToken(): Promise<string | null> {
 export async function fetchLatestAuditRun(source: AuditSource, log: (msg: string) => void = console.warn): Promise<AuditRun | null> {
   try {
     const token = await githubToken();
-    const res = await fetch(
+    const res = await githubFetch(
       `https://api.github.com/repos/${source.repo}/actions/workflows/${source.workflow}/runs?status=completed&per_page=1`,
       {
         headers: { Accept: "application/vnd.github+json", "User-Agent": "topics", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        signal: AbortSignal.timeout(15_000),
+        timeoutMs: 15_000,
       },
     );
     if (!res.ok) {

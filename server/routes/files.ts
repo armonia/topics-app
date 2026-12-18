@@ -29,6 +29,7 @@ import { computeGitStatus } from "../lib/git-status";
 import { recordServerSpawn } from "../lib/spawn-metrics";
 import { gitEnvFor } from "../lib/git-identity";
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { awaitGithubTurn } from "../services/github-gate";
 
 // Conservative git ref/remote name validation (mirrors worktrees.ts BASE_REF_REGEX)
 const GIT_REF_MAX = 200;
@@ -157,7 +158,8 @@ async function runNetworkGit(
   // Real deadline: `spawnBounded` kills the whole group (git, ssh, the
   // credential helper) and closes the streams. With a bare `proc.kill()` on git,
   // an `ssh` left holding the pipe kept the request hanging past the declared
-  // timeout.
+  // timeout. The wait in the server's one GitHub queue comes first, outside that deadline.
+  await awaitGithubTurn(args, cwd);
   const proc = spawnBounded(args, {
     cwd,
     stdout: "pipe",

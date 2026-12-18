@@ -23,6 +23,7 @@
  * una credenziale in cambio di una decorazione.
  */
 import type { Database } from "bun:sqlite";
+import { githubFetch } from "../services/github-gate";
 
 type Db = Pick<Database, "query">;
 
@@ -131,10 +132,10 @@ export async function profiloGitHub(
   const f = o.fetch ?? fetch;
   const base = o.baseUrl ?? "https://api.github.com";
   try {
-    const res = await f(`${base}/users/${encodeURIComponent(login)}`, {
+    const res = await githubFetch(`${base}/users/${encodeURIComponent(login)}`, {
       headers: { accept: "application/vnd.github+json", "user-agent": "topics-app" },
-      signal: AbortSignal.timeout(8000),
-    });
+      timeoutMs: 8000,
+    }, f);
     if (!res.ok) {
       scriviFallimento(db, login, ora, res.status);
       // La copia VECCHIA vale più di niente: un 403 da quota finita non deve
