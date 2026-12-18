@@ -28,17 +28,17 @@
  *     width (`tabDensity`), never the height: the same check holds at any
  *     density.
  *
- * Nothing changes under 768px, and it is not caution: with touch the tab is
- * 36 and the row already leaves 2 on each side, symmetric — there is nothing
- * to split, and 36 in 34 would not fit. The test checks it as an INVARIANT
- * (the gap equals the air the row above leaves below its own ink), not as a
- * magic number.
+ * Under 768px there is no child row at all (08/12): the project window is
+ * chromeless on the phone and its commands sit on the title row (SUB-3).
  */
 import { test, expect, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
 import { goToApp } from "./helpers";
-import { resetPaneStore, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { chooseInTabSheet } from "./helpers/tab-sheet";
+import { seedMessage } from "./helpers/seed-messages";
+import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { canonicalTmpDir } from "./helpers/file-project";
 
@@ -221,25 +221,89 @@ test.describe("La riga di chrome subordinata", () => {
     }
   });
 
-  test("SUB-3: col dito la riga NON si stringe, e il varco resta quello della riga", async ({ page, request }) => {
-    // 36 (tab touch) non sta in 34, e là l'aria è già 2 per lato: non c'è niente
-    // da togliere. Si verifica l'INVARIANTE, non il numero: il varco fra le due
-    // righe vale l'aria che la riga di sopra lascia sotto il proprio inchiostro.
-    await page.setViewportSize({ width: 1400, height: 900 });
-    await apri(page, request, "-c");
-    await page.setViewportSize({ width: 390, height: 844 });
-    await waitForLayoutSettled(page);
+  test("SUB-3: sul telefono il progetto non ha una riga sua, i comandi stanno nel titolo", async ({ page, request }) => {
+    // Since 08/12 the phone's project window is chromeless like the desktop's
+    // with the tabs at the side: a strip of tabs with a "+" under the title was
+    // the top-tabs grammar on a screen that has none. Its panes are rows of the
+    // column, its three commands sit on the title row, the toggle's size.
+    // With a chat inside: an EMPTY project keeps its bar on the phone too,
+    // because its "+" is then the only way to put something in it.
+    mkdirSync(PROJ + "-c", { recursive: true });
+    const inner = await createTopic(request, "Chat del progetto", { projectPath: PROJ + "-c", provider: "claude-code" });
+    try {
+      await page.setViewportSize({ width: 1400, height: 900 });
+      await resetPaneStore(request, []);
+      await seedProjectPane(request, PROJ + "-c");
+      await seedProjectInnerChats(request, PROJ + "-c", [inner.id]);
+      await waitForPaneStoreQuiet(request);
+      await goToApp(page);
+      await page.waitForSelector('[data-testid="project-window"]', { timeout: 15000 });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await waitForLayoutSettled(page);
 
-    const m = await misura(page);
-    const [sopra, sotto] = m.barre;
-    expect(sotto.h, "col dito la riga subordinata resta piena").toBe(40);
-    expect(m.barVar).toBe("40px");
-    // Col dito NIENTE è cambiato: la riga figlia porta la sua aria in cima
-    // esattamente come quella dell'app porta la sua. Il varco è la somma delle
-    // due (2+2=4), e resta quello che era prima di questa tornata.
-    expect(
-      sotto.ink!.top - sotto.y,
-      "col dito la riga figlia tiene la sua aria in cima",
-    ).toBe(sopra.ink!.top - sopra.y);
+      const win = page.getByTestId("project-window");
+      await expect(win.locator(".pane-chrome-bar")).toHaveCount(0);
+      const tools = page.getByTestId("title-project-tools").getByTestId("project-rail-button");
+      // Files and processes always, git only in a repository (this one is not).
+      await expect(tools.first()).toBeVisible({ timeout: 15_000 });
+      expect(await tools.count()).toBeGreaterThanOrEqual(2);
+      // 09/12: the 44 boxes were cut at the top and bottom by the 40 row. They
+      // are the sidebar toggle's 36 now, whole inside the row, and the finger
+      // keeps its 44 through `tap-expand`.
+      const geo = await page.evaluate(() => {
+        const title = document.querySelector('[data-testid="mobile-pane-title"]')!;
+        const row = title.closest(".pane-chrome-bar")!.getBoundingClientRect();
+        const toggle = title.closest(".pane-chrome-bar")!.querySelector('[data-testid="sidebar-reopen"]')!.getBoundingClientRect();
+        const boxes = Array.from(document.querySelectorAll('[data-testid="title-project-tools"] [data-testid="project-rail-button"]')).map((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = getComputedStyle(b, "::after");
+          return { top: r.top, bottom: r.bottom, h: r.height, hitW: parseFloat(hit.width), hitH: parseFloat(hit.height) };
+        });
+        return { rowTop: row.top, rowBottom: row.bottom, toggleH: toggle.height, boxes, coarse: matchMedia("(pointer: coarse)").matches };
+      });
+      for (const b of geo.boxes) {
+        expect(b.top).toBeGreaterThanOrEqual(geo.rowTop);
+        expect(b.bottom).toBeLessThanOrEqual(geo.rowBottom);
+        expect(Math.round(b.h)).toBe(Math.round(geo.toggleH));
+        // The 44 is a coarse pointer's (index.css `.tap-expand`); a mouse gets 24.
+        expect(b.hitW).toBeGreaterThanOrEqual(geo.coarse ? 44 : 24);
+        expect(b.hitH).toBeGreaterThanOrEqual(geo.coarse ? 44 : 24);
+      }
+
+    } finally {
+      await deleteTopic(request, inner.id).catch(() => {});
+    }
+  });
+
+  test("SUB-3b: sul telefono il compositore sta sulla fila in basso, non sopra la fascia dell'home indicator", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-02" });
+    // 09/12: the bar already covers the home indicator, so paying the band
+    // again in the composer's margin left 34 of dead space under the input.
+    const chat = await createTopic(request, "Compositore sulla fila");
+    try {
+      // A message in it: an EMPTY chat centres its composer on the screen.
+      const topics = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { sessionKey?: string }> };
+      const sessionKey = topics.topics[chat.id]?.sessionKey;
+      if (!sessionKey) throw new Error("the seeded chat has no sessionKey");
+      await seedMessage(request, { sessionKey, role: "user", content: "ciao" });
+      await resetPaneStore(request, [chat.id]);
+      await waitForPaneStoreQuiet(request);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await goToApp(page);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, bottom: 34, left: 0, right: 0 } });
+      await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+      await expect.poll(() => page.evaluate(() => {
+        // The composer on screen: kept-alive panes hold others, hidden.
+        const forms = Array.from(document.querySelectorAll('[data-testid="chat-message-input"]'))
+          .filter((e) => e.checkVisibility() && e.getBoundingClientRect().height > 0)
+          .map((e) => e.closest("form")!.getBoundingClientRect().bottom);
+        const bar = document.querySelector('[data-testid="mobile-chrome-bar"]');
+        if (forms.length === 0 || !bar) return Number.NaN;
+        return Math.round(bar.getBoundingClientRect().top - Math.max(...forms));
+      }), { timeout: 15_000 }).toBeLessThanOrEqual(12);
+    } finally {
+      await deleteTopic(request, chat.id).catch(() => {});
+    }
   });
 });

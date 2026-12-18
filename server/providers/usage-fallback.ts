@@ -9,16 +9,22 @@
 // the unanswered message there (it reads `topic.provider`), and the chat says
 // which provider took over.
 
-import { CREDIT_EXHAUSTED_RE } from "../../shared/credit-exhausted";
+import { BILLING_FAILED_RE, CREDIT_EXHAUSTED_RE } from "../../shared/credit-exhausted";
 import { providerHoldKey } from "../../shared/provider-hold";
 import { providerPreferenceRank } from "./index";
 
 const USAGE_EXHAUSTED_RE = /usage limit|usage window exhausted/i;
 
-/** Whether an error says the plan, its usage window or its credit is spent. */
+/** Whether an error says the plan, its usage window or its credit is spent,
+ *  or the account's billing failed (HTTP 402): none of them answers again soon. */
 export function isUsageExhaustedError(message: string | null | undefined): boolean {
   if (typeof message !== "string" || message === "") return false;
-  return USAGE_EXHAUSTED_RE.test(message) || CREDIT_EXHAUSTED_RE.test(message);
+  return USAGE_EXHAUSTED_RE.test(message) || CREDIT_EXHAUSTED_RE.test(message) || BILLING_FAILED_RE.test(message);
+}
+
+/** Whether an error is a billing failure (see `BILLING_FAILED_RE`). */
+export function isBillingFailedError(message: string | null | undefined): boolean {
+  return typeof message === "string" && BILLING_FAILED_RE.test(message);
 }
 
 export interface FallbackCandidate {

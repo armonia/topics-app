@@ -79,4 +79,24 @@ describe("dropVanishedProjectPanes", () => {
     const output = dropVanishedProjectPanes(input, "pane-store-v2") as any;
     expect(Object.keys(output.panes)).toEqual(["terminal:abc"]);
   });
+  it("the remapped old id is tombstoned, so a client holding it stops pushing it back", () => {
+    const link = join(homedir(), "Projects", "zz-pane-link-tomb-" + Date.now());
+    symlinkSync(realDir, link);
+    try {
+      const input = {
+        panes: { [paneKey(link)]: { a: 1 }, [paneKey(realDir)]: { a: 2 } },
+        tombstones: {},
+      };
+      // A second write that already carries the old id's tombstone must not
+      // turn it into a close of the real project.
+      const again = dropVanishedProjectPanes({ ...input, tombstones: { [paneKey(link)]: 5 } }, "pane-store-v2") as any;
+      expect(again.tombstones[paneKey(realDir)]).toBeUndefined();
+      const output = dropVanishedProjectPanes(input, "pane-store-v2") as any;
+      expect(Object.keys(output.panes)).toEqual([paneKey(realDir)]);
+      expect(typeof output.tombstones[paneKey(link)]).toBe("number");
+      expect(output.tombstones[paneKey(realDir)]).toBeUndefined();
+    } finally {
+      rmSync(link, { force: true });
+    }
+  });
 });

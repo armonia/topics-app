@@ -62,6 +62,12 @@ pub struct Meta {
     pub system: Option<String>,
     #[serde(alias = "negati")]
     pub denied: Vec<String>,
+    /// I server MCP del turno murato, dalla regola del gruppo (`rules::Group::mcp`); vuoto = nessun MCP.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mcp: std::collections::BTreeMap<String, crate::rules::McpServer>,
+    /// Le cartelle in più del turno murato, dalla regola del gruppo (`rules::Group::paths`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
     #[serde(alias = "muro")]
     pub walled: bool,
     #[serde(alias = "solo_invio_esplicito")]
@@ -118,6 +124,14 @@ pub struct Meta {
     /// twelve-hour give-up speaks of the saturated limit and a newer message in the chat closes it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub followed: bool,
+    /// The owner's message heard the wait note («⏳ Ci sono») on arrival: joined into the turn in flight, it does not hear
+    /// the read note too (`joined_note`). Bound to this message, so a slow answer to its steer cannot outlast it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waited: bool,
+    /// Topics runs this message as a turn of its own beside the turn its chat's lane waits for (`Steered::OwnTurn`): it
+    /// reads its answer back without taking the chat's live slot, the lane turn's progress. Only for this run, never on disk.
+    #[serde(skip)]
+    pub own_turn: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -185,9 +199,19 @@ pub struct TurnQueue {
     confirms: Mutex<HashMap<String, crate::engine::Waiting>>,
     // chiavi con un turno del proprietario in volo su Topics, e quelle che lui ha fermato con «stop»
     running: Mutex<std::collections::HashSet<String>>,
-    stopped: Mutex<std::collections::HashSet<String>>,
+    // true: a turn of its own was about too, so the stop counts only for a run Topics closed as stopped (`closed_stopped`)
+    stopped: Mutex<HashMap<String, bool>>,
     // per chiave: da quando il turno del proprietario è in volo e quando è partito l'ultimo «sono qui» (vedi `wait_note`)
     busy: Mutex<HashMap<String, (std::time::Instant, Option<std::time::Instant>)>>,
+    // rows whose run has begun, in their chat's lane or as a turn of their own on Topics (`run_with`): one run per row
+    begun: Mutex<std::collections::HashSet<i64>>,
+    // rows Topics runs as a turn of their own, until their answer is read: «stop» lands on them, and the messages steered
+    // into them are theirs to settle (`run_with`)
+    own_turns: Mutex<HashMap<i64, OwnTurn>>,
+    // rows whose steer is still waiting for Topics' answer: until it says joined, own turn or refused, the lane neither
+    // runs them nor merges them (`await_steer`)
+    steering: Mutex<std::collections::HashSet<i64>>,
+    steered: Notify,
     // dove va la richiesta al proprietario (il pannello «Ti aspetta» dell'hub); cambia solo nei test
     attention_url: Mutex<String>,
     // chi legge da Topics i lavori lanciati dal turno; senza, il servizio non li registra (le prove, i comandi una tantum)
@@ -256,14 +280,14 @@ pub fn follow_give_up_line(hours: i64) -> String {
 /// La chiave di unione: tutto ciò che decide COSA il turno può fare. Agente, titolare, muro, divieti e invio esplicito sono i
 /// permessi e non si allentano mai. Anche modello e istruzioni di sistema ci sono: vengono dalla regola della persona, e un
 /// turno unito ne ha uno solo; il primo non deve valere per un altro, quindi chi ha un modello diverso fa un turno a parte.
-type MergeKey = (String, bool, bool, Option<String>, Option<String>, Vec<String>, bool);
+type MergeKey = (String, bool, bool, Option<String>, Option<String>, Vec<String>, std::collections::BTreeMap<String, crate::rules::McpServer>, Vec<String>, bool);
 
 /// Chi può stare nello stesso turno: stesso agente e stessi permessi, messaggio fresco (non una ripresa né un turno di sistema).
 /// L'unità è la chat, non la persona (20/11: due persone sulla stessa richiesta erano due turni e tre risposte): il mittente
 /// non fa parte della chiave, e chi scrive resta nel testo del turno (`merged_text`) e in `Meta::authors`.
 fn mergeable(m: &Meta) -> Option<MergeKey> {
     (m.retry == 0 && m.held_since.is_none() && !m.internal && !m.single_reply)
-        .then(|| (m.agent.clone(), m.owner, m.walled, m.model.clone(), m.system.clone(), m.denied.clone(), m.explicit_send_only))
+        .then(|| (m.agent.clone(), m.owner, m.walled, m.model.clone(), m.system.clone(), m.denied.clone(), m.mcp.clone(), m.paths.clone(), m.explicit_send_only))
 }
 
 /// Il testo di più messaggi uniti. Se li hanno scritti persone diverse ognuno porta il suo autore: chi chiede e chi
@@ -455,6 +479,27 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
         None => out.push("non mandato: le regole d'uscita l'hanno fermato".into()),
     }
     out
+}
+
+/// L'origine di un messaggio («turno:<id>», «invio:<id>», «ripresa:<id>», …) viene da un turno murato. Le righe
+/// `MEDIA:<percorso>` di questi testi non diventano allegati: il percorso lo scrive l'ospite, e la coda lo allegava senza
+/// guardare le cartelle del turno (13/12, `jc s "MEDIA:~/.ssh/…"` in coda come allegato). I file degli ospiti passano
+/// solo da `send --file`, che il ponte controlla e copia.
+/// The number after the prefix is a turn only for the origins that a turn writes; `bg:<id>` carries the id of a
+/// background job, whose turn is `bg_jobs.turn_id` (until 16/12 the job id was read as a turn id: job 7 looked at turn
+/// 7, whatever turn had started it).
+pub fn origin_walled(db: &Db, origin: &str) -> bool {
+    let mut parts = origin.split(':');
+    let (Some(prefix), Some(Ok(id))) = (parts.next(), parts.next().map(str::parse::<i64>)) else { return false };
+    let c = db.lock().unwrap();
+    let turn = match prefix {
+        "turno" | "invio" | "ripresa" | "segue" | "rimando" | "manda" | "conferma" => Some(id),
+        "bg" => c.query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).ok(),
+        _ => None,
+    };
+    let Some(turn) = turn else { return false };
+    let meta: Option<Option<String>> = c.query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok();
+    meta.flatten().and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
 }
 
 /// Il turno è di un ospite murato e lavora ancora (la riga si chiude a `done` o `failed` a fine turno).
@@ -734,6 +779,55 @@ fn private_terms_reminder() -> &'static str {
     crate::texts::rule("private-terms-reminder", PRIVATE_TERMS_REMINDER)
 }
 
+/// The chat is the owner's direct chat: by its address (`Rules::is_owner_chat`), or a Discord DM channel where the owner
+/// already wrote as `dm` (its id is the channel's, not the owner's).
+fn owner_direct_chat(db: &Db, rules: &Rules, channel: &str, chat: &str) -> bool {
+    rules.is_owner_chat(channel, chat)
+        || db.lock().unwrap()
+            .query_row(
+                "SELECT 1 FROM turns WHERE channel = ?1 AND chat = ?2 AND chat_type = 'dm' AND COALESCE(json_extract(meta, '$.owner'), 0) = 1 LIMIT 1",
+                [channel, chat],
+                |_| Ok(()),
+            )
+            .is_ok()
+}
+
+#[cfg(test)]
+mod owner_direct_chat_tests {
+    #[test]
+    fn a_discord_dm_channel_counts_once_the_owner_wrote_there() {
+        let db = crate::store::open(":memory:").unwrap();
+        let rules = crate::rules::Rules { owners: vec!["discord:100000000000000001".into()], ..Default::default() };
+        assert!(!super::owner_direct_chat(&db, &rules, "discord", "200000000000000002"), "an unknown channel");
+        db.lock().unwrap().execute("INSERT INTO turns (key, channel, chat, chat_type, text, status, created, meta) VALUES ('k', 'discord', '200000000000000002', 'dm', 'ciao', 'done', 0, '{\"owner\":true}'), ('k', 'discord', '555', 'dm', 'ciao', 'done', 0, '{\"owner\":false}')", []).unwrap();
+        assert!(super::owner_direct_chat(&db, &rules, "discord", "200000000000000002"));
+        assert!(!super::owner_direct_chat(&db, &rules, "discord", "555"), "the DM of someone else");
+    }
+}
+
+/// Everything the turn sent to this chat with `invia` was a file (no plain text among them).
+fn files_only(db: &Db, id: i64, channel: &str, chat: &str) -> bool {
+    db.lock().unwrap()
+        .query_row(
+            "SELECT COUNT(*) = 0 FROM outbox WHERE origin = ?1 AND channel = ?2 AND chat = ?3 AND COALESCE(media, '') = ''",
+            (format!("invio:{id}"), channel, chat),
+            |x| x.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod files_only_tests {
+    #[test]
+    fn a_text_sent_in_this_chat_breaks_it() {
+        let db = crate::store::open(":memory:").unwrap();
+        db.lock().unwrap().execute("INSERT INTO outbox (channel, chat, text, origin, status, next_at, created, media) VALUES ('whatsapp', 'a', '', 'invio:7', 'sent', 0, 0, '/tmp/x.png'), ('whatsapp', 'b', '', 'invio:7', 'sent', 0, 0, NULL), ('whatsapp', 'a', 'ciao', 'invio:8', 'sent', 0, 0, NULL)", []).unwrap();
+        assert!(super::files_only(&db, 7, "whatsapp", "a"));
+        assert!(!super::files_only(&db, 7, "whatsapp", "b"), "a text, already delivered and emptied");
+        assert!(super::files_only(&db, 8, "whatsapp", "c"), "another chat");
+    }
+}
+
 /// Il turno ha già scritto in questa chat con `invia`.
 fn sent_by_turn(db: &Db, id: i64, channel: &str, chat: &str) -> bool {
     db.lock().unwrap()
@@ -756,7 +850,7 @@ mod sent_by_turn_tests {
 /// Il testo finale è il resoconto di un turno che ha già scritto con `invia` (quindi non parte)? Fuori dalla chat privata
 /// del proprietario basta un invio. Lì no: il preannuncio non è la risposta, e il testo finale resta privato solo se il
 /// suo contenuto è già partito con un invio.
-pub fn final_is_report(owner_dm: bool, sent_texts: &[String], final_text: &str) -> bool {
+pub fn final_is_report(owner_dm: bool, sent_texts: &[(String, Option<String>)], final_text: &str) -> bool {
     if sent_texts.is_empty() {
         return false;
     }
@@ -765,7 +859,9 @@ pub fn final_is_report(owner_dm: bool, sent_texts: &[String], final_text: &str) 
     }
     let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
     let f = norm(final_text);
-    !f.is_empty() && sent_texts.iter().any(|s| norm(s).contains(&f))
+    // a delivered message has its text emptied in the queue: it is recognised by its fingerprint
+    let digest = crate::outbox::text_digest(final_text);
+    !f.is_empty() && sent_texts.iter().any(|(s, d)| norm(s).contains(&f) || (digest.is_some() && *d == digest))
 }
 
 #[cfg(test)]
@@ -775,19 +871,27 @@ mod final_is_report_tests {
     #[test]
     fn owner_dm_answer_after_a_heads_up_is_delivered() {
         // turno 994744: «Rileggo le chat…» con invia, poi la risposta vera come testo finale
-        let sent = vec!["Rileggo le vostre chat da agosto, poi ti rifaccio la bozza.".to_string()];
+        let sent = vec![("Rileggo le vostre chat da agosto, poi ti rifaccio la bozza.".to_string(), None)];
         assert!(!final_is_report(true, &sent, "Ho riletto la vostra chat da settembre. Il buco viene da Besttime."));
     }
 
     #[test]
     fn owner_dm_final_already_sent_stays_private() {
-        let sent = vec!["Fatto:  la bozza è pronta.".to_string()];
+        let sent = vec![("Fatto:  la bozza è pronta.".to_string(), None)];
         assert!(final_is_report(true, &sent, "Fatto: la bozza\nè pronta."));
     }
 
     #[test]
+    fn owner_dm_final_equal_to_a_delivered_emptied_text_stays_private() {
+        // production: the queue empties the text on delivery, only the fingerprint is left
+        let sent = vec![(String::new(), crate::outbox::text_digest("X  ciao"))];
+        assert!(final_is_report(true, &sent, "X ciao"));
+        assert!(!final_is_report(true, &sent, "Y"));
+    }
+
+    #[test]
     fn groups_keep_the_report_private() {
-        let sent = vec!["Ci lavoro, l'elenco arriva qui.".to_string()];
+        let sent = vec![("Ci lavoro, l'elenco arriva qui.".to_string(), None)];
         assert!(final_is_report(false, &sent, "Ho risposto nel canale che ci sto lavorando."));
     }
 
@@ -1022,6 +1126,9 @@ pub fn progress_text(tools: &[String]) -> String {
     format!("⏳ Al lavoro…\n{}", last.join("\n"))
 }
 
+/// What a message taken into the turn in flight hears right away (`joined_note`).
+pub const JOINED_NOTE: &str = "📥 Letto: lo aggiungo al lavoro in corso e ti rispondo appena finisco.";
+
 /// Il «sono qui» per un messaggio del proprietario che arriva mentre il turno di prima lavora: dopo un minuto di lavoro
 /// (prima basta il 👀), e non più di uno ogni 10 minuti per chat. Non richiama il modello: costa una riga.
 pub fn wait_note(busy: Duration, since_last: Option<Duration>) -> Option<String> {
@@ -1030,6 +1137,38 @@ pub fn wait_note(busy: Duration, since_last: Option<Duration>) -> Option<String>
     }
     Some(format!("⏳ Ci sono: sto ancora lavorando al messaggio di prima (da {} min). Il tuo lo leggo appena finisco; per fermarmi scrivi «stop».", busy.as_secs().div_ceil(60)))
 }
+
+/// Holds a row in `TurnQueue::begun` while its run lasts: its lane and a turn of its own never answer it twice. A turn
+/// of its own leaves `own_turns` with it, however its run ends.
+struct Begun<'a>(&'a TurnQueue, i64);
+
+impl Drop for Begun<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut rows) = self.0.begun.lock() {
+            rows.remove(&self.1);
+        }
+        if let Ok(mut own) = self.0.own_turns.lock() {
+            own.remove(&self.1);
+        }
+    }
+}
+
+/// Topics closed the run as stopped (an abort): what a «stop» marked on a chat with a turn of its own about must see.
+/// Also an answer Topics dropped because the abort came before it wrote anything (`engine::is_vanished`): 11/12, review,
+/// «aspetta» a few seconds into a turn of its own, read as a passing failure and run again.
+fn closed_stopped(res: &Result<(i32, String), &str>) -> bool {
+    matches!(res, Ok((code, out)) if *code != 0 && (crate::engine::is_stopped(out) || crate::engine::is_vanished(out)))
+}
+
+/// A row running on Topics as a turn of its own (`Steered::OwnTurn`).
+struct OwnTurn {
+    key: String,
+    // the owner's «stop» landed on it: Topics aborted it, it closes as stopped
+    stopped: bool,
+}
+
+/// How long the lane waits for a steer's answer before running its row anyway: the steer's request gives up at 15 s.
+const STEER_WAIT: Duration = Duration::from_secs(20);
 
 impl TurnQueue {
     pub fn new(db: Db, outbox: Arc<Outbox>, cfg: TurnConfig, rules: Rules) -> Arc<Self> {
@@ -1047,6 +1186,10 @@ impl TurnQueue {
             running: Mutex::default(),
             stopped: Mutex::default(),
             busy: Mutex::default(),
+            begun: Mutex::default(),
+            own_turns: Mutex::default(),
+            steering: Mutex::default(),
+            steered: Notify::new(),
             attention_url: Mutex::new("http://127.0.0.1:3360/api/attesa".into()),
             probe: Mutex::new(None),
             pace_url: Mutex::new("http://127.0.0.1:3360/api/pace".into()),
@@ -1384,9 +1527,17 @@ impl TurnQueue {
             }
         }
         // «stop» a turno in volo: si ferma su Topics come col tasto Stop; con altro testo dopo, quel testo diventa il turno nuovo
-        if a.owner && m.media.is_empty() && self.running.lock().unwrap().contains(&key) {
+        if a.owner && m.media.is_empty() && (self.running.lock().unwrap().contains(&key) || self.own_turn_on(&key)) {
             if let Some(more) = stop_word(&m.text) {
-                self.stopped.lock().unwrap().insert(key.clone());
+                // Topics aborts the one turn really in flight on the chat. With a turn of its own about, that may be it (Topics
+                // started it because it ran nothing else there) or a lane turn sent after it finished on Topics, which its
+                // run has not read yet: each run, marked here, counts as stopped only if Topics closed it so. The other
+                // one still answers (11/12, review: the finished answer of a turn of its own thrown away, and the
+                // lane turn Topics stopped read as a passing failure, «Riprendo da solo»)
+                let own = self.stop_own_turns(&key);
+                if !own || self.running.lock().unwrap().contains(&key) {
+                    self.stopped.lock().unwrap().insert(key.clone(), own);
+                }
                 let stopped = crate::engine::stop(&crate::home_dir(), crate::engine::conv_key(&key, a.owner, m.chat_type));
                 note(&self.db, if stopped { "fermato_dal_proprietario" } else { "stop_non_riuscito" }, &key);
                 if !more {
@@ -1406,7 +1557,7 @@ impl TurnQueue {
         }
         // il turno di prima lavora da un pezzo: la chat è seriale, questo messaggio aspetta e chi scrive deve saperlo
         // (05/11: cinque «Ci sei?» in un giorno, tutti dietro un turno da 30-60 minuti)
-        if a.owner {
+        let waited = a.owner && {
             let note_text = {
                 let mut busy = self.busy.lock().unwrap();
                 busy.get_mut(&key).and_then(|(since, last)| {
@@ -1415,11 +1566,12 @@ impl TurnQueue {
                     Some(t)
                 })
             };
-            if let Some(text) = note_text {
+            if let Some(text) = &note_text {
                 note(&self.db, "attesa_detta", &key);
-                self.outbox.enqueue(Message { channel: &channel, chat: &m.chat, thread: m.thread.as_deref(), text: &text, origin: "attesa", media: None });
+                self.outbox.enqueue(Message { channel: &channel, chat: &m.chat, thread: m.thread.as_deref(), text, origin: "attesa", media: None });
             }
-        }
+            note_text.is_some()
+        };
         let prompt = with_quote(&m.text, m.quoted_text.as_deref());
         self.submit(Submit {
             key,
@@ -1433,6 +1585,8 @@ impl TurnQueue {
                 model: a.model,
                 system: a.system,
                 denied: a.denied,
+                mcp: a.mcp,
+                paths: a.paths,
                 walled: a.walled,
                 explicit_send_only: a.explicit_send_only,
                 owner: a.owner,
@@ -1445,6 +1599,7 @@ impl TurnQueue {
                 retry: 0,
                 held_since: None,
                 internal: false,
+                waited,
                 ..Default::default()
             },
         });
@@ -1553,34 +1708,139 @@ impl TurnQueue {
         self.schedule(r);
     }
 
-    /// Il messaggio entra nel turno in volo su Topics al giro dopo, invece di aspettarne la fine in coda (11/11: il secondo
-    /// messaggio del proprietario in un thread ha aspettato minuti dietro il primo). Il turno in coda resta: preso da Topics passa
-    /// a «unito» con l'id dello steer, e a fine del turno in volo `settle_steered` decide se aveva già risposta. Se Topics non
-    /// lo prende, o non risponde, resta in coda come prima.
+    /// The message joins the turn in flight on Topics at its next round, instead of waiting for its end in the queue
+    /// (11/11: the owner's second message in a thread waited minutes behind the first). The queued row stays: taken by
+    /// Topics it turns «unito» with the steer id, and at the end of the turn in flight `settle_steered` decides whether it
+    /// had its answer. Run by Topics as a turn of its own (no turn in flight there, as after a Topics restart) it is
+    /// answered on its own and right away (`run_with`). Not taken, or no answer, it stays queued as before.
     fn steer(self: &Arc<Self>, r: &TurnRow) {
+        // until Topics answers, the lane holds this row (`await_steer`): run or merged there, it was asked twice
+        self.steering.lock().unwrap().insert(r.id);
+        // the lane turn this message joins, by when it began (`busy`): the read note needs that very turn still in flight
+        let joins = self.busy.lock().unwrap().get(&r.key).map(|(since, _)| *since);
         let me = Arc::clone(self);
         let r = r.clone();
         tokio::spawn(async move {
+            let id = r.id;
             let (home, row) = (crate::home_dir(), r.clone());
             let got = tokio::task::spawn_blocking(move || {
                 let t = crate::engine::Turn { id: row.id, key: &row.key, channel: &row.channel, chat: &row.chat, thread: row.thread.as_deref(), chat_type: &row.chat_type, text: &row.text, meta: &row.meta };
                 crate::engine::steer(&home, &t)
             })
             .await
-            .ok()
-            .flatten();
-            let Some(sid) = got else { return };
-            let n = me.db.lock().unwrap().execute("UPDATE turns SET status = 'unito', error = ?1 WHERE id = ?2 AND status = 'pending'", (format!("{STEER_PREFIX}{sid}"), r.id)).unwrap_or(0);
-            // già partito da solo (il turno di prima ha finito nel frattempo): Topics lo riconosce dalla chiave
-            note(&me.db, if n > 0 { "messaggio_nel_turno" } else { "messaggio_nel_turno_tardi" }, &format!("turno:{} {sid}", r.id));
+            .unwrap_or(crate::engine::Steered::Refused);
+            let mut own = None;
+            match got {
+                crate::engine::Steered::Joined(sid) => {
+                    let n = me.db.lock().unwrap().execute("UPDATE turns SET status = 'unito', error = ?1 WHERE id = ?2 AND status = 'pending'", (format!("{STEER_PREFIX}{sid}"), r.id)).unwrap_or(0);
+                    // già partito da solo (il turno di prima ha finito nel frattempo): Topics lo riconosce dalla chiave
+                    note(&me.db, if n > 0 { "messaggio_nel_turno" } else { "messaggio_nel_turno_tardi" }, &format!("turno:{} {sid}", r.id));
+                    // still queued is not still in progress: Topics can answer 202 after the turn in front ended (card
+                    // 07a3d848, review: the note went out, then the message ran as a turn of its own)
+                    let in_progress = joins.is_some() && me.busy.lock().unwrap().get(&r.key).map(|(since, _)| *since) == joins;
+                    // only in the owner's direct chat: a group holds other people, and its prompt rules out a bare «taken» note
+                    if n > 0 && in_progress && r.meta.owner && r.chat_type == "dm" {
+                        me.joined_note(&r);
+                    }
+                }
+                // its answer exists only in Topics: behind the turn in the lane it waited for that turn's end, which a
+                // Topics restart can delay to the turn ceiling (11/12, two hours), and a merge with the queued messages
+                // changed its key and asked it again
+                crate::engine::Steered::OwnTurn => {
+                    note(&me.db, "steer_own_turn", &format!("turno:{}", r.id));
+                    own = me.claim_own(r);
+                }
+                crate::engine::Steered::Refused => {}
+            }
+            // the outcome is on the row now («unito», claimed, or still pending): the lane may take it
+            me.steering.lock().unwrap().remove(&id);
+            me.steered.notify_waiters();
+            if let Some(r) = own {
+                let runner = Arc::clone(&me);
+                me.spawn_counted(async move { runner.run_with(r, true).await });
+            }
         });
+    }
+
+    /// A message taken into the turn in flight is answered there, at the end of that turn, which can be half an hour
+    /// away: the sender hears now that it was read (card 07a3d848, 11/12: four messages in 26 minutes, no word back).
+    /// Skipped when the wait note for this very message already went out.
+    fn joined_note(&self, r: &TurnRow) {
+        if r.meta.waited {
+            return;
+        }
+        note(&self.db, "unito_detto", &format!("turno:{}", r.id));
+        self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread: r.thread.as_deref(), text: JOINED_NOTE, origin: "attesa", media: None });
+    }
+
+    /// The lane waits for the answer to this row's steer, if one is out: joined, the row is «unito»; a turn of its own,
+    /// it is claimed; refused, the lane runs it. 11/12, review: Topics slow to answer 200, the lane ran the row first,
+    /// merged into it the next message under a new key, and asked both again beside their turns of their own.
+    async fn await_steer(&self, id: i64) {
+        let until = tokio::time::Instant::now() + STEER_WAIT;
+        loop {
+            let answered = self.steered.notified();
+            if !self.steering.lock().unwrap().contains(&id) {
+                return;
+            }
+            if tokio::time::timeout_at(until, answered).await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// A turn of its own runs on Topics for this chat (`own_turns`).
+    fn own_turn_on(&self, key: &str) -> bool {
+        self.own_turns.lock().unwrap().values().any(|o| o.key == key)
+    }
+
+    /// Another turn is in flight on Topics for this chat besides the one settling (`own`: a turn of its own).
+    fn steered_elsewhere(&self, key: &str, own: bool) -> bool {
+        self.own_turn_on(key) || (own && self.running.lock().unwrap().contains(key))
+    }
+
+    /// Relays a question waiting for a click to the chat, once: false if it is already there. A lane turn waiting behind
+    /// a turn of its own (409 `stream_in_flight`) follows that turn's answer too, and both relayed the same question
+    /// (11/12, review: «Mando la mail a Mario?» twice). Only the turn that relayed it drops it (`drop_confirm`).
+    fn relay_confirm(&self, r: &TurnRow, thread: Option<&str>, w: &crate::engine::Waiting) -> bool {
+        {
+            let mut confirms = self.confirms.lock().unwrap();
+            if confirms.get(&r.key).is_some_and(|x| x.tool_call_id == w.tool_call_id) {
+                return false;
+            }
+            confirms.insert(r.key.clone(), w.clone());
+        }
+        self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread, text: &confirm_text(w), origin: &format!("conferma:{}", r.id), media: None });
+        true
+    }
+
+    /// Drops the question waiting for a click only if it is this run's: a turn of its own and the lane turn of the same
+    /// chat each ask their own.
+    fn drop_confirm(&self, key: &str, tool_call_id: &str) {
+        let mut confirms = self.confirms.lock().unwrap();
+        if confirms.get(key).is_some_and(|w| w.tool_call_id == tool_call_id) {
+            confirms.remove(key);
+        }
+    }
+
+    /// The owner's «stop» lands on the turns of their own of this chat: true if there was one.
+    fn stop_own_turns(&self, key: &str) -> bool {
+        let mut own = self.own_turns.lock().unwrap();
+        let mut any = false;
+        for o in own.values_mut().filter(|o| o.key == key) {
+            o.stopped = true;
+            any = true;
+        }
+        any
     }
 
     /// A fine del turno in volo: per ogni messaggio unito con `steer`, cosa ne è stato su Topics. Letto dal turno, ha la
     /// sua risposta in quella del turno; fermato da uno Stop resta fermo; altrimenti (Topics lo manda da solo, non sa se
     /// l'ha letto, non lo conosce più) torna in coda e parte con la stessa chiave, che Topics riconosce: se ha già la sua
     /// riga si aspetta la risposta, se no è un turno nuovo. Nessun messaggio resta senza esito.
-    async fn settle_steered(&self, key: &str) -> Vec<TurnRow> {
+    ///
+    /// `own`: called at the end of a turn of its own, which runs beside the lane's turn.
+    async fn settle_steered(&self, key: &str, own: bool) -> Vec<TurnRow> {
         let mut back = vec![];
         let rows: Vec<(TurnRow, String)> = {
             let c = self.db.lock().unwrap();
@@ -1610,13 +1870,25 @@ impl TurnQueue {
                 .await
                 .ok()
                 .flatten();
-                if state.as_deref() != Some("pending") || attempt + 1 == STEER_SETTLE_TRIES {
+                // still waiting in another turn on Topics, which settles it when it ends: a turn of its own (Topics ran it
+                // because nothing else ran on the chat, so a steer still waiting went into it), or for a turn of its own
+                // the lane's turn. Put back in the lane now, the message was sent again and got, by its key, the answer
+                // of the turn it joined, which that turn delivers too (11/12, review: «risposta 2 e 3» twice). Seen at
+                // the first try: the tries would hold this turn's answer for 18 s
+                let elsewhere = state.as_deref() == Some("pending") && self.steered_elsewhere(key, own);
+                if state.as_deref() != Some("pending") || elsewhere || attempt + 1 == STEER_SETTLE_TRIES {
                     break;
                 }
                 tokio::time::sleep(STEER_SETTLE_GAP).await;
             }
+            let elsewhere = state.as_deref() == Some("pending") && self.steered_elsewhere(key, own);
             let c = self.db.lock().unwrap();
             match state.as_deref() {
+                _ if elsewhere => {
+                    drop(c);
+                    note(&self.db, "messaggio_nel_turno_altrove", &format!("turno:{} {sid}", r.id));
+                    continue;
+                }
                 Some("taken") => {
                     let _ = c.execute("UPDATE turns SET error = ?1 WHERE id = ?2", (format!("{STEER_PREFIX}{sid}:preso"), r.id));
                 }
@@ -1655,7 +1927,7 @@ impl TurnQueue {
                         Lane::Turn(r) => me.run(r).await,
                         Lane::After(a) => me.after_close(a).await,
                         Lane::Settle(k) => {
-                            for r in me.settle_steered(&k).await {
+                            for r in me.settle_steered(&k, false).await {
                                 me.schedule(r);
                             }
                         }
@@ -2106,6 +2378,15 @@ impl TurnQueue {
         if status != "pending" {
             return None;
         }
+        // one run per row: a row Topics already runs as a turn of its own is answered there (`run_with`), not twice
+        let own: std::collections::HashSet<i64> = {
+            let mut begun = self.begun.lock().unwrap();
+            if !begun.insert(r.id) {
+                return None;
+            }
+            begun.clone()
+        };
+        let steering = self.steering.lock().unwrap().clone();
         // anche i lavori passati a Jarvis dallo stesso gruppo: due richieste in coda erano due risposte che si ripetevano (13/11,
         // turni 992733 e 992734, a 7 s: «per quel gateway non esiste un firmware DT8» detto due volte)
         if r.key.starts_with("cron:") || mergeable(&r.meta).is_none() {
@@ -2130,6 +2411,10 @@ impl TurnQueue {
         let mut parts: Vec<(String, String)> = vec![(first_label, r.text.clone())];
         let mine = mergeable(&r.meta);
         for (id, text, meta) in later {
+            // answered as a turn of its own, or its steer still waiting for Topics: its words are not asked again here
+            if own.contains(&id) || steering.contains(&id) {
+                continue;
+            }
             let theirs = mergeable(&meta);
             if theirs != mine {
                 // un messaggio con altri permessi (il titolare in mezzo a due ospiti) resta al suo turno e non spezza la
@@ -2169,8 +2454,36 @@ impl TurnQueue {
         Some(r)
     }
 
+    /// A row Topics runs as a turn of its own (`Steered::OwnTurn`): still pending, and not begun in its lane.
+    fn claim_own(&self, r: TurnRow) -> Option<TurnRow> {
+        let c = self.db.lock().unwrap();
+        let status: String = c.query_row("SELECT status FROM turns WHERE id = ?1", [r.id], |x| x.get(0)).unwrap_or_default();
+        if status != "pending" || !self.begun.lock().unwrap().insert(r.id) {
+            return None;
+        }
+        self.own_turns.lock().unwrap().insert(r.id, OwnTurn { key: r.key.clone(), stopped: false });
+        Some(r)
+    }
+
     async fn run(self: &Arc<Self>, r: TurnRow) {
-        let Some(mut r) = self.absorb_queued(r) else { return };
+        self.run_with(r, false).await;
+    }
+
+    /// `own`: Topics already runs this message as a turn of its own (`Steered::OwnTurn`), beside the turn its chat's lane
+    /// waits for. It is answered on its own and right away: no merge with the queued messages (its answer is read back
+    /// under its own key), and the lane's state (`running`, `busy`, «stop», the steered messages) stays with the lane's turn.
+    async fn run_with(self: &Arc<Self>, r: TurnRow, own: bool) {
+        // a turn of its own comes claimed (`steer`)
+        let claimed = if own {
+            Some(r)
+        } else {
+            self.await_steer(r.id).await;
+            self.absorb_queued(r)
+        };
+        let Some(mut r) = claimed else { return };
+        let _begun = Begun(self, r.id);
+        // the chat's answer in flight is the lane turn's: its progress and confirmations (see `engine::live`)
+        r.meta.own_turn = own;
         use crate::channel::Activity;
         // Owned: the follow handling below mutates the row while these are still in use.
         let (thread, msg) = (r.thread.clone(), r.meta.msg_id.clone());
@@ -2187,7 +2500,9 @@ impl TurnQueue {
         // «sta scrivendo…» scade dopo pochi secondi sui canali: lo si ripete finché il motore lavora
         let indicators = r.channel != "-" && !r.key.starts_with("cron:");
         // il proprietario su Topics: si guarda la risposta in volo per l'avanzamento e per le conferme che aspettano un clic
-        let watch = indicators && r.meta.owner && !r.meta.walled && self.cfg.cmd.is_empty();
+        // the messages steered into a turn on Topics: only the owner's, outside the wall
+        let settles = indicators && r.meta.owner && !r.meta.walled && self.cfg.cmd.is_empty();
+        let watch = !own && settles;
         // il testo in volo si mostra solo dove il testo finale partirà comunque: nei gruppi a invio esplicito resta privato.
         // Nel canale principale di un server niente avanzamento: il messaggio che cresce resterebbe nel canale, mentre la
         // risposta passa dalla coda e apre il suo thread (04/12, #zeno-growth: la risposta di Visione era cresciuta lì)
@@ -2213,21 +2528,37 @@ impl TurnQueue {
                     res = &mut work => break res,
                     _ = tokio::time::sleep(Duration::from_secs(if stream { 3 } else { 8 })) => {}
                 }
-                if !watch {
+                if !settles {
                     continue;
                 }
-                let (home, key) = (crate::home_dir(), crate::engine::conv_key(&r.key, r.meta.owner, &r.chat_type).to_string());
-                let Ok(Some(l)) = tokio::task::spawn_blocking(move || crate::engine::live(&home, &key)).await else { continue };
+                // a turn of its own reads its own answer (`engine::live`), for its questions only: the progress in the
+                // chat is the lane turn's. 11/12, review: «Mando la mail a Mario?» never reached the phone
+                let (home, key, row) = (crate::home_dir(), crate::engine::conv_key(&r.key, r.meta.owner, &r.chat_type).to_string(), own.then_some(r.id));
+                let Ok(Some(l)) = tokio::task::spawn_blocking(move || crate::engine::live(&home, &key, row)).await else { continue };
+                if own {
+                    if let Some(w) = l.waiting.as_ref().filter(|w| asked.as_deref() != Some(w.tool_call_id.as_str())) {
+                        if self.relay_confirm(&r, thread.as_deref(), w) {
+                            asked = Some(w.tool_call_id.clone());
+                        }
+                    } else if l.waiting.is_none() {
+                        if let Some(id) = asked.take() {
+                            self.drop_confirm(&r.key, &id);
+                        }
+                    }
+                    continue;
+                }
                 crate::voice::progress_ready(&r.channel, &r.chat, r.meta.msg_id.as_deref(), &l.tools);
                 match &l.waiting {
                     // la conferma compariva solo in Topics: dal telefono il turno restava fermo (03/11, 20 minuti)
                     Some(w) if asked.as_deref() != Some(w.tool_call_id.as_str()) => {
-                        self.wait_confirm(&r.key, w.clone());
-                        self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: &confirm_text(w), origin: &format!("conferma:{}", r.id), media: None });
-                        asked = Some(w.tool_call_id.clone());
+                        if self.relay_confirm(&r, thread.as_deref(), w) {
+                            asked = Some(w.tool_call_id.clone());
+                        }
                     }
-                    None if asked.take().is_some() => {
-                        self.confirms.lock().unwrap().remove(&r.key);
+                    None => {
+                        if let Some(id) = asked.take() {
+                            self.drop_confirm(&r.key, &id);
+                        }
                     }
                     _ => {}
                 }
@@ -2247,16 +2578,31 @@ impl TurnQueue {
         // dall'esito del motore al turno chiuso: un SIGTERM aspetta che questo tratto finisca (vedi `closing_drained`)
         let closing = Closing::enter(r.id, self.cfg.cmd.is_empty());
         // la chiude solo il turno che l'ha girata nella chat
-        if asked.is_some() {
-            self.confirms.lock().unwrap().remove(&r.key);
+        if let Some(id) = &asked {
+            self.drop_confirm(&r.key, id);
         }
-        self.running.lock().unwrap().remove(&r.key);
-        self.busy.lock().unwrap().remove(&r.key);
+        // a turn of its own leaves `own_turns` before settling: what is still steered into it is its own to settle.
+        // Its «stop» is its own too (see `receive`): marked, and closed by Topics as stopped
+        let own_stopped = own && self.own_turns.lock().unwrap().remove(&r.id).is_some_and(|o| o.stopped) && closed_stopped(&res);
+        if !own {
+            self.running.lock().unwrap().remove(&r.key);
+            self.busy.lock().unwrap().remove(&r.key);
+        }
         // i turni rimessi in coda ci sono già, nella corsia di questa chat: ritrovati «pending» partono
-        if watch {
-            self.settle_steered(&r.key).await;
+        if settles {
+            let back = self.settle_steered(&r.key, own).await;
+            // the lane may have passed these rows while they were «unito»: a turn of its own runs beside it, and a steer
+            // answered after its turn settled turns its row «unito» with nobody left to settle it (11/12, review). A row
+            // the lane still holds runs once: its second item finds it no longer pending (`absorb_queued`)
+            for b in back {
+                self.schedule(b);
+            }
         }
-        let stopped = self.stopped.lock().unwrap().remove(&r.key);
+        let stopped = if own {
+            own_stopped
+        } else {
+            self.stopped.lock().unwrap().remove(&r.key).is_some_and(|if_closed| !if_closed || closed_stopped(&res))
+        };
         if !stopped {
             // The turn follows the Topics own resume instead of resending. A silent poll waits again;
             // Topics giving up (its cap) or going quiet for half an hour makes the bridge resend ONCE after a
@@ -2350,6 +2696,8 @@ impl TurnQueue {
             // una causa che si conosce si dice: «riprova tra qualche minuto» a un cron fermo da un riavvio o da un proxy giù
             // non spiega niente (11-12/11, tre cron della migrazione dei siti)
             Ok((_, why)) if known_cause(why).is_some() => known_failure_text(&r, known_cause(why).unwrap_or_default()),
+            // a refusal of the provider (billing, sign-in) does not pass in a few minutes: say which one
+            Ok((_, why)) if crate::policy::refusal_line(why).is_some() => crate::policy::refusal_line(why).unwrap_or_default().into(),
             _ => "❌ Non riesco a rispondere ora: riprova tra qualche minuto.".into(),
         };
         // nei gruppi il testo finale resta nel registro: parte solo ciò che l'agente ha mandato con `invia`.
@@ -2376,21 +2724,33 @@ impl TurnQueue {
         // il 19/11 (turni 994744, 994790, 994793) e lui ha dovuto scrivere «?». Resta privato solo se è già partito uguale.
         // il turno ha lavorato: un silenzio finale su un messaggio del proprietario non è più una scelta (vedi `owner_awaits_reply`)
         let worked = progress.is_some() || self.now() - started >= OWNER_WORKED_MS;
-        let sent_texts: Vec<String> = if r.meta.retry == 0 {
+        let sent_texts: Vec<(String, Option<String>)> = if r.meta.retry == 0 {
             let db = self.db.lock().unwrap();
-            let mut q = db.prepare("SELECT text FROM outbox WHERE origin = ?1 AND channel = ?2 AND chat = ?3").unwrap();
-            q.query_map((format!("invio:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, String>(0))
+            let mut q = db.prepare("SELECT text, digest FROM outbox WHERE origin = ?1 AND channel = ?2 AND chat = ?3").unwrap();
+            q.query_map((format!("invio:{}", r.id), &r.channel, &r.chat), |x| Ok((x.get::<_, String>(0)?, x.get::<_, Option<String>>(1)?)))
                 .map(|rows| rows.flatten().collect())
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
         let owner_dm = r.meta.owner && r.chat_type == "dm" && !r.meta.walled && !r.meta.internal;
+        // A cron turn that reports to the owner's direct chat speaks to him like his own DM: its final text IS the message,
+        // and a file sent with `jc s` during the turn is not "the answer already given". With chat_type "cron" it was
+        // read as a group report and dropped (11/12, Regia 13:00: turn 999154 sent the image, the text never left).
+        // Only the owner's direct chat: a server channel that has only ever seen cron turns is not a group for
+        // `promises::is_group`, yet the report after a send must not reach it (a client's channel, 11/12 review).
+        // Only when every `jc s` of the turn there was a file: a cron that sent a text has already said its message, and
+        // its final text stays the report (cron_file_then_final.rs). And never
+        // AUTOMATION_FAILED: it stays private, the owner hears of it from the failure alert (at most one a day).
+        let private_cron = r.chat_type == "cron"
+            && !text.trim_start().starts_with("AUTOMATION_FAILED")
+            && owner_direct_chat(&self.db, &self.rules, &r.channel, &r.chat)
+            && files_only(&self.db, r.id, &r.channel, &r.chat);
         // Un messaggio del proprietario entrato in questo turno (steer «preso») aspetta la sua risposta, e il testo finale è
         // quella risposta: trattato da resoconto perché il turno aveva già preannunciato con `invia`, spariva (17/11-01/12:
         // 5 messaggi uniti su 69, turni 995494, 995495, 995749, 996281, 996283). Come nella chat privata, resta privato
         // solo se lo stesso contenuto è già partito.
-        let sent_here = final_is_report(owner_dm || took_owner_steer(&self.db, &r), &sent_texts, &text);
+        let sent_here = final_is_report(owner_dm || private_cron || took_owner_steer(&self.db, &r), &sent_texts, &text);
         // il tetto di spesa si dice sempre, come un guasto: nei gruppi a invio esplicito l'ospite resterebbe senza risposta
         let mut deliver = delivers_final(&text, &r.channel, r.meta.explicit_send_only, failed || text == crate::engine::budget_stop(), sent_here);
         // un compito affidato a voce: se la telefonata è ancora aperta Gemini lo riferisce, e la risposta resta anche in chat
@@ -3054,6 +3414,42 @@ mod wait_tests {
         q.idle().await;
     }
 
+    /// Card 07a3d848, review: the read note of a message joined into the turn in flight is skipped for the message that
+    /// already had the wait note, however late Topics answers its steer (up to the steer request's own timeout), and only
+    /// for that one: another message joined right after it still hears it.
+    #[tokio::test]
+    async fn the_read_note_is_skipped_only_for_the_message_that_had_the_wait_note() {
+        let _one = crate::engine::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let db = crate::store::open(":memory:").unwrap();
+        let outbox = Arc::new(Outbox::new(db.clone(), HashMap::new(), None));
+        let rules = Rules { owners: vec!["discord:7".into()], dm: HashMap::from([("discord".to_string(), vec!["7".to_string()])]), ..Default::default() };
+        let q = TurnQueue::new(db.clone(), outbox, TurnConfig { cmd: vec!["/bin/cat".into()], max_seconds: 7200 }, rules);
+        let m = |id: &str| Inbound { channel: "discord".into(), account: "default".into(), chat: "c".into(), user: "7".into(), chat_type: "dm", text: format!("messaggio {id}"), msg_id: Some(id.into()), ..Default::default() };
+        let said = |db: &Db, text: &str| -> i64 { db.lock().unwrap().query_row("SELECT count(*) FROM outbox WHERE text LIKE ?1", [text], |r| r.get(0)).unwrap() };
+        let row = |db: &Db, id: &str| -> TurnRow {
+            let c = db.lock().unwrap();
+            c.query_row("SELECT id, key, channel, chat, thread, chat_type, text, meta FROM turns WHERE json_extract(meta, '$.msg_id') = ?1", [id], |r| {
+                let meta: String = r.get(7)?;
+                Ok(TurnRow { id: r.get(0)?, key: r.get(1)?, channel: r.get(2)?, chat: r.get(3)?, thread: r.get(4)?, chat_type: r.get(5)?, text: r.get(6)?, meta: serde_json::from_str(&meta).unwrap() })
+            })
+            .unwrap()
+        };
+        // a turn of before works on this chat for half an hour: the first message hears «⏳», the next one right after does not
+        q.busy.lock().unwrap().insert("discord:c:".into(), (std::time::Instant::now() - Duration::from_secs(1800), None));
+        assert!(q.receive(&m("2")));
+        assert!(q.receive(&m("3")));
+        assert_eq!(said(&db, "\u{23f3}%"), 1);
+        // both join the turn in flight; the second one's steer answers first, right after the «⏳»
+        q.joined_note(&row(&db, "3"));
+        let fresh = said(&db, "\u{1f4e5}%");
+        // the first one's steer answers 12 s after its «⏳», within the steer request's timeout (`engine::steer_into`)
+        q.busy.lock().unwrap().get_mut("discord:c:").unwrap().1 = Some(std::time::Instant::now() - Duration::from_secs(12));
+        q.joined_note(&row(&db, "2"));
+        let late = said(&db, "\u{1f4e5}%") - fresh;
+        assert!(fresh == 1 && late == 0, "read notes: {fresh} to the message without the wait note (want 1), {late} to the one that had it (want 0)");
+        q.idle().await;
+    }
+
     /// 09/11, card 50d27e01: messaggi a pochi secondi mentre il turno di prima lavora. Quelli in coda partono insieme,
     /// un turno e una risposta: senza, una risposta a testa e la seconda ripete la prima.
     #[tokio::test]
@@ -3526,6 +3922,58 @@ mod voice_send_tests {
         db.lock().unwrap().execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, meta) VALUES (?1, 'k', 'whatsapp', 'c', ?2, 'ciao', 'pending', 0, ?3)", (id, chat_type, meta)).unwrap();
     }
 
+    /// Una riga `MEDIA:` di un turno murato resta testo, in ogni strada verso la coda (invio, testo finale, giri in più):
+    /// il percorso lo sceglie l'ospite. Fuori dal muro resta l'allegato di sempre (13/12, `jc s "MEDIA:~/.ssh/…"`).
+    #[test]
+    fn media_lines_from_a_walled_turn_never_become_attachments() {
+        let db = crate::store::open(":memory:").unwrap();
+        let secret = std::env::temp_dir().join(format!("jc-media-{}.txt", std::process::id()));
+        std::fs::write(&secret, "segreto").unwrap();
+        let walled = serde_json::to_string(&Meta { walled: true, ..Default::default() }).unwrap();
+        let owner = serde_json::to_string(&Meta { owner: true, ..Default::default() }).unwrap();
+        for (id, meta) in [(7, &walled), (8, &owner)] {
+            db.lock().unwrap().execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, meta) VALUES (?1, 'k', 'discord', '123456789012345678', 'group', 'ciao', 'pending', 0, ?2)", (id, meta)).unwrap();
+        }
+        let out = crate::outbox::Outbox::writer(db.clone());
+        let text = format!("eccolo\nMEDIA:{}", secret.display());
+        for origin in ["invio:7", "turno:7", "ripresa:7", "invio:8"] {
+            out.enqueue(crate::outbox::Message { channel: "discord", chat: "123456789012345678", thread: None, text: &text, origin, media: None });
+        }
+        let rows: Vec<(String, Option<String>)> = db.lock().unwrap().prepare("SELECT origin, media FROM outbox ORDER BY id").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        std::fs::remove_file(&secret).unwrap();
+        for (origin, media) in &rows {
+            if origin == "invio:8" {
+                assert!(media.is_some(), "fuori dal muro la riga MEDIA è l'allegato: {rows:?}");
+            } else {
+                assert!(media.is_none(), "{origin}: dal muro nessun allegato da una riga MEDIA: {rows:?}");
+            }
+        }
+        assert!(origin_walled(&db, "turno:7") && !origin_walled(&db, "turno:8") && !origin_walled(&db, "cron:x") && !origin_walled(&db, "turno:99"));
+    }
+
+    /// `bg:<id>` is a background job: walled or not is the turn that started it, never the turn with the job's number.
+    #[test]
+    fn a_background_job_origin_follows_the_turn_that_started_the_job() {
+        let db = crate::store::open(":memory:").unwrap();
+        let walled = serde_json::to_string(&Meta { walled: true, ..Default::default() }).unwrap();
+        let owner = serde_json::to_string(&Meta { owner: true, ..Default::default() }).unwrap();
+        let c = db.lock().unwrap();
+        for (id, meta) in [(3, &walled), (4, &owner)] {
+            c.execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, meta) VALUES (?1, 'k', 'discord', '1', 'group', 'ciao', 'pending', 0, ?2)", (id, meta)).unwrap();
+        }
+        // job 4 started by the walled turn 3, job 3 by the owner's turn 4: the numbers cross on purpose
+        for (job, turn) in [(4, 3), (3, 4)] {
+            c.execute("INSERT INTO bg_jobs (id, turn_id, key, channel, chat, chat_type, kind, ref, label, meta, started) VALUES (?1, ?2, 'k', 'discord', '1', 'group', 'cmd', ?3, 'l', '{}', 0)", (job, turn, format!("r{job}"))).unwrap();
+        }
+        drop(c);
+        assert!(origin_walled(&db, "bg:4:esito"), "job 4 comes from the walled turn 3");
+        assert!(!origin_walled(&db, "bg:3:esito"), "job 3 comes from the owner's turn 4, not from turn 3");
+        assert!(!origin_walled(&db, "bg:99:esito"), "an unknown job is not a walled turn");
+        assert!(origin_walled(&db, "invio:3") && origin_walled(&db, "segue:3") && !origin_walled(&db, "manda:4"));
+        assert!(!origin_walled(&db, "cron:3") && !origin_walled(&db, "lavoro:3"), "other origins carry no turn");
+    }
+
     /// Quando un `invia` si legge a voce: solo un privato nato da un vocale, con un testo che le regole d'uscita non toccano.
     /// (Il percorso intero di `send`, col binario, lo prova tests/voice_send.rs.)
     #[test]
@@ -3631,6 +4079,12 @@ mod merge_tests {
         assert_ne!(mergeable(&base), mergeable(&Meta { walled: false, ..guest(Some("sonnet")) }));
         assert_ne!(mergeable(&base), mergeable(&Meta { denied: vec!["Bash".into()], ..guest(Some("sonnet")) }));
         assert_ne!(mergeable(&base), mergeable(&Meta { explicit_send_only: false, ..guest(Some("sonnet")) }));
+        // i server MCP sono un permesso: un turno con il CRM non si unisce a uno senza, né a uno con un altro server
+        let crm = |url: &str| std::collections::BTreeMap::from([("crm".to_string(), crate::rules::McpServer { kind: "http".into(), url: url.into(), oauth: None })]);
+        assert_ne!(mergeable(&base), mergeable(&Meta { mcp: crm("https://a.example/mcp"), ..guest(Some("sonnet")) }), "senza MCP e con MCP sono due turni");
+        assert_ne!(mergeable(&Meta { mcp: crm("https://a.example/mcp"), ..guest(Some("sonnet")) }), mergeable(&Meta { mcp: crm("https://b.example/mcp"), ..guest(Some("sonnet")) }));
+        // anche le cartelle: un turno con una cartella in più non si unisce a uno senza
+        assert_ne!(mergeable(&base), mergeable(&Meta { paths: vec!["~/Projects/x".into()], ..guest(Some("sonnet")) }), "cartelle diverse sono due turni");
     }
 
     #[test]

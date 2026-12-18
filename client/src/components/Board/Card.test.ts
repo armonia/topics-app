@@ -32,7 +32,7 @@ describe('il corpo della colonna', () => {
     // Offscreen ids stay as lightweight sortable nodes, so keyboard and collision still have targets.
     const idsKey = src.slice(src.indexOf('const idsKey'), src.indexOf('\n', src.indexOf('const idsKey')));
     expect(idsKey).toContain('sortableRows');
-    expect(src).toContain('const sortableRows = virtualized ? tasks : slice.rows;');
+    expect(src).toContain('const sortableRows = virtualized ? [...readyTasks, ...waitingTasks] : slice.rows;');
     expect(virtualized).toContain('function SortablePlaceholder');
     expect(virtualized).toContain('visibleVirtualIds(rows, viewport.top');
   });
@@ -45,8 +45,9 @@ describe('il corpo della colonna', () => {
 
   test('il contatore in testa resta il TOTALE, non la fetta', () => {
     // Il numero accanto al nome della colonna risponde a «quanti ce ne sono»,
-    // non a «quanti se ne vedono».
-    expect(src).toContain('{tasks.length}');
+    // non a «quanti se ne vedono». Closed cards left on the server count too:
+    // the mounted proof is in taskTopicsRoutingChip.test.tsx.
+    expect(src).toContain('{tasks.length + unloaded}');
   });
 });
 

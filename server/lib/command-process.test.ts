@@ -38,11 +38,13 @@ describe("the shell a command runs in", () => {
     expect(commandArgv("true", "/x.exit", "/x.stop", "win32")).toBeNull();
   });
 
-  test("selects process groups with the native ps option", () => {
-    expect(commandArgv("true", "/x.exit", "/x.stop", "linux")?.[2]).toContain('ps -o pid=,ppid=,pgid= "-$$"');
-    expect(commandArgv("true", "/x.exit", "/x.stop", "darwin")?.[2]).toContain('ps -o pid=,ppid=,pgid= -g "$$"');
-    expect(commandArgv("true", "/x.exit", "/x.stop", "linux")?.[2]).toContain('"$_topics_pgid" = "$$"');
-    expect(commandArgv("true", "/x.exit", "/x.stop", "darwin")?.[2]).toContain('"$_topics_pgid" = "$$"');
+  test("reads the whole process table once, shared, and keys on the leader's group", () => {
+    for (const platform of ["linux", "darwin"] as const) {
+      const script = commandArgv("true", "/x.exit", "/x.stop", platform)?.[2];
+      expect(script).toContain("ps -A -o pid=,ppid=,pgid=");
+      expect(script).toContain('"$_topics_pgid" = "$$"');
+      expect(script).toContain("topics-ps-snapshot-");
+    }
   });
 });
 

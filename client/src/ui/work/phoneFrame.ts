@@ -4,4 +4,4 @@
  * does not hand a percentage height down in every engine, so a screen that
  * keeps a bar pinned under its own scroll region states the height itself.
  */
-export const PHONE_FILL = 'h-[calc(100dvh-6.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]';
+export const PHONE_FILL = 'h-[calc(100dvh-6.5rem-var(--sat)-var(--sab))]';

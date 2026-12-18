@@ -27,6 +27,7 @@
  *
  * Screenshots for the delivery review go to ~/.topics/media/board-tabella.
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -74,8 +75,8 @@ async function createTask(request: Req, seed: Seed): Promise<string> {
 }
 
 async function openGlobalBoard(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
@@ -118,8 +119,11 @@ async function projectBeforeTitle(page: Page, key: string, withName: boolean) {
   const project = row.locator('[data-col="project"]');
   const title = row.locator('[data-col="title"]');
   await expect(project.locator("svg, img").first()).toBeVisible();
-  const [p, t] = [await project.boundingBox(), await title.boundingBox()];
-  expect(p && t && p.x + p.width <= t.x + 1, `project cell left of the title in row ${key}`).toBe(true);
+  // Polled: after a viewport change the phone shell remounts the board, and a single read can land on the row before it is laid out.
+  await expect.poll(async () => {
+    const [p, t] = [await project.boundingBox(), await title.boundingBox()];
+    return Boolean(p && t && t.width > 0 && p.x + p.width <= t.x + 1);
+  }, { message: `project cell left of the title in row ${key}` }).toBe(true);
   const name = project.getByText(/^(sito-vetrina|app-mobile)$/);
   if (withName) await expect(name).toBeVisible();
   else await expect(name).toBeHidden();
@@ -261,7 +265,7 @@ test.describe("Board — vista Tabella", () => {
     await page.setViewportSize({ width: 375, height: 800 });
     await projectBeforeTitle(page, "review", false);
     const title = rowOf(page, "review").locator('[data-col="title"]');
-    expect((await title.boundingBox())?.width ?? 0).toBeGreaterThan(100);
+    await expect.poll(async () => (await title.boundingBox())?.width ?? 0).toBeGreaterThan(100);
 
     // Wide: the extra columns (project, owner, priority, links) are drawn.
     await page.setViewportSize({ width: 1440, height: 900 });

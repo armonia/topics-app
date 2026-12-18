@@ -376,6 +376,16 @@ export interface ToolGrant {
   createdBySession: string | null;
 }
 
+/**
+ * One card an `ask_user_question` option names, as the panel shows it (card be52a064): the title
+ * only for a card of the chat's own board, so an option cannot read cards across boards.
+ */
+export interface ApprovableCardView {
+  taskId: string;
+  verdict: "approvable" | "not_found" | "not_in_review" | "other_project";
+  title?: string;
+}
+
 export interface AskUserQuestionItem {
   question: string;
   /** Short label, ≤ 12 chars by SDK convention. */
@@ -402,6 +412,12 @@ export interface AskUserQuestionItem {
      * onora la prima e ignora le altre — meglio un consiglio solo che tre.
      */
     recommended?: boolean;
+    /**
+     * Board cards that picking this option approves (`ask_user_question`, card 0f97cbaa). The
+     * panel lists them under the option, title and link, before the click (card be52a064): a
+     * label like "Yes, go ahead" alone does not say what it approves.
+     */
+    approve_task_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -1110,7 +1126,9 @@ export type ContentBlock =
    * `attempt` is the consecutive continuation number for this goal (1 = the
    * first one), the same number the ceiling counts.
    */
-  | { kind: 'goal-nudge'; attempt: number }
+  /* `byPerson` marks a person's Retry of the nudge's words: drawn the same
+   * way, but the turn it opens is the person's, not a continuation (SUBAGENT-34). */
+  | { kind: 'goal-nudge'; attempt: number; byPerson?: true }
   /**
    * A user's `turn-end` hook asked for this turn (HOOKS-04).
    *
@@ -1125,7 +1143,13 @@ export type ContentBlock =
    * `attempt` is the consecutive hook continuation (1 = the first), the number
    * the ceiling of 3 counts.
    */
-  | { kind: 'hook-nudge'; attempt: number }
+  /* `byPerson` as on `goal-nudge`. */
+  | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
+   * it continues the turn before it, so it is told by this mark, never by its
+   * words. Not a machine row for the reader (no line of its own); `byPerson` as
+   * on `goal-nudge` (SUBAGENT-34). */
+  | { kind: 'tool-budget-resume'; byPerson?: true }
   /**
    * The auto-continuation stopped on its own, and says why.
    *
@@ -1193,24 +1217,38 @@ export type ContentBlock =
    * ids means the reader can draw those words once, as the comments they are,
    * instead of twice. Absent on a kickoff, which delivers nothing.
    */
-  | { kind: 'dispatched-envelope'; commentIds?: string[] }
+  /* `wake` is set on the row a card's outcome or a mail wait wrote: nobody is
+   * in front of that turn (SUBAGENT-33), never on a copy of it. */
+  | { kind: 'dispatched-envelope'; commentIds?: string[]; wake?: true }
   /**
    * THIS PERSON'S ROW WAS READ BY A TURN ALREADY RUNNING (steer, CHAT-QUEUE-08):
    * written when the turn of `into` took it, so it sits after that turn's row
    * though the model read it before the answer. The resume sweep does not take
    * it for an unanswered message, and the rebuilt history puts it back before
    * `into`. It draws nothing: the row is the person's bubble as any other.
+   * `byAgent`: an agent wrote it (`send_chat_message`), not a person; such a
+   * steer leaves a woken turn unattended across a restart (SUBAGENT-33).
    */
-  | { kind: 'steered'; into?: string }
+  | { kind: 'steered'; into?: string; byAgent?: true }
+  /**
+   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
+   * `send_to_agent`): a `user` row because that is the role a provider
+   * answers. The client draws it as a message, with its markdown, instead of
+   * the person's plain text (CHAT-AGENTMSG-01).
+   */
+  | { kind: 'agent-message' }
   /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
    * It is a `user` row because it wakes the agent, and the block is what makes
    * the chat draw a service line instead of the person's bubble. `exitCode` is
    * null when the process ended without recording one; `label` is the
-   * command's short label, the one the Processes panel shows.
+   * command's short label, the one the Processes panel shows. `wake`: the
+   * row IS the wake (written from the wake's own fields), not a copy a Retry
+   * or a resend carried over; only such a row opens an unattended turn
+   * (SUBAGENT-33).
    */
-  | { kind: 'process-exit'; processId: string; exitCode: number | null; label: string }
+  | { kind: 'process-exit'; processId: string; exitCode: number | null; label: string; wake?: true }
   /**
    * THIS ROW CARRIES THE RESULTS OF `spawn_agent` CHILDREN, not words anybody
    * typed (server/services/subagent-wake.ts). A `user` row when it wakes the
@@ -1218,9 +1256,10 @@ export type ContentBlock =
    * way the chat draws one card per result (SUBAGENT-12, SUBAGENT-16).
    * `shown`: the cards are already a row of the chat, written while a provider
    * hold kept the parent's turn back; this row is the late wake and draws one
-   * line, not the cards again.
+   * line, not the cards again. `wake`: as on `process-exit`, the row is the
+   * wake itself, not a copy of it.
    */
-  | { kind: 'subagent-result'; results: SubagentResultCard[]; shown?: true }
+  | { kind: 'subagent-result'; results: SubagentResultCard[]; shown?: true; wake?: true }
   /**
    * THIS ROW IS ONE OCCURRENCE'S TURN OF A SCHEDULED JOB
    * (server/schedule/agent-action.ts), not something a person typed. A `user`
@@ -1301,6 +1340,13 @@ export interface Topic {
    * nests the topic under that chat instead of listing it on its own.
    */
   subagentOf?: string;
+  /**
+   * The session key of the chat this one was MOVED under by hand (card
+   * 43ff321b), when it was not spawned there. It nests like `subagentOf` and
+   * its parent hears every turn it ends, but it stays a person's chat: none
+   * of the rules for spawned chats apply to it.
+   */
+  adoptedBy?: string;
   /**
    * ABSENT IN THE LIST. `GET /api/topics` omits it (255 KB across the topics of
    * this machine, for text no list draws) and `GET /api/topics/:id` carries it:
@@ -1393,6 +1439,12 @@ export interface Topic {
    */
   initialMessage?: string | null;
   /**
+   * Created for the person (POST /api/topics: a hand-off, a topic opened with
+   * its first message): the sidebar lists it under its project as a closed row
+   * even if it was never opened, until it is archived. Omitted when false.
+   */
+  listed?: boolean;
+  /**
    * CHAT-FORK-05: the chat this one was forked from, projected by the server
    * from `chat_forks`. Absent for a chat that is not a branch, so the list does
    * not grow for whoever never forks. `topicId` null = the original is gone;
@@ -1415,6 +1467,9 @@ export interface Topic {
 }
 
 /** First-class Project entity (Phase A · migration 016). */
+/** `github`: the board pushes the branch and opens the PR. `publish-script`: the project's own script publishes from local main. `none`: nothing to publish. */
+export type PublishMode = 'github' | 'publish-script' | 'none';
+
 export interface Project {
   id: string;
   name: string;
@@ -1435,6 +1490,8 @@ export interface Project {
   parentId?: string | null;
   /** On a child: `accorpa` shares the parent's board and sidebar entry, `separa` keeps its own. */
   mergeMode?: 'accorpa' | 'separa';
+  /** How the delivered branch is published; absent = `github`. */
+  publishMode?: PublishMode;
   createdAt: string;
   updatedAt: string;
 }
@@ -1492,11 +1549,21 @@ export interface Machine {
   /** Cards this node may run at once, as declared (1-8). `null` = the default of its kind. */
   slots: number | null;
   /** The Cloud Claude row only: sessions alive, the seats measured against the account and why they last changed. */
-  cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null } | null;
+  cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null; pace?: { account: string; usedPct: number; ratePerHour: number; allowedPerHour: number; resetsAtMs: number | null; over: boolean }[] } | null;
   /** Coding model ids the node last reported it can run (heartbeat probe); absent = not reported yet. */
   models?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
   freeMemoryMb?: number | null;
+  /** Free disk the node last reported, in GB (heartbeat probe); absent = not reported. Under the dispatch floor the node gets no cards. */
+  freeDiskGb?: number | null;
+  /** CPU busy % the node last reported (heartbeat probe); absent = not reported. Over the threshold the node takes no new card (MACHINE-35). */
+  cpuBusyPercent?: number | null;
+  /** The node's daemon declared the RAM+CPU report (`resourceReport: 1`); absent = an older daemon. */
+  resourceReport?: boolean | null;
+  /** The node's CPU gate after hysteresis (closes at 60%, reopens under 50%); absent = no reading. */
+  cpuClosed?: boolean | null;
+  /** When the older of the node's RAM and CPU readings arrived (epoch ms); absent = one of them missing. */
+  resourcesAtMs?: number | null;
   /** What the node last reported it can do (MACHINE-20): OS, tools on its PATH, secret NAMES. Absent = not reported. */
   capabilities?: { os: 'macos' | 'linux' | 'windows' | null; tools: string[]; secrets: string[] };
   createdAt: string;
@@ -1510,6 +1577,12 @@ export interface Machine {
  */
 export interface TopicsFilter {
   archived?: boolean;
+  /**
+   * The LIST shape, built by the SQL: no `systemPrompt` (only `hasSystemPrompt`,
+   * from the row header) and no `browserState`. A list asks for it so that
+   * dropping those two fields does not cost a per-row read of each prompt.
+   */
+  listShape?: boolean;
 }
 
 /** Corpo della risposta di `GET /api/topics`. */
@@ -1521,6 +1594,8 @@ export interface TopicsData {
    * parte della risposta, non del blob persistito.
    */
   workspaceProjects?: string[];
+  /** Linked worktree path -> its registered project (main checkout), for the topics' projectPaths. */
+  worktreeRoots?: Record<string, string>;
 }
 
 /** Per-topic unread state, as the `unread` table holds it (and `GET /api/unread` returns it). */

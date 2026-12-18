@@ -74,6 +74,8 @@ interface RemoteBrowserPanelProps {
    *  in the Electron native path — the OS-level overlay can't observe
    *  CSS display state on its own. Defaults to true for legacy callers. */
   isVisible?: boolean;
+  /** The surface was closed by the person but keeps the page alive: its media must stop. Native shell only. */
+  silenced?: boolean;
   /** Optional layout-side focus callback. When provided + this browser has
    *  a recorded spawner chat (browserSpawner registry), the toolbar shows a
    *  back-arrow that focuses the spawner topic pane. Undefined = no button. */
@@ -139,7 +141,7 @@ function writeShareMode(contextId: string, mode: ShareMode): void {
   } catch { /* private mode / no storage — in-memory state still drives the switch */ }
 }
 
-export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible: isVisibleProp = true, onFocusPanel, topics, onSelfFocus, hasFocus, projectPath }: RemoteBrowserPanelProps) {
+export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible: isVisibleProp = true, onFocusPanel, topics, onSelfFocus, hasFocus, projectPath, silenced }: RemoteBrowserPanelProps) {
   /**
    * TWO QUESTIONS, NOT ONE (NATIVEPARK-02).
    *
@@ -238,6 +240,7 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
         shareMode={mode}
         onToggleShare={onToggleShare}
         projectPath={projectPath}
+        silenced={silenced}
       />
     );
   }
@@ -282,10 +285,10 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
  * Every command is optional in the snapshot, so the sheet shows only what this
  * path actually wired and there are never dead buttons.
  */
-function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible = true, onFocusPanel, topics, onSelfFocus, hasFocus, shared, shareMode, onToggleShare, projectPath }: RemoteBrowserPanelProps) {
+function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible = true, onFocusPanel, topics, onSelfFocus, hasFocus, shared, shareMode, onToggleShare, projectPath, silenced }: RemoteBrowserPanelProps) {
   const tr = useT();
   const toast = useToast();
-  const browser = useTauriBrowser(contextId, initialUrl, isVisible, onSelfFocus, hasFocus ?? isVisible);
+  const browser = useTauriBrowser(contextId, initialUrl, isVisible, onSelfFocus, hasFocus ?? isVisible, silenced);
   const memoryReloadNotice = useNativePaneMemoryNotice(contextId);
   const noticeOriginUrl = useRef(browser.url || initialUrl || '');
   const dl = useBrowserDownloads(contextId, isVisible || browser.agentActive, browser.agentActive);

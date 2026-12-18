@@ -9,12 +9,13 @@
  *
  * Every entry here is a number read from the DOM at 390x844 with a finger:
  *
- *  MOBILE-CHROME-07  at the top the row is compact (44) past `--sat`, on scroll
- *                    it reveals itself whole (56); at rest the first row sits
+ *  MOBILE-CHROME-07  the row is 44 past `--sat` at rest and while scrolling
+ *                    (one size since 08/12); at rest the first row sits
  *                    one step under it; the sheet has
  *                    two levels and the Topics menu is reached from the root
  *  MOBILE-CHROME-08  first/last key with the low outer radius above 12px,
- *                    STEP between keys, ROOM above, glyphs centred (±1px)
+ *                    STEP between keys and under them, ROOM above,
+ *                    glyphs centred (±1px)
  *                    and the word below, outside the flow
  *  MOBILE-CHROME-09  the Search toggle keeps the step of the other keys
  *                    (edges and glyph centres, ±1px)
@@ -22,6 +23,8 @@
  *                    painted from y=0, and the content inside the safe area
  *  MOBILE-CHROME-11  "Waiting" is always enabled: with an empty queue it opens
  *                    the Now (the step with the queue stays CHAT-WAIT-04's, tried there)
+ *  MOBILE-CHROME-14  the Waiting sheet is never blank: loading while its chunk
+ *                    travels, an error with Retry when it fails, then the Now
  *  MOBILE-CHROME-12  tap on the pencil = new focused draft; long press
  *                    = the whole "+" menu, with no chat open
  *
@@ -29,7 +32,7 @@
  * `--screen-corner-radius`, `--sat`): that is why they live in CSS variables
  * instead of bare `env()` calls, `env()` cannot be overwritten.
  *
- * @covers MOBILE-CHROME-07, MOBILE-CHROME-08, MOBILE-CHROME-09, MOBILE-CHROME-10, MOBILE-CHROME-11, MOBILE-CHROME-12
+ * @covers MOBILE-CHROME-07, MOBILE-CHROME-08, MOBILE-CHROME-09, MOBILE-CHROME-10, MOBILE-CHROME-11, MOBILE-CHROME-12, MOBILE-CHROME-14
  */
 import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -37,7 +40,7 @@ import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
-import { COLUMN_GAP, MOBILE_SIDEBAR_HEADER_H_COMPACT } from "../../client/src/lib/selectionStyles";
+import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
@@ -52,6 +55,8 @@ const SCROLLER = `${COLUMN} .sidebar-column`;
 /** The home indicator band and the radius of a portrait iPhone. */
 const BAND = 34;
 const RADIUS = 55;
+/** The air between two keys, at the sides and, since 08/12, under the keys. */
+const STEP = 6;
 /** A notch to force: `--sat` at zero cannot tell "past the safe area" from "from y=0". */
 const NOTCH = 24;
 /** Enough rows to overflow at 844px on their own (see mobile-list-under-chrome). */
@@ -79,10 +84,11 @@ async function open(page: Page): Promise<void> {
     s.setProperty("--screen-corner-radius", `${radius}px`);
     window.dispatchEvent(new Event("resize"));
   }, [BAND, RADIUS] as const);
-  // The boxes grow by the band: that is expected, then wait for the row to settle.
+  // The boxes grow by the band, less the step of air they keep off the glass:
+  // that is expected, then wait for the row to settle.
   await expect
     .poll(() => page.evaluate((sel) => document.querySelector(`${sel} button`)?.getBoundingClientRect().height ?? 0, BAR))
-    .toBeGreaterThanOrEqual(44 + BAND - 1);
+    .toBeGreaterThanOrEqual(44 + BAND - STEP - 1);
   await waitForLayoutSettled(page, BAR);
 }
 
@@ -104,7 +110,7 @@ async function visibleMessages(page: Page): Promise<number> {
     }).length);
 }
 
-test("MOBILE-CHROME-07: compatta in cima, intera appena si scorre, prima riga sotto il titolo", async ({ page }) => {
+test("MOBILE-CHROME-07: una misura sola, ferma o scorrendo, prima riga sotto il titolo", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-07" });
   await open(page);
   await notch(page, NOTCH);
@@ -116,8 +122,6 @@ test("MOBILE-CHROME-07: compatta in cima, intera appena si scorre, prima riga so
     const rows = Array.from(sc.querySelectorAll<HTMLElement>('[role="treeitem"]'));
     const hr = header.getBoundingClientRect();
     return {
-      compact: header.getAttribute("data-compact"),
-      headerH: Math.round(hr.height),
       headerBottom: hr.bottom,
       padding: parseFloat(getComputedStyle(sc).paddingTop),
       firstTop: rows.length ? rows[0]!.getBoundingClientRect().top : null,
@@ -126,34 +130,25 @@ test("MOBILE-CHROME-07: compatta in cima, intera appena si scorre, prima riga so
     };
   });
 
-  // At the top: compact, past the notch, and the first row one step under it
-  // instead of behind its veil (mobile-sidebar-first-row.spec.ts, 27/11).
+  // The phone home has no title row: the list starts after the safe area and one column step.
   const top = await read();
-  expect(top.compact).toBe("true");
-  expect(top.headerH).toBe(MOBILE_SIDEBAR_HEADER_H_COMPACT);
-  expect(Math.abs(top.padding - (NOTCH + MOBILE_SIDEBAR_HEADER_H_COMPACT + COLUMN_GAP))).toBeLessThanOrEqual(1);
-  expect(Math.abs(top.firstTop! - (top.headerBottom + COLUMN_GAP))).toBeLessThanOrEqual(1);
+  expect(Math.abs(top.padding - (NOTCH + COLUMN_GAP))).toBeLessThanOrEqual(1);
   expect(top.overflow, "the list must overflow, or there is nothing to reveal on scroll").toBeGreaterThan(0);
 
-  // On scroll: the row reveals itself whole and the rows travel under it.
+  // On scroll, the rows still travel under the first child layer.
   await page.evaluate((sel) => { document.querySelector<HTMLElement>(sel)!.scrollTop = 120; }, SCROLLER);
-  await expect.poll(async () => (await read()).compact).toBe("false");
-  const scrolled = await read();
-  expect(scrolled.headerH).toBe(56);
-  expect(scrolled.behind, "no row travels behind the revealed header").toBe(true);
-
-  // And scrolling back to the top it turns compact again: the reveal is reversible.
-  await page.evaluate((sel) => { document.querySelector<HTMLElement>(sel)!.scrollTop = 0; }, SCROLLER);
-  await expect.poll(async () => (await read()).compact).toBe("true");
-  expect((await read()).headerH).toBe(44);
+  await expect.poll(async () => (await read()).behind, { message: "rows travel behind the header" }).toBe(true);
 });
 
 test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-07" });
   await open(page);
 
-  // The sheet opens at the root: identity, Topics entry, status.
-  await page.locator('[data-testid="sidebar-topics-menu"]').tap();
+  // Open the Profile door, then reach Topics from its home tools.
+  await page.locator('[data-testid="mobile-chrome-profile"]').tap();
+  const tools = page.locator('[data-testid="profile-home-tools"]');
+  await expect(tools).toBeVisible();
+  await tools.locator('[data-testid="sidebar-topics-menu"]').tap();
   const entry = page.locator('[data-testid="user-menu-topics-entry"]');
   await expect(entry).toBeVisible();
   await expect(page.locator('[data-testid="menu-system-status"]')).toBeVisible();
@@ -175,9 +170,10 @@ test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ 
 async function buttons(page: Page) {
   return page.evaluate(() => {
     const bar = document.querySelector('[data-testid="mobile-chrome-bar"]')!;
-    const barH = bar.getBoundingClientRect().height;
+    const barRect = bar.getBoundingClientRect();
     return {
-      barH,
+      barTop: barRect.top,
+      barBottom: barRect.bottom,
       doors: Array.from(bar.querySelectorAll<HTMLElement>("button")).map((b) => {
         const r = b.getBoundingClientRect();
         const g = (b.querySelector("svg") ?? b.querySelector<HTMLElement>(".rounded-full")) as Element;
@@ -190,7 +186,7 @@ async function buttons(page: Page) {
         const px = (v: string) => parseFloat(v) || 0;
         return {
           id: b.getAttribute("data-testid") ?? b.getAttribute("title"),
-          x: r.x, w: r.width, h: r.height,
+          x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom,
           cx: gr.left + gr.width / 2,
           dcx: gr.left + gr.width / 2 - (r.left + r.width / 2),
           dcy: gr.top + gr.height / 2 - (r.top + r.height / 2),
@@ -208,7 +204,7 @@ async function buttons(page: Page) {
 test("MOBILE-CHROME-08: raggi, aria e glifi al centro", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-08" });
   await open(page);
-  const { barH, doors } = await buttons(page);
+  const { barTop, barBottom, doors } = await buttons(page);
   expect(doors.length).toBe(5);
   const first = doors[0]!;
   const last = doors[doors.length - 1]!;
@@ -222,7 +218,15 @@ test("MOBILE-CHROME-08: raggi, aria e glifi al centro", async ({ page }) => {
     const gap = doors[i]!.x - (doors[i - 1]!.x + doors[i - 1]!.w);
     expect(Math.abs(gap - 6), `buco fra ${doors[i - 1]!.id} e ${doors[i]!.id}`).toBeLessThanOrEqual(1);
   }
-  expect(Math.abs(barH - first.h - 6)).toBeLessThanOrEqual(1);
+  expect(Math.abs(first.y - barTop - STEP), "aria sopra").toBeLessThanOrEqual(1);
+  // And one step under the keys too (08/12): no key sits flush on the bottom edge.
+  for (const d of doors) {
+    expect(Math.abs(barBottom - d.bottom - STEP), `${d.id} aria sotto`).toBeLessThanOrEqual(1);
+  }
+  // And the same step at the two sides (08/12): no button sits flush on the glass.
+  const vw = page.viewportSize()!.width;
+  expect(Math.abs(first.x - 6), "aria a sinistra").toBeLessThanOrEqual(1);
+  expect(Math.abs(vw - (last.x + last.w) - 6), "aria a destra").toBeLessThanOrEqual(1);
 
   // The glyph centred on both axes, the word below outside the flow
   // with measurable air between the glyph and the bottom of the key.
@@ -261,43 +265,51 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
   await expect(pal).toBeVisible();
   await waitForLayoutSettled(page, '[data-testid="command-palette"]');
 
-  const m = await page.evaluate(() => {
-    const root = document.querySelector("[data-testid=\"command-palette\"]") as HTMLElement;
-    const panel = root.children[0] as HTMLElement;
-    // The app background, read from the same variable that declares it.
-    const probe = document.createElement("div");
-    probe.style.background = "var(--bg)";
-    document.body.appendChild(probe);
-    const appBg = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    const input = root.querySelector("input")!;
-    // Every node crossing the screen must end above the indicator: the
-    // page keeps `--sab` of clearance at the bottom, not only `--sat` on top.
+  // The door sheet every bottom-bar door opens (DoorSheet), not a full-screen page.
+  const sheet = page.locator('[data-testid="command-palette-sheet"]');
+  await expect(sheet).toHaveAttribute("data-door-sheet", "");
+  const m = await sheet.evaluate((panel) => {
+    const input = panel.querySelector("input")!;
+    // Every node as SEEN must end above the indicator: a row scrolled past the
+    // body's edge is clipped by its scroller, so it counts only up to that edge.
+    const seenBottom = (el: Element): number => {
+      let bottom = el.getBoundingClientRect().bottom;
+      for (let a = el.parentElement; a && a !== panel.parentElement; a = a.parentElement) {
+        const o = getComputedStyle(a);
+        if (o.overflowY !== "visible" || o.overflowX !== "visible") bottom = Math.min(bottom, a.getBoundingClientRect().bottom - parseFloat(o.paddingBottom) - parseFloat(o.borderBottomWidth));
+      }
+      return bottom;
+    };
     let worst = 0;
     for (const el of Array.from(panel.querySelectorAll("*"))) {
       const r = (el as HTMLElement).getBoundingClientRect();
-      if (r.bottom > 0 && r.top < window.innerHeight) worst = Math.max(worst, r.bottom);
+      if (r.height > 0 && r.top < seenBottom(el)) worst = Math.max(worst, seenBottom(el));
     }
+    // The DS sheet surface, read from the same class that declares it: no other grey.
+    const probe = document.createElement("div");
+    probe.className = "glass-surface";
+    document.body.appendChild(probe);
+    const surfaceBg = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const r = panel.getBoundingClientRect();
     return {
-      panelTop: panel.getBoundingClientRect().top,
-      panelBg: getComputedStyle(panel).backgroundColor,
-      appBg,
-      paddingBottom: parseFloat(getComputedStyle(panel).paddingBottom),
-      inputTop: input.getBoundingClientRect().top,
-      worstBottom: worst,
-      vh: window.innerHeight,
+      panelTop: r.top, panelBottom: r.bottom, panelLeft: r.left, panelWidth: r.width,
+      panelBg: getComputedStyle(panel).backgroundColor, surfaceBg,
+      inputTop: input.getBoundingClientRect().top, worstBottom: worst, vh: window.innerHeight, vw: window.innerWidth,
     };
   });
-  // The background is the app's, painted from y=0: no seam at the notch.
-  expect(m.panelBg).toBe(m.appBg);
-  expect(m.panelTop).toBeLessThanOrEqual(1);
-  // And the content stays inside the safe area, top and bottom.
+  // The DS sheet surface, and the sheet's own geometry: 6px off the glass on three sides.
+  expect(m.panelBg).toBe(m.surfaceBg);
+  expect(Math.round(m.vh - m.panelBottom)).toBe(6);
+  expect(Math.round(m.panelLeft)).toBe(6);
+  expect(Math.round(m.panelWidth)).toBe(m.vw - 12);
+  // Inside the safe area, top and bottom.
+  expect(m.panelTop).toBeGreaterThanOrEqual(NOTCH);
   expect(m.inputTop).toBeGreaterThanOrEqual(NOTCH);
-  expect(m.paddingBottom).toBeGreaterThanOrEqual(BAND - 1);
   expect(m.worstBottom).toBeLessThanOrEqual(m.vh - BAND + 1);
 
-  // It is closed with the back button (the first on the page) and it is gone.
-  await pal.locator("button").first().tap();
+  // It is closed from the sheet's close button, and it is gone.
+  await sheet.getByTestId("door-sheet-close").tap();
   await expect(pal).toHaveCount(0);
 });
 
@@ -315,6 +327,32 @@ test("MOBILE-CHROME-11: a coda vuota «In attesa» apre il Now", async ({ page }
   // sits behind the veil and cannot be tapped again to close).
   await page.keyboard.press("Escape");
   await expect(page.locator('[data-testid="inbox-panel"]')).toHaveCount(0);
+});
+
+test("MOBILE-CHROME-14: «In attesa» non resta mai vuota", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-14" });
+  // The panel is a chunk of its own: every fetch of it is held, then
+  // dropped, until the test lets it through (the loader retries by itself
+  // under a fresh URL, so one dropped fetch is not enough to fail).
+  let pass = false;
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route(/InboxPanel[^/]*\.(js|tsx)(\?.*)?$/, async (route) => {
+    if (pass) { await route.continue(); return; }
+    await held;
+    if (pass) { await route.continue(); return; }
+    await route.abort();
+  });
+  await open(page);
+  await page.locator(WAITING).tap();
+  const sheet = page.locator('[data-testid="inbox-panel"]');
+  // Loading, said at once: an empty sheet here is the defect.
+  await expect(sheet.locator('[data-loading="true"]')).toBeVisible({ timeout: 1_000 });
+  release();
+  await expect(sheet.locator('[data-error="true"]')).toBeVisible();
+  pass = true;
+  await sheet.getByRole("button", { name: /Riprova|Retry/ }).tap();
+  await expect(page.locator('[data-testid="inbox-panel-now"]')).toBeVisible();
 });
 
 test("MOBILE-CHROME-12: tap sulla matita apre la bozza, senza menu", async ({ page, request }) => {

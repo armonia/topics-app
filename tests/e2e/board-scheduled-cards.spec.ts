@@ -4,6 +4,7 @@
  *
  * @covers KANBAN-95
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
@@ -28,15 +29,8 @@ async function openBoard(page: import("@playwright/test").Page) {
   if (await projects.count()) if (await projects.getAttribute("aria-expanded") === "false") await projects.click();
   await projectRow(page, /e2e-scheduled-cards/).click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const boardItem = page.getByTestId("pane-add-menu-kanban");
-  for (let i = await triggers.count() - 1; i >= 0; i--) {
-    const trigger = triggers.nth(i);
-    if (!(await trigger.isVisible().catch(() => false))) continue;
-    await trigger.click();
-    if (await boardItem.isVisible().catch(() => false)) { await boardItem.click(); break; }
-    await page.keyboard.press("Escape");
-  }
+  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
 

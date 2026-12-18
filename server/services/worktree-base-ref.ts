@@ -94,12 +94,30 @@ export async function fetchRemoteBase(
  * review (21/11). There the local main is the trunk.
  */
 export async function resolveLandingBase(run: GitRunner, repoPath: string, mainBranch: string): Promise<string> {
-  const { ref } = await fetchRemoteBase(run, repoPath, mainBranch);
-  if (!ref) return mainBranch;
+  return (await resolveLandingBaseFresh(run, repoPath, mainBranch)).ref;
+}
+
+/**
+ * `resolveLandingBase` plus whether the remote copy it returns is FRESH.
+ * `stale` = the fetch failed while the remote ref exists, so the base is the
+ * cached `origin/<main>`, possibly hours old. A land must not judge a branch
+ * against it: every range check (`base..branch`) would read the trunk commits
+ * this checkout never saw as the branch's own. On 13/12 a PC offline for an hour
+ * refused card eb9f1340 for "attribution" on a release bump of the CI bot that
+ * was already on origin/main, and sent the agent off to rewrite it.
+ */
+export async function resolveLandingBaseFresh(
+  run: GitRunner,
+  repoPath: string,
+  mainBranch: string,
+): Promise<{ ref: string; stale: boolean; fetchError: string }> {
+  const { ref, fetchError } = await fetchRemoteBase(run, repoPath, mainBranch);
+  if (!ref) return { ref: mainBranch, stale: false, fetchError };
   // `merge-base` exits 1 only when there is no common ancestor; any other
   // failure (a local main that does not exist) keeps the remote, as before.
   const common = await run(repoPath, ["merge-base", ref, mainBranch]);
-  return common.code === 1 ? mainBranch : ref;
+  if (common.code === 1) return { ref: mainBranch, stale: false, fetchError };
+  return { ref, stale: fetchError !== "", fetchError };
 }
 
 /**

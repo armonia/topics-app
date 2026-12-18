@@ -105,6 +105,7 @@ export function useTopics() {
   const archivedLoadRef = useRef<Promise<void> | null>(null);
   const archiveScheduledRef = useRef(false);
   const [workspaceProjects, setWorkspaceProjects] = useState<string[]>(getInitialWorkspaceProjects);
+  const [worktreeRoots, setWorktreeRoots] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -223,6 +224,7 @@ export function useTopics() {
       const vanished = knownRef.current.archived ? vanishedFrom(bucketsRef.current, data.topics) : [];
       setBuckets(prev => replaceLive(prev, data.topics));
       for (const id of vanished) void ensureTopic(id);
+      if (data.worktreeRoots) setWorktreeRoots(data.worktreeRoots);
       if (data.workspaceProjects) {
         setWorkspaceProjects(data.workspaceProjects);
         workspaceProjectsCacheWriter.write(() => JSON.stringify(data.workspaceProjects));
@@ -414,6 +416,7 @@ export function useTopics() {
   return {
     topics,
     workspaceProjects,
+    worktreeRoots,
     loading,
     error,
     loadTopics,

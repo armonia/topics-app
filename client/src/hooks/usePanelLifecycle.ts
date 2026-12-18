@@ -102,7 +102,7 @@ import type { SendMessageOptions } from '@/hooks/useChat';
 import { DEFAULT_TOPIC_ICON } from '../lib/topicIcons';
 import { primeWebNotificationPermission } from '../lib/shell/app';
 import { isTauri } from '../lib/shell';
-import { getBrowserContextFromPaneId } from '../state/pane/adapters/paneConfig';
+import { getBrowserContextFromPaneId, isArchivedChatBrowserPane } from '../state/pane/adapters/paneConfig';
 import { clearBrowserSpawner } from '../state/browserSpawner';
 import { addBrowserTombstone } from '../state/pane/adapters/closedTabRecord';
 import { tauriInvoke, currentWindowLabel } from '../lib/shell/tauri';
@@ -575,12 +575,23 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     const storeOrder = s.groups['group:default']?.paneIds ?? [];
     const changed = storeOrder.length !== openPanels.length || !storeOrder.every((id, i) => id === openPanels[i]);
     if (changed) {
+      // The focus goes first. This dispatch wakes Effect A synchronously, and
+      // Effect A raises `storeSyncInternalRef` for the rest of this commit, so
+      // Effect C below skips. When the same click changed the order AND the
+      // focus (the phone's project chat: `[projectPane]` plus its focus, the
+      // pane already registered so no OPEN_PANE plants it), Effect A resolved
+      // the focus against the store's STALE one, still in the order, and put
+      // it back: the drawer closed on the board, the chat never opened.
+      const focus = focusedPanelIdRef.current;
+      if (focus !== null && s.focusedPaneId !== focus && openPanels.includes(focus)) {
+        s.dispatch({ type: 'FOCUS_PANE', payload: { id: focus } });
+      }
       s.dispatch({
         type: 'REORDER_PANES',
         payload: { groupId: 'group:default', paneIds: openPanels },
       });
     }
-  }, [openPanels, isDetached]);
+  }, [openPanels, isDetached, focusedPanelIdRef]);
 
   // Effect C: React -> store focusedPanelId
   useEffect(() => {
@@ -712,6 +723,12 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // the outbound sync clears ui_state on the server too.
       const orphanTopicIdsToPurge: string[] = [];
       const validPanels = openPanels.filter(id => {
+        // An archived chat's browser tab restored from this window's saved
+        // store: drop it and purge it, so it is not synced back (TOPIC-PURGE-01).
+        if (isArchivedChatBrowserPane(id, topics)) {
+          if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
+          return false;
+        }
         if (isKnownPanePrefix(id)) return true;
         const topic = topics[id];
         if (!topic) {

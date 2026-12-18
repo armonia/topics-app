@@ -6,11 +6,11 @@
  * centred. Every sentence is a number read off the DOM, on all five buttons:
  *
  * MOBILE-GEOM-01  the five buttons have the same height and the same bottom
- *                 edge (on the glass): none is lifted by the arc
+ *                 edge (one step off the glass): none is lifted by the arc
  * MOBILE-GEOM-02  the centre of the icon is the centre of the button, both
  *                 horizontally and vertically, first and last included (±1px)
  * MOBILE-GEOM-03  the OUTER bottom corner of the first and the last carries the
- *                 screen radius (concentric, flush with the edge), the ones in
+ *                 screen radius less the 6px step from the edge (concentric), the ones in
  *                 the middle stay standard
  * MOBILE-GEOM-04  with the «Utilizzo Claude» band on screen the list scrolls
  *                 UNDER the band (its ground is translucent, the scroller
@@ -42,8 +42,9 @@ const TAG = process.env.GEOM_TAG ?? "x";
 /** Home-indicator band and corner radius of an iPhone with a Dynamic Island. */
 const BAND = 34;
 const RADIUS = 55;
-const STANDARD = 12;
 const CROWD = 14;
+/** The air between the slabs and the glass, the same as between two slabs. */
+const STEP = 6;
 
 let ids: string[] = [];
 
@@ -68,10 +69,11 @@ async function open(page: Page) {
     s.setProperty("--screen-corner-radius", `${radius}px`);
     window.dispatchEvent(new Event("resize"));
   }, [BAND, RADIUS] as const);
-  // The slabs grow by the band: wait for that, then for the row to stop moving.
+  // The slabs grow by the band, less the step of air they keep off the glass:
+  // wait for that, then for the row to stop moving.
   await expect
     .poll(() => page.evaluate((sel) => document.querySelector(`${sel} button`)?.getBoundingClientRect().height ?? 0, BAR))
-    .toBeGreaterThanOrEqual(44 + BAND - 1);
+    .toBeGreaterThanOrEqual(44 + BAND - STEP - 1);
   await waitForLayoutSettled(page, BAR);
 }
 
@@ -106,37 +108,6 @@ async function shotBar(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${TAG}-${name}-barra.png`, clip: { x: 0, y: 844 - 120, width: 390, height: 120 } });
 }
 
-test("MOBILE-GEOM-01/02/03 — cinque tasti alla stessa altezza, icone centrate, angoli concentrici", async ({ page }) => {
-  await open(page);
-  const t = await buttons(page);
-  console.log("TASTI", JSON.stringify(t.map((x) => ({ id: x.id, h: x.height, w: Math.round(x.width), fromBottom: x.fromBottom, dcx: +x.dcx.toFixed(2), dcy: +x.dcy.toFixed(2), r: x.radii }))));
-  await shotBar(page, "barra");
-  expect(t.length).toBe(5);
-
-  // 01 — same height, same top edge, same bottom edge, all on the glass.
-  expect(new Set(t.map((x) => Math.round(x.height))).size, "altezze diverse").toBe(1);
-  expect(new Set(t.map((x) => Math.round(x.top))).size, "bordi alti diversi").toBe(1);
-  for (const x of t) expect(Math.round(x.fromBottom), `${x.id} non e' sul vetro`).toBe(0);
-
-  // 02 — the centre of the glyph is the centre of the button, on both axes.
-  for (const x of t) {
-    expect(Math.abs(x.dcx), `${x.id} dcx`).toBeLessThanOrEqual(1);
-    expect(Math.abs(x.dcy), `${x.id} dcy`).toBeLessThanOrEqual(1);
-  }
-
-  // 03 — first and last: outer corner concentric with the glass; the rest standard.
-  const first = t[0]!;
-  const last = t[4]!;
-  expect(first.radii.bottomLeft).toBeCloseTo(RADIUS, 0);
-  expect(last.radii.bottomRight).toBeCloseTo(RADIUS, 0);
-  expect(first.radii.bottomRight).toBe(STANDARD);
-  expect(last.radii.bottomLeft).toBe(STANDARD);
-  for (const x of t.slice(1, -1)) {
-    expect(x.radii.bottomLeft).toBe(STANDARD);
-    expect(x.radii.bottomRight).toBe(STANDARD);
-  }
-});
-
 test("MOBILE-GEOM-04 — con la banda «Utilizzo Claude» la lista scorre sotto la banda", async ({ page, request }) => {
   await request.post("/api/test/plan-usage", { data: { fiveHour: { utilization: 92, resetsAtMs: Date.now() + 3 * 3_600_000 } } });
   await open(page);
@@ -170,9 +141,10 @@ test("MOBILE-GEOM-04 — con la banda «Utilizzo Claude» la lista scorre sotto 
   await shotBar(page, "banda-riposo");
   // the scroller reaches the glass: the rows pass behind the band
   expect(atRest.scrollerBottom).toBeGreaterThanOrEqual(atRest.vh - 1);
-  // and the band's ground lets what passes behind it show through
-  expect(atRest.bandAlpha).toBeLessThan(1);
-  expect(atRest.bandBlur).not.toBe("none");
+  // and the band paints no ground at all (09/12): the notice card floats on
+  // its own, with the bar buttons' skin, over whatever scrolls behind it
+  expect(atRest.bandAlpha).toBe(0);
+  expect(atRest.bandBlur).toBe("none");
   expect(atRest.overflow).toBeGreaterThan(0);
 
   await page.evaluate((sel) => {

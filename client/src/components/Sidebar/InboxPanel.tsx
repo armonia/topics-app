@@ -25,8 +25,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ChildWorkMeter } from '../Board/ChildWorkMeter';
+import { DoorSheetHeader } from '../Shared/DoorSheet';
+import { atTopAttrs } from '../../lib/doorSheet';
 import {
-  Bot, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
@@ -39,7 +41,7 @@ import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { rereadBellExtras } from '../../state/bellExtras';
 import { chatApi } from '../../lib/api';
 import { sendAttentionSeenItems } from '../../state/attention';
-import { markAllSeenItems, quietItemsOf, type InboxItem, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
+import { markAllSeenItems, quietItemsOf, type InboxItem, type InboxKind, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
 import { useActiveAgentRows } from '../../state/signals';
 import { useOutsideAgents } from '../../state/atWork';
 import { useAttentionRows } from '../../state/attention';
@@ -50,10 +52,15 @@ import type { HistoryFilter } from '../../lib/bellHistory';
 import { openDeepLinkInApp } from '../../lib/deepLinkEntry';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
+import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
 import { useSharedNow } from '../../state/useSharedNow';
 import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
 import { History } from './BellHistory';
 import { MailWaitsList } from '../MailWaits/MailWaitsList';
+import { EmptyState } from '../../ui/primitives/EmptyState';
+import { Button } from '../../ui/primitives/Button';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 
 const REASON_ICON: Record<string, LucideIcon> = {
   question: MessageCircleQuestion,
@@ -63,7 +70,10 @@ const REASON_ICON: Record<string, LucideIcon> = {
   parked: PauseCircle,
 };
 
-const KIND_ICON: Record<string, LucideIcon> = { chat: MessageSquare, terminal: TerminalSquare, card: SquareCheck };
+// Typed on InboxKind, not string: a kind missing here rendered an undefined
+// element type, and a scheduled job waiting in the bell crashed the whole app
+// on open (React #130), on the phone and on the desktop alike.
+const KIND_ICON: Record<InboxKind, LucideIcon> = { chat: MessageSquare, terminal: TerminalSquare, card: SquareCheck, job: CalendarClock };
 
 type Tab = 'now' | 'history';
 
@@ -87,8 +97,8 @@ const GROUP_CHIP: Record<BellGroupKey, string> = {
 
 /** The chips of the two groups that ask something carry their colour; the others are neutral. */
 const CHIP_TONE: Partial<Record<BellGroupKey, string>> = {
-  decide: `bg-amber-500/15 hover:bg-amber-500/25 ${WARNING_TEXT}`,
-  broken: `bg-red-500/15 hover:bg-red-500/25 ${DANGER_TEXT}`,
+  decide: STATUS_CHIP.wait,
+  broken: STATUS_CHIP.danger,
 };
 
 /** The testids the inbox's specs already read: the two groups of before keep theirs. */
@@ -110,7 +120,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   tabRequest?: { tab: Tab } | null;
 }) {
   const tr = useT();
-  const { isTouch } = useMobile();
+  const { isTouch, isMobile } = useMobile();
   const [tab, setTab] = useState<Tab>(tabRequest?.tab ?? 'now');
   useEffect(() => { if (tabRequest) setTab(tabRequest.tab); }, [tabRequest]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -196,11 +206,10 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
     }
   };
 
-  return (
-    <div className="flex flex-col min-h-0" style={{ maxHeight: 'min(880px, calc(100dvh - 52px))' }} onKeyDown={onKeyDown}>
-      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 flex-shrink-0">
-        <span className={`${isTouch ? 'text-body-lg' : 'text-compact'} font-semibold text-app-text`}>{tr('inbox.title')}</span>
-        <div role="tablist" aria-label={tr('inbox.title')} className="ml-auto flex items-center gap-0.5 rounded-md bg-black/[0.05] dark:bg-white/[0.06] p-0.5">
+  // Tabs and settings: in the phone's door sheet header, or in the desktop card's head.
+  const headerActions = (
+    <>
+        <div role="tablist" aria-label={tr('inbox.title')} className={`ml-auto flex items-center gap-0.5 rounded-md bg-app-fill-subtle ${isTouch ? '' : 'p-0.5'}`}>
           {(['now', 'history'] as const).map((t) => (
             <button
               key={t}
@@ -229,31 +238,60 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
         >
           <Settings size={13} aria-hidden="true" />
         </button>
+    </>
+  );
+
+  return (
+    <div className={`flex flex-col min-h-0 ${isMobile ? 'flex-1' : ''}`} style={isMobile ? undefined : { maxHeight: 'min(880px, calc(100dvh - max(52px, var(--sat) + 16px)))' }} onKeyDown={onKeyDown}>
+      {isMobile ? (
+        // The phone: the header every door sheet wears (`DoorSheet`), tabs and settings as its actions.
+        <DoorSheetHeader title={tr('inbox.title')} onClose={onClose} closeLabel={tr('common.close')} actions={(
+          <>
+            {headerActions}
+          </>
+        )} />
+      ) : (
+      <>
+      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 flex-shrink-0">
+        <span className={`${isTouch ? 'text-body-lg' : 'text-compact'} font-semibold text-app-text`}>{tr('inbox.title')}</span>
+        {headerActions}
       </div>
       <div className="h-px bg-app-border flex-shrink-0" />
+      </>
+      )}
       {tab === 'now' && present && !answering && <HubDownBand />}
       {tab === 'now' && unread.length > 0 && <HubUnreadBand topics={unread} />}
       {tab === 'now' && groups.length > 1 && <GroupChips groups={groups} onPick={jumpTo} />}
 
-      <div ref={listRef} tabIndex={-1} role="tabpanel" className="overflow-y-auto overscroll-contain min-h-0 outline-none" data-testid={`inbox-panel-${tab}`}>
+      <div ref={listRef} tabIndex={-1} role="tabpanel" {...(isMobile ? atTopAttrs : {})} className={`overflow-y-auto overscroll-contain min-h-0 outline-none ${isMobile ? 'edge-fade flex-1' : ''}`} data-testid={`inbox-panel-${tab}`}>
         {tab === 'now' ? (
           <>
-            {groups.length === 0 && (
+            {groups.length === 0 && (isTouch ? (
+              // On a phone the sheet's empty place is the design system's one, as on every other phone view.
+              <div data-testid="inbox-empty">
+                <EmptyState
+                  icon={CircleCheck}
+                  title={tr(unread.length > 0 ? 'bell.emptyUnread' : answering ? 'bell.empty' : 'inbox.empty')}
+                  action={<span data-testid="inbox-empty-history"><Button variant="secondary" className="coarse:h-11" onClick={() => setTab('history')}>{tr('inbox.tab.history')}</Button></span>}
+                  className="py-8"
+                />
+              </div>
+            ) : (
               // The mockup's line: nothing waits, and (with the hub answering) nothing is broken; the log one click away.
-              <div className={`flex items-center gap-2 text-app-text-secondary ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'p-3 text-compact'}`} data-testid="inbox-empty">
-                <CircleCheck size={14} className="flex-shrink-0 text-green-600 dark:text-green-400" aria-hidden="true" />
+              <div className="flex items-center gap-2 p-3 text-compact text-app-text-secondary" data-testid="inbox-empty">
+                <CircleCheck size={14} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
                 <span className="min-w-0 flex-1">{tr(unread.length > 0 ? 'bell.emptyUnread' : answering ? 'bell.empty' : 'inbox.empty')}</span>
                 <button
                   type="button"
                   tabIndex={-1}
                   onClick={() => setTab('history')}
-                  className={`flex-shrink-0 font-medium text-primary hover:underline ${isTouch ? 'min-h-11 px-1.5' : ''}`}
+                  className="flex-shrink-0 font-medium text-primary hover:underline"
                   data-testid="inbox-empty-history"
                 >
                   {tr('inbox.tab.history')}
                 </button>
               </div>
-            )}
+            ))}
             {groups.map((g, gi) => (
               <GroupSection
                 key={g.key}
@@ -317,7 +355,7 @@ function GroupChips({ groups, onPick }: { groups: BellGroup[]; onPick: (key: Bel
           type="button"
           tabIndex={-1}
           onClick={() => onPick(g.key)}
-          className={`flex items-center gap-1.25 whitespace-nowrap flex-shrink-0 ${isTouch ? 'h-8 px-1.5' : 'h-6 px-2'} rounded-xs text-compact font-medium transition-colors ${CHIP_TONE[g.key] ?? 'bg-black/[0.05] dark:bg-white/[0.06] text-app-text-secondary hover:text-app-text'}`}
+          className={`flex items-center gap-1.25 whitespace-nowrap flex-shrink-0 ${isTouch ? 'h-11 px-2.5' : 'h-6 px-2'} rounded-xs text-compact font-medium transition-colors ${CHIP_TONE[g.key] ?? 'bg-app-fill-subtle text-app-text-secondary hover:text-app-text'}`}
           data-testid="bell-chip"
           data-group={g.key}
           data-count={g.entries.length}
@@ -429,6 +467,10 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
       onOpen={() => onOpen(item)}
       title={title}
       at={item.since}
+      verbs={[
+        !!permission && { id: 'allow', label: tr('bell.action.allow'), icon: ShieldCheck, disabled: busy, run: () => decide('allow') },
+        !!permission && { id: 'deny', label: tr('bell.action.deny'), icon: ShieldX, disabled: busy, run: () => decide('deny') },
+      ]}
       second={failure ? <span className={`truncate ${DANGER_TEXT}`} data-testid="bell-row-error">{failure}</span> : (
         <>
           {item.project && <span className="flex-shrink-0 font-medium text-app-text-body">{item.project}</span>}
@@ -488,9 +530,22 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
     },
     onPointerCancel: () => { start.current = null; setDx(0); },
   };
+  const copy = useCopyWithToast();
+  const rowMenu = useObjectMenu({
+    label: item.title,
+    testId: 'inbox-row-menu',
+    items: [
+      { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: () => onOpen(item) },
+      { id: 'mark-read', label: tr('objectMenu.markRead'), icon: Check, run: () => onMarkSeen(item) },
+      !!item.url && { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: Link, run: () => copy(new URL(item.url!, window.location.origin).href), separated: true },
+      { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(item.title), separated: !item.url },
+    ],
+  });
 
+  // The menu's touch handlers sit on the <li>, the swipe's pointer handlers on the inner row: both live.
   return (
-    <li className="group/inbox relative" data-testid="inbox-row" data-subject={item.subject} data-tier={item.tier}>
+    <li className="group/inbox relative" data-testid="inbox-row" data-subject={item.subject} data-tier={item.tier} {...rowMenu.target}>
+      {rowMenu.menu}
       {dx < 0 && (
         <div className="absolute inset-y-0 right-0 flex items-center pr-4 text-white bg-primary" style={{ width: Math.min(-dx, 160) }} aria-hidden="true">
           <Check size={14} className="ml-auto" />
@@ -552,6 +607,13 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
   const now = useSharedNow();
   const { isTouch } = useMobile();
   const [open, setOpen] = useState(false);
+  const copy = useCopyWithToast();
+  const openOutside = () => { onClose(); openUserMenu('agents'); };
+  const outsideMenu = useObjectMenu({
+    label: tr('inbox.quiet.outside', { n: outside }),
+    testId: 'inbox-quiet-outside-menu',
+    items: [{ id: 'open', label: tr('inbox.quiet.outsideOpen'), icon: ExternalLink, run: openOutside }],
+  });
   const total = working.length + outside;
   if (total === 0 && !hubDown) return null;
   const busy = total > 0;
@@ -564,7 +626,17 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
           {working.map((q) => {
             const Icon = KIND_ICON[q.kind];
             return (
-              <li key={q.subject}>
+              <WithObjectMenu
+                key={q.subject}
+                label={q.title}
+                testId="inbox-quiet-row-menu"
+                items={[
+                  { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: () => openSubject(q) },
+                  { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(q.title), separated: true },
+                ]}
+              >
+              {(menuTarget) => (
+              <li {...menuTarget}>
                 <button
                   type="button"
                   data-inbox-row=""
@@ -583,15 +655,18 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
                   </span>
                 </button>
               </li>
+              )}
+              </WithObjectMenu>
             );
           })}
           {outside > 0 && (
-            <li>
+            <li {...outsideMenu.target}>
+              {outsideMenu.menu}
               <button
                 type="button"
                 data-inbox-row=""
                 tabIndex={-1}
-                onClick={() => { onClose(); openUserMenu('agents'); }}
+                onClick={openOutside}
                 className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors`}
                 data-testid="inbox-quiet-outside"
                 data-count={outside}
@@ -613,7 +688,7 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
         aria-expanded={busy ? open : undefined}
         className={`w-full flex items-center gap-2 ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'} text-left text-app-text-secondary enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default`}
       >
-        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${busy ? 'bg-green-500' : 'bg-app-text-muted'}`} aria-hidden="true" />
+        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${busy ? STATUS_DOT.ok : 'bg-app-text-muted'}`} aria-hidden="true" />
         <span className="flex-1 truncate tabular-nums">{busy ? tr('inbox.quiet.working', { n: total }) : tr('bell.footer.idle')}</span>
         {hubDown && <span className="flex-shrink-0 text-app-text-muted" data-testid="bell-footer-hub">{hubDownLabel(downSince, now, tr)}</span>}
         {busy && <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
@@ -645,7 +720,7 @@ function HubDownBand() {
     try { await retryHub(); } finally { setBusy(false); }
   };
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 bg-amber-500/15 ${WARNING_TEXT} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-down">
+    <div className={`flex items-center gap-2 flex-shrink-0 ${STATUS_CHIP.wait} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-down">
       <CloudOff size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{tr('bell.hubDown')}</span>
       <button type="button" tabIndex={-1} disabled={busy} onClick={() => void retry()} className={button.secondary} data-testid="bell-hub-retry">
@@ -670,7 +745,7 @@ function HubUnreadBand({ topics }: { topics: HubLiveTopic[] }) {
     try { await retryHub(); } finally { setBusy(false); }
   };
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 bg-amber-500/15 ${WARNING_TEXT} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-unread" data-topics={topics.join(',')}>
+    <div className={`flex items-center gap-2 flex-shrink-0 ${STATUS_CHIP.wait} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-unread" data-topics={topics.join(',')}>
       <CloudOff size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{tr('bell.unread', { what: topics.map((t) => tr(`bell.unread.${t}`)).join(', ') })}</span>
       <button type="button" tabIndex={-1} disabled={busy} onClick={() => void retry()} className={button.secondary} data-testid="bell-unread-retry">

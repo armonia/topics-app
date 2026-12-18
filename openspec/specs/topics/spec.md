@@ -539,41 +539,42 @@ ritira, e i vicini SHALL restare intatti.
 - **GIVEN** una chiusura appena annullabile
 - **THEN** il registro NON SHALL essere cancellato
 
-### Requirement: STATUSLINE-02 — Quel che si disegna non sborda MAI dallo spazio misurato
+#### Scenario: la tab del browser della chat archiviata non si riapre da sola
+- **GIVEN** una chat con la sua tab del browser interno salvata fra le superfici di un progetto (`browser:<id>` in `nonChatPanes`) o nello snapshot globale
+- **WHEN** la chat viene archiviata, oppure il server riparte con righe salvate prima di questa regola
+- **THEN** la tab SHALL sparire da ogni forma dello stato, così che la finestra del progetto, quando si monta (anche perché un agente vi apre una pagina), NON SHALL riaprirla
+- **AND** le tab del browser di chat NON archiviate SHALL restare intatte
 
-I riquadri dei progetti e i conteggi per colonna SHALL stare DENTRO lo spazio
-MISURATO della riga, a QUALUNQUE larghezza: l'invariante SHALL essere verificata
-su tutto l'intervallo, non su un caso.
+#### Scenario: una finestra vecchia non rimette la tab della chat archiviata
+- **GIVEN** una finestra che ha ancora `browser:<id>` di una chat archiviata nel suo stato salvato in locale
+- **WHEN** si idrata, o riceve l'archiviazione, e poi riscrive lo stato UI al server (PUT singolo o bulk)
+- **THEN** la finestra NON SHALL mostrarla e il server SHALL scartarla in scrittura, da `nonChatPanes` e da `panes`/`groups` dello snapshot
+- **AND** la tab del browser di una chat attiva SHALL essere salvata com'è
 
-Un conteggio SHALL contare il lavoro APERTO: ciò che è chiuso non si annuncia.
+### Requirement: STATUSLINE-02 — I conteggi della tessera Board stanno dentro la tessera
 
-«Non ancora misurato» e «misurato ZERO» SHALL essere DUE cose: il primo TACE del
-tutto; il secondo SHALL ANNUNCIARSI — nessun riquadro, ma il riepilogo dice che ne
-mancano. Appiccicare l'ultima larghezza buona rimetterebbe il silenzio.
+Dal 11/12 (LAYOUT-43) la Board è una tessera della riga di navigazione, non più una
+riga con riquadri dei progetti e riepilogo «più N»: di CHI sono i task lo dice il
+sotto-tab Board di ogni progetto. Restano i conteggi della tessera.
 
-O la coppia icona-conteggio si vede INTERA, o il riquadro NON SHALL essere
-disegnato: un'icona senza il suo numero non si mostra. Il predicato di
-leggibilità SHALL essere UNO, non ricopiato.
+I conteggi SHALL stare DENTRO la tessera a ogni larghezza misurata (402, 375, 768,
+1440), e la tessera dentro la sua riga.
 
-Il riepilogo «più N» SHALL prendersi il proprio posto PRIMA di contare quanti ne
-restano. La CODA SHALL arrotolarsi e la TESTA restare: si perde ciò che è
-lontano, mai ciò su cui si decide. Lo spazio minimo dei riquadri SHALL essere
-riservato PRIMA: sono i CONTEGGI a cedere — con più colonne aperte i conteggi si
-prendevano tutto e ai progetti restava meno di uno, cioè ZERO progetti senza
-nemmeno un riepilogo a dirlo. Un conteggio SOLO NON SHALL arrotolarsi mai.
+Un conteggio SHALL contare il lavoro APERTO: le card in attesa di te e quelle in
+corso, al massimo due conteggi. Ciò che è chiuso o in coda (`done`, `todo`,
+`backlog`) NON SHALL annunciarsi.
 
-Senza riquadri da mostrare NON SHALL essere riservato nessuno spazio minimo.
+Ogni conteggio SHALL mostrare icona E numero insieme: un'icona senza il suo numero
+non si mostra.
 
-Un progetto che l'indice non conosce SHALL restare CONTATO, col nome ripulito e
-senza il percorso.
+#### Scenario: la tessera conta solo il lavoro aperto
+- **GIVEN** una board con una card in corso, due in coda (`todo`) e una chiusa (`done`)
+- **THEN** la tessera Board SHALL mostrare solo il conteggio «in corso: 1», con la sua icona
+- **AND** NON SHALL mostrare conteggi per `todo` o `done`
 
-#### Scenario: quattro colonne aperte su una riga stretta
-- **GIVEN** lo spazio misurato di una colonna stretta
-- **THEN** SHALL restare almeno un progetto, e il resto SHALL essere dichiarato
-
-#### Scenario: misurato zero
-- **GIVEN** una larghezza misurata pari a zero
-- **THEN** SHALL essere annunciato, non taciuto
+#### Scenario: i conteggi non sbordano
+- **GIVEN** la sidebar a 402, 375, 768 e 1440
+- **THEN** ogni conteggio SHALL stare dentro la tessera Board
 
 ### Requirement: STATUSLINE-03 — Il numero di versione dice quale CODICE è a schermo
 
@@ -794,6 +795,52 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 - **THEN** la card dell'identita' e' in fondo alla colonna, non in alto
 - **AND** e' lei ad aprire il menu che tiene stato, comandi e persone
 
+### Requirement: CONNECTION-PROGRESS-01 — L'allarme di connessione dice la fase vera, da quanto e il prossimo tentativo
+
+L'allarme di connessione (SIDEBAR-STATUS-01, colonna su desktop e fascia sopra la
+barra in basso sul telefono) SHALL nominare la fase in corso: primo collegamento,
+connessione persa, server irraggiungibile (dopo 10 s senza socket), server che si
+riavvia (annunciato dal frame `server:restarting` prima di chiudere), accesso
+revocato (chiusura 4003: definitiva, nessun nuovo tentativo), riallineamento dopo
+la riapertura. Accanto SHALL dire da quanto il filo è caduto, il numero del
+tentativo e fra quanti secondi parte il prossimo, o che un tentativo è in corso, e
+SHALL offrire «Riprova ora», che riparte subito e azzera l'attesa.
+
+Lo stato della connessione SHALL avere UNA fonte: lo stato che il gancio della
+socket espone e quello che l'allarme mostra SHALL essere lo stesso, senza un
+secondo stato ritardato accanto. L'allarme SHALL comparire nel render successivo
+al distacco, senza periodo di grazia.
+
+Un progresso SHALL essere contato solo dove il totale è noto: il riallineamento
+ha tre passi (socket aperta, `welcome`, `ui-state:init`) e si legge «passo N di
+3» con una barra a tre segmenti; i tentativi non hanno un totale e NON SHALL
+avere una barra. Il riallineamento SHALL comparire solo dopo una perdita, NON
+all'avvio, e NON SHALL restare oltre 10 s dall'apertura. Se il server torna su
+una versione diversa, il riallineamento SHALL nominarla. Ogni perdita nuova SHALL
+contare il tempo da sé, non da una perdita precedente. Senza niente da dire
+l'allarme NON SHALL occupare altezza.
+Il primo collegamento all'avvio, finché il primo tentativo è in corso e non è
+fallito, SHALL restare muto per 1 s: un avvio sano non SHALL far comparire e
+sparire la riga (spostava il compositore a ogni ricarica); un primo tentativo
+fallito SHALL essere nominato subito. Non è una grazia sul distacco.
+
+#### Scenario: deploy
+- **GIVEN** il server che annuncia il riavvio e chiude
+- **THEN** l'allarme SHALL dire «Il server si sta riavviando» con tempo e prossimo tentativo
+- **AND** alla riapertura SHALL mostrare «passo N di 3» e la nuova versione
+
+#### Scenario: rete persa a lungo
+- **GIVEN** tentativi che falliscono ognuno in meno di 10 s
+- **THEN** dopo 10 s dal distacco l'allarme SHALL dire «Server irraggiungibile»
+
+#### Scenario: dispositivo revocato
+- **GIVEN** la socket chiusa con codice 4003
+- **THEN** l'allarme SHALL dire «Accesso revocato» e NON SHALL partire un nuovo tentativo
+
+#### Scenario: avvio sano
+- **GIVEN** un primo collegamento che riesce
+- **THEN** il riallineamento NON SHALL comparire
+
 ### Requirement: SIDEBAR-COLOR-01 — Il colore scelto per un topic e' uno swatch quadrato, mai un pallino
 
 Il colore che chi usa l'app sceglie per un topic SHALL essere disegnato come uno
@@ -957,3 +1004,21 @@ From the registry a chat row SHALL open in place on its own instructions and on 
 - **GIVEN** a chat with its instructions and a job at 8:00
 - **WHEN** the senders become «921, 502» and the job's cron «30 7 * * 1-5»
 - **THEN** `/api/agent-config/chat` SHALL receive the senders as a list with the instructions, and `/api/agent-config/job` the new cron
+
+### Requirement: TOPIC-DONE-01 - A chat that says it is done is archived
+
+When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults built in), a topic whose last message is an assistant reply containing one of them (not negated) and untouched for 30 minutes SHALL be archived like any other archive. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived by phrase.
+
+#### Scenario: Only the quiet finished chat is archived
+- **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago
+- **WHEN** the sweep runs
+- **THEN** only the first SHALL be archived
+
+### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
+
+A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`; a bare project chat created without either SHALL NOT, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+
+#### Scenario: A handed-over chat is visible with no tab
+- **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
+- **WHEN** the sidebar is built
+- **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session

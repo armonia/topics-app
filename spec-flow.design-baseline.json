@@ -990,6 +990,9 @@
     "client/src/components/Sidebar/ProviderLimitNotice.tsx": {
       "raw-control": 2
     },
+    "client/src/components/Sidebar/RowMenuItem.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Sidebar/SidebarStatusBar.tsx": {
       "raw-size": 8,
       "raw-control": 1
@@ -1015,7 +1018,7 @@
       "raw-control": 2
     },
     "client/src/components/Sidebar/TopicTree.tsx": {
-      "raw-control": 22,
+      "raw-control": 21,
       "raw-size": 16,
       "raw-color": 1
     },

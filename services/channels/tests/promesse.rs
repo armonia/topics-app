@@ -259,3 +259,48 @@ fn riconosce_il_lavoro_detto_aperto_con_un_tempo() {
         assert!(!is_promise(t), "{t}");
     }
 }
+
+/// 10/12 at that wall time in the device zone: the texts say «15:40» and the promised time is read in that zone.
+fn dec10(h: u32, m: u32) -> i64 {
+    use chrono::TimeZone;
+    chrono::Local.with_ymd_and_hms(2026, 12, 10, h, m, 0).unwrap().timestamp_millis()
+}
+
+fn due_at(db: &Db) -> Vec<Option<i64>> {
+    let c = db.lock().unwrap();
+    let mut q = c.prepare("SELECT due_at FROM promises WHERE closed IS NULL ORDER BY id").unwrap();
+    q.query_map([], |r| r.get(0)).unwrap().filter_map(Result::ok).collect()
+}
+
+// 10/12, 16:25: a long «not finished yet» closed three promises with a time, among them the one for 15:40
+#[test]
+fn a_long_text_does_not_close_a_promise_with_a_time() {
+    let db = store::open(":memory:").unwrap();
+    owner_turn(&db, "39333@s.whatsapp.net");
+    let rec = |text: &str, at: i64| jarvis_channels::promises::record_sent(&db, "f", "39333@s.whatsapp.net", None, text, "invio:1", at, at);
+    rec("Ho rifatto il modello: te la porto qui entro le 15:40.", dec10(15, 0));
+    let not_yet = format!("Non è ancora finito: il render del collo gira da venti minuti. {}", "Il dettaglio dei passaggi è nella card del progetto. ".repeat(4));
+    assert!(not_yet.chars().count() > jarvis_channels::promises::RESULT_CHARS);
+    rec(&not_yet, dec10(16, 25));
+    assert_eq!(open(&db).len(), 1, "a long text is not the promise kept");
+    assert_eq!(due_at(&db), vec![Some(dec10(15, 40))]);
+    // the «done» still closes it
+    rec("Fatto: la nuova versione è nella card", dec10(16, 30));
+    assert!(open(&db).is_empty());
+}
+
+// 10/12: «arriva per le 18:00», then at 16:43 «slitta alle 18:45»: the second closed the first as a long text and left
+// nothing open for 18:45
+#[test]
+fn a_new_time_moves_the_open_promise_instead_of_adding_one() {
+    let db = store::open(":memory:").unwrap();
+    owner_turn(&db, "39333@s.whatsapp.net");
+    let rec = |text: &str, at: i64| jarvis_channels::promises::record_sent(&db, "f", "39333@s.whatsapp.net", None, text, "invio:1", at, at);
+    rec("Il 3D arriva per le 18:00.", dec10(16, 0));
+    let slip = "Il modello 3D slitta alle 18:45: la ricostruzione delle spalle ha richiesto un secondo passaggio, e il collo va riallineato \
+                con la foto di riferimento prima di esportare. Intanto preparo le viste frontali e laterali per il confronto.";
+    rec(slip, dec10(16, 43));
+    assert_eq!(open(&db), vec![("39333@s.whatsapp.net".to_string(), slip.to_string())], "one promise, the latest time");
+    assert_eq!(due_at(&db), vec![Some(dec10(18, 45))]);
+    assert_eq!(logged(&db, "promessa_spostata"), 1);
+}

@@ -172,26 +172,30 @@ export function automaticDispatchHooks(env: {
         },
       });
     },
-    pickAutoModel: (
+    pickAutoModel: async (
       task: { text: string; description?: string | null },
       selection?: string,
-      options?: { effort?: string; topicsRouting?: boolean },
+      options?: { effort?: string; topicsRouting?: boolean; avoidProvider?: string },
     ) => {
       // The same early stop the dispatcher applies, lifted with it when a person lifts it.
       const claudeApproachingLimit = claudeEarlyStop() !== null;
-      return pickAutomaticTaskModel(task, selection, {
+      const pick = (avoid?: string) => pickAutomaticTaskModel(task, selection, {
         snapshot: env.snapshot(),
         getProvider: env.getProvider,
         // Any provider under its own hold is excluded, not only Claude. Claude
         // keeps one extra reason: the approaching-limit window has no Codex
-        // equivalent (Codex has no usage endpoint).
-        isHeld: provider => isProviderHeld(provider) || (providerHoldKey(provider) === 'claude' && claudeApproachingLimit),
+        // equivalent (Codex has no usage endpoint). `avoid` is the provider that
+        // just left this card empty: skipped for this pick only.
+        isHeld: provider => isProviderHeld(provider) || (providerHoldKey(provider) === 'claude' && claudeApproachingLimit) || (!!avoid && provider === avoid),
         // MSEL-06: the switch decides the route of the pick and of the classifier, not the ballot.
         topicsRouting: options?.topicsRouting,
         requiredEffort: options?.effort && options.effort !== 'auto' ? options.effort : undefined,
         codexModels,
         log: env.log,
       });
+      if (!options?.avoidProvider) return pick();
+      // Nothing else is ready: the same provider again beats a card that never starts.
+      try { return await pick(options.avoidProvider); } catch { return pick(); }
     },
   };
 }

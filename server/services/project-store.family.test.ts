@@ -20,6 +20,7 @@ function storeWithFamilyColumns() {
   )`);
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
   db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
+  db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261210060000-project-publish-mode.sql"), "utf8"));
   const store = createProjectStore(db);
   const mk = (slug: string, path = `/w/${slug}`) => store.create({ name: slug, slug, path });
   return { db, store, mk };

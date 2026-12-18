@@ -22,11 +22,11 @@ import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
-import { NODE_UNREACHABLE_ERROR } from "../../shared/board";
+import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, NODE_PRE_REVIEW_RED_NOTE } from "./red-bounce";
-import { returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
-import { isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
+import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
+import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -39,8 +39,11 @@ import { createLateCommentGate } from "./node-late-comment";
 import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
+import { NODE_STALL_MS, observeRun, type StallWatch } from "./node-run-stall";
 import { type LaunchEntry, launchesInFlight, type ParkDeps, parkRun, runsOn } from "./task-dispatcher-remote-node-park";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
+import { SERVER_RESTART_NOTE } from "./rework-notes";
 
 /**
  * THE REMOTE LANE'S HOST CAPABILITY: how this board talks to a paired node, and
@@ -56,6 +59,11 @@ import { deviceTimeZone } from "../lib/device-time-zone";
  * lane be tested without a repository.
  */
 export interface NodeDeps {
+  /**
+   * The Claude cloud hit the weekly limit on ONE login: the lane asks the cloud to skip that login.
+   * True = another login can still launch, so the machine-wide hold is not set. Absent = no rotation.
+   */
+  blockCloudAccount?: (account: string, why: string, untilMs: number) => boolean;
   createRun: (input: {
     baseUrl: string;
     token: string;
@@ -100,6 +108,11 @@ export interface NodeDeps {
    * lane needs the identity.
    */
   skipsGitIdentity?: (baseUrl: string) => boolean;
+  /**
+   * Cloud spending pace: a reason (words a person reads) while the cloud account burns faster than its
+   * pace and this card is not urgent, else null. Asked only for a launch on the cloud's address.
+   */
+  cloudPaceHold?: (task: Task, baseUrl: string) => string | null;
   plantBranch: (input: PlantBranchInput) => Promise<PlantBranchResult>;
   /**
    * Makes sure a card's own branch is on origin, pushing it when this checkout
@@ -107,7 +120,7 @@ export interface NodeDeps {
    * cannot get, and a run started elsewhere would start without it. Absent = no
    * card carries its branch to a node, the historical behaviour.
    */
-  ensureBranchOnOrigin?: (input: { projectId: string; branch: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  ensureBranchOnOrigin?: (input: { projectId: string; branch: string }) => Promise<{ ok: true } | { ok: false; reason: string; guard?: string }>;
   /**
    * The card's branch as a git bundle, for a node that cannot reach origin
    * (it answered `branch_unreachable`). `null` = no local branch to send.
@@ -155,6 +168,8 @@ export interface NodeSlot {
   setupFails?: number;
   /** Consecutive EXCEPTION failures of a comment's attachment fetch, by comment id (see `NODE_MEDIA_RETRY_POLLS`). */
   mediaRetries?: Map<string, number>;
+  /** The run's heartbeat as seen by the polls (see `node-run-stall.ts`). */
+  stall?: StallWatch;
 }
 
 /**
@@ -181,6 +196,9 @@ export function isNodeSessionKey(sessionKey: string): boolean {
  * lid opens, which is the self-inflicted death `sweepDeadTurns` already keeps
  * its hysteresis against.
  */
+/** Opens the thread note of a branch the push-guard refused; the next refusal looks for it. */
+const GUARD_REFUSAL_HEAD = "Push rifiutato dal push-guard, ramo";
+
 export const NODE_DEAD_POLLS = 30;
 
 /**
@@ -296,6 +314,8 @@ export interface RemoteNodeHost {
    * the agent must read, undefined = not measured (another measure of the card is running).
    */
   measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
+  /** The publish check of a planted node delivery; a string = the refusal, and the card does not enter review. */
+  publishDelivery?: (taskId: string) => Promise<string | null>;
   /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
   /**
@@ -386,6 +406,15 @@ export interface RemoteNodeLane {
 
 /** Longest a pre-review measure may hold a card out of the sweeps. */
 const MEASURE_BEFORE_REVIEW_CEILING_MS = 90 * 60_000;
+/**
+ * Longest a node delivery waits for its branch to be published before it is parked. The push behind it runs the
+ * pre-push hooks (push-guard, the repo checks) and has its own deadline, SPAWN_TIMEOUT.commit: a shorter ceiling
+ * parks a card whose push is still running and lands a moment later. On 13/12/2026 a 30 s ceiling parked 14 node
+ * deliveries in one night while the hooks took 25-50 s on a loaded Mac. The margin past the push deadline lets a push
+ * that times out usually report its own error first; the later git steps have their own deadlines and may still run
+ * past this ceiling, and then the card is parked, never lost.
+ */
+export const NODE_PUBLISH_CEILING_MS = SPAWN_TIMEOUT.commit + 30_000;
 
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const { svc, log, emit, inFlight, releaseAndEmit } = host;
@@ -466,6 +495,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return typeof r === "string" ? r : null;
   }
 
+  /** The block of the last empty run per card (`returnEmptyNodeRunToTodo`). */
+
   /**
    * The node did not answer: the card waits HERE, in the queue, and says why.
    * It NEVER falls back to a local turn - that is the whole point of choosing a
@@ -485,8 +516,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * in `dispatch_error`, because `deriveQueueReason` matches a word and not the
    * prose the deferral leaves there.
    */
-  function deferForSilentNode(task: Task, why: string, untilMs?: number | null): void {
-    if (untilMs && task.overflowedAt && requeueOffMachine(task.id,
+  function deferForSilentNode(task: Task, why: string, untilMs?: number | null, chipError: string = NODE_UNREACHABLE_ERROR): void {
+    if (untilMs && task.overflowedAt && chipError === NODE_UNREACHABLE_ERROR && requeueOffMachine(task.id,
       `${NODE_LEFT_NOTE}: ${why}; fino alle ${hourLabel(untilMs)} non riceve card. Torna in coda e parte dove c'è posto.`,
       NODE_LEFT_NOTE)) return;
     try {
@@ -502,7 +533,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         emit(svc.setDispatchState({
           taskId: task.id,
           state: after.dispatchState ?? CHIP_WAITING,
-          error: NODE_UNREACHABLE_ERROR,
+          error: chipError,
         }));
       }
     } catch (err) { log(`nodo: rinvio della card ${task.id} non riuscito`, err); }
@@ -524,6 +555,37 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     catch (err) { log(`nodo: la card ${taskId} non ha lasciato la macchina fissa`, err); }
     try { svc.addComment({ taskId, author: "system", kind: "service", content: note, ...(replaces ? { replaces } : {}) }); }
     catch { /* the requeue stands without its line */ }
+    return true;
+  }
+
+  /**
+   * The push-guard refused the branch (real names or ids in its commits): the card goes back to
+   * `todo` to the agent that wrote it, on this machine, with the guard's list and the way out.
+   * The SECOND refusal with nobody having spoken in between parks it with the reason
+   * (`false` = not handled here, the caller parks as before).
+   */
+  function returnGuardRefusalToAgent(task: Task, branch: string, findings: string): boolean {
+    const comments = svc.get(task.id)?.comments ?? [];
+    const last = comments.filter((c) => isThreadSpeech(c) || c.content.startsWith(GUARD_REFUSAL_HEAD));
+    const refusedBefore = last.at(-1)?.content.startsWith(GUARD_REFUSAL_HEAD) ?? false;
+    if (refusedBefore) {
+      parkNodeCard(
+        task,
+        `Il push-guard ha rifiutato di nuovo il ramo «${branch}»: i commit hanno ancora dati veri. Riscrivi i commit con dati finti, poi rimetti la card in coda.\n${findings}`,
+      );
+      return true;
+    }
+    try { releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true }); }
+    catch (err) { log(`nodo: la card ${task.id} non è tornata in coda`, err); return false; }
+    try { emit(svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { machineId: null, stayLocal: true } })); }
+    catch (err) { log(`nodo: la card ${task.id} non è rimasta su questa macchina`, err); }
+    try {
+      svc.addComment({
+        taskId: task.id, author: "system", kind: "service",
+        content: `${GUARD_REFUSAL_HEAD} «${branch}»: il repo è pubblico e i commit contengono dati veri. ` +
+          `Riscrivi i commit del ramo con dati finti (ID, nomi di clienti), poi consegna di nuovo.\n${findings}`,
+      });
+    } catch { /* the requeue stands without its line */ }
     return true;
   }
 
@@ -580,6 +642,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       );
       return;
     }
+    // Over the cloud's pace: the card waits in the queue, the reason on its chip. Urgent cards never get here.
+    const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
+    if (paceReason) {
+      // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
+      deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000, paceReason);
+      return;
+    }
     // THE BREAKER IS READ BEFORE THE HOOK. An open breaker means recent runs could not start
     // there, online heartbeat or not: running the hook again only adds one more failure and one
     // more note. The card waits until the breaker closes (the claim already tried to move it to
@@ -634,16 +703,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     if (carried && !policy && node.ensureBranchOnOrigin) {
       let branch = carried;
       let ready = await Promise.resolve(node.ensureBranchOnOrigin({ projectId: task.projectId, branch }))
-        .catch((err): { ok: false; reason: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
+        .catch((err): { ok: false; reason: string; guard?: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
       while (!ready.ok && ready.reason === BRANCH_NOWHERE_REASON) {
         phantoms.add(branch);
         const next = carriedBranch(task, phantoms);
         if (!next) break;
         branch = next;
         ready = await Promise.resolve(node.ensureBranchOnOrigin({ projectId: task.projectId, branch }))
-          .catch((err): { ok: false; reason: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
+          .catch((err): { ok: false; reason: string; guard?: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
       }
       // Nothing left that exists: the card starts from main, as a card with no branch does.
+      if (!ready.ok && ready.guard && returnGuardRefusalToAgent(task, branch, ready.guard)) return;
       if (!ready.ok && ready.reason !== BRANCH_NOWHERE_REASON) {
         parkNodeCard(
           task,
@@ -773,6 +843,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           model: policy?.model ?? task.model ?? settings.model ?? null,
           effort: policy ? settings.effort : (settings.effort && settings.effort !== "auto" ? settings.effort : null),
           ...(baseBranch ? { baseBranch } : {}),
+          // Only a lane with no node-run hook to carry it (the cloud) gets the identity in the body.
+          ...(gitIdentity && node.skipsGitIdentity?.(baseUrl) ? { gitIdentity } : {}),
           // The origin's pause travels with the launch: the claim gate already
           // holds a paused card, this covers a pause that closed in between.
           ...(svc.projectPaused(task.projectId) ? { originPaused: true } : {}),
@@ -780,13 +852,20 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       };
       let created: { runId: string };
       try {
+        // Weigh the payload before sending: a body the node cannot take is refused with a 413
+        // every time, so it goes straight to the requeue below without a request.
+        assertRunBodyFits(runInput.body);
         created = await node.createRun(runInput);
         wakeBreaker.success(machineId);
       } catch (err) {
         // The node cannot reach origin (it does not talk to GitHub by choice): the
         // carried branch rides with the run as a bundle, as the delivery rides back.
         if (!baseBranch || !(isNodeError(err) && err.reason === "branch_unreachable") || !node.bundleBranch) throw err;
-        const bundled = await createRunWithBundle((reach) => node.bundleBranch!({ projectId: task.projectId, branch: baseBranch, reach }), (b64) => node.createRun({ ...runInput, body: { ...runInput.body, branchBundle: b64 } }));
+        const bundled = await createRunWithBundle((reach) => node.bundleBranch!({ projectId: task.projectId, branch: baseBranch, reach }), (b64) => {
+          const body = { ...runInput.body, branchBundle: b64 };
+          assertRunBodyFits(body);
+          return node.createRun({ ...runInput, body });
+        });
         if (!bundled) throw err;
         created = bundled;
       }
@@ -902,15 +981,14 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         );
         return;
       }
-      // A 413 is a verdict on the request, not a silence: the same body is refused
-      // every time, so retrying every 5 minutes forever helps nobody. Park with the size.
+      // A 413 is a verdict on the request, not a silence: the same body is refused every time. The
+      // card goes back to the queue with no fixed machine and this node skipped, so it runs on the
+      // local machine instead of sitting in backlog (a customer card stopped that way on 08/12).
       if (nodeFailureReason(err) === "payload_too_large") {
         const why = err instanceof Error ? err.message : String(err);
-        parkNodeCard(
-          task,
-          `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}. ` +
-            "Accorcia la descrizione o il thread della card, oppure togli la macchina dalla card.",
-        );
+        if (!requeueOffMachine(task.id, `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}. La rimetto in coda senza macchina fissa: riparte dove il carico entra.`, undefined, machineId)) {
+          parkNodeCard(task, `Il nodo «${name}» ha rifiutato la card perché troppo grande: ${why}.`);
+        }
         return;
       }
       // The project is paused (here, or on the node): nothing started there. Back to the
@@ -1374,8 +1452,10 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const producedNothing = planted.planted
       ? !!fresh && planted.commitCount === 0
       : !branch && !report.reason && !report.dispatchError;
+    // A run that produced commits ends the streak: the next empty one is a first, not a repeat.
+    if (!producedNothing) emptyRunBlocks.delete(taskId);
     if (fresh && producedNothing && await returnEmptyNodeRunToTodo(
-      { svc, releaseAndEmit, emit, log, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
+      { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
       fresh, name,
     )) return;
     // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
@@ -1428,6 +1508,19 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const { taskId, name, branch, planted } = l;
     const conclude = async (red: string | null): Promise<void> => {
       if (svc.get(taskId)?.task?.status === "done") return;
+      // A delivery whose commits are not on origin never reaches review: a push that fails, throws or takes too
+      // long parks the card with the reason, the same refusal a local delivery gets (`review_branch_unpublished`).
+      if (planted.planted && !l.dispatchError) {
+        const publish = host.publishDelivery;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const refusal = await Promise.race([
+          publish ? publish(taskId) : Promise.resolve(`the publish check is not wired, the branch \`${branch}\` cannot be verified on origin`),
+          new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${NODE_PUBLISH_CEILING_MS / 1000} s`), NODE_PUBLISH_CEILING_MS); }),
+        ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
+          .finally(() => clearTimeout(timer));
+        const card = svc.get(taskId)?.task;
+        if (refusal && card) { parkNodeCard(card, `La consegna del nodo «${name}» non è in review: ${refusal}`); return; }
+      }
       const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
       if (red && bounced < MAX_AUTO_BOUNCES) {
         try {
@@ -1582,8 +1675,16 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       if (limit) break;
     }
     if (!limit) return false;
-    try { setProviderHold({ untilMs: limit.untilMs, window: "seven_day", reason: limit.reason, provider: CLOUD_HOLD_KEY }); }
-    catch (err) { log("nodo: fermo del limite settimanale non registrato", err); }
+    // One login out of quota is not the cloud out of quota: block that login and let the next one take the card.
+    let otherAccountLeft = false;
+    if (report.account) {
+      try { otherAccountLeft = host.client?.blockCloudAccount?.(report.account, limit.reason, limit.untilMs) ?? false; }
+      catch (err) { log("nodo: account cloud non bloccato", err); }
+    }
+    if (!otherAccountLeft) {
+      try { setProviderHold({ untilMs: limit.untilMs, window: "seven_day", reason: limit.reason, provider: CLOUD_HOLD_KEY }); }
+      catch (err) { log("nodo: fermo del limite settimanale non registrato", err); }
+    }
     // A card put on the cloud by hand would come straight back here until the
     // reset: it stays in review with the message, where a person sees why.
     if (report.deliveryBranch || !task || !task.overflowedAt) return false;
@@ -1591,7 +1692,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
     log(`nodo: ${taskId} tornata in coda, limite settimanale del cloud fino a ${new Date(limit.untilMs).toISOString()}`);
     requeueOffMachine(taskId,
       `Il Cloud ha risposto col limite settimanale del piano Claude (riprende ${new Date(limit.untilMs).toISOString().slice(0, 16).replace("T", " ")} UTC). ` +
-        "Rimetto la card in coda: finché dura il fermo va sul PC o sul Mac.");
+        (otherAccountLeft ? "Rimetto la card in coda: riparte sul prossimo account del Cloud." : "Rimetto la card in coda: finché dura il fermo va sul PC o sul Mac."));
     return true;
   }
 
@@ -1631,7 +1732,11 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // Also the card that LEFT this node (moved to the Mac or to another machine) while its run was alive: the run
       // keeps building there for hours if nobody cuts it (06/12). The node's cancel also sweeps its worktree.
       const leftThisNode = !!task && task.status === "in_progress" && !task.archived && task.machineId !== node.machineId && !launching.has(taskId);
-      if (task && (task.status === "todo" || leftThisNode)) {
+      // A card a person stopped (PATCH to backlog, then /stop) while the node still held its run: the node keeps
+      // preparing the worktree and the mirror writes `starting`/`working` back over the stopped chip. A node
+      // that PARKED the run itself frees the slot in the same pass that writes the backlog, so a backlog card
+      // that still owns a slot here is always a local stop.
+      if (task && (task.status === "todo" || task.status === "backlog" || leftThisNode)) {
         inFlight.delete(taskId);
         try {
           await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
@@ -1741,6 +1846,24 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         parkNodeCard(task, `Il nodo «${nodeName(node.machineId)}» ha parcheggiato la corsa: ${why}`);
         continue;
       }
+      // A run that answers every poll and never moves (see `node-run-stall.ts`): close it and requeue off that node.
+      const observed = observeRun(node.stall, report, {
+        now: (host.now ?? Date.now)(),
+        launchedAt: task?.inProgressAt ? Date.parse(task.inProgressAt) : null,
+      });
+      node.stall = observed.watch;
+      if (observed.stalled && task && task.status === "in_progress" && !svc.isArchived?.(taskId)) {
+        inFlight.delete(taskId);
+        try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
+        catch (err) { log(`nodo: la corsa ferma ${node.runId} di ${taskId} non si è cancellata, la cancella il prossimo avvio`, err); }
+        try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
+        log(`nodo: la corsa ${node.runId} di ${taskId} non si muove da oltre ${NODE_STALL_MS / 3_600_000} h, la rimetto in coda`);
+        requeueOffMachine(taskId,
+          `La corsa sul nodo «${nodeName(node.machineId)}» risponde ma non si muove da oltre ${NODE_STALL_MS / 3_600_000} ore (stato «${report.status}»). ` +
+            "La chiudo e rimetto la card in coda col tentativo rimborsato: riparte su un'altra macchina.",
+          undefined, node.machineId);
+        continue;
+      }
       if (report.status !== "review") continue;
       if (stopOnWeeklyLimit(taskId, report, task)) continue;
       // A paired node never sends `reason`: review with no branch and no error may be
@@ -1757,6 +1880,38 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         .catch((err) => log("node: retired mirrors sweep failed", err))
         .finally(() => { mirrorSweep = null; });
     }
+  }
+
+  /** Minutes a closed delivery may sit in progress before the sweep concludes it (a landing in memory never takes this long). */
+  const STRANDED_DELIVERY_GRACE_MS = 5 * 60_000;
+  /** Checks still running get a longer wait: they usually finish, and a hung one must not hold the card forever. */
+  const STRANDED_RUNNING_CHECKS_GRACE_MS = 30 * 60_000;
+  function strandedLongEnough(task: Task): boolean {
+    const grace = task.checksState === "running" ? STRANDED_RUNNING_CHECKS_GRACE_MS : STRANDED_DELIVERY_GRACE_MS;
+    const raw = task.updatedAt ?? "";
+    const at = Date.parse(raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`);
+    return Number.isNaN(at) || Date.now() - at >= grace;
+  }
+
+  /** Ends a node delivery that was recorded but never concluded: red checks back to the agent, otherwise review. */
+  function concludeStranded(task: Task): void {
+    const taskId = task.id;
+    const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
+    try {
+      if (task.checksState === "fail" && bounced < MAX_AUTO_BOUNCES) {
+        releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
+        svc.addComment({ taskId, author: "system", content: `${NODE_PRE_REVIEW_RED_NOTE} (${bounced + 1} di ${MAX_AUTO_BOUNCES}).\n\nI check della consegna sono rossi: guarda il loro esito sulla card, sistema nel tuo ramo e riconsegna.` });
+        return;
+      }
+      const delivered = svc.deliverToReviewBySystem({
+        taskId,
+        reason: "La consegna del nodo era rimasta in lavorazione senza essere conclusa: la porto in review.",
+        quietReason: true,
+        deliveredTip: task.deliveryCommit ?? null,
+      });
+      emit(delivered);
+      fireNodeDeliverHook(delivered, task.machineId!, task.deliveryCommit, []);
+    } catch (err) { log(`nodo: consegna ferma di ${taskId} non conclusa`, err); }
   }
 
   /**
@@ -1807,6 +1962,11 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // by the landing, cut while it was being measured before review: the run exists and finished,
       // so it is not a launch cut short. Requeueing would redo the whole run: go on to review as an
       // unmeasured delivery, the same way a measure past its ceiling does.
+      // A delivery the node closed (chip `delivered`) that nobody concluded and that this card's tip
+      // does not tell from the previous round's (or carries none): the branch above cannot see it, and
+      // nothing else ever moved it, so it sat in progress with no run for days. A red check goes back to
+      // the agent with the reason on the thread, anything else reaches review.
+      if (task.dispatchState === "delivered" && strandedLongEnough(task)) { concludeStranded(task); return true; }
       if (task.deliveryCommit && task.deliveryCommit !== (task.priorCommit ?? null)) {
         try {
           emit(svc.deliverToReviewBySystem({
@@ -1856,7 +2016,7 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       svc.claimInterruption({
         taskId: task.id,
         note:
-          "Il server è ripartito mentre questa card girava su un nodo: la rimetto in coda (nessun tentativo consumato). " +
+          `${SERVER_RESTART_NOTE}: la rimetto in coda (nessun tentativo consumato). ` +
           "Riparte sul nodo, dopo aver cancellato la corsa vecchia.",
       });
       releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });

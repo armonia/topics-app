@@ -39,7 +39,9 @@ export async function goToApp(page: Page) {
   // Visibility is now driven per-topic by ensureTopicVisible AFTER the WS is up.
   await page.goto("/");
   // Wait for sidebar navigation to appear
-  await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 15000 });
+  // The app is up when its navigation is: the column, or on a phone the bottom
+  // row (a reload there brings back the Profile pane with the drawer closed).
+  await page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first().waitFor({ state: "visible", timeout: 15000 });
 }
 
 /**

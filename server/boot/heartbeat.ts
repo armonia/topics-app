@@ -18,8 +18,11 @@ import {
   createPrReviewDeps,
   startPrReviewTick,
 } from "../services/revisione-pr";
+import { realOffloadDeps, sweepOffloadOrphans } from "../lib/offload-orphans";
 import { startDevBundleReload } from "../lib/dev-bundle-reload";
 import { startBundleProbe } from "../lib/bundle-probe";
+import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterRouters2 } from "./scope";
 
 export async function bootHeartbeat(scope: AfterRouters2) {
@@ -53,6 +56,8 @@ export async function bootHeartbeat(scope: AfterRouters2) {
   });
 
   let lastCloudOffline: string | null = null;
+  // Quiet mode keeps the local row fresh but asks no node and no cloud environment.
+  const probeOutside = !quietSkip("node and cloud heartbeat probes");
   function tickHeartbeat() {
     try {
       const local = ctx.machineStore.upsertLocal();
@@ -64,19 +69,18 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       // And only while the account has an active cloud environment: without one the node
       // answers but can start nothing (30/10: the Keychain login moved to an account with no
       // environments), and "online" sent cards there. Asked from here, at most every 5 minutes.
-      const cloud = cloudEnabled ? ctx.machineStore.getByHostname(CLOUD_NODE_HOST) : null;
+      const cloud = cloudEnabled && probeOutside ? ctx.machineStore.getByHostname(CLOUD_NODE_HOST) : null;
       if (cloud && isCloudBaseUrl(cloud.baseUrl)) {
         void cloudNode.probeEnvironment();
         void cloudNode.slots.measureIfDue();
         const env = cloudNode.environmentReady();
         if (env && !env.ok) {
+          // Once per cause, even when the row was already offline (left so by the previous boot):
+          // tying the line to the status flip kept a dead login silent for days (10/12/2026).
+          if (lastCloudOffline !== env.reason) console.warn(`[claude-cloud] offline: ${env.reason}`);
+          lastCloudOffline = env.reason;
           const off = ctx.machineStore.markNodeOffline(cloud.id);
-          if (off) {
-            // Once per cause: the same refusal is not written again on every beat.
-            if (lastCloudOffline !== env.reason) console.warn(`[claude-cloud] offline: ${env.reason}`);
-            lastCloudOffline = env.reason;
-            ctx.broadcastToAll({ type: "machine:updated", machine: off, payload_version: 1 });
-          }
+          if (off) ctx.broadcastToAll({ type: "machine:updated", machine: off, payload_version: 1 });
         } else {
           lastCloudOffline = null;
           ctx.machineStore.upsertNode({ hostname: CLOUD_NODE_HOST, name: cloud.name, baseUrl: CLOUD_NODE_BASE_URL });
@@ -84,7 +88,7 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       }
       // Each answer also counts toward the boot wait of a returning primary (track T9): the node
       // client hands its epoch headers to `primary-boot-hold.ts`.
-      void probeNodes();
+      if (probeOutside) void probeNodes();
       const flipped = ctx.machineStore.markStaleOffline(STALE_THRESHOLD_MS);
       for (const m of flipped) {
         ctx.broadcastToAll({ type: "machine:updated", machine: m, payload_version: 1 });
@@ -98,6 +102,29 @@ export async function bootHeartbeat(scope: AfterRouters2) {
 
   const heartbeatTimer = setInterval(tickHeartbeat, HEARTBEAT_INTERVAL_MS);
 
+  // Orphaned offload rounds (card 97876446): every node cleans its own, as its machines row says.
+  // Off until the row declares a root and an idle time.
+  const offloadDeps = realOffloadDeps();
+  const sweepOffload = async () => {
+    try {
+      const local = ctx.machineStore.getLocal();
+      if (!local) return;
+      const res = await sweepOffloadOrphans(ctx.machineStore.getOffloadCleanup(local.id), offloadDeps);
+      if (res.removed.length || res.failed.length) console.warn(`[offload] orphan rounds removed: ${res.removed.length}, failed: ${res.failed.length}`);
+    } catch (err) {
+      console.warn("[offload] orphan sweep failed:", err);
+    }
+  };
+  // It deletes folders under the offload root the machine row names, which a copy of the DB names too.
+  // First pass after one period, as the plain interval did; the test cap only shortens that first wait.
+  const OFFLOAD_SWEEP_MS = 30 * 60_000;
+  if (!quietSkip("offload orphan rounds sweep")) {
+    setTimeout(() => {
+      void sweepOffload();
+      setInterval(() => void sweepOffload(), OFFLOAD_SWEEP_MS).unref?.();
+    }, bootTimerDelay(OFFLOAD_SWEEP_MS)).unref?.();
+  }
+
   // Automatic review of PRs opened after boot; off until REVIEW_PR_REPO and REVIEW_PR_WORKFLOW are set.
   // Confirmed defects become a card in review on the board of the project whose `origin` is that repo.
   const originOf = (dir: string) =>
@@ -105,7 +132,7 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       execFile("git", ["-C", dir, "remote", "get-url", "origin"], { timeout: 5000 }, (err, stdout) => resolve(err ? null : stdout.trim()));
     });
   const projectDirOf = (repo: string) => findProjectDirForRepo(repo, listSelectableProjectDirs(), originOf);
-  startPrReviewTick(
+  if (!quietSkip("automatic PR review (GitHub)")) startPrReviewTick(
     readPrReviewConfig(process.env, ctx.APP_DATA_DIR),
     createPrReviewDeps({
       hasBoard: async (repo) => (await projectDirOf(repo)) !== null,
@@ -179,7 +206,8 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       }, SNAPSHOT_BROADCAST_DEBOUNCE_MS);
     });
     // Trigger an initial warm-up so clients connecting at startup get fresh data.
-    void snapMgr.refresh();
+    // The warm-up diagnoses every provider and lists its models, which reaches the vendors.
+    if (!quietSkip("provider snapshot warm-up")) void snapMgr.refresh();
   }
 
 

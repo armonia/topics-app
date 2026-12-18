@@ -4,11 +4,14 @@
 import { readAgents, registryHome } from "../agents/registry";
 import { homedir } from "node:os";
 import { createLandingQueue } from "../services/landing-queue";
-import { join } from "path";
 import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
-import { setCloudCapacityReader } from "../providers/claude-cloud/capacity";
-import { cloudConfigDirs, cloudQuotaLeft } from "../providers/claude-cloud/creds";
+import { cloudOffReason, setCloudCapacityReader } from "../providers/claude-cloud/capacity";
+import { claudeReadingOf } from "../usage/quota-readings";
+import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
+import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
+import { currentCloudPace, setCloudPaceAccountOrder } from "../usage/cloud-pace";
+import { runtimeStatePath } from "../lib/runtime-state";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
@@ -37,8 +40,9 @@ import { jobSubject } from "../../shared/attention";
 import { createExternalSessionsService } from "../services/external-sessions";
 import { type AgentWorktreeDeps } from "../services/worktree-for-agent";
 import { isChecksHold as isChecksHoldOf } from "../services/checks-lights";
-import { availableMemGB, probeVm, setAvailableMemReader } from "../services/dispatch-capacity";
-import { createMemSignal, fileMemSampleStore } from "../services/mem-signal";
+import { availableMemGB, localMemoryMeasurable, probeVm, setAvailableMemReader } from "../services/dispatch-capacity";
+import { createMemSignal, fileMemSampleStore, type MemSampleStore, type MemSignal } from "../services/mem-signal";
+import type { ReadText } from "../lib/available-memory";
 import { OUR_APP_MARKERS } from "../services/memory-owners";
 import { createMemoryOwnersReader } from "../services/memory-owners-probe";
 import { createDispatchMemoryHistory } from "../services/dispatch-memory-history";
@@ -63,13 +67,36 @@ import { hostname as osHostname } from "node:os";
 import { createNodeClient, readNodeToken } from "../services/node-client";
 import { createNodeBranchPlanter } from "../services/node-branch-plant";
 import { projectPathOfAnyId } from "../lib/project-identity";
-import { CloudApi } from "../providers/claude-cloud/api";
+import { CloudApi, cloudApiIsReal } from "../providers/claude-cloud/api";
 import { credentialsFor } from "../providers/claude-cloud/creds";
 import { recordSystemNotice } from "../attention/system-notices";
 import { createMacBridgeWiring } from "./mac-bridge-wiring";
 import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, cloudCredentialsPresent, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
+
+/**
+ * The local memory window, exactly as the boot wires it (MACHINE-25): the machine
+ * Topics runs on is measured, macOS through `vm_stat` and Linux through procfs and
+ * its cgroup. Exported so the test holds THIS wiring, not a copy of it; the
+ * platform and the readers are injectable only for that test.
+ */
+export function createLocalMemSignal(deps: {
+  store?: MemSampleStore;
+  platform?: NodeJS.Platform;
+  runCommand?: (argv: string[]) => Promise<string | null>;
+  read?: ReadText;
+  now?: () => number;
+} = {}): MemSignal {
+  const platform = deps.platform ?? process.platform;
+  return createMemSignal({
+    probe: () => probeVm(deps.runCommand, platform, deps.read),
+    measurable: localMemoryMeasurable(platform),
+    ...(deps.store ? { store: deps.store } : {}),
+    ...(deps.now ? { now: deps.now } : {}),
+  });
+}
 
 export function bootDispatchPrep(scope: AfterRouters1) {
   const { DISPATCH_WORKSPACE_DIR, activeStreams, broadcastToAll, claudeSessionTracker, ctx, db, dispatchExtraPaths, retirementConsequences, rootDir, topicsRouter, turnLedger } = scope;
@@ -200,14 +227,14 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   late.mailWaits = mailWaits;
   // The rules of a mailbox (P9): they look at what the round stored and never send; a card they open stays in the backlog.
   const mailRules = startMailRules({
-    db: ctx.db, svc: dispatcherSvc, alert: scheduleDelivery.alert, now: scheduleNow,
+    db: ctx.db, svc: dispatcherSvc, alert: scheduleDelivery.alert, now: scheduleNow, wakeChat: () => late.mailWakeChat,
     onCardCreated: (taskId, projectId) => {
       const created = dispatcherSvc.get(taskId)?.task;
       if (created) ctx.broadcastToAll({ type: "task:created", projectId, task: created });
     },
   });
   late.mailRules = mailRules;
-  startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: (box, fresh) => { mailWaits.onStored(box, fresh); mailRules.onStored(box, fresh); }, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
+  if (!quietSkip("mail inbox polling")) startMailInbox(ctx.db, scheduleDelivery.alert, scheduleNow, { onStored: (box, fresh) => { mailWaits.onStored(box, fresh); mailRules.onStored(box, fresh); }, nextWaitExpiry: mailWaits.nextExpiry, openWaits: mailWaits.openCount });
   const scheduleEngine = createScheduleEngine(ctx.db, {
     maxConcurrent: () => { const set = Number(process.env.TOPICS_SCHEDULE_MAX_COMMANDS); return Number.isInteger(set) && set > 0 ? set : DEFAULT_MAX_CONCURRENT; },
     executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
@@ -444,9 +471,19 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * Claude Code cloud session, and this server only polls it. The machine row exists only where
    * Claude Code's credentials do, so the picker never offers a cloud nobody can reach.
    */
+  // Every vdm account that can open cloud sessions, in priority order, each with its quota.
+  // Dedicated login folders, or TOPICS_CLAUDE_CLOUD_ROTATION=0, keep the single-login path
+  // (TOPICS_CLAUDE_CLOUD_ACCOUNT then still names it); with no vdm account the order is empty and that path runs too.
+  const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal() && !quietSkip("Claude cloud account rotation")
+    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cachedQuotaReader(switcherAccountQuota), readingOf: (a) => claudeReadingOf(a) })
+    : undefined;
   // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
   const macBridge = createMacBridgeWiring({
     stateDir: ctx.STATE_DIR,
+    cardStatus: (taskId) => dispatcherSvc.get(taskId)?.task.status ?? null,
+    threadNote: (taskId, content) => {
+      try { dispatcherSvc.addComment({ taskId, author: "system", kind: "service", content }); } catch { /* the read stands without its line */ }
+    },
     repoPathOfTask: (taskId) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       return projectId ? projectPathForNode(projectId) ?? null : null;
@@ -454,6 +491,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   });
   const cloudNode = createCloudNodeClient({
     bridge: macBridge?.cloud,
+    rotation: cloudRotation,
     api: new CloudApi(credentialsFor(process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined)),
     repoPathOfTask: (taskId) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
@@ -483,19 +521,29 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   };
 
   ctx.remoteNode = remoteNodeRoad;
+  setCloudPaceAccountOrder(
+    () => cloudRotation?.order() ?? [],
+    (name) => cloudRotation?.rows(() => 0).find((r) => r.account === name)?.label ?? name,
+  );
 
-  const cloudEnabled = cloudCredentialsPresent();
+  // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
+  const cloudEnabled = cloudCredentialsPresent() && !quietSkip("Claude cloud node");
 
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
   setCloudCapacityReader(() => ({
     liveSessions: cloudNode.liveCount(),
+    accounts: cloudRotation?.rows((a) => cloudNode.liveCountOf(a)) ?? null,
     quotaLeft: cloudQuotaLeft(),
     measuredSlots: cloudNode.slots.slots(),
     slotsReason: cloudNode.slots.snapshot().reason,
-    offReason: cloudEnabled ? null
-      : process.env.TOPICS_CLAUDE_CLOUD === "0" ? "switched off by setting"
-      : cloudConfigDirs().length > 0 ? "no dedicated login can open cloud sessions"
-      : "no cloud login on this machine",
+    pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
+    offReason: cloudOffReason({
+      enabled: cloudEnabled,
+      switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
+      configDirs: cloudConfigDirs().length,
+      env: cloudNode.environmentReady(),
+      switcherAccounts: cloudConfigDirs().length > 0 ? listSwitcherCloudAccounts().length : 0,
+    }),
   }));
 
   if (cloudEnabled) {
@@ -523,7 +571,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * starts and before anything can freeze again.
    */
   const swapFreezeLedger = createSwapFreezeLedger(
-    fileLedgerIo(join(resolveStateDir(process.cwd()), "swap-freeze.json"), (line) => console.warn(line)),
+    fileLedgerIo(runtimeStatePath(resolveStateDir(process.cwd()), "swap-freeze.json"), (line) => console.warn(line)),
   );
 
   void thawLedgerAtBoot({
@@ -541,10 +589,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * 120 s on a machine that may be completely free: 28 windows zeroed over 44
    * restarts in 25.7 h of 16-17/09/2026, about 56 minutes a day of stopped queue.
    */
-  const memSignal = createMemSignal({
-    probe: probeVm,
-    measurable: process.platform === "darwin",
-    store: fileMemSampleStore(join(resolveStateDir(process.cwd()), "mem-samples.json")),
+  const memSignal = createLocalMemSignal({
+    store: fileMemSampleStore(runtimeStatePath(resolveStateDir(process.cwd()), "mem-samples.json")),
   });
 
   const dispatchMemoryHistory = createDispatchMemoryHistory();
@@ -684,5 +730,5 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Owned here so the quiescence wait can see lands still queued or running.
   const landingQueue = createLandingQueue({ log: (m) => console.warn(m) });
 
-  return { DISPATCH_AUTONOMY, agentWorktreeDeps, cloudEnabled, cloudNode, macBridge, deliveryIsOnMain, deliveryOnlyWaitsOnChecks, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, isChecksHold, landingQueue, listKnownDeliveryRepoRoots, memSignal, memoryOwners, memoryPressureSignal, nodeBranchPlanter, nodeClient, projectPathForNode, recordDispatchMemoryHistory, remoteNodeRoad, announceTick, releaseWakingCards, repoRootForCard, scheduleEngine, scheduledCards, scheduledJobs, swapFreezeLedger, taskAttemptStore, tickScheduledCards, turniInVolo, worktreeGc, worktreeOfTask };
+  return { DISPATCH_AUTONOMY, agentWorktreeDeps, cloudEnabled, cloudNode, macBridge, deliveryIsOnMain, deliveryOnlyWaitsOnChecks, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, isChecksHold, landingQueue, listKnownDeliveryRepoRoots, memSignal, memoryOwners, memoryPressureSignal, nodeBranchPlanter, nodeClient, projectPathForNode, recordDispatchMemoryHistory, remoteNodeRoad, announceTick, releaseWakingCards, repoRootForCard, scheduleDelivery, scheduleEngine, scheduledCards, scheduledJobs, swapFreezeLedger, taskAttemptStore, tickScheduledCards, turniInVolo, worktreeGc, worktreeOfTask };
 }

@@ -234,7 +234,8 @@ test.describe("full history on a phone", () => {
     await seedPages(page, [visit("https://uno.example/", Date.now() - 2 * MINUTE, "Uno")]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    const field = palette.getByRole("textbox");
+    // On a phone the field is a search input (MOBILE-CHROME-13): role searchbox.
+    const field = palette.getByRole("searchbox");
     // The person has closed the software keyboard. A focus() inside the tap
     // is what brings it back on iOS, over the list the tap just filtered.
     await field.evaluate((el) => (el as HTMLInputElement).blur());

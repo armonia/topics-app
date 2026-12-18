@@ -71,6 +71,7 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
     setClosing(!open && !instantClose && !prefersReducedMotion());
   }
   const animatedOpenRef = useRef(open);
+  const closeAnimationRef = useRef<Animation | null>(null);
   useLayoutEffect(() => {
     if (animatedOpenRef.current === open) return;
     animatedOpenRef.current = open;
@@ -110,8 +111,29 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
       clip.style.overflow = animation ? 'hidden' : '';
       animation?.addEventListener('finish', () => { clip.style.overflow = ''; });
     }
-    if (!open && animation) animation.addEventListener('finish', () => setClosing(false));
+    if (!open && animation) {
+      closeAnimationRef.current = animation;
+      animation.addEventListener('finish', () => setClosing(false));
+    }
   }, [open, onMotion]);
+
+  // The close animation fills `both` so the body holds its last frame until it
+  // leaves the tree. In WebKit a finished animation that still fills is
+  // "relevant" for good: the document timeline keeps it, its target and the
+  // closures of its listeners (`clip`), so every body closed by hand stayed in
+  // memory, detached, with its whole subtree (heap probe, three hours:
+  // `tool-call-row-…>div` roots that were never collected). It is let go in
+  // the layout phase of the commit that removed the body, before the paint,
+  // and when the component goes away in the middle of a close.
+  useLayoutEffect(() => {
+    if (open || closing) return;
+    closeAnimationRef.current?.cancel();
+    closeAnimationRef.current = null;
+  }, [open, closing]);
+  useLayoutEffect(() => () => {
+    closeAnimationRef.current?.cancel();
+    closeAnimationRef.current = null;
+  }, []);
 
   // The content of an OPEN body can change height by itself: a running shell
   // gets its output, a card swaps a loading line for its text. Left alone that

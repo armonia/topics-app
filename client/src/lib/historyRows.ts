@@ -142,5 +142,10 @@ export function buildHistoryRows(input: {
       });
 
   filtered.sort((a, b) => b.at - a.at);
-  return typeof input.limit === 'number' ? filtered.slice(0, Math.max(0, input.limit)) : filtered;
+  // One row per id, the newest. The same tab closed twice sits twice in the
+  // closed list (and a page can be recorded twice): two rows with one id were
+  // two React children with one key, so the list duplicated or dropped rows.
+  const seen = new Set<string>();
+  const unique = filtered.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  return typeof input.limit === 'number' ? unique.slice(0, Math.max(0, input.limit)) : unique;
 }

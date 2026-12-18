@@ -7,13 +7,14 @@ import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { type Task } from "../services/tasks";
 import { type RealignOutcome } from "../services/task-automerge";
-import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
+import { readQueueMode } from "../services/land-merge-queue"; import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
 import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead } from "../services/ci-evidence";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import { gateFreeDelivery } from "../services/free-gate";
+import { MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../services/rework-notes";
 
 /** How many pre-review check runs may execute at once (see `createChecksGate`). */
 export function checksLanes(): number {
@@ -511,7 +512,8 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // merge (card a9093b8e, 28/11: `checksCommit` stuck on the pre-realign
     // commit while `deliveryCommit` moved to the merge, forever mismatched).
     let realignedCommit: string | undefined;
-    if (opts.realignForChecks && !sameDelivery) {
+    const queueMode = await readQueueMode(opts, taskId); // queue on: the merge group reruns the suite on main, a realign only restarts the CI wait
+    if (opts.realignForChecks && !sameDelivery && !queueSkipsRealign(queueMode)) {
       const re = await opts.realignForChecks(taskId)
         .catch((err): RealignOutcome => ({ ok: false, reason: `riallineamento fallito: ${err instanceof Error ? err.message : String(err)}` })); // allow-italian: board notes are written in Italian like every other service comment
       if (!re.ok && re.unmeasured) {
@@ -522,9 +524,9 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         // A kept merge is not a failed realign: main is already in the worktree,
         // only the gate is red, so the agent fixes forward without merging again.
         const comment = re.kept
-          ? `**Main fuso nel ramo, cancello statico rosso, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
+          ? `${MERGED_GATE_RED_NOTE}, cancello statico rosso, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
             "La fusione con main è già committata nel tuo worktree: non rifarla. Correggi ciò che il cancello boccia, rilancia i cancelli veloci del progetto, committa, poi rimetti in review con update_task(status=\"review\")." // allow-italian: board notes are written in Italian like every other service comment
-          : `**Riallineamento su main fallito, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
+          : `${REALIGN_FAILED_NOTE}, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
             "Nel worktree fai `git fetch origin && git merge origin/main` (su un nodo il `main` locale è vecchio e non mostra il conflitto), risolvi, committa, poi rimetti in review con update_task(status=\"review\")."; // allow-italian: board notes are written in Italian like every other service comment
         try {
           svc.recordChecks({
@@ -746,10 +748,12 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         }
       }
       let ok = runs.length === checks.length && runs.every((r) => r.ok);
+      const delegated = !ok && unmeasuredDelegatedToQueue(runs, checks.length, queueMode); // judged by the merge group
+      ok ||= delegated;
       // A free model's delivery also needs a paid reader of its diff (free-gate.ts).
       if (ok && opts?.freeGateVerifier) ok = await gateFreeDelivery({ svc, taskId, projectId, cwd: ref.cwd, runs, verify: opts.freeGateVerifier });
       const comment = formatChecksComment(runs, { commit: ref.commit });
-      const threadSummary = formatChecksThreadSummary(runs, { commit: ref.commit });
+      const threadSummary = formatChecksThreadSummary(runs, { commit: ref.commit }) + (delegated ? `\n\n${QUEUE_DELEGATED_NOTE}` : "");
       try {
         // TRE ESITI, non due. `checksVerdict` e' lo stesso predicato che sceglie
         // la parola del commento: uno SCADUTO non ha misurato niente, e

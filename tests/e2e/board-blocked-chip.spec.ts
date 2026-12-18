@@ -21,6 +21,7 @@ import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
@@ -48,6 +49,13 @@ async function createTask(request: any, body: Record<string, unknown>): Promise<
   return task;
 }
 
+// A card queued behind another waits, so Todo folds it under «Waiting»: open the group.
+async function openWaitingGroup(page: Page) {
+  const toggle = page.getByTestId("kanban-todo-waiting-toggle");
+  await expect(toggle).toBeVisible({ timeout: 10000 });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function openProjectBoard(page: Page) {
   const projectsSection = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await projectsSection.count()) > 0) {
@@ -59,18 +67,7 @@ async function openProjectBoard(page: Page) {
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
 
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const count = await triggers.count();
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) { opened = true; break; }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -118,6 +115,7 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openWaitingGroup(page);
     const card = page.locator(`[data-task-card="${dipendente.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     // The board carries TWO cards (the epic and the dependent one): the blocker
@@ -190,6 +188,7 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openWaitingGroup(page);
     const card = page.locator(`[data-task-card="${blocked.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
     await expect(card.getByTestId("card-blocked-by")).toContainText(`aspetta: ${SHORT_BLOCKER}`);

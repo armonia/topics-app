@@ -24,13 +24,17 @@ import { getSessionConsumption } from "../services/session-consumption-wiring";
 import type { SessionUsageResponse } from "../../shared/usage-shapes";
 import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
-import { sharedProjectQuota, withLimits } from "../usage/project-quota";
+import { sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
 import { weeklyBudgetsRoute } from "./weekly-budgets";
+import { backfillCardActions, readCardActions } from "../usage/card-actions";
 import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
 import { claudeProjectsRoot, topSessions } from "../usage/top-sessions";
 import { sendToSession } from "../usage/top-sessions-send";
 import type { WaitingStore } from "../attention/waiting-items";
 import type { TopSessionsResult } from "../../shared/top-sessions";
+import type { CardLiveWeightsAnswer } from "../../shared/card-live-weight";
+import { cardLiveWeights } from "../lib/card-live-weight";
+import { cpus } from "node:os";
 import { authorForSender, mergeChannelPerson, parseSender, senderAllowed, type Sender } from "../lib/person-identities";
 
 /**
@@ -50,6 +54,8 @@ const PROJECT_TTL_MS = 60_000;
 
 /** One transcript scan is shared by every reader for a minute. */
 const TOP_SESSIONS_TTL_MS = 60_000;
+
+let cardActionsBackfilled = false;
 
 export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStore; topSessionsRoot?: string } = {}): RouteHandler {
   const { db, json } = ctx;
@@ -97,6 +103,19 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
     }
 
     /**
+     * GET /api/usage/card-actions?since=<ms>: the register of card actions
+     * (usage/card-actions.ts). The usage hub links each to the coordination
+     * turn whose tool call names the card, and splits that turn's cost. The
+     * first read after a start fills the days before the register existed
+     * from the cards' comments (idempotent).
+     */
+    if (method === "GET" && pathname === "/api/usage/card-actions") {
+      const since = Number(url.searchParams.get("since")) || Date.now() - 7 * 86_400_000;
+      if (!cardActionsBackfilled) { cardActionsBackfilled = true; backfillCardActions(db, { sinceMs: since }); }
+      return json({ actions: readCardActions(db, since) });
+    }
+
+    /**
      * GET /api/usage/consumption: what each LIVE session costs, process by
      * process: the same answer the load screen of the PC reads, joined from the
      * existing sources (the fleet's process table, the native registry, the
@@ -105,6 +124,13 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
      */
     if (method === "GET" && pathname === "/api/usage/consumption") {
       return json(await getSessionConsumption(ctx).read());
+    }
+
+    // GET /api/usage/live-weights: what every card in flight weighs, measured
+    // on the dispatcher's beat, and the CPU that measuring costs (MACHINE-44).
+    if (method === "GET" && pathname === "/api/usage/live-weights") {
+      const body: CardLiveWeightsAnswer = { cards: cardLiveWeights.list(), cost: cardLiveWeights.cost(cpus().length || 1), intervalMs: 10_000 };
+      return json(body);
     }
 
     // GET /api/usage/top-sessions: the heaviest sessions of the last 24 h, from the user's own transcripts.
@@ -218,7 +244,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
     // question, see the header of this file).
     if (method === "GET" && pathname === "/api/usage/projects/quota") {
       try {
-        const reading = sharedProjectQuota(db);
+        const reading = await sharedProjectQuotaAsync(db);
+        if (!reading) return ctx.errorResponse(503, "Project quota is still being computed");
         const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...withLimits(db, reading.data) };
         return json(body);
       } catch (err) {

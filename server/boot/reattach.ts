@@ -4,6 +4,7 @@
 import { join } from "path";
 import { wakeVerdict, runningTaskOwnsTopic, stoppedSubagentChat, launchingChatCanWake } from "../lib/wake-adoption";
 import { riprendiTurniInterrotti, type CtxRipresa } from "../lib/ripresa-boot";
+import { serverResumeRefusal, whenResumeAllowed } from "../lib/resume-gate";
 import { holdUntilLabel, onProviderHold, configureProviderHoldStore, onPlanUsage, isProviderHeld } from "../lib/provider-hold";
 import { wireHoldToResume } from "../lib/provider-hold-broadcast";
 import { resolveStateDir } from "../lib/data-dir";
@@ -22,7 +23,7 @@ import { startProcessExitWakes } from "../lib/process-exit-wake";
 import { chatWake } from "../mail/waits/chat-wake";
 import { startSubagentWakes } from "../services/subagent-wake";
 import { automation, projectIdOfTopic, turnGate, type AutomationSource } from "../services/turn-gate";
-import { abandonCutTurn, adoptNativeChildrenAtBoot } from "../lib/native-subagents";
+import { abandonCutTurn, adoptNativeChildrenAtBoot, archiveEndedChildChats, ENDED_CHILD_SWEEP_MS } from "../lib/native-subagents";
 import { recomposeAttentionOnBoot } from "../attention/store";
 import { attentionBootReader } from "../attention/boot-reader";
 import { chatSubjectOfSession, configureAttentionWire, wireHumanHolds } from "../attention/wire";
@@ -538,6 +539,8 @@ export function bootReattach(scope: AfterGovernor) {
     backgroundCommands: (sk) => commandBackgroundWork.tasks(sk).flatMap((t) => (t.processId ? [{ description: t.description, processId: t.processId }] : [])),
     abandonCut: abandonCutTurn,
     rateLimitFree: engineHasFreeAccount,
+    // MACHINE-27: a quiet copy, or a server with the lease configured that does not hold it, resends nothing.
+    mayResume: serverResumeRefusal,
   };
   late.resumeCtx = resumeCtx;
 
@@ -556,30 +559,34 @@ export function bootReattach(scope: AfterGovernor) {
   // turns are adopted (before, a session could look free mid-turn), in a branch
   // of their own: a sweep below that throws skips the rest of its chain, and the
   // wakes would have waited for the next boot without a word in the log.
-  void survivingTurnsAdopted
-    .catch(() => { /* logged by the chain below */ })
-    .then(() => releaseAnswersOwedAtBoot?.());
+  // Every wake below is a provider turn, the owed answers too: none on a quiet copy, and with the lease
+  // configured only once this server holds it (MACHINE-27, `whenResumeAllowed`).
+  const WAKES = "chat wakes (owed answers, process exits, mail, sub-agents, card outcomes, goals)";
 
   void survivingTurnsAdopted
     .catch(() => { /* logged by the chain below */ })
-    .then(() => startProcessExitWakes({
+    .then(() => whenResumeAllowed(WAKES, () => releaseAnswersOwedAtBoot?.()));
+
+  void survivingTurnsAdopted
+    .catch(() => { /* logged by the chain below */ })
+    .then(() => whenResumeAllowed(WAKES, () => startProcessExitWakes({
       db: ctx.db, getTopicById: ctx.getTopicById, defaultProvider: getDefaultProviderName,
       ownedByRunningTask: (id) => runningTaskOwnsTopic(ctx.db, id),
       isBusy: (sk) => activeStreams.has(sk), route: topicsRouter,
       log: (m) => console.log(`[process-exit] ${m}`),
-    }));
+    })));
 
   // A chat that waits for a mail is woken through the same route, once the surviving turns are adopted.
   void survivingTurnsAdopted
     .catch(() => { /* logged by the chain below */ })
-    .then(() => {
+    .then(() => whenResumeAllowed(WAKES, () => {
       late.mailWakeChat = chatWake({
         route: topicsRouter, isBusy: (sk) => activeStreams.has(sk),
         chatOpen: (sk) => { const topic = ctx.getTopicBySessionKey(sk); return !!topic && !topic.archived; },
         providerHeld: (sk) => isProviderHeld(ctx.getTopicBySessionKey(sk)?.provider || getDefaultProviderName() || "claude-code"),
         log: (m) => console.log(`[mail-wait] ${m}`),
       });
-    });
+    }));
 
   // One answer for the wakes that return the outcome of work a chat
   // launched (sub-agent result, card outcome): an archived
@@ -603,33 +610,40 @@ export function bootReattach(scope: AfterGovernor) {
   // condition, and for the same reason (SUBAGENT-12).
   void survivingTurnsAdopted
     .catch(() => { /* logged by the chain below */ })
-    .then(() => startSubagentWakes({
+    .then(() => whenResumeAllowed(WAKES, () => startSubagentWakes({
       route: topicsRouter,
       isBusy: (sk) => activeStreams.has(sk),
       canWake: canWakeLaunchingChat,
       pausedProject: pausedProjectOf("subagent-wake"),
       log: (m) => console.log(`[subagent-wake] ${m}`),
-    }));
+    })));
 
   // A card a chat sent to work wakes that chat when it reaches review or done,
   // or fails, on the same condition as the wakes above.
   void survivingTurnsAdopted
     .catch(() => { /* logged by the chain below */ })
-    .then(() => startCardOutcomeWake({
+    .then(() => whenResumeAllowed(WAKES, () => startCardOutcomeWake({
       route: topicsRouter,
       isBusy: (sk) => activeStreams.has(sk),
       sessionKeyOfTopic: (id) => ctx.getTopicById(id)?.sessionKey ?? null,
       canWake: canWakeLaunchingChat,
       pausedProject: pausedProjectOf("card-outcome-wake"),
       log: (m) => console.log(`[card-outcome] ${m}`),
-    }));
+    })));
 
   // Native children still `running` after the restart: their turn may have been
   // resumed with their chat, or lost with the process. Watched, then reported.
   void survivingTurnsAdopted
     .catch(() => { /* logged by the chain below */ })
     .then(() => adoptNativeChildrenAtBoot())
-    .catch((err) => console.warn("[subagent-native] boot adoption failed:", err));
+    .catch((err) => console.warn("[subagent-native] boot adoption failed:", err))
+    // Ended children nobody will come back to leave the sidebar (SUBAGENT-32):
+    // once now, for what piled up while the server was down, then every hour.
+    .then(() => {
+      const sweep = () => { try { archiveEndedChildChats(); } catch (err) { console.warn("[subagent-native] ended children sweep failed:", err); } };
+      sweep();
+      setInterval(sweep, ENDED_CHILD_SWEEP_MS).unref?.();
+    });
 
   // THE ATTENTION STATE AT EVERY START (notifications-redesign, section 7):
   // once the surviving turns and their children are adopted, the store reads
@@ -667,7 +681,7 @@ export function bootReattach(scope: AfterGovernor) {
     .then(() => riprendiTurniInterrotti(resumeCtx, topicsRouter))
     // The sessions the reattach kept for their background work, and those a
     // `run_command` still owes a wake: their goals wait again.
-    .then(() => late.goalLoop?.resumeAfterBoot([...new Set([...sessionsWithBackgroundWork(), ...sessionsAwaitingCommandWake()])]))
+    .then(() => whenResumeAllowed(WAKES, () => late.goalLoop?.resumeAfterBoot([...new Set([...sessionsWithBackgroundWork(), ...sessionsAwaitingCommandWake()])])))
     .catch((err) => console.error("[chat-reattach] boot sweep failed", err))
     .finally(() => {
       // Whatever the chain decided or failed to: no session stays held past it.

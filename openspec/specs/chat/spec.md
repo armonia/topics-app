@@ -44,6 +44,13 @@ The system SHALL support sending messages, receiving streamed responses, loading
 - **THEN** the message list does NOT auto-scroll
 - **AND** the user stays at their current scroll position
 
+#### Scenario: A finger dragging the transcript mid-stream is never fought on the phone
+- **GIVEN** a phone (402x874, iPhone user agent) parked at the bottom of a chat while an answer streams
+- **WHEN** the reader drags the transcript down with a finger while the answer keeps growing
+- **THEN** the row under the finger moves only by what the finger moved, on every painted frame
+- **AND** nothing moves once the finger lifts, while the answer keeps streaming below
+- **AND** a reader who stays parked at the bottom keeps the bottom glued on every painted frame
+
 #### Scenario: Scroll-to-bottom button appears when scrolled up
 - **GIVEN** the message list contains enough messages to scroll
 - **WHEN** the user scrolls up away from the bottom
@@ -396,6 +403,25 @@ A rollback SHALL touch only the files THIS chat changed since the checkpoint, de
 - **WHEN** the user clicks the compact bar again
 - **THEN** the detailed checkpoint list collapses
 - **AND** only the compact bar with count and dots remains visible
+
+### Requirement: CHAT-CLOSE-01 - Archivia la chat dal messaggio finale
+
+Quando l'ultimo messaggio dell'assistente con testo dice «puoi chiuderla», senza «non
+chiuderla», senza una domanda in fondo e senza un blocco «Da decidere» (`isCloseReady`,
+`shared/close-ready.ts`), il sistema SHALL mostrare sotto il transcript il tasto «Archivia la
+chat». Il tasto SHALL essere assente con un turno aperto o lavoro in background ancora
+attivo. Il click SHALL archiviare la chat come il menu contestuale e SHALL mostrare un toast
+con «Annulla» che la ripristina.
+
+#### Scenario: Messaggio finale «Puoi chiuderla»
+- **GIVEN** l'ultimo messaggio dell'assistente dice «Puoi chiuderla.»
+- **WHEN** il turno è finito e non c'è lavoro in background
+- **THEN** compare il tasto «Archivia la chat» e il click archivia la chat con un toast «Annulla»
+
+#### Scenario: «Non chiuderla» o domanda in fondo
+- **GIVEN** l'ultimo messaggio dice «Non chiuderla: aspetta X», oppure chiude con una domanda
+- **WHEN** il turno è finito
+- **THEN** il tasto «Archivia la chat» non compare
 
 ### Requirement: CHAT-CHANGES-01 - Cosa ha toccato questa conversazione
 
@@ -2201,6 +2227,60 @@ stream.
 - **THEN** a reasoning row SHALL be visible inside that message's content
 - **AND** it SHALL be labelled as reasoning
 
+### Requirement: THINK-07 — The reasoning stays on screen, during and after the turn
+
+A reasoning row SHALL be open while the model thinks AND after the thinking is
+over: when the next block starts, when the turn ends, and when a finished turn
+is read again from history. A finished turn that folds its work into one row
+SHALL leave the reasoning out of the fold, in sight above the answer. The body
+SHALL keep the same height cap live and settled, so the end of the thinking
+grows nothing. Only a press by the person closes it.
+
+#### Scenario: The reasoning is still open once the answer has started
+- **GIVEN** an assistant message whose reasoning block is followed by the answer
+- **WHEN** it renders, live or finished
+- **THEN** the reasoning body SHALL be drawn
+
+#### Scenario: A folded finished turn keeps its reasoning in sight
+- **GIVEN** a finished turn with tools, reasoning and a final answer
+- **WHEN** the turn folds its work
+- **THEN** the reasoning SHALL be among the groups shown, not among the folded ones
+
+### Requirement: CHAT-AGENTMSG-01 — A message written by an agent is drawn with its markdown
+
+A `user` row written by an agent (`send_chat_message`, `send_to_agent`, an agent
+credential) SHALL be persisted with an `agent-message` mark, and the chat SHALL
+draw its text as markdown, like an answer, not as the person's raw text. The
+text a sub-agent reports at the end of its turn SHALL be drawn as markdown too.
+
+#### Scenario: An agent's message is stored with its mark
+- **GIVEN** a chat message posted with `fromAgent: true`
+- **WHEN** the row is written
+- **THEN** it SHALL carry an `agent-message` block
+
+#### Scenario: An agent's message renders its markdown
+- **GIVEN** a `user` row with an `agent-message` block and a markdown list
+- **WHEN** the chat draws it
+- **THEN** the list SHALL be rendered as a list, not as raw text
+
+### Requirement: CHAT-LIVEBAR-01 — The status of a running turn is always in sight
+
+While a turn runs, its status line (elapsed time, tokens, speed) SHALL be on
+screen without hovering: under the turn's live row when that row is in view,
+otherwise in a dock laid over the bottom of the transcript, above the composer.
+The dock SHALL be out of the flow, so showing and hiding it moves nothing, and
+SHALL not be drawn while the turn waits on a question to the person.
+
+#### Scenario: The live row is out of view
+- **GIVEN** a running turn whose live row is not on screen (scrolled away, or the last row is not the live one)
+- **WHEN** the chat renders
+- **THEN** the status dock SHALL be drawn with the turn's timer
+
+#### Scenario: The dock hides no part of a line
+- **GIVEN** the status dock drawn while the reader has scrolled away from the live row
+- **WHEN** a line of the transcript passes behind it
+- **THEN** the dock SHALL be an opaque band across the whole chat column, so the line passes under it whole, never with its first words hidden and the rest still readable
+
 ### Requirement: CHAT-QUEUE-01 — La coda del turno è durevole, la drena UNA finestra sola, e uno stop non fa partire niente
 
 Quando si scrive mentre un turno è in corso, il messaggio SHALL entrare in una
@@ -3258,6 +3338,10 @@ Anche FUORI dalla chat il segnale SHALL dire FERMA, non «sta lavorando».
 #### Scenario: il segnale fuori dalla chat
 - **GIVEN** lo stesso turno
 - **THEN** il segnale esterno SHALL dire «ferma»
+
+#### Scenario: sul telefono il conto non copre l'obiettivo
+- **GIVEN** a 390 e a 700 di larghezza (e in ogni pannello stretto, non solo sotto un breakpoint) una chat con obiettivo e un turno parcheggiato col suo conto
+- **THEN** la striscia del conto SHALL andare a capo dentro la propria riga, e il suo riquadro NON SHALL intersecare la barra dell'obiettivo sotto
 
 ### Requirement: CHAT-BANNER-01 — Un messaggio genera UN banner, anche con due finestre aperte
 
@@ -5901,10 +5985,14 @@ La tab e la riga della sidebar di una chat il cui turno è chiuso e che aspetta
 lavoro SHALL dire che aspetta, e cosa: `data-waiting-on` sul glifo vale
 `subagent` (un figlio di `spawn_agent`), `process` (un `run_command` che la
 sveglierà), `job` (un compito della CLI: un Agent, un Bash, un Monitor) o
-`resuming` (un report la sta già svegliando), in quest'ordine. Il movimento è
-quello lento di `wait` e il tooltip dice cosa si aspetta e che la chat è libera.
-Con un turno aperto il glifo è quello di chi scrive (`data-waiting-on` assente);
-a lavoro finito non resta niente, né sulla tab né sulla riga.
+`resuming` (un report la sta già svegliando), in quest'ordine. Il lavoro che
+gira è lavoro (ATTN-02): il glifo è il loader del lavoro, col movimento di ciò
+che gira (`delegate` per i sottoagenti e gli Agent, `run` per un comando), MAI il
+movimento lento di `wait`, che resta a ciò che aspetta la persona (23/11: una
+chat con quattro agenti al lavoro sotto si leggeva come ferma). Il tooltip dice
+cosa gira, quanti agenti, e che la chat è libera. Con un turno aperto il glifo è
+quello di chi scrive (`data-waiting-on` assente); a lavoro finito non resta
+niente, né sulla tab né sulla riga.
 
 I figli di `spawn_agent` sono righe di `subagents` che né lo snapshot della CLI né
 il registro dei processi conoscono: lo stato di attenzione li SHALL avere come UN
@@ -5921,9 +6009,11 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
 - La cartella di progetto continua a contare la chat come «con lavoro dentro»
   (ATTN-12): questa clausola riguarda tab e riga.
 - La riga della sidebar SHALL dirlo anche a parole, al posto dell'ultimo
-  messaggio: «Aspetta un sottoagente», «Aspetta un processo», «Aspetta un
-  lavoro in background», «Sta per riprendere» (`topic-waiting-on`, con lo stesso
-  `data-waiting-on` del glifo). Con un turno aperto non c'è.
+  messaggio: «N sottoagenti al lavoro» quando ce n'è almeno uno al lavoro
+  (SUBAGENT-30, `data-agents`), «Aspetta un sottoagente» quando i figli devono
+  solo consegnare, «Processo in corso», «Lavoro in background in corso», «Sta
+  per riprendere» (`topic-waiting-on`, con lo stesso `data-waiting-on` del
+  glifo). Con un turno aperto non c'è.
 - Un figlio finito SHALL essere detto UNA volta: quando la sua card di esito è
   già nella trascrizione (`subagent-result-card`, che dice come è finito:
   «fermato prima di finire», «completato»), la striscia sotto la chat NON SHALL
@@ -6160,6 +6250,38 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 - **GIVEN** il comando `pkill -P 1 -f foo`
 - **WHEN** `decide("bash", …)` lo valuta
 - **THEN** è ammesso
+
+### Requirement: CHAT-NTOOL-09 — Il `bash` nativo non manda segnali a processi che non sono dell'agente
+
+Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
+anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
+segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
+se discende dalla shell del comando (senza tetto) o se la sua cwd sta nel
+workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
+`command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
+dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con anche un solo
+bersaglio estraneo il comando SHALL fallire senza mandare alcun segnale, con un
+messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
+
+#### Scenario: la lista dell'incidente dell'11/12
+- **GIVEN** otto processi estranei e il comando `P=$(…); kill $P` coi loro pid
+- **WHEN** il `bash` nativo lo esegue
+- **THEN** fallisce con `topics signal guard: refused` e gli otto processi sono vivi
+
+#### Scenario: le scappatoie della shell
+- **GIVEN** un processo estraneo e `command kill`, `builtin kill`, `unset -f kill; kill` o `bash -c 'builtin kill'` col suo pid
+- **WHEN** il `bash` nativo lo esegue
+- **THEN** fallisce e il processo è vivo
+
+#### Scenario: pkill sui processi propri nel workspace
+- **GIVEN** cinque processi con cwd nel workspace
+- **WHEN** il `bash` nativo esegue `pkill -f` che li prende tutti
+- **THEN** riesce e i cinque sono terminati
+
+#### Scenario: il figlio dell'agente
+- **GIVEN** `sleep 300 & kill $!`
+- **WHEN** il `bash` nativo lo esegue
+- **THEN** il figlio termina e il comando riesce
 
 ### Requirement: CHAT-TOOL-08 — La riga di un comando in corso mostra le sue ultime 8 righe
 
@@ -6715,6 +6837,46 @@ per il clic. Nessun dato storico SHALL essere riscritto.
 - **WHEN** la chat si apre
 - **THEN** il segno mostra «Example Domain» e il dominio `example.com`
 
+### Requirement: CHAT-BROWSER-04 — Una finestra chiusa tace, anche se la sua pagina resta viva
+
+Chiudere la finestra del browser di una topic SHALL fermare l'audio e i video delle sue
+pagine, anche se la vista nativa resta parcheggiata (nascosta) per conservare storia e
+moduli. Una pagina solo nascosta da un cambio di scheda o di topic SHALL continuare a
+suonare, come fa un browser con una scheda in secondo piano.
+
+#### Scenario: un mp3 aperto da un agente, poi la X
+- **GIVEN** una finestra browser della topic che riproduce un `.mp3`
+- **WHEN** la persona chiude la finestra con la X
+- **THEN** la pagina riceve lo script che mette in pausa i suoi media
+
+#### Scenario: il brano dopo resta muto
+- **GIVEN** una finestra browser della topic chiusa con la X mentre suonava una playlist
+- **WHEN** nella pagina parcheggiata parte un altro `<audio>` o `<video>` (brano successivo, autoplay, pagina nuova aperta da un agente)
+- **THEN** quel media viene messo in pausa appena parte, finché la finestra resta chiusa
+- **AND** riaperta la finestra la guardia si toglie e la persona può rimettere play
+- **AND** restano fuori, dichiarati: i frame di un altro dominio e l'audio Web Audio (`AudioContext`)
+
+#### Scenario: un cambio di scheda non ferma la musica
+- **GIVEN** una scheda browser che riproduce audio
+- **WHEN** la persona passa a un'altra scheda o topic
+- **THEN** alla pagina non arriva nessuna pausa
+
+### Requirement: CHAT-BROWSER-05 — Chiudere una scheda ferma la sua pagina
+
+Chiudere UNA scheda della finestra browser di una topic con la sua X SHALL fermare l'audio
+e i video di quella pagina, e SHALL lasciare la finestra e le altre schede dove sono. Sul
+motore nativo la vista della scheda chiusa SHALL essere chiusa (distrutta), non solo nascosta.
+
+#### Scenario: una scheda che suona, poi la sua X
+- **GIVEN** una finestra con due schede, la prima riproduce un audio vero
+- **WHEN** la persona chiude la prima scheda con la sua X
+- **THEN** nessun media suona più e la seconda scheda resta nella finestra
+
+#### Scenario: la vista nativa della scheda chiusa viene chiusa
+- **GIVEN** una scheda con la sua vista nativa aperta
+- **WHEN** la scheda viene chiusa (il suo pannello si smonta)
+- **THEN** la shell riceve `browser_close` per quella vista
+
 ### Requirement: CHAT-COMPACT-05 — La compattazione compra margine, non pochi giri
 
 Sul motore nativo una compattazione SHALL riportare la conversazione abbastanza
@@ -6747,6 +6909,20 @@ current effort next to the model, with provider Automatic too.
 - **THEN** the controls bar SHALL start at or below the card's bottom edge
 - **AND** the band from the card bottom to the input area bottom SHALL be at most 44px
 - **AND** the effort badge SHALL be visible in the bar without opening a menu
+
+### Requirement: COMPOSER-BAR-02 — The controls bar fits the phone
+
+On a phone the controls bar SHALL keep every control inside the viewport
+without scrolling sideways: the model chip is the only elastic one and
+truncates its label. Every control SHALL keep a touch target of at least 44px.
+
+#### Scenario: nothing cut at 402 and 375 wide
+
+- **GIVEN** an open chat topic on a 402x874 or 375x812 touch viewport
+- **WHEN** the controls bar is measured
+- **THEN** the bar SHALL NOT scroll horizontally
+- **AND** every child SHALL lie within the viewport
+- **AND** every child SHALL be at least 44px wide and high
 
 ### Requirement: CHAT-LIVE-TEXT-01 — Live text and tool commands arrive as written, with no added delay
 
@@ -7056,3 +7232,36 @@ Sul motore nativo la chat di un agente SHALL compattare, all'inizio di un turno 
 
 - **GIVEN** il messaggio di una persona che jarvis-channels manda a Topics come `dispatched`, con il suo `sender`
 - **THEN** il turno non è una continuazione e il tetto vale
+
+### Requirement: CHAT-QUEUE-09 — A sender that asks to deliver when idle waits for the turn's end
+
+Opt-in per request, for a sender that cannot retry (a channel bridge). A
+`POST /api/chat` with `deliverWhenIdle: true` on a session whose turn is
+running SHALL be answered 202 `queued_until_idle` instead of
+`stream_in_flight`. The message SHALL NOT interrupt the running turn and SHALL
+go as a turn of its own, with the same key, author and sender kind, once the
+session is free (CHAT-QUEUE-08's return path). The hold is in memory: a restart
+before the turn ends hands the message back to the sender's own retry.
+Without the flag CHAT-QUEUE-07 applies unchanged.
+
+#### Scenario: a message for a working session waits and is then sent
+
+- **GIVEN** a session with a turn running
+- **WHEN** a message arrives with `deliverWhenIdle: true`
+- **THEN** the answer is 202, the turn is not interrupted, and the message becomes a turn of its own when the first ends
+
+### Requirement: CHAT-RECALL-01 — A question born in a channel comes back to that channel
+
+A message that a trusted sender posts with `recall: { platform, channel, thread? }`
+SHALL register that place as owed an answer (table `channel_recalls`). When the
+turn of the chat ends, the last finished assistant message written after the
+question SHALL be posted to that place through the command in
+`TOPICS_RECALL_COMMAND` (empty by default: the feature is off), once. A post the
+bridge refuses, or a turn that wrote no answer yet, SHALL leave the place owed
+to the next turn end, and a restart SHALL NOT forget it.
+
+#### Scenario: the answer goes back to the thread it was asked in
+
+- **GIVEN** a question registered from a channel thread
+- **WHEN** the chat's turn ends with an answer
+- **THEN** the bridge command posts it to that channel and thread once, and the place is no longer owed

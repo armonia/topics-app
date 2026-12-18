@@ -21,6 +21,7 @@ import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schem
 export function freshDb(): Database {
   const db = new Database(":memory:");
   db.run("PRAGMA foreign_keys = ON");
+  db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, path TEXT, archived INTEGER NOT NULL DEFAULT 0)`);
   db.run(`CREATE TABLE topics (
     id TEXT PRIMARY KEY,
     name TEXT,
@@ -54,6 +55,7 @@ export function freshDb(): Database {
     dispatch_use_worktree INTEGER NOT NULL DEFAULT 1, dispatch_timeout_min INTEGER NOT NULL DEFAULT 20,
     dispatch_idle_min INTEGER NOT NULL DEFAULT 5,
     dispatch_auto_merge INTEGER NOT NULL DEFAULT 0,
+    delegate_sight_ok INTEGER NOT NULL DEFAULT 0,
     max_agents_auto INTEGER, review_checks TEXT
   )`);
   db.run(`CREATE TABLE task_comments (

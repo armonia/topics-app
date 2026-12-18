@@ -68,15 +68,19 @@ interface Misura {
 async function misura(page: Page): Promise<Misura> {
   return page.evaluate(() => {
     const nav = document.querySelector('[aria-label="Topics sidebar"]')!;
-    const header = nav.querySelector(".app-drag-region")!;
-    const rh = header.getBoundingClientRect();
+    // On the phone the home has no top row (MOBILE-CHROME-07): the step is
+    // measured from the top of the column (the safe area is 0 here).
+    const header = nav.querySelector(".app-drag-region");
+    const rh = (header ?? nav).getBoundingClientRect();
     // Il fondo dell'INCHIOSTRO: il bottone dell'header che arriva più in basso.
     // Sono il titolo e i due comandi, e devono stare tutti sulla stessa riga.
-    const inchiostroHeader = Math.max(
-      ...Array.from(header.querySelectorAll("button"))
-        .filter((b) => b.getBoundingClientRect().height > 0)
-        .map((b) => b.getBoundingClientRect().bottom),
-    );
+    const inchiostroHeader = header
+      ? Math.max(
+          ...Array.from(header.querySelectorAll("button"))
+            .filter((b) => b.getBoundingClientRect().height > 0)
+            .map((b) => b.getBoundingClientRect().bottom),
+        )
+      : rh.top;
     const colonna = nav.querySelector(".sidebar-column")!;
     // Il primo elemento che DIPINGE qualcosa: le zone di spaziatura sono div
     // vuoti alti 0-6px e non contano — è proprio la loro somma il difetto.
@@ -100,19 +104,18 @@ async function misura(page: Page): Promise<Misura> {
     // loro scatole passa mezzo passo mentre fra le cose dipinte ne passa uno
     // intero. Le card si riconoscono dal rientro laterale, che in questa
     // colonna ce l'hanno solo loro (`mx-1.5` = ROW_INSET in `sidebarRowCard`).
-    const card = Array.from(colonna.querySelectorAll('[class*="mx-1.5"]')).filter(dipinge);
-    const perParent = new Map<Element, Element[]>();
-    for (const c of card) {
-      if (!c.parentElement) continue;
-      const lista = perParent.get(c.parentElement) ?? [];
-      lista.push(c);
-      perParent.set(c.parentElement, lista);
-    }
-    const fratelli = [...perParent.values()].find((v) => v.length >= 2) ?? [];
+    // Stacked cards only: since LAYOUT-43 the first cards (Automazioni, Agenti,
+    // Board) are tiles SIDE BY SIDE in one nav row, which carries the inset
+    // itself, so siblings of one parent are no longer the stack. The stack is
+    // the outermost inset cards in reading order, each one below the last.
+    const card = Array.from(colonna.querySelectorAll('[class*="mx-1.5"]'))
+      .filter(dipinge)
+      .filter((c, _i, all) => !all.some((o) => o !== c && o.contains(c)))
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
     const passi: number[] = [];
-    for (let i = 1; i < Math.min(fratelli.length, 4); i++) {
-      const a = fratelli[i - 1].getBoundingClientRect();
-      const b = fratelli[i].getBoundingClientRect();
+    for (let i = 1; i < Math.min(card.length, 4); i++) {
+      const a = card[i - 1].getBoundingClientRect();
+      const b = card[i].getBoundingClientRect();
       passi.push(Math.round((b.top - a.bottom) * 10) / 10);
     }
     return {
@@ -161,8 +164,10 @@ for (const s of SCHERMI) {
     // 3. Tutti i comandi dell'header stanno sulla stessa riga: se il titolo
     //    fosse di nuovo più basso dei suoi vicini, (1) misurerebbe dal comando
     //    più alto e resterebbe verde mentre a schermo il titolo galleggia.
+    //    The phone has no header row (MOBILE-CHROME-07): there is no row to align.
     const fondi = await page.evaluate(() => {
-      const header = document.querySelector('[aria-label="Topics sidebar"] .app-drag-region')!;
+      const header = document.querySelector('[aria-label="Topics sidebar"] .app-drag-region');
+      if (!header) return [0];
       return Array.from(header.querySelectorAll("button"))
         .filter((b) => b.getBoundingClientRect().height > 0)
         .map((b) => Math.round(b.getBoundingClientRect().bottom * 10) / 10);

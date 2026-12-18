@@ -15,7 +15,8 @@ pub fn init(c: &rusqlite::Connection) {
         "CREATE TABLE IF NOT EXISTS threads (
            marker TEXT PRIMARY KEY, channel TEXT NOT NULL, chat TEXT NOT NULL, thread TEXT NOT NULL, title TEXT NOT NULL,
            link TEXT NOT NULL, card TEXT, topic TEXT, origin TEXT NOT NULL, created INTEGER NOT NULL, card_noted INTEGER);
-         CREATE INDEX IF NOT EXISTS threads_thread ON threads(channel, thread);",
+         CREATE INDEX IF NOT EXISTS threads_thread ON threads(channel, thread);
+         CREATE TABLE IF NOT EXISTS card_parents (card TEXT PRIMARY KEY, parent TEXT NOT NULL);",
     );
 }
 
@@ -102,6 +103,122 @@ fn closed(db: &Db, thread: &str) -> bool {
     db.lock().unwrap().query_row("SELECT EXISTS (SELECT 1 FROM discord_dot_closed WHERE id = ?1)", [thread], |r| r.get(0)).unwrap_or(false)
 }
 
+/// Closing a thread as a duplicate of another (`jc thread chiudi <id> --doppione-di <kept>`): the jobs still bound to the
+/// closed thread move to the kept one, so their notices come out there (09/12: a job launched from a duplicate kept
+/// writing into it and reopened it). A moved job doing the same thing (same label) as another job of the kept thread is
+/// stopped, never run twice. Returns (moved, stopped).
+pub fn merge_duplicate(db: &Db, from: &str, kept: &str) -> (usize, usize) {
+    if from == kept {
+        return (0, 0);
+    }
+    let c = db.lock().unwrap();
+    let running: Vec<(i64, String, Option<i64>)> = {
+        let Ok(mut q) = c.prepare("SELECT id, label, pid FROM bg_jobs WHERE thread = ?1 AND state = 'running'") else { return (0, 0) };
+        q.query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    };
+    let (mut moved, mut stopped) = (0, 0);
+    for (id, label, pid) in running {
+        let twin: bool = c
+            .query_row("SELECT EXISTS (SELECT 1 FROM bg_jobs WHERE thread = ?1 AND label = ?2 AND id <> ?3 AND state IN ('running', 'done'))", (kept, &label, id), |r| r.get(0))
+            .unwrap_or(false);
+        if twin {
+            let _ = c.execute("UPDATE bg_jobs SET state = 'cancelled', ended = ?2, notified = 1, thread = ?3 WHERE id = ?1", (id, now_ms(), kept));
+            if let Some(pid) = pid.filter(|p| *p > 1) {
+                let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+            }
+            stopped += 1;
+        } else {
+            let _ = c.execute("UPDATE bg_jobs SET thread = ?2 WHERE id = ?1", (id, kept));
+            moved += 1;
+        }
+    }
+    // notices still waiting in the queue follow too
+    let _ = c.execute("UPDATE outbox SET thread = ?2 WHERE thread = ?1 AND status = 'pending'", (from, kept));
+    (moved, stopped)
+}
+
+/// A follow-up written in the main channel within this time of the last answer to the same person, and short, goes on in
+/// that answer's thread (09/12: five short messages on one topic opened four threads).
+pub const FOLLOW_UP_MS: i64 = 30 * 60_000;
+/// Longest message (in words) still read as a follow-up without a shared topic word.
+const FOLLOW_UP_WORDS: usize = 8;
+
+fn title_of(db: &Db, thread: &str) -> String {
+    if let Some((t, _)) = parse(thread) {
+        return t;
+    }
+    db.lock().unwrap().query_row("SELECT title FROM threads WHERE thread = ?1 LIMIT 1", [thread], |r| r.get(0)).unwrap_or_default()
+}
+
+/// The link of an already opened thread, for the one-line pointer left in the main channel.
+pub fn link_of(db: &Db, thread: &str) -> Option<String> {
+    db.lock().unwrap().query_row("SELECT link FROM threads WHERE thread = ?1 LIMIT 1", [thread], |r| r.get(0)).ok()
+}
+
+fn words(s: &str) -> std::collections::HashSet<String> {
+    s.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 5).map(str::to_lowercase).collect()
+}
+
+/// The open thread a message written in the main channel continues, with its title. A thread is taken only when the
+/// message belongs to it: it shares a topic word with the title, or it is short (a status question has no topic of its
+/// own) and written within `FOLLOW_UP_MS` of the last answer there. The thread of a job still running for the same
+/// person stays a candidate however old the last answer: a short message continues it, and so does any message while
+/// that person carries the conversation from the main channel (the last answer, in that thread within `FOLLOW_UP_MS`,
+/// was to a message they wrote in the channel: 09/12). A running job alone is no topic: on 15/12 a guest who had been
+/// talking inside the thread of an eleven-hour job asked something new in the channel, and the answer went into that
+/// thread. None: a new discourse, which gets its own thread.
+pub fn continuing(db: &Db, channel: &str, chat: &str, sender: &str, said: &str, now: i64) -> Option<(String, String)> {
+    if sender.is_empty() {
+        return None;
+    }
+    let running: Vec<String> = {
+        let c = db.lock().unwrap();
+        let mut q = c
+            .prepare("SELECT thread FROM bg_jobs WHERE channel = ?1 AND chat = ?2 AND state = 'running' AND thread IS NOT NULL AND thread <> '' AND json_extract(meta, '$.sender_id') = ?3 ORDER BY id DESC")
+            .ok()?;
+        q.query_map((channel, chat, sender), |r| r.get(0)).ok()?.filter_map(Result::ok).collect()
+    };
+    // the last answer to this person in a thread of this chat, with the key of the turn it answered: the key ends with
+    // the thread their message was written in, empty for the main channel
+    let last: Option<(String, i64, String)> = db
+        .lock()
+        .unwrap()
+        .query_row(
+            &format!(
+                "SELECT o.thread, o.created, t.key FROM outbox o JOIN turns t ON t.id = CAST(substr(o.origin, instr(o.origin, ':') + 1) AS INTEGER)
+                 WHERE o.channel = ?1 AND o.chat = ?2 AND o.thread IS NOT NULL AND o.thread <> '' AND o.created >= ?3 AND o.status NOT IN {DEAD}
+                 AND (o.origin LIKE 'turno:%' OR o.origin LIKE 'invio:%' OR o.origin LIKE 'manda:%') AND json_extract(t.meta, '$.sender_id') = ?4
+                 ORDER BY o.id DESC LIMIT 1"
+            ),
+            (channel, chat, now - SENDER_WINDOW_MS, sender),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok();
+    let short = !said.trim().is_empty() && said.split_whitespace().count() <= FOLLOW_UP_WORDS;
+    let on_topic = |title: &str| !words(said).is_disjoint(&words(title));
+    let carried = |thread: &str| last.as_ref().is_some_and(|(t, at, key)| t == thread && now - at <= FOLLOW_UP_MS && key.ends_with(':'));
+    let jobs: Vec<(String, String)> = running
+        .into_iter()
+        .filter(|t| !closed(db, t))
+        .map(|t| {
+            let title = title_of(db, &t);
+            (t, title)
+        })
+        .collect();
+    if let Some(hit) = jobs.iter().find(|(t, title)| on_topic(title) || carried(t)) {
+        return Some(hit.clone());
+    }
+    if let Some(newest) = jobs.into_iter().next().filter(|_| short) {
+        return Some(newest);
+    }
+    let (thread, at, _) = last?;
+    if closed(db, &thread) {
+        return None;
+    }
+    let title = title_of(db, &thread);
+    (on_topic(&title) || (short && now - at <= FOLLOW_UP_MS)).then_some((thread, title))
+}
+
 /// Il thread (vero o ancora segnaposto) in cui lo stesso lavoro ha scritto per ultimo in questa chat. Prima di aprire
 /// un discorso si guarda qui (il proprietario, 04/12: «ogni attività nel suo thread», prima di aprirne uno si cerca quello che
 /// c'è). Conta solo il più recente: se è stato chiuso, il lavoro ne apre uno nuovo invece di tornare a uno più vecchio.
@@ -140,6 +257,44 @@ pub fn of_card(db: &Db, channel: &str, chat: &str, card: &str) -> Option<String>
     };
     let (thread, _) = recorded.into_iter().find(|(_, c)| same(c))?;
     (!closed(db, &thread)).then_some(thread)
+}
+
+/// The thread of a card, or else the thread of the card it was born from (09/12: a card created from the chat of another
+/// card wrote in a thread of its own, merged by hand afterwards). Walks up the chain of mothers, a few steps at most.
+pub fn of_card_or_mother(db: &Db, channel: &str, chat: &str, card: &str) -> Option<String> {
+    let mut current = card.to_string();
+    for _ in 0..4 {
+        if let Some(t) = of_card(db, channel, chat, &current) {
+            return Some(t);
+        }
+        let mother: String = db.lock().unwrap().query_row("SELECT parent FROM card_parents WHERE card = ?1 OR card LIKE ?1 || '%' OR ?1 LIKE card || '%'", [&current], |r| r.get(0)).ok()?;
+        current = mother;
+    }
+    None
+}
+
+/// The mother of a card: the card owned by the chat that opened it (`openerTopicId`, the field the board API exposes).
+pub fn mother_of(tasks: &[serde_json::Value], card: &str) -> Option<(String, String)> {
+    let me = tasks.iter().find(|t| t["id"].as_str().is_some_and(|id| id == card || id.starts_with(card)))?;
+    let opener = me["openerTopicId"].as_str().filter(|c| !c.is_empty())?;
+    let mother = tasks.iter().find(|t| t["assignedTopicId"].as_str() == Some(opener) && t["id"] != me["id"])?;
+    Some((me["id"].as_str()?.to_string(), mother["id"].as_str()?.to_string()))
+}
+
+/// Records the mother of a card. Best effort, one read of the board.
+pub fn note_mother(db: &Db, base: &str, token: &str, card: &str) -> Result<(), String> {
+    let agent = crate::engine::http(10);
+    let bearer = format!("Bearer {token}");
+    let mut r = agent.get(&format!("{base}/api/all-boards/tasks")).header("x-agent-token", token).header("authorization", &bearer).call().map_err(|e| format!("Topics non risponde: {e}"))?;
+    let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    let tasks = v["tasks"].as_array().ok_or("elenco card illeggibile")?;
+    if tasks.iter().all(|t| t["id"].as_str().is_none_or(|id| id != card && !id.starts_with(card))) {
+        return Err(format!("card {card} non trovata"));
+    }
+    if let Some((id, mother)) = mother_of(tasks, card) {
+        let _ = db.lock().unwrap().execute("INSERT OR REPLACE INTO card_parents (card, parent) VALUES (?1, ?2)", (id, mother));
+    }
+    Ok(())
 }
 
 /// Dove va un file o un messaggio senza parole proprie: nel thread dell'ultimo messaggio partito in questa chat negli

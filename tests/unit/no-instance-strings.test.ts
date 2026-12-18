@@ -5,11 +5,9 @@
  * installation (a person's home, the private harness folder, an account, a
  * phone, a long numeric id, an IP) and would be wrong on any other machine.
  *
- * Two layers:
- *  - the machine's own list: `~/bin/push-guard --scan`, when it exists. The
- *    list of names lives there and never in the repo; in CI the binary is
- *    absent and this layer is skipped, the classes below still run.
- *  - classes that need no list, counted per file against a ratchet
+ * The machine's own list of names (`~/bin/push-guard`) is not run here: the
+ * global pre-push hook already applies it to the diff being pushed.
+ * Here: classes that need no list, counted per file against a ratchet
  *    (`instance-strings-baseline.json`): a file's count may go down, never up,
  *    and a file not in the baseline starts at 0. `services/`, `scripts/ops/`
  *    and `harness/` are born at 0 and accept no baseline entry. `openspec/` is
@@ -18,6 +16,12 @@
  * Refresh the baseline after a cleanup with
  * `UPDATE_INSTANCE_BASELINE=1 bun test tests/unit/no-instance-strings.test.ts`;
  * it refuses to write a number higher than the one it replaces.
+ *
+ * `INSTANCE_STRINGS_FILES` (newline-separated paths, set by the repo pre-push
+ * hook) limits the scan to the files a push carries: a per-file count can only
+ * rise in a file that changed, so the ratchet stays exact. Touching any
+ * `openspec/` file brings in all of them, since that layer is one total.
+ * Unset (CI, `bun run check:instance-strings`) = every tracked file.
  *
  * Agent ids are never written here: set `TOPICS_INSTANCE_IDS` (comma list, read
  * by the caller from its own settings) and they are searched as literals.
@@ -55,9 +59,14 @@ type Counts = Record<string, number>;
 type Baseline = { files: Record<string, Counts>; openspec: Counts };
 
 function trackedFiles(): string[] {
-  return execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: gitEnv() })
+  const all = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: gitEnv() })
     .split("\0")
     .filter((f) => f && TEXT_EXT.test(f) && !TEST_FILE.test(f));
+  const only = process.env.INSTANCE_STRINGS_FILES;
+  if (only === undefined) return all;
+  const pushed = new Set(only.split("\n").map((l) => l.trim()).filter(Boolean));
+  const specTouched = [...pushed].some((f) => OPENSPEC.test(f));
+  return all.filter((f) => pushed.has(f) || (specTouched && OPENSPEC.test(f)));
 }
 
 function countFile(text: string, extra: RegExp | null): Counts {
@@ -126,6 +135,8 @@ describe("check:instance-strings", () => {
     const current = measure();
     const baseline = loadBaseline();
     if (process.env.UPDATE_INSTANCE_BASELINE === "1") {
+      // A partial scan would drop every untouched file from the baseline.
+      if (process.env.INSTANCE_STRINGS_FILES !== undefined) throw new Error("unset INSTANCE_STRINGS_FILES to update the baseline");
       const next: Baseline = { files: {}, openspec: current.openspec };
       for (const [f, c] of Object.entries(current.files)) if (!ZERO_DIRS.test(f)) next.files[f] = c;
       // An empty baseline is the first adoption; after that nothing may rise.

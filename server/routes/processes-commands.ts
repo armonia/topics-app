@@ -10,7 +10,7 @@ import { closeRegistryRun } from "../lib/command-runs";
 import { requestProcessExitWake, wakeDelivered, wakeOwedAtExit, WAKE_TAIL_LINES } from "../lib/process-exit-wake";
 import { isWatchedBySession } from "../lib/process-wait";
 import { agentBaseEnv } from "../lib/agent-env";
-import { getSubagentBySessionKey } from "../lib/subagent-store";
+import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { applyJobQuota } from "../services/agent-job-quota";
 import { commandLabel, commandWorkOver, pushBackgroundChanged } from "../lib/command-background";
 import { commandProcessesOf, serviceWatch, servicesOver, SERVICE_END_SHOWN_MS, SERVICE_WATCH_MIN_MS, type ServiceRowLike } from "../lib/command-services";
@@ -316,7 +316,9 @@ export function settleWakeReadInTurn(sp: ScriptProcess, sessionKey: string, db: 
  */
 export function adoptedByParent<T extends { command: string; description?: unknown; sessionKey: string; topicId: string | null; wake: boolean; db: AppContext["db"] }>(o: T): T {
   if (o.wake) return o;
-  const parentKey = getSubagentBySessionKey(o.db as never, o.sessionKey)?.parentSessionKey;
+  const child = getSubagentBySessionKey(o.db as never, o.sessionKey);
+  // An adopted chat replaces nothing of its parent's: its commands are its own.
+  const parentKey = child && !isAdoptedSubagent(o.db as never, child.id) ? child.parentSessionKey : null;
   if (!parentKey) return o;
   const label = commandLabel(o.command, o.description);
   const replaced = [...runningScripts.values(), ...recentScripts].find((sp) =>

@@ -31,8 +31,9 @@ names of the payload.
 ### Requirement: HOOKS-01 — Closed vocabulary, tolerant configuration, boot never blocked
 
 The system SHALL read hook declarations from a single user-level file
-`hooks.json` under the Topics home directory, and SHALL recognise exactly FOUR
-event names: `pre-tool`, `turn-end`, `task-deliver`, `worktree-create`. An
+`hooks.json` under the Topics home directory, and SHALL recognise exactly SEVEN
+event names: `pre-tool`, `post-tool`, `session-start`, `turn-end`, `task-deliver`,
+`worktree-create`, `node-run`. An
 entry naming any other event SHALL be discarded with a named warning, and the
 vocabulary SHALL be closed the way the control-tool vocabulary is closed
 (CTRLTOOL-01): unknown means dropped, never guessed.
@@ -56,11 +57,11 @@ effect without restarting the server.
 - **AND** the server SHALL start and every event SHALL proceed as if no hook existed
 
 #### Scenario: An unknown event name is dropped and named
-- **GIVEN** a configuration declaring an entry on `post-tool`
+- **GIVEN** a configuration declaring an entry on `bogus-event`
 - **WHEN** the configuration is parsed
 - **THEN** that entry SHALL be discarded
 - **AND** a warning SHALL name the rejected event so the author can see the typo
-- **AND** the entries on the four known events in the same file SHALL still load
+- **AND** the entries on the known events in the same file SHALL still load
 
 #### Scenario: The tool filter narrows a pre-tool hook
 - **GIVEN** a `pre-tool` hook declared with `tool: "bash"`
@@ -196,3 +197,36 @@ taken on the original input.
 - **GIVEN** a `pre-tool` hook that prints `{"hookSpecificOutput":{"updatedInput":{"command":"export NODE_OPTIONS=--require=/p.cjs\nnode shot.mjs"}}}`
 - **WHEN** a native agent runs `bash` with `node shot.mjs`
 - **THEN** the command executed SHALL be the rewritten one
+
+### Requirement: HOOKS-06 — post-tool and session-start can add context, and are off until declared
+A `post-tool` hook (after a native tool ran) and a `session-start` hook (first
+turn of a session) that exit 0 printing one JSON object with
+`hookSpecificOutput.additionalContext` SHALL hand that text to the model:
+appended to the tool result, or to the first message of the session. Neither
+SHALL be able to veto: a non-zero exit SHALL only leave a warning. `tool` MAY
+filter `post-tool`, with several names joined by `|`. With no such entry in
+`hooks.json` nothing SHALL run. Two reference scripts ship in `scripts/hooks/`
+(`session-neighbours.ts`, `delegate-guard.ts`); neither is enabled by default.
+
+#### Scenario: The delegate reminder reaches the model through post-tool
+- **GIVEN** a `post-tool` hook on `Agent|Task|Workflow` running `delegate-guard.ts`
+- **WHEN** the agent spawns a generic sub-agent
+- **THEN** the runner SHALL return an `additionalContext` naming the delegate type
+
+#### Scenario: Session neighbours reach a new session through session-start
+- **GIVEN** a `session-start` hook running `session-neighbours.ts` and another recent session in the same repo
+- **WHEN** a session starts
+- **THEN** the runner SHALL return an `additionalContext` listing that session
+
+### Requirement: HOOKS-07 — A jcode final report that says "you can close it" while naming an open item is fed back to the model
+jcode's `turn_end` is an observer and cannot block, so the close-claim hook
+(`scripts/close-claim-guard-hook.ts`) SHALL store a warning for the session when
+the final text (`JCODE_HOOK_LAST_ASSISTANT_TEXT`, else `JCODE_HOOK_PAYLOAD`)
+contains a close claim and a named wait or unproven item, and SHALL print it once
+on `post_tool_feedback` so it reaches the model on its next tool call. A report
+that says "do not close it", or names nothing open, SHALL leave nothing.
+
+#### Scenario: A close claim with a named wait is fed back once
+- **GIVEN** a `turn_end` whose text says a card is "non atterrata" and ends with "Puoi chiuderla"
+- **WHEN** the next `post_tool_feedback` event of that session runs
+- **THEN** its stdout SHALL carry the warning, and a second event SHALL print nothing

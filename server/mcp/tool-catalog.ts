@@ -87,7 +87,7 @@ export const TOOLS = [
   {
     name: "request_login",
     description:
-      "Use this INSTEAD of writing 'log in to X in the Topics browser' in a comment. When you hit a login wall (password, passkey, 2FA: things you never type), call it with the login URL: it opens that page in a NEW tab, brings it to the front, optionally in a detached window that catches the eye, and WAITS for the person to get past the login. Returns `logged_in` (carry on, the tab keeps the session), `waiting` (call again with the returned `resume` to keep waiting; one call waits about 4 minutes) or `needs_input` after 30 minutes (move the card to needs_input; the tab stays open). Never fill credentials and never import cookies without the Keychain consent.",
+      "Use this INSTEAD of writing 'log in to X in the Topics browser' in a comment. When you hit a login wall (password, passkey, 2FA: things you never type), call it with the login URL: it first looks for an existing session for that site in every installed Chromium browser and, if one is found, imports it into the pane and answers `logged_in` naming the browser (macOS Keychain consent applies, the person is not disturbed otherwise); only when none has it does it open that page in a NEW tab, bring it to the front, optionally in a detached window that catches the eye, and WAITS for the person to get past the login. Returns `logged_in` (carry on, the tab keeps the session), `waiting` (call again with the returned `resume` to keep waiting; one call waits about 4 minutes) or `needs_input` after 30 minutes (move the card to needs_input; the tab stays open). Never fill credentials.",
     inputSchema: {
       type: "object",
       properties: {
@@ -154,7 +154,7 @@ export const TOOLS = [
         domains: { type: "array", items: { type: "string" }, description: 'Hostnames to import cookies for, e.g. ["youtube.com","github.com"]. Required unless dry_run is true.' },
         dry_run: { type: "boolean", description: "If true, only list importable hosts + counts (no Keychain prompt, no values)." },
         profile: { type: "string", description: "Chrome profile directory name (default 'Default')." },
-        browser: { type: "string", enum: ["chrome", "dia", "arc", "chromium"], description: "Which Chromium-family browser to read cookies from (default 'chrome'). Use this when the user is signed in on a different browser — e.g. Dia." },
+        browser: { type: "string", enum: ["chrome", "dia", "arc", "chromium", "helium", "brave", "edge", "vivaldi", "opera", "all"], description: "Which Chromium-family browser to read cookies from (default 'chrome'). 'all' scans every installed one and uses the store with the most live auth cookies for the domains (with dry_run, lists the candidates)." },
       },
       required: [],
     },
@@ -381,7 +381,7 @@ export const TOOLS = [
   {
     name: "wait_for_condition",
     description:
-      "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog.",
+      "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
     inputSchema: {
       type: "object",
       properties: {
@@ -554,6 +554,11 @@ export const TOOLS = [
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",
                     },
+                    approve_task_ids: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option.",
+                    },
                   },
                   required: ["label"],
                 },
@@ -617,6 +622,23 @@ export const TOOLS = [
         project_path: { type: "string", description: "Absolute path of the target project (e.g. /Users/me/Projects/foo)." },
       },
       required: ["project_path"],
+    },
+    annotations: MODIFICA,
+  },
+  {
+    name: "move_chat",
+    description:
+      "Move a chat: under another chat, into another project, or back on its own. Under a chat (under:\"self\" for this one), that chat hears every turn the moved chat ends, exactly like the result of a sub-agent it spawned, and writes to it with send_to_agent(agent_id=<the moved chat's topic id>); the chat stays the person's and keeps its messages. " +
+      "You may move only a chat that is yours (this chat, or one you spawned or adopted) to a place that is yours, unless a person allowed this session to move chats: anything else is refused with a 403, so ask the person instead of retrying. The answer says how to undo the move.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic_id: { type: "string", description: "The chat to move: its topic id or session key." },
+        under: { type: "string", description: "The chat to place it under: a topic id, a session key, or \"self\" for this chat." },
+        project_path: { type: "string", description: "Absolute path of the project to move it into. Without 'under' it also takes the chat out from under its parent, so it shows in that project." },
+        detach: { type: "boolean", description: "true: the chat stands on its own again, no parent." },
+      },
+      required: ["topic_id"],
     },
     annotations: MODIFICA,
   },

@@ -25,6 +25,7 @@ mod shortcuts_generated;
 /// outside the tests.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod chords;
+mod browser_network_js;
 mod tray_agents;
 mod tray_loader_frames;
 mod tray_loader_player;
@@ -61,6 +62,8 @@ mod tray_menu_rich;
 mod tray_menu_quota_card;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_accounts;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod tray_menu_delegated;
 mod tray_node_agents;
 mod tray_numbers;
 mod tray_menu_views;
@@ -103,6 +106,7 @@ mod reconnect_page;
 mod browser_panes;
 mod shortcuts_menu;
 mod sidecar_boot;
+mod updater_background;
 mod window_chrome;
 mod traffic_light_geometry;
 mod os_integration;
@@ -577,6 +581,9 @@ pub fn run() {
             browser_panes::browser_download_progress,
             sidecar_boot::updater_check,
             sidecar_boot::updater_install,
+            updater_background::updater_note_activity,
+            updater_background::updater_get_idle_minutes,
+            updater_background::updater_set_idle_minutes,
             sidecar_boot::sidecar_integrity,
             window_chrome::window_detach,
             window_chrome::window_detach_space,

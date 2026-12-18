@@ -19,13 +19,13 @@ export interface WakeFacts {
 }
 
 /** One line, no control characters, cut at `max`. */
-function flat(value: string, max: number): string {
+export function flat(value: string, max: number): string {
   // Every control character and line separator becomes a space: a field is one line.
   const clean = Array.from(value, (ch) => { const c = ch.charCodeAt(0); return c < 32 || c === 127 || c === 0x2028 || c === 0x2029 ? " " : ch; }).join("").split(" ").filter(Boolean).join(" ");
   return clean.length > max ? `${clean.slice(0, max)}…` : clean;
 }
 
-function fenceFor(lines: string[]): string {
+export function fenceFor(lines: string[]): string {
   let maxRun = 0;
   for (const line of lines) for (const run of line.match(/`+/g) ?? []) maxRun = Math.max(maxRun, run.length);
   return "`".repeat(Math.max(3, maxRun + 1));

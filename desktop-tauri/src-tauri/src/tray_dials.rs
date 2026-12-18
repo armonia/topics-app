@@ -43,13 +43,160 @@ pub struct Pace {
 pub struct Extras {
     pub mac: Option<MacDial>,
     pub pace: Option<Pace>,
+    /// One entry per node that is on or reachable, the Mac excluded: the node bar.
+    pub nodes: Vec<NodeLoad>,
 }
 
 impl Extras {
-    /// Room the two cells take at the head of the strip, gaps included.
+    /// Room the cells take at the head of the strip, gaps included.
     pub fn head_width(&self, gap: f32) -> f32 {
-        self.mac.as_ref().map_or(0.0, |_| MAC_W + gap) + self.pace.as_ref().map_or(0.0, |p| pace_w(p) + gap)
+        self.mac.as_ref().map_or(0.0, |_| MAC_W + gap)
+            + self.pace.as_ref().map_or(0.0, |p| pace_w(p) + gap)
+            + if self.nodes.is_empty() { 0.0 } else { NODES_W + gap }
     }
+}
+
+/// Where the nodes' readings come from: the app registers a fetch of the daemon's `/api/machines/overview`.
+pub static NODES_SOURCE: std::sync::OnceLock<fn() -> Option<String>> = std::sync::OnceLock::new();
+
+/// Tooltip text of the bar, kept for the status item (set by the poller, read when the strip is applied).
+static NODES_TIP: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub fn set_nodes_tip(t: String) {
+    if let Ok(mut g) = NODES_TIP.lock() {
+        *g = t;
+    }
+}
+
+pub fn nodes_tip_now() -> String {
+    NODES_TIP.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// Fixed width of the node bar: it never changes with the number of nodes, so the strip does not jump on a redraw.
+pub const NODES_W: f32 = 30.0;
+const NODES_BOTTOM: f32 = 4.0;
+const NODES_H: f32 = 10.0;
+/// Space kept between two neighbouring slices, inside each slice's share of the width.
+const NODES_GAP: f32 = 1.5;
+/// Load per core at which a slice turns orange, and red. One minute of load over the cores: 1.0 = every core busy.
+const LOAD_WARN: f32 = 0.7;
+const LOAD_CRIT: f32 = 1.0;
+
+/// One node as the bar and its tooltip see it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NodeLoad {
+    pub name: String,
+    /// 1-minute load average right now; none when the node gave no reading.
+    pub load1: Option<f64>,
+    pub cores: Option<u32>,
+    /// Agents at work on it.
+    pub agents: u32,
+    /// Why it does not answer, in three words; empty while it answers.
+    pub reason: String,
+}
+
+impl NodeLoad {
+    /// Load per core, the fill of the slice. None = grey slice.
+    pub fn frac(&self) -> Option<f32> {
+        match (self.load1, self.cores) {
+            (Some(l), Some(c)) if c > 0 && l.is_finite() && l >= 0.0 => Some((l / c as f64) as f32),
+            _ => None,
+        }
+    }
+    /// The tooltip line: name, load, cores, agents; the reason when grey.
+    pub fn tip(&self) -> String {
+        match self.frac() {
+            Some(_) => format!(
+                "{}: carico {} su {} core, {} {}",
+                self.name,
+                self.load1.map_or(String::new(), |l| format!("{l:.2}").replace('.', ",")),
+                self.cores.unwrap_or(0),
+                self.agents,
+                if self.agents == 1 { "agente al lavoro" } else { "agenti al lavoro" }
+            ),
+            None => format!("{}: {}", self.name, if self.reason.is_empty() { "nessuna lettura" } else { &self.reason }),
+        }
+    }
+}
+
+/// The three words of a node that does not answer, from the service's machine-readable cause.
+pub fn reason_words(reason: &str) -> &'static str {
+    match reason {
+        "not_paired" => "non abbinato",
+        "unreachable" => "non risponde",
+        "powered_off" => "spento",
+        r if r.starts_with("http_") => "errore del nodo",
+        _ => "nessuna lettura",
+    }
+}
+
+#[derive(Deserialize)]
+struct RawOverview {
+    #[serde(default)]
+    machines: Vec<RawNode>,
+}
+#[derive(Deserialize)]
+struct RawNode {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    local: bool,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    metrics: Option<RawNodeMetrics>,
+    #[serde(default)]
+    agents: Option<RawNodeAgents>,
+}
+#[derive(Deserialize)]
+struct RawNodeMetrics {
+    #[serde(default)]
+    cores: Option<u32>,
+    #[serde(default)]
+    load1: Option<f64>,
+}
+#[derive(Deserialize)]
+struct RawNodeAgents {
+    #[serde(default)]
+    working: u32,
+}
+
+/// `/api/machines/overview`: the nodes that exist. This computer has its own dial and a node
+/// the provider says is powered off is not a machine that is there, so neither gets a slice.
+pub fn parse_nodes(body: &str) -> Vec<NodeLoad> {
+    let Ok(o) = serde_json::from_str::<RawOverview>(body) else { return Vec::new() };
+    o.machines
+        .into_iter()
+        .filter(|m| !m.local && !m.name.is_empty() && m.state != "stopped")
+        .map(|m| {
+            let (load1, cores) = m.metrics.map_or((None, None), |x| (x.load1, x.cores));
+            let silent = m.state != "live";
+            NodeLoad {
+                name: m.name,
+                load1: if silent { None } else { load1 },
+                cores,
+                agents: m.agents.map_or(0, |a| a.working),
+                reason: if silent { reason_words(m.reason.as_deref().unwrap_or("unreachable")).into() } else { String::new() },
+            }
+        })
+        .collect()
+}
+
+/// The tooltip of the bar: one line per node.
+pub fn nodes_tip(nodes: &[NodeLoad]) -> String {
+    nodes.iter().map(NodeLoad::tip).collect::<Vec<_>>().join("\n")
+}
+
+/// Colour of a slice by load per core; the same three tones as the Mac dial.
+fn load_tone(frac: f32) -> [u8; 3] {
+    tone(if frac >= LOAD_CRIT { 2 } else if frac >= LOAD_WARN { 1 } else { 0 })
+}
+
+/// Width of one slice's share: the fixed width over the number of nodes.
+pub fn slice_w(n: usize) -> f32 {
+    NODES_W / n.max(1) as f32
 }
 
 #[derive(Deserialize)]
@@ -223,6 +370,35 @@ pub fn draw_mac(cv: &mut Canvas, x: f32, m: &MacDial) {
     for (label, dx) in [("D", 0.0), ("M", -edge1), ("C", -edge2), ("G", edge2)] {
         let tw = width_pt(Face::Sans, label, TAG_PT);
         cv.text(Face::Sans, label, (cx + dx - tw / 2.0) * SCALE, top(1.0), TAG_PT * SCALE, WHITE, 1.0);
+    }
+}
+
+/// Draws the node bar with its left edge at `x` (pt): one slice per node, each filling from the
+/// bottom with its load per core. A node with no reading is a solid grey slice.
+pub fn draw_nodes(cv: &mut Canvas, x: f32, nodes: &[NodeLoad]) {
+    if nodes.is_empty() {
+        return;
+    }
+    let w = slice_w(nodes.len());
+    let mut p = Paint { cv };
+    for (i, n) in nodes.iter().enumerate() {
+        let x0 = x + w * i as f32 + NODES_GAP / 2.0;
+        let x1 = x + w * (i + 1) as f32 - NODES_GAP / 2.0;
+        let (y0, y1) = (NODES_BOTTOM, NODES_BOTTOM + NODES_H);
+        let rect = |p: &mut Paint, top: f32, c: [u8; 3], a: f32| {
+            p.each(x0, x1, y0, top, |px, py| {
+                let ex = ((px - x0).min(x1 - px) * SCALE + 0.5).clamp(0.0, 1.0);
+                let ey = ((py - y0).min(y1 - py) * SCALE + 0.5).clamp(0.0, 1.0);
+                ex * ey
+            }, c, a);
+        };
+        match n.frac() {
+            Some(f) => {
+                rect(&mut p, y1, WHITE, 0.22);
+                rect(&mut p, y0 + NODES_H * f.clamp(0.0, 1.0).max(0.08), load_tone(f), 1.0);
+            }
+            None => rect(&mut p, y1, [142, 142, 147], 0.6),
+        }
     }
 }
 

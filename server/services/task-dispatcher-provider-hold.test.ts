@@ -232,6 +232,8 @@ describe("Codex hold (AGPT-01 extended)", () => {
  * thing that moves those cards is a person.
  */
 describe("a hold longer than a day", () => {
+  // Claude is held too: with no engine left to move to, the spent-plan question stays on the card.
+  beforeEach(() => { setProviderHold({ untilMs: Date.now() + 30 * 86_400_000, window: "seven_day", reason: "Claude quota exhausted" }); });
   const sixDays = () => setProviderHold({
     untilMs: Date.now() + 6 * 24 * 3_600_000, window: "usage_limit",
     reason: "Codex plan usage limit reached", provider: "codex",

@@ -126,6 +126,7 @@ docs/*
 # Which free LLM providers free-router uses, their real limits and training terms, and why the
 # others were left out: shared so the next search starts from dated evidence.
 !docs/free-providers.md
+!docs/worktree-cleanup-mapping.md
 # tunnel.md descrive un PERICOLO di sicurezza — un tunnel puntato sulla porta
 # normale fa entrare Internet come proprietario — e la regola per evitarlo. Una
 # nota del genere che vive solo sulla macchina di chi l'ha scritta non protegge
@@ -495,6 +496,11 @@ mem-samples.json.tmp
 # changed file. Found untracked in the prod checkout on 24/09/2026.
 swap-freeze.json
 swap-freeze.json.tmp
+# The direct endpoints (server/services/direct-endpoint-store.ts), state of
+# the same kind written at the same place: tracked by nobody, and left untracked
+# it made the production checkout dirty, so the zero-turn restart refused to run.
+/direct-endpoints.json
+/direct-endpoints.json.tmp
 output/
 
 # The node breakers' open windows (server/services/wake-breaker.ts), kept across a
@@ -517,3 +523,12 @@ relay-identity.json
 .stryker-tmp/
 reports/mutation/
 design-conformity.json
+
+# Python bytecode: tools/ scripts run straight from the live checkout, and an untracked
+# __pycache__ made the release refuse a "dirty checkout" (10/12).
+__pycache__/
+*.pyc
+
+# Local run output that is not product (cards 2026-12 repo tidy)
+/proof/
+/tools/out/

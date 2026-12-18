@@ -1,12 +1,11 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { WifiOff, DatabaseZap } from 'lucide-react';
-import { SparkLoader } from '../Layout/StreamingIndicator';
+import { ConnectionStatusRow } from './ConnectionStatusRow';
 import { IdentityBlock } from './IdentityBlock';
 import { SystemRow } from './SystemRow';
 import type { SidebarCommands } from './ProfileMenu';
-import { SEGNALE_ATTESA, SEGNALE_GUASTO } from './chromeSignals';
+import { SEGNALE_ATTESA } from './chromeSignals';
 import type { ConnectionStatus } from '@/types';
-import { ROW_INSET } from '@/lib/selectionStyles';
+import { MOBILE_BAR_STEP, RAISED_CONTROL, ROW_INSET } from '@/lib/selectionStyles';
 import { clearBootDegraded, degradedNotice, watchBootDegraded, type BootDegraded } from '@/lib/shell/bootDegraded';
 import { useMobile } from '@/hooks/useMobile';
 import { useT } from '@/hooks/useT';
@@ -65,9 +64,13 @@ const UnsentBanner = lazy(async () => {
  * with a RESPONSIVE contract on the column widths, and on the phone the same
  * question is already answered by the fourth door of the bottom row.
  */
-export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }: {
+export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, floating = false }: {
   wsStatus?: ConnectionStatus;
   dataNotice?: string | null;
+  /** The phone band: no slab behind the cards, so each card carries the skin of
+   *  the bottom bar's buttons (raised glass + shadow) and they stand one bar
+   *  step (6px, `pt-1.5`) apart and above the bar. */
+  floating?: boolean;
   /** The side inset of the rows. In the column it is the sidebar row inset; in
    *  the phone band it is dictated by the safe area. */
   inset?: { left: string; right: string };
@@ -77,6 +80,8 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
   const { isMobile } = useMobile();
   const padLeft = inset?.left ?? ROW_INSET;
   const padRight = inset?.right ?? ROW_INSET;
+  const row = floating ? 'pt-1.5' : 'py-1';
+  const card = floating ? `${RAISED_CONTROL} raised-control-overlay edge-lit` : 'border border-app-border bg-app-hover/60';
   // The plan's usage window is spent (server/lib/provider-hold.ts): every turn
   // would end on a 429 until the reset, so the server holds the fleet and the
   // resumes. Said here, once, for the whole app: 27 silent retries per chat
@@ -161,61 +166,35 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false }:
         </div>
       )}
 
-      {/* WebSocket connection status, in the same bordered-pill shape as
-          `ProviderLimitNotice` below it: icon + compact label, not a bare dot
-          and a line of text. Offline = red, connecting/reconnecting = amber
-          with a spinning icon (there is real activity to show, unlike the old
-          pulsing dot which pulsed the same way whether retrying or stuck). */}
-      {wsStatus && wsStatus !== 'connected' && (
-        <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
-          <span
-            data-testid="ws-connection-status"
-            title={tr('statusBar.wsTitle')}
-            className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-app-border bg-app-hover/60 px-2.5 py-1.5"
-          >
-            {wsStatus === 'offline'
-              ? <WifiOff size={15} aria-hidden="true" className={`shrink-0 ${SEGNALE_GUASTO}`} />
-              : <SparkLoader size={15} activity="sync" className={`shrink-0 ${SEGNALE_ATTESA}`} />}
-            <span className={`truncate text-compact font-medium ${wsStatus === 'offline' ? SEGNALE_GUASTO : SEGNALE_ATTESA}`}>
-              {wsStatus === 'connecting' ? 'Connecting…' : wsStatus === 'reconnecting' ? 'Reconnecting…' : 'Offline'}
-            </span>
-          </span>
-        </div>
-      )}
+      {/* The connection alarm, phase by phase (CONNECTION-PROGRESS-01): which
+          step is running, since when, and when the next attempt fires. Same
+          bordered-pill shape as `ProviderLimitNotice` below it. The «cached
+          data» notice is one of its phases, not a second pill: a drop used to
+          end on a different layout right under it, two rows for one outage. */}
+      <ConnectionStatusRow padLeft={padLeft} padRight={padRight} row={row} card={card} dataNotice={wsStatus === 'connected' ? dataNotice : null} />
 
       {wsStatus === 'connected' && (providerHold || planNotice) && (
-        <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
+        <div className={row} style={{ paddingLeft: padLeft, paddingRight: padRight }}>
           <ProviderLimitNotice
             key={providerHold ? `hold-${providerHold.untilMs}-${providerHold.window}` : 'usage'}
             hold={providerHold}
             usage={planNotice}
+            floating={floating}
           />
         </div>
       )}
 
-      {/* Data-fetch notice (e.g. "Using cached data — server unreachable").
-          Shown only when the WS IS connected: otherwise the line above already
-          says it, and two amber rows for one outage read as two outages. */}
-      {wsStatus === 'connected' && dataNotice && (
-        <div className="py-1" style={{ paddingLeft: padLeft, paddingRight: padRight }}>
-          <span
-            data-testid="data-notice"
-            title={dataNotice}
-            className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-app-border bg-app-hover/60 px-2.5 py-1.5"
-          >
-            <DatabaseZap size={15} aria-hidden="true" className={`shrink-0 ${SEGNALE_ATTESA}`} />
-            <span className={`truncate text-compact font-medium ${SEGNALE_ATTESA}`}>{dataNotice}</span>
-          </span>
-        </div>
-      )}
 
     </>
   );
 }
 
-export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = false }: {
-  /** The System page is open in a tab: its row shows as selected. */
+export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = false, systemFocused = false, onCloseSystem }: {
+  /** The System page is open in a tab: its row has the open fill and the circle. */
   systemOpen?: boolean;
+  /** The System page is the tab in front: its row shows as selected. */
+  systemFocused?: boolean;
+  onCloseSystem?: () => void;
   wsStatus?: ConnectionStatus;
   dataNotice?: string | null;
   /** The commands of the column, on their way to the user card's menu: on the
@@ -236,7 +215,7 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands, systemOpen = 
           block that already had `pb-1`, and the foot ended up 10px deep against
           6px at the sides — measured 2026-08-31. */}
       <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
-        <SystemRow open={systemOpen} />
+        <SystemRow open={systemOpen} focused={systemFocused} onClose={onCloseSystem} />
         <IdentityBlock
           commands={commands}
           // The alarm the title dot used to carry. It rides on the card's dot
@@ -282,18 +261,20 @@ export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible }: {
       // Below the row (`zIndex: 60`) on purpose: the row is how you get out of
       // here, and no notice may be allowed to cover it.
       //
-      // GLASS, NOT A SLAB (01/10): the lists run UNDER this band like under the
-      // button row, so its ground is the chrome tint at 72% plus a blur
-      // (`.transport-band-glass`), enough body to read the notice over whatever
-      // scrolls behind it. A solid `bg-app-chrome` stopped every screen at its edge.
-      className="transport-band-glass fixed left-0 right-0 py-1 border-t border-app-border empty:hidden"
+      // NO GROUND AT ALL (09/12, asked by the person using the app): the
+      // cards float over the lists on their own, each with the bar buttons'
+      // raised glass, instead of sitting on a full-width slab. The band is
+      // click-through so the gaps between cards stay part of the list behind.
+      className="pointer-events-none fixed left-0 right-0 empty:hidden [&>*]:pointer-events-auto"
       style={{ zIndex: 59, bottom: 'var(--mobile-chrome-h, 0px)' }}
     >
       <TransportAlarms
         wsStatus={wsStatus}
         dataNotice={dataNotice}
         hidden={keyboardVisible}
-        inset={{ left: 'max(12px, var(--sal))', right: 'max(12px, var(--sar))' }}
+        floating
+        // The bottom bar's step from the glass edge (`PASSO` in MobileChromeBar).
+        inset={{ left: `max(var(--sal), ${MOBILE_BAR_STEP}px)`, right: `max(var(--sar), ${MOBILE_BAR_STEP}px)` }}
       />
       {/* Unsent messages of chats not on screen. Here and not over the grid:
           the phone's home screen is the drawer, which covers the grid, and
@@ -301,7 +282,7 @@ export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible }: {
           whatever is open, reserving its own height so it covers nothing. */}
       {hasUnsent && !keyboardVisible && (
         <Suspense fallback={null}>
-          <UnsentBanner className="mx-[max(12px,var(--sal))] my-1" />
+          <UnsentBanner className="mx-[max(--spacing(1.5),var(--sal))] mt-1.5" />
         </Suspense>
       )}
     </div>

@@ -7,6 +7,14 @@ import type { HeldMemory } from "./mem-signal";
 export function createDispatchMemoryQueueSnapshot(deps: {
   svc: Pick<TaskService, "get" | "list">;
   activeTaskIds(): string[];
+  /**
+   * The ids of the cards that can be waiting for memory, read narrow (a
+   * partial index, `TaskService.memoryWaiterIds`). With it the snapshot
+   * hydrates only those cards; without it, every todo root of every board,
+   * which is what held the loop for over a second after every tick under CPU
+   * contention (16/12/2026). `canWait` still decides on each card.
+   */
+  waiterIds?(): string[];
   canWait(task: Task): boolean;
   boardOrder(projectIds: string[]): string[];
   memoryReading?(): { freeGB: number | null; at: number | null };
@@ -28,7 +36,8 @@ export function createDispatchMemoryQueueSnapshot(deps: {
     });
     let waiting: Task[] = [];
     try {
-      waiting = deps.svc.list({ scope: "all", status: "todo", rootsOnly: true })
+      const ids = deps.waiterIds?.();
+      waiting = deps.svc.list({ scope: "all", status: "todo", rootsOnly: true, ...(ids ? { ids } : {}) })
         .filter(deps.canWait)
         .sort((a, b) => b.priority - a.priority || a.createdAt.localeCompare(b.createdAt));
     } catch { /* An unavailable board feed is an empty queue snapshot. */ }

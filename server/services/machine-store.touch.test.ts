@@ -3,6 +3,7 @@
  * seconds after it read the list must not put back the name or the address the row had then.
  *
  * @covers KANBAN-76
+ * @covers MACHINE-35
  */
 import { describe, it, expect } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -57,10 +58,23 @@ describe("the reported free RAM", () => {
     expect(machines.recordReported(node.id, { freeMemoryMb: 9000 })!.freeMemoryMb).toBe(9000);
     expect(machines.recordReported(node.id, { freeMemoryMb: null })!.freeMemoryMb).toBeUndefined();
     machines.recordReported(node.id, { freeMemoryMb: 9000 });
+    expect(machines.recordReported(node.id, { freeDiskGb: 7.5 })!.freeDiskGb).toBe(7.5);
+    expect(machines.recordReported(node.id, { freeDiskGb: null })!.freeDiskGb).toBeUndefined();
     const realNow = Date.now;
     try {
       Date.now = () => realNow() + 10 * 60_000;
       expect(machines.recordReported(node.id, {})!.freeMemoryMb).toBeUndefined();
     } finally { Date.now = realNow; }
+  });
+});
+
+describe("the CPU gate after a server restart (MACHINE-35)", () => {
+  it("empty state and a first reading at 55%: the gate starts CLOSED, and opens only under 50%", () => {
+    const { machines } = store();
+    const node = machines.upsertNode({ hostname: "pc:3393", name: "PC Windows", baseUrl: "http://127.0.0.1:3393" });
+    expect(machines.recordReported(node.id, { cpuBusyPercent: 55, freeMemoryMb: 16_000, resourceReport: true })!.cpuClosed).toBe(true);
+    expect(machines.recordReported(node.id, { cpuBusyPercent: 52 })!.cpuClosed).toBe(true);
+    expect(machines.recordReported(node.id, { cpuBusyPercent: 49 })!.cpuClosed).toBe(false);
+    expect(machines.recordReported(node.id, { cpuBusyPercent: 55 })!.cpuClosed).toBe(false);
   });
 });

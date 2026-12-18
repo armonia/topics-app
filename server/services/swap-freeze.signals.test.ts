@@ -113,6 +113,19 @@ const SUSTAINED = { sustained: true, pagesReadBackPerS: 33.6, debtGBPerMin: 8.8,
 const NO_ROOM = { measurable: true, latestGB: 4, heldGB: 4, coveredMs: 120_000 };
 const BRAKE = { interrupted: false, skipped: "noHeavyRun" };
 
+/**
+ * The first beat has no CPU base, so the rate is measured from the second one.
+ * On a loaded CI runner one 1.2 s window can read the burning tree under the
+ * CPU floor, so a few windows are allowed before the test gives up.
+ */
+async function beatUntilFrozen(freezer: ReturnType<typeof createSwapFreezer>): Promise<void> {
+  await freezer.tick({ swap: SUSTAINED, held: NO_ROOM, brake: BRAKE });
+  for (let beat = 0; beat < 5 && freezer.views().length === 0; beat++) {
+    await Bun.sleep(1200);
+    await freezer.tick({ swap: SUSTAINED, held: NO_ROOM, brake: BRAKE });
+  }
+}
+
 describe("F14: the tree really stops, its parent really does not, and a crash cannot strand it", () => {
   test("freeze stops every pid of the tree and leaves the parent running; thaw resumes them", async () => {
     const h = spawnHarness();
@@ -123,10 +136,7 @@ describe("F14: the tree really stops, its parent really does not, and a crash ca
     const logs: string[] = [];
     const ledgerPath = join(h.dir, "ledger.json");
     const { freezer } = freezerFor({ ...h, rootPid, ledgerPath, logs });
-    // Two beats: the first has no CPU base, so the rate is measured.
-    await freezer.tick({ swap: SUSTAINED, held: NO_ROOM, brake: BRAKE });
-    await Bun.sleep(1200);
-    await freezer.tick({ swap: SUSTAINED, held: NO_ROOM, brake: BRAKE });
+    await beatUntilFrozen(freezer);
 
     expect(freezer.views(), logs.join("\n")).toHaveLength(1);
     const table = await readProcessTable();
@@ -162,9 +172,7 @@ describe("F14: the tree really stops, its parent really does not, and a crash ca
     const logs: string[] = [];
     const ledgerPath = join(h.dir, "ledger.json");
     const { freezer } = freezerFor({ ...h, rootPid, ledgerPath, logs });
-    await freezer.tick({ swap: SUSTAINED, held: NO_ROOM, brake: BRAKE });
-    await Bun.sleep(1200);
-    await freezer.tick({ swap: SUSTAINED, held: NO_ROOM, brake: BRAKE });
+    await beatUntilFrozen(freezer);
     expect(freezer.views(), logs.join("\n")).toHaveLength(1);
     const leafWhileFrozen = ticks(join(h.dir, "leaf"));
 

@@ -579,7 +579,6 @@
     "client/src/components/Settings/ProfileStatsSection.tsx": [
       "Cifra",
       "Sparkline",
-      "compatto",
       "tok",
       "vivo"
     ],
@@ -705,19 +704,10 @@
       "sotto",
       "testo"
     ],
-    "client/src/components/Shared/projectIconStore.ts": [
-      "presenti"
-    ],
-    "client/src/components/Sidebar/BoardStatusCounts.tsx": [
-      "conIcona",
-      "nascosti",
-      "senzaIcona"
-    ],
     "client/src/components/Sidebar/MobileChromeBar.tsx": [
       "ALTEZZA",
       "BottoneFila",
       "FormaScatola",
-      "GLIFI",
       "MOBILE_CHROME_H_VAR",
       "PortaProfilo",
       "SOPRA",
@@ -764,14 +754,6 @@
       "soloIlResto",
       "utilType",
       "versoIFissati"
-    ],
-    "client/src/components/Sidebar/boardProjectChips.test.ts": [
-      "RICCO",
-      "totale",
-      "uno"
-    ],
-    "client/src/components/Sidebar/boardProjectChips.ts": [
-      "contaLeggibile"
     ],
     "client/src/components/Sidebar/chromeSignals.ts": [
       "PALLINO_ATTESA",
@@ -1784,8 +1766,7 @@
     ],
     "client/src/state/taskBrowserTabs.ts": [
       "dst",
-      "neighbourActive",
-      "resyncTaskTabsFromServer"
+      "neighbourActive"
     ],
     "client/src/state/taskSessions.test.ts": [
       "woken",
@@ -1820,7 +1801,6 @@
       "acc",
       "buf",
       "listLatencies",
-      "resyncGap",
       "synthStore"
     ],
     "scripts/bench/ai-latency-shape.ts": [
@@ -2818,9 +2798,6 @@
       "tagliato",
       "testo",
       "verbo"
-    ],
-    "server/lib/compress-json.ts": [
-      "gzip"
     ],
     "server/lib/detect-project-path.test.ts": [
       "ESEGUIBILE",
@@ -6280,36 +6257,18 @@
       "turnoUnito"
     ],
     "tests/e2e/mobile-chrome-bar.spec.ts": [
-      "AGGIUNGI",
-      "CERCA",
       "PROFILO",
-      "RAGGI",
-      "TETTO",
       "apri",
-      "atteso",
-      "buco",
-      "campanella",
-      "centrali",
-      "centro",
-      "colonna",
-      "curva",
-      "dritta",
       "foglio",
-      "gioco",
       "haCampitura",
-      "larghezze",
-      "misure",
       "parti",
       "porte",
       "primo",
       "profilo",
       "riga",
       "righe",
-      "riserva",
-      "sceso",
       "sel",
-      "tasto",
-      "titolo"
+      "tasto"
     ],
     "tests/e2e/mobile-edge-swipe-no-history.spec.ts": [
       "Spia",
@@ -6324,7 +6283,6 @@
       "spia"
     ],
     "tests/e2e/mobile-responsive-audit.spec.ts": [
-      "fuoriADestra",
       "pulita",
       "rotta",
       "vuota"
@@ -6635,9 +6593,7 @@
       "colonna",
       "dipinge",
       "fondi",
-      "fratelli",
       "inchiostroHeader",
-      "lista",
       "passi",
       "primo",
       "scendi"
@@ -6785,7 +6741,6 @@
       "seconda",
       "suo",
       "tessere",
-      "titolo",
       "tocco",
       "voce"
     ],
@@ -7284,9 +7239,6 @@
     ],
     "tests/integration/shutdown-wiring.test.ts": [
       "righe"
-    ],
-    "tests/integration/stale-stream-sweep.test.ts": [
-      "resyncs"
     ],
     "tests/integration/task-tab-teardown.test.ts": [
       "PROJ"

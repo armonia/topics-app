@@ -2,13 +2,20 @@ import { useT } from '../../hooks/useT';
 import { usePendingActionStatus, type PendingActionStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
+import { Archive } from 'lucide-react';
 import { ROW_ACTION_BOX, ROW_ACTION_GLYPH } from '@/lib/selectionStyles';
+import { useShiftHeld } from '../../hooks/useShiftHeld';
+import { Button } from '../../ui/primitives/Button';
 
 /**
- * The circle of a row that stands for a tab, for the kinds whose row has no
- * archive of its own (project, terminal, browser, utility page): an open tab
- * closes, a closed row is archived. Both run the 3 s countdown of the strip,
- * under the keys `close-tab:<pane>` and `forget-closed:<pane>`.
+ * The command of a row that stands for a tab, for the kinds whose row has no
+ * archive of its own (project, terminal, browser, utility page): the circle
+ * closes an open tab. A closed row has NO command at rest (10/12, the owner:
+ * the circle means «done, close it», and a closed tab has nothing left to
+ * close): it is archived from its right-click menu, or from the archive glyph
+ * that appears while Shift is held. Both run the 3 s countdown of the strip,
+ * under the keys `close-tab:<pane>` and `forget-closed:<pane>`, and while the
+ * countdown runs the circle stays, because it is the undo.
  */
 export function TabStateRing({ paneId, name, onCloseTab, onForgetClosed, status: given }: {
   paneId: string;
@@ -22,6 +29,9 @@ export function TabStateRing({ paneId, name, onCloseTab, onForgetClosed, status:
   const own = usePendingActionStatus(given === undefined ? tabStateKey(paneId, !!onCloseTab) : null);
   const status = given === undefined ? own : given;
   const label = onCloseTab ? tr('sidebar.closeTab') : tr('sidebar.archiveRow');
+  if (!onCloseTab && !status) {
+    return onForgetClosed ? <ClosedRowArchive label={`${label} ${name}`} onArchive={onForgetClosed} testId="row-archive-closed" /> : null;
+  }
   return (
     <PendingActionRing
       status={status}
@@ -34,6 +44,23 @@ export function TabStateRing({ paneId, name, onCloseTab, onForgetClosed, status:
       pendingAriaLabel={`${tr('sidebar.undoPending')} ${name}`}
       testId={onCloseTab ? 'row-close-tab' : 'row-archive-closed'}
     />
+  );
+}
+
+/**
+ * The archive command of a closed row: drawn only while Shift is held, as the
+ * archive glyph (not the circle). The span stops the click, because the row
+ * around it opens the tab on a click.
+ */
+export function ClosedRowArchive({ label, onArchive, testId }: { label: string; onArchive: () => void; testId: string }) {
+  const shift = useShiftHeld();
+  if (!shift) return null;
+  return (
+    <span className="contents" onClick={(e) => e.stopPropagation()}>
+      <Button variant="ghost" icon={Archive} title={label} testId={testId} onClick={onArchive} className={`${ROW_ACTION_BOX} tap-expand-y !px-0 !gap-0 rounded-full`}>
+        <span className="sr-only">{label}</span>
+      </Button>
+    </span>
   );
 }
 
@@ -60,6 +87,10 @@ export function TabStateRail({ className, ...ring }: {
   onForgetClosed?: () => void;
 }) {
   const status = usePendingActionStatus(tabStateKey(ring.paneId, !!ring.onCloseTab));
+  const shift = useShiftHeld();
+  // A closed row at rest has no command, so no rail: an empty rail would still
+  // fade the quiet signals under it on hover, for nothing.
+  if (!ring.onCloseTab && !status && !shift) return null;
   return (
     <>
       {status && <PendingActionProgressOverlay status={status} />}

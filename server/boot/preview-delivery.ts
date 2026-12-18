@@ -2,6 +2,8 @@
  * Card previews, auto-merge, worktree cleanup and the delivery references a card's branch is read through.
  */
 import { basename, join } from "path";
+import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { AUTO_PREVIEW_DIR } from "../../shared/media-kind";
 import { worktreeTouchesInterface } from "../services/chat-preview-diff";
 import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync } from "fs";
@@ -351,12 +353,13 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
   // ne attraversano piu' nessuna. Senza questa passata resterebbero cieche per
   // sempre (erano 9 su 16 il 20/08). Differita e best-effort come la spazzata
   // delle anteprime vive qui sotto.
-  setTimeout(() => {
+  // A quiet copy builds and serves nobody's repo: an install there may reach the registry.
+  if (!quietSkip("review previews sweep (builds and dev servers)")) setTimeout(() => {
     try {
       const n = dispatcherSvc.sweepReviewPreviews();
       if (n) console.log(`[preview] spazzata d'avvio: ${n} card in review hanno di nuovo un'anteprima`);
     } catch (err) { console.error("[preview] spazzata delle anteprime in review fallita", err); }
-  }, 8_000).unref?.();
+  }, bootTimerDelay(8_000)).unref?.();
 
 
   setTimeout(() => {

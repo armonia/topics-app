@@ -31,6 +31,8 @@ import { rehydrateHistory } from "./history-rehydrate";
 import { DEFAULT_CHARS_PER_TOKEN, compact } from "./compaction";
 import type { Calibration } from "./context-window";
 import { levelFor } from "./permissions";
+import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
+import { ensureIsolatedWorkspace, sessionWorkspace } from "./production-isolation";
 import { topicsToolSpecs, type TopicsToolContext } from "./topics-tools";
 import { ensureMcpFleet, mcpFleetStatus, mcpToolSpecs, closeMcpFleet } from "./mcp-fleet";
 import { homedir } from "node:os";
@@ -89,6 +91,7 @@ import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import type { RoundUsage } from "./turn-journal";
 import { getAiBridgeClient } from "../../lib/ai-bridge-client";
 import { createDelegationTracker, delegationPolicy } from "../../lib/delegation-policy";
+import { quietSkip } from "../../lib/quiet-mode";
 
 /**
  * The model we start from when nobody asks for one.
@@ -459,7 +462,8 @@ export class NativeProvider implements AIProvider {
     // answer the handshake would spend those ten seconds inside somebody's first
     // question. Started here it is almost always ready by then, and nothing waits
     // on it: a mount that fails leaves an empty fleet, not a broken start.
-    void ensureMcpFleet();
+    // Quiet mode does not warm it: mounting spawns MCP servers that reach their own services.
+    if (!quietSkip("MCP fleet warm-up")) void ensureMcpFleet();
     if (this.sweepTimer) return;
     this.sweepTimer = setInterval(() => {
       try { this.sweepIdleSessions(); } catch { /* meglio non sfrattare che rompere un turno */ }
@@ -641,10 +645,13 @@ export class NativeProvider implements AIProvider {
     // credendo di essere altrove: ha cercato il file che gli avevo chiesto con
     // un `find /` (osservato il 2026-08-16), e la volta che lo trova lo
     // modifica pure. Meglio un turno che fallisce con un motivo leggibile.
-    const workspace =
+    const bound =
       getTopicWorkspaceForSession(sessionKey)
       || this.config.defaultWorkspace
       || null;
+    // Never the production checkout: its own checkout instead, which `sendChat`
+    // makes before the first turn (production-isolation.ts).
+    const workspace = sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT);
     // UNA SESSIONE FRESCA NON È UNA CONVERSAZIONE NUOVA.
     //
     // Questa Map muore col processo, e su una macchina con
@@ -698,6 +705,13 @@ export class NativeProvider implements AIProvider {
   ): Promise<{ runId?: string; notSent?: boolean }> {
     if (this.hasGlobalCoordinatorRole(sessionKey)) {
       handler.onError("the global coordinator is Codex-only; reopen it from the Kanban");
+      return {};
+    }
+    // Every turn, not just the first: a checkout removed while the session lives is made again (or the turn fails).
+    try {
+      await ensureIsolatedWorkspace(getTopicWorkspaceForSession(sessionKey) || this.config.defaultWorkspace || null, sessionKey, PRODUCTION_CHECKOUT_ROOT);
+    } catch (err) {
+      handler.onError(err instanceof Error ? err.message : String(err));
       return {};
     }
     const session = this.sessionFor(sessionKey, options?.messageRows);

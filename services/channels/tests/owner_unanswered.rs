@@ -193,3 +193,84 @@ async fn an_answer_from_one_of_our_bots_means_no_round() {
     assert!(calls[0].contains("rifai la prova sul server"), "{}", calls[0]);
     h.done();
 }
+
+/// Seen on 07/12: the owner writes in the main channel, our answer opens a thread under the message. The main-channel line stays
+/// the «last line without an answer» and its turn lives in the thread, so the beat used to fire a duplicate «I had answered you».
+#[tokio::test]
+async fn a_main_channel_message_answered_in_a_later_thread_gets_no_round() {
+    let h = H::new("risposta-in-thread");
+    let t0 = day();
+    for chat in ["c1", "c2"] {
+        h.owner_says(chat, t0, "manda il report al gruppo");
+        h.turn("discord", chat, "done", &owner(), t0, "manda il report al gruppo");
+    }
+    // c1: the answer lives in a thread born after the message, and the turn too
+    {
+        let c = h.db.lock().unwrap();
+        c.execute("INSERT INTO threads (marker, channel, chat, thread, title, link, origin, created) VALUES ('m1', 'discord', 'c1', 't9', 'x', '', 'o', ?1)", [t0 + MIN]).unwrap();
+        c.execute("UPDATE turns SET thread = 't9' WHERE chat = 'c1'", []).unwrap();
+        c.execute("INSERT INTO chat_log (channel, chat, thread, t, who, text) VALUES ('discord', 'c1', 't9', ?1, 'Jarvis', 'Fatto.')", [t0 + 2 * MIN]).unwrap();
+    }
+    h.tick(t0 + 21 * MIN).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "only the chat with no answer anywhere: {calls:?}");
+    assert!(calls[0].contains("manda il report al gruppo"), "{}", calls[0]);
+    assert_eq!(h.logged("proprietario_battito"), 1);
+    h.done();
+}
+
+/// A Discord channel that delivers everything: the notices reach `chat_log` through the real delivery of the outbox.
+struct Delivers;
+
+#[async_trait::async_trait]
+impl jarvis_channels::channel::Channel for Delivers {
+    fn name(&self) -> &str {
+        "discord"
+    }
+    async fn start(&self, _: tokio::sync::mpsc::UnboundedSender<jarvis_channels::channel::Inbound>) -> Result<(), String> {
+        Ok(())
+    }
+    async fn send(&self, _: &str, _: &str, _: Option<&str>) -> jarvis_channels::channel::SendResult {
+        jarvis_channels::channel::SendResult::ok_id("d1".to_string())
+    }
+    async fn stop(&self) {}
+}
+
+/// 08/12, a client thread: the engine answered «API error 402», the owner's message got only «⏳ Riprendo da solo» notices
+/// and then the closing «❌ Non riesco a rispondere». The last line of the chat was ours, so the beat never started. A notice
+/// is not an answer: while the resume is scheduled the beat waits, once the resumes are over it starts.
+#[tokio::test]
+async fn a_resume_notice_is_not_an_answer() {
+    let h = H::new("avviso");
+    // chat_said keeps two days of chat_log against the real clock: the test's day is yesterday, 11:00 in Rome
+    let t0 = (Utc::now().date_naive() - chrono::Days::new(1)).and_hms_opt(10, 0, 0).unwrap().and_utc().timestamp_millis();
+    // in a thread, like the client's demo: the notices stay there instead of opening one
+    let (chat, thread) = ("1500000000000000001", "1500000000000000002");
+    for channel in ["discord", "discord:visione"] {
+        h.db.lock().unwrap().execute("INSERT INTO chat_log (channel, chat, thread, t, who, text) VALUES (?1, ?2, ?3, ?4, ?5, 'rifai la prova sul server')", rusqlite::params![channel, chat, thread, t0, OWNER_WHO]).unwrap();
+    }
+    let id = h.turn("discord", chat, "done", &owner(), t0, "rifai la prova sul server");
+    let wake = t0 + 25 * MIN;
+    h.db.lock().unwrap().execute("UPDATE turns SET status = 'held', thread = ?1, meta = json_set(meta, '$.wake_at', ?2) WHERE id = ?3", rusqlite::params![thread, wake, id]).unwrap();
+    let channels: HashMap<String, Arc<dyn jarvis_channels::channel::Channel>> = HashMap::from([("discord".to_string(), Arc::new(Delivers) as Arc<_>)]);
+    let delivery = Outbox::new(h.db.clone(), channels, None);
+    let say = |text: &str, origin: String| delivery.enqueue(jarvis_channels::outbox::Message { channel: "discord", chat, thread: Some(thread), text, origin: &origin, media: None });
+    say("⏳ Mi sono fermato: errore del motore: Topics: ⚠️ Rate limit. Riprendo da solo fra 5 minuti, da dove ero arrivato (ripresa 1 di 3).", format!("ripresa:{id}"));
+    delivery.tick().await;
+    // chat_said stamps the real clock: the delivered line goes back to the test's day, two minutes after the message
+    h.db.lock().unwrap().execute("UPDATE chat_log SET t = ?1 WHERE t > ?2", [t0 + 2 * MIN, t0 + MIN]).unwrap();
+    h.tick(t0 + 21 * MIN).await;
+    assert!(h.calls().is_empty(), "a resume is scheduled: the answer is still coming");
+    // the resumes are over: the closing line of the service, then the turn fails
+    say("❌ Non riesco a rispondere ora: riprova tra qualche minuto.", format!("turno:{id}"));
+    delivery.tick().await;
+    h.db.lock().unwrap().execute("UPDATE chat_log SET t = ?1 WHERE t > ?2", [t0 + 70 * MIN, t0 + 3 * MIN]).unwrap();
+    h.db.lock().unwrap().execute("UPDATE turns SET status = 'failed' WHERE id = ?1", [id]).unwrap();
+    let ours: i64 = h.db.lock().unwrap().query_row("SELECT COUNT(*) FROM chat_log WHERE chat = ?1 AND who = 'Sistema'", [chat], |r| r.get(0)).unwrap();
+    assert_eq!(ours, 2, "both notices are in the chat log, as the service's");
+    h.tick(t0 + 71 * MIN).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].contains("«rifai la prova sul server»"), "{}", calls[0]);
+    h.done();
+}

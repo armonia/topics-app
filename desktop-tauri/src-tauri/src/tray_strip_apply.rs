@@ -27,6 +27,7 @@ pub fn apply_strip(tray: tauri::tray::TrayIcon, strip: tray_quota::Strip) {
                         // neither end is cut and nothing to its left reflows.
                         let _: () = msg_send![item, setLength: w_pt];
                         let _: () = msg_send![button, setImage: image];
+                        set_tooltip(button, &crate::tray_dials::nodes_tip_now());
                     }
                     if image != nil {
                         let _: () = msg_send![image, release];
@@ -50,6 +51,18 @@ pub fn apply_strip(tray: tauri::tray::TrayIcon, strip: tray_quota::Strip) {
             }
         });
     });
+}
+
+/// The button's tooltip: one line per node of the bar; empty clears it.
+/// SAFETY: AppKit main thread.
+unsafe fn set_tooltip(button: id, text: &str) {
+    let ns: id = if text.is_empty() {
+        nil
+    } else {
+        let c = std::ffi::CString::new(text.replace('\0', "")).unwrap_or_default();
+        msg_send![class!(NSString), stringWithUTF8String: c.as_ptr()]
+    };
+    let _: () = msg_send![button, setToolTip: ns];
 }
 
 /// The strip as an NSImage of `w_pt` x `h_pt` points, not a template, retained (+1:

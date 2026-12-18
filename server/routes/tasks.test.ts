@@ -3,6 +3,7 @@
  * agent out of `done`, board settings, the pre-review checks and intake.
  * @covers KANBAN-05
  */
+import { releasedDeliverySafe } from "../boot/released-delivery";
 import { test, expect, describe, beforeAll, beforeEach, afterAll } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -466,12 +467,12 @@ describe("board router (human, project-scoped)", () => {
     expect(broadcasts.find((b) => b.type === "task:deleted").taskIds).toEqual([t.id]);
   });
 
-  test("human comment is authored 'user'", async () => {
+  test("a comment from an unmarked API caller is authored 'agent:unknown', never the person", async () => {
     const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "x" }))!.json();
     const acknowledgement = await (await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "hi" }))!.json();
     expect(acknowledgement.delivery).toBe('note');
     const got = await (await call(router, "GET", `/api/boards/pX/tasks/${t.id}`))!.json();
-    expect(got.comments[0].author).toBe("user");
+    expect(got.comments[0].author).toBe("agent:unknown");
     expect(got.comments[0].origin).toBe("api");
   });
 
@@ -2015,7 +2016,7 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "lavoro" }))!.json();
     await call(router, "POST", `/api/sessions/s1/tasks/${t.id}/comments`, { content: "consegnato" });
     await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { status: "review", summary: "riassunto della consegna" });
-    const ok = (await call(router, "POST", `/api/boards/${t.projectId}/tasks/${t.id}/review`, { decision: "approve" }))!;
+    const ok = (await call(router, "POST", `/api/boards/${t.projectId}/tasks/${t.id}/review`, { decision: "approve" }, { "X-Topics-Action-Origin": "interface" }))!;
     expect((await ok.json()).status).toBe("done");
     return { id: t.id, pid: t.projectId };
   }
@@ -2028,8 +2029,10 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     const { tasks } = await (await call(router, "GET", `/api/boards/${pid}/tasks`))!.json();
     const card = tasks.find((x: any) => x.id === id);
     expect(card.status).toBe("done");
-    expect(card.doneActor).toBe("human");
     expect(card.reopenedAt).toBeNull();
+    // doneActor is a detail-only field: the board list drops it (board-feed.ts).
+    const detail = await (await call(router, "GET", `/api/boards/${pid}/tasks/${id}`))!.json();
+    expect(detail.task.doneActor).toBe("human");
   });
 
   test("quando la card ESCE da done, l'API della board lo dice: reopenedAt/By/Actor sulla card", async () => {
@@ -2044,10 +2047,10 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     expect(typeof card.reopenedAt).toBe("string");
     expect(card.reopenedActor).toBe("human");
     expect(card.reopenedBy).toBeTruthy();
-    expect(card.doneActor).toBeNull();
     // Il segno vive sulla CARD, non nei commenti: chi disegna la colonna lo vede.
     const detail = await (await call(router, "GET", `/api/boards/${pid}/tasks/${id}`))!.json();
     expect(detail.task.reopenedAt).toBe(card.reopenedAt);
+    expect(detail.task.doneActor).toBeNull();
   });
 });
 
@@ -2878,6 +2881,60 @@ describe("cancello review_needs_commit: null = non so, non = pulito", () => {
     const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
     expect(resp.status).toBe(409);
     expect((await resp.json()).code).toBe("review_needs_commit");
+  });
+
+  test("(a2) worktree unreachable, delivery on main but cleanliness not confirmed → 409", async () => {
+    const taskId = await makeTaskProntoPerReview();
+    db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
+            VALUES ('att-2', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
+    const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskWorktreeDirtProbe: async () => null,
+      taskHasBranchAttempt: (_id) => true,
+      taskReleasedDeliverySafe: async () => false,
+    });
+    const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
+    expect(resp.status).toBe(409);
+    expect((await resp.json()).code).toBe("review_needs_commit");
+  });
+
+  test("(a4) worktree unreachable, real helper reads a dirty probe → 409", async () => {
+    const taskId = await makeTaskProntoPerReview();
+    db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
+            VALUES ('att-4', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
+    const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskWorktreeDirtProbe: async () => null,
+      taskHasBranchAttempt: (_id) => true,
+      taskReleasedDeliverySafe: () => releasedDeliverySafe({
+        repoPath: "/repo",
+        delivery: { commit: "abc", branch: "topics/x" },
+        commitIsAncestor: async () => true,
+        branchIsMerged: async () => true,
+        listWorktrees: async () => [{ path: "/wt", branch: "topics/x", head: "abc" }],
+        dirtProbe: async () => ({ ok: true, paths: ["a.ts"] }),
+      }),
+    });
+    const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
+    expect(resp.status).toBe(409);
+  });
+
+  test("(a3) worktree unreachable, delivery on main and the real helper reads a clean probe → 200", async () => {
+    const taskId = await makeTaskProntoPerReview();
+    db.run(`INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at)
+            VALUES ('att-3', '${taskId}', 1, 'wt-abc', 'failed', datetime('now'))`);
+    const r = createTasksRouter(makeCtx(db, broadcasts), undefined, {
+      taskWorktreeDirtProbe: async () => null,
+      taskHasBranchAttempt: (_id) => true,
+      taskReleasedDeliverySafe: () => releasedDeliverySafe({
+        repoPath: "/repo",
+        delivery: { commit: "abc", branch: "topics/x" },
+        commitIsAncestor: async () => true,
+        branchIsMerged: async () => true,
+        listWorktrees: async () => [{ path: "/wt", branch: "topics/x", head: "abc" }],
+        dirtProbe: async () => ({ ok: true, paths: [] }),
+      }),
+    });
+    const resp = (await call(r, "PATCH", `/api/sessions/s1/tasks/${taskId}`, { status: "review", summary: "riassunto della consegna" }))!;
+    expect(resp.status).toBe(200);
   });
 
   test("(b) sonda null + task in-place (nessun branch attempt) → passa", async () => {

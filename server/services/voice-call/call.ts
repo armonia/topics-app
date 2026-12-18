@@ -20,7 +20,7 @@ import { joinSamples } from "./audio/pcm";
 import { clampSpeed, echoOf, heardWrong } from "./audio/natural";
 import { asksToLeave, namesAssistant, repeatedQuestion } from "./prompts";
 import { CallAudio } from "./call-audio";
-import { CLOCK_MS, FOLLOW_UP, onlyGreeting, onlyListening, MUSIC_HOLD, PROGRESS_EVERY, PROGRESS_FROM, ms, type CallOutcome, type WhisperResult } from "./call-rules";
+import { CLOCK_MS, FOLLOW_UP, ackFits, onlyGreeting, onlyListening, MUSIC_HOLD, PROGRESS_EVERY, PROGRESS_FROM, ms, spokenText, type CallOutcome, type WhisperResult } from "./call-rules";
 
 export * from "./call-rules";
 
@@ -49,6 +49,16 @@ export class Call extends CallAudio {
         return this.finish(`gemini: ${e.why}`, true);
       case "ready": {
         this.deps.log("gemini_pronto", { ripresa: e.resumed });
+        // a resumption right after a result was handed over: the turn that would have said it is gone, so it goes again
+        if (e.resumed && this.resultInFlight !== null) {
+          this.replies.unshift(this.resultInFlight);
+          this.replyAt.unshift(this.deps.now());
+          this.replySince = this.deps.now();
+          this.resultInFlight = null;
+          this.generating = false;
+          this.dropRest = false;
+          this.deps.log("risultato_riconsegnato", {});
+        }
         if (!this.opened && (this.answeredAt !== null || !this.speaksFirst)) {
           this.opened = true;
           this.textTurn = true;
@@ -140,6 +150,11 @@ export class Call extends CallAudio {
         this.dropRest = false;
         this.textTurn = false;
         this.out.turns += 1;
+        if (this.said.trim() !== "") {
+          // the result left the queue and reached the caller's ears: the brain may now treat it as told
+          if (this.resultInFlight !== null && this.brainOn) this.dialog.push(`[Risultato appena detto a voce da ${name}]`, "riferito al chiamante");
+          this.resultInFlight = null;
+        }
         this.answerDue = null;
         if (this.heard.trim() || this.said.trim()) this.deps.log("turno", { sentito: this.heard.trim(), detto: this.said.trim() });
         if (this.heard.trim()) {
@@ -157,6 +172,7 @@ export class Call extends CallAudio {
         this.heard = "";
         this.prevSaid = this.said;
         this.said = "";
+        this.rawSaid = "";
         this.anchored = false;
         return;
       }
@@ -182,7 +198,8 @@ export class Call extends CallAudio {
         return;
       }
       case "said": {
-        this.said += e.text;
+        this.rawSaid += e.text;
+        this.said = spokenText(this.rawSaid);
         if (!this.textTurn) this.anchor();
         this.tryHint();
         return;
@@ -426,12 +443,23 @@ export class Call extends CallAudio {
         this.replySince = this.replies.length === 0 ? null : this.deps.now();
         this.deps.log("risultato_nel_pensiero", { n: known });
       }
+      // the quick voice has just said "Ok, I open the mail": the brain's own "I take a look" on top of it is the same
+      // acknowledgement twice (25 of 93 sentences in the bench of 09/12). Its words stay in the dialog, they are not spoken.
+      const doubled =
+        this.ackSaid?.round === round && t.say !== "" && (echoOf(this.ackSaid.line, t.say) || (t.task !== "" && t.say.split(/\s+/).filter(Boolean).length <= 6));
+      if (doubled) this.deps.log("risposta_doppia_evitata", { voce_veloce: this.ackSaid?.line, di: t.say });
+      const say = doubled ? "" : t.say;
+      // what was held back and what was handed off must stay in the brain's memory of the call
+      if (doubled) this.dialog.push(`${this.persona.assistant} (frase non detta, già coperta dal «ok»)`, t.say);
+      if (t.task) this.dialog.push(`[Lavoro affidato a ${this.persona.assistant}]`, t.task);
       const answer = (): void => {
-        if (t.say) this.answerDue = this.deps.now();
+        if (say) this.answerDue = this.deps.now();
         this.toolResponse(
           id,
           name,
-          t.say ? `${this.persona.assistant} risponde: «${t.say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` : `${this.persona.assistant} non ha niente da aggiungere: non dire niente.`,
+          say
+            ? `${this.persona.assistant} risponde: «${say}». Dillo adesso così, con naturalezza, senza aggiungere altro.` +
+              (this.ackSaid?.round === round ? ` Hai appena detto «${this.ackSaid.line}» per prendere tempo: prosegui da lì, senza ripeterlo né ricominciare.` : "") : `ok`,
         );
       };
       // the close is decided now; the tool answer waits for the handoff, as the Rust one did synchronously
@@ -525,7 +553,8 @@ export class Call extends CallAudio {
   protected onQuick(round: number, line: string | null, took: number): void {
     if (this.ended) return;
     this.deps.log("voce_veloce", { ms: ms(took), frase: line });
-    if (line) this.ackLine = { round, line };
+    if (line && this.asking?.round === round && ackFits(line, this.asking.phrase)) this.ackLine = { round, line };
+    else if (line) this.deps.log("voce_veloce_scartata", { frase: line });
   }
 
   protected onProgressLine(line: string | null): void {
@@ -551,7 +580,7 @@ export class Call extends CallAudio {
     if (this.ended) return;
     this.waitingJobs = Math.max(0, this.waitingJobs - 1);
     this.deps.log("risultato", { testo: [...t].slice(0, 300).join("") });
-    this.dialog.push(`[Risultato di un lavoro affidato a ${this.persona.assistant}]`, [...t].slice(0, 1500).join(""));
+    this.dialog.push(`[Risultato di un lavoro affidato a ${this.persona.assistant}, ARRIVATO ma NON ancora detto a voce al chiamante]`, [...t].slice(0, 1500).join(""));
     this.replies.push(t);
     this.replyAt.push(this.deps.now());
     this.replySince ??= this.deps.now();

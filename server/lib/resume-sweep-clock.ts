@@ -65,3 +65,20 @@ export function createResumeSweepClock(
 
   return { nudge, start, stop };
 }
+
+/** The live clock's nudge, registered by the boot; null in a process that runs no sweep. */
+let liveNudge: (() => void) | null = null;
+
+/** The boot names the clock whose sweep resends cut turns. */
+export function registerResumeNudge(nudge: (() => void) | null): void {
+  liveNudge = nudge;
+}
+
+/**
+ * Ask the live sweep to run early, from code that has no handle on the clock:
+ * a turn the usage fallback moved to another provider is resent there within
+ * the nudge delay instead of at the next periodic tick.
+ */
+export function nudgeResumeSoon(): void {
+  liveNudge?.();
+}

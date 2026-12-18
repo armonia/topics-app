@@ -30,8 +30,9 @@ describe('global Kanban coordinator lifecycle', () => {
     // itself: the coordinator gets NEITHER command.
     expect(topicItem).toContain("&& !topic.isGlobalOrchestrator && (");
     // The circle closes an open tab or archives a closed row (three states):
-    // either way it sits behind the same guard.
-    expect(topicItem).toContain("{(onArchive || onCloseTab || (isStreaming && onStopStreaming)) && !topic.isGlobalOrchestrator && (");
+    // either way it sits behind the same guard. A closed row at rest shows no
+    // circle at all (TABPOS-02, the archive glyph comes with Shift).
+    expect(topicItem).toContain("{(((onArchive || onCloseTab) && !closedAtRest) || (isStreaming && onStopStreaming)) && !topic.isGlobalOrchestrator && (");
     expect(contextMenu).toContain('{!topic.isGlobalOrchestrator && <>');
     expect(topicTree).toContain('onStopStreaming={!topic.isGlobalOrchestrator && stopSession ? async () => {');
   });

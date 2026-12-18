@@ -1,27 +1,34 @@
 /**
  * The task dispatcher itself.
  */
+import { isClientFolder } from "../usage/hub-project-budget";
+import { anyLiveClientChat } from "../lib/client-chat";
+import { boardTaskForSession } from "../services/agent-census";
 import { wakeBeat } from "../services/tasks-wake";
 import { basename, join } from "path";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 import { countAttachedTerminalSessions } from "../routes/terminal";
-import { createAgentWorktree, worktreeReadyMs } from "../services/worktree-for-agent";
+import { createAgentWorktree, reviveAgentWorktree, worktreeReadyMs } from "../services/worktree-for-agent";
 import { mainRedStop, realMainCiPort } from "../services/main-ci-watch";
 import { AGENT_COST_FLOOR_MEM_GB } from "../../shared/board";
 import { createTaskDispatcher } from "../services/task-dispatcher";
+import { fallbackHooks } from "../services/task-dispatcher-fallback-wiring";
 import { probeResumeGit } from "../services/task-dispatcher-carryover";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
 import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
-import { cardLiveTreeGB, cardMemPeakGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { resolveAppDataDir } from "../lib/data-dir";
+import { loadCardPeaksFile, cardLiveTreeGB, cardMemPeakGB, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { cardLiveWeights } from "../lib/card-live-weight";
+import { MB_PER_GB } from "../../shared/card-live-weight";
 import { machineCores } from "../lib/machine-cores";
 import { worktreeRealDirt } from "../services/task-automerge";
 import { branchStatusFromRepo, worktreeDiffStat } from "../services/branch-status";
 import { createDetachedTopic } from "../lib/session-control-core";
 import { buildProjectCandidates, canonicalProjectFor, resolveProjectPath } from "../services/project-path-resolver";
 import { worktreeRootDir } from "../services/worktree-manager";
-import { getDefaultProviderName, tryGetProvider, resolveTurnAlive } from "../providers";
+import { getDefaultProviderName, tryGetProvider, resolveTurnAlive, freeModelsConfigured } from "../providers";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { automaticDispatchHooks } from "../services/task-auto-model";
 import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/dispatch-topic-identity";
@@ -37,7 +44,8 @@ import { bundleBranchForNode, ensureBranchOnOrigin } from "../services/branch-on
 import { repoIdentity } from "../lib/git-identity";
 import { githubOriginFrom, overflowMachinesFrom } from "../services/dispatch-overflow";
 import { thisMachineCapabilities } from "../services/machine-capabilities";
-import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker } from "../services/wake-breaker";
+import { runtimeStatePath } from "../lib/runtime-state";
+import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker, wakeProbe } from "../services/wake-breaker";
 import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
@@ -50,21 +58,30 @@ const fseventsdSeatBrake = createFseventsdSeatBrake({
 });
 import { isThisServerPrimary } from "../lib/primary-role";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
+import { emptyRunBlocks } from "../services/task-dispatcher-remote-node-empty";
+import { dispatchTopicIsLive } from "../services/dispatch-topic-live";
+import { cloudPaceHoldReason } from "../usage/cloud-pace";
 import { decodeCol } from "../../shared/message-blob";
 
 /** Project id -> GitHub owner/repo, filled by the overflow's origin lookup: the cloud's per-repository refusals are read through it. */
 const projectSlugs = new Map<string, string>();
 
 export function bootDispatcher(scope: AfterHeadlessTurns) {
+  // The measured card peaks survive a restart: without this the gate prices from the list again after every boot.
+  loadCardPeaksFile(join(resolveAppDataDir(), "card-memory-peaks.json"));
   const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
-  persistNodeBreakers(join(ctx.STATE_DIR, NODE_BREAKERS_FILE));
+  persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));
+  // An empty run's block survives the restart, so the second identical one still becomes a question.
+  emptyRunBlocks.persistTo(runtimeStatePath(ctx.STATE_DIR, "empty-run-blocks.json"));
   // The wake breaker yields to a proof of life: the node's own beat (the 30 s probe in heartbeat.ts),
   // never the cloud row, whose beat this server writes itself and proves no run starts there.
-  wakeBreaker.useLiveness((machineId) => {
+  const nodeBeat = (machineId: string) => {
     const row = ctx.machineStore.get(machineId);
     return row ? nodeOwnBeat(row, isCloudBaseUrl) : null;
-  });
+  };
+  wakeBreaker.useLiveness(nodeBeat);
+  wakeProbe.useLiveness(nodeBeat);
   // Where a node's own attachments (a screenshot, a clip) land once fetched
   // back (KANBAN-76 follow-up): the node's path is useless on this machine, so
   // the mirror needs a file of its OWN before the comment can point at one.
@@ -81,12 +98,16 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     }
   };
   const taskDispatcher = createTaskDispatcher({
+    ...fallbackHooks(ctx.db, dispatcherSvc),
+    // With a free endpoint configured jcode may run a free model, so it is no automatic fallback.
+    engineModelIsFree: () => freeModelsConfigured(),
     isActive: isThisServerPrimary,
     stopCardProcesses: stopCardCommandProcesses,
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
     proveDelivery: (taskId, branch) => late.proveNodeDelivery ? late.proveNodeDelivery(taskId, branch) : Promise.resolve(null),
     measureBeforeReview: (taskId) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId) : Promise.resolve(null),
+    publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
     saveNodeMedia,
     uncommittedInWorktree: (taskId) =>
       late.sondaLavoroNonCommittato ? late.sondaLavoroNonCommittato(taskId) : Promise.resolve(null),
@@ -103,7 +124,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Self-heal dead bindings: a todo task linked to a topic that was reaped
     // (agent tab deleted after a prior run) would never dispatch. tick() clears
     // the dead link so the task runs again.
-    topicExists: (id) => !!ctx.getTopicById(id),
+    topicExists: (id) => dispatchTopicIsLive(ctx.getTopicById(id)),
     // Which runtime a selection resolves to, whether an unconstrained Auto task
     // has a runtime that is not held, and the automatic pick itself (AGPT-01).
     // Built in task-auto-model.ts, where the dispatcher tests drive the same hooks.
@@ -190,6 +211,19 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     },
     cardCheckPeakGB: cardMemPeakGB,
     cardLiveTreeGB,
+    // The live weight of the card's session (sampled on the governor's beat):
+    // what it holds now, the most it held, and how many readings stand behind it.
+    cardLiveGB: (taskId) => {
+      const w = cardLiveWeights.get(taskId);
+      return w ? { nowGB: w.memMB / MB_PER_GB, peakGB: w.peakMB / MB_PER_GB, samples: w.samples } : null;
+    },
+    cardLastPeakGB: (taskId) => {
+      const mb = cardLiveWeights.lastPeakMB(taskId);
+      return mb === null ? null : mb / MB_PER_GB;
+    },
+    cardCheckBurstGB: cardMemPeakGB,
+    cardObservedPeakGB,
+    measuredCardPeaksGB,
     ...dispatchMemoryInputs,
     // Corse di check pre-review in volo: ogni barra vale uno slot nel freno.
     // Letto dalla closure: il checksGate nasce dentro `createTasksRouter`, che e'
@@ -321,6 +355,9 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // ripiego su HEAD in `worktree-base-ref.ts`.
     createWorktree: (projectStoreId, opts) =>
       createAgentWorktree(agentWorktreeDeps("dispatch"), projectStoreId, worktreeReadyMs(), opts),
+    // Folder gone, branch alive: the card gets its own branch back in a new folder.
+    reviveWorktree: (projectStoreId, branch, opts) =>
+      reviveAgentWorktree(agentWorktreeDeps("dispatch"), projectStoreId, branch, worktreeReadyMs(), opts),
     worktreeSetupResult: (worktreeId) => ctx.worktreeManager.setupResult(worktreeId),
     deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId); },
     // C'e' qualcosa da perdere in questo worktree? Serve al dispatcher per NON
@@ -396,6 +433,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // The same for a `spawn_agent` child: the kickoff tells the card agent its result wakes the session.
     awaitsSubagentWake: (sessionKey) => subagentWakeOwed(sessionKey),
     isSessionBusy: (sessionKey) => activeStreams.has(sessionKey),
+    liveClientTurn: () => anyLiveClientChat(
+      activeStreams.keys(),
+      (key) => { const topic = ctx.getTopicBySessionKey(key); return { projectPath: topic?.projectPath, topicId: topic?.id }; },
+      (key) => boardTaskForSession(ctx.db, key) !== null,
+    ),
+    isClientProject: (projectId) => isClientFolder(projectPathForNode(projectId)),
     // After a restart that wait starts again from the session's last row, not
     // from the boot: this machine reloads the server at every save in server/.
     lastSessionRowAt: (sessionKey) => {
@@ -418,6 +461,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     node: {
       createRun: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.createRun(input) : nodeClient.createRun(input),
       readRun: remoteNodeRoad.readRun,
+      blockCloudAccount: (account, why, untilMs) => cloudNode.blockAccountForWeek(account, why, untilMs),
       fetchBundle: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.fetchBundle(input) : nodeClient.fetchBundle(input),
       // The cloud's only attachments are the Mac bridge's own files (screenshots taken here).
       fetchMedia: (input) => isCloudBaseUrl(input.baseUrl) ? cloudNode.fetchMedia(input) : nodeClient.fetchMedia(input),
@@ -437,6 +481,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       },
       // The Claude cloud signs its own branch: no checkout identity to pass or to require.
       skipsGitIdentity: (baseUrl) => isCloudBaseUrl(baseUrl),
+      cloudPaceHold: (task, baseUrl) => (isCloudBaseUrl(baseUrl) ? cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) : null),
       plantBranch: (input) => nodeBranchPlanter.plantBranch(input),
       // A card that already has a branch carries it to the node: pushed first,
       // from this machine's checkout (`branch-on-origin.ts`).
@@ -451,6 +496,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // memory floor can go. The cloud has no heartbeat: it is there while its
     // login is; a paired node only while its heartbeat says online.
     // Cloud Claude clones only from GitHub: the overflow asks before choosing it.
+    cloudPaceReason: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))),
+    cloudPaced: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) !== null,
     githubOriginOf: async (projectId) => {
       const origin = await nodeBranchPlanter.originUrlOf(projectId);
       const slug = origin ? await Promise.resolve(resolveGithubSlug(origin)).catch(() => null) : null;

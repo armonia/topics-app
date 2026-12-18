@@ -115,7 +115,7 @@ afterAll(() => {
 });
 
 test("a cut run leaves no server process group and no scratch folder", async () => {
-  const runner = Bun.spawn(["bun", "test", "tests/integration/primary-role-two-servers.test.ts", "-t", CHILD_TEST_NAME], {
+  const runner = Bun.spawn(["bun", "test", "tests/integration/primary-role-two-servers-pairing.test.ts", "-t", CHILD_TEST_NAME], {
     cwd: PROJECT_ROOT,
     env: { ...process.env },
     stdin: "ignore",

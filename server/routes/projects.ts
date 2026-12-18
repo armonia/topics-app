@@ -24,12 +24,13 @@
 import type { AppContext, RouteHandler } from "../types";
 import { SlugConflictError, ProjectInUseError, ParentRefusedError } from "../services/project-store";
 import { isMergeMode, type MergeMode } from "../../shared/project-family";
+import type { PublishMode } from "../../shared/types";
 import { unwatchGitDir } from "../git-watcher";
 import { unwatchProjectFiles } from "../file-watcher";
 import { existsSync, statSync, readFileSync, realpathSync } from "node:fs";
 import { extname, join } from "node:path";
 import { resolveProjectIcon, ICON_CONTENT_TYPE } from "../lib/project-icon";
-import { knownProjectDirs } from "../services/known-project-dirs";
+import { knownProjectDirs, topicProjectPathsOf } from "../services/known-project-dirs";
 import { createProjectIconWatch } from "../services/project-icon-watch";
 import { isInsideDir } from "../lib/path-containment";
 import { canonicalProjectFor } from "../services/project-path-resolver";
@@ -40,7 +41,7 @@ import { installationOrgId, actingPersonId } from "../lib/orgs";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { isAbsoluteServerPath } from "../lib/absolute-path";
 import { stripCtrl } from "../lib/strip-ctrl";
-import { forgetSharedProjectQuota, projectQuota, sharedProjectQuota } from "../usage/project-quota";
+import { forgetSharedProjectQuota, freshProjectQuota, sharedProjectQuota } from "../usage/project-quota";
 import { projectPauseInfo, continueProject, pauseUntilTomorrow, reconcilePause } from "../services/project-pause";
 import { isLimitUnit, readProjectLimitSetting, type LimitUnit } from "../usage/project-limit";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -62,9 +63,14 @@ function limitAnswer(db: Database, projectId: string) {
   return { limit: s.limit, unit: s.unit, value: s.value, chosen: s.chosen };
 }
 
-/** What the brake weighs for one project right now (its unit, sessions outside Topics left out); a click, not a poll, so no cache. */
-function currentPoints24h(db: Database, projectId: string): number | null {
-  try { return projectQuota(db).projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
+/**
+ * What the brake weighs for one project right now (its unit, sessions outside
+ * Topics left out). A click, not a poll: it waits for a reading computed after
+ * the click, in the Worker, so a limit set below the spend opens the pause at
+ * once without stalling the loop. `null` when the run failed.
+ */
+async function currentPoints24h(db: Database, projectId: string): Promise<number | null> {
+  try { return (await freshProjectQuota(db))?.data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
 }
 
 /**
@@ -73,7 +79,7 @@ function currentPoints24h(db: Database, projectId: string): number | null {
  * socket reconnect, so this is a poll, not a click.
  */
 function shownPoints24h(db: Database, projectId: string): number | null {
-  try { return sharedProjectQuota(db).data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
+  try { return sharedProjectQuota(db)?.data.projects.find((p) => p.projectId === projectId)?.measured24h ?? null; } catch { return null; }
 }
 
 const NAME_MAX = 200;
@@ -134,21 +140,35 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
    * rebuilds it before denying, so the cache can only confirm, never
    * crystallise a denial (rationale at the GET route below).
    */
-  const iconAllowedDirs = (fresh: boolean): Set<string> => {
+  const iconAllowLookup = (fresh: boolean): { dirs: Set<string>; rebuilt: boolean } => {
     const now = Date.now();
-    if (!fresh && iconAllowCache && iconAllowCache.db === ctx.db && now - iconAllowCache.at < ICON_ALLOW_TTL_MS) return iconAllowCache.dirs;
+    if (!fresh && iconAllowCache && iconAllowCache.db === ctx.db && now - iconAllowCache.at < ICON_ALLOW_TTL_MS) return { dirs: iconAllowCache.dirs, rebuilt: false };
     const dirs = knownProjectDirs({
       db: ctx.db,
       loadTopics: ctx.loadTopics,
       worktreeStore: ctx.worktreeStore,
       projectStore,
       workspaceDir: join(ctx.APP_DATA_DIR, "workspace"),
+      // The distinct paths in SQL, not every topic hydrated with its relations
+      // (~470 ms on the production database, `known-project-dirs.ts`): the
+      // file routes already read it this way.
+      topicProjectPaths: () => topicProjectPathsOf(ctx.db as never),
     });
     iconAllowCache = { at: now, dirs, db: ctx.db };
-    return dirs;
+    return { dirs, rebuilt: true };
   };
-  const iconDirAllowed = (realDir: string): boolean =>
-    iconAllowedDirs(false).has(realDir) || iconAllowedDirs(true).has(realDir);
+  const iconAllowedDirs = (fresh: boolean): Set<string> => iconAllowLookup(fresh).dirs;
+  /**
+   * A miss rebuilds before denying, but never twice in one question: when the
+   * cache had expired, the first lookup already rebuilt it, and a second
+   * rebuild a microsecond later reads the same rows (`[LAG]` 16/12/2026: the
+   * icon routes paid two allowlist rebuilds per stale miss).
+   */
+  const iconDirAllowed = (realDir: string): boolean => {
+    const first = iconAllowLookup(false);
+    if (first.dirs.has(realDir)) return true;
+    return !first.rebuilt && iconAllowedDirs(true).has(realDir);
+  };
 
   /**
    * Chi sta chiedendo, tradotto nella forma che la regola di visibilità legge
@@ -333,8 +353,13 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       const versions: Record<string, string | null> = {};
       // A miss rebuilds the allowlist ONCE per request: forty folders it does
       // not know must not cost forty rebuilds, at every reconnect and focus.
+      // A stale cache rebuilt by the first lookup counts as that one rebuild.
       let rebuilt: Set<string> | null = null;
-      const allowed = (realDir: string) => iconAllowedDirs(false).has(realDir) || (rebuilt ??= iconAllowedDirs(true)).has(realDir);
+      const allowed = (realDir: string) => {
+        const first = iconAllowLookup(false);
+        if (first.rebuilt) rebuilt = first.dirs;
+        return first.dirs.has(realDir) || (rebuilt ??= iconAllowedDirs(true)).has(realDir);
+      };
       for (const p of paths) {
         let realDir: string;
         try {
@@ -400,7 +425,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       }
       if (setProjectLimit(db, projectId, limit as number | null, unit).measureChanged) forgetSharedProjectQuota(db);
       // A raised or removed limit closes an open pause now, not at the next sweep.
-      const points = currentPoints24h(db, projectId);
+      const points = await currentPoints24h(db, projectId);
       const t = reconcilePause(db, projectId, points ?? 0);
       if (t !== null) broadcastQuotaState(ctx, projectId, points);
       if (t === "closed") fireProjectResumed(projectId);
@@ -423,7 +448,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/projects/:id/quota/continue");
       if (params && method === "POST") {
-        const points = currentPoints24h(db, params.id);
+        const points = await currentPoints24h(db, params.id);
         // Another part: one more of the project's own limit.
         continueProject(db, params.id, points, projectPauseInfo(db, params.id, points).limit);
         broadcastQuotaState(ctx, params.id, points);
@@ -433,7 +458,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
     }
 
     // POST /api/projects/:id/quota/extend {pct}: "Allunga" writes the project's
-    // new limit as a share of the day's quota and reopens it in every window.
+    // new limit as a share of one account's week and reopens it in every window.
     {
       const params = matchRoute(pathname, "/api/projects/:id/quota/extend");
       if (params && method === "POST") {
@@ -443,7 +468,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         const pct = typeof body?.pct === "number" ? body.pct : Math.min(100, (before.unit === "pct" && before.value ? before.value : 10) + 10);
         if (!Number.isFinite(pct) || pct <= 0 || pct > 100) return errorResponse(400, "pct must be a number from 1 to 100");
         if (setProjectLimit(db, params.id, Math.round(pct), "pct").measureChanged) forgetSharedProjectQuota(db);
-        const points = currentPoints24h(db, params.id);
+        const points = await currentPoints24h(db, params.id);
         const t = reconcilePause(db, params.id, points ?? 0);
         broadcastQuotaState(ctx, params.id, points);
         if (t === "closed") fireProjectResumed(params.id);
@@ -457,7 +482,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       const params = matchRoute(pathname, "/api/projects/:id/quota/hold");
       if (params && method === "POST") {
         pauseUntilTomorrow(db, params.id);
-        broadcastQuotaState(ctx, params.id, currentPoints24h(db, params.id));
+        broadcastQuotaState(ctx, params.id, await currentPoints24h(db, params.id));
         return json({ paused: true });
       }
     }
@@ -552,7 +577,13 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (method === "PATCH") {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
-          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null } = {};
+          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode } = {};
+          if (body.publishMode !== undefined) {
+            if (body.publishMode !== "github" && body.publishMode !== "publish-script" && body.publishMode !== "none") {
+              return errorResponse(400, "publishMode must be github, publish-script or none");
+            }
+            patch.publishMode = body.publishMode;
+          }
           // L'interruttore incognito. Booleano stretto: un `"true"` di stringa o
           // un `1` NON valgono, perché un cast permissivo su una leva di
           // visibilità trasforma ogni errore di battitura del client in una

@@ -211,7 +211,10 @@ vibrazione mancata non è un motivo per non premere un bottone.
 Il raggio dello schermo SHALL essere DEDOTTO dalla fascia sicura quando non è
 dichiarato, e SHALL essere ZERO dove la fascia non c'è: uno schermo squadrato non
 ha un arco da seguire. Un raggio DICHIARATO SHALL battere la stima; uno dichiarato
-non valido NO.
+non valido NO. Quando la misura dello schermo in verticale nomina un modello di
+iPhone noto, il raggio SHALL essere quello vero del modello (16 Pro: 62) e non la
+stima dalla fascia, in tutte e due le orientazioni; una misura non nota SHALL
+tenere la stima.
 
 L'alzata dovuta all'arco SHALL essere massima sul bordo e nulla alla fine
 dell'arco, SHALL essere MONOTONA con la distanza dal bordo, e a metà raggio SHALL
@@ -345,9 +348,19 @@ fondo, dove il pollice arriva.
 
 Tenendo premuto SHALL sollevarsi una tessera, e trascinandola SHALL riordinarsi.
 
+Il segno della pressione (la riga che si ritira) NON SHALL comparire quando il
+dito parte per scorrere: compare solo dopo un attimo di dito fermo, e uno scroll
+mentre il gesto è armato lo annulla. Altrimenti ogni swipe iniziato su una riga
+la stringe per un attimo.
+
 #### Scenario: la pressione prolungata su una riga
 - **GIVEN** il contesto tattile
 - **THEN** SHALL aprirsi il menu completo
+
+#### Scenario: lo scroll non stringe le righe
+- **GIVEN** il contesto tattile e un dito appena posato su una riga
+- **WHEN** la colonna scorre
+- **THEN** la riga NON SHALL ritirarsi e la sua larghezza SHALL restare uguale
 
 #### Scenario: i bersagli allargati
 - **GIVEN** righe adiacenti
@@ -412,3 +425,40 @@ menu condiviso; per ogni altro file no, comprese le tab dell'editor di file.
 - **GIVEN** il pannello delle modifiche del task aperto, con una riga del diff selezionata
 - **WHEN** l'utente clicca col tasto destro sul testo selezionato
 - **THEN** SHALL aprirsi il menu di sistema (Copia), il pannello SHALL restare aperto, e un tasto destro sull'intestazione del file nello stesso pannello NON SHALL aprire il menu di sistema
+
+### Requirement: CTXMENU-02 — Ogni oggetto dell'app risponde al tasto destro col suo menu
+
+Ogni cosa che l'app disegna come un OGGETTO su cui si agisce (una notifica, un
+task in chat, una sessione, un dispositivo, un job, un'automazione, una riga
+della tabella della board, un processo, un topic archiviato) SHALL aprire col
+tasto destro, e tenendo premuto col dito, un menu con i SUOI verbi: gli stessi
+dei bottoni che ha accanto, più le copie sicure (link, nome, ID, testo). Il menu
+SHALL essere quello condiviso degli oggetti (`components/Shared/ObjectMenu`),
+costruito sul menu al cursore di `CTXMENU-01`.
+
+Un clic su una voce NON SHALL arrivare all'oggetto (il menu non apre anche la
+card); su un oggetto dentro un altro oggetto SHALL aprirsi solo il menu del più
+interno; su un oggetto dentro un popover aperto (il menu utente) il menu SHALL
+aprirsi senza chiudere il popover che lo contiene; dentro un campo di testo
+SHALL restare il menu di sistema.
+
+Un elemento con `role` treeitem, tab o option, o una card cliccabile, senza menu
+SHALL far fallire un controllo strutturale, salvo che sia elencato con il motivo
+per cui un tasto destro su di lui non ha niente da dire (una scelta dentro un
+selettore aperto, un selettore di vista).
+
+#### Scenario: tasto destro su una notifica
+- **GIVEN** una riga della campanella
+- **WHEN** l'utente ci clicca col tasto destro
+- **THEN** SHALL aprirsi il menu della riga, con Apri e Copia testo, e il menu di sistema NO
+
+#### Scenario: una voce del menu non apre l'oggetto
+- **GIVEN** il menu della striscia del task in una chat
+- **WHEN** l'utente sceglie «Apri task»
+- **THEN** SHALL aprirsi la scheda del task, e il clic NON SHALL raggiungere la striscia
+
+#### Scenario: un oggetto dentro il menu utente
+- **GIVEN** il livello Dispositivi del menu utente aperto
+- **WHEN** l'utente clicca col tasto destro sulla riga di questo computer
+- **THEN** SHALL aprirsi il menu della riga e il menu utente SHALL restare aperto
+

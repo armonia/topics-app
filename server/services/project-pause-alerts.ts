@@ -13,6 +13,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { quietSkip } from "../lib/quiet-mode";
 
 /** Parses `TOPICS_OWNER_ALERT_COMMAND`: a JSON array of non-empty strings, or `null` (no alert configured). */
 export function parseOwnerAlertCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {
@@ -48,15 +49,17 @@ export interface SendOwnerAlertOptions {
  * never blocks: the sweep that opens a pause runs on the server's event loop,
  * so the child is async and killed after 15 s. A failed spawn is a warning,
  * because a pause that cannot be announced must still take effect (fail open
- * belongs to the BRAKE, not the alert). Resolves when the child is gone.
+ * belongs to the BRAKE, not the alert). Resolves when the child is gone: true when it exited 0, false when nothing was configured or it failed.
  */
-export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOwnerAlertOptions = {}): Promise<void> {
-  if (!argv) return Promise.resolve();
+export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOwnerAlertOptions = {}): Promise<boolean> {
+  if (!argv || quietSkip("owner alert command")) return Promise.resolve(false);
   const spawn = opts.spawn ?? nodeSpawn;
   const resolve = opts.resolve ?? resolveExecutable;
   const [name, ...rest] = argv;
   const executable = resolve(name!);
-  return new Promise<void>((done) => {
+  return new Promise<boolean>((resolveDone) => {
+    let ok = false;
+    const done = (): void => resolveDone(ok);
     let stderr = "";
     const warn = (detail: string) => console.warn(`[project-pause-alerts] owner alert failed (${executable}): ${detail}`);
     try {
@@ -65,6 +68,7 @@ export function sendOwnerAlert(argv: string[] | null, text: string, opts: SendOw
       child.on("error", (err: Error) => { warn(err.message); done(); });
       child.on("close", (code: number | null) => {
         if (code !== null && code !== 0) warn(stderr.trim() || `exit ${code}`);
+        else ok = true;
         done();
       });
       child.stdin?.on("error", () => { /* the child exited before reading: reported by close */ });
@@ -95,15 +99,15 @@ export interface AlertTextInput {
 /** "chat «title» (model) 4.2": the two heaviest, joined, empty when there are none. */
 export function topChatsSummary(entries: TopChatEntry[] | undefined): string {
   return (entries ?? []).slice(0, 2).map((e) => {
-    const points = e.points24h !== null ? e.points24h.toFixed(1) : "?";
+    const points = e.points24h !== null ? `${e.points24h.toFixed(1)}%` : "?";
     return `${e.surface === "card" ? "card" : "chat"} «${e.title}» (${e.model || "default"}) ${points}`; // allow-italian: outbound message text, product default language
   }).join(", ");
 }
 
-/** A measure written with its unit: "6.5 punti", or money for a currency unit (stored in cents). */
+/** A measure written with its unit: "6.5%" (1 point = 1% of one account's week), or money for a currency unit (stored in cents). */
 export function measureText(n: number | null, unit: "points" | "currency" = "points"): string {
   if (n === null) return "?";
-  return unit === "currency" ? (n / 100).toFixed(2) : `${n.toFixed(1)} punti`; // allow-italian: outbound message text, product default language
+  return unit === "currency" ? (n / 100).toFixed(2) : `${n.toFixed(1)}%`;
 }
 
 /** The one line the owner's channel gets, once per pause. */

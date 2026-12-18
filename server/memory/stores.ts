@@ -28,6 +28,7 @@ import { parseFrontMatter } from "../lib/agent-profiles";
 import { MEMORY_INDEX_MAX_CHARS, MEMORY_INDEX_MAX_LINES } from "../lib/native-parity";
 import type { AgentRecord } from "../agents/registry";
 import { readJson, safeWrite } from "../agents/config-files";
+import { indexNearLimit, indexUsagePercent } from "./index-budget";
 
 export type MemoryStoreScope = "own" | "shared" | "readonly";
 
@@ -75,8 +76,10 @@ export interface MemoryStore {
 
 export interface MemoryStoreProblem {
   storeId: string;
-  kind: "unreceived" | "index-missing" | "index-over-limit";
+  kind: "unreceived" | "index-missing" | "index-over-limit" | "index-near-limit";
   text: string;
+  /** Share of the truncation limit, for `index-near-limit`. */
+  percent?: number;
 }
 
 const INDEX_FILE = "MEMORY.md";
@@ -124,12 +127,27 @@ function readCards(storePath: string): MemoryCard[] {
     return [];
   }
   return names.sort().map((file) => {
-    const text = readSafe(join(storePath, file));
+    const path = join(storePath, file);
+    let st: { mtimeMs: number; size: number } | null = null;
+    try { st = statSync(path); } catch { /* read below as before: an empty card */ }
+    const hit = st ? cardCache.get(path) : undefined;
+    if (hit && st && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.card;
+    const text = readSafe(path);
     const fm = parseFrontMatter(text) ?? {};
     const type = /^\s*type:\s*(\S+)/m.exec(frontMatterBlock(text))?.[1] ?? "";
-    return { file, name: fm.name || file.slice(0, -".md".length), description: fm.description ?? "", type };
+    const card = { file, name: fm.name || file.slice(0, -".md".length), description: fm.description ?? "", type };
+    if (st) cardCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, card });
+    return card;
   });
 }
+
+/**
+ * Parsed cards, valid while the file's mtime and size stay the same. The
+ * health route reads every store on each refresh (~3.1k cards on 2026-12-14)
+ * and reading and parsing them all was the top frame of the loop stalls
+ * under `readHealth`. A stat is much cheaper than a read plus a parse.
+ */
+const cardCache = new Map<string, { mtimeMs: number; size: number; card: MemoryCard }>();
 
 function findProjectMemoryDirs(root: string): string[] {
   let names: string[];
@@ -260,6 +278,14 @@ export function storeProblems(store: MemoryStore): MemoryStoreProblem[] {
       storeId: store.id,
       kind: "index-over-limit",
       text: `l'indice di "${storeLabel(store)}" supera il limite (${MEMORY_INDEX_MAX_LINES} righe / ${MEMORY_INDEX_MAX_CHARS} caratteri)`,
+    });
+  } else if (store.index && indexNearLimit(store)) {
+    const percent = indexUsagePercent(store) ?? 0;
+    problems.push({
+      storeId: store.id,
+      kind: "index-near-limit",
+      percent,
+      text: `l'indice della memoria di "${storeLabel(store)}" è al ${percent}% del limite`,
     });
   }
   return problems;

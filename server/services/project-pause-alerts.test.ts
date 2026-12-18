@@ -83,6 +83,12 @@ describe("pauseAlertText", () => {
     expect(text).toContain("10");
     expect(text).toContain("http://x/p");
   });
+  test("does not name a day quota: the limit is on a fixed base", () => {
+    const text = pauseAlertText({ projectName: "p", points24h: 1.4, limit: 1.2, link: "http://x/p" });
+    expect(text).toContain("1.4%");
+    expect(text).toContain("1.2%");
+    expect(text).not.toContain("quota di oggi");
+  });
 });
 
 describe("the two confirmations (named by the acceptance bar; see project-pause.test.ts for the full unit coverage)", () => {

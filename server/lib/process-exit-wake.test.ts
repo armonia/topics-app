@@ -115,10 +115,10 @@ describe("wakeOwedAtExit", () => {
 describe("the row is the machine's", () => {
   test("userRowMarks writes the process-exit block, and it counts as a machine row", () => {
     const blocks = userRowMarks({ processExit: { processId: "p-1", exitCode: 3, label: "sleep 1" } });
-    expect(blocks).toEqual([{ kind: "process-exit", processId: "p-1", exitCode: 3, label: "sleep 1" }]);
+    expect(blocks).toEqual([{ kind: "process-exit", processId: "p-1", exitCode: 3, label: "sleep 1", wake: true }]);
     expect(hasMachineMark(blocks)).toBe(true);
     expect(userRowMarks({ processExit: { processId: "p-2", exitCode: null } })).toEqual([
-      { kind: "process-exit", processId: "p-2", exitCode: null, label: "" },
+      { kind: "process-exit", processId: "p-2", exitCode: null, label: "", wake: true },
     ]);
     expect(userRowMarks({ processExit: { exitCode: 1 } })).toBeUndefined();
   });

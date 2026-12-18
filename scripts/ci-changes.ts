@@ -46,6 +46,8 @@
  * (it ships a SHA whose CI is green). So a push skips something only when the
  * previous commit of main has a green push run of its own: by induction every
  * green tree was judged in full, up to changes that were inert for each job.
+ * A superseded run (scripts/ci-supersede.ts) is green but judged nothing: it is
+ * refused as a base, and the run on top of it is a full one.
  * The induction needs `before` to be an ancestor of `after`: a force push is
  * judged in full, and so is any compare that GitHub does not call "ahead" (a
  * three-dot compare of diverged commits lists the files from the merge base, not
@@ -123,7 +125,7 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell)\.(ts|sh)$/,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
@@ -186,6 +188,8 @@ export type Verdict = {
   run: Record<Surface, boolean>;
   /** The systems `tauri` runs on, empty when it does not run. */
   tauriSystems: string[];
+  /** A file whose behaviour differs on macOS changed: the macOS legs of a pull request run (5 macOS slots in all). */
+  macos: boolean;
   why: Record<Surface, string>;
 };
 
@@ -197,6 +201,7 @@ export function runEverything(why: string): Verdict {
   return {
     run: { e2e: true, tauri: true, processGroups: true },
     tauriSystems: [...ALL_TAURI_SYSTEMS],
+    macos: true,
     why: { e2e: why, tauri: why, processGroups: why },
   };
 }
@@ -221,6 +226,7 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   return {
     run: { e2e: outsideInert !== undefined, tauri: tauriHit !== undefined, processGroups: processHit !== undefined },
     tauriSystems: tauriHit === undefined ? [] : [...(everySystem ? ALL_TAURI_SYSTEMS : SERVER_ONLY_TAURI_SYSTEMS)],
+    macos: everySystem,
     why: {
       e2e: outsideInert ? `${outsideInert} is read by the shards` : `all ${files.length} files are inert for the shards`,
       tauri: tauriHit ? `${tauriHit} is an input of the job${everySystem ? "" : ", on Ubuntu only"}` : none,
@@ -278,15 +284,22 @@ export async function previousPushIsGreen(repo: string, sha: string, token: stri
   const res = await fetcher(`https://api.github.com/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&per_page=20`, { headers: headers(token) });
   if (!res.ok) return false;
   const body = (await res.json()) as { workflow_runs?: RunEntry[] };
-  return (body.workflow_runs ?? []).some((r) => r.event === "push" && r.head_branch === "main" && r.conclusion === "success");
+  const green = (body.workflow_runs ?? []).some((r) => r.event === "push" && r.head_branch === "main" && r.conclusion === "success");
+  if (!green) return false;
+  // A SUPERSEDED run cancels itself (scripts/ci-supersede.ts), so it is not green here; the
+  // status check stays for a cancel that failed after the mark: such a run judged nothing.
+  const marks = await fetcher(`https://api.github.com/repos/${repo}/commits/${sha}/statuses?per_page=100`, { headers: headers(token) });
+  if (!marks.ok) return false;
+  const statuses = (await marks.json()) as { context?: string }[];
+  return !statuses.some((s) => s.context === "ci/superseded");
 }
 
 /** `name=value` lines for the outputs of the job. */
 export function renderOutputs(verdict: Verdict): string[] {
-  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`];
+  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`, `macos=${verdict.macos}`];
 }
 
-type EventPayload = { pull_request?: { number?: number }; before?: string; after?: string; forced?: boolean };
+type EventPayload = { pull_request?: { number?: number }; merge_group?: { base_sha?: string; head_sha?: string }; before?: string; after?: string; forced?: boolean };
 
 const NO_COMMIT = /^0+$/;
 
@@ -309,6 +322,17 @@ export async function judgeEvent(input: EventInput, fetcher: Fetcher = fetch as 
       if (!(await previousPushIsGreen(repo, before, token, fetcher))) return runEverything("the previous commit of main has no green push run: everything runs");
       const files = await pushFiles(repo, before, after, token, fetcher);
       return files ? classify(files, osSensitive) : runEverything("the file list of the push is unreadable, too long or not a straight line: everything runs");
+    }
+    if (event === "merge_group") {
+      // The group is main plus the queued commits: the files between its base and its head are what the group adds.
+      // Without this every group ran every macOS leg, and the 5-slot macOS pool starved the queue (card 68810404).
+      const { base_sha: base, head_sha: head } = payload.merge_group ?? {};
+      if (!base || !head) return runEverything("a merge group without base or head: everything runs");
+      const files = await pushFiles(repo, base, head, token, fetcher);
+      if (!files) return runEverything("the file list of the merge group is unreadable, too long or not a straight line: everything runs");
+      // The queue still runs every surface whatever the diff; only the macOS legs follow the files.
+      const narrowed = classify(files, osSensitive);
+      return { ...runEverything("a merge group runs every job"), tauriSystems: narrowed.macos ? [...ALL_TAURI_SYSTEMS] : [...SERVER_ONLY_TAURI_SYSTEMS], macos: narrowed.macos };
     }
     return runEverything(`the ${event ?? "unknown"} event is judged in full: everything runs`);
   } catch (error) {

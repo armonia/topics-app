@@ -23,7 +23,8 @@ import { createTopic, deleteTopic, deleteTask, openBaselineChats, resetPaneStore
 import { hermetic } from "./fixtures/hermetic";
 import { projectRow } from "./helpers/project-row";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
-import { SIDEBAR_LABEL_GUTTER_BARE_MAX, SIDEBAR_LABEL_GUTTER_MAX } from "../../client/src/lib/selectionStyles";
+import { SIDEBAR_LABEL_GUTTER_BARE_MAX } from "../../client/src/lib/selectionStyles";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
@@ -175,18 +176,7 @@ async function openProjectBoard(page: Page): Promise<void> {
   await expect(btn).toBeVisible({ timeout: 10000 });
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const count = await triggers.count();
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) { opened = true; break; }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -271,16 +261,29 @@ test.describe("card 058ea722: spacing, pinned names, attachments, ghost card", (
       // Any chat of the hermetic baseline: a chat draws no glyph, so it is
       // the row a glyph-less project must line up with.
       const darkroom = names.find((n) => n.kind === "chat" && !n.hasGlyph);
-      const board = names.find((n) => n.kind === "board");
       expect(finance, "the project without a favicon is in the tree: " + JSON.stringify(names)).toBeTruthy();
       expect(darkroom, "the standalone chat is in the tree: " + JSON.stringify(names)).toBeTruthy();
-      expect(board, "the board row is in the tree: " + JSON.stringify(names)).toBeTruthy();
       expect(finance!.hasGlyph, "a project without a favicon draws no glyph box").toBe(false);
       expect(finance!.gutter, `its name starts right after the accordion: ${JSON.stringify(finance)}`).toBeLessThanOrEqual(SIDEBAR_LABEL_GUTTER_BARE_MAX);
-      expect(finance!.gutter, "and at the same x as a chat without a glyph").toBe(darkroom!.gutter);
-      expect(board!.hasGlyph).toBe(true);
-      expect(board!.gutter, "a row with a glyph starts one box later").toBeGreaterThan(finance!.gutter);
-      expect(board!.gutter).toBeLessThanOrEqual(SIDEBAR_LABEL_GUTTER_MAX);
+      // Since LAYOUT-43 the project's accordion trails its title, so nothing
+      // comes before the name: it starts at its own row's padding, exactly.
+      const financeRowPad = await projectRow(page, /e2e-058-finance/).evaluate((row) => {
+        const tree = document.querySelector('[role="tree"]');
+        const left = (tree?.parentElement ?? tree)!.getBoundingClientRect().left;
+        return row.getBoundingClientRect().left + parseFloat(getComputedStyle(row).paddingLeft) - left;
+      });
+      expect(Math.abs(finance!.gutter - financeRowPad), `the name opens its row: ${JSON.stringify(finance)} vs ${financeRowPad}`).toBeLessThanOrEqual(1);
+      // A chat keeps its leading accordion column, one box and a gap further in.
+      expect(darkroom!.gutter - finance!.gutter, "a chat's name sits one accordion box after a project's").toBeGreaterThan(0);
+      // The Board is a tile of the nav row (LAYOUT-43): its glyph sits OVER its name.
+      // Under 210px of nav row the label steps aside and the tile is named by aria-label.
+      const boardTile = await page.getByTestId("sidebar-board-generale").evaluate((tile) => {
+        const glyph = tile.querySelector("svg")!.getBoundingClientRect();
+        const name = tile.querySelector("[data-row-name]")!.getBoundingClientRect();
+        return { glyphBottom: glyph.bottom, nameTop: name.top, nameShown: name.height > 0, label: tile.getAttribute("aria-label") };
+      });
+      if (boardTile.nameShown) expect(boardTile.glyphBottom, `${width}px: the Board glyph is over its name`).toBeLessThanOrEqual(boardTile.nameTop + 0.5);
+      else expect(boardTile.label, `${width}px: an icon-only Board tile is named`).toMatch(/Board/);
 
       await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: `${SHOTS}/sidebar-${width}.png` });
     }

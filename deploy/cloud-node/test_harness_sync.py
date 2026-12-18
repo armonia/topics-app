@@ -293,6 +293,66 @@ class PcWithoutBitlocker(Base):
         self.go([PC])
         self.assertEqual(len(self.fake.argvs("ssh")), n, "niente da fare = nessuna sessione ssh (terrebbe sveglio il PC)")
 
+    def test_later_rounds_send_only_changed_files_and_delete_vanished_ones(self):
+        put(".agents/skills/a.md", "a")
+        put(".agents/skills/gone.md", "g")
+        put(".agents/big.log", "noise")
+        sent = []
+        hs.tar_to_pc = lambda t, units, extra=(): (sent.append({u["entry"]: sorted(r for r, _ in u["files"]) for u in units}), (0, ""))[1]
+        self.fake.bitlocker = "C: Off FullyDecrypted"
+        self.go([PC])
+        self.assertIn(".agents/skills/a.md", sent[0][".agents"])
+        self.assertNotIn(".agents/big.log", sent[0][".agents"], "logs never travel")
+        n = len(self.fake.argvs("ssh"))
+        put(".agents/AGENTS.md", "agents v2")
+        os.remove(os.path.join(FAKE_HOME, ".agents/skills/gone.md"))
+        self.go([PC], force=True)
+        self.assertEqual(sent[-1], {".agents": [".agents/AGENTS.md"]}, "only the changed file, not the folder")
+        later = [a[-1] for a in self.fake.argvs("ssh")[n:]]
+        dels = [c for c in later if c.startswith("del ")]
+        self.assertEqual(len(dels), 1)
+        self.assertIn("\\.agents\\skills\\gone.md", dels[0])
+        self.assertFalse(any("rmdir" in c for c in later), "after the first delivery the folder is not rebuilt")
+
+
+class NarrowedPrivateLeavesTheTargets(Base):
+    """Narrowing `.claude/jarvis/private` to the subfolders the rules use must take the old whole copy off the
+    node and the PC: otherwise ~480 MB of personal data stay there with nothing that needs them."""
+
+    def narrow(self):
+        put(".claude/jarvis/private/attilio/a.md", "A")
+        write_cfg(private_paths=[".claude/jarvis/private/attilio"])
+        self.cfg = hs.load_config()
+
+    def test_linux_node_drops_the_old_link_and_copy_before_the_new_links(self):
+        self.go()
+        self.narrow()
+        out = self.go(force=True)
+        cmds = [a[-1] for a in self.fake.argvs("ssh")]
+        drop = [i for i, c in enumerate(cmds) if "rm -rf" in c and f"{hs.REMOTE_MNT}/.claude/jarvis/private" in c]
+        links = [i for i, c in enumerate(cmds) if "ln -sfn" in c and "private/attilio" in c]
+        self.assertTrue(drop and links and drop[-1] < links[-1], "old copy goes before the new links")
+        self.assertIn("fuse.gocryptfs", cmds[drop[-1]], "never removes under a closed mount")
+        d = hs.read_json(os.environ["HARNESS_SYNC_INTERNAL"], {})["delivered"]["m-linux"]
+        self.assertNotIn("prv:.claude/jarvis/private", d)
+        self.assertIn("prv:.claude/jarvis/private/attilio", d)
+        self.assertIsNone(out["targets"]["m-linux"]["error"])
+
+    def test_pc_drops_the_old_folder_and_gets_only_the_subfolder(self):
+        sent = []
+        hs.tar_to_pc = lambda t, units, extra=(): (sent.append({u["entry"]: sorted(r for r, _ in u["files"]) for u in units}), (0, ""))[1]
+        self.fake.bitlocker = "C: On FullyEncrypted"
+        self.go([PC])
+        self.narrow()
+        n = len(self.fake.argvs("ssh"))
+        self.go([PC], force=True)
+        later = [a[-1] for a in self.fake.argvs("ssh")[n:]]
+        self.assertTrue(any("rmdir /s /q" in c and c.endswith('\\.claude\\jarvis\\private") else (del /f /q "%USERPROFILE%\\.claude\\jarvis\\private" 2>nul)') for c in later))
+        self.assertEqual(sent[-1], {".claude/jarvis/private/attilio": [".claude/jarvis/private/attilio/a.md"]})
+        st = hs.read_json(os.environ["HARNESS_SYNC_INTERNAL"], {})
+        self.assertNotIn("prv:.claude/jarvis/private", st["delivered"]["m-pc"])
+        self.assertNotIn("prv:.claude/jarvis/private", st["pc_files"]["m-pc"])
+
 
 class StatusContract(Base):
     def test_format_and_atomic_write(self):

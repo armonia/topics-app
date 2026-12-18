@@ -12,8 +12,11 @@ import type { Database } from "bun:sqlite";
 import { hangBreaker, WAKE_FAIL_THRESHOLD } from "./wake-breaker";
 import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
-import { AGENT_ASSIGNEE, CAUSE_TEXT, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
+import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
+import { homedir } from "node:os";
+import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB, freeDiskGB } from "./dispatch-capacity";
+import { resolveAgentRuntime, resolveWorktreeDiskFloorGb } from "./app-settings";
 import { gateAutomationCard } from "./card-dedupe";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
 
@@ -38,6 +41,11 @@ export interface CureDeps {
   emit: (task: Task) => void;
   breaker?: Pick<typeof hangBreaker, "failure" | "isOpen">;
   now?: () => number;
+  /**
+   * Is a disk or RAM floor holding the queue RIGHT NOW? A card that once waited on a floor and today waits for
+   * something else (an npm package, say) must not open the `resources` investigation again. Absent = assume active.
+   */
+  resourceFloorActive?: () => boolean;
 }
 
 /** Author of the investigation cards for the automation gate (`cron:` + a fingerprint = monitored cause). */
@@ -70,7 +78,23 @@ export function cureDepsOf(
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
+    resourceFloorActive: () => resourceFloorActiveNow(),
   };
+}
+
+/**
+ * Is a machine floor holding cards right now? The memory floor is the one the
+ * dispatcher applies for the runtime in force: 12 GB when agents are CLI
+ * processes, 6 GB native. A fixed 12 read "floor active" on a native machine with
+ * 8 GB free, where the dispatcher was admitting.
+ */
+export function resourceFloorActiveNow(read: {
+  diskGB?: () => number | null; memGB?: () => number | null; diskFloorGB?: () => number; runtime?: () => string;
+} = {}): boolean {
+  const disk = (read.diskGB ?? (() => freeDiskGB(homedir())))();
+  const mem = (read.memGB ?? (() => availableMemGB()))();
+  const memFloor = (read.runtime ?? resolveAgentRuntime)() === "cli" ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB;
+  return (disk != null && disk < (read.diskFloorGB ?? resolveWorktreeDiskFloorGb)()) || (mem != null && mem < memFloor);
 }
 
 interface CardState {
@@ -95,17 +119,34 @@ export function createCures(deps: CureDeps) {
   const cured = new Set<string>();
 
   /**
-   * When each bounced card was last cured, read from the pin the cure left in the database (it survives a restart):
-   * only the moves after that count against the cure.
+   * When each bounced card was last cured, read from the database (it survives a restart): only the moves after
+   * that count against the cure.
    */
   function curedAtOf(sample: Sample): Map<string, number> {
     const at = new Map<string, number>();
     for (const id of new Set(sample.moves.map((m) => m.id))) {
-      const row = db.query("SELECT stay_local_until AS until FROM tasks WHERE id = ? AND stay_local = 1 AND machine_id IS NULL").get(id) as { until: string | null } | null;
-      const pinnedAt = row?.until ? Date.parse(row.until) - EMPTY_RUN_PIN_MS : Number.NaN;
-      if (!Number.isNaN(pinnedAt)) at.set(id, pinnedAt);
+      const cured = bounceCuredAt(db, id);
+      if (cured > 0) at.set(id, cured);
     }
     return at;
+  }
+
+  /**
+   * Did the system's own last move put the card on the machine it sits on now? The dispatcher's reassignment
+   * (`reassignFromForbidden`) moves a card with a plain `machineId` patch, which clears `overflowed_at`: the card
+   * then reads as pinned by a person, and a card ping-ponging between two nodes that way was never pinned here
+   * (card 4d798b0b). The last move note naming the current machine says the pin is the system's.
+   * Read from the database, never from the sample: a card that bounces on every dispatcher tick has already moved
+   * again by the time the cure runs, so the sample's last move names the other node and the pin looked a person's.
+   */
+  function systemPlaced(task: Task): boolean {
+    if (!task.machineId) return false;
+    const last = db.query("SELECT content FROM task_comments WHERE task_id = ? AND content LIKE 'Spostata %' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .get(task.id) as { content: string } | null;
+    const to = last ? moveTarget(last.content) : "";
+    if (!to) return false;
+    const machine = db.query("SELECT name FROM machines WHERE id = ?").get(task.machineId) as { name: string | null } | null;
+    return machine?.name === to;
   }
 
   const note = (taskId: string, content: string) => svc.addComment({ taskId, author: "system", kind: "service", content });
@@ -147,9 +188,22 @@ export function createCures(deps: CureDeps) {
   function cure(p: Problem, { task, runOpen, bound, personPin, stayLocal, waitingOnSomeoneElse }: CardState): boolean {
     switch (p.cause) {
       case "offline":
-      case "seats":
-        // The dispatcher's reassignment is made for queued cards: a card with a run open keeps its machine, the run is on it.
-        return task.status === "todo" && !runOpen && !bound && !!task.machineId && deps.reassign(task);
+      case "seats": {
+        // The dispatcher's reassignment is made for queued cards.
+        if (task.status === "todo" && !runOpen && !bound && !!task.machineId) return deps.reassign(task);
+        // A working card whose run is open on a machine that is off: that run will never report back. Close it and
+        // requeue the card, then let the dispatcher move it to a machine that answers. A machine a person chose,
+        // a delegated card, or one a person holds is not ours.
+        if (p.cause !== "offline" || task.status !== "in_progress" || !runOpen || bound || personPin || !task.machineId || task.waitOnPerson || task.stage === "human_review") return false;
+        db.query("UPDATE tasks SET node_run_open = 0 WHERE id = ?").run(task.id);
+        const requeued = svc.release({
+          taskId: task.id, requeue: true, by: UNKNOWN_CURE_AUTHOR,
+          reason: "La macchina è spenta e la corsa non risponde più: chiudo la corsa e rimetto la card in coda.", // allow-italian: board comment
+        });
+        deps.emit(requeued);
+        deps.reassign(svc.get(task.id)?.task ?? requeued);
+        return true;
+      }
       case "hung-node": {
         if (!task.machineId) return false;
         for (let i = 0; i < WAKE_FAIL_THRESHOLD; i++) breaker.failure(task.machineId);
@@ -170,7 +224,7 @@ export function createCures(deps: CureDeps) {
         if (task.status !== "todo" || runOpen || bound || personPin || task.stayLocal) return false;
         const pinned = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { machineId: null, stayLocal: true, stayLocalUntil: new Date(now() + EMPTY_RUN_PIN_MS).toISOString() } });
         deps.emit(pinned);
-        note(task.id, "La card rimbalzava fra i nodi: la tengo qui, «solo Mac», per 6 ore."); // allow-italian: board comment
+        note(task.id, BOUNCE_CURE_NOTE);
         return true;
       }
       case "parent-idle": {
@@ -179,7 +233,10 @@ export function createCures(deps: CureDeps) {
         // An `in_progress` step counts too when nobody holds it (no live turn, no person, no review stage).
         if ((task.status !== "todo" && task.status !== "in_progress") || !task.parentTaskId || runOpen || bound || task.blockedByTaskId || waitingOnSomeoneElse) return false;
         const parent = svc.get(task.parentTaskId)?.task;
-        if (!parent || (parent.status !== "review" && parent.status !== "done")) return false;
+        // A parent in backlog never starts by itself (a person moves it) and a missing one never will: both free the step too.
+        // A todo parent whose dispatch failed has spent its attempts: the dispatcher parked it for a person, so its steps never start either.
+        const parentGaveUp = !!parent && parent.status === "todo" && parent.dispatchState === "failed";
+        if (parent && parent.status !== "review" && parent.status !== "done" && parent.status !== "backlog" && !parentGaveUp) return false;
         const freed = svc.update({ taskId: task.id, actor: "agent", by: "topics-check", patch: { parentTaskId: null } });
         deps.emit(freed);
         note(task.id, "Il genitore non è più al lavoro: questo passo diventa una card a sé, così la coda lo prende."); // allow-italian: board comment
@@ -271,7 +328,11 @@ export function createCures(deps: CureDeps) {
     const day = today();
     const opened = openedToday(inv.boardId, day);
     if (opened >= inv.perDay) return { outcome: "capped", cardId: null };
-    const card = svc.create({ projectId: inv.boardId, status: "backlog", idempotencyKey: `${INVESTIGATION_KEY}${day}:daily`, text: title, description: body });
+    // Same cause key every day: a red reading that comes back reopens its card instead of opening a new one.
+    const fingerprint = `${INVESTIGATION_KEY}daily:${title}`;
+    const gate = gateAutomationCard(svc, { projectId: inv.boardId, text: title, description: body, createdBy: INVESTIGATION_CREATOR, fingerprint });
+    if (gate.kind === "merged") return { outcome: "opened", cardId: gate.task.id };
+    const card = svc.create({ projectId: inv.boardId, status: "backlog", idempotencyKey: `${INVESTIGATION_KEY}${day}:daily`, text: title, description: body, createdBy: INVESTIGATION_CREATOR, fingerprint });
     deps.emit(card);
     return { outcome: "opened", cardId: card.id };
   }
@@ -292,13 +353,17 @@ export function createCures(deps: CureDeps) {
         if (detached.has(raw.taskId) && (raw.cause === "offline" || raw.cause === "seats" || raw.cause === "hung-node")) continue;
         // A working card with no open run is shown in the voice and left where it is: a live agent may hold it.
         if (raw.cause === "working-idle") continue;
-        const state = read(raw.taskId);
+        // A floor that no longer holds (measured now) is not the reason this card waits: no investigation about it.
+        if (raw.cause === "resources" && deps.resourceFloorActive && !deps.resourceFloorActive()) continue;
+        const read0 = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
-        if (!state || (raw.cause === "bounce" && state.task.status !== "todo")) continue;
+        if (!read0 || (raw.cause === "bounce" && read0.task.status !== "todo")) continue;
+        // A machine the system's own last move chose is not a person's pin: the bounce cure may take it back.
+        const state = raw.cause === "bounce" && read0.personPin && systemPlaced(read0.task) ? { ...read0, personPin: false } : read0;
         // A hung node is one problem for the node, however many cards sit on it.
-        // The memory floor is the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
+        // The memory and the disk/RAM floors are the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
         const key = raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`
-          : raw.cause === "memory" ? `memory:${state.task.machineId ?? "local"}`
+          : raw.cause === "memory" || raw.cause === "resources" ? `${raw.cause}:${state.task.machineId ?? "local"}`
           : raw.key;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -311,14 +376,22 @@ export function createCures(deps: CureDeps) {
           if (p.cause === "hung-node" && state.task.machineId && breaker.isOpen(state.task.machineId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           // A spent plan is a decision for a person (change the board's model or the account): no cure exists and an
           // investigation card cannot make one, so it would only stay red. The queued chip already says what to do.
-          if (p.cause === "plan") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
-          // A problem with its card open is waiting on it: the cure is not tried again.
-          if (inv.boardId && investigated(p, inv.boardId)) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // Spent dispatch attempts are the same kind of decision: the dispatcher parked the card on purpose with
+          // «Rimettilo in Todo» on its thread, and requeueing it here would defeat the retry cap. Only a person
+          // decides whether it gets new attempts; an investigation card about it would only stay red.
+          if (p.cause === "plan" || p.cause === "attempts") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // A problem with its card open still gets its cure, once: that card is where the cure gets fixed, and a
+          // cure it fixed must run to clear the red. Skipping it while the card was open left the cure unable to
+          // act until the card was closed, so the card stayed red and its fix could never be seen working
+          // (card 4d798b0b). `cured` keeps the try to one per streak (and per server start, i.e. per deploy).
+          const open = !!inv.boardId && investigated(p, inv.boardId);
           if (!cured.has(p.key) && cure(p, state)) { cured.add(p.key); reports.push({ key: p.key, outcome: "cured" }); continue; }
+          if (open) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           const outcome = investigate(p, inv);
-          // A capped problem keeps its cure marked as tried: otherwise the next round cures it again (a curable
-          // card would be moved every other round) and the self-check row shows the cap only half the time.
-          if (outcome !== "capped") cured.delete(p.key);
+          // An investigated or capped problem keeps its cure marked as tried: otherwise the next round cures it
+          // again (a curable card would be moved every other round) and the self-check row shows the cap only half
+          // the time. With no board ("off") nothing waits on a card, so the cure is tried again the next round.
+          if (outcome === "off") cured.delete(p.key);
           reports.push({ key: p.key, outcome });
         } catch (err) {
           console.warn("[topics-check] cure failed:", p.key, err instanceof Error ? err.message : err);

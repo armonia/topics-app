@@ -47,7 +47,7 @@ describe("a job failure notice", () => {
 
   it("raised through the owner alert door it is one row a day, and the count stays at one", () => {
     const raise = createOwnerAlert({
-      db: getDatabase(), settings: () => ({ adapter: null, owner: null, quietHours: null, agentJobs: "ask" }),
+      db: getDatabase(), settings: () => ({ adapter: null, owner: null, quietHours: null, agentJobs: "ask", digest: null }),
       sender: Object.assign(async () => "not_delivered" as const, { registry: {} as never }),
       now: () => new Date("2026-11-26T10:00:00Z"),
     });

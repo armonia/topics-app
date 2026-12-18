@@ -43,6 +43,7 @@ import {
 } from '@/lib/updater';
 import { SidebarUpdateBanner } from './Shared/SidebarUpdateBanner';
 import { startUpdateChecks } from '@/lib/shell/updateCheckSchedule';
+import { startActivityReportsOnShell } from '@/lib/shell/updaterActivity';
 import { whenDevInstallKnown } from '@/hooks/useDevInstall';
 import { getVersion } from '@/lib/shell/app';
 import { Spinner } from './Shared/Spinner';
@@ -123,6 +124,7 @@ export function UpdaterToast() {
     const stopChecks = startUpdateChecks(() => {
       api.checkForUpdates({ silent: true }).catch(() => {});
     });
+    const stopActivity = startActivityReportsOnShell();
 
     // Native menu "Controlla aggiornamenti…" (Tauri) dispatches this DOM event.
     const onMenuCheck = () => { api.checkForUpdates().catch(() => {}); };
@@ -132,6 +134,7 @@ export function UpdaterToast() {
       alive = false;
       off?.();
       stopChecks();
+      stopActivity();
       window.removeEventListener('topics:check-for-updates', onMenuCheck);
     };
   }, []);

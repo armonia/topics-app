@@ -41,6 +41,7 @@
  */
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
 import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
+import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
 
 /**
  * How many overflowed or hand-sent cards a machine runs at once before the
@@ -69,12 +70,30 @@ export interface OverflowMachine {
   refused?: boolean;
   /** Free RAM the node last reported, in MB (optional heartbeat field). */
   freeMemoryMb?: number;
-  /** A node only: says the machine's line carries no RAM figure, so its declared slots apply (never zero in silence). */
-  ramNote?: string;
+  /** Free disk the node last reported, in GB; absent = not reported, which never closes it. */
+  freeDiskGb?: number;
+  /** CPU busy % the node last reported; absent = not reported, which opens no seat. */
+  cpuBusyPercent?: number;
+  /** A node only: its daemon declared `resourceReport: 1` on its last probe, so the fail-closed rule applies (MACHINE-35). */
+  resourceReport?: true;
+  /** A node only: its daemon does not declare the RAM+CPU report, so main's seats apply; the client words it. */
+  daemonOutdated?: true;
+  /** The CPU gate after hysteresis (`cpuGateClosed`); absent = unknown, which opens no seat. */
+  cpuClosed?: boolean;
+  /** When the older of the RAM and CPU readings arrived (epoch ms); absent or stale = no new seat. */
+  resourcesAtMs?: number;
+  /** Cards sent to this node since that reading: they are not in its free RAM yet. */
+  sentSinceReading?: number;
+  /** A node only: the machine reported no RAM figure, so its declared slots apply; the client words it (never zero in silence). */
+  ramUnreported?: true;
+  /** A node only: its disk is under the dispatch floor, the reason its seats are 0; the client words it (never zero in silence). */
+  diskUnderFloor?: DiskUnderFloor;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
   models?: readonly string[];
   /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
   capabilities?: MachineCapabilities;
+  /** A node only: when its last heartbeat arrived (epoch ms); absent = unknown, which never reads as silent. */
+  lastHeartbeatMs?: number;
 }
 
 /** A cloud session: a Linux box with the repo, and nothing of ours reported on it. */
@@ -86,26 +105,89 @@ export function machineFitsRequires(m: Pick<OverflowMachine, "capabilities">, re
   return missingCapabilities(m.capabilities ?? null, requires).length === 0;
 }
 
-/** Free RAM kept for the node's own use, and what one working card takes (measured). */
+/** Free RAM kept for the node's own use. */
 const NODE_RESERVE_MB = 4096;
-/** A reasoning card is a few MB of messages (2.3 MB native); 150 leaves room for its CLI shell. The heavy checks are priced by the heavy-slot queue, not here. */
-const CARD_WORKING_MB = 150;
-/** Safety ceiling, not a capacity: what a node declares below it is no longer the limit once its RAM is measured. */
+/**
+ * What one more card is priced at on a node, in MB: the list price of a card
+ * (`AGENT_COST_FLOOR_MEM_GB`, 4 GB) until the measured card weight reaches the
+ * nodes. Never the 150 MB of a bare reasoning session: a card on a node runs a
+ * CLI, its tools and its gates.
+ */
+export const NODE_CARD_PRICE_MB = 4096;
+/**
+ * CPU hysteresis, in busy %: a node closes at 60 (the threshold `offload`
+ * applies to the PC, `OFFLOAD_MAX_PC`) and reopens only under 50, so a node
+ * hovering at the line does not flap open and shut on every heartbeat.
+ */
+export const NODE_CPU_CLOSE_PERCENT = 60;
+export const NODE_CPU_REOPEN_PERCENT = 50;
+/** New cards a node may take per fresh reading, whatever its room: growth is stepped, like an HPA scale-up policy. */
+export const NODE_STEP_PER_READING = 2;
+/** The primary probes every node every 30 s; a reading older than two probes no longer opens a seat. */
+export const NODE_READING_MAX_AGE_MS = 2 * 30_000;
+/** The cap on a node's cards: no declared figure lifts it. */
 export const NODE_SAFETY_CEILING = 50;
 
-/**
- * Cards a machine may run now: the declared slots (default by kind), cut down
- * when a node reports its free RAM, to the cards running plus what that RAM can still hold.
- */
-export function effectiveSlots(m: OverflowMachine, running = 0): number {
-  const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
-  if (m.kind !== "node" || m.freeMemoryMb === undefined) return declared;
-  if (declared === 0) return 0; // an explicit drain stays a drain
+/** Legacy daemons: the seats main computed before MACHINE-35 (declared, or running + RAM at 150 MB a card up to max(declared, 50)). */
+const LEGACY_CARD_MB = 150;
+function legacyNodeSlots(m: OverflowMachine, running: number, declared: number): number {
+  if (m.freeMemoryMb === undefined) return declared;
   const ceiling = Math.max(declared, NODE_SAFETY_CEILING);
-  // The reported free RAM already excludes the cards running now, so it only says how many MORE fit:
-  // the seats are those running plus those extra, never fewer than what runs and never above the declared.
-  const extra = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / CARD_WORKING_MB));
+  const extra = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / LEGACY_CARD_MB));
   return Math.min(ceiling, Math.max(0, running) + extra);
+}
+
+/**
+ * Cards sent to each node since its last RAM/CPU reading: they are not in its
+ * free RAM yet, so they spend the step that reading opened (MACHINE-35). A new
+ * reading (a new `resourcesAtMs`) starts the count again.
+ */
+export function createSentLedger() {
+  const sent = new Map<string, { at: number; n: number }>();
+  const countFor = (m: OverflowMachine) => {
+    const s = sent.get(m.id);
+    return s && s.at === m.resourcesAtMs ? s.n : 0;
+  };
+  return {
+    withSent(m: OverflowMachine): OverflowMachine {
+      return m.kind !== "node" || m.resourcesAtMs === undefined ? m : { ...m, sentSinceReading: countFor(m) };
+    },
+    noteSent(m: OverflowMachine): void {
+      if (m.kind !== "node" || m.resourcesAtMs === undefined) return;
+      sent.set(m.id, { at: m.resourcesAtMs, n: countFor(m) + 1 });
+    },
+  };
+}
+
+/** Whether a node's CPU gate is closed, given whether it was closed before (hysteresis, MACHINE-35). */
+export function cpuGateClosed(busyPercent: number, wasClosed: boolean): boolean {
+  if (busyPercent >= NODE_CPU_CLOSE_PERCENT) return true;
+  if (busyPercent < NODE_CPU_REOPEN_PERCENT) return false;
+  return wasClosed;
+}
+
+/**
+ * Cards a machine may run now. Cloud: its declared seats. Node: the cards it
+ * runs plus a STEP, and the step opens only on a fresh reading of BOTH its RAM
+ * and its CPU: step = min(2 per reading minus the cards already sent on it,
+ * cards its free RAM can price, 0 when the CPU gate is closed). No reading, a
+ * stale one, or a CPU gate closed: no new card (fail closed). Never above the
+ * ceiling, never under what runs (except a drain or a full disk).
+ */
+export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Date.now()): number {
+  const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
+  // A node whose disk is under the floor takes no new card: a full disk does not reabsorb itself.
+  if (m.kind === "node" && m.freeDiskGb !== undefined && m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB) return 0;
+  if (m.kind !== "node") return declared;
+  if (declared === 0) return 0; // an explicit drain stays a drain
+  // REMOVE with `legacyNodeSlots` once every node declares the report.
+  if (m.resourceReport !== true) return legacyNodeSlots(m, running, declared);
+  const runs = Math.min(NODE_SAFETY_CEILING, Math.max(0, running));
+  const fresh = m.resourcesAtMs !== undefined && now - m.resourcesAtMs <= NODE_READING_MAX_AGE_MS;
+  if (!fresh || m.freeMemoryMb === undefined || m.cpuBusyPercent === undefined || m.cpuClosed !== false) return runs;
+  const byRam = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / NODE_CARD_PRICE_MB));
+  const step = Math.max(0, Math.min(NODE_STEP_PER_READING - Math.max(0, m.sentSinceReading ?? 0), byRam));
+  return Math.min(NODE_SAFETY_CEILING, runs + step);
 }
 
 /**
@@ -138,8 +220,16 @@ export const MODEL_SKIP_MS = 6 * 60 * 60_000;
 
 /** What the overflow knows about one card when it chooses where to send it. */
 export interface OverflowChoice {
-  /** The Claude plan has credit (no provider hold). */
+  /** The Claude plan has credit (no provider hold, and the weekly verdict is not «over»). */
   cloudCredit: boolean;
+  /** The cloud account burns faster than its pace and this card is not urgent: the cloud is not chosen for it. */
+  cloudPaced?: boolean;
+  /**
+   * The weekly verdict (`cloud-quota.ts`) is a fresh «under the threshold»: the cloud,
+   * when it has a seat, is chosen BEFORE any node (decision of 14/12/2026, saving).
+   * Absent or false = the previous order, nodes first.
+   */
+  cloudFirst?: boolean;
   /** The project's origin is a GitHub repository: the cloud clones nothing else. */
   githubOrigin: boolean;
   /** The card's model, or the board's: the cloud runs only Claude models. */
@@ -148,6 +238,8 @@ export interface OverflowChoice {
   load: (machineId: string) => number;
   /** A machine, node or cloud, with a breaker open (`wake-breaker.ts`): not chosen for now. */
   wakeBlocked?: (machineId: string) => boolean;
+  /** What the card declared it needs (`requires`): a machine missing any of it is not chosen when reassigning. */
+  requires?: readonly string[] | null;
 }
 
 /**
@@ -167,12 +259,29 @@ export function cloudRunsModel(selection: string | null | undefined): boolean {
   return !model || model === "auto" || model === "opus" || model === "sonnet" || model === "haiku" || model.startsWith("claude-");
 }
 
+/** Linux nodes first: the server box has the toolchain; a Windows PC sleeps and lacks tools. */
+const NODE_OS_RANK: Readonly<Record<string, number>> = { linux: 0, macos: 1, windows: 2 };
+
 /**
- * The machine a held card goes to, or `null` when there is none. Cloud first
- * when it can take this card (credit, a GitHub origin, a Claude model: it needs
- * nobody and nothing to wake), then the first online node in the order given
- * (the store lists the freshest heartbeat first), then the first sleeping node
- * that can be woken. A machine at its slots is skipped.
+ * The order nodes are tried in, stable whatever heartbeat arrived last (11/12: the PC,
+ * listed first 3 times in 5, took half the cards with the Linux node free): Linux before
+ * any other OS, then the most free seats, then the id.
+ */
+export function nodePreference(load: (machineId: string) => number) {
+  const free = (m: OverflowMachine) => effectiveSlots(m, load(m.id)) - load(m.id);
+  const rank = (m: OverflowMachine) => NODE_OS_RANK[m.capabilities?.os ?? ""] ?? 3;
+  return (a: OverflowMachine, b: OverflowMachine) =>
+    rank(a) - rank(b) || free(b) - free(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/**
+ * The machine a held card goes to, or `null` when there is none. The cloud
+ * first when `cloudFirst` says its weekly quota is fresh and under the threshold
+ * (and it has a seat, credit, a GitHub origin, a Claude model). Otherwise an online
+ * node first, in `nodePreference` order (never the store's heartbeat order),
+ * then the cloud when it can take this card (credit, a GitHub origin, a Claude
+ * model). A sleeping node is never chosen here (`pickNodeToWake`). A machine
+ * at its slots is skipped.
  */
 export function pickOverflowMachine(
   machines: readonly OverflowMachine[],
@@ -186,13 +295,29 @@ export function pickOverflowMachine(
   // and the remote lane takes an overflowed card off a blocked machine at once on
   // the word of this filter: chosen anyway, the card came back every tick (21/11).
   const online = machines.filter((m) => m.online && room(m) && !opts.wakeBlocked?.(m.id) && !machineLacksModel(m, opts.model));
-  if (opts.cloudCredit && opts.githubOrigin && cloudRunsModel(opts.model)) {
-    const cloud = online.find((m) => m.kind === "cloud");
-    if (cloud) return cloud;
-  }
-  return online.find((m) => m.kind === "node")
-    ?? machines.find((m) => m.kind === "node" && !m.online && m.wakeable && !opts.wakeBlocked?.(m.id) && room(m) && !machineLacksModel(m, opts.model))
-    ?? null;
+  // Nodes first: fixed cost and many seats, while the cloud spends plan quota on 8 seats
+  // (11/12: node at 0-2/50 while the cloud sat at 5-6/8). The cloud takes what no node can:
+  // a card the caller already narrowed to the cloud, or every node full, offline or blocked.
+  // Since 14/12/2026 the cloud goes first while its weekly quota is fresh and under the
+  // placement threshold (`cloudFirst`): the plan quota is already paid for, so it is spent first.
+  const cloudOk = opts.cloudCredit && !opts.cloudPaced && opts.githubOrigin && cloudRunsModel(opts.model);
+  const cloud = cloudOk ? online.find((m) => m.kind === "cloud") ?? null : null;
+  if (cloud && opts.cloudFirst) return cloud;
+  const node = online.filter((m) => m.kind === "node").sort(nodePreference(opts.load))[0];
+  return node ?? cloud;
+}
+
+/**
+ * The sleeping node worth a wake probe, or `null`. Waking and assigning are separate: a sleeping
+ * node is never a target (`pickOverflowMachine`), the card waits and the node is only woken,
+ * at the pace of `wakeProbe`; the card goes there once the node beats.
+ */
+export function pickNodeToWake(
+  machines: readonly OverflowMachine[],
+  opts: Pick<OverflowChoice, "model" | "load"> & { due: (machineId: string) => boolean },
+): OverflowMachine | null {
+  return machines.find((m) => m.kind === "node" && !m.online && m.wakeable && opts.due(m.id)
+    && opts.load(m.id) < effectiveSlots(m, opts.load(m.id)) && !machineLacksModel(m, opts.model)) ?? null;
 }
 
 /**
@@ -214,6 +339,40 @@ export function machineForbidden(m: OverflowMachine, wakeBlocked?: (machineId: s
   return !m.wakeable;
 }
 
+/** How long an offline node may stay silent before a card pinned to it is moved elsewhere. */
+export const MACHINE_MUTE_MS = 15 * 60_000;
+
+/** An offline node whose last heartbeat is older than `MACHINE_MUTE_MS`; the cloud row and an unknown heartbeat never are. */
+export function machineMute(m: OverflowMachine, now: number): boolean {
+  if (m.kind !== "node" || m.online || m.lastHeartbeatMs === undefined) return false;
+  return now - m.lastHeartbeatMs > MACHINE_MUTE_MS;
+}
+
+/**
+ * Why a card pinned to a mute machine must stay there, or null when it may move:
+ * «this Mac only», a `requires` no other machine satisfies, or a text that names the machine.
+ */
+export function pinBoundReason(
+  task: { stayLocal?: boolean | null; requires?: readonly string[] | null; text?: string | null; description?: string | null },
+  pinned: Pick<OverflowMachine, "name">,
+  others: readonly Pick<OverflowMachine, "capabilities">[],
+): string | null {
+  if (task.stayLocal) return "è segnata «solo questo Mac»"; // allow-italian: text a person reads
+  if (Array.isArray(task.requires) && task.requires.length > 0 && !others.some((m) => machineFitsRequires(m, task.requires))) {
+    return `chiede ${task.requires.join(", ")} e solo quella macchina lo ha`; // allow-italian: text a person reads
+  }
+  const name = pinned.name.trim().toLowerCase();
+  if (name.length >= 3 && `${task.text ?? ""}\n${task.description ?? ""}`.toLowerCase().includes(name)) {
+    return `il suo testo nomina ${pinned.name}`; // allow-italian: text a person reads
+  }
+  return null;
+}
+
+/** The one line when a card stays on a silent machine, and why. */
+export function pinBoundNote(machineName: string, reason: string): string {
+  return `Resta su ${machineName} anche se non risponde: ${reason}.`; // allow-italian: text a person reads
+}
+
 /**
  * Where a card pinned to a forbidden machine goes: the best allowed machine
  * with free room (the same order as the overflow), or `null` meaning "this
@@ -224,7 +383,7 @@ export function pickReassignTarget(
   pinnedId: string,
   opts: OverflowChoice,
 ): OverflowMachine | null {
-  const allowed = machines.filter((m) => m.id !== pinnedId && !machineForbidden(m, opts.wakeBlocked));
+  const allowed = machines.filter((m) => m.id !== pinnedId && !machineForbidden(m, opts.wakeBlocked) && machineFitsRequires(m, opts.requires));
   return pickOverflowMachine(allowed, opts);
 }
 
@@ -363,7 +522,10 @@ export function overflowNoteImmediate(machineName: string): string {
 }
 
 /** The line on a card moved off a machine that cannot run it. */
-export function reassignNote(fromName: string, toName: string | null): string {
+export function reassignNote(fromName: string, toName: string | null, muteMinutes?: number): string {
+  if (muteMinutes !== undefined) {
+    return `Spostata da ${fromName} a ${toName ?? "questo Mac"}: ${fromName} non dà segni di vita da ${muteMinutes} minuti.`;
+  }
   return `Spostata da ${fromName} a ${toName ?? "questo Mac"}: quella macchina non può accendersi o non prende più card, ` +
     `e la card sarebbe rimasta in coda senza fine.`;
 }
@@ -376,18 +538,41 @@ export interface OverflowMachineRow {
   status: string;
   /** Declared cards-at-once, when the person set one. */
   slots?: number | null;
+  /** The node's daemon declared the RAM+CPU report on its last probe. */
+  resourceReport?: boolean | null;
   /** Models the node reported on its last probe. */
   models?: readonly string[] | null;
   /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
   freeMemoryMb?: number | null;
+  /** Free disk the node reported on its last probe, in GB; absent = not reported. */
+  freeDiskGb?: number | null;
+  /** CPU busy % the node reported on its last probe; absent = not reported. */
+  cpuBusyPercent?: number | null;
+  /** The CPU gate after hysteresis. */
+  cpuClosed?: boolean | null;
+  /** When the older of the RAM and CPU readings arrived, epoch ms. */
+  resourcesAtMs?: number | null;
   /** MACHINE-20: what the node reported it has; absent = never reported. */
   capabilities?: MachineCapabilities | null;
   /** The OS column of the row (`darwin`, `linux`, `win32`), the fallback when nothing was reported. */
   platform?: string | null;
+  /** ISO time of the node's last heartbeat; absent or unreadable = never seen. */
+  lastHeartbeatAt?: string | null;
 }
 
-/** The note on a node's line when it reported no free RAM. */
-export const RAM_NOT_REPORTED = "RAM non riportata"; // allow-italian: the text a person reads
+/** Free and floor GB of a node closed by its disk: data only, the client turns it into words in the user's language. */
+export interface DiskUnderFloor { freeGb: number; floorGb: number }
+
+/** The disk figures of a node under the floor that closes it to new cards; null when the disk is fine or not reported. */
+export function diskUnderFloor(freeDiskGb: number | null | undefined): DiskUnderFloor | null {
+  if (freeDiskGb == null || freeDiskGb >= DEFAULT_WORKTREE_DISK_FLOOR_GB) return null;
+  return { freeGb: freeDiskGb, floorGb: DEFAULT_WORKTREE_DISK_FLOOR_GB };
+}
+
+function withDiskUnderFloor(freeDiskGb: number | null | undefined): { diskUnderFloor?: DiskUnderFloor } {
+  const d = diskUnderFloor(freeDiskGb);
+  return d ? { diskUnderFloor: d } : {};
+}
 
 /** The cloud row's seats: the measured number, unless the row declares a drain. */
 function cloudSeats(declared: number | null | undefined, measured: number | null | undefined): { slots?: number } {
@@ -422,7 +607,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramNote: RAM_NOT_REPORTED }), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] } });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.resourceReport === true ? { resourceReport: true as const } : { daemonOutdated: true as const }), ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...(m.cpuClosed != null ? { cpuClosed: m.cpuClosed } : {}), ...(m.resourcesAtMs != null ? { resourcesAtMs: m.resourcesAtMs } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }

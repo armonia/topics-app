@@ -20,6 +20,7 @@ import { restoreSweptTranscript } from "../lib/transcript-keeper";
 import { hasPriorMessagesInDB } from "./claude/history-replay";
 import { readDispatchBinding } from "../services/agent-job-quota";
 import type { PersistentProcess } from "./claude-code";
+import { gatewayServerSpec } from "../mcp/gateway/session-spec";
 
 // ============ MCP Config Generation ============
 //
@@ -35,7 +36,11 @@ import type { PersistentProcess } from "./claude-code";
 // for the same sessionKey will simply overwrite the path — files in
 // `os.tmpdir()/topics-mcp/` are bounded by sessionKey, not by run.
 
-export const MCP_CONFIG_DIR = join(tmpdir(), "topics-mcp");
+// Resolved on every call, never at module load: a const captured tmpdir() before a test (or the
+// runner's per-job TMPDIR) could set it, so writes landed in the real /tmp (CI run 48372069750, unit 3).
+export function mcpConfigDir(): string {
+  return join(tmpdir(), "topics-mcp");
+}
 
 export function topicsAppBaseUrl(): string {
   const port = process.env.PORT || "3333";
@@ -62,7 +67,7 @@ export function mcpConfigPathForSession(sessionKey: string): string {
   // Slugify sessionKey for filesystem safety; keep it deterministic so
   // re-spawns overwrite the same path instead of leaking files.
   const safe = sessionKey.replace(/[^A-Za-z0-9._-]/g, "_");
-  return join(MCP_CONFIG_DIR, `${safe}.json`);
+  return join(mcpConfigDir(), `${safe}.json`);
 }
 
 // ---- Global MCP inheritance policy --------------------------------------
@@ -135,7 +140,7 @@ export function writeMcpConfigForSession(
   opts?: { mcpPolicy?: string | null; profile?: "global-orchestrator" },
 ): { path: string; strict: boolean } {
   try {
-    mkdirSync(MCP_CONFIG_DIR, { recursive: true });
+    mkdirSync(mcpConfigDir(), { recursive: true });
   } catch { /* race-tolerant */ }
   // The registry-owned global coordinator is never inferred from mcp_policy.
   // It receives just its five registry-gated board tools, and no inherited MCP
@@ -165,6 +170,7 @@ export function writeMcpConfigForSession(
   }
   const topicsBridge = topicsMcpBridgeSpec(sessionKey);
   const inherited = resolveInheritedMcpServers();
+  const gateway = gatewayServerSpec(topicsAppBaseUrl(), topicsHome());
   // strict ONLY when we scoped: the config then holds the full set the session
   // should see, so the CLI can safely ignore everything else. When scoping is
   // disabled/unavailable (inherited === null) we stay additive so the user
@@ -174,6 +180,9 @@ export function writeMcpConfigForSession(
     mcpServers: {
       topics: topicsBridge,
       ...(inherited ?? {}),
+      // The gateway replaces the external daemon: children, on-demand skills
+      // and distilled workflows all arrive through this one entry.
+      ...(gateway ? { gateway } : {}),
     },
   };
   const path = mcpConfigPathForSession(sessionKey);

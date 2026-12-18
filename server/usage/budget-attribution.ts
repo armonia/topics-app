@@ -16,6 +16,7 @@
  * Nothing found: the caller's folder (the old rule). Never throws.
  */
 import type { Database } from "bun:sqlite";
+import { delimiter } from "node:path";
 import { boardTaskForSession } from "../services/agent-census";
 
 /** An agent's home: the folder a turn lands in when nobody said where to work. */
@@ -62,4 +63,32 @@ export function budgetFolderForSession(db: Database, sessionKey: string | null |
     key = one<{ parent_session_key: string | null }>(db, "SELECT parent_session_key FROM terminal_sessions WHERE id = ?", key)?.parent_session_key ?? null;
   }
   return fallback;
+}
+
+/**
+ * A board coordinator (a master, the sentinel, a chat in an agent home or in a
+ * folder the installation names) works for no project of its own: it launches
+ * and feeds work for many. Its spawn or message spends the week of the project
+ * the work is aimed at, so one project past its cap stops only the work on that
+ * project, never the coordinator on the others (card 4f7fd471).
+ *
+ * Which extra folders are coordinators varies per installation:
+ * `TOPICS_COORDINATOR_FOLDERS`, a list split on commas or the path delimiter,
+ * empty by default (agent homes and container folders are always coordinators).
+ */
+function configuredCoordinatorFolders(): string[] {
+  return (process.env.TOPICS_COORDINATOR_FOLDERS ?? "").split(new RegExp(`[,${delimiter}]`)).map((f) => f.trim().replace(/[\\/]+$/, "")).filter(Boolean);
+}
+const underFolder = (folder: string, root: string): boolean => folder === root || folder.startsWith(`${root}/`) || folder.startsWith(`${root}\\`);
+export const isCoordinatorFolder = (folder: string | null | undefined): boolean =>
+  !folder || isAgentHome(folder) || CONTAINER.test(folder) || configuredCoordinatorFolders().some((root) => underFolder(folder, root));
+
+/** The folder whose week a spawn (or a message to a child) spends: the launcher's, or the target's for a coordinator. */
+export function budgetFolderForLaunch(
+  db: Database, sessionKey: string | null | undefined, launcherFolder: string | null, targetFolder: string | null | undefined,
+): string | null {
+  const own = sessionKey ? budgetFolderForSession(db, sessionKey, null) : null;
+  if (own) return own;
+  if (isCoordinatorFolder(launcherFolder) && realFolder(targetFolder) && !isCoordinatorFolder(targetFolder)) return targetFolder!;
+  return launcherFolder;
 }

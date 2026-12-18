@@ -7,18 +7,19 @@
  */
 import type { Database } from "bun:sqlite";
 import { isCiEvidenceCheck } from "../../shared/board";
-import type { CiPhaseMode } from "../../shared/workflow";
+import { STAGE_CI, type CiPhaseMode } from "../../shared/workflow";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
+import { findStalledCards, recordPathEvent, STALL_MINUTES } from "../services/landing-path";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
-import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
+import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
-import { INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, redExhaustedMessage, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
+import { isPersonWord, INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, redExhaustedMessage, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
 import { formatChecksComment } from "../services/review-checks";
@@ -43,6 +44,10 @@ export interface CiPhaseDeps {
   integrationRepo?: (taskId: string) => Promise<string | null>;
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
   integrationCollectMs?: number;
+  /** Is GitHub's merge queue on for the repo behind this card? Absent = never skip the measure. */
+  mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
+  /** True when the card's merged pull request carries `commit` (`TaskAutoMerge.landedPullRequestProof`). */
+  landedByPullRequest?: (taskId: string, commit: string) => Promise<boolean>;
   /**
    * main's own CI, for the red no card owns (`services/main-ci-watch.ts`): git and GitHub of the
    * repository behind a project. `null` = this project has none. Absent = the watch is inert.
@@ -348,8 +353,25 @@ export function createCiPhase(deps: CiPhaseDeps) {
     log: (line: string) => console.warn(line),
   };
   const integration = createIntegrationQueue({
+    onGreen: (taskId) => recordPathEvent(deps.db, taskId, "ci_green"),
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
+    // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.
+    // Only "on" counts; "off" and "unknown" keep the measure. The land checks the commit it was cleared on.
+    // Already merged through its pull request: the land closes it on that proof, nothing is measured.
+    alreadyMerged: deps.landedByPullRequest ? async (projectId, taskId) => {
+      const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
+      if (!commit || !(await deps.landedByPullRequest!(taskId, commit))) return false;
+      ciMeasured.set(taskId, commit);
+      return true;
+    } : undefined,
+    viaMergeQueue: deps.mergeQueueMode ? async (projectId, taskId) => {
+      if ((await deps.mergeQueueMode!(taskId)) !== "on") return false;
+      const commit = deps.svc.get(taskId, { projectId })?.task.deliveryCommit ?? null;
+      if (!commit) return false;
+      ciMeasured.set(taskId, commit);
+      return true;
+    } : undefined,
     // Landed like a person's «Landa»: the integration commit measured main plus this branch, so the land may
     // bring origin/main into the branch first (the automatic land's `noRealign` would refuse every branch
     // that fell behind). The one fact re-read here is the commit: a card that moved on is measured again.
@@ -360,7 +382,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       if (!measured || !now || measured !== now) { integration.request(projectId, taskId); return; }
       // A person who wrote on the card while it was in the phase ("wait", "not this") is waiting for an answer, not for a merge.
       const since = (deps.db.query("SELECT land_intent_at FROM tasks WHERE id = ?").get(taskId) as { land_intent_at?: string | null } | null)?.land_intent_at;
-      const spoke = since && (deps.svc.get(taskId, { projectId })?.comments ?? []).some((c) => c.author === "user" && (c.kind ?? "comment") === "comment" && !!c.createdAt && c.createdAt > since);
+      const spoke = since && (deps.svc.get(taskId, { projectId })?.comments ?? []).some((c) => isPersonWord(c) && !!c.createdAt && c.createdAt > since);
       if (spoke) { giveUp(projectId, taskId, "hai scritto sulla card mentre era in fase CI: non la atterro finché non rispondi"); return; }
       // The automatic land's gate holds here too: with the scheduled review on, an automatic decision lands only
       // the commit the review cleared. A card that moved to another commit in the phase has no row for it yet.
@@ -373,9 +395,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
         return;
       }
       deps.landDirect(projectId, taskId);
-      await deps.whenLanded(taskId)?.catch(() => undefined);
+      const settled = await deps.whenLanded(taskId)?.catch(() => undefined);
       const after = deps.svc.get(taskId, { projectId })?.task;
       if (!after) return;
+      // The pull request waits for GitHub (CI or merge queue): the land intent stays and the next sweep resumes it.
+      if ((settled as { outcome?: string } | undefined)?.outcome === "waiting") return;
       if (after.status === "done") { try { deps.svc.setLandIntent({ taskId, who: null }); } catch { /* landed is what matters */ } return; }
       // Back with the agent (a conflict the land met): the decision stays, the fix comes back here.
       if (after.status !== "review") return;
@@ -383,6 +407,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
       // deduction. A deduced `landed` after a land that merged nothing is exactly what kept card
       // 572f8a09 in the phase, measured again and again "as already landed" (c2908b93).
       if (landedOnMain(deps.db, after)) return;
+      // The land already handed the card to a person with its own reason (`land-stall.ts`): keep that one.
+      if ((after.humanAsk ?? "").trim()) return;
       // Still in review after a green CI: the land refused (dirty checkout, open steps, nothing to land...).
       // Measuring again would pay a CI run for the same refusal, so a person reads why.
       giveUp(projectId, taskId, "il land dopo la CI verde non è andato: leggi l'ultima riga del sistema nel thread");
@@ -413,6 +439,18 @@ export function createCiPhase(deps: CiPhaseDeps) {
     solo: (projectId, taskId) => {
       const t = deps.svc.get(taskId, { projectId })?.task;
       return !t || t.checksState !== "pass" || !t.deliveryCommit || t.checksCommit !== t.deliveryCommit;
+    },
+    // Out of the lane: the card leaves the CI column and says why, so it reads as "waiting for an answer".
+    dropped: (projectId, taskId) => {
+      const t = deps.svc.get(taskId, { projectId })?.task;
+      if (!t || t.stage !== STAGE_CI) return;
+      deps.db.prepare("UPDATE tasks SET stage = NULL WHERE id = ? AND stage = ?").run(taskId, STAGE_CI);
+      const ask = (t.humanAsk ?? "").trim();
+      // Always leave a note: a card that leaves the CI column without one is invisible.
+      const reason = ask ? ask.slice(0, 300) : "nessuna domanda registrata: la card non è più attesa dalla coda";
+      deps.svc.addComment({ taskId, author: "system", kind: "service", content: `Tolta dalla fase CI: ${reason}` });
+      const after = deps.svc.get(taskId, { projectId })?.task;
+      if (after) deps.broadcast({ type: "task:updated", projectId, task: after });
     },
     stillWanted: (projectId, taskId) => {
       const t = deps.svc.get(taskId, { projectId })?.task;
@@ -730,6 +768,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     } catch { return "off"; }
     const port = await deps.mainCiPort(projectId).catch(() => null);
     if (!port) return "off";
+    await openQuarantineCards(projectId, port).catch((err) => console.warn(`[ci-quarantine] ${projectId}:`, err));
     return watchMainCi({
       port,
       owned: (sha, p) => ownedByAfterCard(projectId, sha, p),
@@ -757,10 +796,52 @@ export function createCiPhase(deps: CiPhaseDeps) {
     });
   }
 
+  /** One card per file the CI quarantined (and one for the cap), each opened once: the key is the entry. */
+  async function openQuarantineCards(projectId: string, port: MainCiPort): Promise<void> {
+    if (!port.quarantine) return;
+    for (const c of quarantineCards(projectId, await port.quarantine())) {
+      if (deps.db.query("SELECT 1 FROM tasks WHERE claude_task_id = ?").get(c.key)) continue;
+      // One quarantine entry is one problem: its fingerprint is the entry key, so a return reopens the card.
+      const gate = gateAutomationCard(deps.svc, {
+        projectId, text: c.title, description: c.description, createdBy: "cron:ci-quarantine", fingerprint: c.key,
+      });
+      if (gate.kind === "merged") continue;
+      const task = deps.svc.create({
+        fingerprint: c.key,
+        projectId, text: c.title, status: "todo", createdBy: "cron:ci-quarantine", idempotencyKey: c.key, model: MAIN_RED_MODEL,
+        description: c.description, bar: c.bar,
+      });
+      deps.broadcast({ type: "task:updated", projectId, task });
+      console.warn(`[ci-quarantine] ${c.key}: aperta ${task.id.slice(0, 8)}`);
+    }
+  }
+
   /** What the periodic sweep asks of the `after` rule: the lost queue back in, main's own CI looked at. Never throws. */
   async function sweepAfterLand(): Promise<void> {
     try { resumeAfterMeasures(); } catch (err) { console.warn("[ci-after] ripresa delle misure fallita:", err); }
     try { await watchMainAll(); } catch (err) { console.warn("[main-ci] controllo di main fallito:", err); }
+    try { raiseStalledPath(); } catch (err) { console.warn("[landing-path] allarme fallito:", err); }
+  }
+
+  /**
+   * A card in the CI phase whose thread has been silent past the threshold is a fault in the path: it is
+   * raised to a person with its cause, without leaving the queue (a card that moves again clears the ask).
+   * Returns how many cards were raised.
+   */
+  function raiseStalledPath(now = Date.now()): number {
+    const stalled = findStalledCards(deps.db, now, (projectId, taskId) => integration.pending(projectId).includes(taskId));
+    let raised = 0;
+    for (const c of stalled) {
+      try {
+        const asked = deps.svc.update({
+          taskId: c.taskId, actor: "human", by: "system", projectId: c.projectId,
+          patch: { humanAsk: `Fase CI ferma da ${c.silentMinutes} min (oltre ${STALL_MINUTES}): ${c.cause}`.slice(0, 400) },
+        });
+        deps.broadcast({ type: "task:updated", projectId: c.projectId, task: asked });
+        raised += 1;
+      } catch (err) { console.warn(`[landing-path] ${c.taskId.slice(0, 8)} non segnalata:`, err); }
+    }
+    return raised;
   }
 
   /** Every project that has a board gets its main looked at; one project failing never stops the others. */
@@ -885,7 +966,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   }
 
   return {
-    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand,
+    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand, raiseStalledPath,
     pending: (projectId: string) => integration.pending(projectId),
     pendingAfter: (projectId: string) => afterQueue.pending(projectId),
     idleAfter: (projectId: string) => afterQueue.idle(projectId),

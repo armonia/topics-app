@@ -16,6 +16,7 @@
  * px the panel is a bottom sheet that scrolls. Screenshots in light and dark,
  * desktop and phone, go to the test's output (`inbox-*.png`).
  */
+import { openPhoneHomeTools, inboxBell } from "./helpers/phone-home-tools";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
@@ -71,7 +72,7 @@ async function buildScene(request: APIRequestContext, page: Page, stamp: number)
   await stubBannersAndWindow(page);
   const frames = recordAttentionFrames(page);
   await goToApp(page);
-  await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 15_000 });
+  await expect(await inboxBell(page)).toBeVisible({ timeout: 15_000 });
 
   for (const [i, t] of finished.entries()) await finishTurn(request, t, FINISHED[i]!);
   await askQuestion(request, question, "Ship 2.3 to production tonight?");
@@ -188,14 +189,17 @@ test.describe("the inbox: opening marks nothing, the keyboard does the rest", ()
     let scene: Scene | null = null;
     try {
       scene = await buildScene(request, page, Date.now());
+      // The phone's bell and its pill sit at the head of the Profile pane (MOBILE-CHROME-07).
+      const tools = await openPhoneHomeTools(page);
       await expect(count(page)).toHaveAttribute("data-notification-count", String(FINISHED.length + 1));
-      await page.getByTestId("inbox-button").tap();
+      await tools.getByTestId("inbox-button").tap();
       const sheet = panel(page);
       await expect(sheet).toBeVisible();
-      // A sheet: it rests on the bottom edge and spans the screen.
+      // A door sheet (DoorSheet): one bar step (6px) off the bottom and the sides,
+      // spanning the rest. The exact geometry is door-sheets.spec.ts's gate.
       const box = (await sheet.boundingBox())!;
-      expect(Math.round(box.y + box.height), "the panel does not rest on the bottom edge").toBeGreaterThanOrEqual(PHONE_H - 2);
-      expect(box.width, "the panel does not span the phone").toBeGreaterThanOrEqual(390 - 2);
+      expect(Math.round(PHONE_H - (box.y + box.height)), "the panel does not rest one step off the bottom edge").toBe(6);
+      expect(Math.round(box.width), "the panel does not span the phone").toBe(390 - 12);
       // Rows are a finger's size.
       const row = (await sheet.locator("[data-inbox-row]").first().boundingBox())!;
       expect(row.height).toBeGreaterThanOrEqual(44);

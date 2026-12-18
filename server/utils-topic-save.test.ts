@@ -102,7 +102,7 @@ describe("saveSingleTopic upsert (no REPLACE cascade)", () => {
   });
 
   test("re-saving a topic preserves unread state", () => {
-    const topic = makeTopic("22222222-aaaa-bbbb-cccc-000000000002");
+    const topic = makeTopic("2222aaa2-aaaa-bbbb-cccc-000000000002");
     ctx.saveSingleTopic(topic);
     ctx.db
       .prepare(`INSERT INTO unread (topic_id, last_read_at, unread_count) VALUES (?, ?, ?)`)
@@ -274,4 +274,30 @@ describe("topicsRouting (AICTRL-01, migration 20260922180000)", () => {
 afterAll(() => {
   if (DATA_DIR_PRIMA === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = DATA_DIR_PRIMA;
+});
+
+describe("loadTopics leaves system_prompt out of the scan", () => {
+  test("the prompt is read by id on first access, not by the scan", () => {
+    const topic = makeTopic("2222aaa1-aaaa-bbbb-cccc-000000000001", { systemPrompt: "before" });
+    ctx.saveSingleTopic(topic);
+    const loaded = ctx.loadTopics().topics[topic.id];
+    // Written after the scan: only a lazy read can see it.
+    ctx.db.prepare(`UPDATE topics SET system_prompt = 'after' WHERE id = ?`).run(topic.id);
+    expect(loaded.systemPrompt).toBe("after");
+    expect(JSON.parse(JSON.stringify(loaded)).systemPrompt).toBe("after");
+  });
+
+  test("a topic without a prompt has no systemPrompt, and a re-save keeps the prompt", () => {
+    const bare = makeTopic("2222aaa2-aaaa-bbbb-cccc-000000000002");
+    const withPrompt = makeTopic("2222aaa3-aaaa-bbbb-cccc-000000000003", { systemPrompt: "keep me" });
+    ctx.saveSingleTopic(bare);
+    ctx.saveSingleTopic(withPrompt);
+    const { topics } = ctx.loadTopics({ archived: false });
+    expect("systemPrompt" in topics[bare.id]).toBe(false);
+    ctx.saveSingleTopic({ ...topics[withPrompt.id], name: "Renamed" });
+    expect(ctx.getTopicById(withPrompt.id)?.systemPrompt).toBe("keep me");
+    const edited = ctx.loadTopics().topics[withPrompt.id];
+    edited.systemPrompt = "new";
+    expect(edited.systemPrompt).toBe("new");
+  });
 });

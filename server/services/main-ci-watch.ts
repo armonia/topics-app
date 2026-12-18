@@ -16,8 +16,9 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CI_CONFIG_PATH, spawnCapped, githubPort } from "./ci-evidence";
+import { CI_CONFIG_PATH, conditionalApi, githubPort, spawnCapped } from "./ci-evidence";
 import { runGit } from "../lib/run-git";
+import { alarms, MAX_AGE_DAYS, parseState, RELEASE_AFTER_GREENS } from "../../shared/ci-quarantine";
 
 export type MainCiState = "pass" | "fail" | "pending" | "none";
 
@@ -84,6 +85,8 @@ export interface MainCiPort {
   verdict(sha: string): Promise<MainCiVerdict>;
   /** `commit` came into main with `sha` and not before: that push is the one that carried it. */
   entersAt(commit: string, sha: string): Promise<boolean>;
+  /** The CI quarantine state (`quarantine.json` on the `ci-state` branch), null when there is none. */
+  quarantine?(): Promise<string | null>;
 }
 
 export interface MainCiWatchDeps {
@@ -166,6 +169,46 @@ export const mainRedTitle = (sha: string): string => `CI rossa su main dopo ${sh
 /** The dedupe key of a sha: a second sweep finds the card it opened. */
 export const mainRedKey = (projectId: string, sha: string): string => `main-ci-red:${projectId}:${sha}`;
 
+/** One card the board owes the CI quarantine: a file that stopped blocking, or the cap crossed. */
+export interface QuarantineCard { key: string; title: string; description: string; bar: string }
+
+/** How long a quarantined red may wait for its repair before the cap alarm says so. */
+const deadlineOf = (since: string): string => new Date(Date.parse(since) + MAX_AGE_DAYS * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The cards the quarantine state asks for (scripts/ci-quarantine.ts): one per entry, keyed by id and
+ * entry date (a file that leaves and comes back is a new red), and one per day while the cap is crossed.
+ */
+export function quarantineCards(projectId: string, stateText: string | null, now: Date = new Date()): QuarantineCard[] {
+  const state = parseState(stateText);
+  const cards: QuarantineCard[] = state.entries.map((e) => ({
+    key: `ci-quarantine:${projectId}:${e.id}:${e.since}`,
+    title: `Riparare il rosso messo in quarantena: ${e.id.split("/").pop()} (entro il ${deadlineOf(e.since)})`,
+    description: [
+      `\`${e.id}\` è in quarantena dal ${e.since.slice(0, 10)}: ${e.cause === "flaky" ? "rosso e poi verde sullo stesso commit di main (instabile)" : "rosso, verde e di nuovo rosso su commit di main che non lo toccano (intermittente)"}.`,
+      `Proprietario: ${e.owner ?? "nessuno in CODEOWNERS, da assegnare"}.`,
+      "Sulle PR gira con fino a 3 tentativi: rosso 3 volte su 3 blocca. Esce da sola dopo " +
+        `${RELEASE_AFTER_GREENS} run verdi di fila su main (anche quella giornaliera); oltre il ${deadlineOf(e.since)} la CI di main diventa rossa.`,
+      e.run ? `Run: ${e.run} (commit \`${e.sha.slice(0, 10)}\`)` : "",
+      "Log del rosso:",
+      "```",
+      e.log.trim(),
+      "```",
+    ].filter(Boolean).join("\n\n"),
+    bar: `\`${e.id}\` verde in modo stabile: la causa del rosso è rimossa e il file esce dalla quarantena.`,
+  }));
+  const list = alarms(state, now);
+  if (list.length) {
+    cards.push({
+      key: `ci-quarantine-alarm:${projectId}:${now.toISOString().slice(0, 10)}`,
+      title: "Quarantena della CI oltre il tetto: riparare i rossi nascosti",
+      description: list.map((a) => `- ${a}`).join("\n"),
+      bar: "Nessun allarme da `bun run scripts/ci-quarantine.ts alarms` sullo stato del ramo ci-state.",
+    });
+  }
+  return cards;
+}
+
 /** The real port: git for the commits, `gh` for the push runs of ci.yml. */
 export function realMainCiPort(repoPath: string): MainCiPort {
   const git = (args: string[]) => runGit(repoPath, args, { timeoutMs: 60_000, env: { GIT_TERMINAL_PROMPT: "0" } });
@@ -177,7 +220,7 @@ export function realMainCiPort(repoPath: string): MainCiPort {
     return repoName;
   };
   const api = async (path: string): Promise<unknown | null> => {
-    const r = await spawnCapped(["gh", "api", path], repoPath);
+    const r = await conditionalApi(path, repoPath); // 304s are free on the shared REST quota
     if (r.code !== 0) return null;
     try { return JSON.parse(r.out); } catch { return null; }
   };
@@ -209,6 +252,12 @@ export function realMainCiPort(repoPath: string): MainCiPort {
       const failed = (jobs?.jobs ?? []).filter((j) => j.conclusion === "failure" || j.conclusion === "timed_out").map((j) => String(j.name));
       const failedTests = await junitFailuresOf(repoPath, String(run.id));
       return { state: "fail", failed, url, ...(failedTests && failedTests.length ? { failedTests } : {}) };
+    },
+    async quarantine() {
+      const fetched = await git(["fetch", "--quiet", "origin", "ci-state"]);
+      if (fetched.code !== 0) return null;
+      const r = await git(["show", "FETCH_HEAD:quarantine.json"]);
+      return r.code === 0 ? r.stdout : null;
     },
     async entersAt(commit, sha) {
       // Exit 1 is "no"; a commit this clone does not have (128) is "not this one" too: no card is held back by a guess.

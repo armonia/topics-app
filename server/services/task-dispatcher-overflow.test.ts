@@ -31,12 +31,14 @@ import { describe, it, expect } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
+import { createCloudAccountRotation } from "../providers/claude-cloud/accounts";
 import { clearProviderHold, providerHold, resetProviderHoldStore } from "../lib/provider-hold";
 import { OVERFLOW_MAX_PER_ROUND, OVERFLOW_SLOTS, cloudRunsModel, overflowEligible, pickOverflowMachine, type OverflowChoice, type OverflowMachine } from "./dispatch-overflow";
 import { CloudSetupError } from "../providers/claude-cloud/api";
 import { NODE_DEAD_POLLS, NODE_SETUP_POLLS } from "./task-dispatcher-remote-node";
 import { overflowNoteImmediate } from "./dispatch-overflow";
-import { hangBreaker, wakeBreaker } from "./wake-breaker";
+import { hangBreaker, wakeBreaker, wakeProbe } from "./wake-breaker";
+import { nodeWakingOf } from "./dispatch-block-signal";
 import type { LifecycleHookRunner } from "./lifecycle-hooks";
 import { BRANCH_NOWHERE_REASON } from "./branch-on-origin";
 import { delegatedPolicyForTask, putAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
@@ -45,7 +47,7 @@ import { PID, LOCAL, CLOUD, PC, CARD, BLOCKED, harness, fillMachine, freeMachine
 
 describe("overflow: la card prende un posto libero altrove appena ce n'è uno", () => {
   it("Mac sotto il pavimento, Cloud online e con un posto libero: la card parte lì SUBITO, senza nessuna attesa", async () => {
-    const h = harness();
+    const h = harness({ pcOnline: false });
     h.seed(CARD);
 
     await h.tick();
@@ -92,7 +94,7 @@ describe("overflow: la card prende un posto libero altrove appena ce n'è uno", 
     const h = harness();
     h.seed(CARD, { machineId: LOCAL });
     await settleTwoRounds(h);
-    expect(h.task(CARD).machineId).toBe(CLOUD);
+    expect(h.task(CARD).machineId).toBe(PC);
   });
 
   it("una card marcata «solo Mac» resta ferma", async () => {
@@ -252,7 +254,7 @@ describe("overflow: la cache fredda dell'origin non lascia partire la card sul M
     expect(h.turns).toEqual([]);
     await h.tick();
     // The answer is in: the free node wins over the Mac that was never full.
-    expect(h.task(CARD).machineId).toBe(CLOUD);
+    expect(h.task(CARD).machineId).toBe(PC);
   });
 
   it("stesso caso ma nessuna macchina ha posto: la prima card parte sul Mac, non aspetta un origin che non le serve", async () => {
@@ -332,7 +334,7 @@ describe("overflow: il ramo della card, l'origin, il modello", () => {
   });
 
   it("una card con un ramo di consegna va su Cloud partendo DA quel ramo, pushato prima", async () => {
-    const h = harness();
+    const h = harness({ pcOnline: false });
     h.seed(CARD, { deliveryBranch: "topics/endless-calf" });
     await settleTwoRounds(h);
     // The push answers asynchronously: the move comes in the next round.
@@ -417,7 +419,7 @@ describe("overflow: il ramo della card, l'origin, il modello", () => {
 
 describe("overflow: una card rimandata in coda dopo la review porta il suo ramo", () => {
   it("review -> todo vero, poi l'overflow su Cloud: il nodo riceve quel ramo come base", async () => {
-    const h = harness();
+    const h = harness({ pcOnline: false });
     h.sendBack(CARD, "topics/endless-calf");
     expect(h.task(CARD).priorBranch).toBe("topics/endless-calf");
     await settleTwoRounds(h);
@@ -519,7 +521,7 @@ describe("overflow: il modello predefinito della board", () => {
   });
 
   it("board con dispatchModel Claude: Cloud", async () => {
-    const h = harness();
+    const h = harness({ pcOnline: false });
     h.svc.updateBoardSettings(PID, { dispatchModel: "claude-code:sonnet" });
     h.seed(CARD);
     await settleTwoRounds(h);
@@ -528,12 +530,56 @@ describe("overflow: il modello predefinito della board", () => {
 });
 
 describe("overflow: il PC addormentato", () => {
-  it("senza Cloud e con il PC addormentato ma svegliabile: la card va sul PC", async () => {
-    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true });
+  // 09/12: waking and assigning are separate. A sleeping node is woken by a probe, once per
+  // interval, and the card goes there only after the node beats (it is online again).
+  it("senza Cloud e con il PC addormentato ma svegliabile: la card resta, la sveglia parte una volta sola", async () => {
+    wakeProbe.forget(PC);
+    let wakes = 0;
+    const hooks = { declares: () => true, run: async () => { wakes += 1; return { ok: true }; } } as unknown as LifecycleHookRunner;
+    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true, hooks });
+    h.seed(CARD);
+    await settleTwoRounds(h);
+    expect(h.task(CARD).machineId).toBeNull();
+    expect(wakes).toBe(1);
+    expect(h.created).toEqual([]);
+  });
+
+  it("durante la sveglia la card resta in coda e dice quale nodo e quando riprova", async () => {
+    wakeProbe.forget(PC);
+    const hooks = { declares: () => true, run: async () => ({ ok: true }) } as unknown as LifecycleHookRunner;
+    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true, hooks });
+    h.seed(CARD);
+    await settleTwoRounds(h);
+    const note = nodeWakingOf(CARD);
+    expect(note?.node).toBeTruthy();
+    expect(Date.parse(note!.nextAt)).toBeGreaterThan(Date.now());
+  });
+
+  it("spento, prova fallita, poi battito: il backoff si azzera e la card parte subito", async () => {
+    wakeProbe.forget(PC);
+    let beat: number | null = null;
+    wakeProbe.useLiveness(() => beat);
+    try {
+      const hooks = { declares: () => true, run: async () => ({ ok: true }) } as unknown as LifecycleHookRunner;
+      const off = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true, hooks });
+      off.seed(CARD);
+      await settleTwoRounds(off);
+      expect(wakeProbe.lastAt(PC)).not.toBeNull();
+      beat = Date.now() + 1000;
+      const on = harness({ cloudCredit: false, pcOnline: true });
+      on.seed(CARD);
+      await settleTwoRounds(on);
+      expect(on.task(CARD).machineId).toBe(PC);
+      expect(wakeProbe.lastAt(PC)).toBeNull();
+      expect(nodeWakingOf(CARD)).toBeNull();
+    } finally { wakeProbe.useLiveness(null); }
+  });
+
+  it("un PC che ha battuto dopo la sveglia (di nuovo online) riceve la card", async () => {
+    const h = harness({ cloudCredit: false, pcOnline: true });
     h.seed(CARD);
     await settleTwoRounds(h);
     expect(h.task(CARD).machineId).toBe(PC);
-    expect(h.created).toEqual([{ baseUrl: "https://pc.local", originTaskId: CARD }]);
   });
 
   it("un PC offline senza nulla che lo svegli resta escluso", async () => {
@@ -792,9 +838,9 @@ describe("overflow: lo spazio sulle altre macchine", () => {
     const ids = ["c-1", "c-2", "c-3"];
     for (const id of ids) h.seed(id);
     await settleTwoRounds(h);
-    expect(ids.filter((id) => h.task(id).machineId === CLOUD)).toHaveLength(OVERFLOW_MAX_PER_ROUND);
+    expect(ids.filter((id) => h.task(id).machineId !== null)).toHaveLength(OVERFLOW_MAX_PER_ROUND);
     await h.tick();
-    expect(ids.filter((id) => h.task(id).machineId === CLOUD)).toHaveLength(3);
+    expect(ids.filter((id) => h.task(id).machineId !== null)).toHaveLength(3);
   });
 
   it("il PC pieno ai suoi posti non prende la terza card", async () => {
@@ -816,8 +862,9 @@ describe("overflow: le due regole pure", () => {
   const ok: OverflowChoice = { cloudCredit: true, githubOrigin: true, model: null, load: () => 0 };
   const both = [m("pc", "node", true), m("cloud", "cloud", true)];
 
-  it("Cloud con credito prima, poi il primo nodo online", () => {
-    expect(pickOverflowMachine(both, ok)?.id).toBe("cloud");
+  it("prima il nodo online, il Cloud con credito quando nessun nodo ha posto", () => {
+    expect(pickOverflowMachine(both, ok)?.id).toBe("pc");
+    expect(pickOverflowMachine([m("pc", "node", false), m("cloud", "cloud", true)], ok)?.id).toBe("cloud");
     expect(pickOverflowMachine(both, { ...ok, cloudCredit: false })?.id).toBe("pc");
     expect(pickOverflowMachine([m("pc", "node", false), m("cloud", "cloud", false)], ok)).toBeNull();
   });
@@ -825,12 +872,13 @@ describe("overflow: le due regole pure", () => {
   it("Cloud solo con origin GitHub e modello Claude: altrimenti il PC", () => {
     expect(pickOverflowMachine(both, { ...ok, githubOrigin: false })?.id).toBe("pc");
     expect(pickOverflowMachine(both, { ...ok, model: "codex:gpt-5.5" })?.id).toBe("pc");
-    expect(pickOverflowMachine(both, { ...ok, model: "claude-code:sonnet" })?.id).toBe("cloud");
+    expect(pickOverflowMachine([m("cloud", "cloud", true)], { ...ok, model: "claude-code:sonnet" })?.id).toBe("cloud");
     expect(pickOverflowMachine([m("cloud", "cloud", true)], { ...ok, model: "codex" })).toBeNull();
   });
 
   it("una macchina ai suoi posti non prende altro", () => {
     expect(pickOverflowMachine(both, { ...ok, load: (id) => (id === "cloud" ? OVERFLOW_SLOTS.cloud : 0) })?.id).toBe("pc");
+    expect(pickOverflowMachine(both, { ...ok, load: (id) => (id === "pc" ? OVERFLOW_SLOTS.node : 0) })?.id).toBe("cloud");
     expect(pickOverflowMachine(both, { ...ok, load: (id) => (id === "cloud" ? OVERFLOW_SLOTS.cloud : OVERFLOW_SLOTS.node) })).toBeNull();
     expect(pickOverflowMachine([{ ...m("pc", "node", true), slots: 5 }], { ...ok, load: () => 4 })?.id).toBe("pc");
   });
@@ -912,7 +960,7 @@ describe("verifica del 31/10: i posti di una macchina contano le card che le son
   });
 
   it("PC addormentato e svegliabile: la sveglia non allarga il danno", async () => {
-    const h = harness({ cloudCredit: false, pcOnline: false, pcWakeable: true, createRunError: () => new Error("fetch failed") });
+    const h = harness({ cloudCredit: false, pcOnline: true, createRunError: () => new Error("fetch failed") });
     const ids = ["c-1", "c-2", "c-3", "c-4", "c-5", "c-6"];
     for (const id of ids) h.seed(id);
     await settleTwoRounds(h);
@@ -1178,7 +1226,7 @@ describe("verifica del 31/10 (terzo giro): il lavoro non committato nel flusso v
     h.svc.update({ taskId: CARD, actor: "human", by: "attilio", patch: { status: "todo" } });
     await settleTwoRounds(h);
     await h.tick();
-    expect(h.task(CARD).machineId).toBe(CLOUD);
+    expect(h.task(CARD).machineId).toBe(PC);
   });
 
   it("una nuova consegna registrata qui toglie il vecchio conteggio", async () => {
@@ -1189,7 +1237,7 @@ describe("verifica del 31/10 (terzo giro): il lavoro non committato nel flusso v
     h.db.run("UPDATE tasks SET delivery_branch = NULL, delivery_commit = NULL WHERE id = ?", [CARD]);
     await settleTwoRounds(h);
     await h.tick();
-    expect(h.task(CARD).machineId).toBe(CLOUD);
+    expect(h.task(CARD).machineId).toBe(PC);
   });
 });
 
@@ -1232,7 +1280,7 @@ describe("verifica del 31/10 (quarto giro)", () => {
     h.svc.update({ taskId: CARD, actor: "human", by: "attilio", patch: { machineId: LOCAL } });
     await settleTwoRounds(h);
     // Choosing this Mac by hand reads as the default: the card moves anyway...
-    expect(h.task(CARD).machineId).toBe(CLOUD);
+    expect(h.task(CARD).machineId).toBe(PC);
     // ...so the line on the card must not say that choosing it keeps the card here.
     const note = overflowNoteImmediate("Cloud Claude");
     expect(note).not.toContain("rimetti la macchina a mano");
@@ -1335,6 +1383,32 @@ describe("limite settimanale del Cloud", () => {
     } finally { clean(); }
   });
 
+  it("il limite di UN account lo blocca nella rotazione: nessun fermo globale, la card riparte sul Cloud", async () => {
+    clean();
+    try {
+      const rotation = createCloudAccountRotation({ accounts: () => [{ name: "first", label: null, priority: 2 }, { name: "second", label: null, priority: 1 }] });
+      const limitHit = { current: false };
+      const h = harness({
+        realCredit: true,
+        blockCloudAccount: (account, why, untilMs) => { rotation.block(account, "quota", why, untilMs); return rotation.order().length > 0; },
+        runReport: () => (limitHit.current ? { status: "review", dispatchError: resetsIn(3), account: "first" } : {}),
+      });
+      fillMachine(h, PC, OVERFLOW_SLOTS.node);
+      h.seed(CARD);
+      await settleTwoRounds(h);
+      expect(h.task(CARD).machineId).toBe(CLOUD);
+
+      limitHit.current = true;
+      await h.poll();
+      limitHit.current = false;
+      expect(rotation.order()).toEqual(["second"]);
+      expect(providerHold(Date.now(), CLOUD_HOLD_KEY)).toBeNull();
+      await settleTwoRounds(h);
+      expect(h.task(CARD).machineId).toBe(CLOUD);
+      expect(h.created.length).toBeGreaterThanOrEqual(2);
+    } finally { clean(); }
+  });
+
   it("una card messa a mano sul Cloud non torna in coda all'infinito: resta in review col messaggio", async () => {
     clean();
     try {
@@ -1372,7 +1446,7 @@ describe("overflow: il vincolo «solo Mac» messo dopo una corsa vuota scade", (
     h.db.run("UPDATE tasks SET stay_local_until = ? WHERE id = ?", [new Date(Date.now() - 60_000).toISOString(), CARD]);
     expect(h.task(CARD).stayLocal).toBe(false);
     await settleTwoRounds(h);
-    expect(h.task(CARD).machineId).toBe(CLOUD);
+    expect(h.task(CARD).machineId).toBe(PC);
   });
 
   it("vincolo con scadenza futura: resta ferma", async () => {
@@ -1411,7 +1485,7 @@ describe("overflow: una corsa vuota su un nodo lo salta, non ferma la card sul M
   });
 
   it("il salto scaduto non conta più", async () => {
-    const h = harness();
+    const h = harness({ pcOnline: false });
     h.seed(CARD);
     h.svc.update({ taskId: CARD, actor: "agent", by: "dispatcher", patch: { overflowSkip: { machineId: CLOUD, until: new Date(Date.now() - 60_000).toISOString() } } });
     await settleTwoRounds(h);

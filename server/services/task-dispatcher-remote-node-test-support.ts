@@ -92,12 +92,17 @@ export interface NodeFakeOptions {
   /** The `node-run` hook runner; absent = the lane's own default. */
   hooks?: LifecycleHookRunner;
   projectPathOf?: (projectId: string) => string | null;
+  /** Pushes the carried branch to origin; absent = the node has no such hook. */
+  ensureBranchOnOrigin?: (input: { projectId: string; branch: string }) => Promise<{ ok: true } | { ok: false; reason: string; guard?: string }>;
+  /** The thin bundle of the carried branch for a node without origin; absent = the node has no such hook. */
+  bundleBranch?: () => Promise<Uint8Array | null>;
   /** The origin lookup; absent = an immediate answer. */
   originUrlOf?: () => Promise<string | null>;
   /** The checkout's git identity; absent = a configured one (the historical, ungated behaviour). `null` = none configured. */
   gitIdentityOf?: () => Promise<{ name: string; email: string } | null>;
   /** Lanes that skip the identity gate; absent = none. */
   skipsGitIdentity?: () => boolean;
+  cloudPaceHold?: () => string | null;
 }
 
 export function nodeFake(o: NodeFakeOptions = {}) {
@@ -138,7 +143,10 @@ export function nodeFake(o: NodeFakeOptions = {}) {
     originUrlOf: o.originUrlOf ?? (async () => "git@github.com:acme/alpha.git"),
     gitIdentityOf: o.gitIdentityOf ?? (async () => ({ name: "Ada Lovelace", email: "ada@example.test" })),
     ...(o.skipsGitIdentity ? { skipsGitIdentity: o.skipsGitIdentity } : {}),
+    ...(o.cloudPaceHold ? { cloudPaceHold: o.cloudPaceHold } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
+    ...(o.ensureBranchOnOrigin ? { ensureBranchOnOrigin: o.ensureBranchOnOrigin } : {}),
+    ...(o.bundleBranch ? { bundleBranch: o.bundleBranch } : {}),
     ...(o.projectPathOf ? { projectPathOf: o.projectPathOf } : {}),
     plantBranch: async ({ branch, baseSha, bundle }) => {
       plantedWith.push({ branch, baseSha, bundleBytes: bundle ? bundle.length : null });
@@ -213,6 +221,7 @@ export function harness(nodeOverrides: NodeFakeOptions = {}, depOverrides: Parti
     graceMs: 0,
     retryBackoffMs: 0,
     log: () => {},
+    publishBeforeReview: async () => null,
     ...depOverrides,
   };
   const dispatcher = createTaskDispatcher(deps);
@@ -235,12 +244,12 @@ export function harness(nodeOverrides: NodeFakeOptions = {}, depOverrides: Parti
      */
     restart: () => { dispatcher.shutdown(); return createTaskDispatcher(deps); },
     /** A todo that names the node: the only difference from any other card. */
-    seed: (id: string = TASK) => {
+    seed: (id: string = TASK, description = 'con il ramo') => {
       const ts = new Date(now).toISOString();
       db.run(
         `INSERT INTO tasks (id, project_id, text, description, status, created_at, updated_at, dispatch_attempts, machine_id)
-         VALUES (?, ?, 'porta a casa la corsia remota', 'con il ramo', 'todo', ?, ?, 0, ?)`,
-        [id, PID, ts, ts, MACHINE],
+         VALUES (?, ?, 'porta a casa la corsia remota', ?, 'todo', ?, ?, 0, ?)`,
+        [id, PID, description, ts, ts, MACHINE],
       );
     },
   };

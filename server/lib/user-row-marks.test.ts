@@ -9,12 +9,18 @@
  *
  * @covers CHAT-USERROW-01
  * @covers CHAT-ENV-01
+ * @covers CHAT-AGENTMSG-01
  */
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { repeatedRowMarks, userRowMarks } from "./user-row-marks";
 
 describe("userRowMarks", () => {
+  test("an agent's message is marked as an agent's, and only on a row nothing else claimed", () => {
+    expect(userRowMarks({ fromAgent: true })).toEqual([{ kind: "agent-message" }]);
+    expect(userRowMarks({ fromAgent: false })).toBeUndefined();
+    expect(userRowMarks({ fromAgent: true, dispatched: true })).toEqual([{ kind: "dispatched-envelope" }]);
+  });
   test("the person's own words carry nothing", () => {
     expect(userRowMarks({})).toBeUndefined();
     expect(userRowMarks({ dispatched: false, goalNudge: 0 })).toBeUndefined();
@@ -28,7 +34,10 @@ describe("userRowMarks", () => {
   });
 
   test("a card's outcome waking the chat that sent it is the board's words too", () => {
-    expect(userRowMarks({ cardOutcome: true })).toEqual([{ kind: "dispatched-envelope" }]);
+    // The row IS the wake: a nudge or a budget resume after it continues an unattended turn (SUBAGENT-34).
+    expect(userRowMarks({ cardOutcome: true })).toEqual([{ kind: "dispatched-envelope", wake: true }]);
+    // A copy of it never claims to be the wake.
+    expect(userRowMarks({ repeats: [{ kind: "dispatched-envelope", wake: true }] })).toEqual([{ kind: "dispatched-envelope" }]);
   });
 
   test("the goal continuation carries its attempt number", () => {
@@ -46,7 +55,9 @@ describe("userRowMarks", () => {
     expect(userRowMarks({ hookNudge: "1" })).toBeUndefined();
     // A resend that repeats it keeps the hook's mark: whether it may is
     // `repeatedRowMarks`'s call (only a row nobody answered).
-    expect(userRowMarks({ repeats: [{ kind: "hook-nudge", attempt: 1 }] })).toEqual([{ kind: "hook-nudge", attempt: 1 }]);
+    // A person's Retry draws the same line but says whose turn it opens (SUBAGENT-34); a resume does not.
+    expect(userRowMarks({ repeats: [{ kind: "hook-nudge", attempt: 1 }] })).toEqual([{ kind: "hook-nudge", attempt: 1, byPerson: true }]);
+    expect(userRowMarks({ repeats: [{ kind: "hook-nudge", attempt: 1 }], resumed: true })).toEqual([{ kind: "hook-nudge", attempt: 1 }]);
   });
 
   test("both at once: a dispatched turn the goal loop carried on", () => {
@@ -97,7 +108,10 @@ describe("a resend of any row the machine wrote keeps its marks (cross-review of
   test("a command's wake and a goal's continuation, resent as bare text, are still the machine's", () => {
     const wake = [{ kind: "process-exit" as const, processId: "p-1", exitCode: 1, label: "bun run build" }];
     expect(userRowMarks({ repeats: wake })).toEqual(wake);
-    expect(userRowMarks({ repeats: [{ kind: "goal-nudge", attempt: 2 }] })).toEqual([{ kind: "goal-nudge", attempt: 2 }]);
+    // The copy is the machine's words, not the wake itself: a person's Retry opens its turn (SUBAGENT-33).
+    expect(userRowMarks({ repeats: [{ ...wake[0]!, wake: true }] })).toEqual(wake);
+    expect(userRowMarks({ repeats: [{ kind: "goal-nudge", attempt: 2 }] })).toEqual([{ kind: "goal-nudge", attempt: 2, byPerson: true }]);
+    expect(userRowMarks({ repeats: [{ kind: "goal-nudge", attempt: 2 }], resumed: true })).toEqual([{ kind: "goal-nudge", attempt: 2 }]);
   });
 
   test("a row with a mark of its own keeps only its own", () => {
@@ -149,7 +163,7 @@ describe("a sub-agent's results wake the chat in a marked row (SUBAGENT-12)", ()
   const card = { agentId: "c1", name: "scout", turn: 1, status: "completed", partial: false, text: "Report: 3 files" };
 
   test("the well-formed cards ride on the row, so nobody reads them as the person's words", () => {
-    expect(userRowMarks({ subagentResults: [card] })).toEqual([{ kind: "subagent-result", results: [card] }] as never);
+    expect(userRowMarks({ subagentResults: [card] })).toEqual([{ kind: "subagent-result", results: [card], wake: true }] as never);
   });
 
   test("a malformed entry is dropped, and none at all marks nothing", () => {
@@ -172,7 +186,7 @@ describe("a hook's words travel only to a resend of a row nobody answered (revie
 
   test("A: Retry of a hook turn that failed keeps the mark, so the row is never the person's", () => {
     const failed = chat({ content: "Network error", blocks: JSON.stringify([{ kind: "error", text: "Network error" }]) });
-    expect(userRowMarks({ repeats: repeatedRowMarks(failed, "s", "run the retrospective") })).toEqual([{ kind: "hook-nudge", attempt: 2 }]);
+    expect(userRowMarks({ repeats: repeatedRowMarks(failed, "s", "run the retrospective") })).toEqual([{ kind: "hook-nudge", attempt: 2, byPerson: true }]);
     // A turn cut with no answer at all (the boot's resume) too.
     expect(repeatedRowMarks(chat(null), "s", "run the retrospective")).toEqual([{ kind: "hook-nudge", attempt: 2 }] as never);
   });

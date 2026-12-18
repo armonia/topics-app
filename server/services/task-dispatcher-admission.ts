@@ -69,15 +69,20 @@ export function createAdmission(ctx: DispatcherCtx) {
     }
   }
   /** What the board's cards weighed once they ran (`dispatch-card-weight.ts`), fed by the host's minute reading. */
-  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null });
+  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null, livePeakGB: (taskId) => deps.cardLastPeakGB?.(taskId) ?? null });
   /** What one more card is priced at in memory, per board (`dispatch-card-price.ts`); no board in hand reads the dearer price. */
   const cardPrices: ReturnType<typeof createCardPrices> = createCardPrices({
     measured: (projectId) => cardWeights.measuredGB(projectId),
+    machineMeasured: () => cardWeights.machineMeasuredGB(),
     peaks: () => deps.agentMemSamples?.() ?? [],
     isCliRuntime: () => deps.isCliRuntime?.() ?? false,
     board: (projectId) => deps.svc.getBoardSettings(projectId),
     taskOf: (taskId) => deps.svc.get(taskId)?.task,
     observedGB: (taskId) => deps.cardLiveTreeGB?.(taskId) ?? null,
+    liveGB: (taskId) => deps.cardLiveGB?.(taskId) ?? null,
+    burstGB: (taskId) => deps.cardCheckBurstGB?.(taskId) ?? null,
+    ownPeakGB: (taskId) => deps.cardObservedPeakGB?.(taskId) ?? null,
+    measuredPeaks: () => deps.measuredCardPeaksGB?.() ?? [],
   });
   function agentMemPrice(projectId?: string | null): number {
     return cardPrices.priceFor(projectId);
@@ -319,6 +324,7 @@ export function createAdmission(ctx: DispatcherCtx) {
       frozenCount: activeFrozenCount,
       floorVerdict: () => floorVerdict(true, projectId),
       globalCap: () => deps.svc.getGlobalCap(),
+      projectPaused: () => !!projectId && deps.svc.projectPaused(projectId),
       budgetVerdict: (cap) => budgetVerdict(cap, undefined, undefined, projectId),
       memoryClause,
     });
@@ -420,6 +426,9 @@ export function createAdmission(ctx: DispatcherCtx) {
   }
   /** limiti-consumo-progetto (USAGE-32, allow-italian: openspec change name): same discipline, for a project over its 24h quota limit. */
   function notePauseHold(task: Task): void {
+    // Said once per card episode, in the log too: the machine-wide hold line
+    // used to be the only one there and it named a different cause.
+    if (!projectPauseHeldNoted.has(task.id)) log(`ferma: progetto in pausa per quota (card ${task.id}, progetto ${task.projectId})`); // allow-italian: operator log line
     ctx.queue.noteHold(projectPauseHeldNoted, task, "In pausa: limite del progetto");
   }
   function localMemorySeatTaken(): boolean {

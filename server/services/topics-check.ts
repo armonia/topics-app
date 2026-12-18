@@ -16,11 +16,13 @@ import { resolveOwnerNames } from "./app-settings";
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { getAppSettings } from "./app-settings";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { runBounded } from "../lib/machine-security-env";
 import { NODE_UNREACHABLE_ERROR, statusEventEnters, WAITING_MEMORY_REASON, type QueueReason, type QueueReasonKind } from "../../shared/board";
 import { pausedBoardNotes } from "./topics-check-silent-nodes";
 import { createTasksShared } from "./tasks/shared";
 import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";
+import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 
 export const SAMPLE_INTERVAL_MS = 5 * 60_000;
 export const KEEP_SAMPLES_MS = 7 * 24 * 3_600_000;
@@ -37,6 +39,10 @@ export const THREADS_SQL =
   "SELECT task_id, kind, content, created_at FROM task_comments WHERE task_id IN (SELECT value FROM json_each(?)) AND (kind = 'status' OR (kind = 'comment' AND author != 'system'))";
 export const PARKED_EVENTS_SQL = "SELECT content, created_at FROM task_comments WHERE task_id = ? AND kind = 'status' ORDER BY created_at DESC";
 export const MOVES_SQL = "SELECT task_id, content, created_at FROM task_comments WHERE content LIKE 'Spostata %' AND created_at >= ? ORDER BY created_at DESC LIMIT 200";
+/** The machine name a system move note (`Spostata su X:` / `Spostata da A a X:`) sent the card to; "" when none. allow-italian: literal note text */
+export function moveTarget(content: string): string {
+  return /^Spostata su ([^:]+):/.exec(content)?.[1] ?? /^Spostata da .+? a ([^:]+):/.exec(content)?.[1] ?? "";
+}
 export const READ_SAMPLES_SQL = "SELECT sample_json FROM topics_check_samples WHERE at >= ? ORDER BY at";
 
 export interface CheckSpec { name: string; command: string; tier: "5min" | "daily" }
@@ -68,7 +74,12 @@ export interface Thresholds {
 /** Where the cures open an investigation card, and how many a day. Off while `boardId` is empty. */
 export interface InvestigationSettings { boardId: string | null; perDay: number }
 
-export interface TopicsCheckSettings { thresholds: Thresholds; checks: CheckSpec[]; investigation: InvestigationSettings }
+/**
+ * `deadManUrl`: the dead man's switch. Every finished round GETs this URL, so a watcher outside this machine
+ * (any heartbeat service) raises the alarm when the pings stop: the one failure the round cannot report itself.
+ * Empty (the default) = off.
+ */
+export interface TopicsCheckSettings { thresholds: Thresholds; checks: CheckSpec[]; investigation: InvestigationSettings; deadManUrl: string }
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
   todoStuckHours: 1, progressStuckHours: 2, cardMoves: 4, cardMovesWindowMin: 60,
@@ -77,7 +88,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
 
 /** Reads the JSON setting; anything unreadable or out of range falls back to the default. */
 export function parseSettings(raw: string | null | undefined): TopicsCheckSettings {
-  let o: { thresholds?: Record<string, unknown>; checks?: unknown; investigation?: { boardId?: unknown; perDay?: unknown } } = {};
+  let o: { thresholds?: Record<string, unknown>; checks?: unknown; investigation?: { boardId?: unknown; perDay?: unknown }; deadManUrl?: unknown } = {};
   try { o = raw ? (JSON.parse(raw) as typeof o) ?? {} : {}; } catch { /* defaults */ }
   const thresholds = { ...DEFAULT_THRESHOLDS };
   for (const k of Object.keys(thresholds) as (keyof Thresholds)[]) {
@@ -94,7 +105,29 @@ export function parseSettings(raw: string | null | undefined): TopicsCheckSettin
     boardId: typeof o.investigation?.boardId === "string" && o.investigation.boardId ? o.investigation.boardId : null,
     perDay: typeof perDay === "number" && Number.isInteger(perDay) && perDay >= 0 ? perDay : 3,
   };
-  return { thresholds, checks, investigation };
+  const url = typeof o.deadManUrl === "string" ? o.deadManUrl.trim() : "";
+  return { thresholds, checks, investigation, deadManUrl: /^https?:\/\//i.test(url) ? url : "" };
+}
+
+const PING_TIMEOUT_MS = 10_000;
+/** The default ping: one bounded GET; the caller swallows a failure, a dead switch must never stop the round. */
+const pingUrl = async (url: string): Promise<void> => { await fetch(url, { signal: AbortSignal.timeout(PING_TIMEOUT_MS) }); };
+
+/** The line the bounce cure writes on the card it holds here: its time says when the card was cured. */
+export const BOUNCE_CURE_NOTE = "La card rimbalzava fra i nodi: la tengo qui, «solo Mac», per 6 ore."; // allow-italian: board comment
+
+/**
+ * When a card was last held here after bouncing, in ms; 0 when never. Two traces, the later wins: the bounce
+ * cure's own note (it stays on the thread whatever happens to the card later) and a 6-hour «solo Mac» pin still
+ * on the row (the cure's, or the one an empty node run leaves). Read from the database, so a restart keeps it.
+ */
+export function bounceCuredAt(db: Database, taskId: string): number {
+  const note = db.query("SELECT MAX(created_at) AS at FROM task_comments WHERE task_id = ? AND author = 'system' AND content = ?")
+    .get(taskId, BOUNCE_CURE_NOTE) as { at: string | null } | null;
+  const pin = db.query("SELECT stay_local_until AS until FROM tasks WHERE id = ? AND stay_local = 1 AND stay_local_until IS NOT NULL")
+    .get(taskId) as { until: string | null } | null;
+  const pinnedAt = pin?.until ? Date.parse(pin.until) - EMPTY_RUN_PIN_MS : Number.NaN;
+  return Math.max(Date.parse(note?.at ?? "") || 0, Number.isNaN(pinnedAt) ? 0 : pinnedAt);
 }
 
 export type StuckCause =
@@ -102,8 +135,12 @@ export type StuckCause =
   | "attempts" | "parent-idle" | "no-project" | "missed-run" | "working-idle" | "unknown";
 export interface StuckCard { id: string; status: "todo" | "in_progress"; hours: number; cause: StuckCause }
 export interface MachineSample { id: string; name: string; online: boolean; slots: number | null; cards: number; heartbeatAt: number }
-/** `silent`: the target machine was off and had not beaten since before the move. */
-export interface Move { id: string; at: number; to: string; silent: boolean }
+/**
+ * `silent`: the target machine was off and had not beaten since before the move.
+ * `cured`: the card was held here after this move (the bounce cure, or the pin after an empty node run): the move
+ * no longer counts as a bounce. Absent on samples written before the flag existed.
+ */
+export interface Move { id: string; at: number; to: string; silent: boolean; cured?: boolean }
 export interface ProofResult { name: string; ok: boolean; reason: string | null }
 
 export type CureOutcome = "cured" | "investigated" | "capped" | "off" | "skipped";
@@ -219,7 +256,10 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
     const events = db.query(PARKED_EVENTS_SQL).all(id) as { content: string; created_at: string }[];
     return ms(events.find((e) => statusEventEnters(e.content, "backlog"))?.created_at ?? createdAt);
   };
-  /** The card that holds a chain: the first one parked in backlog, or closed, along the blockers; `since` is when it was parked. */
+  /**
+   * The card that holds a chain: the first one parked in backlog, or closed, along the blockers, walking only
+   * through cards still queued in todo; `since` is when it was parked.
+   */
   const roots = new Map<string, { status: string; since: number } | null>();
   const chainRoot = (id: string | null): { status: string; since: number } | null => {
     if (!id) return null;
@@ -233,6 +273,9 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
         root = { status: k.status, since: k.status === "backlog" ? parkedAt(cur, k.created_at) : 0 };
         break;
       }
+      // Only a card that is itself still queued waits on its own blocker: one at work or in review moves the
+      // chain by itself, so a parked card further down does not hold whoever waits on it.
+      if (k.status !== "todo") break;
       cur = k.blocked_by_task_id;
     }
     roots.set(id, root);
@@ -325,12 +368,13 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
   }
 
   const sinceDay = iso(now - 24 * HOUR_MS);
-  const moves = (db.query(MOVES_SQL).all(sinceDay) as
-    { task_id: string; content: string; created_at: string }[]).map((c): Move => {
+  const moveRows = db.query(MOVES_SQL).all(sinceDay) as { task_id: string; content: string; created_at: string }[];
+  const curedAt = new Map([...new Set(moveRows.map((c) => c.task_id))].map((id) => [id, bounceCuredAt(db, id)]));
+  const moves = moveRows.map((c): Move => {
     const at = Date.parse(c.created_at);
-    const to = /^Spostata su ([^:]+):/.exec(c.content)?.[1] ?? /^Spostata da .+? a ([^:]+):/.exec(c.content)?.[1] ?? "";
+    const to = moveTarget(c.content);
     const target = machines.find((m) => m.name === to);
-    return { id: c.task_id, at, to, silent: !!target && !target.online && target.heartbeatAt < at };
+    return { id: c.task_id, at, to, silent: !!target && !target.online && target.heartbeatAt < at, cured: at <= (curedAt.get(c.task_id) ?? 0) };
   });
   return { at: now, todo: rows.filter((r) => r.status === "todo").length, machines, stuck, moves };
 }
@@ -388,7 +432,9 @@ export function voices(samples: readonly Sample[], settings: TopicsCheckSettings
   // move is only a bounce when one card ping-pongs, or when it went to a machine that was not answering.
   const stuck = last?.stuck ?? [];
   const moves = last?.moves ?? [];
-  const pingPong = pingPongCards(moves, t);
+  // A card the cure already held here stops ping-ponging: its old moves must not keep the voice red for the rest
+  // of the day (card 4d798b0b stayed red after its cure had worked).
+  const pingPong = pingPongCards(moves.filter((m) => !m.cured), t);
   const silentMoves = moves.filter((m) => m.silent);
   const toSilent = silentMoves.length >= t.totalMoves;
   const bounces = moves.filter((m) => pingPong.has(m.id) || (toSilent && m.silent));
@@ -500,7 +546,7 @@ export interface TopicsCheckRound {
 /** The oldest sample `voices` can use: its widest window, with one interval of slack. */
 const oldestUsed = (now: number, s: TopicsCheckSettings) => now - s.thresholds.seatsWindowHours * HOUR_MS - SAMPLE_INTERVAL_MS;
 
-export function createTopicsCheck(opts: { db: Database; now?: () => number; settings?: () => TopicsCheckSettings; run?: Runner; cure?: (sample: Sample, s: TopicsCheckSettings) => CureReport[] | void }): TopicsCheckRound {
+export function createTopicsCheck(opts: { db: Database; now?: () => number; settings?: () => TopicsCheckSettings; run?: Runner; cure?: (sample: Sample, s: TopicsCheckSettings) => CureReport[] | void; ping?: (url: string) => Promise<void> }): TopicsCheckRound {
   const { db } = opts;
   const now = opts.now ?? Date.now;
   const settings = opts.settings ?? (() => parseSettings(getAppSettings().topicsCheck));
@@ -515,6 +561,7 @@ export function createTopicsCheck(opts: { db: Database; now?: () => number; sett
       const reports = opts.cure?.(sample, s);
       if (reports?.length) db.query("UPDATE topics_check_samples SET sample_json = ? WHERE at = ?").run(JSON.stringify({ ...sample, cures: reports }), at);
     } catch (e) { console.warn("[topics-check] cures failed:", e instanceof Error ? e.message : e); }
+    if (s.deadManUrl) await (opts.ping ?? pingUrl)(s.deadManUrl).catch((e) => console.warn("[topics-check] dead man's switch ping failed:", e instanceof Error ? e.message : e));
     return voices(readSamples(db, oldestUsed(at, s)), s);
   };
   return {
@@ -539,6 +586,6 @@ export function startTopicsCheck(db: Database, cure?: (sample: Sample, s: Topics
   setTimeout(() => {
     safeTick();
     setInterval(safeTick, SAMPLE_INTERVAL_MS).unref?.();
-  }, 30_000).unref?.();
+  }, bootTimerDelay(30_000)).unref?.();
   return round;
 }

@@ -8,7 +8,8 @@ export class CommandPalettePage {
   }
 
   get searchInput() {
-    return this.overlay.getByRole("textbox");
+    // A text field on the desktop, a search field on a phone (MOBILE-CHROME-13).
+    return this.overlay.getByRole("textbox").or(this.overlay.getByRole("searchbox"));
   }
 
   async open() {

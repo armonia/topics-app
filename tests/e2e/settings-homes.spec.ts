@@ -23,6 +23,7 @@
  *
  * @covers SETHOME-01
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test as base, expect, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
@@ -696,15 +697,7 @@ test.describe("i predefiniti della board aprono i provider accanto al loro selet
       await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
       if (!(await page.getByTestId("kanban-board").isVisible().catch(() => false))) {
         // The «+» that has a Board entry: the window's own, whichever it is.
-        const triggers = page.getByTestId("pane-add-menu-trigger");
-        const item = page.getByTestId("pane-add-menu-kanban");
-        for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-          const trigger = triggers.nth(i);
-          if (!(await trigger.isVisible().catch(() => false))) continue;
-          if (!(await trigger.click({ timeout: 3_000 }).then(() => true, () => false))) continue;
-          if (await item.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false)) break;
-          await page.keyboard.press("Escape");
-        }
+        const item = await openAddMenuItem(page, "pane-add-menu-kanban");
         await item.click();
       }
       const board = page.getByTestId("kanban-board");

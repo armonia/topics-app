@@ -14,8 +14,31 @@ on:
 
 permissions: {}
 
+# ONE RELEASE AT A TIME, AND IT SWEEPS EVERY FINISHED BOOKING.
+# Measured 10/12 08:26-08:28 UTC: a bulk cancel of 20 CI runs fired 20 releases in 40 s,
+# each a hosted job, and the Free plan's 20-concurrent-hosted-job cap left main's
+# `light job placement` queued for 65 minutes behind them.
+# Queue, not cancel-in-progress: GitHub keeps one running and ONE pending job per group
+# and evicts older pending ones, so a burst of N becomes at most 2 jobs, and a running
+# release is never killed between a label DELETE and its restore. An evicted release
+# loses nothing: every release also drops the bookings of all finished runs
+# (drop_stale), not only its own, so the last one of a burst sees them all.
+concurrency:
+  group: ci-release-runners
+  cancel-in-progress: false
+
 jobs:
   release:
+    # Only runs that can have booked anything. The `hcloud` job of ci.yml books the
+    # permanent node and the PC only on a push (pull requests never do, card 8b459c5b),
+    # so a pull request run has nothing to give back: decided from the event, no REST.
+    # A merge group books like a push (the whole suite, ci.yml `hcloud`), so it releases like one.
+    if: github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'merge_group'
+    # Hosted, not node-0: node-0 also serves main's prep, and node-1..4 are paused by the
+    # governor, so a release there queues in front of main or never starts. One hosted
+    # job at a time (concurrency above) costs 1 of the 20 slots at most.
+    # If it cannot start at all, the hourly sweeper (hcloud-sweeper.yml) and the next
+    # `reserve` drop the leftover bookings: that is the safety net, by design.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -25,22 +48,12 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Give the runners of the finished run back
+      - name: Give the runners of finished runs back
         env:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-        run: |
-          set -uo pipefail
-          lab="pn-${RUN_ID}-${RUN_ATTEMPT}"
-          bash scripts/ci-permanent-reserve.sh release "$lab"
-          bash scripts/ci-permanent-reserve.sh release "$lab-prep"
-          echo "permanent node runners released ($lab)"
-          # The PC's runners of this run that took no shard go too. An API hiccup is a
-          # warning, not a red job: the sweeper retries.
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runners"
-          { curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$api?per_page=100" \
-            | jq -r --arg q "pc-${RUN_ID}-" '.runners[] | select((.name | startswith($q)) and (.busy | not)) | .id' \
-            | while read -r id; do
-                curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/$id" && echo "removed runner $id"
-              done; } || echo "::warning::PC runners of this run not removed: the sweeper does it"
+        # One read of the runners for the whole release (10/12: it was three, on the shared quota):
+        # this run's bookings, stale bookings of runs evicted by the concurrency queue, and the PC's
+        # idle runners of finished runs. An API hiccup is a warning inside the script: the sweeper retries.
+        run: bash scripts/ci-permanent-reserve.sh release-run "$RUN_ID" "$RUN_ATTEMPT"

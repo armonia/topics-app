@@ -1,11 +1,14 @@
-import { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore, useDeferredValue } from 'react';
 import {
-  Search, Moon, Sun, Monitor, File, TerminalSquare, RotateCcw, Grid2x2, Link2, ArrowLeft, MonitorCog, Gauge, Workflow, BarChart3, Blocks, Bot, Layers, ScrollText} from 'lucide-react';
+  Search, Moon, Sun, Monitor, File, TerminalSquare, RotateCcw, Grid2x2, Link2, MonitorCog, Gauge, Workflow, BarChart3, Blocks, Bot, Layers, ScrollText} from 'lucide-react';
 import { useHubEverRead } from '../../state/hubLive';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { openSystemPlace } from '../System/systemNav';
 import { openProcessesLog } from '../../state/processesLog';
 import { EmptyState } from './EmptyState';
+import { DoorSheet, DoorSheetHeader } from './DoorSheet';
+import { TextField } from '../../ui/primitives/Field';
+import { DANGER_TEXT, SEARCH_HIT } from '../../lib/popoverStyles';
 import { ClaudeIcon } from './ClaudeIcon';
 import { CodexIcon } from './CodexIcon';
 import { ProjectFavicon } from './ProjectFavicon';
@@ -14,7 +17,7 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { Topic, SearchResult } from '../../types';
 import type { ClosedTabRecord } from '../../state/pane/adapters';
 import { searchApi } from '../../lib/api';
-import { openTopicFromPalette } from './paletteOpenTopic';
+import { openTopicFromPalette, prefetchTopicTail } from './paletteOpenTopic';
 import { keepOrder, rankOf } from './paletteStableOrder';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { PANE_CONFIG, tabTargetForPane } from '../../state/pane/adapters';
@@ -23,7 +26,6 @@ import { useCopyTabLink } from '../../hooks/useCopyTabLink';
 import { describeTabTarget } from '../../../../shared/tab-link';
 import {
   MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER,
-  MODAL_PAGE_CONTAINER, MODAL_PAGE_PANEL, MODAL_PAGE_INSET,
 } from '../../lib/modalStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -50,6 +52,8 @@ export interface CommandAction {
   category: 'project' | 'topic' | 'action' | 'command' | 'file' | 'message' | 'recent-closed' | 'recent-file';
   shortcut?: string;
   action: () => void;
+  /** Cheap warm-up run when the row is highlighted, ahead of Enter. */
+  prefetch?: () => void;
   /** Raw content for highlight rendering in message results */
   _rawContent?: string;
   /** Sort timestamp used when mixing topics with recently-closed in the main list. */
@@ -145,7 +149,10 @@ export function CommandPalette({
   // The machine's Processes read the usage hub: no hub, no entry (HUBBR-04).
   const hubPresent = useHubEverRead();
   const [query, setQuery] = useState('');
+  // Row filtering runs on the deferred value so a keystroke paints the input first and the 1000-topic filters yield to it.
+  const deferredQuery = useDeferredValue(query);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const pendingEnterRef = useRef(false);
   // The filters of the full history (HISTORY-03). They live here, next to the
   // query, because they reset with it every time the panel opens: a filter
   // left on from last time reads as history that went missing.
@@ -250,7 +257,7 @@ export function CommandPalette({
       } finally {
         if (!stale) setSearchLoading(false);
       }
-    }, 300);
+    }, 120);
     return () => {
       stale = true;
       if (searchTimeout.current) clearTimeout(searchTimeout.current);
@@ -342,7 +349,7 @@ export function CommandPalette({
     const rows = buildHistoryRows({
       closedTabs: onReopenClosedTab ? closedTabs : [],
       pages: onOpenHistoryUrl ? pages : [],
-      query,
+      query: deferredQuery,
       kind: scope === 'history' ? historyKind : undefined,
       range: scope === 'history' ? historyRange : 'all',
       limit: scope === 'history' ? undefined : 40,
@@ -384,7 +391,7 @@ export function CommandPalette({
         },
       };
     });
-  }, [closedTabs, pages, query, scope, historyKind, historyRange, onReopenClosedTab, onOpenHistoryUrl, onClose]);
+  }, [closedTabs, pages, deferredQuery, scope, historyKind, historyRange, onReopenClosedTab, onOpenHistoryUrl, onClose]);
 
   // ── Topics for SEARCH (rendered only when there's a query, sorted by recency) ──
   // Includes ARCHIVED (= closed) topics on purpose: in the 2-state model a
@@ -412,6 +419,7 @@ export function CommandPalette({
           category: 'topic' as const,
           _ts: ts,
           action: () => openTopicFromPalette(topic, onOpenTopic, onClose),
+          prefetch: () => prefetchTopicTail(topic),
         };
       })
       .sort((a, b) => (b._ts || 0) - (a._ts || 0));
@@ -508,14 +516,14 @@ export function CommandPalette({
 
   // ── File search results (only when query has text) ──────────────────────
   const searchFileItems = useMemo((): CommandAction[] => {
-    if (!projectPath || !query.trim() || !onOpenFile) return [];
+    if (!projectPath || !deferredQuery.trim() || !onOpenFile) return [];
     // Ordina PRIMA, taglia DOPO. Era il contrario, e il difetto si misura:
     // cercando `store.ts` gli 11 file veri esistevano nella lista e NESSUNO
     // entrava nelle 20 righe mostrate, perché il taglio prendeva i primi venti
     // che il filesystem aveva incontrato. `rankPaths` premia i caratteri
     // consecutivi e il nome del file sul path (lib/fuzzyScore) — lo stesso
     // matcher che usa la ricerca per nome di ⌘P: uno solo, non tre.
-    return rankPaths(fileList, query, 20)
+    return rankPaths(fileList, deferredQuery, 20)
       .map(f => {
         const name = basename(f) || f;
         return {
@@ -527,31 +535,31 @@ export function CommandPalette({
           action: () => { onOpenFile(projectPath + '/' + f); onClose(); },
         };
       });
-  }, [projectPath, query, fileList, onOpenFile, onClose]);
+  }, [projectPath, deferredQuery, fileList, onOpenFile, onClose]);
 
   // ── Query-based filtering ───────────────────────────────────────────────
   // Files are pre-filtered by the search effect above and the history by
   // `buildHistoryRows`; for the other lists we filter on label/description
   // here. With empty query everything is shown.
   const filterByQuery = useCallback((arr: CommandAction[]) => {
-    if (!query.trim()) return arr;
-    const q = query.toLowerCase();
+    if (!deferredQuery.trim()) return arr;
+    const q = deferredQuery.toLowerCase();
     return arr.filter(a =>
       a.label.toLowerCase().includes(q) ||
       (a.description && a.description.toLowerCase().includes(q))
     );
-  }, [query]);
+  }, [deferredQuery]);
 
   const filteredProjects = useMemo(() => filterByQuery(projectItems), [projectItems, filterByQuery]);
   // Topic rows keep their order while the query stays the same; a new query
   // ranks them afresh (paletteStableOrder.ts).
   const topicOrderRef = useRef<{ query: string; rank: Map<string, number> } | null>(null);
   const filteredMain = useMemo(() => {
-    const frozen = topicOrderRef.current?.query === query ? topicOrderRef.current.rank : null;
+    const frozen = topicOrderRef.current?.query === deferredQuery ? topicOrderRef.current.rank : null;
     const ordered = keepOrder(filterByQuery(topicItems), frozen);
-    topicOrderRef.current = { query, rank: rankOf(ordered) };
+    topicOrderRef.current = { query: deferredQuery, rank: rankOf(ordered) };
     return ordered;
-  }, [topicItems, filterByQuery, query]);
+  }, [topicItems, filterByQuery, deferredQuery]);
   const filteredActions = useMemo(() => filterByQuery(actionItems), [actionItems, filterByQuery]);
   const filteredCreate = useMemo(() => filterByQuery(createItems), [createItems, filterByQuery]);
 
@@ -573,9 +581,9 @@ export function CommandPalette({
     // azionabile e' quella che fa nascere qualcosa, ed e' l'unico modo per cui
     // le frecce ci arrivino sopra (prima era una barra di pill, fuori dalla
     // navigazione da tastiera).
-    if (!query.trim()) return [...filteredCreate, ...filteredProjects, ...historyItems];
+    if (!deferredQuery.trim()) return [...filteredCreate, ...filteredProjects, ...historyItems];
     return [...filteredProjects, ...filteredCreate, ...filteredActions, ...filteredMain, ...historyItems, ...searchFileItems, ...searchResults];
-  }, [scope, query, filteredProjects, filteredCreate, filteredActions, historyItems, filteredMain, searchFileItems, searchResults]);
+  }, [scope, deferredQuery, filteredProjects, filteredCreate, filteredActions, historyItems, filteredMain, searchFileItems, searchResults]);
 
   // O(1) id→index lookup, built once per `allItems` change. Rendering each
   // section calls `indexOf` per row; a findIndex there made render O(n²) over
@@ -589,7 +597,7 @@ export function CommandPalette({
   // Reset selection on filter change
   useEffect(() => {
     setSelectedIndex(0);
-  }, [query, historyKind, historyRange]);
+  }, [deferredQuery, historyKind, historyRange]);
 
   // Reset on open. Il focus iniziale sull'input lo mette useModalDialog qui
   // sotto — un solo posto che decide dove va il focus, invece di un setTimeout
@@ -614,6 +622,9 @@ export function CommandPalette({
   const rootRef = useRef<HTMLDivElement>(null);
   useExitGhost(rootRef, isOpen, 'modal');
 
+  // The highlighted result warms its chat tail, so Enter finds the read done.
+  useEffect(() => { allItems[selectedIndex]?.prefetch?.(); }, [allItems, selectedIndex]);
+
   // Keyboard navigation
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -624,6 +635,12 @@ export function CommandPalette({
       setSelectedIndex(i => Math.max(i - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      // The rows still belong to an earlier keystroke: Enter would open
+      // whatever that stale list had first. Wait for the rows of this query.
+      if (query !== deferredQuery) {
+        pendingEnterRef.current = true;
+        return;
+      }
       if (allItems[selectedIndex]) {
         allItems[selectedIndex].action();
       }
@@ -631,7 +648,14 @@ export function CommandPalette({
       e.preventDefault();
       onClose();
     }
-  }, [allItems, selectedIndex, onClose]);
+  }, [allItems, selectedIndex, onClose, query, deferredQuery]);
+
+  // Runs the Enter that came in while the rows were behind the typed query.
+  useEffect(() => {
+    if (!pendingEnterRef.current || query !== deferredQuery) return;
+    pendingEnterRef.current = false;
+    allItems[0]?.action();
+  }, [query, deferredQuery, allItems]);
 
   // A filter is picked with the pointer, and the keyboard carries on from the
   // field: ↑↓ and ↵ are handled there, and a focus left on the button would
@@ -651,9 +675,20 @@ export function CommandPalette({
   // Not on any change of the list: it changes on every topic:updated (the end
   // of a turn in any chat), and a finger scroll leaves the selection on 0.
   useEffect(() => {
+    // On a phone the two columns stack into one: projects first, then the
+    // create group, then the history. The default selection (0) is the new
+    // chat entry of the create group, drawn
+    // BELOW the whole project list, so following it opened the search
+    // scrolled to the bottom with the first projects cut off. Nobody arrows
+    // through a phone's list: there the default row stays put and the list
+    // starts from its top.
+    if (isMobile && selectedIndex === 0) {
+      if (listRef.current) listRef.current.scrollTop = 0;
+      return;
+    }
     const el = listRef.current?.querySelector(`[data-cmd-idx="${selectedIndex}"]`);
     el?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIndex, query, historyKind, historyRange, scope]);
+  }, [selectedIndex, query, historyKind, historyRange, scope, isMobile]);
 
   if (!isOpen) return null;
 
@@ -668,7 +703,8 @@ export function CommandPalette({
         key={item.id}
         item={item}
         idx={idx}
-        selected={idx === selectedIndex}
+        // Under a finger there is no keyboard cursor: a tinted first row read as already chosen.
+        selected={!isMobile && idx === selectedIndex}
         onHover={setSelectedIndex}
         compact={opts?.compact}
         highlightTerm={opts?.highlight ? query : undefined}
@@ -676,65 +712,31 @@ export function CommandPalette({
     );
   };
 
-  return (
-    <div
-      ref={rootRef}
-      data-testid="command-palette"
-      // Which scope the palette was opened in, stated in the DOM. The only
-      // other outward sign is the input placeholder, and that one is
-      // translated: reading the scope off it makes a gate that turns red the
-      // day the UI speaks another language, while saying nothing about the
-      // scope itself.
-      data-scope={scope}
-      data-page={isMobile ? 'true' : undefined}
-      className={isMobile
-        ? MODAL_PAGE_CONTAINER
-        : `fixed inset-0 ${MODAL_LAYER} flex items-start justify-center pt-[12vh]`}
-      onClick={isMobile ? undefined : onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command palette"
-    >
-      {!isMobile && <div className={MODAL_BACKDROP} />}
-      <div
-        ref={panelRef}
-        className={isMobile
-          ? MODAL_PAGE_PANEL
-          : `relative w-full max-w-4xl mx-4 flex flex-col ${MODAL_PANEL}`}
-        onClick={e => e.stopPropagation()}
-        // A FIXED height, not a ceiling: sized by its content, the card grew
-        // and shrank on every keystroke as the results changed, and the footer
-        // and the rows under the pointer jumped with it. Fixed-size palettes
-        // (Raycast, Linear) keep the box still and scroll the results inside.
-        style={isMobile ? MODAL_PAGE_INSET : { height: PALETTE_HEIGHT }}
-      >
+  // One body, two frames: the desktop card and the phone's door sheet.
+  const paletteBody = (
+    <>
         {/* Search input */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-app-border flex-shrink-0">
-          {isMobile ? (
-            <button
-              onClick={onClose}
-              aria-label={t('common.close')}
-              className="w-11 h-11 -ml-3 flex items-center justify-center flex-shrink-0 text-app-text-secondary"
-            >
-              <ArrowLeft size={20} />
-            </button>
-          ) : (
-            <Search size={16} className="text-app-text-secondary flex-shrink-0" />
-          )}
-          <input
-            ref={inputRef}
-            type="text"
+        {isMobile && <DoorSheetHeader title={t('palette.sheetTitle')} onClose={onClose} closeLabel={t('common.close')} />}
+        <div className={`flex items-center flex-shrink-0 ${isMobile ? 'px-3 py-1.5' : 'gap-3 px-4 py-3 border-b border-app-border'}`}>
+          {!isMobile && <Search size={16} className="text-app-text-secondary flex-shrink-0" />}
+          {/* The design system's search field, the same as every other
+              search of the app; on a phone the finger size (44 tall, body-size
+              text so iOS does not zoom on focus). On the desktop the header is
+              the box, so the field is bare, and plain text: WebKit's native
+              clear cross would sit next to the ESC hint. */}
+          <TextField
+            inputRef={inputRef}
+            type={isMobile ? 'search' : 'text'}
+            bare={!isMobile}
+            icon={isMobile ? Search : undefined}
+            size={isMobile ? 'lg' : 'md'}
             value={query}
-            onChange={e => setQuery(e.target.value)}
+            onChange={setQuery}
             onKeyDown={handleKeyDown}
+            ariaLabel={t('palette.search')}
+            testId="command-palette-input"
             placeholder={scope === 'projects' ? t('palette.searchProjects') : scope === 'history' ? t('palette.searchHistory') : projectPath ? t('palette.searchWithFiles') : t('palette.search')}
-            /* Il campo misurava 24px di altezza: e' il bersaglio piu' importante
-               della superficie e stava sotto misura come tutti gli altri. Su
-               mobile anche `text-title`, perche' sotto i 16 iOS ingrandisce la
-               pagina al primo tocco e la pagina di ricerca parte storta. */
-            className={`flex-1 bg-transparent text-app-text placeholder-app-placeholder outline-none ${
-              isMobile ? 'h-11 text-title' : 'text-body-lg'
-            }`}
+            className="flex-1"
           />
           {/* Il suggerimento del tasto vale per chi ha un tasto. Su un telefono
               e' inchiostro che dice come uscire da una porta che non c'e'. */}
@@ -754,10 +756,7 @@ export function CommandPalette({
                time. The same row as the normal palette, so the two surfaces
                cannot tell the same story in two different ways. */
             <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto py-1" role="listbox" aria-label="Cronologia" data-testid="palette-history">
-              <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                {t('palette.history')}
-                {historyItems.length > 0 && <span data-testid="palette-history-count" className="text-app-text-tertiary font-normal">{historyItems.length}</span>}
-              </div>
+              <SectionHeader label={t('palette.history')} count={historyItems.length} countTestId="palette-history-count" />
               {historyItems.length > 0 ? (
                 historyItems.map(item => renderRow(item, { highlight: !!query.trim() }))
               ) : historySourceCount === 0 ? (
@@ -790,10 +789,7 @@ export function CommandPalette({
           ) : scope === 'projects' ? (
             /* ⌘F — projects scope: one full-width list, find/jump to a project. */
             <div ref={listRef} className="flex-1 min-w-0 overflow-y-auto py-1" role="listbox" aria-label="Projects">
-              <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                Projects
-                {filteredProjects.length > 0 && <span className="text-app-text-tertiary font-normal">{filteredProjects.length}</span>}
-              </div>
+              <SectionHeader label={'Projects'} count={filteredProjects.length} />
               {filteredProjects.length > 0 ? (
                 filteredProjects.map(item => renderRow(item, { highlight: !!query.trim() }))
               ) : (
@@ -807,10 +803,7 @@ export function CommandPalette({
                   il contenitore: `flex-1` le spartirebbe a meta' lo schermo,
                   lasciando un vuoto sotto la lista corta. */}
               <section className={`min-w-0 py-1 ${isMobile ? 'flex-none border-b border-app-border' : 'flex-1 overflow-y-auto border-r border-app-border'}`}>
-                <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                  {t('palette.recentProjects')}
-                  {filteredProjects.length > 0 && <span className="text-app-text-tertiary font-normal">{filteredProjects.length}</span>}
-                </div>
+                <SectionHeader label={t('palette.recentProjects')} count={filteredProjects.length} />
                 {filteredProjects.length > 0 ? (
                   filteredProjects.map(item => renderRow(item, { compact: !isMobile }))
                 ) : (
@@ -821,14 +814,9 @@ export function CommandPalette({
                   vuota e' la colonna delle cose che si FANNO, mentre a sinistra
                   ci sono quelle che si ritrovano. */}
               <section className={`min-w-0 py-1 ${isMobile ? 'flex-none' : 'flex-1 overflow-y-auto'}`}>
-                <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                  {t('palette.create')}
-                </div>
+                <SectionHeader label={t('palette.create')} />
                 {filteredCreate.map(item => renderRow(item, { compact: !isMobile }))}
-                <div className="px-3 pt-2 pb-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5 border-t border-app-border mt-1">
-                  {t('palette.history')}
-                  {historyItems.length > 0 && <span className="text-app-text-tertiary font-normal">{historyItems.length}</span>}
-                </div>
+                <SectionHeader label={t('palette.history')} count={historyItems.length} divided />
                 {historyItems.length > 0 ? (
                   historyItems.map(item => renderRow(item, { compact: !isMobile }))
                 ) : (
@@ -844,10 +832,7 @@ export function CommandPalette({
                   esiste: due colonne da 150px troncano ogni riga a nulla, quindi
                   le due sezioni si impilano e scorre il contenitore. */}
               <section className={`min-w-0 py-1 ${isMobile ? 'flex-none border-b border-app-border' : 'overflow-y-auto border-r border-app-border'}`}>
-                <div className="px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5">
-                  {t('palette.projects')}
-                  {filteredProjects.length > 0 && <span className="text-app-text-tertiary font-normal">{filteredProjects.length}</span>}
-                </div>
+                <SectionHeader label={t('palette.projects')} count={filteredProjects.length} />
                 {filteredProjects.length > 0 ? (
                   filteredProjects.map(item => renderRow(item, { highlight: !!query.trim() }))
                 ) : (
@@ -860,7 +845,7 @@ export function CommandPalette({
                     are still valid. Saying "no results" here would blame the
                     query for a failure of the server. */}
                 {searchFailed && (
-                  <div data-testid="palette-search-error" className="px-3 py-4 text-center text-red-400 text-compact leading-4">
+                  <div data-testid="palette-search-error" className={`px-3 py-4 text-center text-compact leading-4 ${DANGER_TEXT}`}>
                     {t('palette.searchFailed')}
                   </div>
                 )}
@@ -946,17 +931,59 @@ export function CommandPalette({
             <span className="flex items-center gap-1"><kbd className="kbd">esc</kbd> {t('palette.hint.close')}</span>
           </div>
         )}
+    </>
+  );
+
+  return (
+    <div
+      ref={rootRef}
+      data-testid="command-palette"
+      // Which scope the palette was opened in, stated in the DOM. The only
+      // other outward sign is the input placeholder, and that one is
+      // translated: reading the scope off it makes a gate that turns red the
+      // day the UI speaks another language, while saying nothing about the
+      // scope itself.
+      data-scope={scope}
+      className={`fixed inset-0 ${MODAL_LAYER} flex items-start justify-center pt-[12vh]`}
+      onClick={isMobile ? undefined : onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+    >
+      {!isMobile && <div className={MODAL_BACKDROP} />}
+      {isMobile && <div className="fixed inset-0 bg-scrim modal-backdrop-enter" onClick={onClose} aria-hidden="true" />}
+      {isMobile ? (
+        // The phone: the bottom doors' one sheet (`DoorSheet`), the same frame
+        // as Waiting and New. It used to be a full-screen page of its own.
+        <DoorSheet panelRef={panelRef} ariaLabel={t('palette.sheetTitle')} testId="command-palette-sheet" onClick={e => e.stopPropagation()}>
+          {paletteBody}
+        </DoorSheet>
+      ) : (
+      <div
+        ref={panelRef}
+        className={`relative w-full max-w-4xl mx-4 flex flex-col ${MODAL_PANEL}`}
+        onClick={e => e.stopPropagation()}
+        // A FIXED height, not a ceiling: sized by its content, the card grew
+        // and shrank on every keystroke as the results changed, and the footer
+        // and the rows under the pointer jumped with it. Fixed-size palettes
+        // (Raycast, Linear) keep the box still and scroll the results inside.
+        style={{ height: PALETTE_HEIGHT }}
+      >
+        {paletteBody}
       </div>
+      )}
     </div>
   );
 }
 
 // ─── Subcomponents ──────────────────────────────────────────────────────────
 
-function SectionHeader({ label, rightSlot }: { label: string; rightSlot?: React.ReactNode }) {
+/** The one heading of every section of the palette: same inset as its rows, an optional count. */
+function SectionHeader({ label, rightSlot, count, countTestId, divided }: { label: string; rightSlot?: React.ReactNode; count?: number; countTestId?: string; divided?: boolean }) {
   return (
-    <div className="px-4 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-2">
+    <div className={`px-3 py-1.5 text-mini font-semibold text-app-text-muted uppercase tracking-wider flex items-center gap-1.5 ${divided ? 'mt-1 border-t border-app-border pt-2' : ''}`}>
       {label}
+      {!!count && <span data-testid={countTestId} className="text-app-text-tertiary font-normal">{count}</span>}
       {rightSlot}
     </div>
   );
@@ -990,7 +1017,7 @@ function PaletteRow({ item, idx, selected, onHover, compact, highlightTerm }: Pa
       // silently moved ↵ onto another row. WebKit waits for a real move.
       onMouseMove={selected ? undefined : () => onHover(idx)}
       title={item.titleOverride || item.description}
-      className={`w-full ${compact ? 'px-3' : 'px-4'} ${rowHeight} flex items-center gap-2.5 text-left transition-colors ${
+      className={`w-full px-3 ${rowHeight} flex items-center gap-2.5 text-left transition-colors ${
         selected
           ? 'bg-primary/10 text-primary dark:text-primary-dark'
           : 'text-app-text hover:bg-app-hover'
@@ -1079,7 +1106,7 @@ function highlightQuery(text: string, query: string): React.ReactNode {
   const parts = text.split(new RegExp(`(${pattern})`, 'gi'));
   return parts.map((part, i) =>
     i % 2 === 1
-      ? <mark key={i} className="bg-yellow-200 dark:bg-yellow-800 text-inherit rounded px-0.5">{part}</mark>
+      ? <mark key={i} className={`${SEARCH_HIT} rounded px-0.5`}>{part}</mark>
       : part
   );
 }

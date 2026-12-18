@@ -63,26 +63,27 @@ The system SHALL display status badges on project tabs indicating git status and
 - **WHEN** the project tab is visible in the tab bar
 - **THEN** the tab displays a badge or indicator showing the number of running processes
 
-### Requirement: PROJECT-TABS-MOBILE-01 — A project flattens to a single tab strip on a phone
+### Requirement: PROJECT-TABS-MOBILE-01 — A project flattens to one pane at a time on a phone
 
 The system SHALL render a project window's panes through `SplitTree` on desktop and
-SHALL flatten them to exactly one visible tab strip below the mobile breakpoint,
-carrying the same set of panes — no split cells, and no pane lost in the transition.
+SHALL flatten them below the mobile breakpoint into a single chromeless layout (no
+strip of tabs of its own since 08/12: the window's commands sit on the title row)
+holding the same set of panes, with no split cells and no pane lost in the transition.
 
 #### Scenario: The same panes survive the switch to a phone viewport
 - **GIVEN** a project window is open with at least two panes in it (for example a chat and a browser)
 - **THEN** the project window shows at least one split group cell on desktop
-- **AND** the set of pane ids visible in the project is recorded
+- **AND** the set of pane ids the project window holds is recorded
 - **WHEN** the viewport is shrunk to a phone size (390×844)
 - **THEN** no split group cell is rendered anywhere on the page
-- **AND** exactly one visible tab bar remains in the whole page
-- **AND** the set of pane ids in that single strip equals the set recorded on desktop
+- **AND** no tab bar is visible inside the project window
+- **AND** the set of pane ids the project window holds equals the set recorded on desktop
 
 ### Requirement: NOSTRIP-01 — The phone draws no tab strip over a topic, and names the surface instead
 
 Below 768px the topics column is full screen and already lists the open surfaces,
 so the system SHALL NOT draw the top tab strip and SHALL show the name of the
-current surface in its place (the project strip stays, see PROJECT-TABS-MOBILE-01).
+current surface in its place (a project window draws no strip either, see PROJECT-TABS-MOBILE-01).
 
 #### Scenario: A topic on a phone viewport
 - **WHEN** a topic is open at a phone viewport

@@ -19,6 +19,8 @@ export interface MachineMetrics {
   /** OS patches wait for a restart (`/var/run/reboot-required` on Debian-family Linux). Null where the OS has no such signal. */
   rebootRequired: boolean | null;
   cores: number | null;
+  /** 1-minute load average right now (not a daily mean). Null where the OS has none or an older node did not report it. */
+  load1?: number | null;
 }
 
 export interface MachineSample {
@@ -108,6 +110,10 @@ export interface MachineOverviewRow {
   at: number;
   /** The hostname the node itself reported, when it answered. Absent when it did not. */
   reportedHostname?: string;
+  /** Set when the node's figures are the last ones read, older than the cache TTL, while a refresh runs behind. */
+  stale?: true;
+  /** Age of those figures in ms; null when unknown. */
+  ageMs?: number | null;
 }
 
 export interface MachineOverview {

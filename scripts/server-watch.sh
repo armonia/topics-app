@@ -324,6 +324,12 @@ while read -r _; do
           continue
         fi
         HOLD_SAID=0
+        # 0. RELEASE MODE (scripts/release.sh): the server does not run these sources, so a
+        #    change here is nobody's reload. Asked at every event, so switching to release
+        #    mode needs no restart of this watcher.
+        if (exec 9>&-; "$SCRIPT_DIR/release-run-dir.sh" >/dev/null 2>&1); then
+          continue
+        fi
         # 1-bis. A server that booted AFTER the last reload request runs the
         #    tree as it was at ITS boot, not as it was when the request was
         #    made. Edits saved in between were already loaded, yet the stale
@@ -418,7 +424,7 @@ while read -r _; do
           # schermo «No response received»). Un albero a metà non merita di
           # sostituire un server che sta lavorando: se non compila si salta il
           # giro e il prossimo salvataggio riproverà. ~30ms.
-          if ! GATE_OUT=$(exec 9>&-; "$APP_DIR/scripts/server-reload-gate.sh" "$APP_DIR" 2>&1); then
+          if ! GATE_OUT=$(exec 9>&-; TOPICS_PRODUCTION_CHECK=1 "$APP_DIR/scripts/server-reload-gate.sh" "$APP_DIR" 2>&1); then
             echo "[start-prod] reload SALTATO — l'albero non compila, il server vecchio resta su:"
             echo "$GATE_OUT" 9>&- | sed 's/^/[start-prod]   /' 9>&-
             sleep 2 9>&-

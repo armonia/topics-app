@@ -1,0 +1,57 @@
+name: Re-run jobs that never got a runner
+
+# GitHub cancels a hosted job it cannot place after ~43 minutes in the queue ("The job
+# was not acquired by Runner of type hosted even after multiple attempts"). Measured
+# 10/12: 16 of 245 macOS jobs ended that way, each one a red pull request with no
+# verdict on the code and a re-run pressed by hand. This re-runs the failed jobs of such
+# a run, and only of such a run: scripts/ci-rerun-starved.sh reads GitHub's own
+# annotation, so a real red or a human cancel stays as it is.
+#
+# On its own workflow, like ci-release-runners.yml: it is no check of the pull request.
+
+on:
+  workflow_run:
+    # Every pull request workflow with a macOS job. Sidecar smoke was left out at first
+    # and its smoke (macos-latest) stayed red from starvation on #2936, #2986, #2988.
+    workflows: [CI, Sidecar smoke]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+# Every CI completion lands here, and a burst of superseded runs on one pull request
+# branch would take a hosted slot each (the Free plan's cap is 20, see
+# ci-release-runners.yml). Only the latest run of a branch is re-run anyway (the script
+# checks it), so on a pull request branch a newer request replaces the older one, per
+# workflow: a CI completion must not cancel the check of a Sidecar smoke one. On a
+# push (main) runs never cancel each other, so neither do these: one group per run.
+concurrency:
+  group: ci-rerun-starved-${{ github.event.workflow_run.workflow_id }}-${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.id || github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  rerun:
+    # Cheap filter from the event: only reds, only runs of this repository (a fork's
+    # run is never re-run with this token), and a cap on the attempts. In practice the
+    # cap is one re-run: a re-run started with github.token most likely fires no new
+    # workflow_run (GitHub's rule for events caused by that token). One is enough:
+    # 16 starved of 245 means about 0.4 % for two in a row.
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/ci-rerun-starved.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Re-run the jobs GitHub never placed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash scripts/ci-rerun-starved.sh "$RUN_ID"

@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
+import { isOwnGitRoot } from "../lib/git-own-root";
 import type * as fs from "fs";
 import { readdir as readdirAsync } from "fs/promises";
 import { join, resolve, relative } from "path";
@@ -709,6 +710,7 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
         // 17.682 file invece dei 11.031 della cartella, cioè 6.651 file che il
         // pannello non mostra nemmeno. Ciò che il bottone fa deve coincidere
         // con ciò che la lista dice.
+        if (!(await isOwnGitRoot(resolvedDir, { strict: false }))) return json({ error: "Not inside a git repo of its own" }, 400);
         const proc = spawnBounded(["git", "add", "-A", "--", "."], { cwd: resolvedDir, stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.write });
         const stderr = await new Response(proc.stderr).text();
         await proc.exited;

@@ -564,3 +564,26 @@ CALCOLA, non se un riavvio sarebbe trattenuto.
 - **GIVEN** una chat ferma su una domanda e nient'altro
 - **THEN** il conteggio dell'auto-land SHALL essere zero
 - **AND** SHALL restare positivo con una chat che lavora, o con una card che non torna anche se ferma
+
+### Requirement: RGATE-14 — La produzione gira solo codice di main, e non resta mai spenta
+
+Il checkout da cui gira il server di produzione (quello marcato `topics.production`
+da start-prod.sh) SHALL restare su main. Un cambio di ramo lì SHALL essere annullato
+dall'hook post-checkout, e un `bash` del motore nativo che lo chiederebbe SHALL essere
+rifiutato. Una chat nativa legata a quel checkout SHALL lavorare in un checkout suo,
+e se quello manca SHALL fallire, mai ripiegare sulla produzione. Ogni avvio e ogni
+ricaricamento SHALL passare da `live-checkout-check.sh`: HEAD su main, davanti a
+origin solo i merge di land che portano il commit consegnato della card, niente in
+staging. Se il controllo rifiuta, il ricaricamento tiene il server vecchio e il lancio
+parte dall'ultimo SHA buono in un worktree staccato con lo stato vivo, con l'allarme
+(log, notifica di Topics, banner) ripetuto al massimo una volta l'ora.
+
+#### Scenario: un agente cambia ramo nel checkout di produzione
+- **GIVEN** il checkout di produzione su main
+- **WHEN** un comando fa `git checkout topics/<card>` lì dentro
+- **THEN** HEAD SHALL tornare su main e il comando SHALL uscire diverso da 0
+
+#### Scenario: main toccato a mano
+- **GIVEN** un commit o un merge su main che non è su origin e non è un land
+- **WHEN** il server viene lanciato
+- **THEN** SHALL partire l'ultimo SHA buono e SHALL scattare l'allarme

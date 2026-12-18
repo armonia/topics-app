@@ -123,13 +123,13 @@ describe("start-prod.sh", () => {
     const loop = lineOf('while [ "$SHUTTING_DOWN" != 1 ]');
     const sourced = lineOf('source "$HOME/.topics-server-env"', loop);
     const asked = lineOf('BUN="$(pinned_bun)"', sourced);
-    const spawn = lineOf('"$BUN" run "$APP_DIR/server.ts"', loop);
+    const spawn = lineOf('"$BUN" run "$RUN_DIR/server.ts"', loop);
     expect(asked).toBeLessThan(spawn);
   });
 
   it("asks pinned-bun.sh, not the PATH, from the top", () => {
     const fn = lineOf("pinned_bun() {");
-    expect(SCRIPT[fn]).toContain('"$APP_DIR/scripts/pinned-bun.sh"');
+    expect(SCRIPT[fn]).toContain('"$CODE_DIR/scripts/pinned-bun.sh"');
     expect(lineOf('BUN="$(pinned_bun)"')).toBeGreaterThan(fn);
     expect(SCRIPT.some((l) => /^BUN="\$\(command -v bun/.test(l))).toBe(false);
   });

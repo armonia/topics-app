@@ -737,6 +737,8 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
               contextId={t.contextId}
               initialUrl={t.url || undefined}
               isVisible={!parked && t.contextId === active?.contextId}
+              // The X parks the pages instead of closing them; what they play must stop all the same.
+              silenced={hidden}
               onUrlChange={(url) => topicBrowserWindow.updateSheet(topicId, t.contextId, { url })}
               onTitleChange={(title) => topicBrowserWindow.updateSheet(topicId, t.contextId, { title })}
               hasFocus={focus.focused}

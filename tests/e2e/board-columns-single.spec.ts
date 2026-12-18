@@ -21,6 +21,7 @@
  *
  * Screenshots for the delivery review go to ~/.topics/media/board-tabella.
  */
+import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -65,8 +66,8 @@ async function openBoard(page: Page) {
     // Keep the config's preset and showDone: only the per-board view choices start clean.
     for (const k of Object.keys(localStorage)) if (viewKeys.some((v) => k === v || k.startsWith(`${v}:`))) localStorage.removeItem(k);
   });
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(`[data-task-card="${ids.todoA}"]`)).toBeVisible({ timeout: 15000 });
 }

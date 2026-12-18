@@ -210,7 +210,8 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   /**
    * Resolve the board project id + the ACTOR behind a session key. Works for
    * BOTH a chat topic bound to a project and a Claude terminal tab (which has a
-   * cwd but no chat topic). Returns null when the session is unbound.
+   * cwd but no chat topic). A chat with no project folder gets the board of
+   * the cards without a project; null only when no such session exists.
    * `topicId` (chat sessions only) feeds the "own steps" carve-out: it lets the
    * service recognise subtasks of the task dispatched to THIS agent.
    *
@@ -250,6 +251,18 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         projectId: projectIdForPath(term.cwd),
         actor: `${AGENT_AUTHOR_PREFIX}${sessionKey.slice(0, 16)}`,
         topicId: null,
+      };
+    }
+    // KANBAN-143: a real chat with no project folder (a coordinator living in
+    // the home, a reminder mirror) works the board of the cards WITHOUT a
+    // project instead of being refused. Its own bound card, if any, still wins.
+    // An unknown session key stays unbound.
+    if (topic) {
+      const boundProject = topic.id ? svc.boardProjectForTopic(topic.id) : null;
+      return {
+        projectId: boundProject ?? UNASSIGNED_PROJECT_ID,
+        actor: topic.id ? `${AGENT_AUTHOR_PREFIX}${topic.id}` : AGENT_AUTHOR,
+        topicId: topic.id ?? null,
       };
     }
     return null;
@@ -557,6 +570,26 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       if (!verdict.ok) return json({ error: verdict.reason, code: "review_hook_refused" }, 409);
     }
 
+    if (opts?.taskStrayBranches) {
+      try {
+        const strayOrLate = await withinDeadline(opts.taskStrayBranches(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+        if (strayOrLate !== "timeout" && strayOrLate) {
+          return json({ error: strayOrLate, code: "review_commits_off_branch" }, 409);
+        }
+      } catch { /* best-effort: a git hiccup must never block a delivery */ }
+    }
+
+    if (opts?.taskPublishBranch) {
+      // Fail closed: a push that times out or throws is a card that is NOT in review, with the reason on it.
+      const publishStep = opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS;
+      const unpublished = await withinDeadline(
+        opts.taskPublishBranch(taskId).catch((err: unknown) => `publishing the branch failed: ${err instanceof Error ? err.message : String(err)}`),
+        publishStep,
+      );
+      const refusal = unpublished === "timeout" ? `publishing the branch took more than ${publishStep / 1000} s: try again, THEN set status='review'` : unpublished;
+      if (refusal) return json({ error: refusal, code: "review_branch_unpublished" }, 409);
+    }
+
     if (opts?.taskWorktreeDirtProbe) {
       try {
         const probeOrLate = await withinDeadline(opts.taskWorktreeDirtProbe(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
@@ -567,7 +600,12 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
           const hasBranch =
             !!reviewGateTask?.task.deliveryBranch ||
             opts.taskHasBranchAttempt?.(taskId) === true;
-          if (hasBranch) {
+          // Worktree released AFTER the land: the work is on main and no worktree of the
+          // branch holds uncommitted changes (confirmed, not assumed), so accept.
+          const onMain = hasBranch && opts.taskReleasedDeliverySafe
+            ? await withinDeadline(opts.taskReleasedDeliverySafe(taskId, projectId).catch(() => false), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS)
+            : false;
+          if (hasBranch && onMain !== true) {
             return json({
               error:
                 "cannot verify the worktree state: the branch worktree is no longer " +

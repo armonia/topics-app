@@ -17,7 +17,7 @@ const WIDTH = {
  */
 const PANEL = clsx(
   'relative flex max-h-[88dvh] w-full flex-col overflow-hidden border border-app-border bg-surface shadow-2xl outline-none',
-  'rounded-t-xl pb-[env(safe-area-inset-bottom)] sm:max-h-[calc(100dvh-48px)] sm:rounded-xl sm:pb-0',
+  'rounded-t-xl pb-[var(--sab)] sm:max-h-[calc(100dvh-48px)] sm:rounded-xl sm:pb-0',
   'max-sm:[animation:slideUp_var(--motion-base)_var(--ease-standard)] sm:[animation:commandPaletteIn_var(--motion-fast)_var(--ease-standard)]',
 );
 

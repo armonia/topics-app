@@ -8,13 +8,15 @@ import { type Task } from "./tasks";
 import { effectiveTopicsRouting, taskModelSelection } from "../../shared/task-coding-models";
 import { WorktreeRefusalError } from "./worktree-manager";
 import { BOARD_HOLD_KEY, providerHold, holdAsksAPerson, holdUntilLabel, claudeEarlyStop } from "../lib/provider-hold";
-import { providerHoldKey, providerHoldLabel } from "../../shared/provider-hold";
+import { PLAN_CLIENT_MARGIN_AT, PLAN_PRIORITY_CARD_MIN, providerHoldKey, providerHoldLabel } from "../../shared/provider-hold";
 import { isModelUnavailable } from "./dispatch-overflow";
 import { CHIP_QUEUED, PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { createFallback } from "./task-dispatcher-fallback";
 
 export function createProviderHold(ctx: DispatcherCtx) {
   const { clock, deps, log, shared } = ctx.core;
+  const fallback = createFallback(ctx);
 
   /** Whole days between now and the end of a hold, rounded up: past
    *  `HOLD_ASKS_A_PERSON_MS` this is always two or more, so both sentences that
@@ -34,7 +36,22 @@ export function createProviderHold(ctx: DispatcherCtx) {
     const claudeHold = providerHold() ?? providerHold(Date.now(), BOARD_HOLD_KEY);
     const codexHold = providerHold(Date.now(), "codex");
     // The early stop at PLAN_DISPATCH_HOLD_AT, unless a person lifted it for this window.
-    const window = starting ? claudeEarlyStop() : null;
+    let window = starting ? claudeEarlyStop() : null;
+    // The tighter margin, only for a card about to start: with a client's chat turn
+    // live nothing new starts; otherwise only client and urgent cards do.
+    let margin: "chat" | "tight" | null = null;
+    if (starting && !window) {
+      const strict = claudeEarlyStop(Date.now(), PLAN_CLIENT_MARGIN_AT);
+      if (strict) {
+        let chatLive = false;
+        try { chatLive = deps.liveClientTurn?.() === true; } catch { /* unsure: no chat */ }
+        let exempt = false;
+        if (!chatLive) {
+          try { exempt = task.priority >= PLAN_PRIORITY_CARD_MIN || deps.isClientProject?.(task.projectId) === true; } catch { /* unsure: not exempt */ }
+        }
+        if (chatLive || !exempt) { window = strict; margin = chatLive ? "chat" : "tight"; }
+      }
+    }
     const nearLimit = !!window;
     if (!claudeHold && !codexHold && !nearLimit) return null;
     let topicId = task.assignedTopicId;
@@ -113,6 +130,12 @@ export function createProviderHold(ctx: DispatcherCtx) {
       shared.planWindowAnnounced = untilMs;
       log(`${label} dispatch waiting: five-hour window at ${pct}%, resumes at ${at}`);
     }
+    if (margin) {
+      const why = margin === "chat"
+        ? "c'e' una chat cliente in corso e il margine e' suo"
+        : "parte solo il lavoro dei clienti e le card urgenti";
+      return { untilMs, provider: holdKey, reason: `${label}: finestra di 5 ore al ${pct}% (soglia ${PLAN_CLIENT_MARGIN_AT}%): ${why}. Attesa del reset delle ${at}.` }; // allow-italian: task queue reason
+    }
     return { untilMs, provider: holdKey, reason: `${label}: finestra di 5 ore al ${pct}%. Nuovi task in attesa del reset delle ${at}.` }; // allow-italian: task queue reason
   }
 
@@ -178,5 +201,5 @@ export function createProviderHold(ctx: DispatcherCtx) {
     const queued = ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true, reason });
     markPlanWait(queued, reason);
   }
-  return { deferHeldLaunch, deferPendingProvider, markPlanWait, pendingProviderReason, permanentSetupBlock, queueChip, taskPlanWait };
+  return { fallback, deferHeldLaunch, deferPendingProvider, markPlanWait, pendingProviderReason, permanentSetupBlock, queueChip, taskPlanWait };
 }

@@ -4,6 +4,7 @@ import { join } from "path";
 import net from "net";
 import type { AppContext, RouteHandler } from "../types";
 import { readAvailableMemoryMb } from "../lib/available-memory";
+import { freeDiskGB } from "../services/dispatch-capacity";
 import { getFleetUsage } from "../lib/fleet-usage";
 import { machineSharesNow } from "../services/dispatch-capacity";
 import { serverSpawnCounts } from "../lib/spawn-metrics";
@@ -24,6 +25,11 @@ import { claudeLoginSource } from "../providers/native/login-source";
 import { createMachineReadoutRoute } from "./machine-readout";
 import { createScreenDataRoute, createScreenSessionsRoute } from "./screen";
 import { SCREEN_DATA_PATH, SCREEN_SESSIONS_PATH } from "../lib/screen-scope";
+import { createCpuBusyReader } from "../lib/cpu-busy";
+import { createStaleCache } from "../lib/stale-cache";
+
+/** One reader per process: its delta spans the primary's heartbeat probes. */
+const readNodeCpuBusy = createCpuBusyReader();
 
 const SERVER_START_TIME = Date.now();
 
@@ -78,7 +84,11 @@ export function _setPtyBridgeHealthSocketForTest(socketPath: string | null): voi
  */
 const BAKED_VERSION = (process.env.TOPICS_APP_VERSION || "").trim();
 
+/** Fixed number for screenshot tests (see client/vite.config.ts); unset in production. */
+const PINNED_VERSION = (process.env.TOPICS_PINNED_APP_VERSION || "").trim();
+
 function readAppVersion(): string {
+  if (PINNED_VERSION) return PINNED_VERSION;
   try {
     const mtimeMs = statSync(PKG_PATH).mtimeMs;
     if (_pkgCache && _pkgCache.mtimeMs === mtimeMs) return _pkgCache.version;
@@ -116,6 +126,16 @@ interface SessionsStatus {
 
 export function createStatusRouter(ctx: AppContext): RouteHandler {
   const { json, wsClients, activeStreams, db } = ctx;
+  // The summary is polled every few seconds: a 2 s old count is still the present.
+  const presence = createStaleCache({
+    ttlMs: 2_000, timeoutMs: 10_000, firstWaitMs: 1_500,
+    load: () => computePresenceCounts(
+      db,
+      activeStreams.size + countBusyAgentTerminals(),
+      ctx.externalSessionsCount?.() ?? 0,
+      ctx.externalSessionsWorking?.() ?? 0,
+    ),
+  });
   const machineReadout = createMachineReadoutRoute(ctx);
   const screenData = createScreenDataRoute(machineReadout);
   const screenSessions = createScreenSessionsRoute(ctx, machineReadout);
@@ -226,7 +246,12 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
     if (method === "GET" && pathname === "/api/version") {
       // Left out when the platform has no reliable figure: the primary then keeps the declared seats.
       const freeMemoryMb = readAvailableMemoryMb();
-      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}) }), {
+      // Free GB of the volume holding the app data: the primary stops sending cards to a node whose disk is nearly full.
+      const freeDiskGb = freeDiskGB(os.homedir());
+      // CPU busy %: the primary stops sending cards to a node over its CPU threshold (MACHINE-35).
+      // `resourceReport: 1` declares this daemon reports RAM and CPU, so the primary fails closed without them.
+      const cpuBusyPercent = await readNodeCpuBusy();
+      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}), ...(freeDiskGb !== null ? { freeDiskGb: Math.round(freeDiskGb * 10) / 10 } : {}), ...(cpuBusyPercent !== null ? { cpuBusyPercent } : {}), resourceReport: 1 }), {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }
@@ -249,12 +274,9 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
      * background work out by construction.
      */
     if (method === "GET" && pathname === "/api/system/presence") {
-      return json(computePresenceCounts(
-        db,
-        activeStreams.size + countBusyAgentTerminals(),
-        ctx.externalSessionsCount?.() ?? 0,
-        ctx.externalSessionsWorking?.() ?? 0,
-      ));
+      // Served from the last count and refreshed behind (median 940 ms measured when computed inline).
+      const r = await presence.get("all");
+      return json({ ...r.value, ...(r.stale ? { stale: true, ageMs: r.ageMs } : {}) });
     }
 
     // The load screen's process list and sleep countdown, of this machine or of a paired node.

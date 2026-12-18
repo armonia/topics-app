@@ -7,7 +7,7 @@
  * @covers GATE-12
  */
 import { test, expect, describe } from "bun:test";
-import { readFileSync, existsSync, statSync, mkdtempSync, mkdirSync, rmSync } from "fs";
+import { readFileSync, existsSync, statSync, mkdtempSync, mkdirSync, rmSync, symlinkSync } from "fs";
 import { tmpdir } from "os";
 import { resolve, join } from "path";
 import {
@@ -16,6 +16,7 @@ import {
   enumerateTestFiles,
   partitionTiers,
   orderByDuration,
+  partitionShards,
   shuffleSeeded,
   shuffleSeedOf,
   redTestNames,
@@ -26,6 +27,7 @@ import {
   mergeJUnit,
   snapshotEntries,
   newEntries,
+  isOtherUsersEntry,
 } from "./test-unit-shards.ts";
 
 describe("planUnderLoad", () => {
@@ -104,6 +106,24 @@ describe("orderByDuration", () => {
     expect(ordered.length).toBe(200);
     expect(new Set(ordered).size).toBe(200);
     expect([...ordered].sort()).toEqual([...files].sort());
+  });
+});
+
+describe("partitionShards", () => {
+  test("assigns each file exactly once and balances known durations deterministically", () => {
+    const files = ["a", "b", "c", "d", "e", "f"];
+    const durations = { a: 10, b: 9, c: 8, d: 7, e: 6, f: 5 };
+    const shards = partitionShards(files, 3, durations);
+    expect(shards).toEqual(partitionShards(files, 3, durations));
+    expect(shards.flat().sort()).toEqual([...files].sort());
+    expect(new Set(shards.flat()).size).toBe(files.length);
+    const totals = shards.map((shard) => shard.reduce((sum, file) => sum + durations[file as keyof typeof durations]!, 0));
+    expect(Math.max(...totals) - Math.min(...totals)).toBeLessThanOrEqual(3);
+  });
+
+  test("uses stable file ordering and equal weights when durations are absent", () => {
+    const shards = partitionShards(["d", "c", "b", "a", "e"], 2, {});
+    expect(shards).toEqual([["a", "c", "e"], ["b", "d"]]);
   });
 });
 
@@ -281,6 +301,35 @@ describe("newEntries", () => {
 
   test("a folder that cannot be read is empty, not an error", () => {
     expect([...snapshotEntries(join(tmpdir(), "does-not-exist-" + process.pid))]).toEqual([]);
+  });
+});
+
+describe("isOtherUsersEntry", () => {
+  test("an entry of this user is judged, one owned by another uid is another tenant's", () => {
+    const dir = mkdtempSync(join(tmpdir(), "owner-"));
+    try {
+      const userId = process.getuid!();
+      expect(isOtherUsersEntry(dir, userId)).toBe(false);
+      expect(isOtherUsersEntry(dir, userId + 1)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a symlink this user left is judged even when it points to another user's file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "owner-link-"));
+    try {
+      const link = join(dir, "to-root");
+      symlinkSync("/", link);
+      expect(isOtherUsersEntry(link, process.getuid!())).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an entry that cannot be read, or a platform with no uid, stays judged", () => {
+    expect(isOtherUsersEntry(join(tmpdir(), "gone-" + process.pid), 0)).toBe(false);
+    expect(isOtherUsersEntry(tmpdir(), undefined)).toBe(false);
   });
 });
 

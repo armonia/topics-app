@@ -1,6 +1,6 @@
 [
   {
-    "component": "client/src/components/Board/TaskChoiceRow.tsx",
+    "component": "client/src/components/Board/FloatingTaskComposer.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -10,7 +10,7 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/TaskDetail.tsx",
+    "component": "client/src/components/Chat/ChatEmptyState.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -20,7 +20,7 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/TaskHeadStrip.tsx",
+    "component": "client/src/components/Chat/MessageBubble.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -30,7 +30,7 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/Card.tsx",
+    "component": "client/src/components/MessageContent.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -40,7 +40,7 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/DeferredRow.tsx",
+    "component": "client/src/components/Settings/CalendarSection.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -50,7 +50,7 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Settings/WorktreesSection.tsx",
+    "component": "client/src/components/Settings/NodesSection.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -60,7 +60,17 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Browser/RemoteBrowserPanel.tsx",
+    "component": "client/src/components/Settings/PlanSection.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BoardSettingsPanel.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -70,7 +80,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Chat/ReasoningRow.tsx",
+    "component": "client/src/app/AppDialogs.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -80,7 +90,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Layout/PaneTabBar.tsx",
+    "component": "client/src/components/Modals/ContextMenu.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -90,7 +100,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Layout/TabSlot.tsx",
+    "component": "client/src/components/Sidebar/RowCountChip.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -100,7 +110,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Settings/HomePanel.tsx",
+    "component": "client/src/components/Sidebar/SubagentsToggle.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -110,7 +120,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Settings/QuotaDefaultSection.tsx",
+    "component": "client/src/components/Sidebar/TopicCardsNest.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -120,7 +130,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Shared/ProjectPauseStrip.tsx",
+    "component": "client/src/components/Sidebar/TopicItem.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -130,7 +140,247 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Shared/paletteHomeCommands.tsx",
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentOverview.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationTable.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationsPane.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BoardTable.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/PausedPane.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/SubAgentResultCard.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/TaskCardStrip.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/TaskToolCard.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolGroupRow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Context/ContextSourceRow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Features/FeaturesPane.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Git/BranchList.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Profile/PeopleList.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/FileExplorer.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/GitChanges.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/ProjectSidebar.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/ScriptRunner.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/OrgProjectsSection.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ContextMenuPortal.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ObjectMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/WithObjectMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AgentsJobsLevel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ArchivedSidebarMore.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/BellHistory.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -150,7 +400,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Sidebar/ProjectQuotaMenu.tsx",
+    "component": "client/src/components/Sidebar/DevicesLevel.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -160,7 +410,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Sidebar/ProjectQuotaMeter.tsx",
+    "component": "client/src/components/Sidebar/InboxPanel.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -170,7 +420,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Sidebar/ProjectQuotaTable.tsx",
+    "component": "client/src/components/Sidebar/MachineSecurityMark.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -180,7 +430,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/hooks/useTabNotifications.tsx",
+    "component": "client/src/components/Sidebar/TopSessionsSection.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -190,33 +440,53 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/TaskThread.tsx",
+    "component": "client/src/components/Sidebar/TopicsMenuItems.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Sidebar/ContextLevel.tsx",
+    "component": "client/src/components/Chat/AskApprovedCards.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/System/SystemStartup.tsx",
+    "component": "client/src/components/Chat/ToolCallRow.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolInputForm.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/TurnLoader.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   }
 ]

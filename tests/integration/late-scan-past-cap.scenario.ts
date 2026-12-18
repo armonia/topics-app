@@ -13,6 +13,9 @@
 process.env.TOPICS_AI_BRIDGE_ATTACH_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_MAX_ACK_MS ??= "300";
 process.env.TOPICS_AI_BRIDGE_STALL_TICK_MS ??= "25";
+// The caps are scaled down to 300 ms: so is the forgiveness for our own stalls (a loaded runner blocks this
+// process for longer than that), or the stall reads as a daemon gone mute and the tail fetch takes the socket down.
+process.env.TOPICS_AI_BRIDGE_STALL_FORGIVE_MS ??= "100";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, existsSync, chmodSync, writeFileSync, readFileSync, statSync } from "fs";
 import { join } from "path";
@@ -55,7 +58,7 @@ beforeAll(async () => {
   while [ $i -le ${N} ]; do printf '{"type":"assistant","pad":"%s","message":{"content":[{"type":"text","text":"%d,"}]}}\\n' "$PAD2" $i; i=$((i+1)); done
   printf '%s\\n' '${RESULT}'
   exit 0`,
-  }[CASE];
+  }[CASE === "exit-first" ? "exit" : CASE];
   if (!rest) throw new Error(`unknown LATE_SCAN_CASE ${CASE}`);
   writeFileSync(cli, `#!/bin/sh
 trap 'exit 0' INT
@@ -92,7 +95,7 @@ const nums = (text: string) => text.split(",").map((s) => s.trim()).filter((s) =
 
 describe(`a re-adoption past the ack cap (${CASE})`, () => {
   test("the turn arrives whole into its own row", async () => {
-    const { setupTestDataDir, createTestAppContext, testTmpDir } = await import("./helpers");
+    const { setupTestDataDir, createTestAppContext, testTmpDir, endRoutesOfDeadServer } = await import("./helpers");
     dataRoot = testTmpDir("late-scan-phase2");
     setupTestDataDir(dataRoot);
     const { createTopicsRouter } = await import("../../server/routes/topics");
@@ -124,19 +127,32 @@ describe(`a re-adoption past the ack cap (${CASE})`, () => {
     removeProvider("claude-code");
     __resetAiBridgeClientForTests();
     ctx.activeStreams.delete(sk);
+    // The first route dies with its server: its row writer goes too (`endRoutesOfDeadServer`).
+    endRoutesOfDeadServer(rows().map((r) => r.id));
     // Nobody attached: the turn ends in the store alone, and the re-adoption finds it complete.
     if (CASE === "completed") await waitFor("the turn to end while detached", () => readFileSync(storePath, "utf8").includes("FINAL-RESULT"), 30_000);
 
     registerProvider({ type: "claude-code", defaultWorkspace: tempDir } as never);
     const client: any = getAiBridgeClient();
     await client.ensureConnected();
-    if (CASE === "exit") {
+    if (CASE === "exit" || CASE === "exit-first") {
       // The CLI finishes and exits while the scan's backlog still drains: its last lines and its exit sit on
       // the socket behind the scan's ack, ahead of the rewind's replay (as a 90 s drain would in production).
+      // `exit-first`: the exit also reaches us before the rewind goes out (CI 09/12, the exit beat the scan's
+      // late ack on a loaded runner), and the tail settles only once the rewind is on its way, as when its ack
+      // waits behind the backlog: the rewind is held until the exit frame is in, the tail until the rewind left.
       const whole = client.attachWhole.bind(client);
       let calls = 0;
-      client.attachWhole = (id: string, from: number, attempts?: number) => {
+      let rewindSent = () => {};
+      const rewinding = new Promise<void>((r) => { rewindSent = r; });
+      const exited = new Promise<void>((resolve) => {
+        const handle = client.handleFrame.bind(client);
+        client.handleFrame = (m: { type?: string; id?: string }) => { handle(m); if (m.type === "exit" && m.id === sk) resolve(); };
+      });
+      client.attachWhole = async (id: string, from: number, attempts?: number) => {
         if (++calls === 1) setTimeout(() => writeFileSync(join(tempDir, "exit"), ""), 50);
+        else if (CASE === "exit-first" && attempts === 1) { const r = await whole(id, from, attempts); await rewinding; return r; }
+        else if (CASE === "exit-first") { await exited; const r = whole(id, from, attempts); rewindSent(); return r; }
         return whole(id, from, attempts);
       };
     }

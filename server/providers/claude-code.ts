@@ -6,6 +6,7 @@
  * maintaining long-lived processes per session with inactivity/lifetime timeouts.
  */
 
+import { cardIdForSession } from "../memory/session-card";
 import { permissionModeForAutonomy, PERMISSION_PROMPT_TOOL } from "../lib/autonomy-mode";
 import { spawn } from "child_process";
 import { hasClaudeSessionSignal } from "./claude-session-signal";
@@ -56,7 +57,7 @@ import {
   readCommandOutcome,
   readSyntheticText,
 } from "./claude/events";
-import { abandonRewind, admitFrame, closeAfterTail } from "./claude/broker-cursor";
+import { abandonRewind, admitFrame, closeAfterTail, rewind } from "./claude/broker-cursor";
 import { isWokenTurnLine, bufferWoken, drainWoken, unattendedLineFate, type WakeObserver } from "./claude/woken-turn";
 import { resolveWakeSource } from "./claude/wake-source";
 import { attentionBackgroundOf, type AttentionBackground, backgroundWorkKey, closedWork, type ClosedWork, describeBackgroundWork, hasArmedCron, hasLiveTasks, hasTaskWork, isWakeQueued, newBackgroundWork, noteBackgroundLine, wakeQueuedUntil, type BackgroundWorkDetail } from "./claude/background-work";
@@ -104,7 +105,7 @@ import {
   writeMcpConfigForSession,
   cleanupMcpConfigForSession,
 } from "./claude-code-session";
-import { MESSAGE_TIMEOUT_MS, buildSafeEnv, resolveCliPath, runOneshotCompletion } from "./claude/cli-launch";
+import { MESSAGE_TIMEOUT_MS, applyAiMemoryOptOut, buildSafeEnv, resolveCliPath, runOneshotCompletion } from "./claude/cli-launch";
 
 // Re-exported because tests and callers have always imported these from this module.
 export {
@@ -1718,7 +1719,7 @@ export class ClaudeCodeProvider implements AIProvider {
       `[claude-code] Spawning ${isNewSession ? 'new' : forkFrom ? `forked (from ${forkFrom.sessionId} at ${forkFrom.atUuid})` : 'resumed'} session for ${sessionKey} (claude_session_id=${claudeSessionId})`
     );
 
-    const env = buildSafeEnv();
+    const env = applyAiMemoryOptOut(buildSafeEnv(), workspace);
 
     // La QUOTA DI CORE, e solo per gli agenti dispatchati.
     //
@@ -1739,6 +1740,11 @@ export class ClaudeCodeProvider implements AIProvider {
     // sul disco un file col numero e due shim di cargo/make in testa al PATH
     // che lo rileggono a ogni invocazione, perché una sessione vive ore e la
     // macchina che aveva intorno alla nascita non è quella di due ore dopo.
+    // The card this session runs, for the handoff hook (a handoff goes to a card id, never to a repository).
+    try {
+      const cardId = cardIdForSession(getDatabase(), sessionKey);
+      if (cardId) env.TOPICS_CARD_ID = cardId;
+    } catch { /* no card id: the hook asks by session only */ }
     try {
       const quota = applyJobQuota(getDatabase(), sessionKey, env);
       if (quota != null) {
@@ -2510,7 +2516,7 @@ export class ClaudeCodeProvider implements AIProvider {
         const replayed = new Promise<void>((r) => { release = () => r(); });
         if (own) this.queues.set(sessionKey, (this.queues.get(sessionKey) ?? Promise.resolve()).then(() => replayed));
         try {
-          if (own) { pp.replaySilent = true; pp.rewindFrom = own.from; dateReplay(pp, await client.attachWhole(sessionKey, own.from)); }
+          if (own) { pp.replaySilent = true; dateReplay(pp, await rewind(pp, own.from, (from) => client.attachWhole(sessionKey, from))); }
           if (pp.streamHandler === handler && pp.replayLastResult) this.handleStreamEvent(pp, pp.replayLastResult); // the replay did not reach it
         } finally { pp.replaySilent = false; abandonRewind(pp); release(); }
         return "completed";
@@ -2545,8 +2551,7 @@ export class ClaudeCodeProvider implements AIProvider {
     turnDone.catch(() => {});
 
     // A rewind below the scan's cursor, named and whole: the scan's live frames meanwhile are the replay's (`admitFrame`), and its ack, behind the same backlog, may come past the cap.
-    pp.rewindFrom = own?.from ?? pp.replayAfterLastResultOffset ?? 0;
-    const res = await client.attachWhole(sessionKey, pp.rewindFrom);
+    const res = await rewind(pp, own?.from ?? pp.replayAfterLastResultOffset ?? 0, (from) => client.attachWhole(sessionKey, from));
     pp.replaySilent = false; pp.rewindFrom = undefined;
     dateReplay(pp, res);
 

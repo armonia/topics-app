@@ -9,6 +9,7 @@ export interface BoardSettingsRow {
   dispatch_effort: string | null;
   dispatch_use_worktree: number | null;
   dispatch_auto_merge: number | null;
+  delegate_sight_ok?: number | null;
   deploy_command: string | null;
   dispatch_timeout_min: number | null;
   dispatch_idle_min: number | null;
@@ -19,6 +20,8 @@ export interface BoardSettingsRow {
   dispatch_overflow: number | null;
   dispatch_stay_local: number | null;
   dispatch_placement: string | null;
+  dispatch_fallback_order: string | null;
+  dispatch_client_board: number | null;
   language: string | null;
   dispatch_fanout: number | null;
   dispatch_retry_cap: number | null;

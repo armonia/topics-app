@@ -46,6 +46,7 @@ import { goToApp } from "./helpers";
 import { projectRow } from "./helpers/project-row";
 import { E2E_BASE, E2E_DATA_DIR, canonicalTmpRoot } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 test.use({ video: "on" });
@@ -58,18 +59,7 @@ async function openBoard(page: Page, projectName: string): Promise<void> {
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10_000 });
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const item = page.getByTestId("pane-add-menu-kanban");
-  const count = await triggers.count();
-  let opened = false;
-  for (let i = count - 1; i >= 0 && !opened; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    opened = await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false);
-    if (!opened) await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 }
@@ -234,11 +224,11 @@ test.describe("project pause strip", () => {
       }).toMatchObject({ paused: true, reason: "limit", measureUnit: "currency", limit: 500 });
 
       await shootStrip(browser, scene!, testInfo, { chat: chatStrip, board: boardStrip }, "limit-strip", [
-        "project-pause-continue", "project-pause-extend", "project-pause-hold",
+        "project-pause-continue", "project-pause-extend-20", "project-pause-hold",
       ]);
 
-      // «Allunga» opens the shares; one of them writes the new limit for every window.
-      await chatStrip.getByTestId("project-pause-extend").click();
+      // «Allunga» shows its shares at once, no tap to open them; one of them
+      // writes the new limit for every window.
       await expect(chatStrip.getByTestId("project-pause-extend-choices")).toBeVisible();
       await chatStrip.getByTestId("project-pause-extend-40").click();
       await expect(boardStrip).toHaveCount(0, { timeout: 15_000 });

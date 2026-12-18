@@ -22,6 +22,7 @@
  * gate drops stale frames, and a per-key last-synced-JSON guard skips a
  * redundant PUT (or re-apply) of a value we already hold.
  */
+import { routeUiStateFrame } from './uiStateFrames';
 import { getTabId } from '../middleware/syncCrossTab';
 import { subscribeFrames, subscribeLifecycle, subscribeReconnect } from '../../../lib/wsFrameBus';
 import { backoff } from './syncBackoff';
@@ -219,31 +220,7 @@ function applyServerValue(uiKey: string, value: unknown, serverSeq: number, sour
 }
 
 function handleFrame(frame: unknown): void {
-  const f = frame as Record<string, unknown>;
-  if (f.type === 'ui-state:updated') {
-    if (typeof f.key === 'string' && KIND_BY_UI_KEY[f.key] && typeof f.server_seq === 'number') {
-      applyServerValue(f.key, f.value, f.server_seq, f.sourceClientId);
-    }
-    return;
-  }
-  if (f.type === 'ui-state:init') {
-    const data = f.data as Record<string, unknown> | undefined;
-    const meta = f.meta as Record<string, { server_seq?: number }> | undefined;
-    if (!data || !meta) return;
-    for (const uiKey of Object.keys(KIND_BY_UI_KEY)) {
-      const seq = meta[uiKey]?.server_seq;
-      if (uiKey in data && typeof seq === 'number') applyServerValue(uiKey, data[uiKey], seq, undefined);
-    }
-    return;
-  }
-  if (f.type === 'ui-state:patch') {
-    const entries = f.entries as Record<string, { data?: unknown; server_seq?: number }> | undefined;
-    if (!entries) return;
-    for (const uiKey of Object.keys(KIND_BY_UI_KEY)) {
-      const e = entries[uiKey];
-      if (e && typeof e.server_seq === 'number') applyServerValue(uiKey, e.data, e.server_seq, f.sourceClientId);
-    }
-  }
+  routeUiStateFrame(frame, (key) => !!KIND_BY_UI_KEY[key], applyServerValue);
 }
 
 /**

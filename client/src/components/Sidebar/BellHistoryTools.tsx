@@ -37,7 +37,7 @@ function Chip({ on, onClick, label, count, alarm = false, testId, small = false 
       tabIndex={-1}
       aria-pressed={on}
       onClick={onClick}
-      className={`flex items-center gap-1.25 whitespace-nowrap px-2 ${size} rounded-xs border transition-colors ${on ? 'border-primary/40 bg-primary/10 text-primary font-medium' : 'border-black/15 dark:border-white/20 text-app-text-secondary hover:bg-app-hover'}`}
+      className={`flex items-center gap-1.25 whitespace-nowrap px-2 ${size} rounded-xs border transition-colors ${on ? 'border-primary/40 bg-primary/10 text-primary font-medium' : 'border-app-border-strong text-app-text-secondary hover:bg-app-hover'}`}
       data-testid={testId}
       data-count={count}
     >
@@ -91,7 +91,7 @@ export function BellHistoryTools({ filter, onFilter, counts, kind, onKind, kindC
           ))}
         </div>
       )}
-      <label className={`flex items-center gap-1.5 mx-3 my-1.5 px-2 rounded-xs border border-black/15 dark:border-white/20 focus-within:border-primary/60 ${isTouch ? 'h-9' : 'h-6'}`}>
+      <label className={`flex items-center gap-1.5 mx-3 my-1.5 px-2 rounded-xs border border-app-border-strong focus-within:border-primary/60 ${isTouch ? 'h-9' : 'h-6'}`}>
         <Search size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />
         <input
           type="search"

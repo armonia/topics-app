@@ -22,6 +22,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DispatchBrake, PlanUsage, PlanUsageWindow, ProviderHold, UsageWindowKind } from "../../shared/provider-hold";
+import { currentFiveHour } from "../usage/quota-readings";
 import { PLAN_DISPATCH_HOLD_AT, providerHoldKey, readDeclaredReset } from "../../shared/provider-hold";
 import { deviceTimeZone } from "./device-time-zone";
 export type { PlanUsage, ProviderHold, UsageWindowKind };
@@ -139,8 +140,41 @@ export function providerHold(nowMs: number = Date.now(), key: string = DEFAULT_K
  *  question the dispatcher and the automatic classifier actually ask, since
  *  they know provider ids like "claude-code" or "codex", not hold keys. */
 export function isProviderHeld(provider: string, nowMs: number = Date.now()): boolean {
-  const key = providerHoldKey(provider);
-  return key != null && providerHold(nowMs, key) != null;
+  return providerHold(nowMs, runtimeHoldKey(provider)) != null;
+}
+
+/** The hold key of a runtime provider: its plan's key ("claude", "codex"),
+ *  else one of its own for a provider on a plan of its own (muse). Prefixed:
+ *  the metered `claude` SDK provider is not the Claude plan, and a bare name
+ *  would read the plan's hold. */
+function runtimeHoldKey(provider: string): string {
+  return providerHoldKey(provider) ?? `runtime:${provider}`;
+}
+
+/**
+ * HOW LONG A FAILED BILLING HOLDS A PROVIDER. A 402 does not heal by waiting a
+ * few seconds, and nobody publishes when it will: an hour keeps the fallback
+ * and new chats off it, then the next turn sent there is the probe. A turn it
+ * answers lifts the hold at once (`clearRuntimeHold`).
+ */
+export const BILLING_HOLD_MS = 60 * 60_000;
+
+/** Hold `provider` after its API refused a turn for billing (HTTP 402). */
+export function holdForBillingFailure(provider: string, nowMs: number = Date.now()): ProviderHold {
+  return setProviderHold({
+    untilMs: nowMs + BILLING_HOLD_MS,
+    window: "usage_limit",
+    reason: `${provider}: billing failed (HTTP 402)`,
+    provider: runtimeHoldKey(provider),
+  }, nowMs);
+}
+
+/** A turn on `provider` was answered: a billing hold on a provider with a
+ *  plan of its own is gone. Claude and Codex holds have their own readers of
+ *  the plan's windows and are not lifted from here. */
+export function clearRuntimeHold(provider: string): void {
+  if (providerHoldKey(provider) != null) return;
+  clearProviderHold(runtimeHoldKey(provider));
 }
 
 /**
@@ -281,6 +315,17 @@ function live(w: PlanUsageWindow | null, nowMs: number): PlanUsageWindow | null 
 
 /** The reading in force at `nowMs`, or null once both windows have reset. */
 export function planUsage(nowMs: number = Date.now()): PlanUsage | null {
+  const base = memoUsage(nowMs);
+  // The window of the account Topics reads (the quota history, the same
+  // reading `/api/quota-readings` serves) wins when it is newer than the memo.
+  // The memo is fed by turns only: a fleet running on the CLI left it empty
+  // while the account was at 56%, and the early stop never saw it.
+  const hist = currentFiveHour(nowMs);
+  if (!hist || (base?.fiveHour && base.observedAtMs >= hist.observedAtMs)) return base;
+  return { fiveHour: { utilization: hist.utilization, resetsAtMs: hist.resetsAtMs }, sevenDay: base?.sevenDay ?? null, observedAtMs: Math.max(hist.observedAtMs, base?.observedAtMs ?? 0) };
+}
+
+function memoUsage(nowMs: number): PlanUsage | null {
   if (!usage) return null;
   const fiveHour = live(usage.fiveHour, nowMs);
   const sevenDay = live(usage.sevenDay, nowMs);
@@ -370,9 +415,9 @@ let earlyStopLiftedFor: number | null = null;
  * lifted it for this window. The dispatcher, the automatic picker and the
  * chip all ask this, so the three never disagree about the margin.
  */
-export function claudeEarlyStop(nowMs: number = Date.now()): { utilization: number; resetsAtMs: number } | null {
+export function claudeEarlyStop(nowMs: number = Date.now(), atPct: number = PLAN_DISPATCH_HOLD_AT): { utilization: number; resetsAtMs: number } | null {
   const five = planUsage(nowMs)?.fiveHour;
-  if (!five || five.utilization < PLAN_DISPATCH_HOLD_AT || five.resetsAtMs == null || five.resetsAtMs <= nowMs) return null;
+  if (!five || five.utilization < atPct || five.resetsAtMs == null || five.resetsAtMs <= nowMs) return null;
   if (earlyStopLiftedFor === five.resetsAtMs) return null;
   return { utilization: five.utilization, resetsAtMs: five.resetsAtMs };
 }

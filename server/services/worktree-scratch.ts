@@ -23,7 +23,7 @@ import { topicsHome } from "./daemon-state";
 /** Folder under the worktree root that holds every throwaway checkout. */
 export const SCRATCH_FOLDER = "_scratch";
 
-export const SCRATCH_KINDS = ["land", "realign", "integrazione", "node-checks", "node-proofs"] as const;
+export const SCRATCH_KINDS = ["land", "realign", "integrazione", "node-checks", "node-proofs", "native-chat"] as const;
 export type ScratchKind = (typeof SCRATCH_KINDS)[number];
 
 /** The folder one kind of throwaway checkout is made in. `root` defaults to the live worktree root. */

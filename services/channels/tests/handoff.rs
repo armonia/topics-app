@@ -15,8 +15,52 @@ struct Machine {
     os: &'static str,
 }
 
+/// Removes the `jc-handoff-*-<pid>` folders left by earlier runs whose process is gone. Drop cleans up after a test
+/// that ends, even in a panic, but a run killed from outside (a timeout, a cut turn, SIGKILL) never reaches Drop: every
+/// machine in flight at that moment stayed in the temp dir, 100-300 MB each. Runs once per test process.
+fn sweep_dead_runs() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(rest) = name.strip_prefix("jc-handoff-") else { continue };
+            let Some(pid) = rest.rsplit('-').next().and_then(|p| p.parse::<i32>().ok()) else { continue };
+            if pid == std::process::id() as i32 {
+                continue;
+            }
+            // ESRCH = no such process; EPERM means alive under another user, so it stays
+            let gone = unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+            if gone {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    });
+}
+
+/// Removes a folder when it goes out of scope, panic included.
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A service started by a test: killed and reaped when it goes out of scope, so a failed assert never leaves it running
+/// and writing into a folder that the cleanup has just removed.
+struct Running(std::process::Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 impl Machine {
     fn new(tag: &str, os: &'static str) -> Machine {
+        sweep_dead_runs();
         let root = std::env::temp_dir().join(format!("jc-handoff-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/cutover.sh")).unwrap();
@@ -27,9 +71,16 @@ impl Machine {
         // pack and mac-role migrate jobs.json with the script that sits next to tools/ in the repo
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/cron-host-migrate.py"), root.join("repo/scripts/cron-host-migrate.py")).unwrap();
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/principale-manifest.py"), root.join("repo/scripts/principale-manifest.py")).unwrap();
-        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs"] {
+        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs", "guest-policy.mjs", "broker.mjs", "run-client.mjs", "guest-paths.py"] {
             std::fs::copy(format!("{}/tools/{f}", env!("CARGO_MANIFEST_DIR")), root.join("repo/tools").join(f)).unwrap();
         }
+        // the wall's test that `install` runs on the Mac before changing anything: a green stand-in (the real one needs
+        // sandbox-exec; riavvio.rs `install_refuses_when_the_wall_test_is_red` covers the red one), and node from the
+        // PATH of whoever runs the tests, linked where the bare PATH of the script finds it
+        std::fs::write(root.join("repo/tools").join("wall.test.mjs"), "process.exit(0);\n").unwrap();
+        let node = String::from_utf8(Command::new("/bin/sh").args(["-c", "command -v node"]).output().unwrap().stdout).unwrap();
+        assert!(!node.trim().is_empty(), "the install tests need node on the PATH");
+        std::os::unix::fs::symlink(node.trim(), root.join("fakebin/node")).unwrap();
         let new = root.join("repo/target/release/jarvis-channels");
         std::fs::hard_link(BIN, &new).or_else(|_| std::fs::copy(BIN, &new).map(|_| ())).unwrap();
         // stateful: after a stop the service has no pid until a restart; FAKE_NOSTOP simulates a stop that does not work
@@ -234,15 +285,17 @@ fn handoff_pack_stops_first_and_the_origin_cannot_be_restarted_by_mistake() {
 /// keeps the folder.
 #[test]
 fn a_second_service_on_the_same_folder_refuses_to_start() {
+    sweep_dead_runs();
     let home = std::env::temp_dir().join(format!("jc-handoff-lock-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
+    let _cleanup = TempDir(home.clone());
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.json"), "{\"turn\": {\"maxSeconds\": 60}}").unwrap();
     let start = || Command::new(BIN).arg("run").env("JARVIS_CHANNELS_HOME", &home).env("JARVIS_HOST_ROLE", "tutti").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().unwrap();
-    let mut first = start();
+    let first = Running(start());
     // the first holds the lock once instance.lock carries its pid
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    while std::fs::read_to_string(home.join("instance.lock")).unwrap_or_default().trim() != first.id().to_string() {
+    while std::fs::read_to_string(home.join("instance.lock")).unwrap_or_default().trim() != first.0.id().to_string() {
         assert!(std::time::Instant::now() < deadline, "the first service never took the lock");
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
@@ -257,8 +310,7 @@ fn a_second_service_on_the_same_folder_refuses_to_start() {
     }
     let _ = second_child.kill();
     let second = second_child.wait_with_output().unwrap();
-    let _ = first.kill();
-    let _ = first.wait();
+    drop(first);
     let _ = std::fs::remove_dir_all(&home);
     assert_eq!(second.status.code(), Some(75), "{}", String::from_utf8_lossy(&second.stderr));
     assert!(String::from_utf8_lossy(&second.stderr).contains("non parto"));
@@ -1195,4 +1247,62 @@ fn unpack_checks_the_binary_is_fresh_before_placing_anything() {
     Machine::assert_ok(&run_in_home(&mac, &["unpack", back.to_str().unwrap()], &[("JC_UNPACK_OVER", "prova"), ("JC_NEW", new.to_str().unwrap())]));
     assert!(dump(&mac.data().join("whatsapp.db")).contains("dal nodo"));
     assert_eq!(binary_host_role(&mac)["channels"], true);
+}
+
+// ---- the primary lease (primary_lease.rs) ----
+
+/// A service that lost the primary lease exits with a code of its own, and both service managers start it again to wait
+/// for the lease: a code systemd is told not to restart (`RestartPreventExitStatus`) would leave WhatsApp, Discord and
+/// the jobs off until someone restarts it by hand, after an R2 outage or Topics stopped for 5 minutes.
+#[test]
+fn a_service_that_lost_the_lease_is_started_again_by_systemd_and_launchd() {
+    let code = jarvis_channels::primary_lease::LEASE_LOST_EXIT;
+    assert_ne!(code, 0, "a clean exit is not a lost lease");
+    let a = Machine::new("lease-exit-linux", "Linux");
+    Machine::assert_ok(&a.install());
+    let unit = std::fs::read_to_string(a.root.join("home/.config/systemd/user/jarvis-channels.service")).unwrap();
+    assert!(unit.lines().any(|l| l == "Restart=always"), "{unit}");
+    let prevented: Vec<i32> = unit
+        .lines()
+        .filter_map(|l| l.strip_prefix("RestartPreventExitStatus="))
+        .flat_map(|v| v.split_whitespace().filter_map(|c| c.parse().ok()).collect::<Vec<i32>>())
+        .collect();
+    assert!(!prevented.contains(&code), "exit {code} of a lost lease is in RestartPreventExitStatus {prevented:?}: systemd would leave the service off");
+    let m = Machine::new("lease-exit-mac", "Darwin");
+    Machine::assert_ok(&m.install());
+    let plist = m.root.join("home/Library/LaunchAgents/com.jarvis.channels.plist");
+    let out = Command::new("python3").arg("-c").arg("import plistlib,sys; print(repr(plistlib.load(open(sys.argv[1],'rb'))['KeepAlive']))").arg(&plist).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "True", "launchd restarts on any exit only with KeepAlive true");
+}
+
+/// The id of the Topics machine names THIS machine: an archive that carried it would make the other machine read the
+/// lease as this one, and two services with the same id both send.
+#[test]
+fn the_lease_machine_id_does_not_travel_with_the_state() {
+    for (from, to) in [("Linux", "Darwin"), ("Darwin", "Linux")] {
+        let a = Machine::new(&format!("lease-id-{from}-a"), from);
+        let b = Machine::new(&format!("lease-id-{to}-b"), to);
+        a.seed();
+        let env = a.data().join("service.env");
+        let mut text = std::fs::read_to_string(&env).unwrap();
+        text.push_str("TOPICS_PRIMARY_LEASE_MACHINE_ID=machine-a\nTOPICS_PRIMARY_LEASE_BUCKET=lease-bucket\n");
+        std::fs::write(&env, text).unwrap();
+        let archive = a.root.join("state.tar.gz");
+        Machine::assert_ok(&a.run(&["pack", archive.to_str().unwrap()]));
+        b.give_secret();
+        // the target already names itself: unpack keeps that
+        std::fs::create_dir_all(b.data()).unwrap();
+        std::fs::write(b.data().join("service.env"), "TOPICS_PRIMARY_LEASE_MACHINE_ID=machine-b\n").unwrap();
+        Machine::assert_ok(&b.run_env(&["unpack", archive.to_str().unwrap()], &[("JC_ALLOW_HOT_ARCHIVE", "1")]));
+        let got = std::fs::read_to_string(b.data().join("service.env")).unwrap_or_default();
+        let plist = b.root.join("home/Library/LaunchAgents/com.jarvis.channels.plist");
+        let got_plist = if plist.exists() {
+            String::from_utf8_lossy(&Command::new("python3").arg("-c").arg("import plistlib,sys,json; print(json.dumps(plistlib.load(open(sys.argv[1],'rb'))['EnvironmentVariables']))").arg(&plist).output().unwrap().stdout).into_owned()
+        } else {
+            String::new()
+        };
+        assert!(got.contains("TOPICS_PRIMARY_LEASE_BUCKET=lease-bucket"), "{from}->{to}: the rest of the lease settings travel: {got}");
+        assert!(!got.contains("machine-a") && !got_plist.contains("machine-a"), "{from}->{to}: the machine id arrived: {got} {got_plist}");
+        assert!(got.contains("TOPICS_PRIMARY_LEASE_MACHINE_ID=machine-b"), "{from}->{to}: the target lost its own id: {got}");
+    }
 }

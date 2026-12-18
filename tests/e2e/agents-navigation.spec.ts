@@ -75,7 +75,7 @@ async function stage(page: Page) {
   });
   await page.route("**/api/agent-channels", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ titles: { "100": "#operazioni", "101": "#segnalazioni", "39001@g.us": "Famiglia" } }) }));
   await page.route("**/api/agent-channels/places", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ places: { "100": { server: "Armonia" }, "101": { server: "Armonia" }, "100:t1": { server: "Armonia", channel: "operazioni", thread: "Migrazione siti" } } }) }));
-  await page.route("**/api/system/agents-health", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ problems: [{ id: "jobs:j2", sentence: "Un lavoro a orario non ha un agente scritto.", destination: { section: "jobs", agentId: "main" } }], count: 1, types: [] }) }));
+  await page.route("**/api/system/agents-health*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ problems: [{ id: "jobs:j2", sentence: "Un lavoro a orario non ha un agente scritto.", destination: { section: "jobs", agentId: "main" } }], count: 1, types: [] }) }));
   await page.route("**/api/agent-channels/activity", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
     days: 7,
     rows: [{ agent: "main", channel: "discord", handled: 3, failed: 1, quota: 0, merged: 0, lastError: "boom" }],
@@ -153,8 +153,9 @@ test("panoramica degli agenti (AGENTS-01)", async ({ page }, info) => {
   // at 375 px the cards are one column, with no horizontal scroll
   await page.setViewportSize({ width: 375, height: 800 });
   await expect(page.getByTestId("agent-overview-cards")).toBeVisible();
-  const box = await page.getByTestId("agent-overview-cards").boundingBox();
-  expect(box!.width).toBeLessThanOrEqual(375);
+  // Polled: the switch to the phone layout remounts the pane, and a box read
+  // in that frame is null.
+  await expect.poll(async () => (await page.getByTestId("agent-overview-cards").boundingBox())?.width ?? Infinity).toBeLessThanOrEqual(375);
   const overflowX = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflowX).toBeLessThanOrEqual(1);
   await page.screenshot({ path: info.outputPath("agenti-panoramica-375.png") });

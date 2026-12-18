@@ -81,3 +81,25 @@ export function askClassRefusal(
 
 /** The input schema of `human_ask_class` shared by the MCP tools that take a delivery question. */
 export const HUMAN_ASK_CLASS_SCHEMA = { type: "string", enum: [...ASK_CLASSES], description: "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes." } as const;
+
+/**
+ * A question that asks a person for leave to restart the server, the daemon or
+ * a Topics service. The restart is ours and loses nothing, so it is never a
+ * question for a person, whatever class the asker gives it. The match needs a
+ * restart word with no machine or outside target named ("ok to restart with the
+ * variable?" counts); a machine or an outside service (router,
+ * PC) stays a real question.
+ */
+const RESTART_WORD = /\b(riavvi\w*|restart\w*|reboot\w*|relaunch\w*|rilanci\w*)\b/i; // allow-italian: the words agents write, matched by value
+const EXTERNAL_TARGET = /\b(router|modem|pc|computer|mac|macchina|machine|vps|host|switch|nas|firewall|stampante|printer|windows|hetzner|wifi|wi-fi|telefono|phone)\b/i; // allow-italian: the words agents write, matched by value
+
+export const RESTART_ASK_REFUSAL =
+  "restarting the server, the daemon or a Topics service is not a question for a person: it loses nothing. "
+  + "Call POST /__daemon/restart-when-idle (a restart without losses, turns resume) and carry on by yourself.";
+
+/** The refusal for an ask that requests leave to restart Topics, or `null` when it may pass. */
+export function restartAskRefusal(text: unknown): string | null {
+  if (typeof text !== "string" || !RESTART_WORD.test(text)) return null;
+  if (EXTERNAL_TARGET.test(text)) return null;
+  return RESTART_ASK_REFUSAL;
+}

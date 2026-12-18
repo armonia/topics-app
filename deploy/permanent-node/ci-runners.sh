@@ -38,6 +38,9 @@ set -euo pipefail
 pending=0
 N=${N:-4}
 N_LIGHT=${N_LIGHT:-2}
+# Governed runners 1..N_GOVERNED_LIGHT also carry permanent-light (GATE-38); the rest stay for the pn-* bookings only,
+# so a light job can never leave the merge queue without a free runner to book.
+N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
 URL=${URL:-https://github.com/armonia/topics-app}
 PW_VERSION=${PW_VERSION:-1.59.1}
 export DEBIAN_FRONTEND=noninteractive
@@ -159,6 +162,21 @@ exit 0
 EOS
 chmod 755 /usr/local/bin/ci-job-done.sh
 
+# A sparse checkout (changes, placement) leaves core.sparseCheckout=true in the persistent
+# workspace, and the next full checkout finds the repo without package.json (run 48350765246).
+# Before every job: a sparse workspace is wiped, so the checkout starts from scratch.
+cat > /usr/local/bin/ci-job-start.sh <<'EOS'
+#!/bin/bash
+w="${GITHUB_WORKSPACE:-}"
+[ -n "$w" ] && [ -d "$w/.git" ] || exit 0
+if [ "$(git -C "$w" config --get core.sparseCheckout)" = true ] || [ -f "$w/.git/info/sparse-checkout" ]; then
+  echo "ci-job-start: workspace sparse, lo azzero: $w"
+  find "$w" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+fi
+exit 0
+EOS
+chmod 755 /usr/local/bin/ci-job-start.sh
+
 cat > /etc/systemd/system/ci-runner@.service <<'EOS'
 [Unit]
 Description=GitHub runner %i of armonia/topics-app
@@ -171,6 +189,7 @@ Slice=ci.slice
 WorkingDirectory=/srv/runner-%i
 Environment=HOME=/srv/rh-%i
 Environment=SHELL=/bin/bash
+Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/bin/ci-job-start.sh
 Environment=ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/bin/ci-job-done.sh
 ExecStart=/srv/runner-%i/run.sh
 KillMode=control-group
@@ -221,9 +240,17 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
     [ "$i" = 0 ] && /srv/runner-0/bin/installdependencies.sh >/var/log/ci-runner-deps.log 2>&1
     chown -R "$u:ci" "/srv/runner-$i"
     case "$i" in
-      0) l=permanent-prep ;;
+      # permanent-release: the light jobs of a release PR (scripts/light-placement.sh, 09/12).
+      # Every heavy runner carries it, not only 0: on 10/12 five release PRs queued ~45 min
+      # behind node-0 alone while runners 1-4 sat idle (unit, gates and check run one at a time).
+      0) l=permanent-prep,permanent-release ;;
       l*) l=permanent-light ;;
-      *) l=permanent ;;
+      # permanent-overflow: light jobs when the hosted cap is full (scripts/light-placement.sh,
+      # 10/12). Only 1..N: they are governed (in CI_MAX_JOBS, paused by ci-governor), node-0 is not.
+      # Runners registered before carry no such label: node-pool permanent-ci adds it through the
+      # REST API (OVERFLOW_LABEL there), no restart, no job touched.
+      *) l=permanent,permanent-release,permanent-overflow
+         [ "$i" -le "$N_GOVERNED_LIGHT" ] && l=$l,permanent-light ;;
     esac
     # The token goes through the environment (ACTIONS_RUNNER_INPUT_TOKEN), not argv:
     # /proc/<pid>/environ is readable only by that user, a command line by everybody.

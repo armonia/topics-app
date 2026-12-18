@@ -30,7 +30,7 @@ export function ToastStack({ toasts, onDismiss, onAction, dismissLabel }: {
   return (
     <div
       className={clsx(
-        'pointer-events-none fixed inset-x-0 bottom-0 flex flex-col items-center gap-2 px-3 pb-[max(12px,env(safe-area-inset-bottom))]',
+        'pointer-events-none fixed inset-x-0 bottom-0 flex flex-col items-center gap-2 px-3 pb-[max(12px,var(--sab))]',
         'sm:inset-x-auto sm:right-0 sm:items-end sm:px-4 sm:pb-4',
         LAYER_FLOAT,
       )}

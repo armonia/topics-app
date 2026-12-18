@@ -3,7 +3,7 @@
  * week used against the cap in force. One shared reading polled once a minute,
  * started by the first subscriber, stopped with the last (as useProjectQuota).
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { WeeklyBudgetRow, WeeklyBudgetsResponse } from '../../../shared/usage-shapes';
 import { apiFetch } from '../lib/shell/net';
 
@@ -48,6 +48,25 @@ export function useWeeklyBudgets(): WeeklyBudgetRow[] | null {
 export function useWeeklyBudget(path: string | null | undefined): WeeklyBudgetRow | null {
   const all = useWeeklyBudgets();
   return (path && all?.find((r) => r.path === path)) || null;
+}
+
+/**
+ * The folder whose week `sessionKey` spends, when it is not the chat's own: a
+ * card's chat running in an agent home spends its board's week, so its strip
+ * is that project's. Read once per session; null while unknown.
+ */
+export function useSessionBudgetPath(sessionKey: string | null | undefined): string | null {
+  const [path, setPath] = useState<{ key: string; path: string | null } | null>(null);
+  useEffect(() => {
+    if (!sessionKey) return;
+    let live = true;
+    void apiFetch(`/api/usage/weekly-budgets?session=${encodeURIComponent(sessionKey)}`)
+      .then(async (res) => (res.ok ? ((await res.json()) as WeeklyBudgetsResponse).sessionPath ?? null : null))
+      .catch(() => null)
+      .then((p) => { if (live) setPath({ key: sessionKey, path: p }); });
+    return () => { live = false; };
+  }, [sessionKey]);
+  return sessionKey && path?.key === sessionKey ? path.path : null;
 }
 
 /** One of the three answers to the brake; reads again right after. False when the server refused. */

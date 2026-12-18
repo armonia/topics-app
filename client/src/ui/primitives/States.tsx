@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { Component, type ReactNode } from 'react';
 import { CircleAlert } from 'lucide-react';
 import clsx from 'clsx';
 import { Spinner } from './Progress';
+import { Button } from './Button';
 
 /** A grey bar that shimmers where text will be (`.skeleton` in index.css). */
 export function Skeleton({ className }: { className?: string }) {
@@ -36,7 +37,6 @@ export function LoadingState({ title, lines = 3, className }: { title: string; l
  * with a red glyph, one plain line, an optional sentence, the way on, and the
  * technical details in a quiet box for whoever has to report it.
  * `data-error` marks it.
- * @knipignore used by the ui kit and its gallery, outside the production graph
  */
 export function ErrorState({ title, body, action, details, className }: {
   title: string;
@@ -60,4 +60,41 @@ export function ErrorState({ title, body, action, details, className }: {
       )}
     </div>
   );
+}
+
+/**
+ * Catches what a region failed to render (a lazy chunk that did not arrive, a
+ * throw while drawing) and shows ErrorState with a retry instead of a blank
+ * box. `onRetry` lets the caller start the load again (a fresh `lazy()`).
+ */
+export class RetryBoundary extends Component<{
+  title: string;
+  retryLabel: string;
+  onRetry?: () => void;
+  children: ReactNode;
+}, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  private retry = () => {
+    this.props.onRetry?.();
+    this.setState({ error: null });
+  };
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <ErrorState
+        title={this.props.title}
+        details={error.message}
+        action={(
+          <Button variant="primary" onClick={this.retry}>{this.props.retryLabel}</Button>
+        )}
+      />
+    );
+  }
 }

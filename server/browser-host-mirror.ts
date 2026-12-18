@@ -14,7 +14,7 @@
 import type { BrowserService } from "./browser-service";
 import type { BrowserWsMessage } from "../shared/browser-ws-messages";
 import { BrowserWsChunkAssembler, chunkText } from "../shared/browser-ws-chunks";
-import { shouldCompressFrame } from "./lib/ws-compression";
+import { shouldCompressFrame, socketMayCompress } from "./lib/ws-compression";
 import type { DomHostRegistry, HostFrame } from "./lib/native-dom-host";
 import { createHostViewport, type HostViewport } from "./browser-host-viewport";
 import { isDrivingInput } from "./browser-viewport-arbiter";
@@ -84,7 +84,7 @@ export function createHostMirror(deps: HostMirrorDeps) {
 
   const sendText = (ws: MirrorSocket, text: string, type: string, contextId?: string): boolean => {
     try {
-      ws.send(text, shouldCompressFrame({ type, bytes: Buffer.byteLength(text), remote: ws.data.remote === true }));
+      ws.send(text, shouldCompressFrame({ type, bytes: Buffer.byteLength(text), remote: socketMayCompress(ws.data) }));
       return true;
     } catch (err) {
       if (contextId) noteError(contextId, err);

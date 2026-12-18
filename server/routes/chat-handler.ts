@@ -1,4 +1,5 @@
 import type { StreamHandler } from "../providers";
+import { chatIsOpenInAWindow } from "../lib/watched-chat";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onFirstModelEvent } from "../lib/answer-relay";
 import { guardFinalizedTurn } from "../lib/finalized-turn-guard";
@@ -17,11 +18,12 @@ import { buildContextUpdate } from "../usage/usage-update";
 import { recordSessionContext } from "../db/session-context";
 import { parseCodexUsageLimit } from "../providers/codex/usage-limit";
 import { parseClaudeUsageLimit } from "../providers/claude/usage-limit";
-import { holdUntilLabel, isProviderHeld, setProviderHold } from "../lib/provider-hold";
+import { clearRuntimeHold, holdForBillingFailure, holdUntilLabel, isProviderHeld, setProviderHold } from "../lib/provider-hold";
 import { registeredProviders } from "../providers";
-import { applyUsageFallback, fallbackNotice } from "../providers/usage-fallback";
+import { applyUsageFallback, fallbackNotice, isBillingFailedError } from "../providers/usage-fallback";
 import { providerHoldKey } from "../../shared/provider-hold";
 import { rememberCodexHoldLogin } from "../lib/codex-login-watch";
+import { nudgeResumeSoon } from "../lib/resume-sweep-clock";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { failedToolText } from "../lib/tool-finalize-status";
 
@@ -400,6 +402,17 @@ export function createStreamHandler(turn: ChatTurnScope): void {
     },
 
     onUserInputRequired: (toolCallId, _toolName, schema) => {
+      // A turn a machine wake opened has nobody in front of it: no panel, the
+      // ask-user route refuses the call and the model gets that back as the
+      // tool's result. One place for the three runtimes that fire this.
+      // Unless a window has this chat open right now: then the panel is shown, the
+      // ask-user route still refuses (the turn ends) and the click comes back as a
+      // message of its own (`lib/watched-chat.ts`). The director chat never asks.
+      const own = ownStream();
+      if (own?.unattended) {
+        if (globalOrchestrator || !chatIsOpenInAWindow(ctx.wsClients, matchedTopic?.id)) return;
+        (own.keptPanels ??= new Set()).add(toolCallId);
+      }
       // A tool paused the stream to ask the user a question. The
       // detector in `server/providers/ask-user-detector.ts` already
       // validated the shape; here we just (1) mutate the on-disk
@@ -506,6 +519,11 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       if (isError) result = failedToolText(result, toolName);
 
       const endedAt = priorToolTimes(toolCallId).endedAt ?? Date.now();
+      // The refusal of a panel kept on screen is not its answer: the row stays open.
+      if (ownStream()?.keptPanels?.delete(toolCallId)) {
+        settleTrackedTool(toolCallId);
+        return;
+      }
       if (isError) {
         // Pass result as the error so updateToolCallResult sets status='error'
         // and the row renders red ✗ + error body. The Claude SDK puts the
@@ -763,6 +781,8 @@ export function createStreamHandler(turn: ChatTurnScope): void {
         }
         turn.captureProviderUsage(message);
       }
+      // The provider answered: a billing hold on it is over.
+      clearRuntimeHold(turn.topicProvider.name);
       void finalizeStream("done", undefined, message?.turnEnd).catch(warnIfBusy(`finalize (done) of ${sessionKey}`));
     },
 
@@ -788,6 +808,13 @@ export function createStreamHandler(turn: ChatTurnScope): void {
           console.warn(`[StreamWS] Claude usage limit recorded for ${sessionKey}: resumes at ${holdUntilLabel({ untilMs: limit.untilMs })}`);
         }
       }
+      // A failed billing (HTTP 402) is that provider's wall: hold it, so the
+      // fallback below, the default pick and new chats skip it until the hold
+      // ends or a turn there is answered.
+      if (isBillingFailedError(error)) {
+        const hold = holdForBillingFailure(turn.topicProvider.name);
+        console.warn(`[StreamWS] ${sessionKey}: billing failed on ${turn.topicProvider.name}, provider held until ${holdUntilLabel(hold)}`);
+      }
       // A spent plan, usage window or credit balance is not transient: pin the
       // chat to the next provider that can answer now. The resume sweep resends
       // the unanswered message there, and the chat says which provider took over.
@@ -808,6 +835,9 @@ export function createStreamHandler(turn: ChatTurnScope): void {
           // after the cut would read as an answer and the sweep would not resend.
           fallbackNote = fallbackNotice(from, next);
           console.warn(`[StreamWS] ${sessionKey}: usage exhausted on ${from}, chat moved to ${next}`);
+          // Resend the unanswered message on the new provider within seconds,
+          // not at the next periodic sweep: the turn is rerouted, not dropped.
+          nudgeResumeSoon();
         }
       }
       // Il turno e' fallito: il preambolo marcato come consegnato potrebbe

@@ -1,5 +1,314 @@
 [
   {
+    "version": "2.5.151",
+    "date": "2026-12-17",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "una copia del DB non pulisce worktree, ref e cartelle del principale vero (#3805)",
+          "scope": "quiete"
+        }
+      ],
+      "perf": [
+        {
+          "text": "lista della board senza scorrere ogni commento né ogni card chiusa (#3798)",
+          "scope": "board"
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.148",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il sonno del Mac non conta come server irraggiungibile (#3776)",
+          "scope": "mcp"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.144",
+    "date": "2026-12-16",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "congela il baseline delle dipendenze dopo la correzione di semver (#3731)",
+          "scope": null
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.130",
+    "date": "2026-12-15",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "late-scan-past-cap scales the bridge stall forgiveness with the shrunk ack windows (#3592)",
+          "scope": "ci"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.126",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "un'azione automatica non firma più come persona (#3596)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.122",
+    "date": "2026-12-14",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il test del recupero dopo il riavvio aspetta la fine della lettura, non un tick fortunato (#3519)",
+          "scope": "attention"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.116",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "make the stale-lock reap atomic against other reapers, with regression tests (#3371)",
+          "scope": "gate-slot"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.113",
+    "date": "2026-12-13",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il pannello della domanda resta visibile se la chat è aperta in una finestra (#3368)",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.92",
+    "date": "2026-12-11",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "la ripresa dopo il budget dei tool eredita il marchio del turno tagliato",
+          "scope": "chat"
+        },
+        {
+          "text": "tre falle del marchio unattended trovate in revisione",
+          "scope": "chat"
+        },
+        {
+          "text": "la ripresa dopo il budget si riconosce dal marchio, non dalle parole",
+          "scope": "chat"
+        },
+        {
+          "text": "la copia di una sonda gratuita entra nella catena dei reinvii",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.91",
+    "date": "2026-12-11",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "il tetto dell'attach non cresce alla finestra di silenzio, late-scan non scambia un runner carico per un daemon morto",
+          "scope": "ci"
+        },
+        {
+          "text": "il watchdog nasce prima del trap su TERM, e un leader già finito non fa fallire il lancio",
+          "scope": "processes"
+        },
+        {
+          "text": "il commento sul tetto in una riga, ai-bridge-client resta sotto le 800 righe",
+          "scope": "ci"
+        },
+        {
+          "text": "un'uscita della CLI arrivata prima del rewind chiude il turno dopo il rewind, non a metà",
+          "scope": "chat"
+        },
+        {
+          "text": "la chiusura dopo la coda aspetta anche un rewind partito mentre la coda era in volo",
+          "scope": "chat"
+        },
+        {
+          "text": "lo scroll non stringe più le righe sotto il dito",
+          "scope": "mobile"
+        },
+        {
+          "text": "il long-press si annulla solo se scorre il contenitore della riga",
+          "scope": "mobile"
+        },
+        {
+          "text": "green the two-speed CI branch (types, inherit-verdict needs, blindspot list)",
+          "scope": "ci"
+        },
+        {
+          "text": "portable link rename on Linux CI, git env in release tests, detached deploy spawn allowed",
+          "scope": "release"
+        },
+        {
+          "text": "superseded runs cancel themselves, inherited green is untested, late marks settle, skips judged per job",
+          "scope": "ci"
+        },
+        {
+          "text": "inherited verdict covers every blocking job, proven tip is green, late marks read the tip's own verdict",
+          "scope": "ci"
+        },
+        {
+          "text": "la finestra dell'app segue il bundle della release, niente più «Build più recente pronta» fisso (#3029)",
+          "scope": "release"
+        },
+        {
+          "text": "conditional gh api GETs with ETag so unchanged CI polls cost no REST quota",
+          "scope": "ci-evidence"
+        },
+        {
+          "text": "identify the bridge by its own socket, not the first pid lsof lists",
+          "scope": "pty-bridge"
+        },
+        {
+          "text": "un solo tokenizer della shell, offload-strip riusa quello del server (#3063)",
+          "scope": "offload"
+        },
+        {
+          "text": "il bundle della finestra segue anche lo switch, non solo il controllo al riavvio (#3036)",
+          "scope": "release"
+        },
+        {
+          "text": "safe-area source exempts only the --sat/--sab/--sal/--sar definitions, and scans all of client/",
+          "scope": "gate"
+        },
+        {
+          "text": "un turno aperto da un risveglio automatico non mette domande a schermo (#3084)",
+          "scope": "chat"
+        },
+        {
+          "text": "niente snapshot ps in /tmp quando TMPDIR manca",
+          "scope": "command-process"
+        },
+        {
+          "text": "un turno senza nessuno davanti non aspetta una persona in nessuna forma",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.90",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "angoli della fila concentrici al vero raggio dell'iPhone, tasti del titolo interi, compositore appoggiato alla fila",
+          "scope": "mobile"
+        },
+        {
+          "text": "375x812 torna alla stima, è anche un Pro con lo zoom dello schermo",
+          "scope": "mobile"
+        },
+        {
+          "text": "la riga in attesa cresce col contenuto a ogni larghezza, non sotto un breakpoint",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.88",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "finestra progetto senza tabbar e con comandi da dito, fila in basso a un passo anche dal fondo",
+          "scope": "mobile"
+        },
+        {
+          "text": "un feedback che dice già come deve apparire va in todo, non si richiede il gusto",
+          "scope": "triage"
+        },
+        {
+          "text": "lo shard della CI non arriva più ai test che collaudano il runner",
+          "scope": "ci"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.87",
+    "date": "2026-12-09",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "header di una misura sola e dello stesso colore della safe area, fila in basso a un passo dai bordi",
+          "scope": "mobile"
+        },
+        {
+          "text": "commenti in inglese e niente px grezzi nella fila",
+          "scope": "mobile"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.86",
+    "date": "2026-12-08",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "una chat di progetto si apre anche con la board davanti, badge della campanella intero",
+          "scope": "mobile"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.80",
     "date": "2026-12-07",
     "sections": {

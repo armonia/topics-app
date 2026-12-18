@@ -43,7 +43,7 @@
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Pencil, Plus } from 'lucide-react';
+import { Check, Plus, SquarePen, SquarePlus } from 'lucide-react';
 import { useClaudeSkipPermissions } from '../../hooks/useClaudePrefs';
 import { useMobile } from '../../hooks/useMobile';
 import { useDismissable } from '../../hooks/useDismissable';
@@ -54,7 +54,7 @@ import { type PaneScope } from '../../state/pane/adapters';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER } from '../../lib/modalStyles';
 import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
-import { BAR_LABEL_TOP, GLYPH_KBD_PADDING, RAISED_CONTROL, ROW_ACTION_BOX, TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
+import { BAR_GLYPH, BAR_LABEL_TOP, GLYPH_KBD_PADDING, RAISED_CONTROL, ROW_ACTION_BOX, TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { Menu } from './Menu';
 import { LiveTerminalsLevel } from './LiveTerminalsLevel';
 import { loadSettings } from '../../lib/settings';
@@ -185,7 +185,7 @@ export function PaneAddMenuItems({
                   aria-hidden="true"
                   className={`w-3 h-3 rounded border flex items-center justify-center ${
                     claudeSkipPermissions
-                      ? 'bg-[#D97757] border-[#D97757] text-white'
+                      ? 'bg-brand-claude border-brand-claude text-on-primary'
                       : 'border-app-border'
                   }`}
                 >
@@ -426,7 +426,8 @@ export function PaneAddMenu({
   // quello di WhatsApp, mi sembra più piccolo». In una scatola da 28 un glifo
   // da 14 occupa metà larghezza e legge come mezzo comando; 16 la riempie
   // senza toccarne i bordi. Col dito la scatola è 36, quindi il glifo sale a 20.
-  const triggerIconSize = triggerVariant === 'bar' ? 22 : isMobile ? 20 : 16;
+  // The bar variant draws its own glyph at BAR_GLYPH, so it never reads this.
+  const triggerIconSize = isMobile ? 20 : 16;
 
   const menuItems = (
     <PaneAddMenuItems
@@ -464,7 +465,8 @@ export function PaneAddMenu({
             The other variants are as tall as their content. */}
         {triggerVariant === 'bar' ? (
           <>
-            {quickChat ? <Pencil size={triggerIconSize} aria-hidden="true" /> : <Plus size={triggerIconSize} aria-hidden="true" />}
+            {/* The row's glyph measure (BAR_GLYPH): the boxed pen and plus, so their ink matches the other four doors. */}
+            {quickChat ? <SquarePen {...BAR_GLYPH} aria-hidden="true" /> : <SquarePlus {...BAR_GLYPH} aria-hidden="true" />}
             {triggerLabel && <span className="pointer-events-none absolute inset-x-0 text-center text-mini font-medium leading-none" style={{ top: BAR_LABEL_TOP }}>{triggerLabel}</span>}
           </>
         ) : (
@@ -492,6 +494,11 @@ export function PaneAddMenu({
         minWidth={150}
         testId="pane-add-menu"
         ariaLabel="New"
+        // From the bottom bar it is one of the doors: the same sheet as
+        // Search and Waiting (`DoorSheet`). Elsewhere it stays a menu.
+        sheet={triggerVariant === 'bar' ? 'door' : 'fit'}
+        sheetTitle={triggerVariant === 'bar' ? (triggerLabel ?? triggerTitle) : undefined}
+        closeLabel={t('common.close')}
       >
         <PaneAddMenuItems
           scope={scope}

@@ -29,6 +29,7 @@ import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/clie
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { canonicalPaneSnapshot, projectPanesKeyRenames, type UiStateKeyRename } from "../lib/canonical-pane-state";
 import { PROJECT_PANES_PREFIX } from "../../shared/project-keys";
+import { dropArchivedBrowserPanesInDb } from "../services/ui-state-orphan-cleanup";
 
 type UiStateMeta = { payload_version: number; server_seq: number };
 type UiStateEnvelope = { data: Record<string, unknown>; meta: Record<string, UiStateMeta> };
@@ -236,7 +237,28 @@ export function dropVanishedProjectPanes(payload: unknown, key?: string): unknow
     }
     return o;
   };
-  return rewrite(payload);
+  // Close markers are NOT remapped: a tombstone on the old id renamed onto the
+  // real id would close the real project on every client.
+  const src = payload as Record<string, unknown>;
+  const out = rewrite(payload) as Record<string, unknown>;
+  for (const k of ["tombstones", "tombstoneSeqs", "tombstoneArchived"]) {
+    const v = src[k];
+    if (v && typeof v === "object" && !Array.isArray(v)) out[k] = { ...(v as Record<string, unknown>) };
+  }
+  // The old id must also be CLOSED, not just renamed. Clients merge by union:
+  // a client still holding the old pane sees the server snapshot without it,
+  // keeps it as local-only and pushes it back, the server remaps it again, and
+  // the two never converge (the desktop sidebar showed `Projects/trading-lab`
+  // next to `Projects/Personale/trading-lab`, which the phone never had). A
+  // legacy tombstone (bare timestamp, no seq) always wins the client merge.
+  const tombstones = out.tombstones;
+  if (tombstones && typeof tombstones === "object" && !Array.isArray(tombstones)) {
+    const now = Date.now();
+    for (const oldId of idMap.keys()) {
+      if (oldId.startsWith(PREFIX)) (tombstones as Record<string, unknown>)[oldId] = now;
+    }
+  }
+  return out;
 }
 
 export function stripDeviceLocalFields(payload: unknown, key?: string): unknown {
@@ -475,7 +497,9 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
       }
 
       // Defense-in-depth: strip device-local scrollOffset before persistence.
-      const sanitized = dropVanishedProjectPanes(stripDeviceLocalFields(body, key), key);
+      // An archived chat's browser tab never re-enters, whatever an old window
+      // still keeps in its local storage (TOPIC-PURGE-01).
+      const sanitized = dropArchivedBrowserPanesInDb(db, dropVanishedProjectPanes(stripDeviceLocalFields(body, key), key));
       const value = JSON.stringify(sanitized);
 
       const refused = refusedProjectToken(req, value);
@@ -586,7 +610,7 @@ export function createUiStateRouter(ctx: AppContext, opts?: UiStateRouterOptions
       const cleaned: Record<string, { sanitized: unknown; serialized: string }> = {};
       let totalSize = 0;
       for (const [k, v] of Object.entries(body)) {
-        const sanitized = stripDeviceLocalFields(v, k);
+        const sanitized = dropArchivedBrowserPanesInDb(db, stripDeviceLocalFields(v, k));
         const serialized = JSON.stringify(sanitized);
         if (serialized.length > MAX_UI_STATE_BYTES) {
           return json({ error: `Payload for key "${k}" exceeds ${MAX_UI_STATE_BYTES} bytes`, limit: MAX_UI_STATE_BYTES, size: serialized.length, key: k }, 413);

@@ -246,13 +246,24 @@ interface BuildSidebarItemsOpts {
   /** Chats closed inside a project window, kept under their project as
    *  closed rows (`closedProjectChatIds` in lib/closedRows.ts). */
   closedProjectChatIds?: ReadonlySet<string>;
+  /** Linked git worktree path -> the registered project it belongs to (the
+   *  repo's main checkout, from `git rev-parse --git-common-dir`). A topic whose
+   *  `projectPath` is a key here is grouped under the value instead of seeding
+   *  a duplicate project row. Default empty: paths are taken as they are. */
+  worktreeRoots?: Readonly<Record<string, string>>;
 }
 
 export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // The agents' sessions (Jarvis, Visione…) live under the «Agenti» row only,
   // open tab or not: the normal list never shows them.
   const agentIds = agentTopicIds(opts.topics);
-  const topics = agentIds.size === 0 ? opts.topics : Object.fromEntries(Object.entries(opts.topics).filter(([id]) => !agentIds.has(id)));
+  const visibleTopics = agentIds.size === 0 ? opts.topics : Object.fromEntries(Object.entries(opts.topics).filter(([id]) => !agentIds.has(id)));
+  const worktreeRoots = opts.worktreeRoots ?? {};
+  // A topic living in a linked worktree is grouped under its registered project.
+  const topics = Object.keys(worktreeRoots).length === 0 ? visibleTopics : Object.fromEntries(Object.entries(visibleTopics).map(([id, t]) => {
+    const root = t.projectPath ? worktreeRoots[t.projectPath] : undefined;
+    return [id, root ? { ...t, projectPath: root } : t];
+  }));
   const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentIds.size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
@@ -374,15 +385,18 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   }
   const terminalIds = new Set(terminalSessions.map((ts) => ts.id));
   const chatChildrenByParent = new Map<string, Topic[]>();
+  // A chat nests under the chat that spawned it, or the one a person (or an
+  // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
+  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy;
   for (const t of Object.values(topics)) {
-    const parent = t.subagentOf;
+    const parent = nestParentOf(t);
     if (!parent || parent === t.sessionKey) continue;
     if (!topicBySessionKey.has(parent) && !terminalIds.has(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
     chatChildrenByParent.set(parent, arr);
   }
-  const isNestedChat = (t: Topic) => !!t.subagentOf && chatChildrenByParent.get(t.subagentOf)?.includes(t) === true;
+  const isNestedChat = (t: Topic) => { const p = nestParentOf(t); return !!p && chatChildrenByParent.get(p)?.includes(t) === true; };
 
   for (const t of Object.values(topics)) {
     if (isNestedChat(t)) continue;
@@ -557,7 +571,10 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       // window (detachedTopicIds) is the fifth; a live sub-agent is the sixth —
       // same `||` escape pattern.
       // Closed inside the window and not archived: a closed row (lib/closedRows.ts).
-      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && !!opts.closedProjectChatIds?.has(t.id);
+      // A chat created for the person (`listed`: a hand-off, a topic opened with
+      // its first message) is a closed row too while nothing holds it open, so
+      // work started on their behalf shows up without opening it by hand.
+      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && (!!opts.closedProjectChatIds?.has(t.id) || !!t.listed);
       if (!t.archived && !hasInternalTab && !hasTopLevelTab && notificationCount === 0 && !pinnedIds.has(t.id) && !detachedTopicIds.has(t.id) && !subAgentsHold && !chatClosed) continue;
       // Sfissandola, resta qualcosa a tenerla su? Per una chat ARCHIVIATA no,
       // qualunque cosa abbia aperta: la taglia il filtro qui sopra (`:413`),

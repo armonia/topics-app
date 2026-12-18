@@ -6,7 +6,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { cargoTargetDir, cargoTargetEnv, createAgentWorktree, resolveAgentProject, worktreeCargoEnv, type AgentWorktreeDeps } from "./worktree-for-agent";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { cargoTargetDir, cargoTargetEnv, createAgentWorktree, reviveAgentWorktree, resolveAgentProject, worktreeCargoEnv, type AgentWorktreeDeps } from "./worktree-for-agent";
 
 function fakeDeps(over: Partial<AgentWorktreeDeps> = {}) {
   const calls: { create: unknown[]; awaited: unknown[]; warned: string[] } = { create: [], awaited: [], warned: [] };
@@ -133,5 +137,60 @@ describe("CARGO_TARGET_DIR: one Rust build directory per project", () => {
 
   test("per-worktree mode in the settings turns the injection off", () => {
     expect(worktreeCargoEnv(dbWith("/wt/acme/kind-tower"), "topic:t1", { ...opts, mode: "per-worktree" })).toEqual({});
+  });
+});
+
+describe("reviveAgentWorktree", () => {
+  function repo() {
+    const root = mkdtempSync(join(tmpdir(), "revive-"));
+    const run = (cwd: string, ...args: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, env: gitEnv(), stdout: "pipe", stderr: "pipe" });
+      if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return r.stdout.toString();
+    };
+    const origin = join(root, "origin.git"), main = join(root, "repo");
+    run(root, "init", "-q", "--bare", "-b", "main", origin);
+    run(root, "clone", "-q", origin, main);
+    run(main, "config", "user.email", "t@t"); run(main, "config", "user.name", "t");
+    writeFileSync(join(main, "f.txt"), "base\n"); run(main, "add", "."); run(main, "commit", "-qm", "base");
+    run(main, "push", "-q", "origin", "HEAD:main");
+    run(main, "checkout", "-q", "-b", "topics/prev");
+    writeFileSync(join(main, "f.txt"), "card\n"); run(main, "commit", "-qam", "card");
+    run(main, "checkout", "-q", "main");
+    return { root, main, run, join, writeFileSync, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  }
+  function deps(g: ReturnType<typeof repo>): AgentWorktreeDeps {
+    const dir = g.join(g.root, "wt");
+    return {
+      projectPath: () => g.main,
+      create: async (input) => { g.run(g.main, "worktree", "add", "-q", dir, input.resumeBranch!); return { id: "w1", absPath: dir }; },
+      awaitMaterialisation: async (id) => ({ id, status: "ready", absPath: dir }),
+    };
+  }
+
+  test("a conflicting merge of origin/main is aborted, checked, and the files returned", async () => {
+    const g = repo();
+    try {
+      g.writeFileSync(g.join(g.main, "f.txt"), "main moved\n");
+      g.run(g.main, "commit", "-qam", "main moved"); g.run(g.main, "push", "-q", "origin", "main");
+      g.run(g.main, "fetch", "-q", "origin");
+      const r = await reviveAgentWorktree(deps(g), "p", "topics/prev", 1000, { baseBranch: "main" });
+      expect(r).toEqual({ worktreeId: "w1", mergeConflict: ["f.txt"] });
+      const wt = g.join(g.root, "wt");
+      expect(Bun.spawnSync(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: wt, env: gitEnv() }).exitCode).not.toBe(0);
+      expect(g.run(wt, "log", "-1", "--format=%s").trim()).toBe("card");
+    } finally { g.cleanup(); }
+  });
+
+  test("a clean merge brings origin/main in, no conflict reported", async () => {
+    const g = repo();
+    try {
+      g.writeFileSync(g.join(g.main, "other.txt"), "x\n");
+      g.run(g.main, "add", "."); g.run(g.main, "commit", "-qm", "other"); g.run(g.main, "push", "-q", "origin", "main");
+      g.run(g.main, "fetch", "-q", "origin");
+      const r = await reviveAgentWorktree(deps(g), "p", "topics/prev", 1000, { baseBranch: "main" });
+      expect(r.mergeConflict).toEqual([]);
+      expect(Bun.spawnSync(["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: g.join(g.root, "wt"), env: gitEnv() }).exitCode).toBe(0);
+    } finally { g.cleanup(); }
   });
 });

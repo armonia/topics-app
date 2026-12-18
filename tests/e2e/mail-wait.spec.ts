@@ -10,6 +10,7 @@
  * out of the fake list). Cards and chats are real. The video is the proof of the behaviour (`video: "on"`),
  * axe the proof of the accessibility, the photos at 375, 768 and 1440 px the proof the eye judges.
  */
+import { inboxBell } from "./helpers/phone-home-tools";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Locator, type Page } from "@playwright/test";
@@ -23,6 +24,7 @@ import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 test.use({ video: "on" });
@@ -123,17 +125,7 @@ async function openProjectBoard(page: Page) {
   await expect(btn).toBeVisible({ timeout: 10000 });
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = (await triggers.count()) - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) { opened = true; break; }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -147,7 +139,7 @@ async function openCardDrawer(page: Page): Promise<Locator> {
 }
 
 async function openBellPanel(page: Page): Promise<Locator> {
-  await page.getByTestId("inbox-button").click();
+  await (await inboxBell(page)).click();
   await expect(page.getByTestId("inbox-tab-now")).toHaveAttribute("aria-selected", "true");
   const list = page.getByTestId("inbox-panel").getByTestId("mail-waits-list");
   await expect(list).toBeVisible({ timeout: 10000 });
@@ -290,7 +282,7 @@ test.describe("Attesa di una mail: si vede (P6)", () => {
         const fake = await fakeMailWaits(page, state);
         await resetPaneStore(page.request, [chatId]);
         await goToApp(page);
-        await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 15000 });
+        await expect(await inboxBell(page)).toBeVisible({ timeout: 15000 });
 
         const list = await openBellPanel(page);
         await expect(list).toContainText("Attese di una mail");

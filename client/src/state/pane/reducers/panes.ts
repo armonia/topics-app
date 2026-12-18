@@ -11,16 +11,19 @@ import { sanitizeSnapshot, KNOWN_PANE_TYPES } from './sanitizeSnapshot';
  * Older-write guard: only advance closedAt (a stale re-close must not shadow a
  * newer reopen that already cleared it in the same merge window).
  */
-function recordTombstone(state: PaneState, id: string, closedAt: number, closedSeq: number): void {
+function recordTombstone(state: PaneState, id: string, closedAt: number, closedSeq: number, archivedAt?: number): void {
   if (!state.tombstones) state.tombstones = {};
   const prev = state.tombstones[id];
+  const archived = Math.max(archivedAt ?? 0, prev?.archivedAt ?? 0) || undefined;
   // Guardia sulla scrittura vecchia: avanza solo. Si confronta su `seq` quando
   // entrambi ce l'hanno — è la grandezza che ordina fra dispositivi — e si
   // ricade sull'orologio solo quando uno dei due è un marcatore legacy.
   if (prev === undefined) {
-    state.tombstones[id] = { at: closedAt, seq: closedSeq };
+    state.tombstones[id] = { at: closedAt, seq: closedSeq, ...(archived ? { archivedAt: archived } : {}) };
   } else if ((prev.seq > 0 && closedSeq > 0) ? (closedSeq > prev.seq) : (closedAt > prev.at)) {
-    state.tombstones[id] = { at: closedAt, seq: Math.max(closedSeq, prev.seq) };
+    state.tombstones[id] = { at: closedAt, seq: Math.max(closedSeq, prev.seq), ...(archived ? { archivedAt: archived } : {}) };
+  } else if (archived && archived !== prev.archivedAt) {
+    state.tombstones[id] = { ...prev, archivedAt: archived };
   }
   capTombstones(state);
 }
@@ -52,6 +55,18 @@ function clearTombstone(state: PaneState, id: string): void {
  */
 function retractStaleMarker(state: PaneState, id: string): void {
   clearTombstone(state, id);
+  for (let i = state.closedStack.length - 1; i >= 0; i--) {
+    if (state.closedStack[i].id === id) state.closedStack.splice(i, 1);
+  }
+}
+
+/**
+ * Removes EVERY closed record of a pane, not just the first. The sidebar shows
+ * one closed row per pane id, so a second record of the same tab (closed,
+ * reopened, closed again) kept the row alive after «Archivia»: it looked like
+ * a tab that could not be closed (10/12, task browsers and media pages).
+ */
+function dropClosedRecords(state: PaneState, id: string): void {
   for (let i = state.closedStack.length - 1; i >= 0; i--) {
     if (state.closedStack[i].id === id) state.closedStack.splice(i, 1);
   }
@@ -284,6 +299,7 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
         // dispatcher to increment a second time, burning one seq per close.
         seq: state.lastSeq + 1,
       };
+      dropClosedRecords(state, id);
       state.closedStack.push(record);
       while (state.closedStack.length > CLOSED_STACK_MAX) state.closedStack.shift(); // FIFO
       // Durable tombstone (survives the FIFO eviction above).
@@ -310,6 +326,7 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // must not leak cross-device) and let the reducer own seq + bound.
       const { record } = action.payload;
       const { scrollOffset: _srcScroll, ...paneWithoutScroll } = record.pane;
+      dropClosedRecords(state, record.id);
       state.closedStack.push({
         ...record,
         pane: paneWithoutScroll,
@@ -491,6 +508,10 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // — retracted after the marker merges below, so the dead marker neither
       // survives locally nor rides our next PUT back to the peers.
       const staleMarkerIds: string[] = [];
+      // Set when the merged result holds shared state the incoming snapshot
+      // lacks (a local-only pane kept by the union, or an incoming pane our
+      // tombstone stripped). See the localSeq bump at the end of this case.
+      let reconcileOwed = false;
       {
         const incomingIds = new Set(Object.keys(clean.panes ?? {}));
         for (const [id, pane] of Object.entries(state.panes)) {
@@ -611,9 +632,16 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
           // `seq: 0` — cioe' «decide il marcatore».
           const mark = toTombstoneMark(raw);
           if (!mark) continue;
-          recordTombstone(state, id, mark.at, mark.seq);
+          recordTombstone(state, id, mark.at, mark.seq, mark.archivedAt);
         }
       }
+      // An ARCHIVED closed row travels as a tombstone carrying an explicit
+      // `archivedAt` (written only by an archive, never by a plain close). Any record the mark outdates is dropped, on this client and on
+      // every peer that still carries it, so the row cannot be sent back.
+      state.closedStack = state.closedStack.filter((r) => {
+        const archivedAt = state.tombstones?.[r.id]?.archivedAt;
+        return !(archivedAt && (r.closedAt ?? 0) <= archivedAt);
+      });
       // Bidirectional tombstone strip. The `remoteClosedIds` filter above only
       // drops a LOCAL pane the REMOTE closed; it does nothing about the reverse
       // — a stale snapshot (older cross-tab write, a warm-boot localStorage
@@ -675,6 +703,9 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
               continue;
             }
             delete state.panes[id];
+            // The incoming snapshot still lists a pane this client closed:
+            // the server is behind us, so we owe it our close.
+            reconcileOwed = true;
           }
           for (const [gid, group] of Object.entries(state.groups)) {
             const kept = group.paneIds.filter((id) => !tombstonedIds.has(id));
@@ -766,6 +797,14 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // future hydrates; lastSeq keeps the local dispatch counter ahead of
       // everything the store has seen so outbound PUTs stay fresh (store.ts
       // clamps `_seq` to this after the reducer returns).
+      // Push the union back. A hydrate never moves `localSeq` (store.ts), so
+      // without this the merged state stayed on this device only: a peer's
+      // stale PUT dropped our just-opened project, we kept it locally, and the
+      // server (and every other device) never saw it again until some
+      // unrelated local edit happened. That is how the desktop app and the PWA
+      // ended up with different sidebars. Converges: the peer that receives
+      // our push already holds everything in it, so it owes nothing back.
+      if (reconcileOwed || Object.keys(localKeptPanes).length > 0) state.localSeq += 1;
       state.lastServerSeq = Math.max(state.lastServerSeq, clean.server_seq);
       if (typeof clean.lastSeq === 'number') {
         state.lastSeq = Math.max(state.lastSeq, clean.lastSeq);
@@ -776,9 +815,18 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
       // Selective removal from the closedStack. Timer cancellation lives in
       // the adapter (see useClosedTabs.removeClosedTab) so the reducer stays
       // pure — cleanupTimers is module-level state, not Immer state.
-      const { id } = action.payload;
-      const idx = state.closedStack.findIndex((r) => r.id === id);
-      if (idx >= 0) state.closedStack.splice(idx, 1);
+      const { id, archive } = action.payload;
+      dropClosedRecords(state, id);
+      // An ARCHIVE (the person forgets a closed row) keeps the tombstone and
+      // bumps it past the record's `closedAt` (clock and seq): that is the wire
+      // signal, read by HYDRATE, that every peer must drop the record too.
+      if (archive) {
+        const prev = state.tombstones?.[id];
+        if (!state.tombstones) state.tombstones = {};
+        const now = Date.now();
+        recordTombstone(state, id, Math.max(now, (prev?.at ?? 0) + 1), Math.max(state.lastSeq + 1, (prev?.seq ?? 0) + 1), now);
+        break;
+      }
       // removeClosedTab fires on REOPEN (the record is consumed as the tab
       // comes back), so retract the durable tombstone too — else the reopened
       // pane would be stripped on the next union.

@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import fs from 'fs'
 import { execSync } from 'node:child_process'
+import { virtuosoLastRowGrowth } from './virtuosoLastRowGrowth'
 
 // Plugin: swap icons/manifest to dev versions in dev mode only
 function devIconPlugin(): Plugin {
@@ -151,6 +152,11 @@ const __buildSha = (() => {
 })();
 
 const __appVersion = (() => {
+  // Screenshot tests pin the number (.github/workflows/visual.yml): the real one
+  // rises on every release and would break every baseline that shows it.
+  // Release builds never set this variable.
+  const pinned = (process.env.TOPICS_PINNED_APP_VERSION ?? '').trim();
+  if (pinned) return pinned;
   try {
     return JSON.parse(
       fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'),
@@ -166,7 +172,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(__appVersion),
     __BUILD_SHA__: JSON.stringify(__buildSha),
   },
-  plugins: [devIconPlugin(), lastChangePlugin(), react(), tailwindcss(), dropLegacyKatexFonts(), precompressAssets()],
+  plugins: [virtuosoLastRowGrowth(), devIconPlugin(), lastChangePlugin(), react(), tailwindcss(), dropLegacyKatexFonts(), precompressAssets()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

@@ -10,7 +10,7 @@ type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger' | 'outli
  * one measures 3.58:1 with white text at 12px, under AA. Same family, legible.
  */
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-primary text-white hover:bg-primary-hover',
+  primary: 'bg-primary text-on-primary hover:bg-primary-hover',
   confirm: 'bg-emerald-700 text-white hover:bg-emerald-800',
   secondary: 'bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]',
   ghost: 'text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]',
@@ -39,7 +39,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, className, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, className, testId, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -51,6 +51,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   /** For a button that opens and closes a part of the page below it: whether that part is open. */
   expanded?: boolean;
   className?: string;
+  /** `data-testid` of the button, for the product surfaces the e2e suite reads. */
+  testId?: string;
   children: ReactNode;
 }) {
   const disabled = onClick === false;
@@ -68,6 +70,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       disabled={disabled && !explained}
       aria-disabled={explained || undefined}
       aria-expanded={expanded}
+      data-testid={testId}
       data-tip={title}
       className={clsx(
         'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
@@ -91,9 +94,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   );
 }
 
-/** A round 28px chrome control (search, new, notifications), `raised-control` like the product's.
- * @knipignore used by the ui kit and its gallery, outside the production graph
- */
+/** A round 28px chrome control (search, new, notifications), `raised-control` like the product's. */
 export function IconButton({ icon: Icon, label, onClick, pressed, children, className }: {
   icon: LucideIcon;
   label: string;

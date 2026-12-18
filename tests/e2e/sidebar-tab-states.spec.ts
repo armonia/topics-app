@@ -145,12 +145,18 @@ test.describe("@sidebar-tab-states tabs in the column: open, closed, archived", 
     await rb.click();
     await expect(rb).toHaveAttribute("data-tab-state", "open", { timeout: 10_000 });
 
-    // Closed again, the circle now archives: the row leaves the column.
+    // Closed again: at rest the closed row has no command (the circle means
+    // «close», and it is closed); Shift reveals the archive glyph, which
+    // archives it, and the row leaves the column.
     await rb.hover();
     await rb.getByTestId("topic-row-close").click();
     await expect(rb).toHaveAttribute("data-tab-state", "closed", { timeout: 10_000 });
     await rb.hover();
+    await expect(rb.getByTestId("topic-row-archive")).toHaveCount(0);
+    await page.keyboard.down("Shift");
+    await rb.hover({ position: { x: 20, y: 10 } });
     await rb.getByTestId("topic-row-archive").click();
+    await page.keyboard.up("Shift");
     await expect(page.locator(`[data-order-id="${b.id}"]`)).toHaveCount(0, { timeout: 15_000 });
     await expect.poll(async () => (await fetchTopic(request, b.id))?.archived, { timeout: 10_000 }).toBe(true);
   });
@@ -272,8 +278,12 @@ test.describe("@sidebar-tab-states tabs in the column: open, closed, archived", 
       await expect(r).toBeVisible({ timeout: 10_000 });
       await r.hover();
       await r.getByTestId("topic-row-close").click();
-      // Closed: the row stays under its project and its circle now archives.
+      // Closed: the row stays under its project, and Shift shows its archive.
+      await expect(r).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
+      await page.keyboard.down("Shift");
+      await r.hover({ position: { x: 20, y: 10 } });
       await expect(r.getByTestId("topic-row-archive")).toBeAttached({ timeout: 15_000 });
+      await page.keyboard.up("Shift");
       expect((await fetchTopic(request, chat.id))?.archived).toBeFalsy();
     } finally {
       removeTmpDir(dir);
@@ -364,5 +374,137 @@ test.describe("@sidebar-tab-states tabs in the column: open, closed, archived", 
     await page.reload();
     await expect(page.locator('[aria-label="Topics sidebar"]')).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => shownOrder(page, ids), { timeout: 10_000 }).toEqual(expected);
+  });
+});
+
+/**
+ * Closed rows and the door rows, 10/12 (the owner): a closed row is archived
+ * from its right-click menu, or from the archive glyph shown while Shift is
+ * held, never from the circle, which says «close». Automations, Agents, Board
+ * and System are tabs too: their row is selected only when in front, its
+ * circle closes the tab and its right click opens a menu.
+ * Screens for the design-system gate go to test-results/visual-proof.
+ */
+test.describe("@sidebar-tab-states closed rows and door rows", () => {
+  const made: Made[] = [];
+  const SHOTS = "test-results/visual-proof";
+
+  test.afterEach(async ({ request }) => {
+    for (const t of made.splice(0)) await deleteTopic(request, t.id).catch(() => {});
+  });
+
+  test("a closed row shows no command at rest and the archive glyph with Shift", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TABPOS-02" });
+    test.setTimeout(180_000);
+    const a = await createTopic(request, `Shift-A-${Date.now()}`);
+    const b = await createTopic(request, `Shift-B-${Date.now()}`);
+    made.push(a, b);
+    await openChats(request, [a, b]);
+    await openApp(page);
+
+    const rb = row(page, b.id);
+    await rb.hover({ position: { x: 30, y: 10 } });
+    await rb.getByTestId("topic-row-close").click();
+    await expect(rb).toHaveAttribute("data-tab-state", "closed", { timeout: 10_000 });
+
+    // At rest and under the pointer: no circle, no glyph.
+    await page.mouse.move(0, 0);
+    await rb.hover({ position: { x: 20, y: 10 } });
+    await expect(rb.getByTestId("topic-row-archive")).toHaveCount(0);
+
+    // Shift held: the archive glyph, an icon and not the empty circle.
+    await page.keyboard.down("Shift");
+    await rb.hover({ position: { x: 24, y: 12 } });
+    const archive = rb.getByTestId("topic-row-archive");
+    await expect(archive).toBeVisible();
+    await expect(archive.locator("svg")).toHaveCount(1);
+    fs.mkdirSync(SHOTS, { recursive: true });
+    await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: `${SHOTS}/closed-row-shift-sidebar.png` });
+    // Widest first: below 768 the column folds away, and it stays folded.
+    for (const w of [3440, 1440, 768, 375]) {
+      await page.setViewportSize({ width: w, height: 900 });
+      await rb.hover({ position: { x: 24, y: 12 }, timeout: 3_000 }).catch(() => {});
+      await page.screenshot({ path: `${SHOTS}/closed-row-shift-${w}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.reload();
+    await expect(rb).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
+    await rb.hover({ position: { x: 24, y: 12 } });
+    await page.keyboard.up("Shift");
+    await rb.hover({ position: { x: 26, y: 12 } });
+    await expect(archive).toHaveCount(0);
+
+    // The right-click menu archives it too.
+    await rb.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Archivia" }).click();
+    // A chat asks once before it goes to the archive.
+    await page.getByRole("button", { name: "Archivia", exact: true }).click();
+    await expect(page.locator(`[data-order-id="${b.id}"]`)).toHaveCount(0, { timeout: 15_000 });
+    await expect.poll(async () => (await fetchTopic(request, b.id))?.archived, { timeout: 10_000 }).toBe(true);
+  });
+
+  test("the Automations row is a tab: selected only in front, its circle closes it, its right click opens a menu", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TABPOS-05" });
+    test.setTimeout(180_000);
+    const a = await createTopic(request, `Door-A-${Date.now()}`);
+    made.push(a);
+    await openChats(request, [a]);
+    await openApp(page);
+
+    const door = page.getByTestId("sidebar-automations");
+    await expect(door).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
+
+    // Right click on the closed door: the Open item opens it, in front.
+    await door.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Apri" }).click();
+    await expect(door).toHaveAttribute("data-tab-state", "open", { timeout: 10_000 });
+    await expect(door).toHaveAttribute("aria-selected", "true");
+
+    // Another tab in front: the door stays open but is no longer selected.
+    await row(page, a.id).click();
+    await expect(door).toHaveAttribute("aria-selected", "false", { timeout: 10_000 });
+    await expect(door).toHaveAttribute("data-tab-state", "open");
+    fs.mkdirSync(SHOTS, { recursive: true });
+    await door.hover();
+    await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: `${SHOTS}/door-row-open-sidebar.png` });
+    for (const w of [3440, 1440, 768, 375]) {
+      await page.setViewportSize({ width: w, height: 900 });
+      await door.hover({ timeout: 3_000 }).catch(() => {});
+      await page.screenshot({ path: `${SHOTS}/door-row-open-${w}.png` });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.reload();
+    await expect(door).toHaveAttribute("data-tab-state", "open", { timeout: 15_000 });
+
+    // The circle closes the tab; the door stays, closed.
+    await door.hover();
+    await door.getByTestId("row-close-tab").click();
+    await expect(door).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
+    await expect(door).toBeVisible();
+
+    // Its menu now offers Open, and a click on a menu item does not reopen the
+    // row through the portal's bubbling: Escape closes the menu, nothing opens.
+    await door.click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Apri" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(door).toHaveAttribute("data-tab-state", "closed");
+  });
+
+  test("a closed utility page is archived from its right-click menu", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TABPOS-02" });
+    test.setTimeout(180_000);
+    await openChats(request, []);
+    await openApp(page);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })));
+    const pageRow = page.getByTestId("sidebar-utility-profile");
+    await expect(pageRow).toHaveAttribute("data-tab-state", "open", { timeout: 15_000 });
+
+    await pageRow.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Chiudi" }).click();
+    await expect(pageRow).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
+
+    await pageRow.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Archivia" }).click();
+    await expect(pageRow).toHaveCount(0, { timeout: 15_000 });
   });
 });

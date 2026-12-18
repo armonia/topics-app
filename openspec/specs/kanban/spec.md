@@ -686,6 +686,11 @@ periodico: un turno già ripreso non viene mai raddoppiato.
 - **WHEN** la riconciliazione gira
 - **THEN** il task torna in `todo` senza binding e il tentativo interrotto è rimborsato
 
+#### Scenario: topic archived counts as gone
+- **GIVEN** un task in `todo` legato a un topic con `archived=1`
+- **WHEN** la riconciliazione (boot o poll) gira
+- **THEN** il binding è azzerato come per un topic cancellato, e il task torna dispatchabile
+
 #### Scenario: auto-dispatch spento durante il downtime
 - **GIVEN** un task `in_progress` chip `working` e l'interruttore globale spento
 - **WHEN** la riconciliazione gira
@@ -1267,6 +1272,14 @@ errore.
 - **GIVEN** impostazioni di board illeggibili
 - **THEN** il cancello SHALL essere spento, e la consegna SHALL procedere come
   su una board che non ne dichiara
+
+#### Scenario: con la merge queue accesa una riga CI non misurata entra in review
+- **GIVEN** la merge queue di GitHub accesa su main, e una consegna i cui comandi sono verdi e la cui riga `github-ci:e2e` è chiusa «non misurata» (nessun esito CI entro il tetto)
+- **WHEN** il cancello pre-review dà il verdetto
+- **THEN** la consegna SHALL entrare in review con lo stato `unknown` e una nota che dice che il verdetto lo dà il gruppo di merge, che rifà la suite su main più la card
+- **AND** il cancello NON SHALL riallineare la consegna su main prima dei check, perché lo fa il gruppo di merge
+- **AND** un rosso misurato, un comando locale scaduto o mai partito, o un elenco di esiti più corto SHALL rimandarla all'agente come oggi
+- **AND** se lo stato della queue non si legge (`unknown`, errore) il cancello SHALL riallineare e rimandare come oggi
 
 ### Requirement: KANBAN-16 — Un task pesante aspetta il carico NOSTRO, e non aspetta per sempre
 
@@ -2547,6 +2560,10 @@ dice il falso SU SÉ STESSO costa più di un documento assente, perché lo si cr
 #### Scenario: una regola aggiunta al documento
 - **GIVEN** nessuna regola corrispondente nell'envelope
 - **THEN** il banco SHALL fallire
+
+#### Scenario: l'envelope torna a crescere
+- **GIVEN** un kickoff di una card tipica oltre 16.500 byte, o un fan-out oltre 7.000
+- **THEN** il banco SHALL fallire: una regola vive in un posto solo (un cancello, la descrizione di un tool, il documento) e l'envelope porta al più una riga di rinvio
 
 ### Requirement: KANBAN-60 — Un collegamento consegnato si SONDA, e il dubbio non lo mostra
 
@@ -4146,7 +4163,6 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 - **WHEN** il dispatcher la riprende per lo stesso nodo
 - **THEN** `DELETE /api/nodes/runs/<vecchia>` SHALL precedere la creazione
 
-
 ### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
 Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
@@ -5455,7 +5471,7 @@ A card MAY carry `scheduled` (`{ by, at }`): a run outside Topics (a timed job o
 
 ### Requirement: KANBAN-113 - A message says who really wrote it
 
-A comment written through the API or the MCP SHALL NOT show the owner's name. The board route keeps the stored author `user` for a person's words (readers depend on it) and records the origin; the display SHALL name the origin («via API», «via MCP») for a `user` row whose origin is not the interface, and SHALL say it once. A rejection sent without the interface mark SHALL still be found by `pendingHumanReopen`.
+A comment written through the API or the MCP SHALL NOT show the owner's name. The board route keeps the stored author `user` for a person's words (readers depend on it) and records the origin; the display SHALL name the origin («via API», «via MCP») for a `user` row whose origin is not the interface, and SHALL say it once. The signer of a board-route write SHALL be resolved in one place, `resolveRequestSigner`, from the credential and never from the body: the interface mark with no credential signs `user`; a session token sent together with the session key it was minted for (`X-Topics-Session-Key`) signs `agent:<topic id>`, checked with one HMAC and one lookup by session key, never by scanning the sessions; a session token without its key, or with another session's key, signs `agent:unidentified`; any other credential (`x-agent-token`, the daemon token, a bearer, a foreign session token) signs `agent:unidentified`, because every agent holds those, the assigned session included; no credential and no mark (a coordinator's curl, a script) signs `agent:unknown`. An agent signature SHALL be stored in one shape, `agent:<id>` with a lowercase prefix and no whitespace in the id, whatever spelling the writer used. A rejection SHALL be found by `pendingReopen` when signed `user` or `agent:<id>` with an id other than the assigned session's, compared by exact equality on that shape; the assigned session's own rejection SHALL NOT come back to it. `agent:unidentified` may be the assigned session and SHALL NOT be delivered; `agent:unknown` SHALL be delivered. A delivered rejection is recorded by its comment id in the resume envelope and SHALL be delivered at most once. A legacy bare `agent` author names nobody and SHALL NOT be delivered; legacy `agent: x` rows SHALL read as `agent:x`.
 
 #### Scenario: a user comment from the API
 - **WHEN** a comment with author `user` and origin `api` is drawn
@@ -5463,7 +5479,16 @@ A comment written through the API or the MCP SHALL NOT show the owner's name. Th
 
 #### Scenario: a reject without the interface header
 - **WHEN** a script posts a reject on the review route
-- **THEN** the stored author SHALL be `user` and the agent SHALL receive the rejection after a restart
+- **THEN** the stored author SHALL be `agent:<id>` when its session token names a session, else `agent:unknown`, and the assigned agent SHALL receive the rejection after a restart
+
+#### Scenario: the assigned agent rejects its own card
+- **WHEN** the review route receives a reject carrying the assigned session's token
+- **THEN** the stored author SHALL be `agent:<assigned topic id>` and `pendingReopen` SHALL return nothing after a restart
+
+#### Scenario: a reject with a shared credential
+- **WHEN** the review route receives a reject carrying `x-agent-token` or the daemon token and no session token with its key
+- **THEN** the stored author SHALL be `agent:unidentified` and `pendingReopen` SHALL NOT deliver it after a restart
+- **AND** the trade-off is explicit: a reject written this way by another agent on someone else's card does not come back after a restart; the live delivery to the running session still happens
 
 ### Requirement: REVIEW-BUTTONS-01 - A review button does what its label says
 
@@ -5511,6 +5536,11 @@ When the redelivered commit is bit-identical to the head of one of the card's ow
 - **GIVEN** a card's open pull request already measures commit X
 - **WHEN** the card is redelivered with the same commit X on a new branch
 - **THEN** that pull request SHALL be reused as-is and the verdict SHALL come from its CI run, with no push, no new pull request and no close
+
+#### Scenario: the draft opened when the card goes to review
+- **GIVEN** a card whose earlier rounds left draft pull requests tagged with its card tag on other branches
+- **WHEN** the board publishes the card's branch and opens (or finds) its draft
+- **THEN** the draft title SHALL carry the card tag (an existing draft of that branch without it SHALL be retitled), the card's drafts of earlier rounds SHALL be closed with a «superseded by» comment, and pull requests of other cards, untagged ones, ones marked ready or in the merge queue, `main` and the current branch SHALL NOT be touched; the cleanup SHALL run in the background and SHALL NOT delay the review answer
 
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 
@@ -5608,7 +5638,6 @@ una promessa a intuito.
 - **THEN** quel fermo e' contato come episodio, perche' e' un fermo vero
 - **AND** chi legge `episodes` deve sapere che il primo e' garantito a ogni boot:
   e' la ragione per cui `since` e' esposto accanto al conteggio
-
 
 ### Requirement: KANBAN-98 - Il feed globale si rivalida invece di riscaricarsi
 
@@ -6142,7 +6171,7 @@ a comment, and the session-scoped `create_task` and `update_task` routes SHALL p
 
 ### Requirement: KANBAN-125 — The backlog sorts itself twice a day, off by default, per board
 
-A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
+A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
 
 #### Scenario: workable, human decision, done without proof
 - **GIVEN** three backlog cards: one workable, one needing a human decision, one that looks done but has no verified proof
@@ -6268,7 +6297,6 @@ In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, 
 - **WHEN** the column renders
 - **THEN** both are drawn after the cards that can move, and a card blocked by a done or archived card keeps its place
 
-
 ### Requirement: KANBAN-OTHER-BY-PROJECT-01 — Processes outside Topics' trees are attributed to a project by cwd
 
 The fleet summary SHALL attribute processes that sit outside every Topics-owned tree (dev servers, headless browsers, scripts) to the project whose directory holds their cwd, and `GET /api/system/dispatch-capacity` SHALL expose them as `otherByProject` with cores, MB and process count per project. This is measurement only: nothing is throttled or killed.
@@ -6287,6 +6315,15 @@ When an agent delivers to review with a question, a cheap model SHALL classify i
 - **WHEN** each is classified
 - **THEN** the technical ones go back to the agent and the others stay with the person, and a classifier that always answers "person" fails the test
 
+### Requirement: KANBAN-CTX-CEILING-01 - A card agent over the context ceiling is compacted before its next turn
+
+When the context of an agent bound to a live board card exceeds the ceiling (`TOPICS_CONTEXT_CEILING_TOKENS`, default 300000, `0` = off), the session SHALL be compacted before the next turn. When compaction is not possible or fails, the turn SHALL carry a note asking the agent to hand long reads to a sub-agent.
+
+#### Scenario: session over the ceiling
+- **GIVEN** a card session whose context is above the ceiling
+- **WHEN** the next turn is about to start
+- **THEN** the session is compacted first and the context left is under half of what it was
+
 ### Requirement: KANBAN-140 - A confirmed land releases to production through the settings' checkout, with no outside script
 
 After a land is confirmed on main, and only when the `productionCheckout` setting names a folder, the server SHALL fast-forward that checkout to the landed commit, rebuild the client from a clean worktree of that commit, and, when server code changed since the commit the process booted on, wait for a window without turns (capped, 45 minutes) and restart. The bundle of a restart release SHALL be published by the new process at boot, only when it booted on the landed commit. A failed build or a checkout that cannot fast-forward SHALL stop the chain before any restart. An empty setting SHALL disable the release.
@@ -6295,3 +6332,192 @@ After a land is confirmed on main, and only when the `productionCheckout` settin
 - **GIVEN** a production checkout in settings and a landed commit that touches `server/`
 - **WHEN** the window without turns opens
 - **THEN** the server SHALL restart and report the landed commit as its boot commit
+
+### Requirement: KANBAN-BOARD-BY-TITLE-01 - A card born from the reminder sync or from a chat goes to the board of the project its title names
+
+A root card opened by the reminder sync (`source` `task-sync`) or from a chat SHALL be created on the board of the one project whose directory name starts with the title's lead (the text before the first colon, at least 4 characters), not on the board of the sync's target or of the chat that opened it. A title that names no project, or more than one, SHALL leave the card on the board it was opened on. A step of a checklist SHALL stay on the board of its parent. A card in review or closed SHALL be movable to another board, and its linked chat SHALL follow it with the same topic id, so Discord threads and callbacks stay attached.
+
+#### Scenario: a Zeno reminder opened from the personal board
+- **GIVEN** a personal board, a project board whose directory is `zenocms`, and the sync posting «Zeno: standard page» to the personal board
+- **WHEN** the card is created
+- **THEN** it SHALL be on the `zenocms` board, and the same title with no known project SHALL stay on the personal board
+
+> Born from the reviewer's feedback that Zeno cards showed up on the personal board (card 74545db0).
+> Tests: `server/routes/tasks-board-by-title.test.ts`. No video: the surface is a server rule with no screen of its own.
+
+### Requirement: KANBAN-141 - A delivery with commits only on another local branch is refused
+
+When a card in a branch worktree moves to review, the server SHALL refuse the move if the worktree visited another local branch that holds commits neither the delivered branch nor origin's default branch has, naming each branch and its commit count. The board publishes and lands only the card's own branch, so such work would never leave the machine.
+
+#### Scenario: the fix sits on a branch the agent made up
+- **GIVEN** a card whose worktree switched to a local branch and committed there
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL answer 409 `review_commits_off_branch` listing that branch
+
+### Requirement: KANBAN-142 - The board publishes the card's branch before review
+
+When a card in a branch worktree moves to review, the server SHALL push the card's own branch to origin under the card's own name (never forced) unless it has no commit beyond the default branch or the project has no origin. When the push cannot be done, the server SHALL refuse the move with the reason, so a delivery never reaches review with commits that exist only on this machine, and the recorded delivery branch is always the name origin has.
+
+#### Scenario: the branch exists only locally
+- **GIVEN** a card whose branch has commits and is not on origin
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL push it to origin under that name and accept the move
+
+#### Scenario: origin refuses the push
+- **GIVEN** a card whose branch cannot be pushed
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL answer 409 `review_branch_unpublished` with the reason
+
+#### Scenario: the push never answers
+- **GIVEN** a push that fails with an error or outlives the step ceiling
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL answer 409 `review_branch_unpublished` and the card SHALL stay in progress
+
+#### Scenario: a node delivers
+- **GIVEN** a delivery planted from a node whose branch cannot be published
+- **WHEN** the board would move it to review
+- **THEN** the card SHALL be parked with the reason and SHALL NOT enter review
+
+#### Scenario: a node delivery whose push is slow but alive
+- **GIVEN** a node delivery whose push runs the pre-push hooks for longer than 30 s, within the push's own deadline (`SPAWN_TIMEOUT.commit`)
+- **WHEN** the board waits for the publish before review
+- **THEN** the board SHALL wait at least as long as the push's own deadline (`NODE_PUBLISH_CEILING_MS`), and SHALL NOT park a card whose push is still running
+
+> Born on 13/12/2026: a 30 s ceiling parked 14 node deliveries in one night while the hooks took 25-50 s on a loaded Mac.
+> Tests: `server/services/task-dispatcher-remote-node-publish-ceiling.test.ts` (the race uses `NODE_PUBLISH_CEILING_MS` itself, no local copy).
+
+#### Scenario: the pull request
+- **GIVEN** a published branch on a GitHub origin
+- **WHEN** the card goes to review
+- **THEN** the server SHALL find or open the pull request and write its link on the card
+
+#### Scenario: a project published another way
+- **GIVEN** a project whose publish mode is `publish-script` or `none`
+- **WHEN** the card goes to review
+- **THEN** the board SHALL NOT push the branch; `publish-script` only checks the commits are on the local main
+
+### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
+
+When a card enters review with a question, the review Discord thread SHALL open only for the person classes (visual, money, public, people, irreversible, decision), never for technical or system questions. The message SHALL mention the owner configured for the bridge and carry the question in plain words, the recommended answer and the card link, not the agent's raw text. Before opening a thread the server SHALL look for one of the card itself, then for a live one (last 72 hours) of another card of the same project, and write there. The card SHALL be linked to the topic of that thread, not to the channel's topic.
+
+#### Scenario: who gets a thread and where it writes
+- **GIVEN** a technical question, a people question, a card that already has a thread and a card whose project has a live thread
+- **WHEN** each card enters review
+- **THEN** the technical one posts nothing, the people one posts a message with the owner mention and no log or commit lines, the other two post into the existing thread and open none, and the card's channel topic is the thread's topic
+
+### Requirement: KANBAN-TODO-SPLIT-01 - Todo shows the ready cards first and folds the waiting ones into a group
+
+The Todo column SHALL show on top the cards the dispatcher can take, headed "Ready (N)", in the order it will serve them. Cards whose server-computed `queueReason.tone` is `waiting` or `stalled` SHALL sit below in a group "Waiting (N)", folded by default, whose state is remembered per board. The client SHALL NOT derive a second rule for waiting, and no card changes column.
+
+#### Scenario: a queued card folds away
+- **GIVEN** a Todo with one ready card and one card queued behind another
+- **WHEN** the board opens, the group is unfolded and the page reloads
+- **THEN** the ready card is on top, the queued card is hidden until the group is opened, and the open state survives the reload
+
+### Requirement: KANBAN-134 — La barra di una card arriva a chi la lavora
+
+Quando una card ha una barra (`tasks.bar`), il kickoff dell'agente SHALL mostrarla per intero,
+incorniciata come dato della card, e gli strumenti `get_task` e `get_global_task` SHALL stamparla.
+Quando la card la lavora un nodo, la barra SHALL viaggiare nella descrizione che il nodo riceve.
+Quando la barra manca, quei testi SHALL restare come prima, senza righe vuote.
+
+#### Scenario: card con barra
+- **GIVEN** una card con la barra `bun test x.test.ts esce 0`
+- **WHEN** il dispatcher prepara il kickoff
+- **THEN** il testo contiene quella barra dentro la cornice dei dati della card
+
+#### Scenario: la barra in get_task
+- **GIVEN** la stessa card
+- **WHEN** l'agente chiama `get_task`
+- **THEN** la risposta contiene la barra
+
+#### Scenario: card lavorata da un nodo
+- **GIVEN** la stessa card assegnata a un nodo
+- **WHEN** il dispatcher manda la corsa al nodo
+- **THEN** la descrizione che il nodo riceve contiene la barra, dopo quella della card e prima del thread
+
+#### Scenario: card senza barra
+- **GIVEN** una card senza barra
+- **WHEN** si prepara il kickoff, si chiama `get_task` o si manda la corsa a un nodo
+- **THEN** il testo è identico a quello di prima della regola
+
+### Requirement: KANBAN-135 — La barra della card si vede e si scrive dal drawer
+
+I dettagli di una card SHALL mostrare il testo della barra per intero e per primo, e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
+offrire di scriverla; una chiusa no. Quando una consegna aspetta una decisione, la barra SHALL
+leggersi accanto ai bottoni, senza aprire niente.
+
+#### Scenario: card con barra
+- **GIVEN** una card con la barra `bun test x.test.ts esce 0` e una descrizione lunga
+- **WHEN** la persona apre i dettagli
+- **THEN** legge la barra per intero senza scorrere
+
+#### Scenario: card senza barra
+- **GIVEN** una card aperta senza barra
+- **WHEN** la persona apre i dettagli e scrive una barra
+- **THEN** la barra è salvata e si legge riaprendo la card
+
+#### Scenario: card chiusa senza barra
+- **GIVEN** una card fatta senza barra
+- **WHEN** la persona apre i dettagli
+- **THEN** nessuna riga le chiede di scriverla
+
+#### Scenario: consegna da decidere
+- **GIVEN** una card con barra in review
+- **WHEN** la persona apre la card
+- **THEN** la barra si legge accanto ai bottoni di decisione
+
+#### Scenario: campo aperto e non toccato
+- **GIVEN** una persona che ha aperto il campo della barra, o della descrizione, senza scriverci
+- **WHEN** un agente scrive quel campo e poi la persona ne esce
+- **THEN** il testo dell'agente resta
+
+### Requirement: KANBAN-136 — L'agente prova la barra prima di consegnare
+
+Con la barra l'agente SHALL ricevere la regola di consegna: provarla prima di consegnare, riportarne
+l'esito, dichiarare non misurato ciò che lì non si può misurare, non consegnare come finita una prova
+rossa. Nel kickoff, nel fan-out e nella
+ripresa la regola SHALL stare fuori dalla cornice dei dati e non citare il testo della barra. Una card
+senza barra non la riceve.
+
+#### Scenario: card con barra
+- **GIVEN** una card con una barra
+- **WHEN** il dispatcher prepara il kickoff
+- **THEN** fuori dalla cornice il testo dice di provarla prima di consegnare
+
+#### Scenario: la card si riprende
+- **GIVEN** la stessa card, già lavorata
+- **WHEN** una persona scrive e il dispatcher prepara la ripresa
+- **THEN** il testo ripete la regola
+
+#### Scenario: card lavorata da un nodo
+- **GIVEN** la stessa card assegnata a un nodo
+- **WHEN** il dispatcher manda la corsa al nodo
+- **THEN** la regola viaggia accanto alla barra
+
+#### Scenario: card senza barra
+- **GIVEN** una card senza barra
+- **WHEN** si prepara il kickoff, la ripresa o la corsa di un nodo
+- **THEN** il testo non parla di barre
+
+### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
+
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body.
+
+#### Scenario: a pull request without a reference
+- **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
+- **WHEN** CI runs on the pull request or on its merge group
+- **THEN** the `gates` job SHALL fail with the missing reference, and the pull request SHALL NOT merge
+
+#### Scenario: a reference that does not resolve
+- **GIVEN** a pull request declaring `Req: KANBAN-9999`, which no spec defines
+- **WHEN** CI runs
+- **THEN** the `gates` job SHALL fail and name the nearest existing requirements, because a false link is worse than a missing one
+
+#### Scenario: the agent of a card is told
+- **GIVEN** a card dispatched to an agent
+- **WHEN** the agent reads its kickoff
+- **THEN** the kickoff SHALL ask for `Req: <ID>` or `Change: <name>` at the end of every commit message, and for the requirement to be written first when none exists
+
+> Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
+> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.

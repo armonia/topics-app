@@ -22,12 +22,15 @@ const pidsRunning = (needle: string) =>
     .map((line) => Number(line.trim().split(/\s+/)[0]));
 
 describe("watchdog TERM handler", () => {
-  real("TERM between the fork of the sleep and the assignment of its pid leaves no sleep behind", () => {
+  real("TERM between the fork of the sleep and the assignment of its pid leaves no sleep behind", async () => {
     const seconds = 3000 + Math.floor(Math.random() * 500);
     // The subshell signals itself right after the fork: the trap runs before `_topics_sleep=$!`, the window of the race. `exec` keeps the PPID on the watchdog subshell for shells (macOS sh) that do not exec the last command of a command substitution.
     const script = `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sleep ${seconds} & kill -TERM "$(exec sh -c 'echo $PPID')"; _topics_sleep=$!; wait "$_topics_sleep" )`;
     try {
       spawnSync("/bin/sh", ["-c", script], { stdio: "ignore", timeout: 10_000 });
+      // The TERM is delivered before the shell exits, but the sleep may still be dying when it returns: wait for it to go.
+      const until = Date.now() + 3_000;
+      while (pidsRunning(`sleep ${seconds}`).length > 0 && Date.now() < until) await Bun.sleep(25);
       expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
     } finally {
       for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
@@ -76,4 +79,36 @@ describe("watchdog of a capped command", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+// A command that ends at once makes the leader TERM the watchdog right after forking
+// it. Forked after the leader's `trap ':' TERM`, a dash watchdog (Linux's /bin/sh)
+// dropped that TERM and lived for the whole limit, the leader's `wait` with it, and
+// the exit code was never written (CI 148618421874). The wrappers' own text, cut
+// right after the fork, with the leader's TERM sent at once.
+describe("the watchdog forked by a wrapper", () => {
+  const cut = (argv: string[]) => {
+    const at = argv[2]!.indexOf("_topics_watchdog=$!");
+    return [...argv.slice(0, 2), `${argv[2]!.slice(0, at)}_topics_watchdog=$!\nkill "$_topics_watchdog"; wait`, ...argv.slice(3)];
+  };
+  const endsAtOnce = (argv: string[]) => {
+    const [, ...rest] = argv;
+    const started = Date.now();
+    spawnSync("/bin/sh", rest, { stdio: "ignore", timeout: 20_000 });
+    return Date.now() - started;
+  };
+  real("a run_command's watchdog ends on a TERM sent right after its fork", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-fork-"));
+    try {
+      const argv = commandArgv("true", join(dir, "exit"), join(dir, "stop"), process.platform, { markPath: join(dir, "mark"), seconds: 600 })!;
+      for (let i = 0; i < 10; i++) expect(endsAtOnce(cut(argv))).toBeLessThan(4_000);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+  real("a scheduled command's watchdog ends on a TERM sent right after its fork", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-fork-"));
+    try {
+      const argv = jobArgv(["true"], join(dir, "exit"), join(dir, "stop"), join(dir, "mark"), 600)!;
+      for (let i = 0; i < 10; i++) expect(endsAtOnce(cut(argv))).toBeLessThan(4_000);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
 });

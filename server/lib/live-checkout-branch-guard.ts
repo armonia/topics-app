@@ -18,9 +18,32 @@
  * it can reference nothing outside its own body.
  */
 
+import { spawnSync } from "node:child_process";
+
+/**
+ * The production checkout. Normally the main working tree this server's own
+ * source sits in; when start-prod.sh runs the fallback tree it names the live
+ * checkout in TOPICS_LIVE_CHECKOUT, and that one is still what must be guarded.
+ */
+export const PRODUCTION_CHECKOUT_ROOT: string | undefined = process.env.TOPICS_LIVE_CHECKOUT || (() => {
+  const r = spawnSync("git", ["-C", import.meta.dir, "rev-parse", "--show-toplevel"], { encoding: "utf-8", timeout: 5000 });
+  return r.status === 0 ? r.stdout.trim() : undefined;
+})();
+
+/** Why a native `bash` must not run: it would move HEAD of the production checkout `productionRoot`. */
+export function liveCheckoutRefusal(command: string, cwd: string, productionRoot: string): string | null {
+  return evaluateBranchChange({ command, cwd, onlyRoot: productionRoot }, (dir, args) => {
+    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8", timeout: 5000 });
+    return r.status === 0 ? r.stdout : null;
+  });
+}
+
+
 export interface BranchGuardInput {
   command: string;
   cwd: string;
+  /** When set, only the main working tree at this path counts as live (the native engine passes the production checkout). */
+  onlyRoot?: string;
 }
 
 /** Runs `git <args>` in `dir`; null when git fails (not a repo, missing dir). */
@@ -31,10 +54,11 @@ export function evaluateBranchChange(input: BranchGuardInput, git: BranchGuardGi
   const join = (base: string, rel: string): string => (isAbsolute(rel) ? rel : `${base.replace(/[\\/]+$/, "")}/${rel}`);
   const unquote = (t: string): string => t.replace(/^(['"])(.*)\1$/, "$2");
   const isLive = (dir: string): boolean => {
-    const out = git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+    const out = git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"]);
     if (!out) return false;
-    const [gitDir, common] = out.split(/\r?\n/).map((l) => l.trim());
-    return !!gitDir && !!common && gitDir === common;
+    const [gitDir, common, top] = out.split(/\r?\n/).map((l) => l.trim());
+    if (!gitDir || !common || gitDir !== common) return false;
+    return !input.onlyRoot || top === input.onlyRoot.replace(/[\\/]+$/, "");
   };
   const movesHead = (args: string[]): boolean => {
     const sub = args[0];

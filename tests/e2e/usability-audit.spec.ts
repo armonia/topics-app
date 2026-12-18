@@ -55,6 +55,7 @@
  * The browser group also measures the tab's sheet opened by the right click
  * and its Tab level (TABSHEET-01), on both viewports.
  */
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { execFileSync } from "child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
@@ -502,7 +503,9 @@ function groups(vp: Viewport) {
       }
     }
     await recorder.step("inbox popover", async () => {
-      await page.getByTestId("inbox-button").first().click();
+      // The phone's bell sits at the head of the Profile pane (MOBILE-CHROME-07).
+      const bell = isPhone(vp) ? (await openPhoneHomeTools(page)).getByTestId("inbox-button") : page.getByTestId("inbox-button").first();
+      await bell.click();
       const row = page.getByTestId("inbox-row").or(page.getByTestId("inbox-empty")).first();
       await expect(row).toBeVisible({ timeout: 10_000 });
       await recorder.measure("inbox popover", await markScope(page, '[data-testid="inbox-row"], [data-testid="inbox-empty"]', "inbox"));
@@ -678,6 +681,13 @@ function groups(vp: Viewport) {
     test.info().annotations.push({ type: "spec", description: "UI-READ-01" }, { type: "spec", description: "CONTRAST-01" });
     const recorder = new Recorder(page, "board", vp);
     await resetPaneStore(page.request, []);
+    // The memory chart draws its labels only after two server samples (30 s apart) on a
+    // measurable host: seed an hour of free memory with working cards into the real answer.
+    await page.route((url) => url.pathname === "/api/dispatch/memory-queue", async (route) => {
+      const real = await route.fetch(), body = real.ok() ? await real.json() : { threshold: { startGB: null }, queue: [], running: [], consumers: [] };
+      const history = Array.from({ length: 61 }, (_, i) => ({ at: new Date(Date.now() - (60 - i) * 60_000).toISOString(), freeGB: 14.1 + (i % 5) * 0.2, running: Math.floor(i / 20) }));
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...body, history }) });
+    });
     await recorder.step("task drawer", async () => {
       await page.goto(`/task/${drawerTaskId}`);
       await freezeMotion(page);
@@ -698,6 +708,7 @@ function groups(vp: Viewport) {
     });
     await recorder.step("board settings popover", async () => {
       await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+      await expect(page.getByTestId("dispatch-chart").locator("svg text").filter({ hasText: /^14,\d GB$/ })).toBeVisible({ timeout: 15_000 });
       await recorder.measure("board settings popover", '[data-testid="board-settings-menu"]');
       await page.keyboard.press("Escape");
     });

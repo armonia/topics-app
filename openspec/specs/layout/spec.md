@@ -418,6 +418,11 @@ riga svuotata NON SHALL spostarsi.
 - **GIVEN** una finestra da telefono
 - **THEN** SHALL restare un comando solo, con la misura da dito
 
+#### Scenario: i comandi del progetto nel titolo del telefono
+- **GIVEN** la finestra di un progetto con una chat dentro, larga 390
+- **THEN** i comandi del progetto stanno nella riga del titolo, alti come il tasto della barra laterale e interi dentro la riga (09/12: da 44 venivano tagliati sopra e sotto), con l'area di tocco da 44 sotto un dito
+- **AND** con la fascia dell'home indicator il compositore sta a non più di 12px dalla fila in basso, che la fascia la copre già
+
 ### Requirement: CHROME-04 — Il cerchio di chiusura cade dove cadeva il segno che sostituisce
 
 Il comando che chiude una scheda SHALL atterrare ESATTAMENTE dove stava il segno
@@ -3481,6 +3486,18 @@ puntatore, non l'assenza di un nome.
   schermo, quelli in mezzo il raggio standard; la parola SHALL pendere sotto il glifo senza spostarlo
   (`mobile-bottom-bar-geometry.spec.ts`, MOBILE-GEOM-01/02/03)
 
+#### Scenario: i glifi della fila sono un set solo, centrati sull'inchiostro
+- **GIVEN** la fila in basso su un iPhone 402x874
+- **WHEN** si misura l'INCHIOSTRO di ogni glifo (geometria dell'SVG piu' il tratto, o il disco della faccia)
+- **THEN** il centro dell'inchiostro SHALL coincidere col centro del tasto su entrambi gli assi (±0,5px);
+  le cinque parole SHALL avere la stessa baseline (±0,5px); i glifi a tratto SHALL avere tutti lo stesso
+  spessore e ogni inchiostro SHALL riempire lo stesso quadrato (18-20,5 di lato), per questo la board, la
+  matita e il profilo usano la forma in riquadro o in cerchio (`BAR_GLYPH`)
+- **AND** tutti e cinque i tasti SHALL portare la parola: la fila ha una porta che cambia faccia
+  (Task/Tab) e un glifo solo non lo dice, come nelle tab bar di iOS che etichettano sempre
+- **AND** il tasto davanti SHALL tingere glifo e parola dello stesso accento, gli altri restano nel
+  colore del testo (baseline `tests/visual/screens.spec.ts`)
+
 #### Scenario: la PWA va sotto l'home indicator, la barra di stato resta opaca
 - **GIVEN** la app aperta da iPhone in modalita' standalone
 - **THEN** la pagina SHALL dichiarare `viewport-fit=cover` e `apple-mobile-web-app-status-bar-style:
@@ -4434,8 +4451,12 @@ bottone che riapre la colonna.
 
 Chiudere una tab di primo livello (chat, progetto, terminale, browser, pagina di
 utilità) SHALL lasciarne la riga nella colonna senza sfondo, con UN gesto solo.
-Un clic sulla riga chiusa SHALL riaprire la tab al suo posto; il cerchio della
-riga chiusa SHALL archiviarla, e la riga SHALL uscire dalla colonna. Con
+Un clic sulla riga chiusa SHALL riaprire la tab al suo posto. La riga chiusa
+NON SHALL mostrare il cerchio (il cerchio dice «chiudi», e lei è chiusa): SHALL
+archiviarsi dal suo menu col tasto destro, o dal glifo d'archivio che compare
+sotto il puntatore solo mentre Shift è premuto, e la riga SHALL uscire dalla
+colonna. Senza Shift la riga chiusa NON SHALL avere comandi in coda, e i suoi
+segnali quieti (l'ora) NON SHALL sbiadire sotto il puntatore. Con
 «Chiudere una tab la archivia» acceso dal menu Vista, chiudere SHALL archiviare
 come prima. Una chat chiusa DENTRO una finestra di progetto SHALL restare sotto
 il suo progetto come riga chiusa, non archiviata. Una chat chiusa il cui record
@@ -4451,7 +4472,7 @@ sfondo dice «aperta», e nessuno stato della riga chiusa lo prende in prestito.
 #### Scenario: una chat di progetto chiusa resta sotto il progetto
 - **GIVEN** una chat aperta dentro la finestra del suo progetto, con le opzioni di default
 - **WHEN** l'utente preme il cerchio della sua riga
-- **THEN** la riga resta sotto il progetto con il cerchio che archivia, e la chat non è archiviata
+- **THEN** la riga resta sotto il progetto, chiusa, con Shift mostra il glifo d'archivio, e la chat non è archiviata
 
 #### Scenario: dentro una fissata, solo le tab aperte hanno lo sfondo
 - **GIVEN** un progetto fissato con due chat aperte, la sua fascia aperta
@@ -4465,8 +4486,15 @@ sfondo dice «aperta», e nessuno stato della riga chiusa lo prende in prestito.
 - **THEN** la riga resta con `data-tab-state="closed"`, la tab non è più aperta e la chat non è archiviata
 - **WHEN** clicca la riga
 - **THEN** la riga torna `open`
-- **WHEN** la chiude di nuovo e preme il cerchio della riga chiusa
+- **WHEN** la chiude di nuovo e passa sulla riga chiusa
+- **THEN** la riga non ha comandi
+- **WHEN** tiene premuto Shift e preme il glifo d'archivio
 - **THEN** la riga esce dalla colonna e la chat è archiviata
+
+#### Scenario: archiviare dal tasto destro
+- **GIVEN** una chat chiusa, ancora in colonna, e una pagina di utilità chiusa
+- **WHEN** l'utente apre il menu col tasto destro di ciascuna e sceglie «Archivia»
+- **THEN** la riga esce dalla colonna
 
 #### Scenario: la riga chiusa sotto il puntatore
 - **GIVEN** due chat aperte, la seconda chiusa dal cerchio
@@ -4502,6 +4530,25 @@ in cima: si accende dove sta.
 - **THEN** la colonna mostra C, A, B
 - **WHEN** ricarica la pagina
 - **THEN** la colonna mostra ancora C, A, B
+
+### Requirement: TABPOS-05 — Automazioni, Agenti, Board e Sistema sono tab come le altre
+
+Le righe-porta di Automazioni, Agenti, Board e Sistema restano nella colonna
+anche a tab chiusa. SHALL avere la card selezionata solo quando la loro tab è
+quella in primo piano, lo sfondo d'aperta quando è aperta altrove, il cerchio
+che chiude la tab, e un menu col tasto destro (o tenendo premuto col dito) con
+«Apri» o «Chiudi», più «Fissa» per la Board. Un clic su una voce del menu NON
+SHALL arrivare alla riga. Le pagine di utilità (Profilo, Account e quote…)
+SHALL avere lo stesso menu, con «Archivia» quando sono chiuse.
+
+#### Scenario: la riga Automazioni
+- **GIVEN** una chat aperta e Automazioni chiusa
+- **WHEN** l'utente sceglie «Apri» dal tasto destro della riga Automazioni
+- **THEN** la riga è aperta e selezionata
+- **WHEN** clicca la chat
+- **THEN** la riga Automazioni è aperta ma non selezionata
+- **WHEN** preme il cerchio della riga
+- **THEN** la tab si chiude, la riga resta, e il suo menu offre «Apri»
 
 ### Requirement: SPLIT-01 — Un trascinamento divide da qualunque sorgente
 
@@ -4624,3 +4671,55 @@ archive (shown archived, pinned) SHALL NOT play the exit.
 - **GIVEN** the column with a chat above other rows, ordinary motion preference
 - **WHEN** the user archives the chat from its context menu
 - **THEN** a copy of the row SHALL fade and slide left where it was, the row below SHALL travel up, and the copy SHALL be gone once played
+
+### Requirement: LAYOUT-43 — Un progetto aperto è una card, e le tre voci di navigazione stanno su una riga
+
+Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in una
+card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto), con
+6 px fra le figlie e i bordi della card. La freccia dell'accordion SHALL stare a
+destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
+Una sotto-tab «Board» SHALL comparire dentro la card solo se il progetto ha task
+aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
+Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
+44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
+si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
+Le card aperte (in coda, in lavorazione, in revisione) che una chat ha aperto
+SHALL essere contate in un chip DENTRO la riga di quella chat, accanto al nome (dal
+17/12: la chat resta una riga sola, nessuna riga figlia «card»). I suoi sotto-agenti
+SHALL essere contati accanto, nello STESSO chip (stessa forma, altezza e tipo). Il
+chip dice quante sono e, col colore del suo glifo, se una è in lavorazione o aspetta.
+Sotto-agenti e card sono i figli della chat e si aprono e chiudono insieme, dalla
+freccia o da uno dei due chip: chiusa di partenza, la chat non mostra nessuna riga
+figlia e sulla riga restano solo i conteggi; aperta, li mostra sotto la riga, un
+livello più in dentro, dentro la card del progetto. Il passaggio SHALL essere
+continuo (l'altezza passa per i valori intermedi, nessun salto di più di metà
+strada in un frame) e la riga della chat SHALL tenere lo stesso raggio del bordo
+aperta, chiusa e durante il passaggio. Una card chiusa, parcheggiata o fallita
+non è contata. Ogni riga apre la sua card sulla board.
+L'intestazione di un progetto aperto SHALL stare a filo della sua card, senza
+margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
+bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
+navigazione glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
+SHALL essere larghe uguali, e un contatore o un badge non SHALL spostare il glifo
+dal centro della sua voce.
+
+#### Scenario: un progetto con quattro chat e tre task, uno senza task
+
+- **GIVEN** due progetti aperti, uno con quattro chat e tre task, uno senza task
+- **WHEN** la barra laterale si disegna a 402, 768 e 1440 px
+- **THEN** nessuna figlia esce dalla card del suo progetto, la freccia sta a destra
+  del titolo, la sotto-tab Board c'è solo nel primo, e le tre voci di
+  navigazione stanno alla stessa altezza, ognuna almeno 44x44
+- **AND** l'intestazione del progetto aperto ha margine zero e sta a filo della
+  card in alto, a sinistra e a destra, con lo stesso padding e la stessa altezza
+  dell'intestazione «File» della sidebar di progetto
+- **AND** glifo e nome di Automazioni, Agenti e Board stanno alla stessa altezza
+  e il glifo di Board resta al centro della voce anche con i contatori
+
+#### Scenario: una chat che ha aperto due card aperte e una chiusa
+
+- **GIVEN** la prima chat del progetto ha aperto una card in lavorazione, una in coda e una chiusa
+- **WHEN** la barra laterale si disegna e si apre il chip delle card di quella chat
+- **THEN** c'è un solo chip di card in tutta la barra, nella riga di quella chat, che
+  conta 2; aperto, mostra sotto la riga le due card aperte e non quella chiusa, e
+  nessuna riga esce dalla card del progetto

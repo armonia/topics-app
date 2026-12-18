@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense, type ReactNod
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose, FilePlus, FolderPlus, ChevronsDownUp } from 'lucide-react';
+import { ChevronRight, FolderTree, GitBranch, CirclePlay, RefreshCw, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { RAISED_CONTROL, RESTING_SURFACE, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, TAB_GAP_CLASS, TAB_LABEL, TAB_RESTING_SURFACE, sectionCard, sectionIsland } from '../../lib/selectionStyles';
@@ -21,6 +21,7 @@ import { GitSectionSkeleton } from './GitSectionSkeleton';
 import { KeptSection } from './KeptSection';
 import { loadGitChanges } from '../../state/pane/panePreload';
 import { Spinner } from '../Shared/Spinner';
+import { filesHeaderCommands, useFilesHeaderMenu, useGitSectionMenu } from './projectSidebarMenus';
 
 // Git is heavy (diff rendering) — keep lazy, and `lazyWarm` so that a window
 // that DOES open on the git section (or one that already warmed the chunk for
@@ -239,7 +240,10 @@ function ProjectCard({
  * step on all four sides (26/11). Inside the closed card it is one step down.
  */
 function railBoxClass(compact: boolean, active: boolean): string {
-  return `relative ${compact ? 'w-6 h-6 md:w-5 md:h-5 rounded-md flex items-center justify-center transition-colors flex-shrink-0' : `${TAB_BUTTON} ${TAB_BUTTON_SQUARE}`} edge-lit ${
+  // ON THE PHONE THE BOX IS THE TITLE ROW'S OWN 36, the sidebar toggle's
+  // (09/12): a 44 box in the 40 row was cut at the top and bottom by its
+  // `overflow-hidden`. The finger keeps its 44 through `tap-expand`.
+  return `relative ${compact ? 'w-6 h-6 md:w-5 md:h-5 rounded-md flex items-center justify-center transition-colors flex-shrink-0' : `${TAB_BUTTON} ${TAB_BUTTON_SQUARE} max-md:w-9 max-md:h-9 max-md:min-w-9 tap-expand`} edge-lit ${
     active ? 'text-primary bg-primary/10' : `${RAISED_CONTROL} text-app-text`
   }`;
 }
@@ -300,7 +304,7 @@ function RailButton({
           un cerchio chiaro attorno a un numero colorato è una terza cosa che non
           dice niente. */}
       {badge !== null && badge > 0 && (
-        <span className={`absolute -bottom-1 -right-1 min-w-3.75 h-3.75 px-0.75 flex items-center justify-center rounded-full text-mini font-bold leading-none tabular-nums ${toneClass}`}>
+        <span className={`absolute -bottom-1 -right-1 max-md:-bottom-0.5 max-md:-right-0.5 min-w-3.75 h-3.75 px-0.75 flex items-center justify-center rounded-full text-mini font-bold leading-none tabular-nums ${toneClass}`}>
           {badge > 99 ? '99+' : badge}
         </span>
       )}
@@ -370,6 +374,7 @@ function GitSectionRow({
   /** The Suspense variant: the panel is on its way, so the refresh glyph spins. */
   loading?: boolean;
 }) {
+  const sectionMenu = useGitSectionMenu(expanded, onToggle, git?.branch);
   return (
     // The anchors `GitChanges` puts on the same two boxes, because from the
     // outside this IS the git section: a test opens it by clicking the `Git`
@@ -377,6 +382,7 @@ function GitSectionRow({
     // has been mounted yet.
     <div data-testid="git-changes" className={`flex flex-col ${loading && expanded ? 'h-full min-h-0' : ''}`}>
       <div
+        {...sectionMenu.target}
         onClick={onToggle}
         // The panel's chunk is asked for as soon as the pointer is on the row:
         // by the click it is usually there, and the section opens with its rows
@@ -416,6 +422,7 @@ function GitSectionRow({
             {loading ? <Spinner size="xs" tone="current" /> : <RefreshCw size={10} />}
           </span>
         </div>
+        {sectionMenu.menu}
       </div>
       {loading && expanded && <GitSectionSkeleton fileCount={git?.fileCount ?? 0} />}
     </div>
@@ -425,13 +432,14 @@ function GitSectionRow({
 /** The new file / new folder / collapse / refresh buttons of the Files header (mobile and desktop share them). */
 function FilesHeaderActions({ explorerRef, reveal }: { explorerRef: RefObject<FileExplorerHandle | null>; reveal: string }) {
   const tr = useT();
-  const btn = 'p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary';
+  // A finger's 44 under a coarse pointer (08/12: the tiny glyphs in the phone's
+  // drawer were not targets); the mouse keeps the compact header.
+  const btn = 'p-0.5 coarse:w-11 coarse:h-11 inline-flex items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary';
   return (
-    <div className={`ml-auto flex items-center gap-0.5 ${reveal}`} onClick={e => e.stopPropagation()}>
-      <button onClick={() => explorerRef.current?.newFile()} className={btn} title={tr('project.sidebar.newFile')}><FilePlus size={12} /></button>
-      <button onClick={() => explorerRef.current?.newFolder()} className={btn} title={tr('project.sidebar.newFolder')}><FolderPlus size={12} /></button>
-      <button onClick={() => explorerRef.current?.collapseAll()} className={btn} title={tr('project.sidebar.collapseAll')}><ChevronsDownUp size={12} /></button>
-      <button onClick={() => explorerRef.current?.refresh()} className={btn} title={tr('project.sidebar.refresh')}><RefreshCw size={12} /></button>
+    <div className={`ml-auto flex items-center gap-0.5 coarse:gap-0 ${reveal}`} onClick={e => e.stopPropagation()}>
+      {filesHeaderCommands(explorerRef).map(({ id, key, icon: Icon, run }) => (
+        <button key={id} onClick={run} className={btn} title={tr(key)}><Icon size={12} /></button>
+      ))}
     </div>
   );
 }
@@ -453,8 +461,10 @@ function FilesSectionHeader({ open, onToggle, explorerRef, reveal, headerRef }: 
   headerRef?: Ref<HTMLDivElement>;
 }) {
   const tr = useT();
+  const filesMenu = useFilesHeaderMenu(open, onToggle, explorerRef);
   return (
     <div
+      {...filesMenu.target}
       ref={headerRef}
       onClick={onToggle}
       data-testid="project-sidebar-files"
@@ -480,6 +490,7 @@ function FilesSectionHeader({ open, onToggle, explorerRef, reveal, headerRef }: 
       <span>{tr('project.sidebar.files')}</span>
       <ChevronRight size={12} className={`transition-transform duration-fast text-app-text-tertiary flex-shrink-0 ${open ? 'rotate-90' : ''}`} />
       {open && <FilesHeaderActions explorerRef={explorerRef} reveal={reveal} />}
+      {filesMenu.menu}
     </div>
   );
 }
@@ -1054,7 +1065,10 @@ export function ProjectSidebar({
               fila con le tab, che contiene il nome e i comandi. */}
           {inlineBare ? (
             <>
-              <button
+              {/* Not on the phone (08/12): there each of the three commands
+                  opens the drawer on its own section, and a fourth finger box
+                  on the title row only took room from the name. */}
+              {!isMobile && <button
                 type="button"
                 onClick={toggleColumn}
                 title={`${projectName} · ${tr(effectiveCollapsed ? 'project.sidebar.expand' : 'project.sidebar.hide')}`}
@@ -1064,7 +1078,7 @@ export function ProjectSidebar({
                 className={railBoxClass(false, !effectiveCollapsed)}
               >
                 {effectiveCollapsed ? <PanelLeftOpen size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
-              </button>
+              </button>}
               {comandi(false)}
             </>
           ) : (
@@ -1114,7 +1128,7 @@ export function ProjectSidebar({
           // dell'app resta continuo — il contenuto sale, la superficie no. È lo
           // stesso rimedio del composer (ChatInput) e della barra di stato
           // della sidebar principale.
-          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+          style={{ paddingBottom: 'var(--sab)' }}
         >
           {/* Header */}
           {/* LA STESSA CARD DELLA BARRA CHIUSA. Era un `<span>` a 12px semibold

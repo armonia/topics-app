@@ -19,7 +19,8 @@
  * veil and the card carry no animation of their own. A click on the card's
  * background resumes, the first button is the same action said out loud.
  */
-import { CirclePause, Play } from 'lucide-react';
+import { CirclePause, Pin, PinOff, Play } from 'lucide-react';
+import { useObjectMenu } from '../Shared/ObjectMenu';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import { machineMemoryMb } from '../../lib/shell/heavyPanes';
 import { pausedUsageText } from './pausedUsage';
@@ -41,9 +42,21 @@ export function PausedPane({ cpu, memMb, hasStill, onResume, onKeepOnce, onKeepA
   const tr = useT();
   const locale = useActiveLocale();
   const body = pausedUsageText(tr, { cpu, memMb }, { cores: CPU_CORES, memMb: machineMemoryMb() }, locale);
+  // The paused page is the object here: a right-click on it offers the card's
+  // three ways back instead of the webview-less system menu (Back, Reload).
+  const pausedMenu = useObjectMenu({
+    label: tr('browser.heavy.paused.title'),
+    testId: 'browser-paused-menu',
+    items: [
+      onResume && { id: 'resume', label: tr('browser.heavy.paused.resume'), icon: Play, run: onResume },
+      onKeepOnce && { id: 'keep-once', label: tr('browser.heavy.paused.keepOnce'), icon: PinOff, run: onKeepOnce },
+      onKeepAlways && { id: 'keep-always', label: tr('browser.heavy.paused.keepAlways'), icon: Pin, run: onKeepAlways },
+    ],
+  });
   const secondary = 'inline-flex items-center gap-1.5 px-3 py-1.5 text-compact rounded-md text-app-text-secondary hover:text-app-text hover:bg-app-hover';
   return (
     <div
+      {...pausedMenu.target}
       className={`absolute inset-0 z-10 flex items-center justify-center p-6 cursor-pointer ${hasStill ? 'bg-black/35' : 'bg-app-bg'}`}
       data-testid="browser-paused"
       onClick={() => onResume?.()}
@@ -79,6 +92,7 @@ export function PausedPane({ cpu, memMb, hasStill, onResume, onKeepOnce, onKeepA
           )}
         </div>
       </div>
+      {pausedMenu.menu}
     </div>
   );
 }

@@ -52,7 +52,7 @@ REMOTE_MNT = f"{REMOTE_VAULT}/private"
 # Nomi (non percorsi) mai portati. Valgono per ogni cartella, come un --exclude di rsync.
 EXCLUDE = ("settings.json", "settings.local.json", ".credentials*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
            ".env", ".env.*", "node_modules", ".git", ".cache", "cache", "caches", "backups", "__pycache__", ".DS_Store",
-           "history.jsonl", "*.sock", "*.lock", ".venv", "venv")
+           "history.jsonl", "*.sock", "*.lock", ".venv*", "venv", "*.log")
 
 
 def log(msg):
@@ -392,6 +392,35 @@ def links_script(rels):
     return "set -e\n" + "\n".join(body) + "\n"
 
 
+def dropped_private(delivered, units):
+    """Private entries a target received that the config no longer lists: personal data that must leave it.
+    Narrowing `.claude/jarvis/private` to a few subfolders would otherwise leave the whole old copy behind."""
+    return sorted(k[4:] for k in delivered if k.startswith("prv:") and k not in units)
+
+
+def forget_dropped(delivered, units, gone, extra=None):
+    """After removing `gone` from a target: their keys go, and so do current entries under them (removed too)."""
+    for e in gone:
+        delivered.pop(f"prv:{e}", None)
+        for k in list(units):
+            if k.startswith(f"prv:{e}/"):
+                delivered.pop(k, None)
+                if extra is not None:
+                    extra.pop(k, None)
+        if extra is not None:
+            extra.pop(f"prv:{e}", None)
+    delivered.pop("_links", None)
+
+
+def drop_script(rels):
+    """Linux node: the link in the home and the copy in the volume. Never under a closed mount."""
+    body = [is_mounted_sh()]
+    for r in rels:
+        q = shlex.quote(r)
+        body.append(f'T={REMOTE_HOME}/{q}; if [ -L "$T" ]; then rm -f "$T"; fi; runuser -u {REMOTE_USER} -- rm -rf {REMOTE_MNT}/{q}')
+    return "set -e\n" + "\n".join(body) + "\n"
+
+
 def _rsync_base(t, private, extra, delete):
     """Opzioni comuni. Eseguito sul nodo come utente topics. Per il privato il comando remoto è la guardia: rifiuta di
     partire se il volume non è montato (scriverebbe in chiaro nella cartella vuota che sta sotto il mount)."""
@@ -497,6 +526,14 @@ def sync_linux(t, units, cfg, store, now, force, mount=True, pw_fn=keychain_pass
                         why = {20: "gocryptfs non installabile sul nodo", 21: "volume cifrato non inizializzato", 22: "mount di gocryptfs fallito"}
                         res["private_reason"] = why.get(m.returncode, "mount fallito: " + tail(m.stderr))
         if res["private"] == "open":
+            gone = dropped_private(delivered, units)
+            if gone:
+                d = _run(ssh_argv(t, f"bash -c {shlex.quote(drop_script(gone))}"), timeout=120)
+                if d.returncode == 0:
+                    forget_dropped(delivered, units, gone)
+                    log(f"{t['name']}: privato non più configurato tolto: {', '.join(gone)}")
+                else:
+                    res["error"] = "privato vecchio non tolto: " + tail(d.stderr)
             sig = hashlib.sha1(("\n".join(sorted(u["entry"] for u in prv)) + guard_script()).encode()).hexdigest()[:12]
             if delivered.get("_links") != sig or just_mounted:
                 lk = _run(ssh_argv(t, f"bash -c {shlex.quote(links_script([u['entry'] for u in prv]))}"), timeout=60)
@@ -555,24 +592,51 @@ def bitlocker_state(t):
     return False, f"disco non cifrato (BitLocker spento su {drive})"
 
 
+def unit_files(u, extra=()):
+    """{rel: (signature, abs path)} for every file of a unit; the signature is size and mtime, like rsync's quick check."""
+    out = {}
+    for rel in u["rels"]:
+        for r, ap in iter_files(rel, extra):
+            try:
+                st = os.stat(ap)
+            except OSError:
+                continue
+            out[r] = (f"{st.st_size}:{st.st_mtime_ns}", ap)
+    return out
+
+
+def pc_delete(t, rels):
+    """Removes from the PC the files that are gone on the Mac, in batches that fit cmd.exe's 8191-char line."""
+    batch, size = [], 0
+    for r in rels + [None]:
+        part = None if r is None else 'del /f /q "%USERPROFILE%\\' + r.replace("/", "\\") + '" 2>nul'
+        if batch and (part is None or size + len(part) > 7000):
+            pc_ssh(t, " & ".join(batch), timeout=120)
+            batch, size = [], 0
+        if part:
+            batch.append(part)
+            size += len(part) + 3
+
+
 def tar_to_pc(t, units, extra=()):
-    """Manda i file con un tar in streaming (tar.exe c'è in Windows 10+), i link seguiti, nomi con la barra."""
+    """Manda i file con un tar in streaming (tar.exe c'è in Windows 10+), i link seguiti, nomi con la barra.
+    A unit with a "files" list sends only those (the delta), otherwise all of it."""
     p = subprocess.Popen(["ssh", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new",
                           "-o", "LogLevel=ERROR", t["ssh"], 'tar -xf - -C "%USERPROFILE%"'],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=p.stdin, mode="w|", dereference=True) as tf:
             for u in units:
-                for rel in u["rels"]:
-                    for r, ap in iter_files(rel, extra):
-                        try:
-                            ti = tf.gettarinfo(ap, arcname=r.replace(os.sep, "/"))
-                            ti.uid = ti.gid = 0
-                            ti.uname = ti.gname = ""
-                            with open(ap, "rb") as fh:
-                                tf.addfile(ti, fh)
-                        except OSError:
-                            continue
+                files = u["files"] if "files" in u else [x for rel in u["rels"] for x in iter_files(rel, extra)]
+                for r, ap in files:
+                    try:
+                        ti = tf.gettarinfo(ap, arcname=r.replace(os.sep, "/"))
+                        ti.uid = ti.gid = 0
+                        ti.uname = ti.gname = ""
+                        with open(ap, "rb") as fh:
+                            tf.addfile(ti, fh)
+                    except OSError:
+                        continue
         p.stdin.close()
     except (BrokenPipeError, OSError):
         pass
@@ -601,7 +665,8 @@ def sync_windows(t, units, cfg, store, now, force):
     due = force or not delivered or now - last >= RETRY_S
     stale = [u for u in pub if delivered.get(f"pub:{u['entry']}") != u["fp"]]
     stale_prv = [u for u in prv if delivered.get(f"prv:{u['entry']}") != u["fp"]]
-    if not ((stale or stale_prv or (prv and not fresh_bl)) and due):
+    gone = dropped_private(delivered, units)
+    if not ((stale or stale_prv or gone or (prv and not fresh_bl)) and due):
         return res
     if t.get("state_cmd"):
         s = _run([os.path.expanduser(t["state_cmd"])], timeout=30)
@@ -625,21 +690,46 @@ def sync_windows(t, units, cfg, store, now, force):
         res["error"] = "PC non raggiungibile: " + (tail(probe.stderr) or f"ssh exit {probe.returncode}")
         return res
     res["reached"] = True
+    if gone:
+        # removing personal data needs no BitLocker check: it only makes the PC hold less
+        for e in gone:
+            w = e.replace("/", "\\")
+            pc_ssh(t, f'if exist "%USERPROFILE%\\{w}\\" (rmdir /s /q "%USERPROFILE%\\{w}") else (del /f /q "%USERPROFILE%\\{w}" 2>nul)', timeout=120)
+        forget_dropped(delivered, units, gone, store.setdefault("pc_files", {}).setdefault(tid, {}))
+        stale_prv = [u for u in prv if delivered.get(f"prv:{u['entry']}") != u["fp"]]
     todo = stale + (stale_prv if res["private"] == "open" else [])
     if not todo:
         return res
     store["attempt"][tid] = now
+    # Only changed files travel. Without this every round rewrote whole folders (the private one is ~500 MB) because
+    # a single log or jsonl inside had moved: about 2 GB an hour of constant upload to the PC.
+    manifests = store.setdefault("pc_files", {}).setdefault(tid, {})
     have = [u for u in todo if u["rels"]]
+    send, gone, fresh = [], [], {}
     for u in have:
-        # una cartella intera si rifà da zero (cancella ciò che sul Mac non c'è più); un glob o un file si sovrascrivono
-        if len(u["rels"]) == 1 and u["rels"][0] == u["entry"] and os.path.isdir(os.path.join(HOME, u["entry"])):
-            w = u["entry"].replace("/", "\\")
-            pc_ssh(t, f'if exist "%USERPROFILE%\\{w}" rmdir /s /q "%USERPROFILE%\\{w}"', timeout=120)
-    if have:
-        rc, err = tar_to_pc(t, have, cfg["exclude"])
+        key = f"{u['kind']}:{u['entry']}"
+        cur = unit_files(u, cfg["exclude"])
+        old = manifests.get(key)
+        if old is None:
+            # first delivery: a whole folder is rebuilt from scratch (drops what no longer exists on the Mac)
+            if len(u["rels"]) == 1 and u["rels"][0] == u["entry"] and os.path.isdir(os.path.join(HOME, u["entry"])):
+                w = u["entry"].replace("/", "\\")
+                pc_ssh(t, f'if exist "%USERPROFILE%\\{w}" rmdir /s /q "%USERPROFILE%\\{w}"', timeout=120)
+            files = [(r, ap) for r, (_, ap) in cur.items()]
+        else:
+            files = [(r, ap) for r, (sig, ap) in cur.items() if old.get(r) != sig]
+            gone += [r for r in old if r not in cur]
+        fresh[key] = {r: sig for r, (sig, _) in cur.items()}
+        if files:
+            send.append(dict(u, files=files))
+    if gone:
+        pc_delete(t, gone)
+    if send:
+        rc, err = tar_to_pc(t, send, cfg["exclude"])
         if rc != 0:
             res["error"] = f"tar sul PC fallito (exit {rc}): {tail(err)}"
             return res
+    manifests.update(fresh)
     for u in todo:
         delivered[f"{u['kind']}:{u['entry']}"] = u["fp"]
     return res

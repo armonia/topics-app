@@ -1,9 +1,10 @@
+import { existsSync } from "node:fs";
 import type { AppContext, RouteHandler } from "../types";
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, ROSTER_RECONCILED_HEADER, TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT, TERMINAL_WS_CLOSE_REPLAY_UNANSWERED } from "../../shared/terminal-messages";
 import { getDatabase } from "../db";
 import { warnThrottled } from "../lib/warn-throttled";
-import { shouldCompressFrame } from "../lib/ws-compression";
+import { shouldCompressFrame, socketMayCompress } from "../lib/ws-compression";
 import { createIdempotencyCache } from "../lib/idempotency-cache";
 import { agentAuthOk } from "../lib/agent-auth";
 import { clientProjectPathRefused } from "../lib/client-project-path";
@@ -13,7 +14,7 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
-import { endedSubagents, getSubagent, insertSubagent, resumeVerdict, setSubagentState } from "../lib/subagent-store";
+import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
 import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
@@ -195,6 +196,10 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       `[Terminal] Parcheggio sessioni ferme attivo: soglia ${Math.round(parkThresholdMs / 60_000)} min.`,
     );
   }
+
+  const PROJECT_PAUSED_SPAWN_REFUSAL =
+    "Refused: the project this sub-agent would work in is paused because it went over its 24-hour usage limit. "
+    + "Nothing was started. Wait for the window to fall back under the limit, or ask the person to press Continue or raise the limit in the project's menu.";
 
   /**
    * The project of whoever LAUNCHES or WRITES (project quota brake): the parent
@@ -737,6 +742,9 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // `$HOME` for every chat: 55 children out of 55 spawned without `cwd`
         // landed there, projects and card worktrees included.
         let cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : (parent?.cwd || topicCwd || process.env.HOME || "/");
+        // SUBAGENT-36: a folder that vanished (moved project, removed worktree) is a caller error with
+        // its own name, not a 500 from deep inside a git probe.
+        if (!existsSync(cwd)) return errorResponse(400, `working directory does not exist: ${cwd}`);
         // PROJECT QUOTA BRAKE (limiti-consumo-progetto, USAGE-32), before any // allow-italian: openspec change name
         // worktree or process is paid for. The project is the one of whoever
         // LAUNCHES (the parent chat or tab), never the folder the child is
@@ -745,9 +753,21 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // The hub's weekly budget too (usage/hub-project-budget.ts): read at most once a minute, fail-open.
         await refreshHubProjectBudget();
         const launcherCwd = parent?.cwd ?? topicCwd ?? cwd;
-        const spawnGate = turnGate(getDatabase(), automation("agent-spawn"), launcherProjectId(parentKey, launcherCwd), Date.now(), { folder: launcherFolder(parentKey, launcherCwd), sessionKey: parentKey });
+        const spawnGate = turnGate(getDatabase(), automation("agent-spawn"), launcherProjectId(parentKey, launcherCwd), Date.now(), { folder: launcherFolder(parentKey, launcherCwd), sessionKey: parentKey, targetFolder: cwd });
         if (!spawnGate.allowed) {
-          return errorResponse(429, spawnGate.message ?? "In pausa: limite del progetto");
+          return errorResponse(429, spawnGate.message ?? PROJECT_PAUSED_SPAWN_REFUSAL);
+        }
+        // The project the child WORKS in is braked too: a coordinator outside every
+        // project that points its child at a project folder spends that project's day.
+        // Both checks hold, so aiming elsewhere never dodges the launcher's own brake.
+        if (typeof body.cwd === "string" && body.cwd) {
+          let targetProject: string | null = null;
+          try { targetProject = projectIdOfFolder(getDatabase(), body.cwd); } catch {
+            // fail open: an unreadable lookup never blocks a launch
+          }
+          if (targetProject && !turnGate(getDatabase(), automation("agent-spawn"), targetProject).allowed) {
+            return errorResponse(429, PROJECT_PAUSED_SPAWN_REFUSAL);
+          }
         }
         // Model, profile and effort (SUBAGENT-08/09/10), refused BEFORE any
         // process or worktree exists. The profiles are those of the directory
@@ -978,7 +998,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           const ownsChild = getSubagent(getDatabase(), agentId)?.parentSessionKey === parentKey || !!resolveOwnedChild(parentKey, agentId);
           await refreshHubProjectBudget();
           const sendGate: GateAnswer = ownsChild
-            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey), sessionKey: parentKey })
+            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey), sessionKey: parentKey, targetFolder: getSubagent(getDatabase(), agentId)?.cwd ?? null })
             : { allowed: true, reason: null };
           // Past the weekly budget nothing would release a held message before the week turns: refused, not parked.
           if (sendGate.reason === "project-over-budget") {
@@ -1012,7 +1032,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             // wakes the parent it was born under, which the answer names.
             if (!input) return errorResponse(400, "input (string) is required");
             const owner = row.parentSessionKey;
-            if (row.state !== "running") {
+            // An adopted chat has no window to close and holds no slot: it is a chat (card 43ff321b).
+            if (row.state !== "running" && !isAdoptedSubagent(getDatabase(), row.id)) {
               const verdict = resumeVerdict(row);
               if (!verdict.ok) return errorResponse(verdict.status, `cannot resume sub-agent "${row.name}": ${verdict.reason}`);
               const refusal = subagentLimitRefusal(owner, { depth: spawnedAgentDepth(owner), childIds: liveChildrenOf(owner).map((c) => c.id) });
@@ -1167,7 +1188,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           }
           if (row?.runtime === "topics") {
             if (row.parentSessionKey !== parentKey) return errorResponse(404, subAgentNotFound(agentId));
-            await stopNativeChild(row, { archive: true });
+            // An adopted chat is stopped, never archived: a person opened it and still reads it.
+            await stopNativeChild(row, { archive: !isAdoptedSubagent(getDatabase(), row.id) });
             return json({ ok: true, branch: row.branch });
           }
         }
@@ -1240,7 +1262,7 @@ export function handleTerminalWebSocket(ws: any, sessionId: string) {
       // it is a screen of repeated escape sequences, and it goes out once per
       // focus of a terminal tab.
       if (buffered.byteLength > 0) {
-        ws.send(buffered, shouldCompressFrame({ type: null, bytes: buffered.byteLength, remote: ws.data.remote === true }));
+        ws.send(buffered, shouldCompressFrame({ type: null, bytes: buffered.byteLength, remote: socketMayCompress(ws.data) }));
       }
       // Always send the marker, even on empty backlog — the client uses
       // it as the gate to start broadcasting `terminal:activity` pulses.

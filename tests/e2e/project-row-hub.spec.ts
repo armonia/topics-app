@@ -222,6 +222,14 @@ test.describe("project row with the hub", () => {
     await expect.poll(nameWhole).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-scuro.png") });
     expect(await nameWhole()).toBe(true);
+    // The agents' mark gives way only when the row runs short: on a row with
+    // room (a closed project, one command in the rail) it stays beside the share.
+    await projectRow(page, "acme-shop").hover();
+    await expect(projectRow(page, "acme-shop").getByTestId("project-hub-week")).toBeVisible();
+    await expect(shop.getByTestId("project-hub-working")).toBeVisible();
+    const [shopMark, shopWorking] = await Promise.all([shop.boundingBox(), shop.getByTestId("project-hub-working").boundingBox()]);
+    expect(shopWorking!.x + shopWorking!.width, "the agents' mark is drawn whole").toBeLessThanOrEqual(shopMark!.x + shopMark!.width + 0.5);
+    expect(shopWorking!.y, "the agents' mark is on the visible line").toBeLessThan(shopMark!.y + shopMark!.height);
   });
 
   test("the menu: the facts in words, the priority written and read back, the budget too", async ({ page }, testInfo) => {
@@ -364,6 +372,45 @@ test.describe("project row with the hub", () => {
     }
   });
 
+  test("a short row hides the agents' mark whole, never a sliver of it", async ({ page, request }, testInfo) => {
+    // A long name with the hub's agents: the fake hub knows acme-web (three
+    // agents), renamed on the wire so the long row carries the same signals.
+    // The row is too short for the mark beside the share (name > arrow > share
+    // > signals), and a lone mark used to stay on the visible line, clipped to
+    // 1.3px: a stray dot left of «30%». Without the `::before` rule of
+    // `.project-hub-signals` (index.css) the sliver is back and this is red.
+    const LONG = "gestionale-amministrazione-condomini";
+    const dir = `${ROOT}/${LONG}`;
+    mkdirSync(dir, { recursive: true });
+    const id = (await createTopic(request, `Chat ${LONG}`, { projectPath: dir })).id;
+    try {
+      await page.route("**/api/hub-live*", async (route) => {
+        const res = await route.fetch();
+        await route.fulfill({ response: res, body: (await res.text()).split('"acme-web"').join(`"${LONG}"`) });
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await goToApp(page);
+      const row = projectRow(page, LONG);
+      const mark = row.getByTestId("project-hub-mark");
+      await expect(mark.getByTestId("project-hub-working")).toHaveText("3", { timeout: 20_000 });
+      await row.hover();
+      await expect(row.getByTestId("project-hub-week")).toBeVisible();
+      await expect(row.getByTestId("project-hub-week").locator("> span").first()).toHaveText("30%");
+      // What of the mark is painted: its box cut by the clip of the signals.
+      const painted = () => mark.evaluate((clip) => {
+        const c = clip.getBoundingClientRect();
+        const w = clip.querySelector('[data-testid="project-hub-working"]')!.getBoundingClientRect();
+        const width = Math.max(0, Math.min(c.right, w.right) - Math.max(c.left, w.left));
+        const height = Math.max(0, Math.min(c.bottom, w.bottom) - Math.max(c.top, w.top));
+        return { drawn: w.width > 0 && w.height > 0, area: Math.round(width * height * 100) / 100 };
+      });
+      await expect.poll(painted).toEqual({ drawn: true, area: 0 });
+      await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-corta.png") });
+    } finally {
+      await deleteTopic(request, id).catch(() => {});
+    }
+  });
+
   test("a long name keeps its letters before the hint keeps its words", async ({ page, request }, testInfo) => {
     const long = `${ROOT}/acme-brand-guidelines`;
     mkdirSync(long, { recursive: true });
@@ -375,6 +422,11 @@ test.describe("project row with the hub", () => {
       await openRows(page);
       const row = projectRow(page, "acme-brand-guidelines");
       await expect(page.getByTestId("project-toggle-acme-brand-guidelines")).toBeVisible({ timeout: 20_000 });
+      // The favicon lands after the row and re-renders it; WebKit only gives
+      // :hover back to a re-rendered row on the next pointer move, so a hover
+      // taken before that could be gone by the measure (week and rail without
+      // a box, CI run 48952822050). Hover the settled row.
+      await expect(row.locator('[data-row-glyph-slot="favicon"] img, [data-row-glyph-slot="favicon"] svg').first()).toBeVisible({ timeout: 20_000 });
       await row.hover();
       const week = row.getByTestId("project-hub-week");
       await expect(week).toBeVisible();

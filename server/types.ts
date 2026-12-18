@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../shared/ws-outbound";
 import type { Principal } from "./lib/grants-query";
+import type { ApproveCardAsPerson, ApprovableCardsFor } from "./lib/chat-card-approval";
 
 // Re-export so existing imports `from "./types"` keep resolving.
 export type { AskUserQuestionItem, UserInputSchema } from "../shared/types";
@@ -67,6 +68,10 @@ export interface WSData {
    * classified pays nothing.
    */
   remote?: boolean;
+  /** The peer is WebKit, which fails compressed fragmented messages: its frames go out raw (`ws-compression.ts`). */
+  webkitDeflate?: boolean;
+  /** When the socket was upgraded: the close line reports how long it lived. */
+  openedAt?: number;
   focusedTopicId: string | null;
   /** P6: topics this connection currently has open; streaming deltas are routed
    *  only to clients that include the streaming topic. `undefined` until the
@@ -360,6 +365,15 @@ export interface ActiveStream {
    * and ACP chats lost their grace minute and a land cut them.
    */
   brokerKeeps?: boolean;
+  /**
+   * Opened by a machine wake (sub-agent result, process exit, card outcome), not
+   * by a person or an agent writing to the chat. Nobody watches such a turn, so
+   * a question put on screen would sit there for hours and keep the session
+   * "in flight" for everyone else. `ask_user_question` is refused on it.
+   */
+  unattended?: true;
+  /** Panels of this unattended turn shown because a window had the chat open (`lib/watched-chat.ts`). */
+  keptPanels?: Set<string>;
   /** The entry of another row's turn this one took the slot from (see `startStream`): it comes back at this one's end. */
   shadowed?: ActiveStream;
   /**
@@ -556,6 +570,17 @@ export interface AppContext {
     delegatedAuthorizationId?: string;
     delegatedCapabilityId?: string;
   } | null;
+  /**
+   * Writes a person's ok on a card in review and starts its land. Bound by the board routes when
+   * they are built; the chat's tool-response route calls it for a person's answer that approves
+   * named cards (lib/chat-card-approval.ts). Absent when no board routes run.
+   */
+  approveCardAsPerson?: ApproveCardAsPerson;
+  /**
+   * Whether each named card can be approved from a chat: the panel reads it to show the cards under
+   * the option before the click (card be52a064). Bound with `approveCardAsPerson`, same check.
+   */
+  approvableCards?: ApprovableCardsFor;
   broadcastToAll: (message: OutboundMessage) => void;
   /**
    * The three frames that carry a whole `projects` row. They do NOT go through
@@ -576,6 +601,10 @@ export interface AppContext {
   broadcastToTopic: (topicId: string, message: OutboundMessage, exclude?: ServerWebSocket<WSData>) => void;
   broadcastToTopicSubscribers: (topicId: string, message: OutboundMessage, exclude?: ServerWebSocket<WSData>) => void;
   loadTopics: (filter?: TopicsFilter) => TopicsData;
+  /** How many topics there are, archived included, without building any. */
+  countTopics: () => number;
+  /** The ids of the topics bound to one project folder, on `idx_topics_project_path`. */
+  topicIdsInProject: (projectPath: string) => string[];
   saveTopics: (data: TopicsData) => void;
   /**
    * Upsert a single topic without touching others. Prefer this over

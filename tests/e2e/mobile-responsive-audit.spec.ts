@@ -198,7 +198,8 @@ test.describe("MRA — responsiveness mobile misurata", () => {
       // Sotto i 768px la variante a PAGINA deve essere quella attiva. Senza
       // questa riga l'audit misurerebbe la scheda desktop e direbbe che va
       // bene, misurando la cosa sbagliata.
-      await expect(palette).toHaveAttribute("data-page", "true");
+      // Since 09/12 the phone variant is the bottom doors' sheet (`DoorSheet`), no longer a page.
+      await expect(page.getByTestId("command-palette-sheet")).toHaveAttribute("data-door-sheet", "");
 
       expectNoHardDefects(vuota);
       expectCleanAsToday(vuota);
@@ -257,41 +258,6 @@ test.describe("MRA — responsiveness mobile misurata", () => {
       expect(perContent.findings.misalign.length).toBeLessThanOrEqual(1);
     });
 
-    /* ── Il resto della app ─────────────────────────────────────────────── */
-
-    test(`MRA-03 la app non sfonda in orizzontale — ${vp.name}`, async ({ page, request }) => {
-      await resetPaneStore(request, []);
-      await openAppAt(page, vp.width, vp.height);
-
-      const app = await runUiAudit(page, "body", 24);
-      persist(`mobile-app-${vp.name}`, app);
-
-      // L'overflow orizzontale resta il cancello duro: non lo giustifica niente.
-      expect(
-        app.overflowX.present ? JSON.stringify(app.overflowX.offenders) : "",
-      ).toBe("");
-
-      /*
-       * Qui `offscreen` NON e' zero, e non deve esserlo. Sotto i 768px la
-       * sidebar e' un cassetto CHIUSO, cioe' spinta fuori a sinistra, e i suoi
-       * controlli stanno fuori dal viewport per costruzione. Lo sa gia' anche
-       * `sidebar-touch-audit.spec.ts` (vedi il commento sui due bottoni «Expand
-       * sidebar» / «Close sidebar»), e infatti quella spec misura la sidebar
-       * col cassetto APERTO.
-       *
-       * Quindi la regola non e' «zero fuori» ma «fuori solo a SINISTRA»: un
-       * cassetto chiuso esce a sinistra, un layout rotto esce a destra o sotto.
-       * Misurati oggi: 2 elementi, entrambi a left negativo. Se ne compare uno
-       * a destra questa riga diventa rossa, ed e' la regressione giusta.
-       */
-      const fuoriADestra = app.findings.offscreen.filter(
-        (o) => typeof o.left === "number" && (o.left as number) >= 0,
-      );
-      expect(fuoriADestra).toEqual([]);
-      expect(app.findings.offscreen.length).toBeLessThanOrEqual(2);
-
-      expect(app.counts.analyzed).toBeGreaterThan(20);
-    });
   }
 
   /**

@@ -266,7 +266,7 @@ export const MessageBubble = memo(function MessageBubble({
   // percorso col dito c'e' gia' — «tieni premuto» apre la barra.
   const actionsVisibility = showActions ? 'opacity-100' : hoverRevealClass(hasHover);
 
-  const actionBtnClass = "w-7 h-7 flex items-center justify-center text-app-text-muted hover:text-primary rounded";
+  const actionBtnClass = "w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center text-app-text-muted hover:text-primary rounded";
   const isPinned = (topic.pinnedMessages || []).includes(msg.id);
 
   // THE GOAL LOOP TALKS, IT DOES NOT IMPERSONATE.
@@ -440,9 +440,12 @@ export const MessageBubble = memo(function MessageBubble({
               <Pin size={11} className="fill-current" />
             </span>
           )}
-          {/* Floating action toolbar */}
+          {/* Floating action toolbar. w-max: an absolute box shrinks to its
+              containing block, so on a short bubble flex-wrap stacked the buttons
+              in rows that climbed under the pane header. The toolbar takes its own
+              width and wraps only when the viewport (max-w) is narrower than it. */}
           {!grouped && (
-            <div className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex items-center gap-0.5 z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
+            <div className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
               {msg.role === 'user' && onEdit && (
                 <button onClick={() => onEdit(msg)} className={actionBtnClass} title={tr('chat.message.edit')} aria-label={tr('chat.message.editAria')}>
                   <Pencil size={14} />
@@ -452,11 +455,11 @@ export const MessageBubble = memo(function MessageBubble({
               <button onClick={() => onCopy(msg)} className={actionBtnClass} title={tr('chat.message.copy')} aria-label={tr('chat.message.copyAria')}>
                 {copiedMsgId === msg.id ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
               </button>
-              <button onClick={() => onTogglePin(msg)} aria-pressed={isPinned} className={`w-7 h-7 flex items-center justify-center rounded ${isPinned ? 'text-yellow-500' : 'text-app-text-muted hover:text-yellow-500'}`} title={tr('chat.message.pin')} aria-label={tr('chat.message.pinAria')}>
+              <button onClick={() => onTogglePin(msg)} aria-pressed={isPinned} className={`w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded ${isPinned ? 'text-yellow-500' : 'text-app-text-muted hover:text-yellow-500'}`} title={tr('chat.message.pin')} aria-label={tr('chat.message.pinAria')}>
                 <Pin size={14} />
               </button>
               {msg.role === 'assistant' && onRemember && (
-                <button onClick={() => onRemember(msg)} className="w-7 h-7 flex items-center justify-center text-app-text-muted hover:text-purple-500 rounded" title={tr('chat.message.remember')} aria-label={tr('chat.message.rememberAria')}>
+                <button onClick={() => onRemember(msg)} className="w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center text-app-text-muted hover:text-purple-500 rounded" title={tr('chat.message.remember')} aria-label={tr('chat.message.rememberAria')}>
                   <Brain size={14} />
                 </button>
               )}
@@ -485,10 +488,10 @@ export const MessageBubble = memo(function MessageBubble({
               {onDeleteMessage && !msg.partial && (
                 <button
                   onClick={handleDeleteClick}
-                  className={`h-7 flex items-center justify-center rounded transition-colors ${
+                  className={`h-7 coarse:h-11 flex items-center justify-center rounded transition-colors ${
                     deleteArmed
-                      ? 'px-1.5 gap-1 text-red-600 dark:text-red-400 bg-red-500/10 text-mini font-medium'
-                      : 'w-7 text-app-text-muted hover:text-red-500'
+                      ? 'px-1.5 coarse:px-3 gap-1 text-red-600 dark:text-red-400 bg-red-500/10 text-mini font-medium'
+                      : 'w-7 coarse:w-11 text-app-text-muted hover:text-red-500'
                   }`}
                   title={deleteArmed ? tr('chat.message.deleteArmed') : tr('chat.message.delete')}
                   aria-label={deleteArmed ? tr('chat.message.deleteConfirmAria') : tr('chat.message.deleteAria')}
@@ -667,7 +670,18 @@ export const MessageBubble = memo(function MessageBubble({
               // The loader inside has 8px padding above and below (27px tall); this
               // box keeps the finished row's 14px footprint and lets it overflow,
               // so the end of the turn moves nothing (chat-scroll-at-rest).
-              className="text-mini mt-0.5 h-3.5 flex items-start whitespace-nowrap justify-start"
+              // Parked on a question, the closing strip (tokens, cache, cost)
+              // joins this row and wraps wherever the PANE is narrow (a phone,
+              // or a desktop pane resized thin): inside a 14px box those lines
+              // spilled over the goal bar below. So the waiting row grows with
+              // its content at every width, not under a viewport breakpoint,
+              // which a narrow pane on a wide screen never crosses. The fixed
+              // box is for the working <-> finished swap; entering and leaving
+              // the wait already moves the page (the question card arrives,
+              // the answer is appended), so growing here adds no jump of its own.
+              className={`text-mini mt-0.5 flex items-start justify-start${
+                awaitingInput ? ' min-h-3.5 flex-wrap' : ' h-3.5 whitespace-nowrap'
+              }`}
             >
               <TurnActivityIndicator
                 since={Date.parse(msg.timestamp)}

@@ -26,11 +26,11 @@ beforeAll(() => {
   home = mkdtempSync(join(tmpdir(), "mac-bridge-home-"));
   mkdirSync(join(home, "bin"), { recursive: true });
   mkdirSync(join(home, ".ssh"), { recursive: true });
-  mkdirSync(join(home, "secret"), { recursive: true });
+  mkdirSync(join(home, "private"), { recursive: true });
   writeFileSync(join(home, "bin", "x"), "#!/bin/sh\necho x\n");
   writeFileSync(join(home, ".ssh", "id_rsa"), "PRIVATE");
-  writeFileSync(join(home, "secret", "notes.txt"), "private notes");
-  symlinkSync(join(home, "secret", "notes.txt"), join(home, "bin", "escape"));
+  writeFileSync(join(home, "private", "notes.txt"), "private notes");
+  symlinkSync(join(home, "private", "notes.txt"), join(home, "bin", "escape"));
   symlinkSync(join(home, ".ssh", "id_rsa"), join(home, "bin", "key-link"));
 });
 afterAll(() => rmSync(home, { recursive: true, force: true }));
@@ -80,11 +80,11 @@ describe("(b) what the bridge refuses", () => {
     expect(checkBridgePath(cfg, "~/.ssh/id_rsa")).toEqual({ ok: false, reason: "denied" });
   });
   it("a path outside the allowlist", () => {
-    expect(checkBridgePath(on(), "~/secret/notes.txt")).toEqual({ ok: false, reason: "outside the allowlist" });
+    expect(checkBridgePath(on(), "~/private/notes.txt")).toEqual({ ok: false, reason: "outside the allowlist" });
   });
   it("'..', even when it would land back inside", () => {
     expect(checkBridgePath(on(), "~/bin/../bin/x")).toMatchObject({ ok: false });
-    expect(checkBridgePath(on(), "~/bin/../secret/notes.txt")).toMatchObject({ ok: false });
+    expect(checkBridgePath(on(), "~/bin/../private/notes.txt")).toMatchObject({ ok: false });
   });
   it("a symlink that leaves the allowlist, and one that lands on a denied file", () => {
     expect(checkBridgePath(on(), "~/bin/escape")).toEqual({ ok: false, reason: "symlink leaves the allowlist" });
@@ -141,11 +141,11 @@ describe("(c) tokens", () => {
 });
 
 describe("(e) cloud first", () => {
-  it("Mac free, cloud free: an ordinary card starts on the cloud", async () => {
+  it("Mac free, node and cloud free: an ordinary card leaves the Mac for the node (MACHINE-33)", async () => {
     const h = harness({ floor: false });
     h.seed(CARD);
     await settleTwoRounds(h);
-    expect(h.task(CARD).machineId).toBe(CLOUD);
+    expect(h.task(CARD).machineId).toBe("pc-windows");
     expect(h.turns).toEqual([]);
   });
   it("the board default is cloud first", () => {

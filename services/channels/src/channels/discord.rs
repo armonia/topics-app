@@ -337,21 +337,9 @@ pub fn note_thread_created(db: &crate::store::Db, key: &str, parent: &str, threa
     crate::store::chat_said(db, key, parent, Some(thread), "Sistema", line);
 }
 
-/// Spezza sui ritorni a capo per restare sotto il limite di Discord senza tagliare le parole.
+/// Splits on line breaks to stay under Discord's limit; code fences are closed and reopened across pieces.
 pub fn chunks(text: &str, max: usize) -> Vec<String> {
-    let mut out = vec![];
-    let mut rest = text;
-    while rest.chars().count() > max {
-        let limit = rest.char_indices().nth(max).map_or(rest.len(), |(i, _)| i);
-        let window = &rest[..limit];
-        let cut = [window.rfind('\n'), window.rfind(' ')].into_iter().flatten().find(|&c| c >= limit / 2).unwrap_or(limit);
-        out.push(rest[..cut].to_string());
-        rest = rest[cut..].trim_start();
-    }
-    if !rest.is_empty() {
-        out.push(rest.to_string());
-    }
-    out
+    crate::outbox::split_text(text, max)
 }
 
 /// Un invio che non passerà mai: i codici JSON di `PERMANENT` e l'HTTP 413 (file oltre il limite del server), che non ha
@@ -469,6 +457,44 @@ mod live {
         i.chat_title = title;
         i.user_name = m.member.as_ref().and_then(|mb| mb.nick.clone()).or_else(|| m.author.global_name.clone()).or_else(|| Some(m.author.name.clone()));
         Some(i)
+    }
+
+    /// Every message, before the rules decide whether it opens a turn: a mention of the owner goes in the list that
+    /// local apps read (mentions.rs), a message of the owner answers the earlier ones of that channel or thread. Any
+    /// other message stops at `concerns`, with no database and no network.
+    async fn note_owner_mention(http: &Http, db: &crate::store::Db, m: &Message, fetched: Option<&serenity::all::Channel>) {
+        let owner = crate::engine::owner_discord();
+        let author_id = m.author.id.to_string();
+        let mention_ids: Vec<String> = m.mentions.iter().map(|u| u.id.to_string()).collect();
+        if !crate::mentions::concerns(owner, &author_id, &mention_ids, &m.content) {
+            return;
+        }
+        let chan = fetched.and_then(|c| c.clone().guild());
+        let is_thread = chan.as_ref().is_some_and(|g| is_thread_kind(u8::from(g.kind)));
+        let parent_id = chan.as_ref().filter(|_| is_thread).and_then(|g| g.parent_id);
+        // the parent's name costs a call: only for a mention, never for the owner's own messages
+        let parent_name = match parent_id.filter(|_| author_id != owner) {
+            Some(p) => match p.to_channel(http).await {
+                Ok(serenity::all::Channel::Guild(g)) => Some(g.name),
+                _ => None,
+            },
+            None => None,
+        };
+        let seen = crate::mentions::Seen {
+            msg_id: m.id.to_string(),
+            guild_id: m.guild_id.map(|g| g.to_string()).or_else(|| chan.as_ref().map(|g| g.guild_id.to_string())),
+            channel_id: m.channel_id.to_string(),
+            channel_name: chan.as_ref().map(|g| g.name.clone()),
+            parent_id: parent_id.map(|p| p.to_string()),
+            parent_name,
+            author_name: m.member.as_ref().and_then(|mb| mb.nick.clone()).or_else(|| m.author.global_name.clone()).unwrap_or_else(|| m.author.name.clone()),
+            author_id,
+            author_bot: m.author.bot,
+            at: crate::channel::discord_snowflake_ms(m.id.get()),
+            text: m.content.clone(),
+            mention_ids,
+        };
+        crate::mentions::observe(db, owner, &seen, crate::store::now_ms());
     }
 
     pub(super) struct Handler {
@@ -840,6 +866,9 @@ mod live {
             let Some(own) = self.own_id.get() else { return };
             // il canale padre serve solo per i thread; la cache è spenta, quindi si chiede a Discord
             let fetched = m.channel(http).await.ok();
+            if let Some(rec) = &self.recovery {
+                note_owner_mention(http, &rec.db, &m, fetched.as_ref()).await;
+            }
             let Some(mut i) = build_inbound(&self.account, own, &m, fetched, origin, &self.mention_patterns, self.recovery.as_ref().map(|r| &r.db)) else { return };
             // Anche una risposta senza menzione toglie il verde, prima delle regole che decidono se aprire un turno.
             if i.space.as_deref() == Some(crate::status_dots::guild())

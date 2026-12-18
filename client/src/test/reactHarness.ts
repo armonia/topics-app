@@ -120,6 +120,10 @@ export interface Harness {
   /** Tutti i giri, dal mount in poi. */
   passes(): RenderPass[];
   unmount(): void;
+  /** Runs `fn` with its state updates batched into ONE render, as React does
+   *  for an event handler. Without it every setState renders on its own, and
+   *  a handler that sets the order and then the focus is seen half-done. */
+  batch(fn: () => void): void;
 }
 
 /**
@@ -134,6 +138,7 @@ export function mount(element: React.ReactNode): Harness {
   let disposed = false;
   let rendering = false;
   let dirty = false;
+  let batching = false;
 
   // Effetti da eseguire alla fine del giro corrente.
   let pending: Array<{ slot: Slot; create: () => (() => void) | void }> = [];
@@ -157,7 +162,7 @@ export function mount(element: React.ReactNode): Harness {
 
   const scheduleRender = (): void => {
     if (disposed) return;
-    if (rendering) { dirty = true; return; }
+    if (rendering || batching) { dirty = true; return; }
     runUntilQuiet();
   };
 
@@ -171,6 +176,7 @@ export function mount(element: React.ReactNode): Harness {
     }
   };
 
+  let idCounter = 0;
   const dispatcher = {
     useState<S>(initial: S | (() => S)): [S, (next: S | ((prev: S) => S)) => void] {
       const slot = nextSlot();
@@ -192,6 +198,12 @@ export function mount(element: React.ReactNode): Harness {
       if (slot.value === undefined) slot.value = { current: initial };
       return slot.value as { current: T };
     },
+    // A stable id per slot, the shape React gives (`:r0:`), enough for label wiring.
+    useId(): string {
+      const slot = nextSlot();
+      if (slot.value === undefined) slot.value = `:r${idCounter++}:`;
+      return slot.value as string;
+    },
     useMemo<T>(factory: () => T, deps?: readonly unknown[]): T {
       const slot = nextSlot();
       if (slot.value === undefined || depsChanged(slot.deps, deps)) {
@@ -202,6 +214,10 @@ export function mount(element: React.ReactNode): Harness {
     },
     useCallback<T>(fn: T, deps?: readonly unknown[]): T {
       return dispatcher.useMemo(() => fn, deps);
+    },
+    // No concurrent scheduler in this harness: the deferred value is the value.
+    useDeferredValue<T>(value: T): T {
+      return value;
     },
     useEffect: useEffectImpl,
     useLayoutEffect: useEffectImpl,
@@ -331,5 +347,10 @@ export function mount(element: React.ReactNode): Harness {
     last: () => passList[passList.length - 1]!,
     passes: () => passList,
     unmount: () => { if (disposed) return; disposed = true; teardown(root); },
+    batch: (fn) => {
+      batching = true;
+      try { fn(); } finally { batching = false; }
+      if (dirty && !disposed) runUntilQuiet();
+    },
   };
 }

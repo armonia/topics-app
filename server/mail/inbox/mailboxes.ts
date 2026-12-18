@@ -6,7 +6,7 @@
  *   [{ "name": "work", "addresses": ["me@example.com"],
  *      "adapter": { "argv": ["/abs/adapter"], "env": {} },
  *      "trustedAuthserv": "mx.example.com",
- *      "agentsMayWait": true, "rulesEnabled": false, "windowHours": 72,
+ *      "agentsMayWait": true, "rulesEnabled": false, "pec": false, "windowHours": 72,
  *      "classifier": { "argv": ["/abs/cheap-model-command"], "env": {} } }]
  *
  * Nothing here names an account or a person: whoever installs the app writes
@@ -22,6 +22,8 @@ export interface MailboxAdapter {
   env: Record<string, string>;
   /** The adapter answers the optional `draft` op (rule P9: a draft rule is refused when this is not true). */
   canDraft?: boolean;
+  /** The adapter answers the optional `watch` op: a long process that writes `{"changed":true}` when the mailbox changes. */
+  canWatch?: boolean;
 }
 
 export interface Mailbox {
@@ -33,6 +35,11 @@ export interface Mailbox {
   trustedAuthserv: string;
   agentsMayWait: boolean;
   rulesEnabled: boolean;
+  /**
+   * A certified-mail (PEC) mailbox. Its domains are shared by many unrelated senders, so a wait or a rule on this mailbox
+   * must name a whole address, never only a domain (`pec.example` would match anyone with an account there).
+   */
+  pec: boolean;
   /**
    * The cheap model of the rules, as a command: the request is JSON on stdin (headers and snippet only), the answer
    * `{"class":"<one of the asked classes>"}` on stdout. Null = no model: a rule with a class condition is refused.
@@ -55,7 +62,7 @@ function adapterOf(value: unknown): MailboxAdapter | null {
   if (!Array.isArray(argv) || !argv.length || !argv.every((item) => typeof item === "string") || !(argv[0] as string).trim()) return null;
   const clean: Record<string, string> = {};
   for (const [name, item] of Object.entries((env ?? {}) as Record<string, unknown>)) if (typeof item === "string") clean[name] = item;
-  return { argv: argv as string[], env: clean, canDraft: (value as { canDraft?: unknown }).canDraft === true };
+  return { argv: argv as string[], env: clean, canDraft: (value as { canDraft?: unknown }).canDraft === true, canWatch: (value as { canWatch?: unknown }).canWatch === true };
 }
 
 /** Reads the setting text. A broken text or entry is skipped, never thrown: the app must boot. */
@@ -81,6 +88,7 @@ export function parseMailboxes(raw: string | null | undefined): Mailbox[] {
       trustedAuthserv: text(item.trustedAuthserv),
       agentsMayWait: item.agentsMayWait === true,
       rulesEnabled: item.rulesEnabled === true,
+      pec: item.pec === true,
       classifier: adapterOf(item.classifier),
       windowHours: Number.isFinite(hours) && hours >= 1 ? Math.min(hours, MAX_WINDOW_HOURS) : DEFAULT_WINDOW_HOURS,
       fromEnv: false,
@@ -96,7 +104,7 @@ export function mergeMailboxes(declared: Mailbox[], envAccounts: MailAccount[]):
     .filter((account) => !names.has(account.name))
     .map((account) => ({
       name: account.name, addresses: [account.address], adapter: null, trustedAuthserv: "",
-      agentsMayWait: false, rulesEnabled: false, classifier: null, windowHours: DEFAULT_WINDOW_HOURS, fromEnv: true,
+      agentsMayWait: false, rulesEnabled: false, pec: false, classifier: null, windowHours: DEFAULT_WINDOW_HOURS, fromEnv: true,
     }));
   return [...declared, ...extra];
 }
@@ -110,3 +118,6 @@ export const isOwnAddress = (box: Mailbox, from: string) => {
   const wanted = from.trim().toLowerCase();
   return box.addresses.some((address) => address.toLowerCase() === wanted);
 };
+
+/** On a PEC mailbox a sender criterion must be a whole address: the shared domain of a provider vouches for nobody. */
+export const isWholeAddress = (criterion: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(criterion.trim());

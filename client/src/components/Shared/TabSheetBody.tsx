@@ -336,7 +336,7 @@ export function TabSheetBody({
   const seamLeft = pos ? Math.max(1, pos.tabLeft - pos.left + 1) : 0;
   return createPortal(
     <>
-      {isMobile && <div className="fixed inset-0 bg-black/40 modal-backdrop-enter" style={{ zIndex: Z_POPOVER_SCRIM }} onClick={onClose} />}
+      {isMobile && <div className="fixed inset-0 bg-scrim modal-backdrop-enter" style={{ zIndex: Z_POPOVER_SCRIM }} onClick={onClose} />}
       <div
         ref={panelRef}
         data-testid="tab-sheet"
@@ -349,7 +349,7 @@ export function TabSheetBody({
           ? `fixed bottom-0 left-0 right-0 flex flex-col ${POPOVER_SHEET}`
           : `fixed flex flex-col ${POPOVER_SURFACE}`}
         style={isMobile
-          ? { zIndex: Z_POPOVER, maxHeight: 'calc(100dvh - 3rem)', paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }
+          ? { zIndex: Z_POPOVER, maxHeight: 'calc(100dvh - 3rem)', paddingBottom: 'max(var(--sab), 8px)' }
           : {
               top: pos?.top ?? -9999,
               left: pos?.left ?? -9999,

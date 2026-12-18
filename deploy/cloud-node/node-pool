@@ -12,6 +12,8 @@ guardiano fa sì che quel nodo esista quando serve e non costi quando non serve.
   node-pool stato       posti, server, spesa del mese del pool
   node-pool spegni      cancella subito ogni server del pool
   node-pool permanent-ci    installa o riallinea i runner della CI sul nodo permanente (deploy/permanent-node/ci-runners.sh)
+  node-pool permanent-overflow-label  SOLO le etichette via API, nessun riavvio: permanent-overflow ai runner 1..N vivi,
+                        permanent-light ai runner 1..2 (GATE-38, deploy/permanent-node/light-label.md)
   node-pool uplink      only the uplink half of giro: on a secondary, tunnel to the primary up and paired as a node
   node-pool handover-check  exit 0 only once a real handover named this host primary (ExecStartPre, see below)
   node-pool --selftest  le decisioni pure, senza rete
@@ -303,6 +305,11 @@ MUX_DIR = os.path.join(HOME, ".ssh", "cm")
 MUX = ["-o", "ControlMaster=auto", "-o", f"ControlPath={MUX_DIR}/topics-node-%C", "-o", "ControlPersist=10m",
        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
 
+# A tunnel is never a mux master: a ControlMaster/ControlPersist from ~/.ssh/config would fork it into the
+# background, so the pid we keep exits at once, every lap opens another one and the forked masters pile up
+# (15/12: one of them spun a core for 23 hours with a dead -L listener).
+NO_MUX = ["-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no"]
+
 
 def ssh(ip, cmd, timeout=120, inp=None):
     known = known_file(ip)
@@ -383,7 +390,7 @@ def from_snapshot_user_data():
     """Il nodo da snapshot ha già tutto: si allinea al commit del Mac e riparte."""
     c = commit_of_mac()
     return f"""#!/bin/bash
-su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
+su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q -B main {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
 systemctl restart topics.service
 touch /var/lib/topics-node-ready
 """
@@ -451,12 +458,35 @@ def tunnel_alive(sl):
     return port_open(LPORT + sl["n"])
 
 
+def stray_tunnels(sl):
+    """Every ssh still carrying this slot's -L, recorded or not. A tunnel whose local listener died stays
+    alive, holds the remote -R port (so every new ssh exits on ExitOnForwardFailure) and can spin a whole
+    core: on 15/12 one ran at 85% CPU for 23 hours after the state had already forgotten its pid."""
+    mark = f"127.0.0.1:{LPORT + sl['n']}:127.0.0.1:3341"
+    try:
+        out = subprocess.run(["pgrep", "-f", "--", mark], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {int(x) for x in out.split() if x.isdigit() and int(x) != os.getpid()}
+
+
 def open_tunnel(sl):
     _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
     if tunnel_alive(sl):
         return True
+    # Not answering means broken: end the old ssh before opening a new one, or the old one lingers forever.
+    close_tunnel(sl)
+    for pid in stray_tunnels(sl):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    for _ in range(10):  # the node frees the -R port only once the old session is gone
+        if not stray_tunnels(sl):
+            break
+        time.sleep(0.5)
     known = known_file(sl['ip'])
-    p = subprocess.Popen(["ssh", "-N", "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+    p = subprocess.Popen(["ssh", "-N", *NO_MUX, "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                           "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "StrictHostKeyChecking=accept-new",
                           "-o", f"UserKnownHostsFile={known}", "-L", f"127.0.0.1:{LPORT + sl['n']}:127.0.0.1:3341",
                           "-R", f"127.0.0.1:{rport(sl)}:127.0.0.1:{PROXY}", f"root@{sl['ip']}"],
@@ -866,40 +896,15 @@ def node_lossless(ip):
     return ok
 
 
-def ensure_commit_on_node(ip, c):
-    """(True, "") when the node's checkout has commit `c`. It asks origin first; a commit that exists only on
-    the Mac (a local land not pushed yet) comes in a bundle over ssh, the technique of sync_repo: without it
-    the `checkout` exits 128 and the node stays behind for hours."""
-    have = ssh(ip, f"su - topics -c 'cd topics-app && git fetch -q origin; git cat-file -e {c}^{{commit}}'", timeout=300)
-    if have.returncode == 0:
+def commit_on_origin(ip, c):
+    """(True, "") when `c` is on the node's origin/main after a fetch. The node serves production only from
+    there: start-prod refuses a checkout with commits that are not on origin/main (a land merge of the Mac
+    is judged against the node's own DB, which never holds that card), and runs an isolated fallback with
+    no daemon state that the pool would restart every minute (13/12). A Mac commit not pushed yet waits."""
+    r = ssh(ip, f"su - topics -c 'cd topics-app && git fetch -q origin && git merge-base --is-ancestor {c} origin/main'", timeout=300)
+    if r.returncode == 0:
         return True, ""
-    head = subprocess.run(["git", "-C", APP_DIR, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    if head != c:
-        return False, f"il commit {c[:10]} non è su origin e non è più la testa del Mac"
-    bundle = os.path.join(ST, f"node-{c[:10]}-{os.getpid()}{BUNDLE_SUFFIX}")
-    try:
-        # only what origin lacks: the node has just fetched origin, and the whole history is hundreds of MB
-        b = subprocess.run(["git", "-C", APP_DIR, "bundle", "create", bundle, "--not", "--remotes=origin", "--not", "HEAD"],
-                           capture_output=True, text=True, timeout=300)
-        if b.returncode != 0:
-            return False, f"git bundle: {(b.stderr or '')[-200:]}"
-        known = known_file(ip)
-        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-                        "-o", f"UserKnownHostsFile={known}", bundle, f"root@{ip}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
-    except (subprocess.SubprocessError, OSError) as e:
-        return False, f"bundle non portato: {e}"
-    finally:
-        try:
-            os.remove(bundle)
-        except FileNotFoundError:
-            pass
-    remote = f"/tmp/{os.path.basename(bundle)}"
-    r = ssh(ip, f"trap 'rm -f {remote}' EXIT; chmod 644 {remote}; "
-                f"su - topics -c 'cd topics-app && git fetch -q {remote} HEAD && git cat-file -e {c}^{{commit}}'", timeout=300)
-    if r.returncode != 0:
-        return False, f"bundle non letto dal nodo: {(getattr(r, 'stderr', '') or '').strip()[-200:]}"
-    log(f"commit {c[:10]} portato al nodo permanente con un bundle (non è su origin)")
-    return True, ""
+    return False, (getattr(r, "stderr", "") or "").strip()[-200:]
 
 
 def hold_seats(sl, key, running, persist=None):
@@ -978,6 +983,14 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
             sl.pop("align_failed", None)
             sl.pop("align_error", None)
         return
+    # a commit the node cannot serve yet changes nothing on it: no seat moves, no clock «behind»
+    on_origin, why = commit_on_origin(ip, c)
+    if not on_origin:
+        if sl.get("waiting_origin") != c:
+            log(f"posto {key}: il commit {c[:10]} del Mac non è ancora su origin/main, il nodo aspetta" + (f" ({why})" if why else ""))
+            sl["waiting_origin"] = c
+        return
+    sl.pop("waiting_origin", None)
     sl.setdefault("behind_since", now)
     if sl.get("draining"):
         # state left by an older version of this loop: give the slots back
@@ -1008,21 +1021,20 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     closed = not lossless and bool(sl.get("machine_id"))
     if closed and not hold_seats(sl, key, 0, persist):
         return   # seats not closed (API down): next lap
-    # restart only if the checkout succeeded: a commit of the Mac not yet on origin would
-    # otherwise restart Topics every minute; a failed commit is not retried until the next one
-    have, err = ensure_commit_on_node(ip, c)
-    if have:
-        a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q " + c +
-                " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
-                timeout=600)
-        if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
-            log(f"posto {key}: una card è partita prima del riavvio, aspetto che finisca")
-            return   # the hold stays: the next lap restarts at zero turns
-        if a.returncode == 0:
-            a = ssh(ip, "systemctl restart topics.service", timeout=600)
-        rc, err = a.returncode, (getattr(a, "stderr", "") or "")
-    else:
-        rc = 1
+    # restart only if the checkout succeeded; a failed commit is not retried until the next one
+    # The node's production checkout stays on main: the post-checkout guard puts a detached HEAD back
+    # (every realign from 10/12 failed, the node stayed on 2.5.90), and start-prod refuses to serve
+    # one, running an isolated fallback with no daemon state, so the pool restarted it every minute
+    # (13/12). main is moved to the Mac commit instead, a commit already on origin/main.
+    a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q -B main " + c +
+            " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
+            timeout=600)
+    if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
+        log(f"posto {key}: una card è partita prima del riavvio, aspetto che finisca")
+        return   # the hold stays: the next lap restarts at zero turns
+    if a.returncode == 0:
+        a = ssh(ip, "systemctl restart topics.service", timeout=600)
+    rc, err = a.returncode, (getattr(a, "stderr", "") or "")
     if rc != 0:
         sl["align_failed"] = c
         sl["align_error"] = err.strip()[-300:]   # why, for whoever reads the state next; the clock behind keeps running
@@ -1051,6 +1063,55 @@ def push_permanent_files(ip, known):
                         "-o", f"UserKnownHostsFile={known}", os.path.join(pdir, f), f"root@{ip}:/root/{f}"], check=True, timeout=120)
 
 
+OVERFLOW_LABEL = "permanent-overflow"
+# Also carried by the governed runners 1..N (12/12): a queued light job is the only thing that wakes a paused
+# runner, so without this label the four of them sat paused while GitHub was full (scripts/light-placement.sh).
+LIGHT_LABEL = "permanent-light"
+# Only the first runners carry it: a light job that wakes and occupies a runner leaves it unbookable, so the rest stay
+# free for the pn-* bookings of merge groups and pushes (same number as N_GOVERNED_LIGHT in ci-runners.sh).
+LIGHT_GOVERNED = 2
+
+
+def overflow_targets(runners, n, label=OVERFLOW_LABEL):
+    """Ids dei runner governati 1..n del nodo permanente senza `label` (OVERFLOW_LABEL o LIGHT_LABEL) (scripts/light-placement.sh).
+    Mai node-0 (esente dal governatore, prepara main) né i light; salta chi ha il marker -held o
+    un'etichetta pn-*: è prenotato da un run (anche prima del deploy, senza marker) e
+    ci-permanent-reserve.sh gli ridà l'etichetta al rilascio."""
+    if label == LIGHT_LABEL:
+        n = min(n, LIGHT_GOVERNED)
+    want = {f"topics-permanent-node-{i}" for i in range(1, n + 1)}
+    out = []
+    for r in runners:
+        names = {l.get("name") for l in r.get("labels", [])}
+        booked = any(str(x).startswith("pn-") for x in names)
+        if r.get("name") in want and not booked and not names & {label, label + "-held"}:
+            out.append(r["id"])
+    return sorted(out)
+
+
+def add_overflow_label():
+    """I runner registrati prima del 10/12 non hanno OVERFLOW_LABEL: config.sh la mette solo alla
+    registrazione. L'API delle etichette la aggiunge al runner vivo senza riavviarlo né toccarne il job
+    (GitHub gli manda il refresh delle etichette); un runner in pausa la vede al risveglio.
+    È `node-pool permanent-overflow-label`, da usare sui runner vivi: permanent-ci rilancia
+    ci-runners.sh, che riavvia il governatore e i runner senza Worker (anche quelli in pausa)."""
+    r = subprocess.run(["gh", "api", f"repos/{CI_REPO}/actions/runners?per_page=100"],
+                       capture_output=True, text=True, timeout=60)
+    try:
+        runners = json.loads(r.stdout).get("runners", [])
+    except ValueError:
+        print("node-pool: lista runner illeggibile, etichetta overflow non aggiunta", file=sys.stderr)
+        return 1
+    bad = 0
+    for label in (OVERFLOW_LABEL, LIGHT_LABEL):
+        for rid in overflow_targets(runners, CI_RUNNERS, label):
+            a = subprocess.run(["gh", "api", "-X", "POST", f"repos/{CI_REPO}/actions/runners/{rid}/labels",
+                                "-f", f"labels[]={label}"], capture_output=True, text=True, timeout=60)
+            print(f"runner {rid}: +{label}" if a.returncode == 0 else f"runner {rid}: {a.stderr.strip()}")
+            bad |= a.returncode != 0
+    return int(bad)
+
+
 def permanent_ci():
     """Runner della CI sul nodo permanente: token di registrazione e di rimozione da gh (valgono
     un'ora, mai su disco); quello di rimozione serve a un runner registrato con un altro nome."""
@@ -1072,7 +1133,7 @@ def permanent_ci():
     r = ssh(ip, f"read -r REG_TOKEN; read -r REMOVE_TOKEN; export REG_TOKEN REMOVE_TOKEN; N={CI_RUNNERS} bash /root/ci-runners.sh",
             timeout=1800, inp=f"{tok}\n{rm_tok}\n")
     print(r.stdout.strip()[-500:], r.stderr.strip()[-1500:], sep="\n")
-    return r.returncode
+    return r.returncode or add_overflow_label()
 
 
 # ── memorie e regole degli agenti ─────────────────────────────────────────────────
@@ -1250,7 +1311,7 @@ def uplink_wants_hub(c):
 
 
 def uplink_argv(c, hub):
-    argv = ["ssh", "-N"]
+    argv = ["ssh", "-N", *NO_MUX]
     if c.get("key"):
         argv += ["-i", c["key"], "-o", "IdentitiesOnly=yes"]
     argv += ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15",
@@ -1570,15 +1631,27 @@ def sync_repo(sl, origin, repo, git_name, git_email):
     branch = head.split("/", 1)[1]
     ref = f"refs/remotes/origin/{branch}"
     bundle = os.path.join(ST, f"{name}-{os.getpid()}{BUNDLE_SUFFIX}")
+    # Only the commits the node lacks travel. A bundle of the whole history (topics-app: ~250 MB) went at
+    # every card dispatch, up to 80 times a day: tens of GB of home upload at 4 MB/s, the line saturated.
+    have = ssh(sl["ip"], f"su - topics -c 'git -C {d} rev-parse -q --verify {ref}' 2>/dev/null", timeout=60)
+    base = (have.stdout or "").strip() if have.returncode == 0 else ""
+    tip = subprocess.run(["git", "-C", repo, "rev-parse", ref], capture_output=True, text=True).stdout.strip()
+    if base and base == tip:
+        revs = None   # already there: no bundle at all
+    elif base and subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", base, ref], capture_output=True).returncode == 0:
+        revs = [ref, f"^{base}"]
+    else:
+        revs = [ref]
     # The local bundle goes in every outcome: a failed or timed-out scp used to leave it here,
     # and nothing else ever removed it (26 bundles, 2.7 GB in ten days).
     try:
-        b = subprocess.run(["git", "-C", repo, "bundle", "create", bundle, ref], capture_output=True, text=True, timeout=300)
-        if b.returncode != 0:
-            raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
-        _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
-        known = known_file(sl['ip'])
-        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
+        if revs:
+            b = subprocess.run(["git", "-C", repo, "bundle", "create", bundle, *revs], capture_output=True, text=True, timeout=300)
+            if b.returncode != 0:
+                raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
+            _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
+            known = known_file(sl['ip'])
+            subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
     finally:
         try:
             os.remove(bundle)
@@ -1588,16 +1661,17 @@ def sync_repo(sl, origin, repo, git_name, git_email):
     # sits inside a single-quoted `su -c '...'` that a stray one would break out of.
     name64 = base64.b64encode(git_name.encode()).decode()
     email64 = base64.b64encode(git_email.encode()).decode()
+    fetch = f"""git -C $d fetch -q '$B' "+{ref}:{ref}"
+""" if revs else ""
     script = f"""set -e
 B=/tmp/{os.path.basename(bundle)}
 trap 'rm -f $B' EXIT
-chmod 644 $B
+[ -f $B ] && chmod 644 $B
 su - topics -c '
 set -e
 d={d}
 if [ ! -d $d/.git ]; then mkdir -p $d && git init -q $d && git -C $d remote add origin {origin}; fi
-git -C $d fetch -q '$B' "+{ref}:{ref}"
-git -C $d symbolic-ref refs/remotes/origin/HEAD {ref}
+{fetch}git -C $d symbolic-ref refs/remotes/origin/HEAD {ref}
 if ! git -C $d rev-parse -q --verify HEAD >/dev/null; then git -C $d checkout -q -B {branch} {ref}
 elif [ -z "$(git -C $d status --porcelain)" ]; then git -C $d checkout -q {branch} && git -C $d merge -q --ff-only {ref} || true; fi
 git -C $d config user.name "$(echo {name64} | base64 -d)"
@@ -1670,6 +1744,6 @@ def spegni():
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "stato"
-    sys.exit({"giro": giro, "hook": hook, "snapshot": snapshot, "stato": stato, "spegni": spegni, "permanent-ci": permanent_ci,
+    sys.exit({"giro": giro, "hook": hook, "snapshot": snapshot, "stato": stato, "spegni": spegni, "permanent-ci": permanent_ci, "permanent-overflow-label": add_overflow_label,
               "uplink": lambda: uplink_giro(local_role()), "handover-check": handover_check, "rotate-model": rotate_model,
               "--selftest": selftest}.get(cmd, stato)() or 0)

@@ -19,7 +19,7 @@ function heavyAtWork(h: ReturnType<typeof harness>) {
 
 describe("overflow under a heavy turn", () => {
   it("a heavy turn holds the Mac, not the cloud: the waiting card takes the free cloud seat", async () => {
-    const h = harness();
+    const h = harness({ pcOnline: false });
     heavyAtWork(h);
     h.seed("c1");
     await settleTwoRounds(h);

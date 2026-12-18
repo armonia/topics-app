@@ -7,7 +7,7 @@ import type { ServiceOpts } from "../tasks";
 import { DISPATCH_CHIP_QUEUED, isAgentWorking, QUEUE_REASON_UNKNOWN, type QueueReason, WAITING_MEMORY_REASON, deriveQueueReason, readTaskWeight } from "../../../shared/board";
 import { projectIsPaused } from "../project-pause";
 import { readElsewhere } from "../task-elsewhere";
-import { currentDispatchBlock, currentMemoryWait, heldResumeBlock } from "../dispatch-block-signal";
+import { cloudPaceHoldOf, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
 import { readWorkflowRules } from "../board-workflow";
@@ -257,6 +257,8 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
             : heldResume ? heldResumeBlock(r.id, r.dispatch_error) : null,
           // Only a card that waits (the queued chip) pays the one indexed row read.
           projectPaused: (inCoda || heldResume) && r.dispatch_state === DISPATCH_CHIP_QUEUED && projectIsPaused(db, r.project_id),
+          nodeWaking: inCoda ? nodeWakingOf(r.id) : null,
+          cloudPaceHold: inCoda ? cloudPaceHoldOf(r.id) : null,
           memoryWait: r.dispatch_error === WAITING_MEMORY_REASON ? currentMemoryWait() : null,
           elsewhere: b.elsewhere.get(r.id) ?? null,
           parentStatus: r.parent_task_id ? (b.parentStatus.get(r.parent_task_id) ?? null) : null,
@@ -322,6 +324,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       assignedTopicId: r.assigned_topic_id ?? null,
+      topicId: r.topic_id ?? null,
       archived: !!r.archived,
       dispatchState: r.dispatch_state ?? null,
       dispatchAttempts: r.dispatch_attempts ?? 0,
@@ -615,20 +618,32 @@ function withSubtaskCounts(tasks: Task[]): Task[] {
     // GROUP BY rather than a correlated subquery per task — the same shape as
     // the two aggregates above, and for the same reason: this runs on every
     // list/get, so it has to stay a bounded batch, not an N+1.
+    //
+    // The guest rows are found on idx_task_comments_task_author_kind alone
+    // (MATERIALIZED keeps the planner from merging that lookup into the outer
+    // query): `author LIKE` is then tested on the index entry. Read through
+    // idx_task_comments_task, every comment of every listed card was loaded
+    // from the table to test its author, 7.1 of the 49 ms of the biggest real
+    // board on 2026-12-16, which had no guest comment at all. Same row as the
+    // old correlated `ORDER BY created_at DESC LIMIT 1`: ties go to the older
+    // rowid, the order that lookup read them in.
     const byActor = new Map<string, { personName: string | null; deviceName: string | null }>();
     try {
       const arows = db.query(
-        `SELECT c.task_id AS tid, d.name AS device_name, p.display_name AS person_name
-           FROM task_comments c
-           JOIN devices d ON d.id = substr(c.author, 7)
+        `WITH guest AS MATERIALIZED (
+           SELECT rowid AS rid FROM task_comments
+            WHERE task_id IN (SELECT value FROM json_each(?)) AND author LIKE 'guest:%'
+         )
+         SELECT g.tid AS tid, d.name AS device_name, p.display_name AS person_name
+           FROM (
+             SELECT c.task_id AS tid, c.author AS author,
+                    row_number() OVER (PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid ASC) AS rn
+               FROM task_comments c
+              WHERE c.rowid IN (SELECT rid FROM guest)
+           ) g
+           JOIN devices d ON d.id = substr(g.author, 7)
            LEFT JOIN people p ON p.id = d.person_id
-          WHERE c.task_id IN (SELECT value FROM json_each(?))
-            AND c.author LIKE 'guest:%'
-            AND c.id IN (
-              SELECT c2.id FROM task_comments c2
-               WHERE c2.task_id = c.task_id AND c2.author LIKE 'guest:%'
-               ORDER BY c2.created_at DESC LIMIT 1
-            )`,
+          WHERE g.rn = 1`,
       ).all(ids) as Array<{ tid: string; device_name?: string; person_name?: string }>;
       for (const r of arows) byActor.set(r.tid, { personName: r.person_name ?? null, deviceName: r.device_name ?? null });
     } catch {
