@@ -14,7 +14,8 @@
 import { readFileSync } from "node:fs";
 import { ImapFlow } from "imapflow";
 import { verifyPecEnvelope } from "./pec-verify";
-import { runImapWatch, type ImapWatchConnection } from "../../server/mail/inbox/imap-watch";
+import { runImapWatch } from "../../server/mail/inbox/imap-watch";
+import { createImapWatchConnector } from "../../server/mail/inbox/imap-watch-connection";
 import { createImapList, IMAP_HEADER_FIELDS, type ImapSession } from "../../server/mail/inbox/imap-adapter";
 
 const env = (name: string) => process.env[name]?.trim() ?? "";
@@ -34,26 +35,9 @@ if (!host || !user || !pass) fail("TOPICS_IMAP_HOST, TOPICS_IMAP_USER and a pass
 if (request.op === "watch") {
   const abort = new AbortController();
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => abort.abort());
-  // IDLE is renewed every 25 minutes, under the 29 the RFC allows.
-  const connect = async (): Promise<ImapWatchConnection> => {
-    const watcher = new ImapFlow({
-      host, port: Number(env("TOPICS_IMAP_PORT") || 993), secure: true, auth: { user, pass },
-      logger: false, maxIdleTime: 25 * 60_000, connectionTimeout: 15_000, greetingTimeout: 10_000,
-    });
-    watcher.on("error", () => { /* the close below ends the session and the loop reconnects */ });
-    const ended = new Promise<void>((resolve) => watcher.once("close", () => resolve()));
-    await watcher.connect();
-    let ring: () => void = () => undefined;
-    watcher.on("exists", () => ring());
-    return {
-      supportsIdle: watcher.capabilities.has("IDLE"),
-      async open() { await watcher.mailboxOpen(env("TOPICS_IMAP_FOLDER") || "INBOX", { readOnly: true }); },
-      onExists(callback) { ring = callback; },
-      closed: () => ended,
-      async noop() { await watcher.noop(); },
-      async close() { await watcher.logout().catch(() => watcher.close()); },
-    };
-  };
+  const connect = createImapWatchConnector({
+    host, port: Number(env("TOPICS_IMAP_PORT") || 993), user, pass, folder: env("TOPICS_IMAP_FOLDER") || "INBOX",
+  });
   await runImapWatch({
     connect, signal: abort.signal,
     changed: () => process.stdout.write('{"changed":true}\n'),
