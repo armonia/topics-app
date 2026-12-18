@@ -44,6 +44,16 @@ fn home(name: &str) -> (PathBuf, Db) {
     (dir, db)
 }
 
+/// Points the home's engine.json at a local listener nobody answers, so no test of this file can reach a real Topics
+/// server (without engine.json the address falls back to the default one). The listener tells whether anything knocked.
+fn quiet_engine(dir: &Path) -> std::net::TcpListener {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    std::fs::write(dir.join("engine.json"), serde_json::json!({ "topics": url }).to_string()).unwrap();
+    l
+}
+
 fn outbox_over(db: &Db, ch: &Arc<Recorder>, now: &Arc<AtomicI64>) -> Outbox {
     let n = Arc::clone(now);
     let channels: HashMap<String, Arc<dyn Channel>> = HashMap::from([(ch.name.to_string(), ch.clone() as Arc<dyn Channel>)]);
@@ -122,6 +132,7 @@ async fn a_restart_resends_under_the_same_delivery_id_and_an_old_turn_reply_is_d
 #[test]
 fn health_reports_a_whatsapp_message_stuck_in_the_queue_for_over_fifteen_minutes() {
     let (dir, db) = home("wa-stuck");
+    let _engine = quiet_engine(&dir); // health asks Topics which chats stream: it must knock here, never on a real server
     let t = store::now_ms();
     let ins = "INSERT INTO outbox (channel, chat, text, origin, status, next_at, created) VALUES ('whatsapp', '300000000000', 'alert', 'manda:', 'pending', ?1, ?1)";
     db.lock().unwrap().execute(ins, [t - 5 * 60_000]).unwrap();
