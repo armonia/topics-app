@@ -32,6 +32,7 @@ test("the production guard keeps its probe test and stays wired into engine::cal
   expect(guard).toContain("fn a_real_secrets_folder_is_refused");
   expect(guard).toContain("fn lookup_never_reaches_the_keychain_in_tests");
   expect(engine).toContain("crate::prod_guard::check_url(url)?;");
+});
 
 test("the progress lines that say where the work stands keep their Rust tests", () => {
   const file = readFileSync(join(SRC, "../tests/tick.rs"), "utf8");
