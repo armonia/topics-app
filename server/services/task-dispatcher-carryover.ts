@@ -147,9 +147,9 @@ export async function probeResumeGit(input: {
     // No recorded base: the card's base (its base_branch, else the project's), unless git shows the branch
     // was born from ANOTHER branch: a branch tip in its history that the base does not have. Fail-closed.
     // A recorded sha is a claim, not noise: it must be a commit of the branch's history that the base has too.
-    const rec = input.recordedBase?.replace(/^refs\/remotes\//, "").replace(/^origin\//, "") ?? null;
-    if (rec && (/^[0-9a-f]{7,40}$/.test(rec) || rec.startsWith("refs/topics/"))) {
-      for (const [a, b] of [[rec, input.branch], [rec, upstream]]) {
+    const recordedRef = input.recordedBase?.replace(/^refs\/remotes\//, "").replace(/^origin\//, "") ?? null;
+    if (recordedRef && (/^[0-9a-f]{7,40}$/.test(recordedRef) || recordedRef.startsWith("refs/topics/"))) {
+      for (const [a, b] of [[recordedRef, input.branch], [recordedRef, upstream]]) {
         if ((await git(input.repoPath, ["merge-base", "--is-ancestor", a, b])).code !== 0) return facts;
       }
     }
