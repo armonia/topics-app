@@ -29,6 +29,7 @@ import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remo
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
+import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { CLOUD_HOLD_KEY, parseCloudWeeklyLimit, type CloudWeeklyLimit } from "../lib/cloud-weekly-limit";
 import { setProviderHold } from "../lib/provider-hold";
@@ -322,12 +323,13 @@ export interface RemoteNodeHost {
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /**
    * The bar measured before the card enters review (see `node-delivery-meter.ts`): null = green, a string = the red
-   * the agent must read, undefined = not measured (another measure of the card is running).
+   * the agent must read, undefined = not measured (another measure of the card is running). `onSlot` is called once
+   * the measure holds its slot in the meter: the wall-clock ceiling (`measureCeilingMs`) starts there, not before.
    */
-  measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
+  measureDeliveryRed?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
   /** The publish check of a planted node delivery; a string = the refusal, and the card does not enter review. */
   publishDelivery?: (taskId: string) => Promise<string | null>;
-  /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
+  /** Wall-clock ceiling of that measure, counted from the slot it gets in the meter; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
@@ -1502,20 +1504,52 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   }
 
   const landingsInResume = new Set<string>();
-  /** Concludes, after a restart, a landing the old process had not finished: no new run, no new fetch. */
+
+  /**
+   * The transport of a resumed landing: the planted branch on origin and its pull request, BEFORE the measure.
+   * The measure is what a restart cuts, and it can wait on what only origin gives (a CI row reads the pushed
+   * commit): with the push queued behind it, every restart in the measure left the branch here only, no PR and
+   * no checks, and the card sat in progress with a silent log (18/12, 12 cards at the 06:53Z restart). A refusal
+   * is only logged here: the conclusion asks again and parks the card with the reason, as for any landing.
+   */
+  async function resumeTransport(taskId: string, branch: string | null): Promise<void> {
+    const publish = host.publishDelivery;
+    if (!publish) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refusal = await Promise.race([
+      publish(taskId),
+      new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${NODE_PUBLISH_CEILING_MS / 1000} s`), NODE_PUBLISH_CEILING_MS); }),
+    ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
+      .finally(() => clearTimeout(timer));
+    log(refusal
+      ? `nodo: ripresa di ${taskId}, il ramo ${branch} non è su origin (${refusal}): la misura va avanti, la conclusione lo richiede`
+      : `nodo: ripresa di ${taskId}, il ramo ${branch} è su origin con la sua PR: riprendo la misura`);
+  }
+
+  /**
+   * Concludes, after a restart, a landing the old process had not finished: no new run, no new fetch.
+   * Transport first (branch on origin, PR), then the measure, then review. Everything is read from the card's
+   * row, so a second restart anywhere in here simply resumes it again at the next boot.
+   */
   function resumeLanding(task: Task): void {
-    if (landingsInResume.has(task.id) || measuringBeforeReview.has(task.id) || !task.machineId) return;
+    const machineId = task.machineId;
+    if (landingsInResume.has(task.id) || measuringBeforeReview.has(task.id) || !machineId) return;
     landingsInResume.add(task.id);
     const planted = task.deliveryCommit !== UNPLANTED_DELIVERY_COMMIT;
-    log(`nodo: la consegna della card ${task.id} era già qui prima del riavvio: riprendo la misura, nessuna corsa nuova`);
-    void finishLanding({
-      taskId: task.id, name: nodeName(task.machineId), branch: task.deliveryBranch ?? null, fresh: true,
+    log(`nodo: la consegna della card ${task.id} era già qui prima del riavvio: riprendo trasporto e misura, nessuna corsa nuova`);
+    // Held out of every sweep while the push runs, as during the measure (`stillOursToHandle`, `measuringIds`).
+    if (planted) measuringBeforeReview.add(task.id);
+    const transport = planted
+      ? resumeTransport(task.id, task.deliveryBranch ?? null).finally(() => measuringBeforeReview.delete(task.id))
+      : Promise.resolve();
+    void transport.then(() => finishLanding({
+      taskId: task.id, name: nodeName(machineId), branch: task.deliveryBranch ?? null, fresh: true,
       planted: planted
         ? { planted: true, commit: task.deliveryCommit ?? null, commitCount: 1, reason: null }
         : { planted: false, commit: null, commitCount: 0, reason: "il ramo non era arrivato prima del riavvio" },
       dispatchError: null, reportCommit: task.deliveryCommit ?? null, delegated: !!task.delegatedStartCapabilityId,
-      fireHook: (delivered) => fireNodeDeliverHook(delivered, task.machineId!, task.deliveryCommit, []),
-    })
+      fireHook: (delivered) => fireNodeDeliverHook(delivered, machineId, task.deliveryCommit, []),
+    }))
       .catch((err) => log(`nodo: ripresa della consegna di ${task.id} non riuscita`, err))
       .finally(() => landingsInResume.delete(task.id));
   }
@@ -1615,11 +1649,18 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       measuringBeforeReview.add(taskId);
       const measuredRun = svc.nodeRunOf(taskId);
       // A wall-clock ceiling: the meter caps its legs, not a hung checkout or gate. Null means "go on to review".
+      // It starts when the meter gives the measure its slot (`onSlot`), never while the card waits in the queue
+      // for one: at a boot that resumes 20+ landings the ones behind the first three (`maxParallel`) spent their
+      // whole ceiling queued and went to review unmeasured (18/12, 06:53Z).
       let ceiling: ReturnType<typeof setTimeout> | undefined;
+      let startCeiling: () => void = () => undefined;
       const timedOut = new Promise<null>((resolve) => {
-        ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
+        startCeiling = () => {
+          if (ceiling !== undefined) return;
+          ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
+        };
       });
-      void Promise.race([host.measureDeliveryRed(taskId), timedOut])
+      void Promise.race([host.measureDeliveryRed(taskId, { onSlot: startCeiling }), timedOut])
         .catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; })
         .then((red) => {
           // Another measure of this card is running and never moves it out of in_progress: nobody else would
