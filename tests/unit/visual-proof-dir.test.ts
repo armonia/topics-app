@@ -15,4 +15,8 @@ describe("proofDirFor", () => {
   test("no change falls back to the branch folder", () => {
     expect(proofDirFor(["client/a.tsx"], "x")).toBe("openspec/changes/_visual-proof-auto/x");
   });
+  test("a lone change dragged in from main is not chosen when the branch did not write it", () => {
+    const dir = proofDirFor(["openspec/changes/card-live-weight/spec.md", "client/a.tsx"], "sb", ["client/a.tsx"]);
+    expect(dir).toBe("openspec/changes/_visual-proof-auto/sb");
+  });
 });

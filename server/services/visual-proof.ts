@@ -82,17 +82,31 @@ function touchedUiFiles(touched: string[], cfg: DesignSystemConfig): string[] {
  * generic, consumer-wide folder named after its own branch — never a
  * person's path, never hand-picked.
  */
-export function proofDirFor(touched: string[], branchSlug: string): string {
+export function proofDirFor(touched: string[], branchSlug: string, own: string[] | null = null): string {
   // Several changes in the diff means some belong to other cards (a stale local
   // base drags main's files into `base...tip`): writing into the first one
   // overwrote another card's proof, so ambiguity falls back to the branch folder.
   const changes = new Set<string>();
+  // Only changes the branch's own commits wrote count: a lone change dragged in
+  // from main must not be chosen either.
+  const ownSet = own ? new Set(own) : null;
   for (const f of touched) {
+    if (ownSet && !ownSet.has(f)) continue;
     const m = f.match(/^(openspec\/changes\/(?!_visual-proof-auto\/)[^/]+)\//);
     if (m) changes.add(m[1]!);
   }
   const only = changes.size === 1 ? [...changes][0] : null;
   return only ?? `openspec/changes/_visual-proof-auto/${branchSlug}`;
+}
+
+/** Files written by the branch's own commits (first-parent, no merges), null when git cannot say. */
+export function ownCommitNames(cwd: string, baseRef: string): string[] | null {
+  try {
+    return execFileSync("git", ["log", "--first-parent", "--no-merges", "--name-only", "--format=", `${baseRef}..HEAD`], { cwd, encoding: "utf8", timeout: 5000 })
+      .split("\n").filter(Boolean);
+  } catch {
+    return null;
+  }
 }
 
 export function gitDiffNames(cwd: string, baseRef: string, tipRef: string = "HEAD"): string[] {
@@ -205,7 +219,7 @@ export async function writeVisualProof(
   }
 
   const branchSlug = (args.branchName ?? "worktree").replace(/[^a-z0-9-]+/gi, "-").replace(/^-+|-+$/g, "") || "worktree";
-  const dirRel = proofDirFor(touched, branchSlug);
+  const dirRel = proofDirFor(touched, branchSlug, ownCommitNames(args.cwd, args.baseRef));
   const dirAbs = join(args.cwd, dirRel);
 
   const proofPath = join(dirAbs, "visual-proof.json");
