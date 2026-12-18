@@ -1,5 +1,6 @@
 /**
  * THE DRAFT AND THE ORIGIN BRANCH CLOSE AT THE DOORS THAT CLOSE THE BRANCH.  @covers LAND-05
+ * @covers KANBAN-NODE-PUSH-01
  *
  * Split out of `tasks.landing.test.ts` on 17/09, when that file had blown
  * through `check:bloat` at 1,076 lines. The remote half of the reap shares
@@ -68,6 +69,16 @@ describe("the draft and the origin branch are closed at the doors that end the b
     expect([...swept.map((s) => s.branch)].sort()).toEqual(["topics/flowing-dragon", "topics/scartato"]);
     expect(swept.every((s) => s.cwd === REPO && s.closePr)).toBe(true);
     expect(swept[0]!.reason).toContain("archived");
+  });
+
+  // A node archives its OWN old run when the origin card restarts (`?keepRemote=1`): the branch and
+  // the draft belong to the origin card, which starts again from them (84514a12, 18/12).
+  test("l'archiviazione della corsa vecchia di una card che riparte (`keepRemote`) non tocca PR e ramo", async () => {
+    const router = routerWith();
+    const id = await delivered(router);
+    await call(router, "DELETE", `/api/boards/${PID}/tasks/${id}?keepRemote=1`, undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(swept).toEqual([]);
   });
 
   test("un'approvazione `superseded` pure: e' il gesto che dice «questo ramo non atterrera'»", async () => {

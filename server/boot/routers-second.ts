@@ -47,7 +47,7 @@ import { receiveChecksFor, restartThisServerSoon } from "../lib/primary-fence";
 import { createMachineWorktreesRouter } from "../routes/machine-worktrees";
 import { createWorktreeReportDeps } from "./worktree-node-wiring";
 import { createDelegatedRevocationRetry } from "../services/delegated-revocation-retry";
-import { internalRequest, STOP_CAUSE_HEADER } from "../lib/abort-cause";
+import { createDelegatedBoardDelete } from "../lib/delegated-board-delete";
 import type { AfterTasksRouter } from "./scope";
 import { late } from "./late";
 import { bootDigest } from "./digest-wiring";
@@ -235,11 +235,7 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   // goes through the board's own route so "stop the agent, then archive" has one
   // implementation: a second copy here would be the one that forgets the stop.
   // The revocation is the machine's, and the stop it causes says so (card C9).
-  const deleteDelegatedBoardTask = (projectId: string, taskId: string) => {
-    const url = new URL(`http://localhost/api/boards/${projectId}/tasks/${taskId}`);
-    const req = internalRequest(url, { method: "DELETE", headers: { [STOP_CAUSE_HEADER]: "superseded" } });
-    return tasksRouter(req, url, url.pathname, "DELETE");
-  };
+  const deleteDelegatedBoardTask = createDelegatedBoardDelete(tasksRouter);
 
   const delegatedRevocations = createDelegatedRevocationRetry({
     db: ctx.db,
