@@ -58,6 +58,7 @@ const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/services/review-checks.ts", snippet: "Bun.spawnSync([\"git\", \"diff\", \"--name-only\"", why: "isMacOnlyDiff: a short local git diff read once per exhausted delivery, to decide the swap fallback, 5 s timeout. Never on a timer or a per-request path" },
   { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"diff\", \"--name-only\", `${baseRef}", why: "D20 visual proof: which .tsx the card's branch touched, once per delivery capture, 5 s timeout. Never on a timer or a per-request path" },
   { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"log\", \"-1\"", why: "D20 visual proof: the last commit that wrote this card's proof directory, to decide the cost-skip, once per delivery capture, 5 s timeout" },
+  { file: "server/services/integration-branch.ts", snippet: "Bun.spawnSync([\"git\", ...args]", why: "integrationBranchSync: two short local git config reads, 5 s timeout, for the synchronous land target resolver, once per approve or delivery check. Never on a timer" },
   { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"diff\", \"--name-only\", fromCommit", why: "D20 visual proof: whether the proven files changed since that commit, once per delivery capture, 5 s timeout" },
 ];
 

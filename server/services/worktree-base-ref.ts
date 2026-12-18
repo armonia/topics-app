@@ -37,6 +37,7 @@
  * defect than a dispatch that does not start.
  */
 
+import { integrationBranch } from "./integration-branch";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 
 export interface WorktreeBaseRef {
@@ -150,8 +151,8 @@ export async function resolveWorktreeBaseRef(
   repoPath: string | null | undefined,
   opts: WorktreeBaseRefOptions = {},
 ): Promise<WorktreeBaseRef> {
-  const mainRef = opts.mainRef ?? "main";
   if (!repoPath) return { baseRef: "HEAD", fallback: true, reason: "progetto senza path di repo" };
+  const mainRef = opts.mainRef ?? (await integrationBranch(repoPath, opts.runGit ?? defaultRunGit));
   const trunk = await resolveTrunkRef(opts.runGit ?? defaultRunGit, repoPath, mainRef);
   const { fetchError } = trunk;
   const publishedOnly = opts.publishedOnly === true && trunk.ref !== null;
