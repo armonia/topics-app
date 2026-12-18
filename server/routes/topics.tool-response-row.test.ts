@@ -103,7 +103,8 @@ function harness(rows: Row[]) {
     const url = new URL("http://topics.test/api/chat/tool-response");
     return await router(new Request(url.toString(), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      // The click is the person's: the interface mark, which confirming a send needs.
+      headers: { "content-type": "application/json", "X-Topics-Action-Origin": "interface" },
       body: JSON.stringify({ sessionKey, toolCallId, response }),
     }), url, url.pathname, "POST") as Response;
   };
