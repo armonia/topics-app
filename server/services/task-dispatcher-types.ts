@@ -371,6 +371,12 @@ export interface DispatcherDeps {
    * are trusted as-is (the pre-existing behaviour).
    */
   topicExists?: (topicId: string) => boolean;
+  /**
+   * Does the topic still exist, archived or not? The boot reconcile of a card already at work asks this:
+   * a card's own topic is born archived (background), so «archived» there is the normal state, not a
+   * dead binding. Unset = `topicExists`.
+   */
+  topicPresent?: (topicId: string) => boolean;
   /** The actual binding inherited when a dependent reuses its blocker's session. */
   /** Is this card for a client? Marks the cards allowed to take the last quota of a fallback engine. Unset = no card is. */
   isClientCard?: (task: Task) => boolean;
