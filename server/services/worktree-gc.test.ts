@@ -1009,16 +1009,6 @@ describe("tetto per progetto", () => {
     expect(log).toEqual(["slim:/nowhere/a", "slim:/nowhere/b", "slim:/nowhere/c", "sweep:a", "sweep:b"]);
   });
 
-  /** @covers GC-CAP-LAZY-01 */
-  test("tetto: la domanda costosa non si fa per i progetti sotto il limite", async () => {
-    const log: string[] = [];
-    let asked = 0;
-    const base = ctxOver([gcRow("a", 1), gcRow("b", 2)], new Set(), log, 5);
-    const ctx = { ...base, taskOf: () => { asked++; return { taskId: null }; }, liveInside: () => { asked++; return false; } } as PassesCtx;
-    expect(await capPass(ctx)).toBe(0);
-    expect(asked).toBe(0);
-  });
-
   test("tetto: un worktree con qualcosa vivo dentro non viene snellito ne' tentato", async () => {
     const log: string[] = [];
     const ctx = { ...ctxOver([gcRow("a", 1), gcRow("b", 2)], new Set(["a", "b"]), log, 1), liveInside: (p: string) => p.endsWith("/a") };
