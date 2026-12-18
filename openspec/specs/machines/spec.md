@@ -239,7 +239,7 @@ MISURA: `bun test server/lib/replica-health.test.ts` green.
 - **GIVEN** a generation whose segments start with the age header and a log repeating `cannot determine replica position: lz4: bad magic number`
 - **THEN** the verdict SHALL be broken, and the cause SHALL name the missing age identity
 
-### Requirement: MACHINE-25 - Memory history on disk and sustained swap pressure, opt-in
+### Requirement: MACHINE-45 - Memory history on disk and sustained swap pressure, opt-in
 
 With the `machineHealth` setting's `historyDays` above 0, the server SHALL append one JSON line every 5 minutes to `<APP_DATA_DIR>/machine-health/memory-history.jsonl` with the kernel memory pressure level, swap used, wired, compressed and available memory, the swap-ins since the previous line, the load average and the five heaviest app groups by memory and by CPU, and SHALL prune the lines older than `historyDays`. With `historyDays` at 0 (the default) it SHALL read, write and prune nothing. The machine health verdict SHALL then carry a `pressure` check: `warn` when swap is at least a quarter of physical memory AND pages were read back from swap in every line for at least 2 hours, `unknown` when the newest line is older than 20 minutes, `ok` otherwise; with the history off there SHALL be no `pressure` check. A reading that fails SHALL be `null`, never zero.
 
@@ -249,7 +249,7 @@ MISURA: `bun test server/lib/memory-history.test.ts` green.
 - **GIVEN** 25 lines 5 minutes apart, swap at half of memory and swap-ins growing in each
 - **THEN** the `pressure` check SHALL be `warn` and the machine verdict SHALL not be `ok`
 
-### Requirement: MACHINE-26 - User services in a crash loop and the backup check
+### Requirement: MACHINE-46 - User services in a crash loop and the backup check
 
 On macOS, when the user has LaunchAgents of their own, the verdict SHALL carry a `services` check, read-only: `warn` when a loaded agent kept alive by launchd last exited with a non-zero status other than SIGTERM, or when a loaded agent names an executable that does not exist; it SHALL be absent elsewhere. With the `machineHealth` setting's `backupCheckCommand` set (default empty = no check, nothing runs), the verdict SHALL carry a `backup` check: the command runs in a shell with a 60 s deadline, and a non-zero exit or no answer in time SHALL be `warn`; with `backupMaxAgeHours` above 0 the last output line is the time of the last backup, and older than that SHALL be `warn`.
 
@@ -259,7 +259,7 @@ MISURA: `bun test server/lib/machine-health-probes.test.ts` green.
 - **GIVEN** a loaded agent with `KeepAlive` whose last exit status is 78
 - **THEN** the `services` check SHALL be `warn` and name its label
 
-### Requirement: MACHINE-27 - Opt-in reaper of orphaned processes
+### Requirement: MACHINE-47 - Opt-in reaper of orphaned processes
 
 With the `processReaper` setting's `enabled` false (the default) the server SHALL signal no process. When enabled it SHALL, every few minutes, send SIGTERM (then SIGKILL after a grace period) to: (A) at most 10 processes per pass of the same user, reparented to init, older than `leftoverMinAgeMinutes` (default 120), idle under `leftoverMaxCpuPercent`, whose working directory no longer exists; (B) when swap stays above `swapPercent` (default 85) for `strikes` (default 3) consecutive passes, at most one process per pass matching `devServerPatterns`, above `footprintMb` (default 6144) and with no established TCP connection. It SHALL never target this server or its ancestors, a process Topics tracks or its descendants, a process listening on a port Topics knows, another user's process or a system binary; an unreadable fact SHALL keep the process. With `dryRun` it SHALL only log.
 
