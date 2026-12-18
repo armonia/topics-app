@@ -259,20 +259,15 @@ describe("our tool budget is a machine end, not a decision", () => {
 
 describe("goalJudgeModel", () => {
   it("the native engine judges on Haiku 5.5, not on its Opus default", () => {
-    expect(goalJudgeModel("topics", {})).toBe("claude-haiku-5-5");
+    expect(goalJudgeModel("topics")).toBe("claude-haiku-5-5");
   });
 
   it("Claude Code keeps Haiku 4.5", () => {
-    expect(goalJudgeModel("claude-code", {})).toBe("claude-haiku-4-5");
+    expect(goalJudgeModel("claude-code")).toBe("claude-haiku-4-5");
   });
 
   it("a provider without a cheap tier gets no model, so its own default answers", () => {
-    expect(goalJudgeModel("codex", {})).toBeUndefined();
-    expect(goalJudgeModel("openai", { TOPICS_GOAL_JUDGE_MODEL: "claude-sonnet-5-5" })).toBeUndefined();
-  });
-
-  it("TOPICS_GOAL_JUDGE_MODEL replaces the built-in pick; blank means unset", () => {
-    expect(goalJudgeModel("topics", { TOPICS_GOAL_JUDGE_MODEL: "claude-sonnet-5-5" })).toBe("claude-sonnet-5-5");
-    expect(goalJudgeModel("topics", { TOPICS_GOAL_JUDGE_MODEL: "  " })).toBe("claude-haiku-5-5");
+    expect(goalJudgeModel("codex")).toBeUndefined();
+    expect(goalJudgeModel("openai")).toBeUndefined();
   });
 });
