@@ -13,6 +13,7 @@ import { EFFORT_TIERS } from "../../shared/effort";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
 import { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
+import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 
 /** Is this topic the agent of a board task? (`session-environment.ts` asks the same.) */
 function isBoardAgentTopic(db: import("bun:sqlite").Database, topicId: string): boolean {
@@ -345,6 +346,13 @@ export function createTopicUpdateRoutes(
         // the chat would be permanently un-openable.
         // The retirement fact goes with the flag and the ui_state markers, or
         // the next boot's reconcile closes the chat again, person inside.
+        if (topic.worktreeId && worktreeStore.get(topic.worktreeId)?.archivedCheckoutRef) {
+          try {
+            await restoreArchivedWorktree(ctx, topic.worktreeId);
+          } catch (error) {
+            return json({ error: "Could not restore the chat worktree.", details: String(error), code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+          }
+        }
         const reopened = reopenTopicFully(reopenDepsFor(ctx, broadcastToAll), params.id) ?? topic;
         return json(presentGlobalOrchestratorTopic(db, reopened));
       }

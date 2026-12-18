@@ -134,6 +134,13 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     // l'ultimo segno di vita letto di un sottoagente (l'ora del suo ultimo messaggio, `Probe::agent_last_activity`): il fermo
     // si decide da qui, non dalla frase di live-work, e si rilegge solo quando sono passate due ore anche da questo
     let _ = c.execute("ALTER TABLE bg_jobs ADD COLUMN activity_at INTEGER", []);
+    // The work as the person sees it (18/12, Consorzio thread): every sub-job and every new task handed to the same agent was
+    // a fresh row, so the ⏳ line restarted at «15 min» and lost the estimate («stima non data» in 35 of 87 lines). A job that
+    // joins a work in progress carries its start, its name and its estimate (`bg::register_in_chain`); `said_*` is what the
+    // last ⏳ line of that work told the chat, so a later line can say «stima rivista» or skip a repeat (`tick::progress_text`).
+    for col in ["work_started INTEGER", "work_label TEXT", "eta_inherited INTEGER", "said_eta INTEGER", "said_left INTEGER", "said_at INTEGER"] {
+        let _ = c.execute(&format!("ALTER TABLE bg_jobs ADD COLUMN {col}"), []);
+    }
     // ciò che si vede in una chat, da chiunque arrivi (16/11): l'ospite nel muro, i turni del proprietario e il lavoro di Jarvis
     // hanno sessioni diverse nella stessa chat e non si vedevano. In #owner-with-jarvis il muro non sapeva che il proprietario
     // aveva autorizzato un ospite e ha taciuto al suo «fammi sapere». Il testo resta qui due giorni, non oltre

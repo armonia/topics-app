@@ -177,6 +177,30 @@ class ProviderBreakerTest(unittest.TestCase):
         self.assertEqual(calls.count("groq"), batches)
 
 
+    def test_a_timeout_on_the_first_batch_does_not_retire_the_provider(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = (registry.CACHE, registry.call_provider)
+            registry.CACHE = Path(tmp) / "llm.jsonl"
+            calls = []
+            timeout_text = "gemini: " + registry.connection_failure(TimeoutError("timed out"))
+
+            def fake(provider, batch, usage):
+                calls.append(provider[0])
+                if provider[0] == "gemini" and calls.count("gemini") == 1:
+                    raise RuntimeError(timeout_text)
+                return {"items": [{"i": index, "author": "owner", "type": "request", "text": "richiesta " + str(index)} for index in range(len(batch))]}, "m"
+
+            registry.call_provider = fake
+            try:
+                messages = [registry.make_message("topics", "dm", "dm", f"m{n}", stamp(100 - n), f"richiesta numero {n} diversa dalle altre") for n in range(40)]
+                registry.extract_items(messages, registry.new_stats())
+            finally:
+                registry.CACHE, registry.call_provider = saved
+        self.assertNotIn("HTTP", timeout_text)
+        self.assertGreaterEqual(len(registry.make_batches(messages)), 8)
+        self.assertGreater(calls.count("gemini"), 1)  # the second batch tries gemini again
+        self.assertEqual(calls.count("groq"), 1)  # only the batch that timed out fell back
+
 class ConnectionFailureNameTest(unittest.TestCase):
     """A slow provider (read timeout) or a closed connection was reported as a missing network:
     the failure name must say the real cause."""
