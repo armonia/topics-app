@@ -4,11 +4,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The text said back to the owner, or `None` when Topics did not read the message as a digest reply
-/// (it then goes on as a normal message) or could not be reached.
-pub fn relay(home: &Path, text: &str) -> Option<String> {
-    let topics = Topics::new(crate::engine::topics_base(home), crate::launch::topics_token(), "");
-    let answer = topics.call("POST", "/api/digest/reply", Some(&json!({ "text": text }))).ok()?;
-    summary(&answer)
+/// (it then goes on as a normal message) or could not be reached. It goes through the probe, so a test never reaches the real server.
+pub fn relay(probe: &dyn crate::launch::Probe, text: &str) -> Option<String> {
+    summary(&probe.digest_reply(text).ok()?)
 }
 
 /// The outcome in a few lines; `None` when the server says the text was not a reply.

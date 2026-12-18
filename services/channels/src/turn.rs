@@ -1425,7 +1425,8 @@ impl TurnQueue {
         }
         // un privato del proprietario su WhatsApp può essere la risposta al riepilogo delle decisioni: Topics lo legge, e se non
         // è una risposta il messaggio prosegue come turno normale
-        if !shadow && crate::digest_reply::candidate(m, self.rules.is_owner(m)) {
+        let probe = self.probe.lock().unwrap().clone();
+        if let (false, Some(probe), true) = (shadow, probe, crate::digest_reply::candidate(m, self.rules.is_owner(m))) {
             if let Ok(rt) = tokio::runtime::Handle::try_current() {
                 let q = self.clone();
                 let m = m.clone();
@@ -1433,7 +1434,7 @@ impl TurnQueue {
                 self.pending.fetch_add(1, Ordering::SeqCst);
                 rt.spawn(async move {
                     let text = m.text.clone();
-                    let said = tokio::task::spawn_blocking(move || crate::digest_reply::relay(&crate::home_dir(), &text)).await.ok().flatten();
+                    let said = tokio::task::spawn_blocking(move || crate::digest_reply::relay(probe.as_ref(), &text)).await.ok().flatten();
                     match said {
                         Some(said) => {
                             note(&q.db, "digest_risposta", &format!("{}:{}", m.channel, m.chat));

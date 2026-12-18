@@ -265,12 +265,22 @@ Una risposta a una card con domanda a opzioni SHALL passare dalla stessa rotta d
 
 ### Requirement: HOLD-45 — Un testo che non è una risposta lo dice, così il ponte lo lascia passare
 
-La risposta di `POST /api/digest/reply` SHALL portare `understood`: falso quando non c'è un riepilogo inviato o il testo non ha nessuna forma chiusa, vero quando almeno una risposta è stata letta (anche se poi rifiutata). Il ponte WhatsApp SHALL girare alla rotta ogni messaggio privato del proprietario, rispondergli con l'esito solo se `understood`, e altrimenti lasciarlo arrivare come messaggio normale.
+La risposta di `POST /api/digest/reply` SHALL portare `understood`: falso quando non c'è un riepilogo inviato o il testo non ha nessuna forma chiusa, vero quando almeno una risposta è stata letta (anche se poi rifiutata). Un riepilogo inviato da più di tre ore SHALL non ricevere risposte, e un testo senza numeri (un «ok» o «vai» da solo) che non applica niente SHALL essere non letto: è un «ok» detto a un altro, non una seconda risposta. Il ponte WhatsApp SHALL girare alla rotta ogni messaggio privato del proprietario, rispondergli con l'esito solo se `understood`, e altrimenti lasciarlo arrivare come messaggio normale.
 
 #### Scenario: una frase qualunque
 - **GIVEN** un riepilogo inviato
 - **WHEN** arriva «che ore sono?» su `POST /api/digest/reply`
 - **THEN** `understood` è falso e nessuna card riceve un commento
+
+#### Scenario: un «ok» ore dopo il riepilogo
+- **GIVEN** un riepilogo inviato quattro ore prima, con una domanda ancora aperta
+- **WHEN** arriva «ok» su `POST /api/digest/reply`
+- **THEN** `understood` è falso e la domanda non riceve risposta
+
+#### Scenario: un secondo «ok»
+- **GIVEN** un riepilogo già risposto con «ok»
+- **WHEN** arriva di nuovo «ok»
+- **THEN** `understood` è falso, così il messaggio arriva a chi lo ascolta
 
 ### Requirement: HOLD-44 — Si invia all'ora, una volta, e non nelle ore di silenzio
 

@@ -72,5 +72,7 @@ export async function applyReply(text: string, state: DigestState | null, deps: 
       errors.push(`${answer.n}: ${(error as Error)?.message ?? String(error)}`);
     }
   }
-  return { ok: errors.length === 0, understood: true, applied, errors };
+  // A bare «ok» that applied nothing is an «ok» said to someone else (a second one, or one after the items moved on), not a reply.
+  const named = /\d{1,2}\.[1-9]/.test(text);
+  return { ok: errors.length === 0, understood: applied.length > 0 || named, applied, errors };
 }
