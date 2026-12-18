@@ -36,7 +36,7 @@ import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/c
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
-import { HEAVY_QUEUE_ENV, withRemoteFallback } from "../lib/remote-check";
+import { HEAVY_QUEUE_ENV, runsRemotely, withRemoteFallback, type LocalGate } from "../lib/remote-check";
 import { DELIVERY_STOPPED_NOTE } from "./rework-notes";
 
 /**
@@ -380,6 +380,8 @@ interface RunOneOpts {
   treeSampleMs?: number;
   /** Called with every tree reading, so the round can keep its peak. */
   onTreeKB?: (kb: number) => void;
+  /** The memory wait a node-bound check pays only if it falls back here (`remote-check.ts`). */
+  localGate?: LocalGate;
 }
 
 /**
@@ -450,7 +452,8 @@ async function installMissingDeps(
  * per l'altra.
  */
 export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Promise<CheckRun[]> {
-  const exec = withRemoteFallback(opts.spawn ?? runOne, process.env[HEAVY_QUEUE_ENV] ?? "");
+  const remoteTemplate = process.env[HEAVY_QUEUE_ENV] ?? "";
+  const exec = withRemoteFallback(opts.spawn ?? runOne, remoteTemplate);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const runs: CheckRun[] = [];
   // Dependencies FIRST: a gate that cannot start measures the worktree, not the
@@ -486,6 +489,7 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   // card at (`server/lib/card-memory-peaks.ts`). The commands run one after the
   // other, so the highest reading of any of them is the card's peak.
   let peakKB = 0;
+  let ranRemote = false;
   const onTreeKB = (kb: number) => {
     if (kb > peakKB) peakKB = kb;
     if (opts.taskId) recordCardLiveTree(opts.taskId, kb / 1024);
@@ -493,7 +497,11 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   const roundStartedAt = Date.now();
   try {
   for (const [i, check] of checks.entries()) {
-    const released = await waitForMemory(check.name);
+    // A check bound for the node does not wait for THIS machine's memory, which
+    // is what sending it away frees; if the node falls through, the local run
+    // waits inside the fallback (`localGate`), exactly like any local check.
+    const offloaded = runsRemotely(remoteTemplate, check.cmd);
+    const released = offloaded ? () => {} : await waitForMemory(check.name);
     let run: CheckRun;
     try {
       throwIfStopping();
@@ -503,10 +511,12 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
         cwd: opts.cwd, timeoutMs, signal: opts.signal, env, taskId: opts.taskId,
         roundStartedAt, commit: opts.commit,
         sampleTreeKB: opts.sampleTreeKB, treeSampleMs: opts.treeSampleMs, onTreeKB,
+        localGate: offloaded ? waitForMemory : undefined,
       });
     } finally {
       released();
     }
+    if (run.ranOn === "remote") ranRemote = true;
     // Killed by the shutdown or by the swap brake: what came back is not a measurement.
     throwIfStopping();
     throwIfInterrupted(opts.taskId);
@@ -520,7 +530,9 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   }
   // An aborted round measured a card cut in half: its peak would price the
   // next agent low, so it is not recorded. KB to the gate's gigabytes (one base with the live weight: 1024 MB per GB).
-  if (opts.taskId && peakKB > 0 && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, peakKB / (1024 * 1024));
+  // A round with a check on the node did not cost this machine its heavy part:
+  // its peak would lower the card's reserve, which must still cover a fallback.
+  if (opts.taskId && peakKB > 0 && !ranRemote && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, peakKB / (1024 * 1024));
   return runs;
 }
 

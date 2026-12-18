@@ -34,12 +34,25 @@ export function remoteCommand(template: string, cwd: string, cmd: string): strin
   return template.replace(/\{(cwd|cmd)\}/g, (_m, k: string) => shQuote(k === "cwd" ? cwd : cmd));
 }
 
-type Exec<O extends { cwd: string; timeoutMs: number; signal?: AbortSignal }> = (
+/** True when `cmd` leaves this machine under `template`: the memory brakes then skip it. */
+export function runsRemotely(template: string, cmd: string): boolean {
+  return template.trim() !== "" && isHeavyCheck(cmd);
+}
+
+/**
+ * Held while a command runs on THIS machine (the round's memory wait): a check
+ * sent to the node skips it, but one that falls back here must pay it.
+ */
+export type LocalGate = (name: string) => Promise<() => void>;
+
+type ExecOpts = { cwd: string; timeoutMs: number; signal?: AbortSignal; localGate?: LocalGate };
+
+type Exec<O extends ExecOpts> = (
   check: ReviewCheck,
   opts: O,
 ) => Promise<CheckRun>;
 
-export function withRemoteFallback<O extends { cwd: string; timeoutMs: number; signal?: AbortSignal }>(
+export function withRemoteFallback<O extends ExecOpts>(
   inner: Exec<O>,
   template: string,
   contactMs: number = CONTACT_TIMEOUT_MS,
@@ -67,7 +80,13 @@ export function withRemoteFallback<O extends { cwd: string; timeoutMs: number; s
     }
     if (opts.signal?.aborted) return inner(check, opts);
     if (!reachable) {
-      const run = await inner(check, opts);
+      const release = opts.localGate ? await opts.localGate(check.name) : () => {};
+      let run: CheckRun;
+      try {
+        run = await inner(check, opts);
+      } finally {
+        release();
+      }
       return { ...run, ranOn: "local", tail: `[nodo remoto non raggiunto: ${why}; eseguito in locale]\n${run.tail}` };
     }
     const run = await inner({ ...check, cmd: remoteCommand(template, opts.cwd, check.cmd) }, opts);

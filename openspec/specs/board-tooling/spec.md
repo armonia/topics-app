@@ -276,3 +276,11 @@ Con `TOPICS_HEAVY_CHECK_QUEUE` impostato (modello con `{cwd}` e `{cmd}`), e2e e 
 #### Scenario: il check fallisce sul nodo
 - **WHEN** il nodo risponde e il check esce con errore
 - **THEN** l'esito è fallito, `remote`, senza rilancio in locale
+
+#### Scenario: un check mandato al nodo non aspetta la memoria del Mac
+- **WHEN** la coda remota è impostata e il check è pesante
+- **THEN** il check parte senza l'attesa della memoria locale; se ricade in locale, quell'attesa la paga
+
+#### Scenario: un check remoto non abbassa la riserva della card
+- **WHEN** un giro ha un check girato sul nodo
+- **THEN** il picco del giro non viene registrato e la riserva resta quella misurata in locale
