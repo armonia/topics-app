@@ -65,7 +65,10 @@ guardando l'elenco.
 
 `spawn_agent` SHALL accept `model` ∈ {`inherit`, `sonnet`, `opus`, `fable`,
 `haiku`}. The route SHALL resolve one model in this order: the call's `model`,
-then the `model:` of the chosen profile (SUBAGENT-09), then `inherit`.
+then the `model:` of the chosen profile (SUBAGENT-09), then, with no profile
+either, plain Sonnet by its concrete id (`claude-sonnet-5-5`, never the `[1m]`
+variant) under a Claude parent. Opus is reached only by `model: "opus"` or
+`"inherit"` written in the call, or by a profile that names it.
 
 `inherit` SHALL resolve to the parent's model: for a `topic:` parent,
 `topics.model` as stored, `[1m]` suffix included; for a Claude PTY parent, the
