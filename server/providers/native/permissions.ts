@@ -61,8 +61,9 @@ export type TurnScope = {
    * topics/<card>` there and the server restarted on unmerged code.
    */
   productionRoot?: string;
+  /** Folder every Topics worktree lives in; regenerable folders inside a copy under it may be removed. */
+  worktreeRoot?: string;
 };
-
 
 /** `/tmp/topics-turn-<id>`, one per call to `runAgentTurn`. */
 export function turnTempDir(turnId: string): string {
