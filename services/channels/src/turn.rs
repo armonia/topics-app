@@ -2562,7 +2562,7 @@ impl TurnQueue {
             self.busy.lock().unwrap().insert(r.key.clone(), (std::time::Instant::now(), None));
         }
         let (mut progress, mut shown, mut asked): (Option<String>, String, Option<String>) = (None, String::new(), None);
-        // quando è nato il messaggio di avanzamento di adesso (stesso orologio di `turns.created`): vedi `joined_after_progress`
+        // when the turn first showed a progress message (same clock as `turns.created`): see `joined_after_progress`
         let mut progress_since: Option<i64> = None;
         let mut typed = std::time::Instant::now() - Duration::from_secs(60);
         // Scoped: the engine future borrows the row, and the follow handling below mutates it.
@@ -2618,7 +2618,8 @@ impl TurnQueue {
                     if text != shown {
                         let dest = Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: "", origin: &format!("turno:{}", r.id), media: None };
                         let (h, done) = refresh_progress(&self.db, &self.outbox, &dest, stream, progress.as_deref(), &text).await;
-                        if h.is_some() && h != progress {
+                        // the FIRST message shown counts: a renewed one (WhatsApp after 15 min) is still an edit that rings nobody
+                        if h.is_some() && progress_since.is_none() {
                             progress_since = Some(now_ms());
                         }
                         progress = h;
