@@ -25,6 +25,23 @@ describe("fetchCardEvidence", () => {
     expect(calls[1]).toContain("card-evidence-*");
   });
 
+  test("the same test's files from two shards land once; same names in two folders both land", async () => {
+    const out = mkdtempSync(join(tmpdir(), "cev-out-"));
+    const run = async (argv: string[]) => {
+      if (argv[2] === "list") return { code: 0, out: "42\n" };
+      const dir = argv[argv.indexOf("-D") + 1]!;
+      for (const shard of ["card-evidence-0", "card-evidence-3"]) {
+        for (const sub of ["after-1440", "after-375"]) {
+          mkdirSync(join(dir, shard, "chat-row-chromium", sub), { recursive: true });
+          writeFileSync(join(dir, shard, "chat-row-chromium", sub, "shot.png"), "x");
+        }
+      }
+      return { code: 0, out: "" };
+    };
+    const files = await fetchCardEvidence({ cwd: "/r", sha: "abc", outDir: join(out, "o"), run });
+    expect(files.map((f) => f.split("/").pop())).toEqual(["shot.png", "after-375-shot.png"]);
+  });
+
   test("no run or no artifact answers an empty list", async () => {
     expect(await fetchCardEvidence({ cwd: "/r", sha: "abc", outDir: "/nope", run: async () => ({ code: 1, out: "" }) })).toEqual([]);
   });

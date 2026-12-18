@@ -2716,9 +2716,21 @@ jobs:
           retention-days: 3
           overwrite: true
 
+      - name: Collect the shots and clips of the specs this PR touched
+        # Card 165d3ac3: its spec wrote after-1440/375.png and the .webm via testInfo.outputPath,
+        # CI was green and the card showed no proof. Every png/webm of a test whose spec file the
+        # PR changed is copied into test-results/card-evidence/, no gesture from the spec.
+        # The PR checkout is the merge commit: depth 2 brings its two parents for the diff.
+        if: ${{ always() && github.event_name == 'pull_request' && needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        run: |
+          git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
+          git diff --name-only HEAD^1 HEAD | bun run scripts/collect-card-evidence.ts
+
       - name: Upload card evidence
-        # Pictures and clips a spec writes under test-results/card-evidence/: the board downloads
-        # them onto the card, so a delivery from a node with no reachable scratch still shows its proof.
+        # Pictures and clips under test-results/card-evidence/ (written there by a spec, or collected
+        # above): the board downloads them onto the card, so a delivery from a node with no reachable
+        # scratch still shows its proof.
         if: ${{ always() && needs.changes.outputs.e2e != 'false' }}
         uses: actions/upload-artifact@v4
         with:

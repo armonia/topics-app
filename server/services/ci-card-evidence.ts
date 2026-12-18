@@ -4,7 +4,7 @@
  * its own scratch folder would otherwise show none of them: this brings them onto the card.
  */
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { TaskService } from "./tasks";
 import { topicsHome } from "./daemon-state";
@@ -17,19 +17,26 @@ export const CARD_EVIDENCE_MAX_BYTES = 25 * 1024 * 1024;
 
 type Run = (argv: string[], cwd: string) => Promise<{ code: number; out: string }>;
 
-/** Every evidence file under `dir`, sorted by name, bounded by count and size. */
+/**
+ * Every evidence file under `dir`, sorted by name, bounded by count and size. `gh run download`
+ * puts each artifact in a folder of its own (`card-evidence-<shard>/`): the same test can run in
+ * two shards (its tier and `e2e (0)`'s touched specs), so a path seen in one artifact is skipped in the next.
+ */
 export function collectEvidenceFiles(dir: string): string[] {
-  const found: string[] = [];
-  const walk = (d: string) => {
-    for (const name of readdirSync(d)) {
+  const found = new Map<string, string>();
+  const walk = (d: string, rel: string[]) => {
+    for (const name of readdirSync(d).sort()) {
       const p = join(d, name);
       const st = statSync(p);
-      if (st.isDirectory()) walk(p);
-      else if (EVIDENCE_EXT.has(extname(name).toLowerCase()) && st.size > 0 && st.size <= CARD_EVIDENCE_MAX_BYTES) found.push(p);
+      if (st.isDirectory()) walk(p, [...rel, name]);
+      else if (EVIDENCE_EXT.has(extname(name).toLowerCase()) && st.size > 0 && st.size <= CARD_EVIDENCE_MAX_BYTES) {
+        const key = [...rel.slice(1), name].join("/");
+        if (!found.has(key)) found.set(key, p);
+      }
     }
   };
-  if (existsSync(dir)) walk(dir);
-  return found.sort().slice(0, CARD_EVIDENCE_MAX_FILES);
+  if (existsSync(dir)) walk(dir, []);
+  return [...found.keys()].sort().slice(0, CARD_EVIDENCE_MAX_FILES).map((k) => found.get(k)!);
 }
 
 /**
@@ -51,6 +58,7 @@ export async function fetchCardEvidence(input: { cwd: string; sha: string; outDi
     const seen = new Set<string>();
     return files.map((f, i) => {
       let name = basename(f);
+      if (seen.has(name)) name = `${basename(dirname(f))}-${name}`;
       if (seen.has(name)) name = `${i}-${name}`;
       seen.add(name);
       const dest = join(outDir, name);
