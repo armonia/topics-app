@@ -1,3 +1,7 @@
+/**
+ * @covers MAIL-01
+ * The imapflow connection of the watch: folder opened read only, IDLE renewed every 25 minutes, EXISTS wired.
+ */
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { createImapWatchConnector, IMAP_IDLE_RENEW_MS, type WatchClientFactory } from "./imap-watch-connection";
