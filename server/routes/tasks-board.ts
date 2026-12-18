@@ -977,7 +977,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // A card that names a delivery branch closes or lands only over a delivery that exists (card
         // 09047c0e, 18/12: branch absent on origin, no commit, approved and closed `done` with the work
         // orphaned elsewhere). `superseded` and a land already witnessed on main are the exceptions; `force`
-        // is not one (it overrides red checks, never a missing delivery).
+        // is not one (it overrides red checks, never a missing delivery). A branch git MEASURED as holding no
+        // code of its own (a reply-only or measure-only card: commit null, zero files) is not a missing
+        // delivery: it passes and closes as before (`verifiedNoOwnCode`).
         if (cur && cur.status === "review" && cur.deliveryBranch && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
           // A branch with no commit ever captured for it (the periodic backfill has not run yet) is
           // captured NOW instead of waiting for the next pass (e73d7a2d, 16/11).
@@ -1045,7 +1047,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             try { svc.addComment({ taskId: bReview.taskId, author: signer, content: said, projectId: bReview.projectId, origin: actionOrigin }); }
             catch { /* the phase is what matters */ }
           }
-          // The guard above captured the commit and refused a missing delivery: what reaches here has one.
+          // The guard above captured the commit and refused a missing delivery: what reaches here has a
+          // commit, or a branch measured as holding no code of its own, which `enterCiPhase` declines on its
+          // own `!deliveryCommit` guard and `holdForLand` lets close (`hasCodeToLand` false).
           const curForCi = cur;
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
             return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);

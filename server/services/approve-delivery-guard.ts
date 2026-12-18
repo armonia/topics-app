@@ -9,7 +9,8 @@
  * reopened it by hand.
  *
  * So, before an approve may close or land a card that names a delivery branch:
- * - an empty `delivery_commit` is refused;
+ * - an empty `delivery_commit` is refused, UNLESS git measured that the branch
+ *   holds no code of its own (see `verifiedNoOwnCode`);
  * - a delivered commit already contained in main is fine (the work is on main,
  *   proven by a commit that contains it);
  * - otherwise a delivery branch origin does not have is refused, and so is a
@@ -37,15 +38,46 @@ export type DeliveryProbe = (projectId: string, branch: string, commit: string) 
 export const DELIVERY_MISSING_CODE = "delivery_missing";
 const PREFIX = "consegna mancante";
 
+export interface DeliveryGuardTask {
+  projectId: string;
+  deliveryBranch?: string | null;
+  deliveryCommit?: string | null;
+  /** Measured diffstat against main: `0` = measured empty, `null`/absent = not measured. */
+  deliveryFilesChanged?: number | null;
+  deliveryUncommittedFiles?: number | null;
+}
+
+/**
+ * An empty `delivery_commit` has two readings, and only one is a missing delivery.
+ *
+ * A reply-only or measure-only card still runs in a worktree on a branch: the
+ * capture reads it, finds no commit of its own and records `commit: null` WITH
+ * a measured diffstat of zero files ("verified, nothing of its own"). That card
+ * has no code by nature (`hasCodeToLand` is false): it closes as it always did,
+ * and its branch is never pushed (`publishDeliveryBranch` skips a branch with
+ * nothing beyond main), so asking origin for it would refuse it falsely.
+ *
+ * An empty commit with NO measure (git could not tell), or with edits still
+ * uncommitted in the worktree, proves nothing: that is the missing delivery.
+ */
+export function verifiedNoOwnCode(task: Pick<DeliveryGuardTask, "deliveryCommit" | "deliveryFilesChanged" | "deliveryUncommittedFiles">): boolean {
+  return !task.deliveryCommit?.trim()
+    && task.deliveryFilesChanged === 0
+    && (task.deliveryUncommittedFiles ?? 0) === 0;
+}
+
 /** The refusal text for an approve, or `null` when the delivery holds. */
-export async function deliveryMissingReason(
-  task: { projectId: string; deliveryBranch?: string | null; deliveryCommit?: string | null },
-  probe: DeliveryProbe,
-): Promise<string | null> {
+export async function deliveryMissingReason(task: DeliveryGuardTask, probe: DeliveryProbe): Promise<string | null> {
   const branch = task.deliveryBranch?.trim();
   if (!branch) return null;
   const commit = task.deliveryCommit?.trim();
-  if (!commit) return `${PREFIX}: la card non ha nessun commit consegnato (delivery_commit vuoto) sul ramo \`${branch}\``;
+  if (!commit) {
+    if (verifiedNoOwnCode(task)) return null;
+    const why = (task.deliveryUncommittedFiles ?? 0) > 0
+      ? `il worktree ha ${task.deliveryUncommittedFiles} file non committati`
+      : "git non ha misurato che il ramo sia senza codice proprio";
+    return `${PREFIX}: la card non ha nessun commit consegnato (delivery_commit vuoto) sul ramo \`${branch}\`, e ${why}`;
+  }
   let facts: DeliveryFacts;
   try { facts = await probe(task.projectId, branch, commit); }
   catch (err) {

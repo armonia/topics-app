@@ -7,6 +7,10 @@
  * branch. `POST …/review` approve closed it `done` and the land had nothing to
  * carry. Now the approve answers 409 «consegna mancante: <motivo>» and the card
  * stays in review; a real delivery still enters the land as before.
+ *
+ * Review (18/12): a reply-only card also has a branch and a null commit, but
+ * one git MEASURED as holding no code of its own (zero files). That one is not
+ * a missing delivery and still closes `done`.
  */
 import { describe, expect, test } from "bun:test";
 import { createTasksRouter } from "./tasks";
@@ -18,7 +22,9 @@ import { deliveryMissingReason } from "../services/approve-delivery-guard";
 
 const ON_ORIGIN: DeliveryFacts = { branchOnOrigin: true, commitInBranch: true, commitInMain: false };
 
-async function setup(opts: { probe: DeliveryProbe; branch: string; commit: string | null; captured?: { branch: string; commit: string | null } | null }) {
+type Captured = { branch: string; commit: string | null; filesChanged?: number; insertions?: number; deletions?: number };
+
+async function setup(opts: { probe: DeliveryProbe; branch: string; commit: string | null; captured?: Captured | null }) {
   const db = setCiPhaseMode(freshDb(), "before");
   const svc = createTaskService(db);
   let measured = 0;
@@ -40,15 +46,15 @@ async function setup(opts: { probe: DeliveryProbe; branch: string; commit: strin
   db.prepare("UPDATE tasks SET status = 'review', delivery_branch = ?, delivery_commit = ? WHERE id = ?")
     .run(opts.branch, opts.commit, t.id);
   const statusOf = () => (db.query("SELECT status FROM tasks WHERE id = ?").get(t.id) as { status: string }).status;
-  return { router, svc, t, statusOf, measured: () => measured };
+  return { router, db, svc, t, statusOf, measured: () => measured };
 }
 
 describe("approve con la consegna mancante", () => {
-  test("(a) delivery_commit vuoto, e la cattura non trova commit: 409 «consegna mancante», resta in review", async () => {
+  test("(a) delivery_commit vuoto e nessuna misura che il ramo sia vuoto: 409 «consegna mancante», resta in review", async () => {
     let probed = 0;
     const { router, t, statusOf, measured } = await setup({
       branch: "topics/fugitive-cricket", commit: null,
-      // Git read the branch and found no commit of its own: the capture "succeeds" with nothing.
+      // The capture "succeeds" with no commit, but git measured nothing: nothing proves the branch is empty.
       captured: { branch: "topics/fugitive-cricket", commit: null },
       probe: async () => { probed += 1; return ON_ORIGIN; },
     });
@@ -75,6 +81,35 @@ describe("approve con la consegna mancante", () => {
     expect(r?.status).toBe(409);
     expect((await r!.json()).code).toBe("delivery_missing");
     expect(statusOf()).toBe("review");
+  });
+
+  test("(a) delivery_commit vuoto con file non committati nel worktree: 409", async () => {
+    const { router, db, t, statusOf } = await setup({
+      branch: "topics/fugitive-cricket", commit: null,
+      captured: { branch: "topics/fugitive-cricket", commit: null, filesChanged: 0, insertions: 0, deletions: 0 },
+      probe: async () => ON_ORIGIN,
+    });
+    db.prepare("UPDATE tasks SET delivery_uncommitted_files = 3 WHERE id = ?").run(t.id);
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" });
+    expect(r?.status).toBe(409);
+    expect((await r!.json()).error).toContain("file non committati");
+    expect(statusOf()).toBe("review");
+  });
+
+  test("card di sola risposta: commit nullo VERIFICATO (zero file propri misurati) chiude done come prima", async () => {
+    let probed = 0;
+    const { router, t, statusOf, measured } = await setup({
+      branch: "topics/quiet-answer", commit: null,
+      captured: { branch: "topics/quiet-answer", commit: null, filesChanged: 0, insertions: 0, deletions: 0 },
+      // Its branch is never pushed (nothing beyond main): origin does not have it, and that must not refuse it.
+      probe: async () => { probed += 1; return { branchOnOrigin: false, commitInBranch: null, commitInMain: null }; },
+    });
+    const r = await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve" });
+    expect(r?.status).toBe(200);
+    await Bun.sleep(30);
+    expect(statusOf()).toBe("done");
+    expect(measured()).toBe(0);
+    expect(probed).toBe(0);
   });
 
   test("(b) ramo di consegna assente su origin: 409, resta in review", async () => {
@@ -134,7 +169,14 @@ describe("deliveryMissingReason", () => {
     expect(await deliveryMissingReason(task, async () => ({ branchOnOrigin: null, commitInBranch: null, commitInMain: null }))).toBeNull();
     expect(await deliveryMissingReason(task, async () => { throw new Error("git down"); })).toBeNull();
   });
-  test("nessun ramo di consegna: la guardia non si applica", async () => {
+  test("commit vuoto: passa solo se misurato a zero file e senza file non committati", async () => {
+    const empty = { projectId: "pX", deliveryBranch: "topics/x", deliveryCommit: null };
+    expect(await deliveryMissingReason({ ...empty, deliveryFilesChanged: 0 }, async () => ON_ORIGIN)).toBeNull();
+    expect(await deliveryMissingReason({ ...empty, deliveryFilesChanged: null }, async () => ON_ORIGIN)).toStartWith("consegna mancante:");
+    expect(await deliveryMissingReason({ ...empty, deliveryFilesChanged: 4 }, async () => ON_ORIGIN)).toStartWith("consegna mancante:");
+    expect(await deliveryMissingReason({ ...empty, deliveryFilesChanged: 0, deliveryUncommittedFiles: 2 }, async () => ON_ORIGIN)).toContain("2 file non committati");
+  });
+    test("nessun ramo di consegna: la guardia non si applica", async () => {
     expect(await deliveryMissingReason({ projectId: "pX", deliveryBranch: null, deliveryCommit: null }, async () => ON_ORIGIN)).toBeNull();
   });
 });
