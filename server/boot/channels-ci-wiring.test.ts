@@ -16,10 +16,11 @@ import { freshDb, PID } from "../services/tasks-test-db";
 
 const dir = mkdtempSync(join(tmpdir(), "channels-wiring-"));
 const board = projectIdForPath(dir);
-const realSettings = await import("../services/app-settings");
+// Copy the exports one by one: the live namespace is updated in place by mock.module and would restore nothing.
+const realSettings = { ...(await import("../services/app-settings")) };
 mock.module("../services/app-settings", () => ({ getAppSettings: () => ({ securityAlertsProjectId: board }) }));
 // The health round is not under test: it must not probe this machine.
-const realHealth = await import("../lib/machine-health");
+const realHealth = { ...(await import("../lib/machine-health")) };
 mock.module("../lib/machine-health", () => ({ ...realHealth, createMachineHealth: () => ({ tick: async () => {} }) }));
 const { startMachineHealth } = await import("./machine-health");
 
