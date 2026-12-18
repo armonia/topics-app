@@ -22,6 +22,7 @@ import { projectIsPaused } from "../project-pause";
 import { isNodeChildRun } from "../node-child-run";
 import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
+import { reportClosesItself } from "../../schedule/recurring-report";
 
 /**
  * A run that holds no seat on its machine: in progress, and its chip says it
@@ -1008,6 +1009,12 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       // padre può essere rimasto senza niente in volo.
       if (patch.status === "done" && current !== "done" && row.parent_task_id) {
         childLeftFlight(row.parent_task_id as string, by, this);
+      }
+      // A recurring agent card that only reports closes itself: review is for a question or for code (SCHED-11).
+      if (patch.status === "review" && current !== "review" && actor === "agent" && !systemAction && !row.parent_task_id
+        && reportClosesItself(db, taskId, { hasRealQuestion: !!humanAsk && !askFromFallback, summary: patch.summary }) && !hasActiveChildren(taskId)) {
+        return this.update({ taskId, actor: "agent", by: "system", patch: { status: "done" }, projectId, statusReason: "recurring report with no question",
+          systemAction: { reason: "recurring_report", closeProof: (patch.summary ?? "").trim() } });
       }
       return rowToTask(getTaskRow(taskId));
     },
