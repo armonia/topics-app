@@ -182,8 +182,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       return false;
     }
     if (await holdInheritedRed(projectId, t)) return false;
-    const message = redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }), failLinesOf(t.checks ?? []));
-    return sendBackToAgent(projectId, taskId, message);
+    return sendBackToAgent(projectId, taskId, redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }), failLinesOf(t.checks ?? [])));
   }
 
   /**
