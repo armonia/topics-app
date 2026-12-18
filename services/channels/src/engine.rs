@@ -152,7 +152,7 @@ fn persona_from_topics(agent: &str, walled: bool) -> Option<Vec<String>> {
     if cfg!(test) {
         return None;
     }
-    let url = format!("{}/api/agent-config/persona?agent={agent}{}", topics_base(&crate::home_dir()), if walled { "&walled=1" } else { "" });
+    let url = format!("{}/api/agent-config/persona?agent={agent}{}", topics_base_checked(&crate::home_dir()).ok()?, if walled { "&walled=1" } else { "" });
     let (code, v) = call(&http(3), "GET", &url, None).ok()?;
     let layers = v["layers"].as_array().filter(|_| code == 200)?;
     let out: Vec<String> = layers
@@ -177,7 +177,7 @@ fn memory_from_topics(agent: &str) -> Option<Vec<String>> {
     if cfg!(test) {
         return None;
     }
-    let url = format!("{}/api/memory-stores/turn?agent={agent}", topics_base(&crate::home_dir()));
+    let url = format!("{}/api/memory-stores/turn?agent={agent}", topics_base_checked(&crate::home_dir()).ok()?);
     let (code, v) = call(&http(3), "GET", &url, None).ok()?;
     let blocks = v.as_array().filter(|_| code == 200)?;
     let out: Vec<String> = blocks
@@ -746,6 +746,7 @@ pub(crate) fn http(secs: u64) -> ureq::Agent {
 }
 
 pub(crate) fn call(agent: &ureq::Agent, method: &str, url: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
+    crate::prod_guard::check_url(url)?;
     let r = match (method, body) {
         ("GET", _) => agent.get(url).call(),
         ("POST", Some(b)) => agent.post(url).send_json(b),
@@ -862,11 +863,20 @@ pub fn origin_topic_id(home: &Path, key: &str, owner: bool, chat_type: &str) -> 
 
 /// L'indirizzo di Topics scritto in engine.json (o quello di base): chi legge i lavori non ha bisogno del resto della config.
 pub fn topics_base(home: &Path) -> String {
-    std::fs::read_to_string(home.join("engine.json"))
+    topics_base_checked(home).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Like `topics_base`, but a test without engine.json gets the guard message instead of the production address.
+pub fn topics_base_checked(home: &Path) -> Result<String, String> {
+    let configured = std::fs::read_to_string(home.join("engine.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| v["topics"].as_str().map(str::to_string))
-        .unwrap_or_else(default_topics)
+        .and_then(|v| v["topics"].as_str().map(str::to_string));
+    match configured {
+        Some(u) => Ok(u),
+        None if crate::prod_guard::under_test() => Err(format!("GUARD: no engine.json with a \"topics\" address in {}: tests never fall back to the production server", home.display())),
+        None => Ok(default_topics()),
+    }
 }
 
 /// La prima volta la conversazione unica eredita la chat di Topics del canale da cui arriva (di solito WhatsApp):
@@ -922,7 +932,7 @@ fn aborted_since(topic: &str, since: Instant) -> bool {
 
 /// Le chat di Topics con una risposta in volo adesso (`/api/topics/streaming`), per id. None se Topics non risponde.
 pub fn streaming_topics(home: &Path) -> Option<std::collections::HashSet<String>> {
-    let (code, v) = call(&http(5), "GET", &format!("{}/api/topics/streaming", topics_base(home)), None).ok()?;
+    let (code, v) = call(&http(5), "GET", &format!("{}/api/topics/streaming", topics_base_checked(home).ok()?), None).ok()?;
     (code == 200).then(|| v["sessions"].as_array().into_iter().flatten().filter_map(|s| s["topicId"].as_str().map(str::to_string)).collect())
 }
 
