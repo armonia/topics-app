@@ -16,13 +16,18 @@ import { freshDb, PID } from "../services/tasks-test-db";
 
 const dir = mkdtempSync(join(tmpdir(), "channels-wiring-"));
 const board = projectIdForPath(dir);
+const realSettings = await import("../services/app-settings");
 mock.module("../services/app-settings", () => ({ getAppSettings: () => ({ securityAlertsProjectId: board }) }));
 // The health round is not under test: it must not probe this machine.
 const realHealth = await import("../lib/machine-health");
 mock.module("../lib/machine-health", () => ({ ...realHealth, createMachineHealth: () => ({ tick: async () => {} }) }));
 const { startMachineHealth } = await import("./machine-health");
 
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => {
+  mock.module("../services/app-settings", () => realSettings);
+  mock.module("../lib/machine-health", () => realHealth);
+  rmSync(dir, { recursive: true, force: true });
+});
 
 test("startMachineHealth reads channels.yml on main and opens the red card on the board", async () => {
   mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
