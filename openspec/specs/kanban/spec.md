@@ -522,6 +522,14 @@ implementa solo al resume con l'approvazione.
 - **THEN** il chip SHALL restare, e con lui il comando «Ferma», che è l'unico che serve
 - **AND** lo stesso SHALL valere per i chip che descrivono un parcheggio (`waiting`, `failed`, `blocked`, `stopped`): non sono una coda
 
+#### Scenario: nel checkout vivo non si riscrive l'indice né l'albero
+- **GIVEN** una sessione (motore nativo, chat comprese, o CLI dispatchata col hook PreToolUse) il cui comando bash gira nel checkout vivo da cui il server di produzione esegue
+- **WHEN** il comando è `git read-tree`, `checkout-index`, `update-index`, `rm`, `stash` (salvo `list`/`show`), `clean` (salvo `-n`) o `reset` con `--hard`, `--soft`, `--keep`, `--merge` o un commit posizionale
+- **THEN** il comando SHALL essere rifiutato con un messaggio che indica le alternative (`git show <sha>:<file>`, `git merge-tree --write-tree` + `git archive`, `GIT_INDEX_FILE=$(mktemp)`, il proprio worktree), anche quando il percorso è scritto `cd ~/…`
+- **AND** `git reset`, `git reset -q` e `git reset [HEAD] -- <path>` SHALL restare permessi: ricostruiscono l'indice da HEAD senza toccare l'albero, ed è la riparazione
+- **AND** con `GIT_INDEX_FILE=<file>` (in linea o `export` in un segmento precedente) `read-tree` e `update-index` SHALL essere permessi, e `checkout-index` solo con `--prefix=` che punta fuori dal checkout
+- **AND** in un worktree collegato gli stessi comandi SHALL restare permessi; merge, pull e commit non cambiano
+
 ### Requirement: KANBAN-08 — Task annidati (subtask a cascata)
 
 > Promoted verbatim from `openspec/changes/kanban-agent-authoring/`. It ships: `parent_task_id` arrived with migration 034 and the board columns list root tasks only (`server/services/tasks.ts:456`), covered by BOARD-10.
