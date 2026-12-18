@@ -646,10 +646,15 @@ pub fn eta_from_announcement(db: &Db, turn_id: i64, said: &str, now: i64) -> usi
     set_eta(db, turn_id, left, now)
 }
 
-/// `left` minutes from `at` become the estimate of the turn's jobs that have none, counted from each one's start.
+/// `left` minutes from `at` become the estimate of the turn's jobs that have none of their own, counted from the start of
+/// the work each one belongs to (`work_started`). One inherited from the work (`eta_inherited`) gives way: the turn that
+/// launched the job has just said a fresher one.
 fn set_eta(db: &Db, turn_id: i64, left: i64, now: i64) -> usize {
     db.lock()
         .unwrap()
-        .execute("UPDATE bg_jobs SET eta_min = ?1 + MAX(0, (?2 - started) / 60000) WHERE turn_id = ?3 AND eta_min IS NULL", rusqlite::params![left, now, turn_id])
+        .execute(
+            "UPDATE bg_jobs SET eta_min = ?1 + MAX(0, (?2 - COALESCE(work_started, started)) / 60000) WHERE turn_id = ?3 AND eta_min IS NULL",
+            rusqlite::params![left, now, turn_id],
+        )
         .unwrap_or(0)
 }
