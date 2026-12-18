@@ -490,7 +490,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/TaskChecks.tsx",
+    "component": "client/src/components/Chat/ChatPane.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
