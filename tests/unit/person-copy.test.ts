@@ -1,5 +1,5 @@
 /**
- * I testi di sistema per le persone restano senza hash, path, ore ISO e tool.
+ * System texts for people carry no hash, path, ISO time or tool name.
  * @covers PERSON-COPY-01
  */
 import { describe, expect, test } from "bun:test";
