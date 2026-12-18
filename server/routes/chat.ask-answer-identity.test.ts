@@ -98,11 +98,11 @@ function makeHarness(row: Row) {
 
   const topicsRouter = createTopicsRouter(ctx);
   const permissionRouter = createPermissionRouter(ctx, {});
-  const call = (router: typeof topicsRouter, method: string, path: string, body?: unknown) => {
+  const call = (router: typeof topicsRouter, method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}) => {
     const url = new URL(`http://topics.test${path}`);
     const req = new Request(url.toString(), {
       method,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...extraHeaders },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     return router(req, url, url.pathname, method) as Promise<Response | null>;
@@ -114,7 +114,8 @@ function makeHarness(row: Row) {
       sessionKey,
       toolCallId,
       response: { kind: "questions", answers },
-    });
+      // The click is the person's: the interface mark, which confirming a send needs.
+    }, { "X-Topics-Action-Origin": "interface" });
 
   /** One poll leg of the bridge's generic question. */
   const askLeg = (sessionKey: string, question: string, legMs: number) =>
