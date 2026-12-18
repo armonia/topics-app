@@ -48,6 +48,9 @@ import { macFigure } from './loadFigures';
 addCatalogue('it', SYSTEM_ROW_IT);
 addCatalogue('en', SYSTEM_ROW_EN);
 
+/** The offline alarm's ink, shared by the laptop mark and the dot so the two never drift apart. */
+const ALARM_INK = 'var(--warning, #f59e0b)';
+
 export function TopicsLoadDot({ hidden = false, alarm = false, alarmText = null, variant = 'dot' }: {
   /** Covered by the window commands (Tauri, menu open): kept in the DOM, made
    *  invisible. Unmounting it resized the trigger row at the click. */
@@ -135,7 +138,7 @@ export function TopicsLoadDot({ hidden = false, alarm = false, alarmText = null,
         // `-ml-1`: half the row's gap, the mark belongs with the figures
         // before it and the 248 column has no pixel to spare.
         className={`-ml-1 flex h-3 w-3 flex-shrink-0 items-center justify-center ${alarm ? 'animate-pulse' : ''} ${hidden ? 'invisible' : ''}`}
-        style={{ color: alarm ? 'var(--warning, #f59e0b)' : measured ? busyDotColor(tone) : 'var(--text-muted)' }}
+        style={{ color: alarm ? ALARM_INK : measured ? busyDotColor(tone) : 'var(--text-muted)' }}
       >
         <Laptop size={12} strokeWidth={2.25} aria-hidden="true" />
       </span>
@@ -166,7 +169,7 @@ export function TopicsLoadDot({ hidden = false, alarm = false, alarmText = null,
         // a green fill would say "all good", and those are different facts.
         // The alarm OVERRIDES the load tint: "you are offline" outranks "the
         // machine is busy", and painting both on one dot would mean neither.
-        backgroundColor: alarm ? 'var(--warning, #f59e0b)' : busyDotColor(tone),
+        backgroundColor: alarm ? ALARM_INK : busyDotColor(tone),
         boxShadow: alarm || measured ? undefined : 'inset 0 0 0 1px var(--text-muted)',
       }}
     />

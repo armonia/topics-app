@@ -155,7 +155,7 @@ export function ProfileMenu({
       {/* The body is capped and scrolls; the VERSION stays below it, pinned
           (18/12: with «Sistema» in here the body passed 560 and the last rows,
           the version among them, ended below the fold of the panel). 640 fits
-          the whole body on a 900px window. */}
+          the whole body on a 900 px window. */}
       <div className="max-h-[min(75vh,640px)] overflow-y-auto">
         <AccountHeader data={identity} onClose={onClose} />
         <PlanRows onClose={onClose} openLevel={openLevel} />

@@ -318,8 +318,8 @@ function UserCard({ identity, commands, alarm, alarmText }: {
               profile door. Not in the row, which is full at 248 (a pill there
               cut the first name to one letter), and OUTSIDE the face, above
               its corner: it covers only the empty corner of the disc, so the
-              initials stay whole (the 14px face is no bigger than the badge).
-              The ring is the card's ground; the glyph takes 4px more on its
+              initials stay whole (the 14 px face is no bigger than the badge).
+              The ring is the card's ground; the glyph takes 4 px more on its
               right while the badge is there, so the name does not run under
               it (measured against the ink of the initials: USERBAR-06). Amber for warnings, red once one is an error,
               the tones of the «Sistema» entry it points to. */}
@@ -338,7 +338,7 @@ function UserCard({ identity, commands, alarm, alarmText }: {
         </span>
         {/* THE FIRST NAME. The whole name is on the tooltip, on the accessible
             name and in the account block: what the card gives up is the half a
-            240px column truncates anyway. */}
+            240 px column truncates anyway. */}
         <span data-testid="identity-name" className="truncate text-app-text">
           {who.personale ? firstName(who.nome) : who.nome}
         </span>
