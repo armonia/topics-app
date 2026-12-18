@@ -326,7 +326,7 @@ export function createLaunch(ctx: DispatcherCtx) {
       // budget gia' speso e moriva al primo turno annunciando di averne fatti
       // quattro (misurato il 18/08 su `eef64e32`: tre dispatch, tre topic, e al
       // terzo la sessione aveva due messaggi).
-      deps.svc.bindTopic({ taskId, topicId, freshSession: !reuseTopicId });
+      deps.svc.bindTopic({ taskId, topicId, freshSession: !reuseTopicId, ownChat: !reuseTopicId });
       if (chosenModel && !reuseTopicId) {
         deps.svc.setModel({
           taskId,

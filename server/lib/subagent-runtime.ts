@@ -24,7 +24,7 @@ import {
   type SubAgentEnding, type SubAgentOutcome, type SubAgentResult, type TranscriptTally,
 } from "./subagent-result";
 import {
-  SUBAGENT_RETIRE_IDLE_MS, SUBAGENT_RESUME_WINDOW_MS, addPendingResult, allPendingResults, clearPendingResult, getSubagent, markPendingResultRowWritten,
+  SUBAGENT_RETIRE_IDLE_MS, SUBAGENT_RESUME_WINDOW_MS, addPendingResult, allPendingResults, clearPendingResult, getSubagent, isAdoptedSubagent, markPendingResultRowWritten,
   markTurnReported, parentHasPendingResults, runningSubagents, setSubagentState, subagentDepth, type SubagentRow,
 } from "./subagent-store";
 import type { SubAgentExitInfo } from "../routes/subagent-exit";
@@ -543,7 +543,7 @@ export function subagentLimitRefusal(parentKey: string, live: { depth: number; c
   if (Math.max(live.depth, rowDepth) + 1 > MAX_AGENT_DEPTH) {
     return `sub-agent depth limit (${MAX_AGENT_DEPTH}) reached`;
   }
-  const mine = new Set([...runningSubagents(db, parentKey).map((r) => r.id), ...live.childIds]);
+  const mine = new Set([...runningSubagents(db, parentKey).filter((r) => !isAdoptedSubagent(db, r.id)).map((r) => r.id), ...live.childIds]); // an adopted chat holds no slot (card 43ff321b)
   if (mine.size >= MAX_CHILDREN_PER_PARENT) return `max ${MAX_CHILDREN_PER_PARENT} live sub-agents per session`;
   let room: { admit: boolean; reason: string } | null = null;
   try { room = configured?.machineRoom?.() ?? null; } catch { /* unmeasurable: lets it through */ }

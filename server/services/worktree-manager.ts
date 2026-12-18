@@ -33,10 +33,8 @@ import type { AppContext } from "../types";
 import type { Worktree } from "../types";
 import type { WorktreeStore } from "./worktree-store";
 import type { ProjectStore } from "./project-store";
-import {
-  generateWorktreeName,
-  isValidWorktreeName,
-} from "../utils/worktree-naming";
+import { isValidWorktreeName } from "../utils/worktree-naming";
+import { freeWorktreeName } from "./worktree-name-taken";
 import { makeSerialQueue } from "../lib/serial-queue";
 import { isInsideDir } from "../lib/path-containment";
 import { removalMeansAlive, worktreeGitArgs } from "./worktree-platform";
@@ -369,7 +367,7 @@ export function createWorktreeManager(
     }
   }
 
-  function pickName(projectId: string, requested: string | undefined): string {
+  async function pickName(projectId: string, requested: string | undefined): Promise<string> {
     if (requested !== undefined) {
       if (!isValidWorktreeName(requested)) {
         throw new WorktreeRefusalError(
@@ -379,7 +377,7 @@ export function createWorktreeManager(
       return requested;
     }
     const existing = deps.worktreeStore.listNamesForProject(projectId);
-    return generateWorktreeName(existing);
+    return freeWorktreeName(ctx.db, deps.projectStore.get(projectId)?.path, existing);
   }
 
   async function create(input: CreateWorktreeInput): Promise<Worktree> {
@@ -389,7 +387,7 @@ export function createWorktreeManager(
     }
     assertNotAlreadyAWorktree(project.path);
 
-    const name = pickName(input.projectId, input.name);
+    const name = await pickName(input.projectId, input.name);
     const targetDir = join(currentRoot(), project.slug);
     ensureDirSync(targetDir);
     const absPath = join(targetDir, name);

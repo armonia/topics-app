@@ -5,7 +5,7 @@
  * runtime (that one imports the providers: the cycle would leave an export
  * undefined at load).
  */
-import { getSubagent, getSubagentBySessionKey, subagentDepth, type SubagentRow } from "./subagent-store";
+import { getSubagent, getSubagentBySessionKey, isAdoptedSubagent, subagentDepth, type SubagentRow } from "./subagent-store";
 import type { Database } from "bun:sqlite";
 
 /**
@@ -63,7 +63,8 @@ export function nativeSubagentToolPolicy(sessionKey: string): SubagentToolPolicy
     const { getDatabase } = require("../db");
     const db = getDatabase();
     const row = getSubagentBySessionKey(db, sessionKey);
-    if (!row) return null;
+    // An adopted chat keeps the tools of the person's chat it is (card 43ff321b).
+    if (!row || isAdoptedSubagent(db, row.id)) return null;
     return { allowed: row.tools ? new Set(row.tools) : null, noDelegation: subagentDepth(db, sessionKey) >= MAX_AGENT_DEPTH };
   } catch {
     return null;
@@ -85,7 +86,9 @@ export function nativeSubagentToolPolicy(sessionKey: string): SubagentToolPolicy
  * SUBAGENT-23 already refuses a native one.
  */
 export function spawnedChildOf(db: Pick<Database, "query" | "run">, sessionKey: string): SubagentRow | null {
-  return getSubagent(db, sessionKey) ?? getSubagentBySessionKey(db, sessionKey);
+  const row = getSubagent(db, sessionKey) ?? getSubagentBySessionKey(db, sessionKey);
+  // An adopted chat is in view and a person's: its questions still reach them.
+  return row && !isAdoptedSubagent(db, row.id) ? row : null;
 }
 
 /**

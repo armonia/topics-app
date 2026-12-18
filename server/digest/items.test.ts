@@ -42,7 +42,7 @@ describe("digest items", () => {
         { id: "j4", name: "Slow", enabled: true, lastRun: { status: "timeout" } },
       ],
     });
-    expect(items.map((i) => [i.key, i.group])).toEqual([["topic:t1", "Chats"], ["entry:e1", "Waiting"], ["job:j1", "Automations"], ["job:j4", "Automations"]]);
+    expect(items.map((i) => [i.key, i.group])).toEqual([["topic:t1", "Chat"], ["entry:e1", "In attesa"], ["job:j1", "Automazioni"], ["job:j4", "Automazioni"]]);
     expect(failingJobs([{ id: "x", name: "x", enabled: true, lastRun: { status: "failed_to_start" } }])).toHaveLength(1);
   });
 });

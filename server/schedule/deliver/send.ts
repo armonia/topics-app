@@ -11,6 +11,7 @@
 import { adapterCall, spawnAdapter, type AdapterRunner, type AdapterValues } from "./adapter";
 import type { DeliveryRegistry, DeliveryState } from "./registry";
 import type { AdapterConfig, DeliverySettings } from "./settings";
+import { quietSkip } from "../../lib/quiet-mode";
 
 export const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 2_000;
@@ -41,6 +42,8 @@ export function createSender(options: SenderOptions) {
 
   /** Returns the state the send ended in; a key that was already claimed returns the state it has. */
   async function send(request: SendRequest): Promise<DeliveryState> {
+    // The owner's channels (the delivery adapter) all leave through here; quiet mode claims no key and sends nothing.
+    if (quietSkip("owner channel delivery")) return "not_delivered";
     const adapter = options.settings().adapter;
     if (!adapter) {
       registry.record(request.key, request.kind, "not_delivered", "No delivery adapter is configured.");

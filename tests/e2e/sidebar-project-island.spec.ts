@@ -6,6 +6,8 @@
  * the same component), the accordion arrow sits to the RIGHT of the title, and
  * a «Board» sub-tab, only on a project with open tasks, opens the board
  * filtered on it; Automazioni, Agenti and Board sit on one row of tiles.
+ * The open cards a chat opened nest under that chat's row (owner, 15/12: they
+ * come back after the redesign had dropped them), closed ones never.
  *
  * @covers STATUSLINE-02
  * The Board tile's counts stay inside the tile at every width measured (the project chips it once fitted are gone with the old row).
@@ -39,6 +41,8 @@ const OPEN = "sito-armonia";
 const CLOSED = "crm-clienti";
 const OPEN_CHATS = ["Rifinire la landing", "Form contatti", "Prezzi in pagina", "Foto del team"];
 const CLOSED_CHATS = ["Import dei contatti", "Report mensile", "Errori di login"];
+/** The chat that opened two open cards and a closed one: its nest holds the two. */
+const OPENER_CHAT = OPEN_CHATS[0]!;
 /** Open, with chats but no task on the board: it must show no Board sub-tab. */
 const NO_TASKS = "note-interne";
 const NO_TASKS_CHATS = ["Verbale riunione", "Idee per il blog", "Lista fornitori"];
@@ -70,7 +74,7 @@ async function readIsland(page: Page, name: string): Promise<IslandRead> {
     let children = 0;
     if (island) {
       const box = island.getBoundingClientRect();
-      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"]'))) {
+      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-card-row"]'))) {
         const r = row.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
         children++;
@@ -121,8 +125,10 @@ test.describe("sidebar: an open project is one card", () => {
     const board = boardIdForPath(paths[OPEN]!);
     // STATUSLINE-02: one card in progress, two queued and one closed. Only the
     // open work is counted on the Board tile: one in-progress count, nothing else.
-    for (const [text, status] of [["Sistemare il footer", "in_progress"], ["Testi della home", "todo"], ["SEO delle pagine", "todo"], ["Logo nuovo", "done"]] as const) {
-      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status } });
+    // The first chat opened the in-progress card, a queued one and the closed one.
+    const opener = ids[OPEN]![0]!;
+    for (const [text, status, originTopicId] of [["Sistemare il footer", "in_progress", opener], ["Testi della home", "todo", opener], ["SEO delle pagine", "todo", undefined], ["Logo nuovo", "done", opener]] as const) {
+      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
   });
@@ -168,6 +174,22 @@ test.describe("sidebar: an open project is one card", () => {
       // The nav tiles and the Board sub-tab come with live data: wait for them, not for time.
       await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible({ timeout: 20_000 });
+      // The chat that opened cards counts them in a chip of its own row (17/12),
+      // closed until opened: one chip in the whole tree, with two open cards,
+      // and the cards drawn under that row once it is opened.
+      const chip = page.getByTestId("topic-cards-chip");
+      await expect(chip).toHaveCount(1, { timeout: 20_000 });
+      const opener = page.getByRole("treeitem", { name: new RegExp(OPENER_CHAT) }).first();
+      await expect(opener.getByTestId("topic-cards-chip"), "the chip sits in the row of the chat that opened the cards").toHaveCount(1);
+      await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", "2");
+      await expect(page.getByTestId("topic-card-row")).toHaveCount(0);
+      await chip.click();
+      const cardRows = page.getByTestId("topic-card-row");
+      await expect(cardRows).toHaveText([/Sistemare il footer/, /Testi della home/]);
+      expect(await cardRows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.phase)), "open phases only").toEqual(["working", "todo"]);
+      const rowBottom = (await opener.boundingBox())!;
+      expect((await cardRows.first().boundingBox())!.y, "the cards are drawn below that chat's row").toBeGreaterThanOrEqual(rowBottom.y + rowBottom.height - 0.5);
+      await expect(page.getByText("Logo nuovo")).toHaveCount(0);
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
 
       if (SHOTS) {
@@ -223,34 +245,75 @@ test.describe("sidebar: an open project is one card", () => {
         expect(n.out, `${n.id} sticks out of the nav row`).toBeLessThanOrEqual(0.5);
         expect(n.cut, `${n.id} label is cut`).toBeLessThanOrEqual(0);
       }
-      // The parent header is flush with its card (no margin, same left, right and top
-      // edge), and the glyph and the name of the three tiles sit at the same height.
-      // `nav` above ran at this width, so both sides of the 210px container step are
-      // covered by the viewports.
+      // LAYOUT-43 (card 76c69af7): the open project's header sits in its card the way
+      // a section header of the project sidebar sits in its island (SECTION_CARD in
+      // sectionIsland): no margin, flush on the left, right and top edge, same left
+      // padding and height. The project sidebar's Files header is the reference
+      // wherever it is drawn (desktop); the flush edges are demanded everywhere.
       const flush = await page.evaluate((projectName) => {
+        const read = (header: HTMLElement | null | undefined, island: HTMLElement | null | undefined) => {
+          if (!header || !island) return null;
+          const h = header.getBoundingClientRect();
+          const i = island.getBoundingClientRect();
+          if (h.width === 0) return null;
+          const cs = getComputedStyle(header);
+          return {
+            margin: [cs.marginTop, cs.marginRight, cs.marginBottom, cs.marginLeft].map((v) => parseFloat(v)),
+            left: h.left - i.left,
+            right: i.right - h.right,
+            top: h.top - i.top,
+            padding: parseFloat(cs.paddingLeft),
+            height: h.height,
+          };
+        };
         const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
-        const header = toggle?.closest<HTMLElement>("[data-tab-state]");
-        const island = toggle?.closest<HTMLElement>("[data-project-island]");
-        if (!header || !island) return null;
-        const h = header.getBoundingClientRect();
-        const i = island.getBoundingClientRect();
-        const cs = getComputedStyle(header);
-        return { margin: [cs.marginTop, cs.marginRight, cs.marginBottom, cs.marginLeft], left: h.left - i.left, right: i.right - h.right, top: h.top - i.top };
+        const files = document.querySelector<HTMLElement>('[data-testid="project-sidebar-files"]');
+        return {
+          parent: read(toggle?.closest<HTMLElement>("[data-tab-state]"), toggle?.closest<HTMLElement>("[data-project-island]")),
+          section: read(files, files?.closest<HTMLElement>("[data-section-island]")),
+        };
       }, OPEN);
-      expect(flush, "open project header measured").not.toBeNull();
-      expect(flush!.margin, "parent header has no margin").toEqual(["0px", "0px", "0px", "0px"]);
-      expect(Math.max(Math.abs(flush!.left), Math.abs(flush!.right), Math.abs(flush!.top)), `header flush with its card: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(1);
-      const quota = await page.evaluate(() =>
+      test.info().annotations.push({ type: "flush", description: JSON.stringify(flush) });
+      // The three tiles: glyph and name of each at one height, equal widths, and the
+      // Board counts beside the glyph do not push it off the tile's centre.
+      const tiles = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('[data-testid="sidebar-nav-row"] > [role="treeitem"]')).map((el) => {
-          const glyph = el.querySelector("svg")?.getBoundingClientRect();
+          const t = el.getBoundingClientRect();
+          const g = el.querySelector("svg")!.getBoundingClientRect();
           const label = el.querySelector<HTMLElement>("[data-row-name]");
-          const shown = label && getComputedStyle(label).display !== "none";
-          return { glyphTop: glyph ? Math.round(glyph.top * 2) / 2 : null, labelTop: shown ? Math.round(label.getBoundingClientRect().top * 2) / 2 : null };
+          const shown = !!label && getComputedStyle(label).display !== "none";
+          return {
+            id: el.dataset.testid ?? "",
+            w: t.width,
+            h: t.height,
+            glyphTop: g.top - t.top,
+            glyphOffCentre: g.left + g.width / 2 - (t.left + t.width / 2),
+            labelTop: shown ? label!.getBoundingClientRect().top - t.top : null,
+            labelBottom: shown ? t.bottom - label!.getBoundingClientRect().bottom : null,
+          };
         }),
       );
-      test.info().annotations.push({ type: "quota", description: JSON.stringify(quota) });
-      expect(new Set(quota.map((q) => q.glyphTop)).size, `glyphs at one height: ${JSON.stringify(quota)}`).toBe(1);
-      expect(new Set(quota.map((q) => q.labelTop)).size, `names at one height: ${JSON.stringify(quota)}`).toBe(1);
+      test.info().annotations.push({ type: "tiles", description: JSON.stringify(tiles) });
+      const parent = flush.parent;
+      expect(parent, "open project header measured").not.toBeNull();
+      expect(Math.max(...parent!.margin.map(Math.abs)), `parent header has no margin: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(0.5);
+      expect(Math.max(Math.abs(parent!.left), Math.abs(parent!.right), Math.abs(parent!.top)), `parent header flush with its card: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(1);
+      if (!vp.touch) expect(flush.section, "project sidebar Files header drawn on desktop").not.toBeNull();
+      if (flush.section) {
+        for (const k of ["left", "top", "padding", "height"] as const) {
+          expect(Math.abs(parent![k] - flush.section[k]), `${k}: parent ${parent![k]} vs project sidebar ${flush.section[k]}`).toBeLessThanOrEqual(1);
+        }
+      }
+      const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+      expect(spread(tiles.map((t) => t.glyphTop)), `glyphs at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
+      expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
+      for (const t of tiles) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      const labelTops = tiles.map((t) => t.labelTop).filter((v): v is number => v !== null);
+      if (labelTops.length) expect(spread(labelTops), `names at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
+      // A 44px tile with no line under the name holds glyph and name in its middle.
+      for (const t of tiles.filter((x) => x.h <= 44.5 && x.labelBottom !== null)) {
+        expect(Math.abs(t.glyphTop - t.labelBottom!), `${t.id} glyph and name centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      }
       // STATUSLINE-02: the tile counts open work only, icon and number together,
       // and every count lies inside the tile.
       const tile = page.getByTestId("sidebar-board-generale");
@@ -269,8 +332,9 @@ test.describe("sidebar: an open project is one card", () => {
         expect(c.out, `${c.id} sticks out of the Board tile`).toBeLessThanOrEqual(0.5);
       }
 
-      // The old Kanban row and the cards under each chat are gone everywhere.
+      // The old Kanban row stays gone; the cards are counted only in the row of the chat that opened them.
       await expect(page.getByText(/Kanban del progetto|Project Kanban/)).toHaveCount(0);
+      await expect(page.getByTestId("topic-cards-chip")).toHaveCount(1);
       await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
 
       const closed = await readIsland(page, CLOSED);

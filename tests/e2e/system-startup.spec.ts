@@ -122,7 +122,7 @@ async function stage(page: Page, opts: { latest?: Startup | null; failSkill?: st
   await page.route("**/api/agent-config/persona**", (r) => r.fulfill(json(PERSONA)));
   await page.route("**/api/agent-channels**", (r) => r.fulfill(json({ titles: {}, days: 7, rows: [], turns: [] })));
   await page.route("**/api/hub/**", (r) => r.fulfill({ status: 404, body: "" }));
-  await page.route("**/api/system/agents-health", (r) => r.fulfill(json({ problems: [], count: 0, types: [] })));
+  await page.route("**/api/system/agents-health*", (r) => r.fulfill(json({ problems: [], count: 0, types: [] })));
   await page.route("**/api/agent-tools", (r) => r.fulfill(json({ mcp: [], skills: [], clis: [], sources: [], agents: [], tokenWeight: { alwaysOn: 1200, onDemand: 400 } })));
   await page.route("**/api/memory-stores", (r) => r.fulfill(json({ stores: [], problems: [] })));
   await page.route("**/api/harness-startup**", async (route) => {
