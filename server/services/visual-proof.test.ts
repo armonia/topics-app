@@ -8,7 +8,7 @@ import { join } from "path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { worktreeRealDirt } from "./task-automerge";
 import { resetGitIdentityCache } from "../lib/git-identity";
-import { hasTouchedUiFiles, proofBaseRef, writeVisualProof, type VisualProofDeps } from "./visual-proof";
+import { gitOwnNames, hasTouchedUiFiles, proofBaseRef, writeVisualProof, type VisualProofDeps } from "./visual-proof";
 
 function git(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
@@ -384,5 +384,34 @@ describe("proofBaseRef", () => {
     expect(proofBaseRef(null)).toBe("origin/main");
     expect(proofBaseRef(undefined)).toBe("origin/main");
     expect(proofBaseRef("")).toBe("origin/main");
+  });
+});
+
+describe("gitOwnNames", () => {
+  test("skips files of main commits that enter the branch through a merge", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "own-names-"));
+    try {
+      git(cwd, "init", "-q", "-b", "main");
+      git(cwd, "config", "user.email", "t@example.com");
+      git(cwd, "config", "user.name", "t");
+      writeFileSync(join(cwd, "a.txt"), "a");
+      git(cwd, "add", "-A"); git(cwd, "commit", "-q", "-m", "base");
+      const base = git(cwd, "rev-parse", "HEAD");
+      git(cwd, "checkout", "-q", "-b", "feat");
+      mkdirSync(join(cwd, "client"), { recursive: true });
+      writeFileSync(join(cwd, "client/Own.tsx"), "x");
+      git(cwd, "add", "-A"); git(cwd, "commit", "-q", "-m", "own");
+      git(cwd, "checkout", "-q", "main");
+      mkdirSync(join(cwd, "openspec/changes/other"), { recursive: true });
+      writeFileSync(join(cwd, "openspec/changes/other/p.md"), "x");
+      git(cwd, "add", "-A"); git(cwd, "commit", "-q", "-m", "main change");
+      git(cwd, "checkout", "-q", "feat");
+      git(cwd, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+      const names = gitOwnNames(cwd, base);
+      expect(names).toContain("client/Own.tsx");
+      expect(names.some((n) => n.startsWith("openspec/changes/other"))).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });
