@@ -288,3 +288,11 @@ Con `TOPICS_HEAVY_CHECK_QUEUE` impostato (modello con `{cwd}` e `{cmd}`), e2e e 
 #### Scenario: una card i cui check pesanti vanno al nodo non si prezza come locale
 - **WHEN** la coda remota è impostata e ogni check della board è una prova della CI o un check pesante mandato al nodo
 - **THEN** la card è leggera e paga l'agente, non il listino dei check locali; una card segnata pesante paga sempre il listino
+
+### Requirement: PERSON-COPY-01 — I commenti di sistema per le persone non portano hash, path, ore ISO né nomi di tool
+
+I testi che il sistema scrive nel thread di una card per una persona dicono cosa è cambiato e cosa serve, in parole; gli identificativi restano nei campi del commento, non nella frase.
+
+#### Scenario: un testo per persone con un hash, un path, un'ora ISO o un tool tra apici è rifiutato dal test
+- **WHEN** un template di commento di sistema produce un testo con un hash esadecimale, un path assoluto, un'ora ISO o un nome di tool tra apici inversi
+- **THEN** il test sui template inventariati fallisce

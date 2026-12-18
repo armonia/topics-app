@@ -1,3 +1,7 @@
+/**
+ * I testi di sistema per le persone restano senza hash, path, ore ISO e tool.
+ * @covers PERSON-COPY-01
+ */
 import { describe, expect, test } from "bun:test";
 import * as copy from "../../shared/person-copy";
 import { NODE_COMMENT_NOTE } from "../../server/services/node-late-comment";
