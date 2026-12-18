@@ -1,22 +1,33 @@
 #!/bin/bash
-# Test: the guard caps cargo target/ dirs of shared offload copies (10 GB, here 0 via override).
-# Runs in dry mode: it reads the "toglierei" lines, so nothing outside the temp dir is ever touched.
+# Cargo targets and test scratch of the guard, on a fake tree, always dry (NODE_DISK_DRY=1): nothing is deleted.
 set -u
-HERE=$(cd "$(dirname "$0")" && pwd)
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-mk() {  # name sizeMB ageMin
-  mkdir -p "$T/w/$1/target/debug/deps"; touch "$T/w/$1/target/CACHEDIR.TAG"
-  head -c $(( $2 * 1024 * 1024 + 1 )) /dev/zero > "$T/w/$1/target/debug/deps/blob"
-  touch -d "-$3 minutes" "$T/w/$1/target/debug/deps/blob" "$T/w/$1/target/debug/deps" "$T/w/$1/target/debug" "$T/w/$1/target/CACHEDIR.TAG" "$T/w/$1/target"
+G=${G:-/usr/local/sbin/node-disk-guard}; t=$(mktemp -d); holder=""
+trap '[ -n "$holder" ] && kill $holder 2>/dev/null; rm -rf "$t"' EXIT; fail=0
+mk() {  # path under $t, MB, minutes old
+  local d=$t/$1; mkdir -p "$d/debug/deps"; : > "$d/CACHEDIR.TAG"
+  fallocate -l "$2M" "$d/debug/deps/bin" 2>/dev/null || dd if=/dev/zero of="$d/debug/deps/bin" bs=1M count="$2" status=none
+  find "$t/$(echo "$1" | cut -d/ -f1-3)" -exec touch -d "-$3 min" {} +
 }
-mk big-old 1 120; mk big-fresh 1 5; mk big-private_r123 1 120; mk big-busyfile 1 120
-touch "$T/w/big-busyfile/target/debug/deps/blob"   # old target dir, fresh file deep inside
-OUT=$(NODE_DISK_OFFLOAD=$T NODE_DISK_TARGET_CAP_GB=0 NODE_DISK_STATE=$T/state.json NODE_DISK_FREE_PCT=90 NODE_DISK_DRY=1 bash "$HERE/node-disk-guard.sh" 2>&1)
-fail=0
-has() { printf '%s\n' "$OUT" | grep -q "cargo-target.*$1/target"; }
-has big-old || { echo "FAIL: old big target not marked"; fail=1; }
-has big-fresh && { echo "FAIL: fresh target marked"; fail=1; }
-has big-busyfile && { echo "FAIL: target with a fresh file inside marked"; fail=1; }
-has big-private_r123 && { echo "FAIL: private copy touched by cargo cap"; fail=1; }
-[ $fail = 0 ] && echo "ok"
+mk off/w/big_1/services/ch/target 1100 120     # over the cap, idle: dropped
+mk off/w/fresh_1/target 1100 5                 # over the cap, written 5 minutes ago: kept
+mk off/w/small_1/target 200 120                # under the cap, 2 hours idle: kept (still a warm build)
+mk off/w/stale_1/desktop/target 200 2000       # under the cap, idle for more than a day: dropped
+mk off/w/busy_1/sub/target 1100 120            # over the cap, a process works in the copy: kept
+mk off/w/warm_1/target 200 240                 # under the cap, 4 hours idle: kept, dropped only under the threshold
+mk shared/cargo/old_1 200 2000                 # the Topics node's shared target dir, idle for a day: dropped
+mk shared/cargo/new_1 200 60                   # same, one hour: kept
+mkdir -p "$t/tmp/topics-tt-old_1/x" "$t/tmp/topics-tt-new_1/x" "$t/tmp/topics-test-data-old_2" "$t/tmp/other-old_3"
+find "$t/tmp/topics-tt-old_1" "$t/tmp/topics-test-data-old_2" "$t/tmp/other-old_3" -exec touch -d "-2000 min" {} +
+( cd "$t/off/w/busy_1/sub" && exec sleep 300 ) & holder=$!; sleep 1
+run() { NODE_DISK_OFFLOAD=$t/off NODE_DISK_CARGO_SHARED=$t/shared/cargo NODE_DISK_TMP=$t/tmp TARGET_CAP_GB=1 \
+  NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=$1 NODE_DISK_STATE=$t/s.json "$G"; }
+chk() { if printf '%s\n' "$out" | grep -q "$1.*$2"; then [ "$3" = drop ]; else [ "$3" = keep ]; fi && echo "ok   $2 $3 ($4)" || { echo "FAIL $2 should $3 ($4)"; fail=1; }; }
+out=$(run 60)
+chk cargo-target big_1 drop ok; chk cargo-target fresh_1 keep ok; chk cargo-target small_1 keep ok
+chk cargo-target stale_1 drop ok; chk cargo-target busy_1 keep ok; chk cargo-target warm_1 keep ok
+chk cargo-target old_1 drop ok; chk cargo-target new_1 keep ok
+chk test-tmp old_1 drop ok; chk test-tmp new_1 keep ok; chk test-tmp old_2 drop ok; chk test-tmp old_3 keep ok
+grep -q '"cargo-target":' "$t/s.json" && echo "ok   basin in the state" || { echo "FAIL basin missing from the state"; fail=1; }
+out=$(run 10)
+chk cargo-target warm_1 drop pressure; chk cargo-target fresh_1 keep pressure; chk cargo-target busy_1 keep pressure
 exit $fail
