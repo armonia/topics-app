@@ -176,6 +176,11 @@ const CAUSE_OF_KIND: Partial<Record<QueueReasonKind, StuckCause>> = {
 /** An assignee that names the agent, not a person: the board writes it on cards it hands to an agent. */
 export const AGENT_ASSIGNEE = /^(agents?|agente|agenti|ai|bot)$/i; // allow-italian: the generic word boards use for the agent
 
+/** A queued Todo can carry its own wait instead of inheriting the machine-wide floor. */
+export function hasRecordedTodoWait(status: string, dispatchState: string | null, dispatchError: string | null): boolean {
+  return status === "todo" && dispatchState === "queued" && !!dispatchError;
+}
+
 /** Counts what a round computed, so a test can prove the work stays on the few old cards. */
 export interface SampleProbe { reasons: number }
 
@@ -330,6 +335,7 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       case "heavy_hold":
       case "resource_floor":
         if (r.dispatch_error === WAITING_MEMORY_REASON) return r.dispatch_state === "queued" ? "memory" : null;
+        if (reason.kind === "resource_floor" && hasRecordedTodoWait(r.status, r.dispatch_state, r.dispatch_error)) return queueWait(r, pinnedOff);
         return reason.kind === "resource_floor" ? "resources" : null;
       case "slot": return queueWait(r, pinnedOff);
       case "no_agent":
