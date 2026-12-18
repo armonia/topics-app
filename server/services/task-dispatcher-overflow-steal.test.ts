@@ -10,6 +10,13 @@ import { STEAL_AFTER_MS, WORK_KIND_MB } from "./dispatch-fleet-plan";
 
 const QUEUED = "card-in-fila";
 
+/** What a node answers for a run it keeps in its own queue: the whole report, as `readRun` returns it. */
+const QUEUED_REPORT = {
+  status: "todo", dispatchState: "queued", dispatchError: null, comments: [],
+  deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
+  reason: null, archived: false, usage: { tokens: 0, cacheReadTokens: 0, costCents: 0 }, aliveAt: null,
+};
+
 // The service stamps rows (in_progress_at, the skip deadline) with the wall clock and the
 // harness moves its own: they are kept the same, or a skip reads as already expired.
 function synced(h: ReturnType<typeof harness>) {
@@ -64,7 +71,7 @@ describe("work stealing: a queued card leaves a machine with no room", () => {
 
 describe("work stealing: a run the node keeps in its own queue", () => {
   it("leaves the node after STEAL_AFTER_MS when another machine has a seat", async () => {
-    const opts = { cloudOnline: false, runReport: () => ({ status: "todo", dispatchState: "queued" }) };
+    const opts = { cloudOnline: false, runReport: () => QUEUED_REPORT };
     const h = synced(harness(opts));
     h.seed(QUEUED);
     await settleTwoRounds(h);
@@ -124,7 +131,7 @@ describe("work stealing: only where the card could actually run", () => {
   });
 
   it("a run a person sent to the node (no overflowedAt) stays in the node's queue", async () => {
-    const opts = { cloudOnline: false, runReport: () => ({ status: "todo", dispatchState: "queued" }) };
+    const opts = { cloudOnline: false, runReport: () => QUEUED_REPORT };
     const h = synced(harness(opts));
     h.seed(QUEUED);
     await settleTwoRounds(h);
@@ -135,5 +142,55 @@ describe("work stealing: only where the card could actually run", () => {
     await h.poll();
     expect(h.cancels).toEqual([]);
     expect(h.task(QUEUED).machineId).toBe(PC);
+  });
+});
+
+describe("work stealing on the node: the same rules as the queued card", () => {
+  /** A card the overflow sent to the node, which keeps it queued; the cloud comes online later. */
+  async function queuedOnNode(extra: { pcCaps?: { os: string; tools: string[]; secrets: string[] }; requires?: string[] } = {}) {
+    const opts = { cloudOnline: false, runReport: () => QUEUED_REPORT, ...(extra.pcCaps ? { pcCaps: extra.pcCaps } : {}) };
+    const h = synced(harness(opts));
+    h.seed(QUEUED);
+    if (extra.requires) h.db.run("UPDATE tasks SET requires = ? WHERE id = ?", [JSON.stringify(extra.requires), QUEUED]);
+    await settleTwoRounds(h);
+    expect(h.task(QUEUED).machineId).toBe(PC);
+    expect(h.task(QUEUED).status).toBe("in_progress");
+    return { h, opts };
+  }
+
+  it("not before STEAL_AFTER_MS, even with a free seat elsewhere", async () => {
+    const { h, opts } = await queuedOnNode();
+    opts.cloudOnline = true;
+    // A minute short of STEAL_AFTER_MS since the node took it.
+    h.advance(Date.parse(h.task(QUEUED).inProgressAt!) + STEAL_AFTER_MS - 60_000 - h.now());
+    synced(h);
+    await h.poll();
+    expect(h.cancels).toEqual([]);
+    expect(h.task(QUEUED).machineId).toBe(PC);
+    expect(h.task(QUEUED).status).toBe("in_progress");
+  });
+
+  it("a card that needs a tool the cloud lacks is not cancelled for the cloud's seat", async () => {
+    const { h, opts } = await queuedOnNode({ pcCaps: { os: "windows", tools: ["photoshop"], secrets: [] }, requires: ["tool:photoshop"] });
+    opts.cloudOnline = true;
+    h.advance(STEAL_AFTER_MS + 60_000);
+    synced(h);
+    await h.poll();
+    expect(h.cancels).toEqual([]);
+    expect(h.task(QUEUED).machineId).toBe(PC);
+    expect(h.task(QUEUED).status).toBe("in_progress");
+  });
+
+  it("a run the node did not cancel keeps the card there: no second launch", async () => {
+    const { h, opts } = await queuedOnNode();
+    opts.cloudOnline = true;
+    h.advance(STEAL_AFTER_MS + 60_000);
+    synced(h);
+    h.failCancel.current = true;
+    await h.poll();
+    expect(h.task(QUEUED).machineId).toBe(PC);
+    expect(h.task(QUEUED).status).toBe("in_progress");
+    await h.tick();
+    expect(h.created.filter((c) => c.originTaskId === QUEUED)).toHaveLength(1);
   });
 });
