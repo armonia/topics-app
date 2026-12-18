@@ -21,3 +21,17 @@ a real phone. Asking for the iOS Simulator off macOS SHALL be refused with the r
 
 - **WHEN** the iOS simulator is requested on a non-macOS system
 - **THEN** the call is refused and the reason is given
+
+### Requirement: PHONETEST-02 - Pictures and videos reach the chat, and the fallback runs from any directory
+
+A screenshot or video the tool takes SHALL come back as a `[media: path]` marker with the page it shows, and the chat SHALL draw it like a page opening. The WebKit fallback SHALL load Playwright by the absolute path the server resolves, and no backend SHALL depend on a POSIX shell or `sleep`.
+
+#### Scenario: A screenshot shows in chat
+
+- **WHEN** `phone_test` returns a result with a media marker and a page
+- **THEN** the tool call is drawn as a browser marker carrying that picture
+
+#### Scenario: The WebKit script loads Playwright by path
+
+- **WHEN** the one-shot WebKit script is built
+- **THEN** it requires the absolute module path, not the bare name

@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { BACKEND_NOTES, phoneTest, type PhoneEnv, type RunResult } from "./phone-sim";
+import { BACKEND_NOTES, phoneTest, webkitScript, type PhoneEnv, type RunResult } from "./phone-sim";
 
 function env(platform: NodeJS.Platform, answers: (cmd: string[]) => Partial<RunResult>, webkit = false): { env: PhoneEnv; calls: string[][] } {
   const calls: string[][] = [];
@@ -17,6 +17,8 @@ function env(platform: NodeJS.Platform, answers: (cmd: string[]) => Partial<RunR
       run: async (cmd) => { calls.push(cmd); return { code: 0, stdout: "", stderr: "", ...answers(cmd) }; },
       spawn: () => 0,
       hasPlaywrightWebkit: async () => webkit,
+      playwrightModule: () => "/pw/index.js",
+      sleep: async () => {},
     },
   };
 }
@@ -56,5 +58,18 @@ describe("phone_test", () => {
     const { env: e } = env("win32", () => ({}), false);
     expect(await phoneTest(e, { action: "open", url: "http://x" })).toContain("playwright install webkit");
     expect(await phoneTest(e, { action: "open", backend: "cloud" })).toContain("No cloud provider is configured");
+  });
+
+  test("the WebKit script requires the module by absolute path, the result names the page", async () => {
+    expect(webkitScript("http://x", "/o.png", 0, "/pw/index.js")).toContain('require("/pw/index.js")');
+    const { env: e } = env("linux", () => ({ stdout: "[]" }), true);
+    expect(await phoneTest(e, { action: "open", url: "http://x" })).toContain("Page: http://x\n[media:");
+  });
+
+  test("Android takes the screenshot without a shell", async () => {
+    const { env: e, calls } = env("win32", (c) => (c[0] === "adb" && c[1] === "devices" ? { stdout: "List\nemu\tdevice\n" } : {}));
+    await phoneTest(e, { action: "screenshot", device: "android" });
+    expect(calls.some((c) => c[0] === "sh")).toBe(false);
+    expect(calls.some((c) => c.join(" ") === "adb exec-out screencap -p")).toBe(true);
   });
 });
