@@ -448,7 +448,7 @@ export type MergeTargetChoice =
 export function chooseMergeTarget(
   live: TaskMergeTarget | null,
   declared: DeclaredDelivery | null | undefined,
-  defaultBranch = "main",
+  defaultBranch: string | ((repoPath: string) => string) = "main",
 ): MergeTargetChoice {
   if (live) return { target: live, via: "worktree" };
 
@@ -466,7 +466,7 @@ export function chooseMergeTarget(
       reason: `la card consegna il ramo \`${branch}\` ma non si trova il checkout del suo progetto: il ramo NON è su main`,
     };
   }
-  return { target: { repoPath, branch, defaultBranch }, via: "delivery" };
+  return { target: { repoPath, branch, defaultBranch: typeof defaultBranch === "function" ? defaultBranch(repoPath) : defaultBranch }, via: "delivery" };
 }
 
 /** What `realign(taskId)` answers: done (with the note for the thread when a
@@ -485,6 +485,8 @@ export interface AutoMergeDeps {
    * in-place with no worktree, or its worktree isn't a `branch`-mode one).
    */
   resolveTaskMerge: (taskId: string) => TaskMergeTarget | null;
+  /** The integration branch of a repo (default `main`): where a declared delivery lands. */
+  defaultBranchOf?: (repoPath: string) => string;
   /**
    * Il ripiego che non passa dall'agente: ciò che la CARD dichiara di aver
    * consegnato. Consultato solo quando `resolveTaskMerge` non risolve nulla.
@@ -1151,7 +1153,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     // The agent's worktree when there is one, else the branch the card declares:
     // a delivery planted from another machine has a branch and no worktree, and
     // the checks must measure the tree that will land all the same.
-    const target = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null).target;
+    const target = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null, deps.defaultBranchOf).target;
     if (!target) return { ok: true, note: null };
     return chain(target.repoPath, async () => {
       let note: string | null = null;
@@ -1244,14 +1246,14 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       };
     }
     const declared = deps.declaredDelivery?.(taskId) ?? null;
-    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), declared);
+    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), declared, deps.defaultBranchOf);
     if (!choice.target) {
       // No branch, yet a delivery commit recorded: "nothing to land" closes the
       // card, so it holds only when that commit is on main.
       const sha = delivery?.commit?.trim();
       const repo = declared?.repoPath?.trim();
       if (choice.code === "no-branch" && sha) {
-        const missing = repo ? await notOnMain(repo, sha, "main", declared?.branch?.trim() || delivery?.branch?.trim() || undefined) : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
+        const missing = repo ? await notOnMain(repo, sha, deps.defaultBranchOf?.(repo) ?? "main", declared?.branch?.trim() || delivery?.branch?.trim() || undefined) : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
         if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
       }
       return { status: "skipped", code: choice.code, reason: choice.reason };
@@ -2214,7 +2216,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    * even happen.
    */
   function resolveRepoPath(taskId: string): string | null {
-    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null);
+    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null, deps.defaultBranchOf);
     return choice.target?.repoPath ?? null;
   }
 
