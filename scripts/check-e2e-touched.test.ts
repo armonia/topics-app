@@ -176,15 +176,15 @@ describe("changedFiles on the merge group checkout (run 34969697363: 32 files ch
     return p.stdout.toString().trim();
   };
 
-  /** The `run:` of the ci.yml step that runs `check:e2e-touched` (the merge group's `e2e (0)`
-   *  since 18/12/2026: a pull request runs no e2e), and its GROUP_BASE expression. */
+  /** The `run:` of the ci.yml step that runs `check:e2e-touched` in the merge group's `e2e (0)`
+   *  (since 18/12/2026 a pull request runs no e2e shard; its `pr-screens` job diffs against the PR base), and its GROUP_BASE expression. */
   function ciTouchedStep(): { run: string; groupBase: string } {
     type Step = { run?: string; env?: Record<string, string> };
     const doc = (Bun as unknown as { YAML: { parse(t: string): { jobs: Record<string, { steps?: Step[] }> } } }).YAML.parse(
       readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8"),
     );
-    const steps = Object.values(doc.jobs).flatMap((j) => j.steps ?? []).filter((st) => st.run?.includes("check:e2e-touched"));
-    if (steps.length !== 1) throw new Error(`${steps.length} ci.yml steps run check:e2e-touched, expected one`);
+    const steps = (doc.jobs.e2e?.steps ?? []).filter((st) => st.run?.includes("check:e2e-touched"));
+    if (steps.length !== 1) throw new Error(`${steps.length} steps of the e2e job run check:e2e-touched, expected one`);
     return { run: steps[0]!.run!, groupBase: steps[0]!.env?.GROUP_BASE ?? "" };
   }
 

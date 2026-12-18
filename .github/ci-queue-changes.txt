@@ -66,3 +66,5 @@ push: e2e step Upload the e2e screens of this shard runs differently
 push: job screens added or removed
 merge_group: e2e matrix differs
 push: light-placement step lane runs differently
+merge_group: e2e step e2e-screens runs differently
+merge_group: screens runs differently

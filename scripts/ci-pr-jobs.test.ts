@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
-import { judgeEvent } from "./ci-changes.ts";
+import { classify, judgeEvent } from "./ci-changes.ts";
 import { declaredQueueChanges, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
@@ -148,7 +148,7 @@ const ok = { result: "success" };
 const skipped = { result: "skipped" };
 
 /** What every job of the run sees: `changes` answered like a small diff that touches neither e2e-critical nor tauri files. */
-function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean; wide?: string } = {}): Ctx {
+function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean; wide?: string; screens?: string } = {}): Ctx {
   return {
     github: {
       event_name: event,
@@ -172,6 +172,7 @@ function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: bo
           tauri_systems: event === "pull_request" ? '["ubuntu-latest"]' : '["macos-latest","windows-latest","ubuntu-latest"]',
           proven: "false",
           superseded: "",
+          screens: over.screens ?? "false",
         },
       },
       hcloud: skipped,
@@ -469,6 +470,90 @@ export function pullRequestGaps(text: string): string[] {
   if (touched.out.split("\n").filter((l) => l.startsWith("ran ")).length !== ciScriptGuards(doc).length) gaps.push("gates skips the CI script guards on a diff that touches scripts/");
   return gaps;
 }
+
+/** The light job of a UI pull request: the touched specs and their shots, before the approval. */
+export const PR_SCREENS_JOB = "pr-screens";
+
+/**
+ * The screens of a pull request, from its changed files to the job: `classify` answers
+ * `screens`, `changes` hands it on, and `pr-screens` runs on a pull request that touches
+ * client/src or tests/e2e and on no other run. One line per violation.
+ */
+export function prScreensGaps(text: string): string[] {
+  const doc = parse(text);
+  const gaps: string[] = [];
+  const job = doc.jobs[PR_SCREENS_JOB] as (Job & { name?: string; "continue-on-error"?: unknown; steps?: (Step & { with?: Record<string, unknown> })[] }) | undefined;
+  if (!job) return [`no ${PR_SCREENS_JOB} job`];
+  // The answer of `changes` as ci.yml computes it from the scope step, then the job's own `if:`.
+  const handedOn = (files: string[]) => {
+    const scope = String(classify(files).screens);
+    const out = (doc.jobs.changes as Job & { outputs?: Record<string, string> }).outputs?.screens;
+    return out ? String(evaluate(out, { steps: { scope: { outputs: { screens: scope } }, queue: { outputs: {} }, proof: { outputs: {} }, supersede: { outputs: {} } } }) ?? "") : "";
+  };
+  const runsFor = (event: Event, files: string[]) => runs(doc, PR_SCREENS_JOB, ctx(event, { screens: handedOn(files) }));
+  const ui = { "client/src": ["client/src/components/Sidebar/TopicItem.tsx"], "tests/e2e": ["tests/e2e/add-menu.spec.ts"] };
+  for (const [what, files] of Object.entries(ui)) {
+    if (!runsFor("pull_request", files)) gaps.push(`no screens on a PR that touches ${what}`);
+    for (const event of ["merge_group", "push"] as const) if (runsFor(event, files)) gaps.push(`${PR_SCREENS_JOB} runs on ${event}`);
+  }
+  if (runsFor("pull_request", ["server/routes/tasks.ts", "shared/board.ts"])) gaps.push("screens on a server-only PR");
+  if (runsFor("pull_request", ["docs/board-protocol.md"])) gaps.push("screens on a documents-only PR");
+  // Light and non-blocking: one job, no shard, never the verdict, never read as the board's e2e row.
+  if (job.strategy?.matrix) gaps.push(`${PR_SCREENS_JOB} is a matrix`);
+  if (job["continue-on-error"] !== true) gaps.push(`${PR_SCREENS_JOB} blocks the verdict`);
+  if (/^e2e( \(\d+\))?$/.test(job.name ?? PR_SCREENS_JOB)) gaps.push(`${PR_SCREENS_JOB} reads as the board's e2e row`);
+  const steps = job.steps ?? [];
+  const touched = steps.find((st) => /bun run check:e2e-touched --base="origin\/\$\{\{ github\.base_ref \}\}"/.test(st.run ?? ""));
+  if (!touched) gaps.push(`${PR_SCREENS_JOB} does not run the specs the PR touches`);
+  if (steps.some((st) => /npx playwright test/.test(st.run ?? ""))) gaps.push(`${PR_SCREENS_JOB} runs more than the touched specs`);
+  const upload = steps.find((st) => st.uses?.startsWith("actions/upload-artifact") && st.with?.name === "e2e-screens");
+  if (!upload || !String(upload.with?.path ?? "").includes("test-results/**/*.png")) gaps.push(`${PR_SCREENS_JOB} does not upload e2e-screens`);
+  // The shots of a red spec are the ones the review needs most.
+  if (upload && !String(upload.if ?? "").includes("always()")) gaps.push(`${PR_SCREENS_JOB} uploads nothing when a spec is red`);
+  return gaps;
+}
+
+describe("the screens of a UI pull request, before the approval", () => {
+  it("a PR that touches client/src or tests/e2e runs the light screens job, a server-only PR does not", () => {
+    expect(prScreensGaps(TEXT)).toEqual([]);
+  });
+
+  it("mutation: the screens job removed, red", () => {
+    const i = TEXT.indexOf("\n  pr-screens:\n");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("\n  pr-screens:\n", "\n  pr-screens-gone:\n");
+    expect(prScreensGaps(m)).toEqual(["no pr-screens job"]);
+  });
+
+  it("mutation: the screens job on every PR that the e2e reads (server-only too), red", () => {
+    const m = TEXT.replace("&& needs.changes.outputs.screens == 'true' }}", "&& needs.changes.outputs.e2e != 'false' }}");
+    expect(m).not.toBe(TEXT);
+    expect(prScreensGaps(m)).toContain("screens on a server-only PR");
+  });
+
+  it("mutation: `changes` stops handing on the answer, red", () => {
+    const m = TEXT.replace("|| steps.scope.outputs.screens }}", "|| 'false' }}");
+    expect(m).not.toBe(TEXT);
+    expect(prScreensGaps(m)).toContain("no screens on a PR that touches client/src");
+  });
+
+  it("mutation: the screens job blocks the verdict, red", () => {
+    const i = TEXT.indexOf("\n  pr-screens:\n");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("    continue-on-error: true\n", "");
+    expect(prScreensGaps(m)).toContain("pr-screens blocks the verdict");
+  });
+
+  it("mutation: the shots not uploaded, red", () => {
+    const i = TEXT.indexOf("\n  pr-screens:\n");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("          name: e2e-screens\n", "          name: e2e-shots\n");
+    expect(prScreensGaps(m)).toContain("pr-screens does not upload e2e-screens");
+  });
+
+  it("mutation: the screens job also on the merge group, red", () => {
+    const m = TEXT.replace("if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.screens == 'true' }}", "if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.screens == 'true' }}");
+    expect(m).not.toBe(TEXT);
+    expect(prScreensGaps(m)).toContain("pr-screens runs on merge_group");
+  });
+});
 
 describe("the merge queue runs the whole suite whatever the diff", () => {
   it("ci-changes answers 'everything' for a merge group, even with no file listed", async () => {

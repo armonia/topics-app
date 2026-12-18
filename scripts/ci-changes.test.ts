@@ -158,8 +158,21 @@ describe("classify: what each kind of change reaches", () => {
   });
 
   it("renders the outputs the workflow reads, and the systems as JSON", () => {
-    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false"]);
-    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false"]);
+    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false", "screens=false"]);
+    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false", "screens=false"]);
+    expect(renderOutputs(classify(["client/src/App.tsx"], OS_CLOSURE))).toContain("screens=true");
+  });
+
+  it("the e2e screens of a pull request follow client/src and tests/e2e only", () => {
+    expect(classify(["client/src/components/Sidebar/TopicItem.tsx"], OS_CLOSURE).screens).toBe(true);
+    expect(classify(["tests/e2e/add-menu.spec.ts"], OS_CLOSURE).screens).toBe(true);
+    expect(classify(["server/routes/tasks.ts", "shared/board.ts"], OS_CLOSURE).screens).toBe(false);
+    expect(classify(["docs/x.md"], OS_CLOSURE).screens).toBe(false);
+    // ci.yml re-judges every job, but shows no UI: no shots for it alone.
+    expect(classify([".github/workflows/ci.yml"], OS_CLOSURE).screens).toBe(false);
+    expect(classify([".github/workflows/ci.yml", "client/src/App.tsx"], OS_CLOSURE).screens).toBe(true);
+    // A file list nobody could read: take the shots (a doubt runs everything).
+    expect(classify([], OS_CLOSURE).screens).toBe(true);
   });
 });
 
@@ -386,7 +399,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   const E2E_FAMILY = new Set(["prepare-e2e", "e2e"]);
   const truthyResult = (v: unknown) => !(v === "" || v === 0 || v === false || v === null || v === undefined);
 
-  type Answer = { e2e: string; tauri: string; process_groups: string; tauri_systems: string; macos?: string; proven?: string };
+  type Answer = { e2e: string; tauri: string; process_groups: string; tauri_systems: string; macos?: string; screens?: string; proven?: string };
   const answerOf = (files: string[]): Answer => {
     const v = classify(files, OS_CLOSURE);
     return {
@@ -395,6 +408,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
       process_groups: String(v.run.processGroups),
       tauri_systems: JSON.stringify(v.tauriSystems),
       macos: String(v.macos),
+      screens: String(v.screens),
     };
   };
 
@@ -632,6 +646,10 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   it("a client change: no e2e job on the PR, the eight shards with their steps in the merge group, no tauri, no process-groups", () => {
     const run = plan(answerOf(["client/src/App.tsx"]), "pull_request");
     for (const name of ["prepare-e2e", "client-bundle", "e2e", "process-groups", "tauri"]) expect(run[name], name).toBeUndefined();
+    // Only the light job of the shots, so the review sees them before the approval.
+    expect(run["pr-screens"]).toBeDefined();
+    expect(plan(answerOf(["server/routes/tasks.ts"]), "pull_request")["pr-screens"]).toBeUndefined();
+    expect(plan(answerOf(["client/src/App.tsx"]), "merge_group")["pr-screens"]).toBeUndefined();
     const queue = plan(answerOf(["client/src/App.tsx"]), "merge_group");
     // `e2e (0)` beside the eight shards: the specs the group's diff touches, out of the tier too.
     expect(queue.e2e!.map((l) => l.leg)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
