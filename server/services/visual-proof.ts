@@ -43,6 +43,8 @@ interface ProofEntry {
 export interface VisualProofDeps {
   /** `git diff --name-only <baseRef>...HEAD` in `cwd`. Injected so tests never touch git. */
   diffNames(cwd: string, baseRef: string): string[];
+  /** Files written by the branch's OWN commits (merges excluded): the diff against a stale base also carries files of main, which must never pick the proof folder. Absent = the diff names are trusted. */
+  ownNames?(cwd: string, baseRef: string): string[];
   /** Same contract as `PreviewBrowser.screenshot`, plus an optional lossy format for the proof shots (3440px PNGs never leave the repo history). */
   screenshot(url: string, outPath: string, opts: { width: number; format?: "png" | "jpeg"; quality?: number }): Promise<boolean>;
   log?(msg: string, err?: unknown): void;
@@ -83,9 +85,19 @@ function touchedUiFiles(touched: string[], cfg: DesignSystemConfig): string[] {
  * person's path, never hand-picked.
  */
 function proofDirFor(touched: string[], branchSlug: string): string {
-  const inChange = touched.find((f) => /^openspec\/changes\/[^/]+\//.test(f));
+  const inChange = [...touched].sort().find((f) => /^openspec\/changes\/[^/]+\//.test(f));
   const match = inChange?.match(/^(openspec\/changes\/[^/]+)\//);
   return match ? match[1]! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
+}
+
+/** Files touched by the commits the branch wrote itself (no merges), not by what a stale base lags behind main on. */
+export function gitOwnNames(cwd: string, baseRef: string, tipRef: string = "HEAD"): string[] {
+  try {
+    return execFileSync("git", ["log", "--no-merges", "--name-only", "--format=", `${baseRef}..${tipRef}`], { cwd, encoding: "utf8", timeout: 5000 })
+      .split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
 }
 
 export function gitDiffNames(cwd: string, baseRef: string, tipRef: string = "HEAD"): string[] {
@@ -198,7 +210,7 @@ export async function writeVisualProof(
   }
 
   const branchSlug = (args.branchName ?? "worktree").replace(/[^a-z0-9-]+/gi, "-").replace(/^-+|-+$/g, "") || "worktree";
-  const dirRel = proofDirFor(touched, branchSlug);
+  const dirRel = proofDirFor(deps.ownNames ? deps.ownNames(args.cwd, args.baseRef) : touched, branchSlug);
   const dirAbs = join(args.cwd, dirRel);
 
   const proofPath = join(dirAbs, "visual-proof.json");

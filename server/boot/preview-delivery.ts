@@ -14,7 +14,7 @@ import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../s
 import { imageShape, isBlankLikeImage } from "../services/image-shape";
 import { createPreviewManager, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT, VISUAL_PROOF_NOTE_SLOT, type PreviewProcess } from "../services/preview-manager";
 import { createPreviewBrowser } from "../services/preview-browser";
-import { gitDiffNames, hasTouchedUiFiles, proofBaseRef, writeVisualProof } from "../services/visual-proof";
+import { gitDiffNames, gitOwnNames, hasTouchedUiFiles, proofBaseRef, writeVisualProof } from "../services/visual-proof";
 import { recordServerSpawn } from "../lib/spawn-metrics";
 import { registerPreviewProcess, unregisterPreviewProcess, trackedScriptPidTrees } from "../routes/processes";
 import { killProcessTree } from "../lib/process-tree";
@@ -231,7 +231,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     writeVisualProof: async ({ taskId, wt, url, unavailableReason }) => {
       const baseRef = proofBaseRef(dispatcherSvc.get(taskId)?.task.baseBranch);
       const outcome = await writeVisualProof(
-        { diffNames: gitDiffNames, screenshot: (u, outPath, opts) => previewBrowser.screenshot(u, outPath, opts), log: (msg, err) => console.error(msg, err ?? "") },
+        { diffNames: gitDiffNames, ownNames: gitOwnNames, screenshot: (u, outPath, opts) => previewBrowser.screenshot(u, outPath, opts), log: (msg, err) => console.error(msg, err ?? "") },
         { cwd: wt.absPath, baseRef, url, branchName: wt.branchName, unavailableReason },
       );
       return outcome && "failure" in outcome ? outcome : undefined;
