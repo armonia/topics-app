@@ -190,7 +190,7 @@ test.describe.serial("Claude Code Provider", () => {
     // call reads `Shell` (see CCPROV-02 and buildToolDisplayLabel).
     await expect(
       page.locator('[data-testid="tool-call-name"]').first()
-    ).toHaveText("Shell", { timeout: 10_000 });
+    ).toHaveText("Comando", { timeout: 10_000 });
 
     // Cleanup
     await page.request
