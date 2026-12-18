@@ -565,7 +565,10 @@ corso, al massimo due conteggi. Ciò che è chiuso o in coda (`done`, `todo`,
 `backlog`) NON SHALL annunciarsi.
 
 Ogni conteggio SHALL mostrare icona E numero insieme: un'icona senza il suo numero
-non si mostra.
+non si mostra. Fa eccezione il conteggio delle card che aspettano te: dal 18/12
+(card 76c69af7) è il badge ambra appeso all'angolo del glifo, come quello di
+Automazioni, e il numero basta. Le card in corso e il «Frenato» stanno nella
+riga di stato sotto il nome, come lo stato della tessera Agenti.
 
 #### Scenario: la tessera conta solo il lavoro aperto
 - **GIVEN** una board con una card in corso, due in coda (`todo`) e una chiusa (`done`)
@@ -575,6 +578,11 @@ non si mostra.
 #### Scenario: i conteggi non sbordano
 - **GIVEN** la sidebar a 402, 375, 768 e 1440
 - **THEN** ogni conteggio SHALL stare dentro la tessera Board
+
+#### Scenario: il badge di chi aspetta te non copre il glifo
+- **GIVEN** dodici card in revisione sulla board
+- **THEN** la tessera Board SHALL mostrare «12» nel badge accanto all'angolo del glifo
+- **AND** il rettangolo del badge NON SHALL intersecare quello del glifo
 
 ### Requirement: STATUSLINE-03 — Il numero di versione dice quale CODICE è a schermo
 
