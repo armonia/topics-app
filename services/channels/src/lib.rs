@@ -53,10 +53,15 @@ pub mod wall_reap;
 /// La cartella dei dati: `JARVIS_CHANNELS_HOME`, altrimenti quella del servizio (Library su macOS, XDG altrove).
 /// Una sola fonte: il 03/11 il motore leggeva la variabile da solo e un `resume` lanciato a mano girava senza cartella.
 pub fn home_dir() -> std::path::PathBuf {
-    let home = match crate::envvar::var("JARVIS_CHANNELS_HOME") {
-        Ok(path) => std::path::PathBuf::from(path),
-        Err(_) if prod_guard::under_test() => test_home(),
-        Err(_) => service_home(),
+    resolve_home(crate::envvar::var("JARVIS_CHANNELS_HOME").ok())
+}
+
+/// `home_dir` with the variable passed in, so the guard can be tested without touching the process environment.
+pub(crate) fn resolve_home(configured: Option<String>) -> std::path::PathBuf {
+    let home = match configured {
+        Some(path) => std::path::PathBuf::from(path),
+        None if prod_guard::under_test() => test_home(),
+        None => service_home(),
     };
     prod_guard::check_data_path(&home).unwrap_or_else(|error| panic!("{error}"));
     home

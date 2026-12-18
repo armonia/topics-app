@@ -28,5 +28,8 @@ test("the production guard keeps its probe test and stays wired into engine::cal
   const engine = readFileSync(join(SRC, "engine.rs"), "utf8");
   expect(guard).toContain("fn engine_call_without_engine_json_hits_the_guard");
   expect(guard).toContain("production request reached the probe");
+  expect(guard).toContain("fn home_dir_is_never_the_real_data_folder");
+  expect(guard).toContain("fn a_real_secrets_folder_is_refused");
+  expect(guard).toContain("fn lookup_never_reaches_the_keychain_in_tests");
   expect(engine).toContain("crate::prod_guard::check_url(url)?;");
 });

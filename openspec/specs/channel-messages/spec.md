@@ -53,8 +53,8 @@ In a test build, `engine::call` SHALL refuse the default local Topics address
 any connection is opened. Without `engine.json` the Topics base address SHALL
 be an error carrying `GUARD: no engine.json` instead of a silent fallback on
 127.0.0.1:3333. The data folder SHALL default to a fresh temporary folder and
-the installed service folder SHALL be refused; the Keychain lookup SHALL be
-skipped.
+the installed service folder SHALL be refused; a `JC_SECRETS_DIR` outside the
+temporary folder SHALL be refused; the Keychain lookup SHALL be skipped.
 
 #### Scenario: a test calls the engine without engine.json
 - **GIVEN** a test data folder with no `engine.json` and Topics running on 3333

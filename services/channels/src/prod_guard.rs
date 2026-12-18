@@ -23,6 +23,20 @@ pub(crate) fn check_data_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Under test a secrets folder must live in the temp folder: anything else may be the real one.
+pub(crate) fn check_secrets_path(path: &Path) -> Result<(), String> {
+    if !under_test() {
+        return Ok(());
+    }
+    let resolve = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let temp_roots = [std::env::temp_dir(), "/tmp".into(), "/private/tmp".into()];
+    let inside = |p: &Path| temp_roots.iter().any(|root| p.starts_with(root) || p.starts_with(resolve(root)));
+    if inside(path) && inside(&resolve(path)) {
+        return Ok(());
+    }
+    Err(format!("GUARD: a test is using the secrets folder {}, outside the temp folder. Point JC_SECRETS_DIR at a temp folder", path.display()))
+}
+
 /// True when the URL points at the default local Topics address (the production port).
 pub fn is_prod_url(url: &str) -> bool {
     let Ok(uri) = url.parse::<ureq::http::Uri>() else { return false };
@@ -73,5 +87,36 @@ mod tests {
         assert!(matches!(connection, Err(ref e) if e.kind() == ErrorKind::WouldBlock), "production request reached the probe: {result:?}");
         assert!(base.unwrap_err().contains("GUARD: no engine.json"));
         assert!(result.unwrap_err().contains("GUARD: test contacting the production Topics server"));
+    }
+
+    #[test]
+    fn home_dir_is_never_the_real_data_folder() {
+        let home = crate::resolve_home(None);
+        assert!(!home.starts_with(crate::service_home()), "test home is the real folder: {}", home.display());
+        let real = crate::service_home().display().to_string();
+        let refused = std::panic::catch_unwind(|| crate::resolve_home(Some(real)));
+        let message = *refused.expect_err("the real data folder must be refused").downcast::<String>().unwrap();
+        assert!(message.contains("GUARD: a test is using the real data folder"), "{message}");
+    }
+
+    #[test]
+    fn a_real_secrets_folder_is_refused() {
+        // a folder outside the temp one; not `service_home`, which follows a HOME another test may swap meanwhile
+        let real = concat!(env!("CARGO_MANIFEST_DIR"), "/secrets").to_string();
+        let refused = std::panic::catch_unwind(|| crate::secrets::resolve_secrets_dir(Some(real)));
+        let message = *refused.expect_err("the real secrets folder must be refused").downcast::<String>().unwrap();
+        assert!(message.contains("GUARD: a test is using the secrets folder"), "{message}");
+        let temp = crate::test_home().join("secrets").display().to_string();
+        assert!(std::panic::catch_unwind(|| crate::secrets::resolve_secrets_dir(Some(temp))).is_ok());
+    }
+
+    #[test]
+    fn lookup_never_reaches_the_keychain_in_tests() {
+        let reached = std::cell::Cell::new(false);
+        let value = crate::secrets::keychain_unless_test("guard-probe", "account", |_, _| {
+            reached.set(true);
+            Some("real secret".into())
+        });
+        assert!(!reached.get() && value.is_none(), "a test read the Keychain");
     }
 }
