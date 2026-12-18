@@ -1,7 +1,7 @@
 /**
  * The services and backup checks of the machine health verdict.
  *
- * @covers MACHINE-26
+ * @covers MACHINE-29
  */
 import { describe, expect, test } from "bun:test";
 import { probeMachineSecurity, type ProbeEnv, type RunResult } from "./machine-security";
