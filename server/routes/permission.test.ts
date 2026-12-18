@@ -1,22 +1,8 @@
 /**
- * Copertura di rotta per il CANALE UMANO (server/routes/permission.ts): le
- * gambe di `ask-user` e `permission`, il click di `permission-response` e le
- * regole di `/api/tool-grants`.
- *
- * I due bridge (ask-user-bridge, permission-bridge) girano VERI: sono mappe in
- * memoria, senza DB né rete, e mockarli avrebbe tolto proprio ciò che qui si
- * vuole provare — che le tre uscite del rendez-vous (deciso / in attesa /
- * annullato) siano quelle giuste e che una decisione arrivi alla richiesta
- * GIUSTA. Finto c'è solo il contesto: `ctx` minimo, con un `db.prepare().get()`
- * che restituisce la riga di chat che il test ha deciso.
- *
- * Le regressioni che sorveglia:
- *   - `mcp__topics__*` che chiede il permesso di mostrare un pannello (7 agosto):
- *     la regola incorporata deve tagliare corto PRIMA di aprire un rendez-vous;
- *   - il click che torna con l'id della RIGA mentre la richiesta è indicizzata
- *     con quello della CLI: senza l'alias scritto dalla gamba, la decisione
- *     cadeva nel vuoto (409) e il turno restava fermo;
- *   - una `decision` non riconosciuta che diventa un sì per inerzia.
+ * Route coverage for the human channel (server/routes/permission.ts): the
+ * `ask-user` and `permission` legs, the `permission-response` click and the
+ * `/api/tool-grants` rules. The two bridges run for real (in-memory maps);
+ * only the `ctx` is faked.
  * @covers PERM-06
  * @covers SUBAGENT-23
  */
