@@ -6549,3 +6549,25 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+
+### Requirement: KANBAN-MAC-PRESSURE-01 — On macOS admissions close on swap, compression or the kernel's pressure level
+
+On macOS the dispatcher SHALL admit no card while ANY of these holds on the memory signal's newest fresh sample, even when the available-memory floor reads room: swap used over `mem_gate_swap_pct` (default 60%) of the allocated swap (`sysctl vm.swapusage`) together with a machine short now, i.e. `vm_stat` "Pages free" under `mem_gate_swap_free_mb` (default 1024 MB) or the kernel level crossed; RAM held by the compressor over `mem_gate_compressor_pct` (default 25%) of total RAM; `kern.memorystatus_vm_pressure_level` at or above `mem_gate_pressure_level` (default 2, warn). The hold SHALL have no first-card exemption, a full disk SHALL speak first, and the reason SHALL name the cause with its numbers in the log and on the waiting card. Off macOS nothing SHALL change.
+
+#### Scenario: the 16:40 swap reading
+- **GIVEN** swap at 4.7 of 6 GB with 110 MB free
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `swap`
+
+#### Scenario: high swap on a calm machine
+- **GIVEN** swap at 2500/4096 MB, kernel level 1 and free pages over the floor
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL stay open
+
+#### Scenario: compression and kernel level
+- **GIVEN** 8.5 GB compressed on 32 GB, or kernel level 2
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `compressor` or `pressure`, while 24.5% compressed at level 1 stays open
+
+> Born on 18/12/2026: at 16:40 Beeper and Discord would not open (31 of 32 GB used, 8.5 GB compressed, swap 4.7/6 GB) while cards kept starting. The same Mac at 17:06, calm, read swap 61% and compression 24.5%: hence swap backed by free pages or the kernel, and 25% for the compressor.
+> Tests: `server/services/mac-memory-pressure-gate.test.ts`.

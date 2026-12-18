@@ -49,9 +49,11 @@ import {
 import {
   DEFAULT_MEM_GATE_COMPRESSOR_PCT,
   DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  DEFAULT_MEM_GATE_SWAP_FREE_MB,
   DEFAULT_MEM_GATE_SWAP_PCT,
   MEM_GATE_COMPRESSOR_PCT_RANGE,
   MEM_GATE_PRESSURE_LEVEL_RANGE,
+  MEM_GATE_SWAP_FREE_MB_RANGE,
   MEM_GATE_SWAP_PCT_RANGE,
 } from "../../shared/memory-gate-settings";
 import type { MacMemoryPressureThresholds } from "./mac-memory-pressure-gate";
@@ -197,6 +199,8 @@ export interface AppSettings {
   memGateCompressorPct: number | null;
   /** macOS pressure gate: kernel pressure level at or above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_PRESSURE_LEVEL`. */
   memGatePressureLevel: number | null;
+  /** macOS pressure gate: free pages, MB, under which high swap closes admissions. NULL = `DEFAULT_MEM_GATE_SWAP_FREE_MB`. */
+  memGateSwapFreeMb: number | null;
 }
 
 const EMPTY: AppSettings = {
@@ -254,6 +258,7 @@ const EMPTY: AppSettings = {
   memGateSwapPct: null,
   memGateCompressorPct: null,
   memGatePressureLevel: null,
+  memGateSwapFreeMb: null,
 };
 
 interface Row {
@@ -311,6 +316,7 @@ interface Row {
   mem_gate_swap_pct: number | null;
   mem_gate_compressor_pct: number | null;
   mem_gate_pressure_level: number | null;
+  mem_gate_swap_free_mb: number | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -377,6 +383,7 @@ function rowToSettings(r: Row): AppSettings {
     memGateSwapPct: r.mem_gate_swap_pct ?? null,
     memGateCompressorPct: r.mem_gate_compressor_pct ?? null,
     memGatePressureLevel: r.mem_gate_pressure_level ?? null,
+    memGateSwapFreeMb: r.mem_gate_swap_free_mb ?? null,
   };
 }
 
@@ -409,7 +416,7 @@ export function readAppSettings(): AppSettings {
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
                 owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases,
-                mem_gate_swap_pct, mem_gate_compressor_pct, mem_gate_pressure_level
+                mem_gate_swap_pct, mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_swap_free_mb
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -487,6 +494,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   memGateSwapPct: "mem_gate_swap_pct",
   memGateCompressorPct: "mem_gate_compressor_pct",
   memGatePressureLevel: "mem_gate_pressure_level",
+  memGateSwapFreeMb: "mem_gate_swap_free_mb",
 };
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
@@ -766,6 +774,7 @@ export function resolveWorktreeDiskFloorGb(s = getAppSettings()): number {
 export function resolveMacMemoryGateThresholds(s = getAppSettings()): MacMemoryPressureThresholds {
   return {
     swapPct: clampInto(s.memGateSwapPct, MEM_GATE_SWAP_PCT_RANGE, DEFAULT_MEM_GATE_SWAP_PCT),
+    swapFreeMB: clampInto(s.memGateSwapFreeMb, MEM_GATE_SWAP_FREE_MB_RANGE, DEFAULT_MEM_GATE_SWAP_FREE_MB),
     compressorPct: clampInto(s.memGateCompressorPct, MEM_GATE_COMPRESSOR_PCT_RANGE, DEFAULT_MEM_GATE_COMPRESSOR_PCT),
     pressureLevel: clampInto(s.memGatePressureLevel, MEM_GATE_PRESSURE_LEVEL_RANGE, DEFAULT_MEM_GATE_PRESSURE_LEVEL),
   };

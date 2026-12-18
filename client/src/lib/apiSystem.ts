@@ -215,12 +215,14 @@ export interface AppBehaviorSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
-  /** macOS pressure gate: swap used (% of allocated) above which dispatch stops. `null` = 60. */
+  /** macOS pressure gate: swap used (% of allocated) above which dispatch stops, with free pages short or the kernel level crossed. `null` = 60. */
   memGateSwapPct: number | null;
-  /** macOS pressure gate: compressor RAM (% of total) above which dispatch stops. `null` = 20. */
+  /** macOS pressure gate: compressor RAM (% of total) above which dispatch stops. `null` = 25. */
   memGateCompressorPct: number | null;
   /** macOS pressure gate: kernel pressure level at or above which dispatch stops. `null` = 2 (warn). */
   memGatePressureLevel: number | null;
+  /** macOS pressure gate: free pages (MB) under which high swap stops dispatch. `null` = 1024. */
+  memGateSwapFreeMb: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;

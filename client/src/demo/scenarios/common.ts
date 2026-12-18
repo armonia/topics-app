@@ -94,6 +94,7 @@ export function appSettings(): AppSettingsWire {
       memGateSwapPct: null,
       memGateCompressorPct: null,
       memGatePressureLevel: null,
+      memGateSwapFreeMb: null,
     },
   };
 }
