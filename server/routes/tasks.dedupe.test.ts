@@ -2,7 +2,7 @@
  * A request that repeats an OPEN card is absorbed by that card: 200 with
  * `deduped: true`, a service comment carrying the repeated text, no new card.
  * A merely similar title keeps the 409, a finished card is history.
- * @covers BOARD-DEDUPE-01
+ * @covers BOARD-DEDUPE-01, CHANNELS-04
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -212,5 +212,33 @@ describe("a recurring automation signal reopens its closed card", () => {
     const gate = gateAutomationCard(svc, { projectId: board, text: "CI rossa su main", createdBy: "human", fingerprint: "main-ci:p" });
     expect(gate.kind).toBe("proceed");
     expect(rowOf(id).status).toBe("done");
+  });
+});
+
+describe("the channel reliability red comes back into the waiting list", () => {
+  test("a red that returns inside the recurrence window lands in review with its question", async () => {
+    const db = freshDb();
+    const router = createTasksRouter(makeCtx(db, []));
+    const base = `/api/boards/${projectIdForPath("/proj/rel")}/tasks`;
+    const send = async (method: string, path: string, body: Record<string, unknown>) => {
+      const res = (await call(router, method, path, body, { "X-Topics-Agent": "channel-reliability" }))!;
+      return { status: res.status, body: await res.json() };
+    };
+    const red = {
+      text: "Canali: un turno di chat è fermo da oltre 30 minuti", status: "review", fingerprint: "channel-reliability:turno_fermo",
+      createdBy: "cron:channel-reliability", human_ask: "1 turno fermo. Rosso dal 2026-12-18 01:00 UTC.", human_ask_class: "decision",
+    };
+    const first = await send("POST", base, red);
+    expect(first.body.status).toBe("review");
+    await send("PATCH", `${base}/${first.body.id}`, { status: "done" });
+    // the same call the script makes when the red returns: the server reopens the old card in todo, the script puts it back
+    const again = await send("POST", base, red);
+    expect(again.body.id).toBe(first.body.id);
+    expect(again.body.status).not.toBe("review");
+    const back = await send("PATCH", `${base}/${first.body.id}`, { status: "review", human_ask: red.human_ask, human_ask_class: "decision" });
+    expect(back.status).toBe(200);
+    const row = db.prepare("SELECT status, human_ask FROM tasks WHERE id = ?").get(first.body.id) as { status: string; human_ask: string | null };
+    expect(row.status).toBe("review");
+    expect(row.human_ask).toContain("Rosso dal");
   });
 });

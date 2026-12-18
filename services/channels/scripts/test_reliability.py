@@ -172,6 +172,15 @@ def test_board_sync():
     # tutto verde: chiude l'ultima, lo stato è vuoto
     reliability.sync_board([], "http://x", "p1", state, api)
     assert json.load(open(state)) == {}
+    # il rosso torna: il server riapre la vecchia card in todo, lo script la rimette in revisione con la domanda
+    calls.clear()
+
+    def reopening(method, path, body=None):
+        calls.append((method, path, body))
+        return {"id": "old", "status": "todo"} if method == "POST" else {}
+
+    reliability.sync_board(red[:1], "http://x", "p1", state, reopening)
+    assert [c[0] for c in calls] == ["POST", "PATCH"] and calls[1][2]["status"] == "review" and "Rosso dal" in calls[1][2]["human_ask"], calls
 
 if __name__ == "__main__":
     main()

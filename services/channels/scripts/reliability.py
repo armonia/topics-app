@@ -466,15 +466,21 @@ def sync_board(bad, base, project, state_path, api):
         state = {}
     lines, red = [], dict(bad)
     base_path = f"/api/boards/{quote(project, safe='')}/tasks"
+    now = time.time()
     for key, text in red.items():
         if key in state:
             continue
+        since = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now))
+        ask = f"{text}. Rosso dal {since}. Guarda cosa è fermo (`reliability.py --thresholds`) e rispondi o cura."
         card = api("POST", base_path, {
-            "text": BOARD_TITLES.get(key, f"Canali: {text}")[:200], "description": f"{text}\n\nSi chiude da sola quando la soglia torna verde.",
+            "text": BOARD_TITLES.get(key, f"Canali: {text}")[:200], "description": f"{text}\n\nRosso dal {since}. Si chiude da sola quando la soglia torna verde.",
             "status": "review", "fingerprint": BOARD_FINGERPRINT + key, "createdBy": "cron:channel-reliability",
-            "human_ask": f"{text}. Guarda cosa è fermo (`reliability.py --thresholds`) e rispondi o cura.", "human_ask_class": "decision",
+            "human_ask": ask, "human_ask_class": "decision",
             "bar": "reliability.py --thresholds non elenca più questa voce",
         })
+        # Un rosso che torna entro la finestra di ricorrenza riapre la vecchia card in todo e senza domanda: la si rimette in revisione
+        if card.get("status") not in (None, "review"):
+            api("PATCH", f"{base_path}/{quote(str(card.get('id')), safe='')}", {"status": "review", "human_ask": ask, "human_ask_class": "decision"})
         state[key] = card.get("id")
         lines.append(f"voce nel «Ti aspetta»: {key} -> {state[key]}")
     for key in [k for k in state if k not in red]:

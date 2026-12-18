@@ -3,7 +3,7 @@
  * problem, none twice, closed when green again. The scenario lives in the Python
  * test beside the script; this runs it through the real entry point.
  *
- * @covers CHANNELS-03
+ * @covers CHANNELS-04
  */
 import { expect, test } from "bun:test";
 import { join } from "node:path";

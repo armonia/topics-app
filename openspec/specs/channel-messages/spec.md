@@ -31,7 +31,22 @@ unavoidable, so no chunk has an unbalanced fence.
 - **WHEN** it is split for sending
 - **THEN** no list line is missing and every chunk has balanced fences
 
-### Requirement: CHANNELS-03 — A red channel reliability threshold waits for a person, once per problem
+### Requirement: CHANNELS-03 — A channel failure that was closed stays closed
+
+Three channel failures SHALL stay covered by a regression test: private
+Discord messages lost after a connection gap (the recovery rereads every
+private chat, including those only seen as stopped messages), double sends
+after a restart or from a superseded turn (a message left in `sending` is
+restored once and a duplicate of an old turn is dropped), and WhatsApp alerts
+that never left (health reports a message stuck in the queue for over fifteen
+minutes).
+
+#### Scenario: a cure is taken out
+- **GIVEN** one of the three cures removed from the channels service
+- **WHEN** its regression test runs
+- **THEN** the test fails
+
+### Requirement: CHANNELS-04 — A red channel reliability threshold waits for a person, once per problem
 
 When the channel reliability check is red and a board is configured, each red
 item SHALL become one card in review on that board (what the person sees as
@@ -43,3 +58,4 @@ that one.
 - **GIVEN** a configured board and two red items
 - **WHEN** the check runs red twice, then one item turns green
 - **THEN** two cards exist (no duplicate on the second run) and only the green item's card is closed
+

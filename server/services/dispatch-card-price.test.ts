@@ -11,6 +11,7 @@
  * @covers MACHINE-36
  * @covers MACHINE-37
  * @covers MACHINE-39
+ * @covers HEAVY-REMOTE-01
  */
 import { describe, it, expect } from "bun:test";
 import { GATES_CI_CHECK, E2E_CI_CHECK, UNIT_CI_CHECK, type ReviewCheck } from "../../shared/board";
@@ -56,6 +57,19 @@ describe("cardWeightOf: la classe di una card la decide la sua board", () => {
     expect(cardWeightOf(null)).toBe("standard");
     expect(cardWeightOf(undefined)).toBe("standard");
   });
+
+  it("con la coda remota impostata, i check pesanti mandati al nodo non sono locali: leggera (HEAVY-REMOTE-01)", () => {
+    const queue = "remote-run {cwd} {cmd}";
+    const e2e: ReviewCheck = { name: "e2e", cmd: "bun run e2e" };
+    const board: CardPriceBoard = { dispatchUseWorktree: true, reviewChecks: [LOCAL_CHECK, e2e] };
+    expect(cardWeightOf(board, null, queue)).toBe("light");
+    // Without the queue the same board runs both here.
+    expect(cardWeightOf(board, null, "")).toBe("standard");
+    // A light command that stays here keeps the board standard.
+    expect(cardWeightOf({ dispatchUseWorktree: true, reviewChecks: [LOCAL_CHECK, { name: "lint", cmd: "bun run lint" }] }, null, queue)).toBe("standard");
+    // A heavy card pays the list wherever its checks run.
+    expect(cardWeightOf(board, "heavy", queue)).toBe("standard");
+  });
 });
 
 function prices(o: {
@@ -90,6 +104,20 @@ describe("priceFor: quanto pesa una card in più", () => {
     expect(prices({ boards }).priceFor("ci")).toBe(NATIVE_NO_LOCAL_CHECK_RESERVATION_GB);
     expect(prices({ boards, cli: true }).priceFor("ci")).toBe(CLI_AGENT_PEAK_GB);
     expect(prices({ boards }).priceFor("ci", "heavy")).toBe(4);
+  });
+
+  it("con TOPICS_HEAVY_CHECK_QUEUE la board con soli check pesanti paga l'agente, non il listino (HEAVY-REMOTE-01)", () => {
+    const boards = { node: { dispatchUseWorktree: true, reviewChecks: [LOCAL_CHECK, { name: "e2e", cmd: "bun run e2e" }] } };
+    const before = process.env.TOPICS_HEAVY_CHECK_QUEUE;
+    try {
+      process.env.TOPICS_HEAVY_CHECK_QUEUE = "remote-run {cwd} {cmd}";
+      expect(prices({ boards }).priceFor("node")).toBe(NATIVE_NO_LOCAL_CHECK_RESERVATION_GB);
+      process.env.TOPICS_HEAVY_CHECK_QUEUE = "";
+      expect(prices({ boards }).priceFor("node")).toBe(4);
+    } finally {
+      if (before === undefined) delete process.env.TOPICS_HEAVY_CHECK_QUEUE;
+      else process.env.TOPICS_HEAVY_CHECK_QUEUE = before;
+    }
   });
 
   it("il listino vale per le board standard e lo muovono i picchi misurati", () => {
