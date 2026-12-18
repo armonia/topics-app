@@ -91,6 +91,7 @@ export function resumeBlockReason(facts: ResumeFacts, baseBranch: string): strin
 /** Normalizes a stored baseRef: `origin/main` → `main`; a sha or an attempt branch → unknown. */
 export function normalizeBaseRef(ref: string | null | undefined): string | null {
   if (!ref) return null;
+  if (ref.startsWith("refs/topics/")) return null; // a carried-work ref (archive of a moved branch), not a base branch
   const name = ref.replace(/^refs\/remotes\//, "").replace(/^refs\/heads\//, "").replace(/^origin\//, "");
   if (/^[0-9a-f]{7,40}$/.test(name) || name.startsWith("topics/")) return null;
   return name;
@@ -145,6 +146,13 @@ export async function probeResumeGit(input: {
   if (deriveBase) {
     // No recorded base: the card's base (its base_branch, else the project's), unless git shows the branch
     // was born from ANOTHER branch: a branch tip in its history that the base does not have. Fail-closed.
+    // A recorded sha is a claim, not noise: it must be a commit of the branch's history that the base has too.
+    const rec = input.recordedBase?.replace(/^refs\/remotes\//, "").replace(/^origin\//, "") ?? null;
+    if (rec && (/^[0-9a-f]{7,40}$/.test(rec) || rec.startsWith("refs/topics/"))) {
+      for (const [a, b] of [[rec, input.branch], [rec, upstream]]) {
+        if ((await git(input.repoPath, ["merge-base", "--is-ancestor", a, b])).code !== 0) return facts;
+      }
+    }
     const mb = await git(input.repoPath, ["merge-base", input.branch, upstream]);
     if (mb.code !== 0 || !mb.out.trim()) return facts;
     const tips = async (ref: string) => {

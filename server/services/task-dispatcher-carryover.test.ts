@@ -508,3 +508,43 @@ describe("row and folder gone, branch alive: the card gets its own branch back",
     expect(cleaned).toBe(0);
   });
 });
+
+describe("a recorded base that is a sha or a carried ref is verified, not ignored", () => {
+  const probe = (g: ReturnType<typeof gitRepo>, recordedBase: string) =>
+    probeResumeGit({ repoPath: g.repo, worktreePath: g.wt, branch: "topics/prev", baseBranch: "main", recordedBase });
+
+  test("the sha of main's tip (node form) resumes", async () => {
+    const g = gitRepo();
+    try {
+      const sha = g.run(g.repo, "rev-parse", "origin/main").trim();
+      expect((await probe(g, sha)).base).toBe("main");
+    } finally { g.cleanup(); }
+  });
+
+  test("a sha main does not have (branch born from a deleted feature branch) is not resumed", async () => {
+    const g = gitRepo();
+    try {
+      g.run(g.repo, "checkout", "-q", "-b", "feature-x", "origin/main");
+      writeFileSync(join(g.repo, "g.txt"), "x\n");
+      g.run(g.repo, "add", "."); g.run(g.repo, "commit", "-qm", "feat");
+      const featSha = g.run(g.repo, "rev-parse", "HEAD").trim();
+      g.run(g.repo, "checkout", "-q", "main");
+      expect((await probe(g, featSha)).base).toBeNull();
+    } finally { g.cleanup(); }
+  });
+
+  test("a sha that does not exist is not resumed", async () => {
+    const g = gitRepo();
+    try {
+      expect((await probe(g, "deadbeefdeadbeef")).base).toBeNull();
+    } finally { g.cleanup(); }
+  });
+
+  test("a refs/topics/carried base is derived from git like a sha", async () => {
+    const g = gitRepo();
+    try {
+      g.run(g.repo, "update-ref", "refs/topics/carried/x", "origin/main");
+      expect((await probe(g, "refs/topics/carried/x")).base).toBe("main");
+    } finally { g.cleanup(); }
+  });
+});
