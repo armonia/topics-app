@@ -6559,3 +6559,20 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+
+### Requirement: KANBAN-159 — A delivery that takes a requirement id already taken is refused before the push
+
+When the delivered branch touches `openspec/`, the pre-review realign SHALL apply the same rule as `check:req-ids` to the merged tree (`openspec/specs` plus the active changes in `openspec/changes`, never the archive). A requirement id added by the branch that already exists on main or in another active change SHALL send the card back to its agent with a reason that names the id and where it lives, and nothing SHALL be pushed.
+
+#### Scenario: the id is already in an active change
+- **GIVEN** a branch whose spec adds `KANBAN-143` while `openspec/changes/<name>/specs` on main already adds it
+- **WHEN** the board realigns the branch before review
+- **THEN** the delivery SHALL be refused with a reason containing `KANBAN-143`, and the branch SHALL be left as it was
+
+#### Scenario: no openspec change
+- **GIVEN** a branch whose diff does not touch `openspec/`
+- **WHEN** the board realigns it
+- **THEN** the check SHALL not run
+
+> Born on 18/12/2026: second time (cards fbe1beb5, 92d8d8c6) that the next id was taken looking only at `openspec/specs`, costing a node round and about 25 minutes of CI.
+> Tests: `server/services/task-automerge.spec-id-collision.test.ts`.

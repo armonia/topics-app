@@ -42,6 +42,7 @@ import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } f
 import { landedMergeRange } from "./task-diff-range";
 import { resolveLandingBaseFresh } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
+import { reqIdCollisions } from "../../scripts/pr-overlap-lib";
 import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
@@ -155,6 +156,8 @@ export type LandSkipCode =
   | "realign-duplicate-id-ambiguous"
   /** The realign merge brings a branch migration that shares its number with one already on main. */
   | "realign-migration-collision"
+  /** The branch adds a requirement id already taken on main or in an active change. */
+  | "realign-spec-id-collision"
   /** The branch on origin holds commits this checkout does not have and the fetch could not bring them in. */
   | "branch-stale"
   /** The delivered commit is not in this checkout: the delivery never arrived here (a node bundle that failed to plant). */
@@ -236,6 +239,13 @@ const MIGRATION_COLLISION_INSTRUCTION =
   "Il riallineamento con main ha trovato una migration del tuo ramo con lo stesso numero di una già su main. " +
   "Rinumerala col prefisso timestamp (`bun run migration:new <slug>`, mai le migration già applicate su main), " +
   "rigenera il manifest, committa, poi rimetti in review con update_task(status=\"review\").";
+
+/** The instruction for the agent when the branch takes a requirement id that is already taken. */
+const SPEC_ID_COLLISION_INSTRUCTION =
+  "Prima del push ho trovato nel tuo ramo un id di requisito già preso (in openspec/specs o in una change attiva di " +
+  "openspec/changes). Il `reason` nomina l'id e dove vive. Rinumera la TUA definizione nel primo id libero guardando " +
+  "ENTRAMBE le cartelle (`bun run check:req-ids` lo verifica in 0,1 s), aggiorna i suoi @covers, committa, poi " +
+  "rimetti in review con update_task(status=\"review\").";
 
 /**
  * Dal perché-non-è-atterrato a dove-finisce-la-card. Pura, così la regola si
@@ -319,6 +329,8 @@ export function landFallout(
       return { status: "in_progress", reason: "il riallineamento ha trovato un id di spec duplicato che non sa attribuire al ramo", resume: DUPLICATE_ID_INSTRUCTION };
     case "realign-migration-collision":
       return { status: "in_progress", reason: "il riallineamento ha trovato una migration del ramo con lo stesso numero di una già su main", resume: MIGRATION_COLLISION_INSTRUCTION };
+    case "realign-spec-id-collision":
+      return { status: "in_progress", reason: "il ramo prende un id di requisito già preso su main o in una change attiva", resume: SPEC_ID_COLLISION_INSTRUCTION };
     default:
       return { status: "review", reason: "il land non è riuscito e il codice non è su main" };
   }
@@ -655,6 +667,34 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       "almeno uno dei due l'ha scelto credendolo libero: l'ordine che qualcuno si aspettava e' gia' saltato. " +
       "Rinumera la migration del RAMO col prefisso timestamp (`bun run migration:new <slug>`, mai le migration " +
       "gia' applicate su main) e rigenera il manifest."
+    );
+  }
+
+  /**
+   * Same rule as `bun run check:req-ids` (CI), run before the push: when the
+   * branch diff touches `openspec/`, read every spec and active-change delta at
+   * `ref` and report an id defined twice, naming it. `null` = no collision.
+   * Costs a few `git show`, against a CI round trip lost on a taken id.
+   */
+  async function specIdCollision(cwd: string, ref: string, defaultBranch: string): Promise<string | null> {
+    const diff = await runGit(cwd, ["diff", "--name-only", `${defaultBranch}...${ref}`, "--", "openspec"]);
+    if (diff.code !== 0 || diff.stdout.trim() === "") return null;
+    const tree = await runGit(cwd, ["ls-tree", "-r", "--name-only", ref, "--", "openspec/specs", "openspec/changes"]);
+    if (tree.code !== 0) return null;
+    const files = tree.stdout.split("\n").map((l) => l.trim())
+      .filter((f) => f.endsWith("/spec.md") && !f.startsWith("openspec/changes/archive/"));
+    const docs = await Promise.all(files.map(async (path) => {
+      const shown = await runGit(cwd, ["show", `${ref}:${path}`]);
+      return { path, text: shown.code === 0 ? shown.stdout : "" };
+    }));
+    const errors = reqIdCollisions(
+      docs.filter((d) => d.path.startsWith("openspec/specs/")),
+      docs.filter((d) => d.path.startsWith("openspec/changes/")),
+    );
+    if (errors.length === 0) return null;
+    return (
+      `id di requisito già preso, rifiutato prima del push (stesso controllo di check:req-ids): ${errors.join("; ")}. ` +
+      "Rinumera la tua definizione nel primo id libero guardando sia openspec/specs sia openspec/changes."
     );
   }
 
@@ -1030,6 +1070,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           const sha = head.code === 0 ? head.stdout.trim() || null : null;
           onRealigned(`il manifest delle migration era fuori ordine dopo una fusione a mano di '${defaultBranch}' nel ramo: l'ho riordinato con un commit`, sha);
         }
+        const clash = await specIdCollision(repoPath, target.branch, defaultBranch);
+        if (clash) return { status: "skipped", code: "realign-spec-id-collision", reason: clash };
         return null;
       }
       const cnt = await runGit(repoPath, ["rev-list", "--count", `${target.branch}..${defaultBranch}`]);
@@ -1112,6 +1154,11 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           if (migClash) {
             await runGit(wtPath, ["reset", "--hard", headBefore]);
             return { status: "skipped", code: "realign-migration-collision", reason: migClash };
+          }
+          const specClash = await specIdCollision(wtPath, "HEAD", defaultBranch);
+          if (specClash) {
+            await runGit(wtPath, ["reset", "--hard", headBefore]);
+            return { status: "skipped", code: "realign-spec-id-collision", reason: specClash };
           }
           const dup = await renumberDuplicateSpecIds(wtPath, headBefore);
           if (dup.ambiguous) {
