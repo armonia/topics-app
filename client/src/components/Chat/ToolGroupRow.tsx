@@ -1,4 +1,5 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { FlatToolRowsContext } from './turnHeaderContext';
 import { useT } from '../../hooks/useT';
 import { ChevronDown, ChevronRight, X, Workflow } from 'lucide-react';
 import { useObjectMenu } from '../Shared/ObjectMenu';
@@ -240,6 +241,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
  */
 export const GroupedToolRows = memo(function GroupedToolRows({ tools, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
   const segments = useMemo(() => partitionToolGroup(tools), [tools]);
+  const flat = useContext(FlatToolRowsContext);
   return (
     <>
       {segments.map((seg) =>
@@ -249,7 +251,7 @@ export const GroupedToolRows = memo(function GroupedToolRows({ tools, sessionKey
           <ViewBlock key={`view-${seg.tool.id}`} spec={seg.view.spec} viewId={seg.view.viewId} />
         ) : seg.kind === 'solo' ? (
           <ToolCallRow key={seg.tool.id} toolCall={seg.tool} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
-        ) : seg.tools.length >= GROUP_MIN ? (
+        ) : !flat && seg.tools.length >= GROUP_MIN ? (
           <ToolGroupRow key={`grp-${seg.tools[0].id}`} tools={seg.tools} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
         ) : (
           seg.tools.map((tc) => <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />)

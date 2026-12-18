@@ -14,6 +14,9 @@ import { TurnActivityIndicator } from '../MessageParts';
 import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
+import { TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
+import { providerLabel } from '../../../../shared/provider-labels';
+import { friendlyModelLabel } from '../../lib/modelLabel';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
 import { goalLoopRowOf } from './goalLoopRow';
 import { hookNudgeOf, machineStopOf } from './machineRow';
@@ -175,6 +178,12 @@ export const MessageBubble = memo(function MessageBubble({
   const tr = useT();
   // Only inside the chat of a board task, and only on wordless machine work.
   const foldWork = useTaskWorkFold() && isMachineWork(msg);
+  const turnHeader = useMemo<TurnHeaderInfo>(() => ({
+    agent: topic.provider ? providerLabel(topic.provider) : undefined,
+    model: msg.model ? friendlyModelLabel(msg.model) : undefined,
+    durationMs: msg.latencyMs ?? undefined,
+    failed: !!turnErrorOf(msg),
+  }), [topic.provider, msg]);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
   // niente da dire oltre all'ora.
   const hasTurnMetrics =
@@ -445,7 +454,7 @@ export const MessageBubble = memo(function MessageBubble({
               in rows that climbed under the pane header. The toolbar takes its own
               width and wraps only when the viewport (max-w) is narrower than it. */}
           {!grouped && (
-            <div className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
+            <div className={`absolute -top-[30px] right-1 flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity pointer-events-none [&>*]:pointer-events-none ${showActions ? '[&>*]:pointer-events-auto' : hasHover ? 'group-hover:[&>*]:pointer-events-auto' : ''} ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
               {msg.role === 'user' && onEdit && (
                 <button onClick={() => onEdit(msg)} className={actionBtnClass} title={tr('chat.message.edit')} aria-label={tr('chat.message.editAria')}>
                   <Pencil size={14} />
@@ -539,6 +548,7 @@ export const MessageBubble = memo(function MessageBubble({
                   always been. `isMachineWork` decides, and the accordion opens
                   onto exactly these same rows. */}
               <FoldWork fold={foldWork} msg={msg}>
+              <TurnHeaderContext.Provider value={turnHeader}>
               <MediaSizesContext.Provider value={msg.mediaSizes}>
               <MessageContent
                 content={msg.content}
@@ -554,6 +564,7 @@ export const MessageBubble = memo(function MessageBubble({
                 runnable
               />
               </MediaSizesContext.Provider>
+              </TurnHeaderContext.Provider>
               </FoldWork>
             </div>
           </div>

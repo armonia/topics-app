@@ -138,7 +138,7 @@ test.describe.serial("La card del sotto-agente", () => {
     const done = page.getByTestId("tool-call-row-spawn-done");
     await expect(done.locator("button").first()).toHaveAttribute("aria-expanded", "true");
     await expect(done.getByTestId("spawn-agent-card")).toHaveAttribute("data-state", "finished");
-    await expect(done.getByTestId("subagent-model").first()).toHaveText("claude-sonnet-5-5");
+    await expect(done.getByTestId("subagent-model").first()).toHaveText("Sonnet 5.5");
   });
 
   test("una chiamata in primo piano mostra l'esito che ha restituito", async ({ page }) => {
