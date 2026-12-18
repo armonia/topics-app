@@ -243,7 +243,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // prezzo → il footer non disegna niente). Qui arriva un frame con i soli
     // token letti: il costo e lo scorporo di prima devono sopravvivere.
     ws.send({ type: "stream:usage", sessionKey, topicId, calls: 8, promptTokens: 1_100_000 });
-    await expect(inlineUsage.first()).toContainText("0,42 $");
+    await expect(inlineUsage.first()).toContainText("$0.42");
 
     // E a turno FINITO la striscia di chiusura c'è, coi numeri.
     ws.send({ type: "stream:end", sessionKey, topicId, messageId: "msg_awaiting_footer_e2e" });
