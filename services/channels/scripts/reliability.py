@@ -9,7 +9,10 @@ un messaggio WhatsApp senza ricevuta di consegna dopo un'ora, eventi Discord arr
 rimaste vive: 20 messaggi o più), una conversazione ferma sull'ultimo messaggio del proprietario (non una presa d'atto),
 una promessa aperta senza seguito, un lavoro annunciato e non registrato.
 
-Uso: reliability.py [--days 7] [--list-days 3] [--thresholds] [--db PATH] [--config PATH]
+Con `--thresholds --board URL --board-project ID` (o TOPICS_URL e TOPICS_BOARD_PROJECT) ogni voce rossa diventa una card in
+revisione sulla board di Topics, cioè una voce del «Ti aspetta», una per problema; quando la voce torna verde la card si chiude.
+
+Uso: reliability.py [--days 7] [--list-days 3] [--thresholds] [--db PATH] [--config PATH] [--board URL --board-project ID]
 """
 import argparse
 import json
@@ -403,18 +406,89 @@ def analyse(args):
     day = now - 86_400_000
     recent = [x for x in chat_long if x[1] > 30 * MIN and x[3] >= day]
     bad = []
+    # una voce per problema: (chiave stabile, testo). La chiave è l'identità della voce nel «Ti aspetta»
     if miss > 0.02:
-        bad.append(f"risposta mancante al proprietario {100 * miss:.1f}% > 2%")
+        bad.append(("risposta_mancante", f"risposta mancante al proprietario {100 * miss:.1f}% > 2%"))
     if p90 > 10 * MIN:
-        bad.append(f"p90 prima risposta al proprietario {fmt_min(p90)} > 10m")
+        bad.append(("p90_prima_risposta", f"p90 prima risposta al proprietario {fmt_min(p90)} > 10m"))
     if recent:
-        bad.append(f"{len(recent)} turni di chat pending oltre 30 min nelle ultime 24 h ({', '.join(str(x[0]['id']) for x in recent[:8])})")
+        bad.append(("turno_fermo", f"{len(recent)} turni di chat pending oltre 30 min nelle ultime 24 h ({', '.join(str(x[0]['id']) for x in recent[:8])})"))
     for label, ids in delivery_last_day(args.db, now):
         print(f"{label}: {len(ids)}" + (f"  ({', '.join(map(str, ids[:8]))})" if ids else ""))
         if label.startswith("eventi Discord") and len(ids) >= 20 or not label.startswith("eventi Discord") and ids:
-            bad.append(f"{len(ids)} {label}")
-    print("\nSoglie: " + ("ROSSO: " + "; ".join(bad) if bad else "verde"))
+            bad.append((slug(label), f"{len(ids)} {label}"))
+    print("\nSoglie: " + ("ROSSO: " + "; ".join(t for _, t in bad) if bad else "verde"))
+    if args.thresholds and getattr(args, "board", None) and args.board_project:
+        try:
+            for line in sync_board(bad, args.board, args.board_project, args.board_state, board_api(args.board, os.environ.get("TOPICS_TOKEN"))):
+                print(line)
+        except Exception as e:  # la board spenta non cambia l'esito della soglia
+            print(f"board non raggiunta: {e}", file=sys.stderr)
     return 1 if (args.thresholds and bad) else 0
+
+
+def slug(label):
+    """Chiave stabile di una voce di consegna: le etichette in codice (`senza_risposta`) restano, le frasi diventano uno slug."""
+    return label if re.fullmatch(r"[a-z_]+", label) else re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:48]
+
+
+BOARD_FINGERPRINT = "channel-reliability:"
+BOARD_TITLES = {  # titolo e come si cura, per le voci che conosciamo; le altre prendono il testo della soglia
+    "risposta_mancante": "Canali: troppi messaggi del proprietario senza risposta",
+    "p90_prima_risposta": "Canali: la prima risposta al proprietario è lenta",
+    "turno_fermo": "Canali: un turno di chat è fermo da oltre 30 minuti",
+    "senza_risposta": "Canali: una conversazione è ferma sull'ultimo messaggio del proprietario",
+    "promessa_senza_seguito": "Canali: una promessa fatta in chat non ha avuto seguito",
+    "lavoro_non_seguito": "Canali: un lavoro annunciato in chat non è stato seguito",
+}
+
+
+def board_api(base, token):
+    """Chiamata JSON alla board di Topics: (metodo, percorso, corpo) -> risposta. Non torna mai errori: li alza."""
+    import urllib.request
+
+    def call(method, path, body=None):
+        req = urllib.request.Request(base.rstrip("/") + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Content-Type": "application/json", "X-Topics-Agent": "channel-reliability",
+                                              **({"Authorization": f"Bearer {token}"} if token else {})})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read() or b"{}")
+    return call
+
+
+def sync_board(bad, base, project, state_path, api):
+    """Porta il rosso al «Ti aspetta»: una card in revisione per problema (stessa chiave = stessa card, mai un doppione),
+    che si chiude quando la voce torna verde. Lo stato (chiave -> id card) sta in un file accanto al DB."""
+    try:
+        with open(state_path) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    lines, red = [], dict(bad)
+    base_path = f"/api/boards/{quote(project, safe='')}/tasks"
+    for key, text in red.items():
+        if key in state:
+            continue
+        card = api("POST", base_path, {
+            "text": BOARD_TITLES.get(key, f"Canali: {text}")[:200], "description": f"{text}\n\nSi chiude da sola quando la soglia torna verde.",
+            "status": "review", "fingerprint": BOARD_FINGERPRINT + key, "createdBy": "cron:channel-reliability",
+            "human_ask": f"{text}. Guarda cosa è fermo (`reliability.py --thresholds`) e rispondi o cura.", "human_ask_class": "decision",
+            "bar": "reliability.py --thresholds non elenca più questa voce",
+        })
+        state[key] = card.get("id")
+        lines.append(f"voce nel «Ti aspetta»: {key} -> {state[key]}")
+    for key in [k for k in state if k not in red]:
+        tid = state[key]
+        if tid:
+            api("POST", f"{base_path}/{quote(tid, safe='')}/comments", {"content": "Tornato verde: la voce si chiude."})
+            api("PATCH", f"{base_path}/{quote(tid, safe='')}", {"status": "done"})
+        del state[key]
+        lines.append(f"voce chiusa (verde): {key}")
+    tmp = state_path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, state_path)
+    return lines
 
 
 def delivery_last_day(db_path, now):
@@ -513,6 +587,9 @@ def main():
     ap.add_argument("--list-days", type=float, default=3, help="giorni per l'elenco dei messaggi del proprietario senza risposta")
     ap.add_argument("--thresholds", action="store_true", help="esce 1 se una soglia è superata")
     ap.add_argument("--max-rows", type=int, default=25)
+    ap.add_argument("--board", default=os.environ.get("TOPICS_URL"), help="URL del server Topics: con --thresholds, il rosso diventa una voce del «Ti aspetta» (token in TOPICS_TOKEN)")
+    ap.add_argument("--board-project", default=os.environ.get("TOPICS_BOARD_PROJECT"), help="id della board che riceve le voci")
+    ap.add_argument("--board-state", default=os.path.join(APP, "reliability-board.json"))
     ap.add_argument("--db", default=os.path.join(APP, "channels.sqlite"))
     ap.add_argument("--config", default=os.path.join(APP, "config.json"))
     sys.exit(analyse(ap.parse_args()))

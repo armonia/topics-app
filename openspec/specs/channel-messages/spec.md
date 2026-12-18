@@ -30,3 +30,16 @@ unavoidable, so no chunk has an unbalanced fence.
 - **GIVEN** a message over 2000 characters with a fenced block and a list
 - **WHEN** it is split for sending
 - **THEN** no list line is missing and every chunk has balanced fences
+
+### Requirement: CHANNELS-03 — A red channel reliability threshold waits for a person, once per problem
+
+When the channel reliability check is red and a board is configured, each red
+item SHALL become one card in review on that board (what the person sees as
+waiting for them), identified by a stable key so a repeat never opens a
+second card. The card SHALL close when its item is green again, and only
+that one.
+
+#### Scenario: a simulated red opens a card and green closes it
+- **GIVEN** a configured board and two red items
+- **WHEN** the check runs red twice, then one item turns green
+- **THEN** two cards exist (no duplicate on the second run) and only the green item's card is closed

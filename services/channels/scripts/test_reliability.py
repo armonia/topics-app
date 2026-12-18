@@ -1,5 +1,6 @@
 """reliability.py: un messaggio del proprietario entrato nel turno in corso (steer «preso») ha la risposta di quel turno.
 Prima contava come «senza risposta» (17/11-01/12: 69 degli 89) e la barra era rossa per un artefatto della misura.
+@covers CHANNELS-03
 Uso: python3 -I scripts/test_reliability.py"""
 import json
 import os
@@ -59,6 +60,7 @@ def main():
     code, out = run(turns, [])
     assert code == 1 and "risposta mancante al proprietario" in out, out
     test_delivery_checks(now)
+    test_board_sync()
     print("ok")
 
 
@@ -146,6 +148,31 @@ def run_db(db):
                         "--config", os.path.join(os.path.dirname(db), "nessuna.json")], capture_output=True, text=True)
     return p.returncode, p.stdout + p.stderr
 
+
+
+def test_board_sync():
+    """Un rosso simulato crea la voce nel «Ti aspetta» (una per problema, senza doppioni); il verde la chiude."""
+    state = os.path.join(tempfile.mkdtemp(), "state.json")
+    calls = []
+
+    def api(method, path, body=None):
+        calls.append((method, path, body))
+        return {"id": "card-" + (body or {}).get("fingerprint", "x").split(":")[-1]} if method == "POST" and path.endswith("/tasks") else {}
+
+    red = [("turno_fermo", "1 turno fermo"), ("promessa_senza_seguito", "1 promessa")]
+    reliability.sync_board(red, "http://x", "p1", state, api)
+    posts = [c for c in calls if c[0] == "POST"]
+    assert len(posts) == 2 and all(c[2]["status"] == "review" and c[2]["human_ask"] for c in posts), calls
+    # secondo giro ancora rosso: nessun doppione
+    calls.clear()
+    reliability.sync_board(red, "http://x", "p1", state, api)
+    assert calls == [], calls
+    # una voce torna verde: si chiude solo quella
+    reliability.sync_board(red[:1], "http://x", "p1", state, api)
+    assert [c[0] for c in calls] == ["POST", "PATCH"] and calls[1][2] == {"status": "done"} and "card-promessa_senza_seguito" in calls[1][1], calls
+    # tutto verde: chiude l'ultima, lo stato è vuoto
+    reliability.sync_board([], "http://x", "p1", state, api)
+    assert json.load(open(state)) == {}
 
 if __name__ == "__main__":
     main()
