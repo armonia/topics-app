@@ -124,6 +124,19 @@ const NO_OWN_COMMIT =
   `Either the work of this card is already in ${CI_BASE_BRANCH}, or it never touched the repo at all.`;
 const E2E_JOB = /^e2e( \(\d+\))?$/;
 const PREPARE_JOB = "prepare-e2e";
+/** The first job of ci.yml: the e2e shards of a run can only be skipped on purpose once it answered. */
+const CHANGES_JOB = "changes";
+/**
+ * THE E2E OF A PULL REQUEST RUN IN THE MERGE GROUP (18/12/2026). Every card paid two
+ * full CI runs, ~28 jobs each, on an organisation that may run 20 at once: the merge
+ * queue sat still for hours. The pull request now runs only the fast checks (gates,
+ * the unit tests it touches) and ci.yml skips its e2e jobs; the merge group still runs
+ * the whole suite before main moves. So a pull request run whose `changes` job is green
+ * and whose e2e jobs are all `skipped` is not a run without a verdict: the row says the
+ * e2e is the queue's, as a skipped row (`ok`, never a claimed pass).
+ */
+export const E2E_DEFERRED_TO_QUEUE =
+  "the pull request CI runs no e2e: the merge group runs the whole e2e suite before main moves";
 /** The jobs whose red stops the e2e shards of a pull request (scripts/e2e-stop-on-red.sh). */
 const SHARD_STOPPERS = new Set(["unit", "gates"]);
 /** The job and step of ci.yml whose conclusion is the unit verdict. */
@@ -167,7 +180,9 @@ export type CiEvidence =
   | { kind: "pending"; run: GithubRun | null }
   | { kind: "pass"; run: GithubRun; jobs: GithubJob[] }
   | { kind: "fail"; run: GithubRun; jobs: GithubJob[]; failed: GithubJob[]; redElsewhere?: string }
-  | { kind: "notMeasured"; run: GithubRun | null; reason: string };
+  | { kind: "notMeasured"; run: GithubRun | null; reason: string }
+  /** The pull request run left every e2e job to the merge group on purpose: nothing to read here, nothing missing either. */
+  | { kind: "deferred"; run: GithubRun; reason: string };
 
 /** `git@github.com:owner/name.git` or `https://github.com/owner/name(.git)` to `owner/name`. */
 export function repoFromRemote(url: string): string | null {
@@ -207,6 +222,11 @@ export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[
     return { kind: "notMeasured", run, reason: `${PREPARE_JOB} concluded ${prepare.conclusion ?? "without a conclusion"}: the e2e shards did not run` };
   }
   const e2e = jobs.filter((j) => E2E_JOB.test(j.name));
+  const changes = jobs.find((j) => j.name === CHANGES_JOB);
+  if (e2e.length > 0 && changes?.conclusion === "success"
+    && e2e.every((j) => j.status === "completed" && j.conclusion === "skipped")) {
+    return { kind: "deferred", run, reason: E2E_DEFERRED_TO_QUEUE };
+  }
   if (e2e.length === 0) {
     return run.status === "completed"
       ? { kind: "notMeasured", run, reason: "the CI run finished without any e2e job" }
@@ -459,9 +479,18 @@ export function ciSkipped(check: ReviewCheck, reason: string): CheckRun {
   return { name: check.name, cmd: check.cmd, ok: true, code: 0, ms: 0, timedOut: false, skipped: true, tail: `SKIPPED: ${reason}` };
 }
 
+/** A row the pull request CI left to the merge group: skipped like `ciSkipped`, and it says why. */
+export function ciDeferredToQueue(check: ReviewCheck, reason: string, ctx: RunContext & { ms?: number; run: GithubRun }): CheckRun {
+  return {
+    ...ciSkipped(check, reason), ms: ctx.ms ?? 0, deferredToQueue: true, ciCommit: ctx.run.head_sha,
+    tail: [`SKIPPED: ${reason}`, ...contextLines(ctx.run, ctx)].join("\n"),
+  };
+}
+
 /** The CheckRun of a settled outcome (a pending one is not a row). */
 export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}): CheckRun {
   if (outcome.kind === "notMeasured") return ciNotMeasured(check, outcome.reason, { ...ctx, ms, run: outcome.run });
+  if (outcome.kind === "deferred") return ciDeferredToQueue(check, outcome.reason, { ...ctx, ms, run: outcome.run });
   const unit = isUnitRow(check);
   const gates = isGatesRow(check);
   const genericJob = unit || gates || check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
