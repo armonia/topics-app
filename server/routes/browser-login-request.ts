@@ -3,19 +3,80 @@ import type { OutboundMessage } from "../../shared/ws-outbound";
 import { loginNoticeInput } from "../mcp/login-notice";
 
 /**
+ * How long a detached login is remembered without a `login-done`. The agent's
+ * wait is capped at 30 minutes (`LOGIN_CAP_MS` in browser-pane-tools.ts) and
+ * sends `login-done` when it ends; the extra minute only covers an agent that
+ * died mid-wait, so a stale entry cannot block a later detached login forever.
+ */
+export const DETACHED_LOGIN_TTL_MS = 31 * 60_000;
+
+/**
+ * Topics that already have a login popped out into its own window, with the
+ * login tab that did it. A repeated `request_login` for the same topic (an
+ * agent calling it again, card 92de2897: 7 windows in 3 calls) is announced
+ * NOT detached, so it raises the window already open instead of opening another.
+ */
+const detachedLogins = new Map<string, { contextId: string; at: number }>();
+
+/** Test hook: forget every detached login. */
+export function resetDetachedLogins(): void {
+  detachedLogins.clear();
+}
+
+function liveDetached(topicId: string, now: number): { contextId: string; at: number } | undefined {
+  const entry = detachedLogins.get(topicId);
+  if (entry && now - entry.at > DETACHED_LOGIN_TTL_MS) {
+    detachedLogins.delete(topicId);
+    return undefined;
+  }
+  return entry;
+}
+
+type LoginDeps = {
+  broadcastToAll: (message: OutboundMessage) => void;
+  getTopicBySessionKey: (key: string) => { id: string } | null | undefined;
+  now?: () => number;
+};
+
+function resolveTopicId(deps: LoginDeps, args: { topicId?: string; sessionKey?: string }): string | undefined {
+  return args.topicId ?? (args.sessionKey ? deps.getTopicBySessionKey(decodeURIComponent(args.sessionKey))?.id : undefined);
+}
+
+/**
  * A login wall: the person has to type credentials the agent never handles, so
  * the focus also asks the window to take the screen (raised, optionally
  * detached) and records a notice that links to the topic.
  */
 export function announceLoginRequest(
-  deps: {
-    broadcastToAll: (message: OutboundMessage) => void;
-    getTopicBySessionKey: (key: string) => { id: string } | null | undefined;
-  },
+  deps: LoginDeps,
   args: { contextId: string; url: string; detached: boolean; topicId?: string; sessionKey?: string },
 ): void {
-  const { contextId, url, detached } = args;
-  const topicId = args.topicId ?? (args.sessionKey ? deps.getTopicBySessionKey(decodeURIComponent(args.sessionKey))?.id : undefined);
+  const { contextId, url } = args;
+  const now = deps.now?.() ?? Date.now();
+  const topicId = resolveTopicId(deps, args);
+  // One detached window per topic: a second request raises the first one.
+  const detached = args.detached && !(topicId && liveDetached(topicId, now));
+  if (detached && topicId) detachedLogins.set(topicId, { contextId, at: now });
   deps.broadcastToAll({ type: "browser:login-request", contextId, url, detached, ...(topicId ? { topicId } : {}) });
   recordHistoryRow(loginNoticeInput({ contextId, url, topicId }));
+}
+
+/**
+ * The wait on a login ended (the page left the login, or the 30 minutes ran
+ * out). If that login had popped its topic out, the window holding it is told
+ * to bring the topic back to the main window, and the topic may detach again
+ * on its next login. A login that never detached announces nothing.
+ */
+export function announceLoginDone(
+  deps: LoginDeps,
+  args: { contextId: string; reason: "logged_in" | "timeout"; topicId?: string; sessionKey?: string },
+): boolean {
+  const now = deps.now?.() ?? Date.now();
+  const topicId = resolveTopicId(deps, args);
+  if (!topicId) return false;
+  const entry = liveDetached(topicId, now);
+  if (!entry || entry.contextId !== args.contextId) return false;
+  detachedLogins.delete(topicId);
+  deps.broadcastToAll({ type: "browser:login-done", contextId: args.contextId, topicId, reason: args.reason });
+  return true;
 }
