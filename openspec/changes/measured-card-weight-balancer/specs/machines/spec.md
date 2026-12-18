@@ -49,17 +49,7 @@ La capacità di dispatch SHALL portare per ogni card con un albero di processi m
 
 ### Requirement: MACHINE-45 — I check pesanti aspettano fuori dal Mac e la coda si vede
 
-Un check SHALL girare in locale solo se il picco misurato della sua card sta sotto la mediana dei picchi misurati su questa macchina; altrimenti SHALL aspettare un posto remoto (offload, nodo, CI) quando esiste. Senza posto remoto SHALL girare in locale. Il peso della coda (check in attesa, in corso, memoria che gli in attesa prenderebbero) SHALL essere nel payload di capacità.
-
-#### Scenario: card pesante
-- **GIVEN** un picco di card sopra la mediana e un posto remoto libero
-- **WHEN** si decide dove gira il check
-- **THEN** va in remoto
-
-#### Scenario: nessun posto remoto
-- **GIVEN** nessun posto remoto
-- **WHEN** si decide dove gira il check
-- **THEN** gira in locale
+Il piazzamento dei check pesanti SHALL restare in `remote-check` (remoto con ripiego locale). Il peso della coda (check in attesa, in corso, memoria che gli in attesa prenderebbero) SHALL essere nel payload di capacità.
 
 #### Scenario: peso della coda
 - **GIVEN** due check in attesa e uno in corso
