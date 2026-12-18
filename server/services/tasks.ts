@@ -331,6 +331,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         bornAutoMergeIntent,
       );
       if (input.requires != null) db.prepare("UPDATE tasks SET requires = ? WHERE id = ?").run(JSON.stringify(input.requires), id);
+      if (input.agentId?.trim()) db.prepare("UPDATE tasks SET agent_id = ? WHERE id = ?").run(input.agentId.trim(), id);
       const bornFingerprint = (input.fingerprint ?? "").trim();
       if (bornFingerprint) db.prepare("UPDATE tasks SET fingerprint = ? WHERE id = ?").run(bornFingerprint.slice(0, 200), id);
       // The gap list is a label on the card (`createdMissing`), never a thread comment.

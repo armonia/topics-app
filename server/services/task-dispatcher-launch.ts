@@ -190,7 +190,20 @@ export function createLaunch(ctx: DispatcherCtx) {
 
       if (ctx.hold.deferHeldLaunch(task, chosenModel)) return;
 
-      if (!reuseTopicId && settings.useWorktree) {
+      // A card that names a registry agent runs in that agent's own workspace, never in a worktree of the board.
+      let agentCwd: string | null = null;
+      if (task.agentId) {
+        agentCwd = deps.agentWorkspace?.(task.agentId) ?? null;
+        if (!agentCwd) {
+          ctx.queue.releaseAndEmit({
+            taskId, requeue: false, parkState: CHIP_BLOCKED,
+            reason: `Auto-dispatch fermato: l'agente "${task.agentId}" non è nel registro.`, // allow-italian: text a person reads
+          });
+          return;
+        }
+      }
+
+      if (!reuseTopicId && !agentCwd && settings.useWorktree) {
         if (!deps.createWorktree || !resolved.projectStoreId) {
           // Worktree required but impossible → park with a clear, actionable error
           // rather than run the agent in the live repo alongside the human's WIP.
@@ -243,8 +256,8 @@ export function createLaunch(ctx: DispatcherCtx) {
       // own splittable workspace claim the agent's browser panes. `standalone`
       // must be read from the catch-all decision, NOT post-override path
       // equality (which the per-task dir would make false → phantom project).
-      const isCatchAll = !!deps.catchAllProjectPath && resolved.path === deps.catchAllProjectPath;
-      const cwd = isCatchAll && deps.catchAllTaskDir ? deps.catchAllTaskDir(taskId) : resolved.path;
+      const isCatchAll = !agentCwd && !!deps.catchAllProjectPath && resolved.path === deps.catchAllProjectPath;
+      const cwd = agentCwd ?? (isCatchAll && deps.catchAllTaskDir ? deps.catchAllTaskDir(taskId) : resolved.path);
 
       const { topicId, sessionKey } = reuseTopicId
         ? { topicId: reuseTopicId, sessionKey: "topic:" + reuseTopicId.slice(0, 8) }

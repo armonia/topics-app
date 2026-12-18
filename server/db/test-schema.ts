@@ -172,6 +172,7 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   overflowed_at TEXT,
   -- 20261030181324: on a node's mirror card, the branch its worktree starts from.
   base_branch TEXT,
+  agent_id TEXT,
   -- Same migration: an origin card's delivery branch, kept when it went back to the queue.
   prior_branch TEXT,
   -- Same migration: the uncommitted files the card had when it went back to the queue.
