@@ -368,8 +368,10 @@ test.describe("il menu utente apre i livelli di lato", () => {
     // THE MENU KEEPS WHO YOU ARE AND HOW THE APP LOOKS (SETHOME-01). The
     // Settings row went on 02/10; on 03/10 the forms that are not the account
     // left too, each for where it is used. What this pins: no settings rows,
-    // and the plan under the account, the devices after the people, the look
-    // right after them.
+    // and the groups by what the menu is opened for (18/12): the plan under
+    // the account, the people, the look, then the system (the System page,
+    // performance and agents, the devices), the app's own rows and the
+    // version last.
     await expect(menu.getByTestId("topics-menu-settings")).toHaveCount(0);
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
     for (const gone of ["topics-menu-providers", "topics-menu-tools", "topics-menu-calendar", "topics-menu-nodes"]) {
@@ -378,16 +380,15 @@ test.describe("il menu utente apre i livelli di lato", () => {
     for (const word of ["Provider AI", "Strumenti", "Calendario", "Impostazioni"]) {
       await expect(menu.getByRole("menuitem", { name: word, exact: true })).toHaveCount(0);
     }
-    const order = await menu.locator("[data-testid]").evaluateAll((els) => els
+    const expected = [
+      "account-identity", "topics-menu-plan", "profile-menu-friends", "topics-menu-appearance",
+      "menu-system-page", "menu-system-status", "profile-menu-devices", "open-first-run-settings",
+      "menu-support", "menu-version",
+    ];
+    const order = await menu.locator("[data-testid]").evaluateAll((els, ids) => els
       .map((el) => el.getAttribute("data-testid") ?? "")
-      .filter((id) => [
-        "account-identity", "topics-menu-plan", "profile-menu-friends", "profile-menu-devices",
-        "topics-menu-appearance",
-      ].includes(id)));
-    expect(order).toEqual([
-      "account-identity", "topics-menu-plan", "profile-menu-friends", "profile-menu-devices",
-      "topics-menu-appearance",
-    ]);
+      .filter((id) => ids.includes(id)), expected);
+    expect(order).toEqual(expected);
     // The plan says itself without opening anything: the label names it.
     await expect(menu.getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 10_000 });
   });
