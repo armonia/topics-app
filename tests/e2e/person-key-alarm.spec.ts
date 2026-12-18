@@ -63,6 +63,18 @@ for (const width of [390, 1440]) {
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     });
     expect(ratio).toBeGreaterThanOrEqual(4.5);
+    // The banner is as tall as its wrapped text (never a clipped sliver), and the app under it is
+    // painted before the shot: no black page, fonts and layout settled.
+    await expect
+      .poll(() => text.evaluate((el) => (el.closest('[data-testid="person-key-alarm"]') as HTMLElement).offsetHeight >= el.scrollHeight && el.scrollHeight >= el.clientHeight))
+      .toBe(true);
+    const textBox = await text.boundingBox();
+    const alarmBox = await alarm.boundingBox();
+    expect(alarmBox!.height).toBeGreaterThanOrEqual(textBox!.height);
+    if (width < 768) expect(textBox!.height).toBeGreaterThan(24); // wrapped onto several lines
+    await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe("rgb(0, 0, 0)");
     await page.screenshot({ path: `test-results/visual-proof/person-key-alarm-${width}.png` });
     await page.getByTestId("person-key-alarm-action").click();
     await expect(alarm).toHaveCount(0);
