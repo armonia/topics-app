@@ -42,45 +42,75 @@ import { openExternalOnce } from '@/lib/openExternal';
 import { DISCORD_SUPPORT_INVITE_URL } from '@/lib/externalLinks';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 
-export function IdentityMenuItems({ data, width, onClose, openLevel = null }: {
+/**
+ * THE USER MENU'S OWN ROWS, as pieces. The phone's sheet stacks them in the
+ * order it always had (`IdentityMenuItems`); the desktop card's menu places
+ * them in its own groups (`ProfileMenu`, 18/12): account and plan, people,
+ * view, system, the app. Pieces rather than a second list, so a row exists
+ * once whichever host shows it.
+ */
+export interface IdentityMenuPieceProps {
   data: IdentityMenuData;
   /** The host panel's width: the levels' floor and ceiling. */
   width: number;
   onClose: () => void;
   /** A level asked for by `openUserMenu`, open from the first render. */
   openLevel?: UserMenuLevel | null;
-}) {
-  const tr = useT();
+}
+
+/** Who you are: the account block. */
+export function AccountHeader({ data, onClose }: Pick<IdentityMenuPieceProps, 'data' | 'onClose'>) {
+  // THE HEADER SHIPS WITH THE MENU. It was a lazy chunk of its own behind a
+  // null fallback, and `React.lazy` suspends on the first mount even with the
+  // chunk cached: the menu committed one row short and the header landed a
+  // frame later, sliding every row down under a pointer already on its way to
+  // one of them (CI, 20/11: the row above System opened instead of System).
+  // This module is itself the menu's chunk, so a static import costs the entry
+  // nothing.
+  return <AccountPanel who={data.who} onOpenProfile={() => { onClose(); apriProfilo('profile'); }} />;
+}
+
+/** What you pay and what you have used: plan, quotas, usage. */
+export function PlanRows({ onClose, openLevel = null }: Pick<IdentityMenuPieceProps, 'onClose' | 'openLevel'>) {
   return (
     <>
-      {/* THE HEADER SHIPS WITH THE MENU. It was a lazy chunk of its own behind
-          a null fallback, and `React.lazy` suspends on the first mount even
-          with the chunk cached: the menu committed one row short and the
-          header landed a frame later, sliding every row down under a pointer
-          already on its way to one of them (CI, 20/11: the row above System
-          opened instead of System). This module is itself the menu's chunk,
-          so a static import costs the entry nothing. */}
-      <AccountPanel
-        who={data.who}
-        onOpenProfile={() => { onClose(); apriProfilo('profile'); }}
-      />
-      {/* The menu's own row: a hand-sized row under a finger, 40px was below the 44px target. */}
-      <button type="button" data-testid="open-first-run-settings" onClick={() => { onClose(); openFirstRun(); }} className={POPOVER_ITEM}>
-        {tr('firstRun.reopen')}
-      </button>
       <PlanLevel defaultOpen={openLevel === 'plan'} />
       <AccountQuotasRow onClose={onClose} />
       <UsageRow onClose={onClose} />
+    </>
+  );
+}
 
-      <div className="border-t border-app-border" />
-      {/* THE LEVELS OF NAMES ARE AS WIDE AS THE MENU, NOT AS THEIR LONGEST
-          LINE. A level is a fixed box that grows to its content, so one
-          unwrapped sentence pulled it out: with the host's width as the
-          ceiling too, a long name truncates and a hint wraps. */}
+/** The first-run setup, again. */
+export function FirstRunRow({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>) {
+  const tr = useT();
+  // The menu's own row: a hand-sized row under a finger, 40px was below the 44px target.
+  return (
+    <button type="button" data-testid="open-first-run-settings" onClick={() => { onClose(); openFirstRun(); }} className={POPOVER_ITEM}>
+      {tr('firstRun.reopen')}
+    </button>
+  );
+}
+
+/** The people: friends and groups. */
+export function PeopleRows({ data, width, onClose }: Pick<IdentityMenuPieceProps, 'data' | 'width' | 'onClose'>) {
+  // THE LEVELS OF NAMES ARE AS WIDE AS THE MENU, NOT AS THEIR LONGEST LINE. A
+  // level is a fixed box that grows to its content, so one unwrapped sentence
+  // pulled it out: with the host's width as the ceiling too, a long name
+  // truncates and a hint wraps.
+  return (
+    <>
       <FriendsSection friends={data.friends} width={width} onClose={onClose} />
       <OrgsSection orgs={data.orgs} width={width} onClose={onClose} />
+    </>
+  );
+}
 
-      <div className="border-t border-app-border" />
+/** The machines and what the agents can reach: devices, agent tools. */
+export function MachineRows({ data, width, onClose, openLevel = null }: IdentityMenuPieceProps) {
+  const tr = useT();
+  return (
+    <>
       <DevicesLevel
         devices={data.devices}
         failed={data.devicesFailed}
@@ -94,17 +124,42 @@ export function IdentityMenuItems({ data, width, onClose, openLevel = null }: {
         <Wrench size={14} />
         <span className="min-w-0 flex-1 truncate">{tr('agentTools.row')}</span>
       </button>
+    </>
+  );
+}
+
+/** Help from people: the support community. */
+export function SupportRow({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>) {
+  const tr = useT();
+  return (
+    <button
+      type="button"
+      data-testid="menu-support"
+      onClick={() => { onClose(); openExternalOnce(DISCORD_SUPPORT_INVITE_URL); }}
+      className={POPOVER_ITEM}
+    >
+      <LifeBuoy size={14} />
+      <span className="min-w-0 flex-1 truncate">{tr('profile.support')}</span>
+    </button>
+  );
+}
+
+/** The phone's sheet: the pieces in the order the sheet always had. */
+export function IdentityMenuItems({ data, width, onClose, openLevel = null }: IdentityMenuPieceProps) {
+  return (
+    <>
+      <AccountHeader data={data} onClose={onClose} />
+      <FirstRunRow onClose={onClose} />
+      <PlanRows onClose={onClose} openLevel={openLevel} />
 
       <div className="border-t border-app-border" />
-      <button
-        type="button"
-        data-testid="menu-support"
-        onClick={() => { onClose(); openExternalOnce(DISCORD_SUPPORT_INVITE_URL); }}
-        className={POPOVER_ITEM}
-      >
-        <LifeBuoy size={14} />
-        <span className="min-w-0 flex-1 truncate">{tr('profile.support')}</span>
-      </button>
+      <PeopleRows data={data} width={width} onClose={onClose} />
+
+      <div className="border-t border-app-border" />
+      <MachineRows data={data} width={width} onClose={onClose} openLevel={openLevel} />
+
+      <div className="border-t border-app-border" />
+      <SupportRow onClose={onClose} />
     </>
   );
 }

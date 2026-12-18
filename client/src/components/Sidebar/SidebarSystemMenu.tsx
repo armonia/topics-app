@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Activity, Bot, Cpu, Tag } from 'lucide-react';
 import { getVersion, relaunch, reloadAllWindows } from '@/lib/shell/app';
 import { isDesktop } from '@/lib/shell';
@@ -13,7 +13,7 @@ import { useServiceWorkerUpdate } from '@/hooks/useServiceWorkerUpdate';
 
 import { useLoad } from '@/state/systemLoad';
 import { useT } from '@/hooks/useT';
-import { formatMemoryMB } from '@/lib/formatMemory';
+import { LoadFigureChips } from './UserBarFigures';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { refreshGateWaits, useGateWaits } from '../../state/gateWaits';
 import { WorkSignals } from './AgentLines';
@@ -165,9 +165,15 @@ export interface SidebarSystemMenuProps {
   onNavigate?: () => void;
   /** A level asked for by a door (the palette, HUBBR-19): System opens on it. */
   openLevel?: UserMenuLevel | null;
+  /** Rows the host puts above «Performance and agents» (the desktop menu: the
+   *  «Sistema» door). Absent on the phone, whose sheet is unchanged. */
+  leading?: ReactNode;
+  /** Rows the host puts between that level and the version, which stays last
+   *  (the desktop menu: devices and tools, then the app's own rows). */
+  beforeVersion?: ReactNode;
 }
 
-export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null }: SidebarSystemMenuProps) {
+export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null, leading, beforeVersion }: SidebarSystemMenuProps) {
   const tr = useT();
   // The machine's Processes read the usage hub: without it the row does not exist (HUBBR-04).
   const hubPresent = useHubEverRead();
@@ -307,14 +313,19 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
 
   return (
     <div data-testid="sidebar-system-menu">
+      {leading}
       {/* ONE ROW FOR THE WORK AND ITS COST, and a LEVEL, not an accordion.
           «Active agents» and «performance» were two rows one above the other,
           and they are the same question at two zooms: who is working, and what
           the machine is paying for it. The accordion under this row pushed the
           version and the restart down the panel every time it opened. */}
+      {/* NAMED FOR WHAT IT HOLDS (18/12). It was «Sistema», the same word as
+          the System page's door, and two rows with one name are a coin toss:
+          this one is the performance, the agents at work and the machine's
+          processes, and says so. */}
       <SubmenuItem
         icon={Cpu}
-        label={tr('statusBar.system.title')}
+        label={tr('userBar.performanceAndAgents')}
         testId="menu-system-status"
         defaultOpen={openLevel === 'agents'}
         minWidth={312}
@@ -352,8 +363,9 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
                   />
                 </span>
               )}
-              {load?.totalMB != null && <span>{formatMemoryMB(load.totalMB, { partial: load.partial })}</span>}
-              {load?.totalCpu != null && <span>{Math.round(load.totalCpu)}%</span>}
+              {/* The card's own chips: same icons, same sentences (as the
+                  accessible names; the tooltip here is the inventory's). */}
+              <LoadFigureChips load={load} labelled={false} />
             </span>
           </>
         }
@@ -428,6 +440,8 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           </Suspense>
         )}
       </SubmenuItem>
+
+      {beforeVersion}
 
       {/* THE VERSION OPENS SIDEWAYS TOO. It used to be a chip carrying its own
           popover, which landed ON TOP of the menu it was opened from: the one

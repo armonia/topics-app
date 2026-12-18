@@ -667,7 +667,6 @@ test.describe("split, from zero", () => {
         return {
           tab: box(q(`[role="treeitem"][aria-label="${chat}"]`)),
           board: box(q('[data-testid="sidebar-board-generale"]')),
-          system: box(q('[data-testid="sidebar-system"]')),
           me: box(q('[data-testid="identity-me-profile"]')),
           header: box(proc),
           island: box(proc?.closest("[data-section-island]")),
@@ -681,7 +680,7 @@ test.describe("split, from zero", () => {
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
         // The reference: an open tab has its ground, it is active.
         tab: { ...row(NONE), ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
-        board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, system: row(NONE), me: row(NONE), header: row(NONE),
+        board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, me: row(NONE), header: row(NONE),
         // A closed island is only its header: no ground of its own either.
         island: { h: 34, pl: "0px", pr: "0px", ground: NONE },
       });
