@@ -65,7 +65,10 @@ guardando l'elenco.
 
 `spawn_agent` SHALL accept `model` ∈ {`inherit`, `sonnet`, `opus`, `fable`,
 `haiku`}. The route SHALL resolve one model in this order: the call's `model`,
-then the `model:` of the chosen profile (SUBAGENT-09), then `inherit`.
+then the `model:` of the chosen profile (SUBAGENT-09), then, with no profile
+either, plain Sonnet by its concrete id (`claude-sonnet-5-5`, never the `[1m]`
+variant) under a Claude parent. Opus is reached only by `model: "opus"` or
+`"inherit"` written in the call, or by a profile that names it.
 
 `inherit` SHALL resolve to the parent's model: for a `topic:` parent,
 `topics.model` as stored, `[1m]` suffix included; for a Claude PTY parent, the
@@ -1147,6 +1150,79 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 - **GIVEN** two chats opened by hand
 - **WHEN** one is dragged onto the other, and then "Stacca" is chosen from its menu
 - **THEN** it showed nested under the other, and then stands alone again with all its messages
+
+### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
+
+Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
+- (c) person only: granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled job or scheduled card on (create, `PATCH enabled:true`); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the confirmation of a mail or a Google write (panel or card thread); the approval of a card named in a question panel's answer.
+- (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
+- (a) everything else, with the agent's own token.
+
+With no key registered (web, headless, fresh install) the interface mark alone passes, unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`. A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
+
+#### Scenario: The interface mark is not enough once a key is registered
+- **GIVEN** a key is registered
+- **WHEN** a reserved action carries the interface mark and no signature
+- **THEN** it answers 403, and the same request signed by the app passes
+
+#### Scenario: An agent cannot sign
+- **GIVEN** an agent with the daemon token and the interface mark
+- **WHEN** it repeats a request the app signed
+- **THEN** the answer is 403
+
+### Requirement: PERSON-SIG-02 — The signature covers the whole request, once
+
+`X-Topics-Person-Signature` SHALL be an Ed25519 signature over method, path with query, sha256 of the body, timestamp and a nonce, valid for 60 seconds, each nonce once. A refused signature does not spend its nonce.
+
+#### Scenario: Replay or tamper
+- **GIVEN** a signed request
+- **WHEN** it is replayed, or sent with another body, path, query or method
+- **THEN** it answers 403
+
+### Requirement: PERSON-SIG-03 — Paired devices and the server's own channels count as the person
+
+A device paired by the owner (pairing token, no agent credential) and the server's internal calls (digest replies, the board) SHALL pass without the app's signature. A guest, a screen, a node, a revoked or unknown device and any request carrying an agent credential SHALL NOT.
+
+#### Scenario: Phone answers an ok
+- **GIVEN** a key is registered and a paired owner device
+- **WHEN** it sends a reserved action
+- **THEN** it passes; the same with an agent credential answers 403
+
+### Requirement: PERSON-SIG-04 — Registering the key off macOS
+
+Off macOS the first public key registered wins, a different one needs the current key's signature, the file is the owner's alone, and every change is broadcast to the person.
+
+#### Scenario: Agent tries to register
+- **GIVEN** no key
+- **WHEN** a request with an agent credential posts a key
+- **THEN** it is refused
+
+### Requirement: PERSON-SIG-05 — On macOS the key lives in the Keychain, written by the app only
+
+On macOS the server SHALL only read the public key from the Keychain (cached 5 s); `POST /api/person-key` answers 409. A failing Keychain reads as no key (old mark rule) only until a key was first seen: that key is pinned in the owner's home and from then on an empty or different Keychain item refuses (fail closed), cleared only by the owner removing the pin file; the app shows an alarm when the registered key is not its own. The pin does not hold against an agent that rewrites it (and the Keychain item) as the same OS user: that gap is closed by card b08e24b5, not here.
+
+#### Scenario: Keychain read fails
+- **GIVEN** the keychain tool fails
+- **WHEN** a reserved action arrives with the mark
+- **THEN** compat applies, no half-enrolled state
+
+### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
+
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on.
+
+#### Scenario: Unsigned job
+- **GIVEN** a registered key
+- **WHEN** a job is created asking to be on, with no signature
+- **THEN** it is created off
+
+### Requirement: PERSON-SIG-07 — The direction that does not concede stays open
+
+Revoking a move grant, switching off a job or card or the delegated ok, Annulla on a confirmation and an ok on a card not in review SHALL work with an agent's token.
+
+#### Scenario: Agent switches a job off
+- **GIVEN** a running scheduled job
+- **WHEN** an agent PATCHes `enabled:false`
+- **THEN** it passes
 
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
