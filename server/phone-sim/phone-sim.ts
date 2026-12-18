@@ -17,7 +17,7 @@ export type PhoneAction = "open" | "screenshot" | "record_start" | "record_stop"
 export interface RunResult { code: number; stdout: string; stderr: string }
 export type Runner = (cmd: string[], opts?: { timeoutMs?: number }) => Promise<RunResult>;
 /** Spawns a long-lived process and returns its pid (video recording). */
-export type Spawner = (cmd: string[]) => number;
+export type Spawner = (cmd: string[], maxSeconds: number) => number;
 
 export interface PhoneEnv {
   platform: NodeJS.Platform;
@@ -143,7 +143,8 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
   if (action === "record_start") {
     const file = join(env.mediaDir, `phone-ios-${stamp(env)}.mp4`);
     const cap = Math.min(seconds ?? MAX_RECORD_SECONDS, MAX_RECORD_SECONDS);
-    const pid = env.spawn(["timeout", String(cap), "xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "--force", file]);
+    // runtime-dep-ok: macOS only (Xcode simulator), reached only after the platform check
+    const pid = env.spawn(["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "--force", file], cap);
     writeFileSync(recordingFile(env, "ios"), JSON.stringify({ pid, file }));
     return { text: `Recording started (stops by itself after ${cap}s, cap ${MAX_RECORD_SECONDS}s: a heavy game heats the machine).` };
   }
@@ -185,7 +186,8 @@ async function androidAction(env: PhoneEnv, action: PhoneAction, url: string | u
     case "close": await env.run(["adb", "shell", "input", "keyevent", "KEYCODE_HOME"]); return { text: "Browser sent to background (emulator left running)." };
     case "status": return { text: "Android device reachable." };
     case "record_start": {
-      const pid = env.spawn(["adb", "shell", "screenrecord", "--time-limit", String(MAX_RECORD_SECONDS), "/sdcard/topics-rec.mp4"]);
+      // runtime-dep-ok: optional Android SDK tool, reached only when an emulator answered
+      const pid = env.spawn(["adb", "shell", "screenrecord", "--time-limit", String(MAX_RECORD_SECONDS), "/sdcard/topics-rec.mp4"], MAX_RECORD_SECONDS);
       writeFileSync(recordingFile(env, "android"), JSON.stringify({ pid, file: "" }));
       return { text: `Recording started (cap ${MAX_RECORD_SECONDS}s).` };
     }
@@ -263,20 +265,20 @@ export function realPhoneEnv(): PhoneEnv {
     stateDir: join(base, "phone-sim"),
     now: () => Date.now(),
     run: async (cmd, opts) => {
-      const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
-      const timer = setTimeout(() => proc.kill(), opts?.timeoutMs ?? 30_000);
+      const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: opts?.timeoutMs ?? 30_000 });
       const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-      clearTimeout(timer);
       return { code, stdout, stderr };
     },
-    spawn: (cmd) => {
-      const proc = Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
+    spawn: (cmd, maxSeconds) => {
+      // SIGINT at the cap so the recorder can close the video file
+      const proc = Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore", timeout: (maxSeconds + 5) * 1000, killSignal: "SIGINT" });
       proc.unref();
       return proc.pid;
     },
     hasPlaywrightWebkit: async () => {
       try {
-        const proc = Bun.spawn(["node", "-e", 'const {webkit}=require("playwright");process.exit(require("fs").existsSync(webkit.executablePath())?0:1)'], { stdout: "ignore", stderr: "ignore" });
+        // runtime-dep-ok: optional probe for the Playwright fallback, a missing node just means the backend is unavailable
+        const proc = Bun.spawn(["node", "-e", 'const {webkit}=require("playwright");process.exit(require("fs").existsSync(webkit.executablePath())?0:1)'], { stdout: "ignore", stderr: "ignore", timeout: 15_000 });
         return (await proc.exited) === 0;
       } catch { return false; }
     },
