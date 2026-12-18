@@ -9,5 +9,5 @@
 - [x] 2.1 `cardWeights` nel payload di capacità; chip `card-live-weight` su `Card.tsx`.
 
 ## T3 Fasi successive (card a parte)
-- [x] 3.1 Finding of the 50 MB process (stdio MCP server per CLI session) and CPU, disk, net sampler (`card-resource-sampler.ts`); the HTTP-served tools alternative is a separate decision.
+- [ ] 3.1 Finding of the 50 MB process and per-card network, before/after measures: follow-up card (CPU/disk sampler already on main via card-live-weight).
 - [x] 3.2 Placement rule (`checkRoute`) wired into `runReviewChecks`: heavy checks go through offload without a local memory seat, light ones stay local; queue weight in the capacity payload and a chip in the In progress column.

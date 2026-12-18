@@ -64,6 +64,16 @@ export function isHeavyCheck(cmd: string): boolean {
 }
 
 /**
+ * Only the unit runners hand their work to the offload adapter (`shardsArgv`).
+ * A build or an e2e command has no remote road: it always runs here, behind
+ * the memory gate, so it must never skip the wait.
+ */
+const OFFLOADABLE_CHECK = /\btest:(touched|unit)\b/;
+export function isOffloadableCheck(cmd: string): boolean {
+  return OFFLOADABLE_CHECK.test(cmd);
+}
+
+/**
  * Where one check of a round runs and what it needs from this machine.
  * `remote`: the command goes through the offload adapter that the test scripts
  * already use (no local memory wait, the card only waits). `local`: heavy but
@@ -73,7 +83,7 @@ export function checkRoute(
   cmd: string,
   i: { cardPeakGB: number | null; peaksGB: readonly number[]; env?: Record<string, string | undefined>; which?: (bin: string) => string | null },
 ): { place: CheckPlacement; env: Record<string, string> } {
-  if (!isHeavyCheck(cmd)) return { place: "local", env: {} };
+  if (!isHeavyCheck(cmd) || !isOffloadableCheck(cmd)) return { place: "local", env: {} };
   const env = i.env ?? process.env;
   const which = i.which ?? Bun.which;
   const remoteAvailable = !env.CI && env.TOPICS_TEST_LOCAL !== "1" && !!which(env.OFFLOAD_BIN || "offload");
