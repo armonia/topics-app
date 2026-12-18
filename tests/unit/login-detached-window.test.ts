@@ -148,6 +148,23 @@ describe("the detached window goes back to main (b)", () => {
     });
   }
 
+  it("reattaches when the wait ends on the login tab of a repeated request", async () => {
+    const d = desktop([
+      { label: "main", main: true, topics: ["other"] },
+      { label: "group-1", main: false, topics: ["other-2"] },
+    ]);
+    announceLoginRequest(d.deps(), { contextId: "login-1", url: "https://x.test/login", detached: true, sessionKey: "sess-jarvis" });
+    await d.settle();
+    // The agent starts over with a new login tab: no new window, and its wait still counts.
+    announceLoginRequest(d.deps(), { contextId: "login-2", url: "https://x.test/login", detached: true, sessionKey: "sess-jarvis" });
+    await d.settle();
+    expect(d.windows.length).toBe(3);
+    expect(announceLoginDone(d.deps(), { contextId: "login-2", reason: "timeout", sessionKey: "sess-jarvis" })).toBe(true);
+    await d.settle();
+    expect(d.reattached).toEqual(["detached-1->jarvis"]);
+    expect(d.windows.map((w) => w.label)).toEqual(["main", "group-1"]);
+  });
+
   it("a login that never detached, or another tab of the topic, announces nothing", () => {
     const broadcastToAll = mock(() => {});
     const deps = { broadcastToAll, getTopicBySessionKey: () => null };

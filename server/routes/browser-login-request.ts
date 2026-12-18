@@ -11,19 +11,22 @@ import { loginNoticeInput } from "../mcp/login-notice";
 export const DETACHED_LOGIN_TTL_MS = 31 * 60_000;
 
 /**
- * Topics that already have a login popped out into its own window, with the
- * login tab that did it. A repeated `request_login` for the same topic (an
- * agent calling it again, card 92de2897: 7 windows in 3 calls) is announced
- * NOT detached, so it raises the window already open instead of opening another.
+ * Topics that already have a login popped out into its own window, with every
+ * login tab announced for it since. A repeated `request_login` for the same
+ * topic (an agent calling it again, card 92de2897: 7 windows in 3 calls) is
+ * announced NOT detached, so it raises the window already open instead of
+ * opening another; its login tab joins the entry, so the wait that ends on
+ * THAT tab still brings the window back.
  */
-const detachedLogins = new Map<string, { contextId: string; at: number }>();
+type DetachedLogin = { contextIds: Set<string>; at: number };
+const detachedLogins = new Map<string, DetachedLogin>();
 
 /** Test hook: forget every detached login. */
 export function resetDetachedLogins(): void {
   detachedLogins.clear();
 }
 
-function liveDetached(topicId: string, now: number): { contextId: string; at: number } | undefined {
+function liveDetached(topicId: string, now: number): DetachedLogin | undefined {
   const entry = detachedLogins.get(topicId);
   if (entry && now - entry.at > DETACHED_LOGIN_TTL_MS) {
     detachedLogins.delete(topicId);
@@ -55,8 +58,13 @@ export function announceLoginRequest(
   const now = deps.now?.() ?? Date.now();
   const topicId = resolveTopicId(deps, args);
   // One detached window per topic: a second request raises the first one.
-  const detached = args.detached && !(topicId && liveDetached(topicId, now));
-  if (detached && topicId) detachedLogins.set(topicId, { contextId, at: now });
+  const open = topicId ? liveDetached(topicId, now) : undefined;
+  if (open) {
+    open.contextIds.add(contextId);
+    open.at = now;
+  }
+  const detached = args.detached && !open;
+  if (detached && topicId) detachedLogins.set(topicId, { contextIds: new Set([contextId]), at: now });
   deps.broadcastToAll({ type: "browser:login-request", contextId, url, detached, ...(topicId ? { topicId } : {}) });
   recordHistoryRow(loginNoticeInput({ contextId, url, topicId }));
 }
@@ -75,7 +83,7 @@ export function announceLoginDone(
   const topicId = resolveTopicId(deps, args);
   if (!topicId) return false;
   const entry = liveDetached(topicId, now);
-  if (!entry || entry.contextId !== args.contextId) return false;
+  if (!entry || !entry.contextIds.has(args.contextId)) return false;
   detachedLogins.delete(topicId);
   deps.broadcastToAll({ type: "browser:login-done", contextId: args.contextId, topicId, reason: args.reason });
   return true;
