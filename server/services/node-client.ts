@@ -410,11 +410,8 @@ async function readErrorBody(res: Response): Promise<{ error?: string; code?: st
 }
 
 /**
- * An HTTP answer that is not ok, named. The node's gate writes `code` next to
- * `error` (server.ts, the `host_not_allowed` branch), and the runs route is
- * does the same with `no_such_repo` (older nodes send only `error`): the code wins over the status
- * whenever it is there, because the status alone cannot tell a wrong host
- * from a revoked device (both 403).
+ * An HTTP answer that is not ok, named. The node writes `code` next to `error` (older nodes only
+ * `error`): the code wins over the status, which alone cannot tell a wrong host from a revoked device.
  */
 function isNodeRouteUrl(url: string): boolean {
   try {

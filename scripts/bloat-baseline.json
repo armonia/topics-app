@@ -685,8 +685,9 @@
     },
 
     "server/services/task-dispatcher-remote-node.ts": {
-      "lines": 2286,
+      "lines": 2417,
       "why": [
+        "2026-12-18, a node refusing to replace a blocking copy is not a silent node (card 2641a7b3): 2406 on main -> 2417, +11 the blocked_copy branch that sends the card to another machine with the blocker named.",
         "2026-12-10, a delivery that is not on origin never reaches review (card 175d67c2): 2270 on main -> 2286, +16 the publish check in conclude() that parks the card with the reason.",
         "2026-12-06, lossless restart (PR 2438): 1986 -> 2152, +166 a silent node keeps its run instead of a cancel and a rerun, a delivery cut in its measure resumes the measure, and the boot tells reattached runs apart from untouched cards.",
         "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
