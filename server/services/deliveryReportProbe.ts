@@ -363,6 +363,10 @@ return {
       const normalized = normalizeCandidate(path);
       const dir = exactRoot ? normalized : nearestExistingDirectory(normalized) ?? normalized;
       const key = resolve(dir);
+      // A path that does not exist falls back to its nearest existing folder;
+      // when that is the bare home it is not a repo, and every sha would be
+      // reported unverifiable there instead of searched in the real repos.
+      if (!exactRoot && key === resolve(home) && !hasGitMarker(dir)) return;
       const hit = candidateByPath.get(key) ?? {
         path: key,
         reportIndexes: new Set<number>(),
@@ -385,7 +389,7 @@ return {
       .map((path) => resolve(path)))];
     const knownRoots = [...new Set([...hostRoots.filter(isGitRoot), ...recentRoots()])];
     const pathIsExpected = (path: string) => hostRoots.some((root) => isWithinRoot(path, root));
-    const shasByReport = reports.map((report) => [...new Set(gitQuestions(report).shas)]);
+    const shasByReport = reports.map((report) => [...new Set(gitQuestions(report, context.knownIds).shas)]);
     const allShas = [...new Set(shasByReport.flat())];
     for (let i = 0; i < reports.length; i++) {
       const report = reports[i]!;
@@ -533,7 +537,7 @@ return {
 
     for (let reportIndex = 0; reportIndex < reports.length; reportIndex++) {
       const report = reports[reportIndex]!;
-      const q = gitQuestions(report);
+      const q = gitQuestions(report, context.knownIds);
       if (q.citesFiles && files === null) files = await trackedFiles();
       // Report by report, and inside one only until a symbol is found: the
       // `some` in `checkReport` stops there, so git is not asked what the check
