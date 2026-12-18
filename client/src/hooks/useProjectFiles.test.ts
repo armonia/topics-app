@@ -11,6 +11,7 @@ import type { FileNode } from '../types';
  * che è la cosa che l'utente ha segnalato.
  *
  * @covers FILE-01
+ * @covers FILE-WATCH-01
  */
 
 const dir = (path: string, children?: FileNode[]): FileNode =>
