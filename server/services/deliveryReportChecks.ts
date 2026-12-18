@@ -51,6 +51,7 @@ export type Finding = {
     | "line-lacks-symbol"
     | "symbol-never-written"
     | "card-missing"
+    | "card-not-blocked"
     | "nothing-to-check";
   detail: string;
 };
@@ -286,7 +287,15 @@ export function extractClaims(report: string, knownIds?: ReadonlySet<string>): C
  * Run the four checks. Empty result means every claim the report made checked
  * out; it does NOT mean the work is good.
  */
-export function checkReport(report: string, probe: RepoProbe, knownIds?: ReadonlySet<string>): Finding[] {
+/** What the board knows about the delivering card and its blockers. */
+export interface BoardLinks {
+  /** Id of the card being delivered, lowercase, hyphens stripped. */
+  selfId: string;
+  /** Task id (lowercase, hyphens stripped) to the id of the card it is blocked by (same form), or null. */
+  blockedBy: ReadonlyMap<string, string | null>;
+}
+
+export function checkReport(report: string, probe: RepoProbe, knownIds?: ReadonlySet<string>, board?: BoardLinks): Finding[] {
   const claims = extractClaims(report, knownIds);
   const findings: Finding[] = [];
 
@@ -340,6 +349,25 @@ export function checkReport(report: string, probe: RepoProbe, knownIds?: Readonl
       let found = false;
       for (const id of knownIds) if (id.startsWith(c.value)) { found = true; break; }
       if (!found) findings.push({ code: "card-missing", detail: `la card ${c.value} citata non esiste sulla board` });
+    }
+  }
+
+  // 1c. "card X blocked on this one" is a claim about blocked_by_task_id: the
+  //     deferral only holds if the board really keeps X behind this card.
+  if (board) {
+    const seen = new Set<string>();
+    const re = /\b(?:card|task)\s+[`«"']?([0-9a-f]{8})\b([^.\n]{0,80})/gi;
+    for (const m of report.matchAll(re)) {
+      const id = m[1]!.toLowerCase();
+      if (seen.has(id) || !/bloccat[ao]\s+(?:su|da)\s+(?:questa|quest')|blocked\s+(?:on|by)\s+this/i.test(m[2] ?? "")) continue;
+      seen.add(id);
+      let row: string | null | undefined;
+      let exists = false;
+      for (const [tid, by] of board.blockedBy) if (tid.startsWith(id)) { exists = true; row = by; break; }
+      // A missing card is already reported as card-missing.
+      if (exists && row !== board.selfId) {
+        findings.push({ code: "card-not-blocked", detail: `la card ${id} e' detta bloccata su questa, ma sulla board non lo e'` });
+      }
     }
   }
 
