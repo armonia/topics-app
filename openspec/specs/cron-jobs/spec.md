@@ -66,6 +66,20 @@ L'elenco SHALL comprendere i job spenti (`--all`) e SHALL arrivare al pannello
 con `nextRunAt`/`lastRunAt` in ISO, ricavati da `state.nextRunAtMs` e
 `state.lastRunAtMs`; la pianificazione `at` resta in ISO, com'è.
 
+When a Topics address is configured, `cron add` SHALL create the schedule in Topics. A job that needs the channels worker MAY keep a paused definition in the legacy file for `cron-run`. If Topics does not confirm creation, the CLI SHALL return an error and leave the legacy file unchanged. An installation without a Topics address SHALL continue scheduling in its local file.
+
+#### Scenario: A configured scheduler is unreachable during creation
+
+- **GIVEN** a configured Topics address and an existing legacy job file
+- **WHEN** a caller schedules a reminder and the connection to Topics fails
+- **THEN** the CLI SHALL exit with an error and SHALL leave every legacy definition unchanged
+
+#### Scenario: A migrated job is enabled while its clock is unreachable
+
+- **GIVEN** a paused legacy definition whose schedule is managed by Topics
+- **WHEN** a caller uses `cron enable` or `cron edit --enable` and the CLI cannot read the Topics schedule list
+- **THEN** the CLI SHALL return an error and keep the legacy definition paused
+
 #### Scenario: l'elenco arriva dalla CLI
 - **GIVEN** `jarvis-channels` con dei job, anche disattivati
 - **WHEN** il pannello chiede GET /api/cron/jobs
