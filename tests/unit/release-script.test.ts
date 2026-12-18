@@ -12,7 +12,8 @@
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { gitEnv } from "../setup/bun-test-preload";
@@ -368,4 +369,40 @@ describe("release-run-dir.sh", () => {
     expect(basename(on.stdout.trim())).toBe("half");
     expect(runDir({ TOPICS_RELEASES_DIR: s.releases, TOPICS_RELEASES: "0" }).status).toBe(1);
   });
+});
+
+describe("release.sh smoke under the production environment", () => {
+  // 18/12: the deploy started by the production server inherited TOPICS_TUNNEL_PORT=3434, the
+  // smoke's test server tried to open it next to production and the release was refused
+  // ("Failed to start server. Is port 3434 in use?"). The ports here are held by this test.
+  const listeners: Server[] = [];
+  afterEach(() => { for (const l of listeners.splice(0)) l.close(); });
+  const busyPort = () => new Promise<number>((done) => {
+    const l = createServer().listen(0, "127.0.0.1", () => done((l.address() as { port: number }).port));
+    listeners.push(l);
+  });
+
+  it.skipIf(process.platform === "win32")("boots the release's test server even when the tunnel ports are taken", async () => {
+    const s = sandbox();
+    // A release tree: this checkout's code, linked, with a built bundle of its own.
+    const repoRoot = resolve(SCRIPTS, "..");
+    const tree = join(s.root, "tree");
+    mkdirSync(join(tree, "public", "assets"), { recursive: true });
+    for (const e of readdirSync(repoRoot)) {
+      if (e !== "public" && e !== ".git") symlinkSync(join(repoRoot, e), join(tree, e));
+    }
+    writeFileSync(join(tree, "public", "index.html"), '<script type="module" src="/assets/index-smoke.js"></script>');
+    writeFileSync(join(tree, "public", "assets", "index-smoke.js"), "");
+    const env = {
+      ...s.env,
+      TOPICS_TUNNEL_PORT: String(await busyPort()),
+      TOPICS_TUNNEL_HTTP_PORT: String(await busyPort()),
+      RELEASE_SMOKE_S: "150",
+    };
+    const child = spawn("bash", [join(SCRIPTS, "release.sh"), "smoke", tree], { env, stdio: "ignore" });
+    kids.push(child);
+    const code = await new Promise<number | null>((done) => child.on("exit", (c) => done(c)));
+    const log = existsSync(env.RELEASE_LOG) ? readFileSync(env.RELEASE_LOG, "utf-8") : "";
+    expect({ code, log }).toEqual({ code: 0, log: "" });
+  }, 240_000);
 });
