@@ -21,7 +21,8 @@ import { initDatabase, closeDatabase, getDatabase } from "../../db";
 import { NativeProvider } from "./provider";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "bash-missing-cwd-")));
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+// Best effort: on Windows the folder can still be held a moment after the DB closes.
+afterAll(() => { try { rmSync(base, { recursive: true, force: true }); } catch { /* best effort */ } });
 
 describe("native bash: a working directory that is gone", () => {
   test("names the missing folder, not the binary that spawns", async () => {
@@ -73,7 +74,7 @@ describe("native session: its folder follows the topic", () => {
     db.prepare(`INSERT INTO worktrees (id, project_id, name, mode, abs_path, status, created_at, updated_at) VALUES ('wt', 'p', 'wt', 'branch', ?, 'ready', ?, ?)`).run(worktree, now, now);
     db.prepare(`INSERT INTO topics (id, name, slug, session_key, project_path, worktree_id, created_at, updated_at) VALUES ('t', 'T', 't', 'topic:t', ?, 'wt', ?, ?)`).run(project, now, now);
   });
-  afterAll(() => closeDatabase());
+  afterAll(() => { try { closeDatabase(); } catch { /* closed */ } });
 
   test("a worktree removed while the session lives is not its cwd at the next turn", () => {
     const p = new NativeProvider({ type: "native", model: "claude-haiku-4-5-20251001" });
