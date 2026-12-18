@@ -326,22 +326,15 @@ function baseUrlOnLoopback(): boolean {
     return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
   } catch { return false; }
 }
-let rotationProbe: () => boolean = baseUrlOnLoopback;
 let rotationCache: { atMs: number; value: boolean } | null = null;
 const ROTATION_PROBE_TTL_MS = 60_000;
 
 function behindRotation(nowMs: number): boolean {
   if (rotationCache && Math.abs(nowMs - rotationCache.atMs) < ROTATION_PROBE_TTL_MS) return rotationCache.value;
   let value = false;
-  try { value = rotationProbe(); } catch { /* unreadable: no rotation */ }
+  try { value = baseUrlOnLoopback(); } catch { /* unreadable: no rotation */ }
   rotationCache = { atMs: nowMs, value };
   return value;
-}
-
-/** Tests only: say whether the rotation is in front of the API (null puts the real probe back). */
-export function setRotationProbeForTests(probe: (() => boolean) | null): void {
-  rotationProbe = probe ?? baseUrlOnLoopback;
-  rotationCache = null;
 }
 
 /** The reading in force at `nowMs`, or null once both windows have reset. */
@@ -388,6 +381,7 @@ export function onPlanUsage(cb: (usage: PlanUsage | null) => void): () => void {
 
 /** Tests only: the memo is process-global, so one file's reading would reach the next. */
 export function clearPlanUsage(): void {
+  rotationCache = null; // the base URL is read again with the next reading
   if (!usage) return;
   usage = null;
   for (const cb of usageListeners) { try { cb(null); } catch { /* idem */ } }

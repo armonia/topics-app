@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  claudeEarlyStop, clearPlanUsage, clearProviderHold, dispatchBrakes, resetClaudeEarlyStopLift, setRotationProbeForTests,
+  claudeEarlyStop, clearPlanUsage, clearProviderHold, dispatchBrakes, resetClaudeEarlyStopLift,
 } from "./provider-hold";
 import { setActiveQuotaAccount } from "../usage/active-quota-account";
 import { PLAN_CLIENT_MARGIN_AT } from "../../shared/provider-hold";
@@ -28,18 +28,24 @@ const sec = (ms: number) => Math.floor(ms / 1000);
 let dir = "";
 let file = "";
 const prevDir = process.env.TOPICS_USAGE_HISTORY_DIR;
+const prevBaseUrl = process.env.ANTHROPIC_BASE_URL;
+/** Puts the rotation in front of the API (a loopback base URL) or not, the way production reads it. */
+function rotation(on: boolean): void {
+  process.env.ANTHROPIC_BASE_URL = on ? "http://127.0.0.1:8787" : "https://api.anthropic.com";
+  clearPlanUsage();
+}
 
 beforeEach(() => {
   clearPlanUsage(); clearProviderHold(); resetClaudeEarlyStopLift();
   dir = mkdtempSync(join(tmpdir(), "margin-window-"));
   file = join(dir, "history.jsonl");
   process.env.TOPICS_USAGE_HISTORY_DIR = dir;
-  setRotationProbeForTests(() => false);
+  rotation(false);
   setActiveQuotaAccount("claude3");
 });
 afterEach(() => {
   clearPlanUsage(); clearProviderHold(); resetClaudeEarlyStopLift();
-  setRotationProbeForTests(null);
+  if (prevBaseUrl === undefined) delete process.env.ANTHROPIC_BASE_URL; else process.env.ANTHROPIC_BASE_URL = prevBaseUrl;
   setActiveQuotaAccount(null);
   if (prevDir === undefined) delete process.env.TOPICS_USAGE_HISTORY_DIR; else process.env.TOPICS_USAGE_HISTORY_DIR = prevDir;
   rmSync(dir, { recursive: true, force: true });
@@ -96,13 +102,13 @@ describe("the client margin ends at the account's real reset", () => {
   });
 
   test("behind the rotation the margin reads the account that will serve the card", () => {
-    setRotationProbeForTests(() => true);
+    rotation(true);
     setActiveQuotaAccount("person");
     sample(T0, { claude1: 100, claude2: 100, claude3: 40, claude4: 45, claude5: 100, claude6: 100, person: 75 }, { claude3: T0 + HOUR, claude4: T0 + 2 * HOUR });
     expect(margin(T0)).toBeNull();
     expect(dispatchBrakes(T0)).toEqual([]);
     // Without the rotation the login in use is the one that serves: its 75% holds.
-    setRotationProbeForTests(() => false);
+    rotation(false);
     expect(margin(T0)?.utilization).toBe(75);
   });
 });
