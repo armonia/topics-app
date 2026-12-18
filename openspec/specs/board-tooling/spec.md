@@ -288,3 +288,11 @@ Con `TOPICS_HEAVY_CHECK_QUEUE` impostato (modello con `{cwd}` e `{cmd}`), e2e e 
 #### Scenario: una card i cui check pesanti vanno al nodo non si prezza come locale
 - **WHEN** la coda remota è impostata e ogni check della board è una prova della CI o un check pesante mandato al nodo
 - **THEN** la card è leggera e paga l'agente, non il listino dei check locali; una card segnata pesante paga sempre il listino
+
+### Requirement: HEAVY-REMOTE-02 — Il contatto del check remoto può usare un comando leggero a parte
+
+Con `TOPICS_HEAVY_CHECK_PROBE` impostato, il contatto SHALL usare quel comando invece del modello della coda; il comando vero resta quello del modello. Vuoto, il contatto resta quello di oggi.
+
+#### Scenario: il comando vero è lento a partire
+- **WHEN** il comando leggero risponde e il modello della coda impiegherebbe più del tempo di contatto a partire
+- **THEN** il check pesante gira sul nodo e l'esito dice `remote`
