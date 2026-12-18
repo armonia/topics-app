@@ -243,7 +243,7 @@ describe("node-client · i guasti hanno un nome", () => {
   });
 
   test("409 blocks_live_dependent is `blocked_copy`, a live node refusing to replace its copy", async () => {
-    expect(await reasonOf(jsonResponse({ error: "card aaa still blocks 'wait' (bbb)", code: "blocks_live_dependent" }, 409))).toBe("blocked_copy");
+    expect(await reasonOf(jsonResponse({ error: 'archiving aaa would leave 1 unfinished card(s) waiting on a blocker (blockedByTaskId) that goes away: "waits for copy" [14c613a9]. Finish or archive those cards first, or point them at another blocker.', code: "blocks_live_dependent" }, 409))).toBe("blocked_copy");
   });
 
   test("413 e' payload_too_large, non server_error, e createRun dice quanti byte ha mandato", async () => {

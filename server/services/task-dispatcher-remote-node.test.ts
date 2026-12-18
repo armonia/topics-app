@@ -177,7 +177,7 @@ describe("la card parte sul nodo, non qui", () => {
     let calls = 0;
     const client = createNodeClient({
       fetch: async () => new Response(JSON.stringify({
-        error: "cannot archive: card \"waits for copy\" (14c613a9) still waits on it",
+        error: "archiving old-copy-id would leave 1 unfinished card(s) waiting on a blocker (blockedByTaskId) that goes away: \"waits for copy\" [14c613a9]. Finish or archive those cards first, or point them at another blocker.",
         code: "blocks_live_dependent",
       }), { status: 409 }),
       now: () => 0, wait: async () => {}, version: "1", hostname: "h",
@@ -198,6 +198,8 @@ describe("la card parte sul nodo, non qui", () => {
     expect(t.dispatchDeferredUntil ?? null).toBeNull();
     expect(t.machineId ?? null).toBeNull();
     expect(calls).toBe(1);
+    // The exclusion that keeps the next round off that node: without it the queue sends the card back.
+    expect(t.overflowSkipMachines ?? []).toContain(MACHINE);
     const notes = h.svc.get(TASK)?.comments.map((c) => c.content).join("\n") ?? "";
     expect(notes).toContain("14c613a9");
     expect(notes).toContain("è vivo");
