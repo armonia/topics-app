@@ -181,7 +181,7 @@ export function bootPostListen(scope: AfterRelay) {
   if (!quietSkip("machine health and dependency audit")) startMachineHealth(ctx);
 
   // Self-check round: three voices in hours lost, every 5 minutes, no model calls.
-  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher));
+  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher, () => ctx.worktreeManager.worktreesDir()));
   // The cures change real cards: the e2e server keeps them off.
   // Off in quiet mode: the round pings the dead man's switch URL, and a copy pinging it hides a dead primary.
   if (!quietSkip("self-check round (dead man's switch ping)")) startTopicsCheck(ctx.db, (sample, s) => {
