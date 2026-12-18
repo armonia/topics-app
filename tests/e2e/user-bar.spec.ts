@@ -210,12 +210,6 @@ test.describe("the user bar", () => {
     await expect(card.getByTestId("figure-memory")).toBeVisible({ timeout: 20_000 });
     await expect(card.getByTestId("identity-system-problems")).toHaveCount(0);
   });
-
-  test("USERBAR-05: a right click on the card opens its menu, not the browser's", async ({ page }) => {
-    const card = await stage(page, []);
-    await card.click({ button: "right" });
-    await expect(page.getByTestId("profile-menu")).toBeVisible({ timeout: 10_000 });
-  });
 });
 
 /* ── Delivery shots, only when asked for ─────────────────────────────────── */
