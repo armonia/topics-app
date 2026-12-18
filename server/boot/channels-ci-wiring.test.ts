@@ -2,6 +2,8 @@
  * The server boot wires the channels CI watch: a red run of channels.yml on main
  * becomes a card on the board of the security-alerts setting, through the real
  * `startMachineHealth`, with the setting holding the board id of the project.
+ *
+ * @covers SEC-01
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
