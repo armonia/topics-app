@@ -8,7 +8,8 @@
  *   services  macOS only, when the user has LaunchAgents of their own; read-only
  *   backup    opt-in (`machineHealth.backupCheckCommand`), the user's command with a deadline
  */
-import { join } from "node:path";
+// macOS paths are POSIX: posix.join keeps them so when the probe is tested on Windows.
+import { posix } from "node:path";
 import { homedir } from "node:os";
 import type { CheckKey, SecurityCheck } from "../../shared/machine-health";
 import { clip, whyNoAnswer, type ProbeEnv, type RunResult } from "./machine-security";
@@ -114,14 +115,14 @@ export function servicesCheck(f: ServicesFindings): SecurityCheck {
 
 export async function servicesProbe(env: ProbeEnv): Promise<SecurityCheck | null> {
   if (env.platform !== "darwin") return null;
-  const dir = join(env.homeDir ?? homedir(), "Library", "LaunchAgents");
+  const dir = posix.join(env.homeDir ?? homedir(), "Library", "LaunchAgents");
   const files = (await env.listDir(dir))?.filter((f) => f.endsWith(".plist")).slice(0, MAX_AGENTS) ?? [];
   // No user agent: nothing to judge, and an `ok` here would turn a machine nobody could read into a healthy one.
   if (files.length === 0) return null;
   const list = await env.run(["launchctl", "list"]);
   if (!succeeded(list)) return unknownCheck("services", "Servizi", whyNoAnswer(list));
   const agents = (await Promise.all(files.map(async (f) => {
-    const r = await env.run(["plutil", "-convert", "json", "-o", "-", join(dir, f)]);
+    const r = await env.run(["plutil", "-convert", "json", "-o", "-", posix.join(dir, f)]);
     if (!succeeded(r)) return null;
     try { return agentFromPlist(JSON.parse(r.stdout)); } catch { return null; }
   }))).filter((a): a is UserAgent => a !== null);
