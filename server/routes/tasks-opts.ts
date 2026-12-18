@@ -84,6 +84,8 @@ export interface TasksRouterOpts {
   taskWorktreeDirtProbe?: (taskId: string) => Promise<{ ok: boolean; paths: string[] } | null>;
   /** The refusal text when the card's worktree visited another local branch holding commits outside the delivered one; null = nothing to say. */
   taskStrayBranches?: (taskId: string) => Promise<string | null>;
+  /** The refusal text when no commit of the card's branch declares a resolvable `Req:`/`Change:` (spec-flow D24); null = nothing to say. */
+  taskWorkRef?: (taskId: string) => Promise<string | null>;
   /** Publishes the card's branch to origin under its own name; a string = the refusal text. */
   taskPublishBranch?: (taskId: string) => Promise<string | null>;
   /** Ceiling (ms) for the delivery steps with no poll leg: the user hook and the worktree probe. */
@@ -306,6 +308,12 @@ export interface TasksRouterOpts {
    */
   /** Starts the release to production after a confirmed land (`late.releaseToProduction`); fire and forget, it reports in the log. Absent = none. */
   releaseAfterLand?: (repoPath: string, commit: string) => void;
+  /**
+   * Asks for the release of the live checkout's main (`requestMainRelease`, release mode).
+   * `commit` = the landed main commit, `null` = the newest main on origin (a land the merge
+   * queue merged). Absent = the real one. Test seam.
+   */
+  releaseMain?: (repoPath: string, commit: string | null) => Promise<"started" | "already" | "off">;
   pushMainAfterLand?: (repoPath: string) => Promise<{ ok: true; pushed: number } | { ok: false; reason: string }>;
   /**
    * Close the delivery's draft pull request and delete its branch on origin.

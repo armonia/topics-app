@@ -1423,6 +1423,38 @@ impl TurnQueue {
             }
             return false;
         }
+        // un privato del proprietario su WhatsApp può essere la risposta al riepilogo delle decisioni: Topics lo legge, e se non
+        // è una risposta il messaggio prosegue come turno normale
+        let probe = self.probe.lock().unwrap().clone();
+        if let (false, Some(probe), true) = (shadow, probe, crate::digest_reply::candidate(m, self.rules.is_owner(m))) {
+            if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                let q = self.clone();
+                let m = m.clone();
+                // the relay counts as pending work, so `idle` also waits for the turn it may hand on to
+                self.pending.fetch_add(1, Ordering::SeqCst);
+                rt.spawn(async move {
+                    let text = m.text.clone();
+                    let said = tokio::task::spawn_blocking(move || crate::digest_reply::relay(probe.as_ref(), &text)).await.ok().flatten();
+                    match said {
+                        Some(said) => {
+                            note(&q.db, "digest_risposta", &format!("{}:{}", m.channel, m.chat));
+                            q.outbox.enqueue(Message { channel: &send_key(&m.channel, &m.account), chat: &m.chat, thread: None, text: &said, origin: &format!("digest_risposta:{}", m.msg_id.as_deref().unwrap_or("?")), media: None });
+                        }
+                        None => { q.receive_rest(&m); }
+                    }
+                    if q.pending.fetch_sub(1, Ordering::SeqCst) == 1 {
+                        q.quiet.notify_waiters();
+                    }
+                });
+                return true;
+            }
+        }
+        self.receive_rest(m)
+    }
+
+    /// Il resto dell'ingresso di un messaggio: registro della chat, instradamento, turno.
+    fn receive_rest(self: &Arc<Self>, m: &Inbound) -> bool {
+        let shadow = self.log_only.load(Ordering::SeqCst);
         // ogni messaggio di un gruppo entra nel registro della chat, anche quello che non diventa un turno: il turno dopo, in
         // qualunque sessione, sa cosa si è detto (vedi `store::chat_said`)
         if m.chat_type != "dm" && !shadow {

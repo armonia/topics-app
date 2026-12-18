@@ -165,10 +165,10 @@ describe("the child starts with the model, profile and effort it was given (SUBA
     expect(body).toMatchObject({ model: "sonnet", modelSource: "call", cwd: PROJECT, notify: "chat" });
   }, 30_000);
 
-  test("a sonnet chat opens a sonnet child", async () => {
+  test("a bare spawn opens plain sonnet, never the [1m] variant", async () => {
     const { body } = await spawn(SONNET_CHAT, {});
-    expect(flag(argsOf(body.agentId as string), "--model")).toBe("claude-sonnet-5-5[1m]");
-    expect(body.modelSource).toBe("parent");
+    expect(flag(argsOf(body.agentId as string), "--model")).toBe("claude-sonnet-5-5");
+    expect(body.modelSource).toBe("plain");
   }, 30_000);
 
   test("a chat on a GPT model hands nothing down, and the answer says why", async () => {
@@ -503,7 +503,7 @@ describe("the roster, the transcript reads and the slots of a live child (SUBAGE
       const parent = topicKey(7);
       topic(parent, null, "claude");
       const running = tryGetProvider("claude")!.defaultModel!()!;
-      const { status, body } = await spawn(parent, {});
+      const { status, body } = await spawn(parent, { model: "inherit" });
       expect(status).toBe(200);
       expect(flag(argsOf(body.agentId as string), "--model")).toBe(running);
       expect(body).toMatchObject({ model: running, modelSource: "parent" });
