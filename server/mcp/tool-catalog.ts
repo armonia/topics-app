@@ -714,6 +714,11 @@ export const TOOLS = [
           enum: ["inherit", "worktree"],
           description: "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you.",
         },
+        machine: {
+          type: "string",
+          enum: ["local", "node"],
+          description: "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places.",
+        },
         runtime: {
           type: "string",
           enum: ["topics", "claude-code"],
