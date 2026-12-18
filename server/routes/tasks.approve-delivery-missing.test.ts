@@ -5,7 +5,7 @@
  * The card named `topics/fugitive-cricket` as its delivery branch, which origin
  * did not have, with an empty `delivery_commit`; the work lived on another
  * branch. `POST …/review` approve closed it `done` and the land had nothing to
- * carry. Now the approve answers 409 «consegna mancante: <motivo>» and the card
+ * carry. Now the approve answers 409 (missing delivery, with the reason) and the card
  * stays in review; a real delivery still enters the land as before.
  *
  * Review (18/12): a reply-only card also has a branch and a null commit. A

@@ -46,7 +46,7 @@ const PREFIX = "consegna mancante";
 
 /** Where a card's earlier code lives, when it is not on main. */
 export interface PriorWork {
-  /** Human words for the place: "il ramo `x` (3 commit sopra main)", "la PR #4203 (chiusa)". */
+  /** Human words (in the board's language) for the place: the earlier branch with its commit count, or the PR and its state. */
   where: string;
 }
 
@@ -136,6 +136,37 @@ export async function deliveryMissingReason(task: DeliveryGuardTask, probe: Deli
     return `${PREFIX}: il commit consegnato ${commit.slice(0, 12)} non è contenuto né nel ramo \`${branch}\` né in main`;
   }
   return null;
+}
+
+export interface ApproveRefusal { error: string; code: string }
+
+/**
+ * The approve's whole guard, for a card in review that names a delivery branch. A branch with no
+ * commit ever captured for it (the periodic backfill has not run yet) is captured NOW instead of
+ * waiting for the next pass (e73d7a2d, 16/11): `capture` returns the card read again after a
+ * capture, or `null` when git could not say ANYTHING about the branch (no worktree, branch pruned),
+ * which is not accountable, so the approve must not guess. Then `deliveryMissingReason` decides.
+ */
+export async function approveDeliveryGuard<T extends DeliveryGuardTask>(
+  task: T,
+  capture: () => Promise<T | null>,
+  probe: DeliveryProbe,
+  priorWork: PriorWorkProbe,
+): Promise<{ task: T; refusal: ApproveRefusal | null }> {
+  let cur = task;
+  if (!cur.deliveryCommit) {
+    let captured: T | null = null;
+    try { captured = await capture(); } catch { captured = null; }
+    if (!captured) {
+      return { task: cur, refusal: {
+        error: "this card's branch could not be read (no worktree, no branch to ask git): capture it again, or approve with `superseded` if the branch is to be discarded",
+        code: "delivery_commit_missing",
+      } };
+    }
+    cur = captured;
+  }
+  const missing = await deliveryMissingReason(cur, probe, priorWork);
+  return { task: cur, refusal: missing ? { error: missing, code: DELIVERY_MISSING_CODE } : null };
 }
 
 const probeGit: GitRunner = (cwd, args) =>

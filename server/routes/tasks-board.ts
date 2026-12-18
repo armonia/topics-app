@@ -31,7 +31,7 @@ import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity, projectPathOfAnyId } from "../lib/project-identity";
-import { DELIVERY_MISSING_CODE, createGitDeliveryProbe, createGitPriorWorkProbe, deliveryMissingReason } from "../services/approve-delivery-guard";
+import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
 import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
@@ -982,23 +982,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // delivery (a reply-only or measure-only card closes as before): it is refused only over earlier code
         // of the card that main lacks (an earlier branch, `prior_commit`, a PR of its branches, even closed).
         if (cur && cur.status === "review" && cur.deliveryBranch && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
-          // A branch with no commit ever captured for it (the periodic backfill has not run yet) is
-          // captured NOW instead of waiting for the next pass (e73d7a2d, 16/11).
-          if (!cur.deliveryCommit) {
-            let captured = false;
-            try { captured = await capturaConsegna(bReview.taskId); } catch { captured = false; }
-            cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
-            // `captured` false ⇒ git could not say ANYTHING about this branch (no worktree, branch
-            // pruned): not accountable, so the approve must not guess.
-            if (!captured) {
-              return json({
-                error: "this card's branch could not be read (no worktree, no branch to ask git): capture it again, or approve with `superseded` if the branch is to be discarded",
-                code: "delivery_commit_missing",
-              }, 409);
-            }
-          }
-          const missing = await deliveryMissingReason(cur, deliveryProbe, priorWorkProbe);
-          if (missing) return json({ error: missing, code: DELIVERY_MISSING_CODE }, 409);
+          const reread = () => svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur!;
+          const guard = await approveDeliveryGuard(cur, async () => (await capturaConsegna(bReview.taskId)) ? reread() : null, deliveryProbe, priorWorkProbe);
+          cur = guard.task;
+          if (guard.refusal) return json(guard.refusal, 409);
         }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
