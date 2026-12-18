@@ -60,3 +60,7 @@ push: gates-2 step Corsia dei job leggeri ancora viva (light-lane) runs differen
 merge_group: gates-2 step Corsia di prepare-e2e ancora viva (prep-lane) runs differently
 push: gates-2 step Corsia di prepare-e2e ancora viva (prep-lane) runs differently
 merge_group: gates step Il lavoro dichiara il requisito che cambia (spec-flow D24) runs differently
+merge_group: e2e step Upload the e2e screens of this shard runs differently
+merge_group: job screens added or removed
+push: e2e step Upload the e2e screens of this shard runs differently
+push: job screens added or removed
