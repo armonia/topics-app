@@ -3,6 +3,7 @@
  */
 import { onProviderHold, providerHold } from "../lib/provider-hold";
 import { releaseCodexHoldIfLoginChanged } from "../lib/codex-login-watch";
+import { releaseCodexHoldIfUsageFreed } from "../lib/codex-usage-watch";
 import { getAccessToken } from "../providers/native/auth";
 import { releaseHoldIfEngineFree, releaseHoldIfFreed } from "../providers/native/usage-window";
 import { engineHasFreeAccount } from "../providers/native/base-url";
@@ -42,6 +43,12 @@ export function bootDeliveryAudit(scope: AfterReattach) {
           }
           if (releaseCodexHoldIfLoginChanged()) {
             console.log("[provider-hold] lifted: the Codex CLI is logged in as a different account");
+          }
+          // The Codex wall is the date its error printed; the usage hub reads
+          // the real plan. A week reset since then (16/12, wall until 19/12)
+          // must not keep Codex closed.
+          if (releaseCodexHoldIfUsageFreed()) {
+            console.log("[provider-hold] lifted: the Codex usage read since the wall is under 100%");
           }
         } catch (err) {
           console.error("[provider-hold] recheck failed", err);

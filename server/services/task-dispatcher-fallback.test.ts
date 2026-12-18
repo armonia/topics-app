@@ -275,3 +275,66 @@ describe("fallback when the plan is spent", () => {
     expect(again.svc.get("t1")!.task.model).toBe(codingModel);
   });
 });
+
+/** Claude's early stop: the five-hour window at `pct`, resetting in two hours. */
+function claudeBrake(pct: number) {
+  recordPlanUsage({ fiveHour: { utilization: pct, resetsAtMs: Date.now() + 2 * 3_600_000 }, sevenDay: null });
+}
+
+describe("fallback on Claude's early-stop brake", () => {
+  // One seat, taken by an urgent Codex card: the card under test is moved but stays in todo.
+  function oneSeat(h: ReturnType<typeof harness>) {
+    h.task("busy", codingModel); h.db.run("UPDATE tasks SET priority = 4 WHERE id = 'busy'");
+    h.svc.setGlobalCap({ auto: false, max: 1 });
+  }
+  test("the brake at 93% with Codex free moves the card to Codex, though the wait is under 6 hours", async () => {
+    const h = harness();
+    h.task("t1", CLAUDE);
+    claudeBrake(93);
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("codex");
+    expect(thread(h, "t1")).toContain("passo a Codex");
+  });
+  test("the brake at 93% with Codex held keeps the card waiting on Claude", async () => {
+    const h = harness();
+    h.task("t1", CLAUDE);
+    claudeBrake(93);
+    codexWall(3 * DAY);
+    await h.dispatcher.tick(PID); await flush();
+    const t = h.svc.get("t1")!.task;
+    expect(t.model).toBe(CLAUDE);
+    expect(t.status).toBe("todo");
+    expect(t.assignedTopicId).toBeNull();
+    expect(thread(h, "t1")).not.toContain("passo a");
+  });
+  test("when the brake lifts, giveBack brings the card back to Claude", async () => {
+    const h = harness();
+    h.task("t1", CLAUDE);
+    oneSeat(h);
+    claudeBrake(93);
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("codex");
+    // Still braked: the card stays on Codex.
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("codex");
+    clearPlanUsage();
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe(CLAUDE);
+    expect(thread(h, "t1")).toContain("Claude è di nuovo disponibile");
+  });
+  test("a wait of days behaves as before: a Claude plan wall moves the card, a short Claude wall does not", async () => {
+    const long = harness();
+    long.task("t1", CLAUDE);
+    setProviderHold({ untilMs: Date.now() + 3 * DAY, window: "usage_limit", reason: "Claude plan usage limit reached", provider: "claude" });
+    await long.dispatcher.tick(PID); await flush();
+    expect(long.svc.get("t1")!.task.model).toBe("codex");
+    expect(thread(long, "t1")).toContain("Claude esaurito fino al");
+    clearProviderHold("claude");
+    const short = harness();
+    short.task("t1", CLAUDE);
+    setProviderHold({ untilMs: Date.now() + 3_600_000, window: "five_hour", reason: "Claude five-hour window spent", provider: "claude" });
+    await short.dispatcher.tick(PID); await flush();
+    expect(short.svc.get("t1")!.task.model).toBe(CLAUDE);
+    expect(thread(short, "t1")).not.toContain("passo a");
+  });
+});
