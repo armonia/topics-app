@@ -112,6 +112,7 @@ fn table() -> Vec<Case> {
         Case { name: "a turn already in a thread stays in it", turn_thread: Some("t9"), lands: Lands::In("t9"), ..base() },
         Case { name: "cron round in a channel: a thread named after the work", origin: "cron:5", lands: Lands::NewThread, ..base() },
         Case { name: "a turn writing to another chat opens a thread there", chat: "200", lands: Lands::NewThread, ..base() },
+        // card c880cec5, 26/11: first of the wrong-thread incidents; its text is not in the repo, so it has no row of its own yet
         // card 5e7af567, 06/12: the answer to a message in the channel opens a thread on that message
         Case { name: "5e7af567: reply to a channel message opens a thread on it", turn_meta: OWNER_MSG, lands: Lands::OnMessage, ..base() },
         // card 89edfff7, 09/12: a short follow-up goes where the discourse already is
