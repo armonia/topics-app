@@ -123,7 +123,9 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Self-heal dead bindings: a todo task linked to a topic that was reaped
     // (agent tab deleted after a prior run) would never dispatch. tick() clears
     // the dead link so the task runs again.
-    topicExists: (id) => !!ctx.getTopicById(id),
+    // An archived topic counts as gone: a todo card bound to one is skipped by the
+    // ready filter forever. The tick only asks about todo cards, never a running one.
+    topicExists: (id) => topicIsLiveForDispatch(ctx.getTopicById(id)),
     // Which runtime a selection resolves to, whether an unconstrained Auto task
     // has a runtime that is not held, and the automatic pick itself (AGPT-01).
     // Built in task-auto-model.ts, where the dispatcher tests drive the same hooks.

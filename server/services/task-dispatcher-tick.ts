@@ -187,6 +187,15 @@ export function createTick(ctx: DispatcherCtx) {
         toldExhausted = true;
       } catch { /* il task può essersi mosso */ }
     }
+    // A todo still bound to a LIVE topic is skipped by the ready filter for a
+    // reason that never resolves by itself: show it as blocked instead of leaving
+    // it silent. The binding is kept (a live tab is somebody's), only the chip moves.
+    for (const t of todos) {
+      if (!t.assignedTopicId || t.dispatchState === CHIP_BLOCKED) continue;
+      if (inFlight.has(t.id) || graceTimers.has(t.id)) continue;
+      try { ctx.queue.emit(deps.svc.setDispatchState({ taskId: t.id, state: CHIP_BLOCKED })); }
+      catch { /* the task may have moved */ }
+    }
     ctx.hold.fallback.giveBack(todos);
     todos = todos
       .filter((t) => !t.assignedTopicId && t.dispatchAttempts < settings.dispatchRetryCap)

@@ -477,3 +477,13 @@ export function boardLanguage(settings: { language?: string } | null | undefined
   }
   return resolveOutputLanguage();
 }
+
+/**
+ * Does the dispatcher count this topic as alive for a card bound to it? An
+ * archived topic counts as gone: the ready filter skips any bound todo card, so
+ * a card tied to one would sit still for ever. Only todo cards are asked, never
+ * a running agent (whose topic is born archived).
+ */
+export function topicIsLiveForDispatch(topic: { archived?: boolean } | null | undefined): boolean {
+  return !!topic && !topic.archived;
+}
