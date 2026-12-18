@@ -6232,7 +6232,7 @@ no UI file, SHALL leave no trace.
 
 #### Scenario: a merge of main does not lend another card's change
 - **GIVEN** a branch that merged main, which brought in `openspec/changes/<other>/` from another card
-- **THEN** only the files of the branch's own commits SHALL count, and the proof SHALL never be written inside `<other>/`; among several changes the one the branch authored wins over one holding only proof artifacts
+- **THEN** only the files of the branch's own commits SHALL count, and the proof SHALL never be written inside `<other>/`; a change where the branch only wrote proof artifacts SHALL never count, so a proof already misplaced there goes to `_visual-proof-auto/` on the next round
 
 #### Scenario: no UI touched, no proof
 - **GIVEN** a diff with no file under the declared UI roots

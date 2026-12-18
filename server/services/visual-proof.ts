@@ -82,10 +82,10 @@ function isProofArtifact(rel: string): boolean {
 /**
  * Where the proof lives: inside the `openspec/changes/<name>/` the same PR
  * already touches, when there is one: that is the home D20 expects. When the
- * branch touches several changes, the one it actually authored (a proposal,
- * a task list, a design) wins over one that only holds proof artifacts, so a
- * proof once misplaced into another card's change does not keep pulling the
- * next rounds there. A card with no openspec proposal (most of them: see
+ * branch touches several changes, only one it actually authored (a proposal,
+ * a task list, a design) counts: a change where the branch only wrote proof
+ * artifacts never does, so a proof once misplaced into another card's change
+ * does not keep pulling the next rounds there. A card with no openspec proposal (most of them: see
  * CLAUDE.md on `openspec/` being for larger changes) still needs a proof, so
  * it falls back to a generic, consumer-wide folder named after its own
  * branch: never a person's path, never hand-picked.
@@ -93,8 +93,7 @@ function isProofArtifact(rel: string): boolean {
 export function proofDirFor(touched: string[], branchSlug: string): string {
   const changeOf = (f: string): string | null => f.match(/^(openspec\/changes\/[^/]+)\//)?.[1] ?? null;
   const authored = touched.find((f) => changeOf(f) && !changeOf(f)!.endsWith("/_visual-proof-auto") && !isProofArtifact(f));
-  const picked = authored ?? touched.find((f) => changeOf(f) && !changeOf(f)!.endsWith("/_visual-proof-auto"));
-  return picked ? changeOf(picked)! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
+  return authored ? changeOf(authored)! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
 }
 
 /**

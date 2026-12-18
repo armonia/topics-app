@@ -420,4 +420,12 @@ describe("proof folder after main is merged into the branch (card a5e6cdeb)", ()
       "openspec/changes/mine/tasks.md",
     ], "x")).toBe("openspec/changes/mine");
   });
+
+  test("a proof already misplaced into another card's change does not pull the next round there", () => {
+    expect(proofDirFor([
+      "openspec/changes/other-card/visual-proof.json",
+      "openspec/changes/other-card/visual-proof/Foo-375.jpg",
+      "client/src/components/Foo.tsx",
+    ], "topics-coral-card")).toBe("openspec/changes/_visual-proof-auto/topics-coral-card");
+  });
 });
