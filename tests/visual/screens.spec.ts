@@ -134,11 +134,12 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // The phone and the desktop share view names: the KNOWN key carries the project.
   await expectSoundLayout(page, isPhone() ? view : `desktop ${view}`, { touch: isPhone(), shape: isPhone() ? shape : undefined });
   // The live memory reading of the machine is the one number no fixture fixes.
-  // What no fixture fixes: the machine's live memory, CPU and load gauge, the connection dot that
-  // follows the socket, this install's random id.
+  // What no fixture fixes: the machine's live memory, CPU and load figures of the user bar (and
+  // the frame rate the browser draws at, with its curve), the connection dot that follows the
+  // socket, this install's random id.
   await expect(page).toHaveScreenshot(`${view}.png`, {
     maxDiffPixels: TOLERANCE[isPhone() ? view : `desktop ${view}`] ?? 0,
-    mask: [page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("system-load-gauge"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
+    mask: [page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("figure-memory"), page.getByTestId("figure-cpu"), page.getByTestId("figure-fps"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
   });
   await expectVisibleFocus(page, isPhone() ? view : `desktop ${view}`);
 }
