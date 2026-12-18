@@ -2272,6 +2272,13 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // re-aligned, reverting the phone's single-pane truncation. Focus
       // reaches the store via Effect C at commit.
       openPanel(alreadyOpen, 'permanent', true);
+      // ...but restoring the pane's focus is not restoring the CARET. When the
+      // draft is already the focused pane nothing changes in React, so the
+      // composer's own focus effect never runs, and the menu the request came
+      // from (the sidebar's «New», the tab bar's «+») unmounts with the
+      // keyboard focus in it: it fell on <body>, and the first key went
+      // nowhere. Ask the draft's composer for it explicitly (ChatPane).
+      window.dispatchEvent(new CustomEvent('topics:focus-composer', { detail: { paneId: alreadyOpen } }));
       return alreadyOpen;
     }
     const draftId = createDraftPaneId();
