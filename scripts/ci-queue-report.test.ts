@@ -4,7 +4,7 @@
  * @covers GATE-25
  */
 import { describe, expect, test } from "bun:test";
-import { alarmFailures, barFailures, rankValue, report, type Job, type Run } from "./ci-queue-report.ts";
+import { alarmFailures, barFailures, criticalPath, rankValue, report, type Job, type Run } from "./ci-queue-report.ts";
 
 const M = 60_000;
 const run = (id: number, conclusion: string | null, event = "pull_request"): Run => ({ id, event, branch: `b${id}`, conclusion, status: "completed", created: 0 });
@@ -56,5 +56,13 @@ describe("ci-queue-report", () => {
   test("the alarm trips when the PR verdict p50 passes 15 min", () => {
     expect(alarmFailures(report([run(1, "success")], [job(1, 0, 0, 20)], 1)).length).toBe(1);
     expect(alarmFailures(report([run(1, "success")], [job(1, 0, 0, 10)], 1))).toEqual([]);
+  });
+});
+
+describe("criticalPath", () => {
+  test("names the job that finished last, folds shards, ignores the verdict aggregator", () => {
+    const j = (name: string, start: number, done: number): Job => ({ ...job(1, 0, start, done), name });
+    const rows = criticalPath([run(1, "success")], [j("e2e (2)", 4, 9), j("gates", 6, 7), j("verdict", 9, 9.5)]);
+    expect(rows).toEqual([{ name: "e2e", last: 1, waitP50: 4, execP50: 5 }]);
   });
 });

@@ -13,6 +13,7 @@
  * USAGE (needs `gh` logged in)
  *   bun run scripts/ci-queue-report.ts [--hours 24] [--json]
  *   --alarm  exit 1 when PR verdict p50 > 15 min (run hourly over 6 h by ci-slow-alarm.yml)
+ *   --critical  per job name: how often it is the last job of a pull request run, with its wait and run time
  *   --bar  exit 1 when job wait p50 > 2 min, job wait p90 > 10 min or PR verdict p50 > 25 min
  */
 
@@ -92,6 +93,35 @@ export function barFailures(r: Report): string[] {
   return out;
 }
 
+/** Jobs that only wait for the others and report: they finish last by construction, so they say nothing. */
+const AGGREGATORS = new Set(["verdict", "check", "unit"]);
+
+export type CriticalRow = { name: string; last: number; waitP50: number; execP50: number };
+
+/**
+ * Pure: in each completed pull request run the job that finished last (the aggregators aside) decides the verdict. Rows are
+ * grouped by job name (matrix shards folded: `unit (2)` is `unit`), so one sees whether the verdict is
+ * lost waiting for a runner or running, and which job to shorten. Sorted by how often it was last.
+ */
+export function criticalPath(runs: Run[], jobs: Job[]): CriticalRow[] {
+  const groups = new Map<string, { last: number; waits: number[]; execs: number[] }>();
+  for (const r of runs) {
+    if (r.event !== "pull_request" || r.status !== "completed" || r.conclusion === "cancelled") continue;
+    const own = jobs.filter((j) => j.run === r.id && !AGGREGATORS.has(j.name) && j.runner !== "" && j.started !== null && j.done !== null && j.done > j.started);
+    if (own.length === 0) continue;
+    const lastJob = own.reduce((a, b) => (b.done! > a.done! ? b : a));
+    const name = lastJob.name.replace(/ \(.*\)$/, "");
+    const g = groups.get(name) ?? { last: 0, waits: [], execs: [] };
+    g.last++;
+    g.waits.push((lastJob.started! - lastJob.created) / MIN);
+    g.execs.push((lastJob.done! - lastJob.started!) / MIN);
+    groups.set(name, g);
+  }
+  return [...groups.entries()]
+    .map(([name, g]) => ({ name, last: g.last, waitP50: round(rankValue(g.waits, 0.5)), execP50: round(rankValue(g.execs, 0.5)) }))
+    .sort((a, b) => b.last - a.last);
+}
+
 /** Tripwire so slowness cannot creep back unseen: PR verdict p50 above this (minutes) over the window. */
 export const ALARM_VERDICT_P50_MIN = 15;
 export function alarmFailures(r: Report): string[] {
@@ -143,6 +173,9 @@ if (import.meta.main) {
     console.log(`CI, last ${hours} h: ${r.runs} runs, ${r.jobsRun} jobs run, ${r.queuedNeverStarted} cancelled before getting a runner`);
     console.log(`job wait p50 ${r.waitP50} min, p90 ${r.waitP90} min; job run p50 ${r.execP50} min; runners busy on average ${r.busyAvg}`);
     console.log(`PR verdict p50 ${r.prVerdictP50} min, p90 ${r.prVerdictP90} min; red ${r.prRunsRed} of ${r.prRunsDone}`);
+  }
+  if (argv.includes("--critical")) {
+    for (const c of criticalPath(runs, jobs)) console.log(`last job ${String(c.last).padStart(3)}x  ${c.name}: wait p50 ${c.waitP50} min, run p50 ${c.execP50} min`);
   }
   if (argv.includes("--alarm")) {
     const fails = alarmFailures(r);
