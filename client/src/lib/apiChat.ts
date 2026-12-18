@@ -216,8 +216,8 @@ export const chatApi = {
         `/sessions/${encodeURIComponent(sessionKey)}/permission-response`,
         {
           method: 'POST',
-          // «Consenti sempre» and «Passa a libero» loosen a guard: the server
-          // takes them only from the person's interface (PERSON-SIG-09).
+          // allow_always and allow_free loosen a guard: the server takes
+          // them only from the person's interface (PERSON-SIG-09).
           headers: { 'X-Topics-Action-Origin': 'interface' },
           body: JSON.stringify({ toolCallId, decision }),
           signal: ac.signal,
