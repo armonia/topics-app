@@ -295,7 +295,9 @@ function UserCard({ identity, commands, alarm, alarmText }: {
         aria-expanded={open}
         aria-label={who.nome}
         // A row, not a chip: see `meRowClass`.
-        className={`${meRowClass(open)} w-full min-w-0 text-left`}
+        // `@container`: the frame-rate curve reads the card's own width and
+        // steps aside at the narrowest column, before the name or a unit does.
+        className={`${meRowClass(open)} @container w-full min-w-0 text-left`}
         title={[
           `${who.nome}${who.dettaglio ? ` \u00b7 ${who.dettaglio}` : ''}`,
           summary ?? '', hot?.title ?? '', ...waiting,
@@ -305,18 +307,22 @@ function UserCard({ identity, commands, alarm, alarmText }: {
       >
         {/* THE FACE, and only when there is a person: a disc holding the
             initial of "This computer" would be a fake avatar. */}
-        <span data-testid="identity-glyph" className={`relative flex ${IDENTITY_GLYPH_BOX} flex-shrink-0 items-center justify-center`}>
+        <span data-testid="identity-glyph" className={`relative flex ${IDENTITY_GLYPH_BOX} flex-shrink-0 items-center justify-center ${problemCount > 0 ? 'mr-1' : ''}`}>
           {who.personale
             ? (who.avatarUrl
                 ? <img src={who.avatarUrl} alt="" className="h-full w-full rounded-full object-cover" />
                 : <span className="flex h-full w-full items-center justify-center rounded-full bg-primary text-nano font-semibold leading-none text-white">{who.iniziali}</span>)
             : <DeviceIcon size={IDENTITY_GLYPH_INK} className="text-app-text-secondary" />}
-          {/* THE SYSTEM'S PROBLEMS, on the corner of the face: the badge of a
-              menu that holds something to fix, as on the phone's profile door.
-              On the corner and not in the row because the row is full at 248
-              (the three figures and the Mac mark): a pill there cut the first
-              name to one letter. Amber for warnings, red once one is an error,
-              the same tones as the «Sistema» entry it points to. */}
+          {/* THE SYSTEM'S PROBLEMS, off the top right corner of the face: the
+              badge of a menu that holds something to fix, as on the phone's
+              profile door. Not in the row, which is full at 248 (a pill there
+              cut the first name to one letter), and OUTSIDE the face, above
+              its corner: it covers only the empty corner of the disc, so the
+              initials stay whole (the 14px face is no bigger than the badge).
+              The ring is the card's ground; the glyph takes 4px more on its
+              right while the badge is there, so the name does not run under
+              it (measured against the ink of the initials: USERBAR-06). Amber for warnings, red once one is an error,
+              the tones of the «Sistema» entry it points to. */}
           {problemCount > 0 && (
             <span
               data-testid="identity-system-problems"
@@ -324,7 +330,7 @@ function UserCard({ identity, commands, alarm, alarmText }: {
               role="img"
               aria-label={problemsTitle}
               title={problemsTitle}
-              className={`absolute -right-1.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-nano font-semibold leading-none tabular-nums ring-1 ring-app-chrome ${problemSeverity === 'error' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-black'}`}
+              className={`absolute -top-3 left-[calc(100%-3px)] flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.75 text-nano font-semibold leading-none tabular-nums ring-1 ring-app-chrome ${problemSeverity === 'error' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-black'}`}
             >
               <span aria-hidden="true">{problemCount}</span>
             </span>

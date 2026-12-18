@@ -20,7 +20,7 @@
  * open. This module is the menu's body, loaded with the menu.
  */
 import { useCallback, useState } from 'react';
-import { Building2, LifeBuoy, Users, Wrench } from 'lucide-react';
+import { Building2, Compass, LifeBuoy, Users, Wrench } from 'lucide-react';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { FaceStack, MenuAction, PresenceList } from './PresenceList';
 import { AccountPanel } from './AccountPanel';
@@ -40,7 +40,7 @@ import { useT } from '@/hooks/useT';
 import { openFirstRun } from '@/lib/openFirstRun';
 import { openExternalOnce } from '@/lib/openExternal';
 import { DISCORD_SUPPORT_INVITE_URL } from '@/lib/externalLinks';
-import { POPOVER_ITEM } from '@/lib/popoverStyles';
+import { menuRowClass } from './menuRow';
 
 /**
  * THE USER MENU'S OWN ROWS, as pieces. The phone's sheet stacks them in the
@@ -49,6 +49,10 @@ import { POPOVER_ITEM } from '@/lib/popoverStyles';
  * view, system, the app. Pieces rather than a second list, so a row exists
  * once whichever host shows it.
  */
+/** The row of the levels around these (`SubmenuItem`): same gap and padding,
+ *  so every label starts on one column. `POPOVER_ITEM` is 2px tighter. */
+const ROW = menuRowClass(false);
+
 export interface IdentityMenuPieceProps {
   data: IdentityMenuData;
   /** The host panel's width: the levels' floor and ceiling. */
@@ -84,10 +88,12 @@ export function PlanRows({ onClose, openLevel = null }: Pick<IdentityMenuPiecePr
 /** The first-run setup, again. */
 export function FirstRunRow({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>) {
   const tr = useT();
-  // The menu's own row: a hand-sized row under a finger, 40px was below the 44px target.
+  // The menu's own row: a hand-sized row under a finger, 40px was below the
+  // 44px target. With an icon, so its label starts on the column of the others.
   return (
-    <button type="button" data-testid="open-first-run-settings" onClick={() => { onClose(); openFirstRun(); }} className={POPOVER_ITEM}>
-      {tr('firstRun.reopen')}
+    <button type="button" data-testid="open-first-run-settings" onClick={() => { onClose(); openFirstRun(); }} className={ROW}>
+      <Compass size={14} className="flex-shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate text-left">{tr('firstRun.reopen')}</span>
     </button>
   );
 }
@@ -120,9 +126,9 @@ export function MachineRows({ data, width, onClose, openLevel = null }: Identity
         machinesOpen={openLevel === 'nodes'}
       />
       {/* The agents' tools are a section of the System page now: this row opens it. */}
-      <button type="button" data-testid="topics-menu-agent-tools" onClick={() => { onClose(); openUserMenu('tools'); }} className={POPOVER_ITEM}>
-        <Wrench size={14} />
-        <span className="min-w-0 flex-1 truncate">{tr('agentTools.row')}</span>
+      <button type="button" data-testid="topics-menu-agent-tools" onClick={() => { onClose(); openUserMenu('tools'); }} className={ROW}>
+        <Wrench size={14} className="flex-shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-left">{tr('agentTools.row')}</span>
       </button>
     </>
   );
@@ -136,10 +142,10 @@ export function SupportRow({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>)
       type="button"
       data-testid="menu-support"
       onClick={() => { onClose(); openExternalOnce(DISCORD_SUPPORT_INVITE_URL); }}
-      className={POPOVER_ITEM}
+      className={ROW}
     >
-      <LifeBuoy size={14} />
-      <span className="min-w-0 flex-1 truncate">{tr('profile.support')}</span>
+      <LifeBuoy size={14} className="flex-shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate text-left">{tr('profile.support')}</span>
     </button>
   );
 }

@@ -29,7 +29,7 @@ const SYSTEM_ROW_IT: Dict = {
   'userBar.alarm.offline': 'Collegamento col server interrotto: i numeri restano all’ultima lettura finché non torna.',
   'userBar.alarm.data': 'Avviso sui dati: {text}',
   'userBar.menuShortcut': '{keys} apre il menu',
-  'userBar.performanceAndAgents': 'Prestazioni e agenti',
+  'userBar.activity': 'Attività',
 };
 
 export default SYSTEM_ROW_IT;
