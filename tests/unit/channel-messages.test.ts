@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-PROGRESS-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -21,4 +21,11 @@ test("the three closed channel failures keep their regression tests", () => {
   expect(file).toContain("fn the_gap_recovery_rereads_private_chats_seen_as_turns_and_as_stopped_messages");
   expect(file).toContain("fn health_reports_a_whatsapp_message_stuck_in_the_queue_for_over_fifteen_minutes");
   expect((file.match(/#\[(tokio::)?test\]/g) ?? []).length).toBe(3);
+});
+
+test("the progress lines that say where the work stands keep their Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/tick.rs"), "utf8");
+  expect(file).toContain("fn a_new_job_in_the_same_thread_keeps_the_name_the_clock_and_the_estimate_of_the_work");
+  expect(file).toContain("fn a_quota_error_is_told_as_what_stops_the_work_and_until_when");
+  expect(file).toContain("fn a_step_is_what_a_person_reads");
 });
