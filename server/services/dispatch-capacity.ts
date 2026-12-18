@@ -548,6 +548,8 @@ export interface VmStat {
   availGB: number | null;
   pageSize: number | null;
   compressorPages: number | null;
+  /** `Pages free`, alone: the macOS pressure gate backs its swap check with it. */
+  freePages: number | null;
   /** Cumulative since boot. */
   swapins: number | null;
   swapouts: number | null;
@@ -578,6 +580,7 @@ export function parseVmStat(out: string): VmStat {
     availGB,
     pageSize,
     compressorPages: num(/Pages occupied by compressor:\s+(\d+)/),
+    freePages: free,
     swapins: num(/Swapins:\s+(\d+)/),
     swapouts: num(/Swapouts:\s+(\d+)/),
   };
@@ -638,6 +641,7 @@ export async function probeVm(
     swapUsedMB: swap ? parseSwapUsedMB(swap) : null,
     swapTotalMB: swap ? parseSwapTotalMB(swap) : null,
     pressureLevel: pressure ? parsePressureLevel(pressure) : null,
+    freeMB: parsed.freePages != null && parsed.pageSize ? (parsed.freePages * parsed.pageSize) / 1024 ** 2 : null,
     load1: os.loadavg()[0] ?? 0,
   };
 }

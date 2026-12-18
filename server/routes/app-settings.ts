@@ -35,9 +35,11 @@ import {
 import {
   DEFAULT_MEM_GATE_COMPRESSOR_PCT,
   DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  DEFAULT_MEM_GATE_SWAP_FREE_MB,
   DEFAULT_MEM_GATE_SWAP_PCT,
   MEM_GATE_COMPRESSOR_PCT_RANGE,
   MEM_GATE_PRESSURE_LEVEL_RANGE,
+  MEM_GATE_SWAP_FREE_MB_RANGE,
   MEM_GATE_SWAP_PCT_RANGE,
 } from "../../shared/memory-gate-settings";
 
@@ -232,6 +234,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   memGateSwapPct: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_PCT_RANGE, DEFAULT_MEM_GATE_SWAP_PCT) },
   memGateCompressorPct: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_COMPRESSOR_PCT_RANGE, DEFAULT_MEM_GATE_COMPRESSOR_PCT) },
   memGatePressureLevel: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_PRESSURE_LEVEL_RANGE, DEFAULT_MEM_GATE_PRESSURE_LEVEL) },
+  memGateSwapFreeMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_FREE_MB_RANGE, DEFAULT_MEM_GATE_SWAP_FREE_MB) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };

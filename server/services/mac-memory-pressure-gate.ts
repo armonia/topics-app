@@ -9,11 +9,25 @@
  * that reads them alone sees room that is not there. The kernel's own signs
  * are read instead, and any ONE of them closes the gate:
  *
- *  - swap used over `swapPct` of the swap allocated (`sysctl vm.swapusage`);
+ *  - swap used over `swapPct` of the swap allocated (`sysctl vm.swapusage`),
+ *    AND the machine short right now: free pages under `swapFreeMB`
+ *    (`vm_stat`, "Pages free") or the kernel's level at `pressureLevel`;
  *  - RAM held by the compressor over `compressorPct` of total RAM
  *    (`vm_stat`, "Pages occupied by compressor", the PHYSICAL pages);
  *  - the kernel's pressure level at or above `pressureLevel`
  *    (`sysctl kern.memorystatus_vm_pressure_level`: 1 normal, 2 warn, 4 critical).
+ *
+ * WHY SWAP IS NOT ENOUGH ALONE. Measured on the same Mac at 18/12/2026 17:06
+ * with nothing in crisis (kernel level 1, `memory_pressure` 62% free): swap at
+ * 2500/4096 MB, 61%, still for the 48 s of samples. macOS gives swap back only
+ * when the pages are read again, and the allocated total moves (4 GB then, 6 GB
+ * at 16:40), so a share alone stays over 60% for hours of ordinary use with
+ * nothing to empty it. Swap that is high AND a machine out of free pages is the
+ * 16:40 picture; swap that is high on a machine with room is old debt.
+ *
+ * WHY 25% OF RAM FOR THE COMPRESSOR. The same Mac sits at 19-25% compressed in
+ * ordinary use (24.5% at 17:06, level 1); 20% closed the gate on a calm
+ * machine. The 16:40 crisis read 8.5/32 GB, 26.6%, and the 10/09 freeze 29%.
  *
  * Pure over one reading: the probe lives in `dispatch-capacity.ts` (`probeVm`),
  * the thresholds in the settings (`shared/memory-gate-settings.ts`). Off macOS
@@ -24,6 +38,7 @@
 import {
   DEFAULT_MEM_GATE_COMPRESSOR_PCT,
   DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  DEFAULT_MEM_GATE_SWAP_FREE_MB,
   DEFAULT_MEM_GATE_SWAP_PCT,
 } from "../../shared/memory-gate-settings";
 import { MEM_SAMPLE_GAP_MS, type MemSample } from "./mem-signal";
@@ -38,11 +53,18 @@ export interface MacMemoryPressureReading {
   totalRamBytes: number | null;
   /** `kern.memorystatus_vm_pressure_level`, or `null` when unreadable. */
   pressureLevel: number | null;
+  /**
+   * `vm_stat` "Pages free" in MB, or `null` when unreadable (and on samples
+   * parked by an older server). With `null` the swap check needs the kernel level.
+   */
+  freeMB: number | null;
 }
 
 export interface MacMemoryPressureThresholds {
-  /** Percent of the allocated swap; the gate closes ABOVE it. */
+  /** Percent of the allocated swap; the gate closes ABOVE it, with the machine short (`swapFreeMB` or `pressureLevel`). */
   swapPct: number;
+  /** Free pages, MB, UNDER which high swap closes the gate. 0 = only the kernel level backs the swap check. */
+  swapFreeMB: number;
   /** Percent of total RAM; the gate closes ABOVE it. */
   compressorPct: number;
   /** The gate closes AT OR ABOVE this level. */
@@ -51,6 +73,7 @@ export interface MacMemoryPressureThresholds {
 
 export const DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS: MacMemoryPressureThresholds = {
   swapPct: DEFAULT_MEM_GATE_SWAP_PCT,
+  swapFreeMB: DEFAULT_MEM_GATE_SWAP_FREE_MB,
   compressorPct: DEFAULT_MEM_GATE_COMPRESSOR_PCT,
   pressureLevel: DEFAULT_MEM_GATE_PRESSURE_LEVEL,
 };
@@ -77,11 +100,16 @@ export function macMemoryPressureVerdict(
 
   if (r.swapUsedMB != null && r.swapTotalMB != null && r.swapTotalMB > 0) {
     const share = (r.swapUsedMB / r.swapTotalMB) * 100;
-    if (share > t.swapPct) {
+    const freeShort = r.freeMB != null && r.freeMB < t.swapFreeMB;
+    const kernelShort = r.pressureLevel != null && r.pressureLevel >= t.pressureLevel;
+    if (share > t.swapPct && (freeShort || kernelShort)) {
+      const why = freeShort
+        ? `e solo ${Math.round(r.freeMB!)} MB liberi, sotto i ${t.swapFreeMB}`
+        : `e il kernel a livello ${r.pressureLevel}`;
       return {
         cause: "swap",
         reason: `Memoria sotto pressione (swap): ${gb(r.swapUsedMB / 1024)} GB di swap usati su ${gb(r.swapTotalMB / 1024)}, ` +
-          `il ${pct(share)}, sopra la soglia del ${pct(t.swapPct)}. ${TAIL}`,
+          `il ${pct(share)}, sopra la soglia del ${pct(t.swapPct)}, ${why}. ${TAIL}`,
       };
     }
   }
@@ -138,5 +166,6 @@ export function macMemoryPressureFromSamples(
     pageSize: last.pageSize,
     totalRamBytes,
     pressureLevel: last.pressureLevel ?? null,
+    freeMB: last.freeMB ?? null,
   }, thresholds);
 }
