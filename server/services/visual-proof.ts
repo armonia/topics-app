@@ -82,10 +82,17 @@ function touchedUiFiles(touched: string[], cfg: DesignSystemConfig): string[] {
  * generic, consumer-wide folder named after its own branch — never a
  * person's path, never hand-picked.
  */
-function proofDirFor(touched: string[], branchSlug: string): string {
-  const inChange = touched.find((f) => /^openspec\/changes\/[^/]+\//.test(f));
-  const match = inChange?.match(/^(openspec\/changes\/[^/]+)\//);
-  return match ? match[1]! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
+export function proofDirFor(touched: string[], branchSlug: string): string {
+  // Several changes in the diff means some belong to other cards (a stale local
+  // base drags main's files into `base...tip`): writing into the first one
+  // overwrote another card's proof, so ambiguity falls back to the branch folder.
+  const changes = new Set<string>();
+  for (const f of touched) {
+    const m = f.match(/^(openspec\/changes\/(?!_visual-proof-auto\/)[^/]+)\//);
+    if (m) changes.add(m[1]!);
+  }
+  const only = changes.size === 1 ? [...changes][0] : null;
+  return only ?? `openspec/changes/_visual-proof-auto/${branchSlug}`;
 }
 
 export function gitDiffNames(cwd: string, baseRef: string, tipRef: string = "HEAD"): string[] {
