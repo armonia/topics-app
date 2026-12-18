@@ -700,6 +700,16 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
                 taskId: blocksId, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId,
                 content: `Card ${task.id} was opened because it blocks this one.`,
               });
+              // A note alone stops nothing: the blocked card keeps being redispatched
+              // and redoes the same analysis. Wire the dependency unless it already has a blocker.
+              const blocked = svc.get(blocksId, { projectId: effectiveProjectId })?.task;
+              if (blocked && !blocked.blockedByTaskId && blocked.id !== task.id) {
+                const wired = svc.update({
+                  taskId: blocksId, actor: "agent", by: createdBy, projectId: effectiveProjectId,
+                  patch: { blockedByTaskId: task.id },
+                });
+                broadcastToAll({ type: "task:updated", projectId: effectiveProjectId, task: wired });
+              }
             } catch (err) { console.warn(`[Tasks] blocks note failed for ${task.id}:`, err); }
           }
           // THE BIRTH ATTACHMENTS, BEFORE THE DISPATCH.
