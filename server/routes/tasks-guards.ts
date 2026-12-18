@@ -579,6 +579,18 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       } catch { /* best-effort: a git hiccup must never block a delivery */ }
     }
 
+    // spec-flow D24 BEFORE the push: the same `check-work-ref` CI runs, so a branch
+    // that declares no requirement is fixed in this turn, not after a CI round.
+    // Fail open like the stray-branch gate: CI still holds the line.
+    if (opts?.taskWorkRef) {
+      try {
+        const refusalOrLate = await withinDeadline(opts.taskWorkRef(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+        if (refusalOrLate !== "timeout" && refusalOrLate) {
+          return json({ error: refusalOrLate, code: "review_needs_work_ref" }, 409);
+        }
+      } catch { /* best-effort: a check that cannot run must never block a delivery */ }
+    }
+
     if (opts?.taskPublishBranch) {
       // Fail closed: a push that times out or throws is a card that is NOT in review, with the reason on it.
       const publishStep = opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS;
