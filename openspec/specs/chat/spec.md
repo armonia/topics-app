@@ -4487,6 +4487,10 @@ tool, con `content` vuoto, dopo un testo che il modello aveva scritto.
 - **GIVEN** un turno nativo il cui testo finale non è passato dallo stream ma è nel `result` di `onDone`
 - **THEN** la riga e la history portano quel testo, una volta sola
 
+#### Scenario: la riga è già chiusa da fuori quando il turno finisce
+- **GIVEN** una riga chiusa da fuori (spazzino, watchdog, fine di un riattacco) mentre il turno nativo era vivo, e un `onDone` il cui `result` ha il testo finale che la riga non ha
+- **THEN** quel testo è aggiunto a `content` e alla timeline della riga del turno; un `onDone` il cui testo la riga ha già non scrive niente, e il `result` di un provider diverso dal nativo non è mai preso
+
 ### Requirement: CHAT-INT-01 — Un turno interrotto dice perché, e offre una via d'uscita
 
 Quando il sistema chiude un turno che non è arrivato in fondo, il messaggio SHALL
