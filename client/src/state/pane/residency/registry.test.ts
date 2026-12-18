@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { dispatchFrame } from '../../../lib/wsFrameBus';
 import { clearNativePaneMemoryNotice, hasNativePaneMemoryNotice, setNativePaneMemoryEvictionEnabled } from '../../nativePaneMemory';
-import { MIN_DWELL_MS, NATIVE_IDLE_EVICT_MS, RESIDENCY_BUDGET, type ResidencyCandidate } from './policy';
+import { MIN_DWELL_MS, NATIVE_HIDDEN_CAP, NATIVE_IDLE_EVICT_MS, RESIDENCY_BUDGET, type ResidencyCandidate } from './policy';
 import {
   EVICT_DELAY_MS,
   __resetResidency,
@@ -138,6 +138,33 @@ describe('sfratto', () => {
     dispatchFrame({ type: 'memory:pressure', pressure: false });
     clearNativePaneMemoryNotice('b1');
     clearNativePaneMemoryNotice('ctx-task');
+  });
+
+  test('oltre il tetto le webview browser nascoste più vecchie vengono scaricate, e tornando visibile una si ricarica', () => {
+    // Card 7a61541d: senza pressione di memoria e senza i dieci minuti di
+    // inattività, ogni pane browser visitata restava viva.
+    const keys = Array.from({ length: NATIVE_HIDDEN_CAP + 3 }, (_, i) => `browser:b${i}`);
+    for (const k of keys) {
+      reportSurface('s1', nativeBrowser(...keys), [k]);
+      ck.advance(MIN_DWELL_MS + 1);
+    }
+    settle();
+    // Visibile l'ultima; restano le NATIVE_HIDDEN_CAP nascoste più recenti.
+    const kept = keys.slice(-(NATIVE_HIDDEN_CAP + 1));
+    const unloaded = keys.slice(0, keys.length - kept.length);
+    expect(snap()).toEqual([...kept].sort());
+    for (const k of unloaded) {
+      expect(isResident(k)).toBe(false);
+      expect(hasNativePaneMemoryNotice(k.slice('browser:'.length))).toBe(true);
+    }
+    // La più vecchia torna visibile: rientra SUBITO (si rimonta, e la pane
+    // riapre la sua pagina), senza aspettare nessun timer.
+    reportSurface('s1', nativeBrowser(...keys), [unloaded[0]!]);
+    expect(isResident(unloaded[0]!)).toBe(true);
+    // Il tetto vale ancora: dopo il ritardo cade la nascosta meno recente.
+    settle();
+    expect(getResidencySnapshot().size).toBe(NATIVE_HIDDEN_CAP + 1);
+    for (const k of keys) clearNativePaneMemoryNotice(k.slice('browser:'.length));
   });
 
   test('l’impostazione spenta mantiene la pane nativa sotto pressione', () => {

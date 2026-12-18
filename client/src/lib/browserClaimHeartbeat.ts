@@ -14,13 +14,14 @@
  * PERCHÉ `liveBrowserViews()` È IL REGISTRO GIUSTO, e non una lista dedotta dal
  * pane-store o dal layout. È l'insieme delle pane browser MONTATE adesso in
  * questa pagina (`shell/nativeBrowserRoster.ts`), e vale come reclamo perché
- * una pane browser non viene MAI sfrattata dalla residenza:
- * `RESIDENCY_BUDGET.native = Infinity` in `state/pane/residency/policy.ts`,
- * perché smontarla non libera niente (wry non dealloca, tauri-apps/wry#1733).
- * Una tab di sfondo resta quindi montata e nascosta, non smontata. «Montata» e
- * «viva» coincidono: il registro non ha falsi negativi, che chiuderebbero sotto
- * gli occhi una pane aperta, né falsi positivi, che terrebbero in vita una
- * webview già morta.
+ * «montata» e «viva» coincidono: una pane browser nascosta resta montata finché
+ * la residenza non la sfratta (`state/pane/residency/policy.ts`, tetto
+ * `NATIVE_HIDDEN_CAP` e regola d'inattività), e quando la sfratta la smonta, il
+ * che manda `browser_close`. Se quella chiusura si perde, la pane non è più nel
+ * reclamo e `browser_claim` la chiude dopo la grazia: lo sfratto e la raccolta
+ * degli orfani dicono la stessa cosa. Il registro non ha falsi negativi, che
+ * chiuderebbero sotto gli occhi una pane aperta, né falsi positivi, che
+ * terrebbero in vita una webview già morta.
  *
  * Solo su Tauri. Fuori dal guscio nativo non esistono webview figlie da
  * rivendicare, e `browser_claim` non esiste.

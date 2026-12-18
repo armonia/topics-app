@@ -79,9 +79,10 @@ export interface ResidencyDecision {
  * comportamento di prima (tutto ciò che è stato visitato resta montato).
  */
 export const RESIDENCY_BUDGET: Readonly<Record<ResidencyClass, number>> = {
-  // `native` = a pane that owns a WKWebView. The count stays infinite: only
-  // the memory rule in `computeResident` lets one go (B11, IDLE native pane
-  // under sustained swap). The old finite cap was tuned when wry kept the view.
+  // `native` = a pane that owns a WKWebView. It has a finite count cap again
+  // (see the end of this note) next to the memory rule in `computeResident`
+  // (B11, IDLE native pane under sustained swap). The old finite cap was
+  // dropped when wry kept the view alive on close.
   //
   // COM'ERA. wry non distrugge la webview quando la chiudi. In `wry-0.55.1`,
   // `impl Drop for InnerWebView` chiama `self.webview.retain()`: INCREMENTA il
@@ -112,7 +113,16 @@ export const RESIDENCY_BUDGET: Readonly<Record<ResidencyClass, number>> = {
   // Una pane browser nascosta non e' comunque a costo pieno: il guscio le
   // consegna `isVisible=false` e `useTauriBrowser` spegne la WKWebView
   // (`setNativeVisible(false)`), quindi smette di comporre e di ridisegnare.
-  native: Infinity,
+  //
+  // A COUNT CAP AFTER ALL (card 7a61541d). The time rule alone let every pane
+  // the user cycled through inside ten minutes stay alive, and a hidden
+  // WKWebView still keeps its WebContent process and its heap: measured on
+  // 18/12, 16 WebKit processes and 6.2 GB, one pane alone 446 -> 1031 MB in
+  // five minutes. Beyond `NATIVE_HIDDEN_CAP` hidden panes the least recently
+  // seen are unloaded (`browser_close` frees the process, see above) and a pane
+  // that becomes visible again is admitted at once and reloads its page. The
+  // user's switch (`evictIdleNative`) still turns every native eviction off.
+  native: 4,
   heavy: 3,
   light: 12,
 };
@@ -135,6 +145,8 @@ export const NATIVE_IDLE_EVICT_MS = 600_000;
  * on a machine with free RAM, so they piled up (card 782b0aa8).
  */
 export const NATIVE_IDLE_KEEP = 2;
+/** Hidden browser panes kept loaded at most, idle or not (`RESIDENCY_BUDGET.native`). */
+export const NATIVE_HIDDEN_CAP = RESIDENCY_BUDGET.native;
 
 /** Possiede una WKWebView. */
 const NATIVE_TYPES = new Set<string>(['browser']);
@@ -240,7 +252,8 @@ export function computeResident(input: ResidencyInput): ResidencyDecision {
   contested.sort((a, b) => (b.touched - a.touched) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
   const left: Record<ResidencyClass, number> = {
-    native: budget.native,
+    // The switch off means "keep my browser panes": no count cap either.
+    native: evictIdleNative ? budget.native : Infinity,
     heavy: budget.heavy,
     light: budget.light,
   };
@@ -251,6 +264,8 @@ export function computeResident(input: ResidencyInput): ResidencyDecision {
       resident.add(c.key);
     } else {
       evicted.add(c.key);
+      // Over the native cap the pane goes for its process: it says so on return.
+      if (c.cls === 'native') memoryEvicted.add(c.key);
     }
   }
 
