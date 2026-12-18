@@ -66,10 +66,15 @@ pub(crate) fn rect_intersects_any(rect: (f64, f64, f64, f64), monitors: &[(f64, 
 /// the last recomposition already painted (the +1px bounce never changes the
 /// layout), allows at most one recomposition per `COOLDOWN`, and only a
 /// recomposition that actually runs writes a line.
-pub(crate) fn recompose_main_window(app: &tauri::AppHandle, why: &str) {
+///
+/// A wake is never an echo (the bounce moves a window, it does not wake the
+/// machine), so it skips the echo rule: a sleep shorter than the cooldown still
+/// gets its repaint, at the latest when the cooldown ends.
+pub(crate) fn recompose_main_window(app: &tauri::AppHandle, notice: Notice) {
+    let why = notice.label();
     let layout = screen_layout_fingerprint(app);
     let now = gate_now_ms();
-    let verdict = lock_gate().on_notification(now, layout);
+    let verdict = lock_gate().on_notification(now, layout, notice);
     let GateVerdict::Schedule { at_ms } = verdict else { return };
     let app2 = app.clone();
     let why = why.to_string();
@@ -102,6 +107,25 @@ const MAX_WAIT_MS: u64 = 5_000;
 /// notification that finds the same screen layout is an echo and is dropped.
 /// A minute keeps even a loop the gate cannot see under two log lines a minute.
 pub(crate) const COOLDOWN_MS: u64 = 60_000;
+
+/// Which AppKit notification asked for the recomposition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Notice {
+    /// `NSApplicationDidChangeScreenParameters`: the +1px bounce can echo it.
+    Screen,
+    /// `NSWorkspaceDidWake`: nothing the shell does can echo it.
+    Wake,
+}
+
+impl Notice {
+    /// The log label; both keep the `display/wake` prefix the log is grepped by.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Notice::Screen => "display/wake (screen)",
+            Notice::Wake => "display/wake (wake)",
+        }
+    }
+}
 
 /// What `on_notification` asks the caller to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -160,9 +184,9 @@ impl RecomposeGate {
             .filter(|&(at, _)| now_ms >= at && now_ms < at + COOLDOWN_MS)
     }
 
-    pub(crate) fn on_notification(&mut self, now_ms: u64, layout: u64) -> GateVerdict {
+    pub(crate) fn on_notification(&mut self, now_ms: u64, layout: u64, notice: Notice) -> GateVerdict {
         if let Some((_, painted)) = self.cooling(now_ms) {
-            if layout == painted {
+            if layout == painted && notice == Notice::Screen {
                 self.suppressed += 1;
                 return GateVerdict::Suppressed;
             }
@@ -364,7 +388,7 @@ mod tests {
             }
             let (at, layout) = events[i];
             i += 1;
-            if let GateVerdict::Schedule { at_ms } = gate.on_notification(at, layout) {
+            if let GateVerdict::Schedule { at_ms } = gate.on_notification(at, layout, Notice::Screen) {
                 assert!(timer.is_none(), "a second timer while one is pending");
                 timer = Some(at_ms);
             }
@@ -404,10 +428,10 @@ mod tests {
     #[test]
     fn an_echo_is_suppressed_without_a_timer() {
         let mut g = RecomposeGate::new();
-        let GateVerdict::Schedule { at_ms } = g.on_notification(0, LAYOUT) else { panic!() };
+        let GateVerdict::Schedule { at_ms } = g.on_notification(0, LAYOUT, Notice::Screen) else { panic!() };
         assert!(matches!(g.fire(at_ms), FireVerdict::Recompose { coalesced: 1, suppressed: 0 }));
-        assert_eq!(g.on_notification(at_ms + 1, LAYOUT), GateVerdict::Suppressed);
-        assert_eq!(g.on_notification(at_ms + 121, LAYOUT), GateVerdict::Suppressed);
+        assert_eq!(g.on_notification(at_ms + 1, LAYOUT, Notice::Screen), GateVerdict::Suppressed);
+        assert_eq!(g.on_notification(at_ms + 121, LAYOUT, Notice::Screen), GateVerdict::Suppressed);
     }
 
     /// A real display change (different layout) right after a recomposition is
@@ -415,9 +439,9 @@ mod tests {
     #[test]
     fn a_new_layout_inside_the_cooldown_is_scheduled_after_it() {
         let mut g = RecomposeGate::new();
-        let GateVerdict::Schedule { at_ms } = g.on_notification(0, LAYOUT) else { panic!() };
+        let GateVerdict::Schedule { at_ms } = g.on_notification(0, LAYOUT, Notice::Screen) else { panic!() };
         assert!(matches!(g.fire(at_ms), FireVerdict::Recompose { .. }));
-        let GateVerdict::Schedule { at_ms: next } = g.on_notification(at_ms + 5_000, LAYOUT + 1) else {
+        let GateVerdict::Schedule { at_ms: next } = g.on_notification(at_ms + 5_000, LAYOUT + 1, Notice::Screen) else {
             panic!("a new layout must be scheduled")
         };
         assert_eq!(next, at_ms + COOLDOWN_MS);
@@ -444,13 +468,27 @@ mod tests {
         assert_eq!(runs.len(), 2);
     }
 
+    /// A wake 30 s after a recomposition, same screens: not an echo, so it is
+    /// scheduled (when the cooldown ends) instead of being dropped.
+    #[test]
+    fn a_wake_inside_the_cooldown_is_not_an_echo() {
+        let mut g = RecomposeGate::new();
+        let GateVerdict::Schedule { at_ms } = g.on_notification(0, LAYOUT, Notice::Screen) else { panic!() };
+        assert!(matches!(g.fire(at_ms), FireVerdict::Recompose { .. }));
+        let GateVerdict::Schedule { at_ms: next } = g.on_notification(at_ms + 30_000, LAYOUT, Notice::Wake) else {
+            panic!("a wake must be scheduled")
+        };
+        assert_eq!(next, at_ms + COOLDOWN_MS);
+        assert!(matches!(g.fire(next), FireVerdict::Recompose { coalesced: 1, .. }));
+    }
+
     /// A wall clock that jumps backwards never suppresses.
     #[test]
     fn a_clock_that_goes_back_does_not_suppress() {
         let mut g = RecomposeGate::new();
-        let GateVerdict::Schedule { at_ms } = g.on_notification(1_000_000, LAYOUT) else { panic!() };
+        let GateVerdict::Schedule { at_ms } = g.on_notification(1_000_000, LAYOUT, Notice::Screen) else { panic!() };
         assert!(matches!(g.fire(at_ms), FireVerdict::Recompose { .. }));
-        assert!(matches!(g.on_notification(10, LAYOUT), GateVerdict::Schedule { .. }));
+        assert!(matches!(g.on_notification(10, LAYOUT, Notice::Screen), GateVerdict::Schedule { .. }));
     }
 
     #[test]
