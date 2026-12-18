@@ -84,9 +84,10 @@ stranded_jobs() {  # <jobs json> <runners json> <now>
 sweep() {
   local runners runs id attempt pr jobs found t
   # Runners first: unreadable, nothing can be judged stranded.
-  runners=$(gh_api GET "/actions/runners?per_page=100") \
-    && jq -e '.runners | type == "array"' <<<"$runners" >/dev/null 2>&1 \
-    || { echo "stranded: runners unreadable, nothing cancelled"; return 0; }
+  if ! runners=$(gh_api GET "/actions/runners?per_page=100") \
+    || ! jq -e '.runners | type == "array"' <<<"$runners" >/dev/null 2>&1; then
+    echo "stranded: runners unreadable, nothing cancelled"; return 0
+  fi
   complete "$runners" runners || { echo "stranded: runners list partial, nothing cancelled"; return 0; }
   runs=$(active_runs) || { echo "stranded: runs unreadable, nothing cancelled"; return 0; }
   [ -n "$runs" ] || { echo "stranded: no active merge group run"; return 0; }

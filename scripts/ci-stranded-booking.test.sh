@@ -139,6 +139,7 @@ ok "DRY_RUN=1 -> logged, not cancelled" \
   "$(DRY_RUN=1 sweep "$tmp/stranded.json" "$tmp/j12.json")$(grep -c 'would be cancelled' "$tmp/out")" "1"
 
 # Mutation: without the STRANDED_MIN threshold, (c) must go red.
+# shellcheck disable=SC2016 # the jq expression is matched literally, not expanded
 sed 's/| select(\$now - \$t >= \$min \* 60)//' "$here/ci-stranded-booking.sh" > "$tmp/mut-min.sh"
 if cmp -s "$here/ci-stranded-booking.sh" "$tmp/mut-min.sh"; then echo "FAIL mutation (no threshold) did not apply"; fail=1
 elif [ "$(sweep "$tmp/stranded.json" "$tmp/j3.json" "$tmp/mut-min.sh")" = "" ]; then echo "FAIL mutation (no threshold) survived (c)"; fail=1
@@ -151,6 +152,7 @@ elif [ "$(sweep "$tmp/otherbusy.json" "$tmp/j12.json" "$tmp/mut-busy.sh")" = "$C
 else echo "ok   mutation (busy is free) is caught"; fi
 
 # Mutation: the partial-list guard removed, the partial runners case must go red.
+# shellcheck disable=SC2016 # the shell line is matched literally, not expanded
 sed '/complete "\$runners" runners/d' "$here/ci-stranded-booking.sh" > "$tmp/mut-partial.sh"
 if cmp -s "$here/ci-stranded-booking.sh" "$tmp/mut-partial.sh"; then echo "FAIL mutation (partial is whole) did not apply"; fail=1
 elif [ "$(sweep "$tmp/partial.json" "$tmp/j12.json" "$tmp/mut-partial.sh")" = "" ]; then echo "FAIL mutation (partial is whole) survived"; fail=1
