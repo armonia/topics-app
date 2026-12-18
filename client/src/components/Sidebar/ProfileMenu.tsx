@@ -36,6 +36,15 @@
  * the forms too, in wider levels (`FormLevel`), and there is no Settings
  * window behind a last row any more (USERMENU-06).
  *
+ * ── THE GROUPS, BY WHAT YOU OPEN THE MENU FOR (18/12) ──────────────────────
+ * Account and plan; the people; how the window looks and what it shows; the
+ * system (the System page with its problem count, performance and agents, the
+ * devices and the agents' tools); then the app itself (first-run setup,
+ * support, the version, last). «Sistema» was a row of its own above the card
+ * and a second «Sistema» in here that opened the performance: one door now,
+ * and the level beside it is named for what it holds. The phone's sheet keeps
+ * its own order (`IdentityMenuItems`), from the same pieces.
+ *
  * ── AND THE MENU DOES NOT REPEAT THE CARD ───────────────────────────────────
  * The card that opens it already says your name and what the machine is
  * spending. The menu says the things the card cannot: the address you are
@@ -47,7 +56,8 @@ import { MenuWidthProvider } from '../Shared/SubmenuItem';
 import { PresencePopover } from './PresencePopover';
 import { TopicsMenuItems, type TopicsMenuItemsProps } from './TopicsMenuItems';
 import { SidebarSystemMenu } from './SidebarSystemMenu';
-import { IdentityMenuItems } from './IdentityMenuItems';
+import { AccountHeader, FirstRunRow, MachineRows, PeopleRows, PlanRows, SupportRow } from './IdentityMenuItems';
+import { SystemMenuItem } from './SystemMenuItem';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';
 import type { WorkSignal } from './workSignals';
 import type { UserMenuLevel } from '@/lib/openUserMenu';
@@ -141,7 +151,11 @@ export function ProfileMenu({
       <ConfirmInsidePopoverContext.Provider value={true}>
       <MenuWidthProvider width={width}>
       <div className="max-h-[min(70vh,560px)] overflow-y-auto">
-        <IdentityMenuItems data={identity} width={width} onClose={onClose} openLevel={openLevel} />
+        <AccountHeader data={identity} onClose={onClose} />
+        <PlanRows onClose={onClose} openLevel={openLevel} />
+
+        <div className="border-t border-app-border" />
+        <PeopleRows data={identity} width={width} onClose={onClose} />
 
         <div className="border-t border-app-border" />
         <TopicsMenuItems
@@ -157,6 +171,15 @@ export function ProfileMenu({
           openLevel={openLevel}
           onNavigate={onClose}
           onOpenChangelog={(version) => { onClose(); commands.onOpenChangelog(version); }}
+          leading={<SystemMenuItem onNavigate={onClose} />}
+          beforeVersion={(
+            <>
+              <MachineRows data={identity} width={width} onClose={onClose} openLevel={openLevel} />
+              <div className="border-t border-app-border" />
+              <FirstRunRow onClose={onClose} />
+              <SupportRow onClose={onClose} />
+            </>
+          )}
         />
       </div>
       </MenuWidthProvider>
