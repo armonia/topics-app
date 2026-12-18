@@ -93,6 +93,8 @@ ok "(a) queued 12 min on pn-X, no runner of pn-X online and free -> run cancelle
   "$(sweep "$tmp/stranded.json" "$tmp/j12.json")" "$CANCEL"
 ok "    ... and the log says which job, which label, how long" \
   "$(grep -c 'e2e (1) queued 12 min on pn-50354478819-1' "$tmp/out")" "1"
+ok "    ... and names the PR to put back in the queue" \
+  "$(grep -c 'run 50354478819 (PR #4095) cancelled' "$tmp/out")" "2"
 
 # (b) A runner carrying pn-X is online and free: it will take the job, no action.
 runners "$tmp/free.json" \

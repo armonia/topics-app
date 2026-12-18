@@ -45,13 +45,15 @@ now() { date +%s; }
 
 jobs_api() { gh_api "$1" "$2" "${JOBS_TOKEN:-$GH_TOKEN}"; }
 
-# The active merge group runs, one "<id> <attempt>" per line. A run with a job waiting on a
+# The active merge group runs, one "<id> <attempt> <pr>" per line (<pr> is cut out of the
+# gh-readonly-queue/<base>/pr-<n>-<sha> ref, "?" when absent). A run with a job waiting on a
 # runner is `in_progress` once any job started, `queued` before: both are read.
 active_runs() {
   local st page
   for st in queued in_progress; do
     page=$(jobs_api GET "/actions/runs?event=merge_group&status=$st&per_page=100") || return 1
-    jq -r '.workflow_runs[]? | "\(.id) \(.run_attempt // 1)"' <<<"$page" || return 1
+    jq -r '.workflow_runs[]?
+      | "\(.id) \(.run_attempt // 1) \((.head_branch // "") | capture("/pr-(?<n>[0-9]+)-").n // "?")"' <<<"$page" || return 1
   done
 }
 
@@ -80,7 +82,7 @@ stranded_jobs() {  # <jobs json> <runners json> <now>
 }
 
 sweep() {
-  local runners runs id attempt jobs found t
+  local runners runs id attempt pr jobs found t
   # Runners first: unreadable, nothing can be judged stranded.
   runners=$(gh_api GET "/actions/runners?per_page=100") \
     && jq -e '.runners | type == "array"' <<<"$runners" >/dev/null 2>&1 \
@@ -89,7 +91,7 @@ sweep() {
   runs=$(active_runs) || { echo "stranded: runs unreadable, nothing cancelled"; return 0; }
   [ -n "$runs" ] || { echo "stranded: no active merge group run"; return 0; }
   t=$(now)
-  while read -r id attempt; do
+  while read -r id attempt pr; do
     [ -n "$id" ] || continue
     jobs=$(jobs_api GET "/actions/runs/$id/attempts/$attempt/jobs?per_page=100") \
       || { echo "stranded: jobs of run $id unreadable, skipped"; continue; }
@@ -101,7 +103,10 @@ sweep() {
     done <<<"$found"
     if [ -n "${DRY_RUN:-}" ]; then echo "stranded: run $id would be cancelled (DRY_RUN)"; continue; fi
     if jobs_api POST "/actions/runs/$id/cancel" >/dev/null; then
-      echo "stranded: run $id cancelled, the queue builds the group again with a fresh lane"
+      # A cancelled required check may drop the PR from the queue instead of a rebuild of the
+      # group (ci-rerun-starved.sh): the log names the PR to put back.
+      echo "::warning title=merge group cancelled::run $id (PR #$pr) cancelled: stranded on a booking. If PR #$pr left the merge queue, put it back."
+      echo "stranded: run $id (PR #$pr) cancelled, the queue builds the group again with a fresh lane"
     else
       echo "stranded: cancel of run $id failed"
     fi
