@@ -10,7 +10,7 @@
  * parent topic's override because the child was created with no topic.
  */
 import type { AgentProfile } from "./agent-profiles";
-import { SUBAGENT_MODELS, SUBAGENT_EFFORTS } from "../../shared/subagent-models";
+import { SUBAGENT_MODELS, SUBAGENT_EFFORTS, PLAIN_SUBAGENT_MODEL } from "../../shared/subagent-models";
 
 export { SUBAGENT_MODELS, SUBAGENT_EFFORTS };
 
@@ -175,7 +175,8 @@ export function resolveSubagentLaunch(input: {
     // A bare spawn (no model, no profile) used to inherit the parent's model,
     // so an Opus parent fanned out Opus children. Cheap by default: Opus only
     // when asked for in words (model "opus" or "inherit"), never the [1m] variant.
-    model = MECHANICAL_DEFAULT_MODEL;
+    // The concrete id, not the CLI alias: price and context window are read from it.
+    model = PLAIN_SUBAGENT_MODEL;
     modelSource = "plain";
   } else if (isMechanicalAgentType(agentType) && isClaudeModel(parent.model)) {
     // An explicit "inherit" on a mechanical role counts as the default: models

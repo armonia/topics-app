@@ -31,8 +31,8 @@ describe("resolveSubagentLaunch", () => {
   test("without model or agent_type the child starts on plain sonnet, never [1m]", () => {
     for (const parentModel of ["claude-opus-5-5", "claude-opus-5-5[1m]", "claude-sonnet-5-5[1m]"]) {
       const l = launch({}, { model: parentModel, effort: "xhigh" });
-      expect(l).toMatchObject({ model: "sonnet", modelSource: "plain" });
-      expect(l.args.slice(0, 2)).toEqual(["--model", "sonnet"]);
+      expect(l).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
+      expect(l.args.slice(0, 2)).toEqual(["--model", "claude-sonnet-5-5"]);
     }
   });
 
