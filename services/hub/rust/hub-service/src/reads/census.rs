@@ -403,10 +403,6 @@ pub fn build(input: &Value) -> Value {
             if let Some(&si) = script_by_pid.get(&row.pid) {
                 return Some(Head { kind: "lavoro", key: format!("topics:{}", scripts[si].process_id), row: r, script: Some(si), ..Default::default() });
             }
-            if p.is_some_and(|p| alive[p].command.contains("mcp-hot-gateway")) {
-                let n = mcp_name(c);
-                return Some(Head { kind: "mcp", key: format!("mcp:{n}"), row: r, mcp: Some(n), ..Default::default() });
-            }
             if let Some(ak) = agent_kind(c) {
                 let via = p.is_some_and(|p| alive[p].command.contains("ai-bridge"));
                 let job = (ak == "claude-print" && !via) || ak == "codex-exec" || ak == "muse-job";

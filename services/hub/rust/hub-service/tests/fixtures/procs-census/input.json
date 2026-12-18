@@ -870,36 +870,6 @@
    "resp": 514
   },
   {
-   "pid": 600,
-   "ppid": 1,
-   "command": "node /Users/tester/.claude/jarvis/mcp-hot-gateway/index.mjs",
-   "user": "tester",
-   "etime": "05:00",
-   "stat": "S",
-   "fpMB": 100,
-   "resp": 600
-  },
-  {
-   "pid": 601,
-   "ppid": 600,
-   "command": "node /x/wigolo/dist/index.js",
-   "user": "tester",
-   "etime": "05:00",
-   "stat": "S",
-   "fpMB": 500,
-   "resp": 601
-  },
-  {
-   "pid": 602,
-   "ppid": 600,
-   "command": "uvx mcp-server-airbnb",
-   "user": "tester",
-   "etime": "05:00",
-   "stat": "S",
-   "fpMB": 60,
-   "resp": 602
-  },
-  {
    "pid": 2000,
    "ppid": 61434,
    "command": "(sh)",
@@ -959,11 +929,6 @@
   {
    "label": "com.jarvis.channels",
    "pid": 500,
-   "keepAlive": true
-  },
-  {
-   "label": "com.jarvis.mcp-gateway",
-   "pid": 600,
    "keepAlive": true
   }
  ],
@@ -1080,9 +1045,5 @@
  "awHours": {
   "Beeper": 25.9,
   "Topics": 40
- },
- "mcpCalls": {
-  "wigolo": 13,
-  "airbnb": 0
  }
 }

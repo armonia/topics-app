@@ -108,6 +108,19 @@ pub fn permanent_node(pool: &Path) -> Option<(String, String, PathBuf)> {
     Some((s["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("nodo fisso").to_string(), ip.clone(), pool.join("known").join(format!("{ip}-{id}"))))
 }
 
+/// A master that died leaves its socket behind. With the file still there, `ControlMaster=yes` gives up multiplexing
+/// and `-fN` keeps a plain connection alive forever: one leaked ssh per read (1600 on 08/12, 1.6 GB).
+/// A socket that refuses connections is dead, so it goes before a new master is started.
+fn clear_dead_sockets(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if e.file_name().to_string_lossy().starts_with("pn-") && std::os::unix::net::UnixStream::connect(&p).is_err() {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+}
+
 pub struct Node {
     pub pool: PathBuf,
     pub key: PathBuf,
@@ -153,6 +166,7 @@ impl Node {
             return;
         }
         let _ = std::fs::create_dir_all(&self.socket_dir);
+        clear_dead_sockets(&self.socket_dir);
         let mut a = self.base_args(known);
         a.extend(["-o".into(), "ControlMaster=yes".into(), "-o".into(), "ControlPersist=600".into(), "-fN".into(), target]);
         let _ = tokio::task::spawn_blocking(move || {
@@ -505,6 +519,20 @@ pub fn machine(h: Option<&Value>, jobs: &[Value], runs: &[Value], cancelled: &Ha
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dead_socket_goes_live_one_stays() {
+        let d = std::env::temp_dir().join(format!("pn-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let live = std::os::unix::net::UnixListener::bind(d.join("pn-live")).unwrap();
+        drop(std::os::unix::net::UnixListener::bind(d.join("pn-dead")).unwrap());
+        std::fs::write(d.join("other"), "x").unwrap();
+        clear_dead_sockets(&d);
+        assert!(d.join("pn-live").exists() && d.join("other").exists() && !d.join("pn-dead").exists());
+        drop(live);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     const PROBE: &str = "cpu  100 0 100 800 0 0 0 0 0 0\ncpu  200 0 200 1600 0 0 0 0 0 0\nT 11 50.5,22 10.0,\nN 4\nMemTotal:       8000000 kB\nMemAvailable:   2000000 kB\nD /dev/sda1 1000000 600000 400000 60% /\nP 11 524288 node args-of-node --x\nP 22 1024 MainThread /usr/bin/bun run app.ts\nP 1 99 systemd init\nP 11 524288 node dup\nA 120 2097152\n";
 

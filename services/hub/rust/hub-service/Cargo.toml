@@ -16,8 +16,10 @@ serde = { version = "1", features = ["derive"] }
 libc = "0.2"
 # giorno del dispositivo per lo storico del Mac e il diario
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-# R4: il proxy verso Anthropic (rustls, niente gzip: il corpo passa così com'è) e lo streaming SSE
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+# R4: il proxy verso Anthropic (rustls) e lo streaming SSE
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2"] }
+# request bodies toward Anthropic leave gzipped (should_gzip in sb/proxy.rs): pure-Rust backend, no C build
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 bytes = "1"
 sha2 = "0.10"

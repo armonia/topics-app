@@ -44,8 +44,11 @@ fn rig(name: &str, subscription_only: bool) -> Rig {
 
 impl Rig {
     fn ask(&self) -> (u16, String) {
+        self.ask_path("/v1/messages")
+    }
+    fn ask_path(&self, path: &str) -> (u16, String) {
         let body = r#"{"model":"m","messages":[{"role":"user","content":"x"}],"max_tokens":8}"#;
-        let r = http(self.port, "POST", "/v1/messages", Some(body), 30).unwrap();
+        let r = http(self.port, "POST", path, Some(body), 30).unwrap();
         (r.status, r.body)
     }
     /// Every request the fake upstream saw that carried an x-api-key.
@@ -94,4 +97,16 @@ fn control_without_the_flag_the_same_scenario_is_served_by_the_key() {
     }
     assert_eq!(last.0, 200, "senza il flag la chiave risponde: {} {}", last.0, last.1);
     assert!(r.key_calls() >= 1, "il controllo vede la chiave arrivare all'upstream");
+}
+
+#[test]
+fn unversioned_messages_path_is_served_like_v1_messages() {
+    // jcode takes the base URL without /v1 and posts to /messages: it used to get an empty 404
+    let r = rig("unversioned", false);
+    let mut last = (0, String::new());
+    for _ in 0..4 {
+        last = r.ask_path("/messages");
+    }
+    assert_eq!(last.0, 200, "/messages must reach the same route as /v1/messages: {} {}", last.0, last.1);
+    assert!(r.key_calls() >= 1, "the request reached the upstream");
 }

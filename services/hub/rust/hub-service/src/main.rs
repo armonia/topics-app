@@ -168,9 +168,21 @@ fn take_lock(state: &PathBuf) -> Result<PathBuf, String> {
     Err("blocco dello stato non preso".into())
 }
 
+/// Clients that take the base URL without `/v1` (the jcode binary) call `/messages`: the Messages API lives at
+/// `/v1/messages`, so the unversioned path is rewritten before routing. Anything else passes untouched.
+fn with_api_version(url: String) -> String {
+    let path = url.split('?').next().unwrap_or("");
+    if path == "/messages" || path.starts_with("/messages/") {
+        format!("/v1{url}")
+    } else {
+        url
+    }
+}
+
 async fn proxy_role(State(sb): State<Arc<Sb>>, req: axum::extract::Request) -> Response {
     let (parts, body) = req.into_parts();
     let url = parts.uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
+    let url = with_api_version(url);
     closing(sb.handle_proxy(parts.method, url, parts.headers, body).await)
 }
 

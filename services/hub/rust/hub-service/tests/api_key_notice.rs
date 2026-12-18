@@ -111,10 +111,8 @@ fn rig(name: &str, window_ms: Option<u64>) -> Rig {
     }
     let s = Proc(cmd.spawn().unwrap());
     wait_up(port);
-    // The first request teaches the service that the account is limited; the key serves from then on.
-    let _ = post_messages(port);
-    std::thread::sleep(Duration::from_millis(400));
-    seen.lock().unwrap().clear();
+    // No priming request: the first one finds the account limited and the key serves it in the same call,
+    // so priming would already spend the notice window.
     Rig { port, seen, fail, tmp, _procs: vec![f, s] }
 }
 

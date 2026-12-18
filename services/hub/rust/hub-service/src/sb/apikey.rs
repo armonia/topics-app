@@ -6,7 +6,7 @@
 //! so every session and sub-agent stopped dead on it until a person typed "resume" (cards d65fdf70, 072acb1b).
 //! The accounts are `api-accounts.json`; the secrets stay in the Keychain (`cred::api_key`).
 use super::Sb;
-use super::proxy::HeaderVec;
+use super::proxy::{CLAUDE_CODE_SYSTEM_PROMPT, HeaderVec, TOPICS_CWD_HEADER};
 use axum::body::Body;
 use axum::http::Response;
 use bytes::Bytes;
@@ -27,12 +27,29 @@ pub fn is_api_route(url: &str) -> bool {
     p == "/v1/messages" || p == "/v1/messages/count_tokens"
 }
 
-/// buildApiHeaders: no OAuth, the key in x-api-key, the oauth- betas dropped.
+/// User-agent del motore di Topics quando esce su una chiave API.
+pub const TOPICS_ENGINE_UA: &str = "topics-engine/1.0";
+const CLAUDE_CODE_BETA: &str = "claude-code-20250219";
+
+/// Il motore di Topics si annuncia con `x-topics-cwd`; la vera CLI Claude Code quell'header non lo manda.
+pub fn is_topics_engine(orig: &HeaderVec) -> bool {
+    orig.iter().any(|(k, _)| k == TOPICS_CWD_HEADER)
+}
+
+/// buildApiHeaders: no OAuth, the key in x-api-key, the oauth- betas dropped. `x-topics-cwd` non esce mai.
+/// Per il motore di Topics anche UA e beta di Claude Code spariscono: i crediti promozionali coprono API e Agent
+/// SDK ma non Claude Code, e con quell'identità la chiave risponde "credit balance is too low" (misurato l'8/12).
+/// La vera CLI resta identica: non la mascheriamo.
 pub fn api_headers(orig: &HeaderVec, a: &ApiAccount, key: &str) -> HeaderVec {
-    let mut h: HeaderVec = orig.iter().filter(|(k, _)| !matches!(k.as_str(), "authorization" | "x-api-key" | "anthropic-workspace-id" | "host" | "content-length")).cloned().collect();
+    let topics = is_topics_engine(orig);
+    let mut h: HeaderVec = orig.iter().filter(|(k, _)| !matches!(k.as_str(), "authorization" | "x-api-key" | "anthropic-workspace-id" | "host" | "content-length" | TOPICS_CWD_HEADER)).cloned().collect();
     h.retain(|(k, _)| k != "anthropic-beta");
+    if topics {
+        h.retain(|(k, _)| k != "user-agent");
+        h.push(("user-agent".into(), TOPICS_ENGINE_UA.into()));
+    }
     if let Some((_, b)) = orig.iter().find(|(k, _)| k == "anthropic-beta") {
-        let kept: Vec<&str> = b.split(',').map(|x| x.trim()).filter(|x| !x.is_empty() && !x.starts_with("oauth-")).collect();
+        let kept: Vec<&str> = b.split(',').map(|x| x.trim()).filter(|x| !(x.is_empty() || x.starts_with("oauth-") || (topics && *x == CLAUDE_CODE_BETA))).collect();
         if !kept.is_empty() {
             h.push(("anthropic-beta".into(), kept.join(",")));
         }
@@ -42,6 +59,80 @@ pub fn api_headers(orig: &HeaderVec, a: &ApiAccount, key: &str) -> HeaderVec {
         h.push(("anthropic-workspace-id".into(), w.clone()));
     }
     h
+}
+
+/// Il corpo per la chiave API: per il motore di Topics toglie l'identità Claude Code dal system (blocco a sé, o
+/// prefisso di un testo); per chiunque altro, o se il corpo non è JSON, resta byte per byte com'era.
+pub fn api_body(orig: &HeaderVec, body: &Bytes) -> Bytes {
+    if !is_topics_engine(orig) {
+        return body.clone();
+    }
+    let Ok(Value::Object(mut parsed)) = serde_json::from_slice::<Value>(body) else { return body.clone() };
+    let changed = match parsed.get_mut("system") {
+        Some(Value::String(s)) => strip_identity_text(s),
+        Some(Value::Array(blocks)) => {
+            let before = blocks.len();
+            blocks.retain(|b| b.get("text").and_then(|t| t.as_str()) != Some(CLAUDE_CODE_SYSTEM_PROMPT));
+            let mut changed = blocks.len() != before;
+            for b in blocks.iter_mut() {
+                if let Some(Value::String(t)) = b.get_mut("text") {
+                    changed |= strip_identity_text(t);
+                }
+            }
+            changed
+        }
+        _ => false,
+    };
+    // Le firme dei blocchi thinking sono legate all'organizzazione che li ha generati: passando da una chiave
+    // all'altra (o dall'abbonamento alla chiave) la storia di una chat ha blocchi "bound to a different
+    // conversation" e l'API rifiuta tutto (09/12). Con drop_block l'API scarta quei blocchi e va avanti.
+    let changed = changed | allow_thinking_drop(&mut parsed);
+    if !changed {
+        return body.clone();
+    }
+    if parsed.get("system").is_some_and(|s| s.as_str() == Some("") || s.as_array().is_some_and(|a| a.is_empty())) {
+        parsed.remove("system");
+    }
+    Bytes::from(serde_json::to_vec(&Value::Object(parsed)).unwrap_or_default())
+}
+
+/// Beta che abilita `thinking.block_binding` (documentazione Anthropic, «bound to a different conversation»).
+pub const THINKING_BINDING_BETA: &str = "thinking-binding-controls-2026-08-01";
+
+/// Mette `block_binding.prefix_mismatch_behavior = drop_block` dentro `thinking`, se c'è un thinking attivo.
+fn allow_thinking_drop(parsed: &mut serde_json::Map<String, Value>) -> bool {
+    let Some(Value::Object(t)) = parsed.get_mut("thinking") else { return false };
+    if t.get("type").and_then(|x| x.as_str()) == Some("disabled") {
+        return false;
+    }
+    t.insert("block_binding".into(), serde_json::json!({"prefix_mismatch_behavior": "drop_block"}));
+    true
+}
+
+/// Il corpo che `api_body` produce ha bisogno della beta di thinking binding?
+pub fn needs_binding_beta(body: &Bytes) -> bool {
+    serde_json::from_slice::<Value>(body).ok().and_then(|v| v.get("thinking")?.get("block_binding").cloned()).is_some()
+}
+
+/// La richiesta si presenta come Claude Code (user-agent della CLI, beta claude-code o identità nel system)?
+fn looks_like_claude_code(h: &HeaderVec, body: &Bytes) -> bool {
+    let get = |k: &str| h.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str()).unwrap_or("");
+    if get("user-agent").starts_with("claude-cli") || get("anthropic-beta").split(',').any(|x| x.trim() == CLAUDE_CODE_BETA) {
+        return true;
+    }
+    let Ok(v) = serde_json::from_slice::<Value>(body) else { return false };
+    match v.get("system") {
+        Some(Value::String(s)) => s.starts_with(CLAUDE_CODE_SYSTEM_PROMPT),
+        Some(Value::Array(a)) => a.iter().any(|b| b.get("text").and_then(|t| t.as_str()).is_some_and(|t| t.starts_with(CLAUDE_CODE_SYSTEM_PROMPT))),
+        _ => false,
+    }
+}
+
+/// Toglie l'identità quando apre il testo, con lo spazio che la separava dal resto.
+fn strip_identity_text(t: &mut String) -> bool {
+    let Some(rest) = t.strip_prefix(CLAUDE_CODE_SYSTEM_PROMPT) else { return false };
+    *t = rest.trim_start().to_string();
+    true
 }
 
 fn eligibility_error(status: u16, body: &str) -> bool {
@@ -184,14 +275,28 @@ impl Sb {
         if cands.is_empty() {
             return None;
         }
+        // Una richiesta della vera CLI Claude Code sui crediti promozionali viene sempre rifiutata («credit
+        // balance is too low»), e quel rifiuto metteva a riposo la chiave per 30 minuti anche per tutti gli
+        // altri: il 09/12 alle 03:00 una card su claude-code ha spento le due chiavi buone. Non si prova nemmeno.
+        if !is_topics_engine(headers) && looks_like_claude_code(headers, body) {
+            return None;
+        }
         cands.sort_by(|a, b| b.priority.cmp(&a.priority));
         for a in &cands {
             let Some(key) = super::cred::api_key(&self.cfg.state, self.cfg.keychain, &a.service, &a.account) else {
                 self.rest_key(&a.name, "Keychain credential unavailable");
                 continue;
             };
-            let h = api_headers(headers, a, &key);
-            let res = match self.forward_raw(method, url, &h, body).await {
+            let out_body = api_body(headers, body);
+            let mut h = api_headers(headers, a, &key);
+            if needs_binding_beta(&out_body) {
+                match h.iter_mut().find(|(k, _)| k == "anthropic-beta") {
+                    Some((_, v)) if !v.split(',').any(|x| x.trim() == THINKING_BINDING_BETA) => v.push_str(&format!(",{THINKING_BINDING_BETA}")),
+                    Some(_) => {}
+                    None => h.push(("anthropic-beta".into(), THINKING_BINDING_BETA.into())),
+                }
+            }
+            let res = match self.forward_raw(method, url, &h, &out_body).await {
                 Ok(r) => r,
                 Err(e) => {
                     self.log("api-key", &format!("{}: upstream error {e}", a.name));
@@ -239,5 +344,80 @@ mod tests {
         assert!(!is_api_route("/v1/models"));
         assert!(eligibility_error(400, "credit balance too low"));
         assert!(!eligibility_error(400, "messages: field required"));
+    }
+
+    #[test]
+    fn claude_code_cli_is_recognised_jcode_is_not() {
+        let cli: HeaderVec = vec![("user-agent".into(), "claude-cli/2.1.0 (external, cli)".into())];
+        assert!(looks_like_claude_code(&cli, &Bytes::from_static(b"{}")));
+        let jcode: HeaderVec = vec![("user-agent".into(), "jcode/1.4".into())];
+        assert!(!looks_like_claude_code(&jcode, &Bytes::from_static(b"{\"system\":\"altro\"}")));
+        let body = serde_json::json!({"system": [{"type": "text", "text": CLAUDE_CODE_SYSTEM_PROMPT}]}).to_string();
+        assert!(looks_like_claude_code(&jcode, &Bytes::from(body)));
+    }
+
+    fn acct() -> ApiAccount {
+        ApiAccount { name: "k".into(), service: "s".into(), account: "a".into(), workspace_id: Some("wrk".into()), priority: 0, disabled: false }
+    }
+
+    fn cli_headers() -> HeaderVec {
+        vec![("authorization".into(), "Bearer x".into()), ("user-agent".into(), "claude-cli/2.1.0 (external, cli)".into()), ("anthropic-beta".into(), "oauth-2025-04-20,claude-code-20250219,ctx-1".into())]
+    }
+
+    fn topics_headers() -> HeaderVec {
+        let mut h = cli_headers();
+        h.push((TOPICS_CWD_HEADER.into(), "%2Ftmp".into()));
+        h
+    }
+
+    #[test]
+    fn topics_request_loses_claude_code_identity() {
+        let h = api_headers(&topics_headers(), &acct(), "KEY");
+        let get = |k: &str| h.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("user-agent"), Some(TOPICS_ENGINE_UA));
+        assert_eq!(get("anthropic-beta"), Some("ctx-1"));
+        assert_eq!(get("anthropic-workspace-id"), Some("wrk"));
+        assert_eq!(get(TOPICS_CWD_HEADER), None);
+        assert_eq!(h.iter().filter(|(n, _)| n == "user-agent").count(), 1);
+        let body = serde_json::json!({"messages": [], "system": [
+            {"type": "text", "text": CLAUDE_CODE_SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": "altro", "cache_control": {"type": "ephemeral"}}
+        ]});
+        let out: Value = serde_json::from_slice(&api_body(&topics_headers(), &Bytes::from(body.to_string()))).unwrap();
+        assert_eq!(out["system"], serde_json::json!([{"type": "text", "text": "altro", "cache_control": {"type": "ephemeral"}}]));
+        // identità come prefisso di un testo più lungo: va via solo il prefisso
+        let body = serde_json::json!({"messages": [], "system": [{"type": "text", "text": format!("{CLAUDE_CODE_SYSTEM_PROMPT}\n\nResto.")}]});
+        let out: Value = serde_json::from_slice(&api_body(&topics_headers(), &Bytes::from(body.to_string()))).unwrap();
+        assert_eq!(out["system"][0]["text"], "Resto.");
+    }
+
+    #[test]
+    fn cli_request_is_unchanged() {
+        let h = api_headers(&cli_headers(), &acct(), "KEY");
+        let get = |k: &str| h.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("user-agent"), Some("claude-cli/2.1.0 (external, cli)"));
+        assert_eq!(get("anthropic-beta"), Some("claude-code-20250219,ctx-1"));
+        let body = Bytes::from(serde_json::json!({"messages": [], "system": [{"type": "text", "text": CLAUDE_CODE_SYSTEM_PROMPT}]}).to_string());
+        assert_eq!(api_body(&cli_headers(), &body), body);
+    }
+
+    #[test]
+    fn topics_system_as_string() {
+        let body = Bytes::from(serde_json::json!({"messages": [], "system": format!("{CLAUDE_CODE_SYSTEM_PROMPT} Sii breve.")}).to_string());
+        let out: Value = serde_json::from_slice(&api_body(&topics_headers(), &body)).unwrap();
+        assert_eq!(out["system"], "Sii breve.");
+        let body = Bytes::from(serde_json::json!({"messages": [], "system": CLAUDE_CODE_SYSTEM_PROMPT}).to_string());
+        let out: Value = serde_json::from_slice(&api_body(&topics_headers(), &body)).unwrap();
+        assert!(out.get("system").is_none());
+    }
+
+    #[test]
+    fn topics_beta_keeps_the_rest() {
+        let mut orig = topics_headers();
+        orig.retain(|(k, _)| k != "anthropic-beta");
+        orig.push(("anthropic-beta".into(), "claude-code-20250219, interleaved-thinking-2025-05-14, oauth-2025-04-20, context-1m-2025-08-07".into()));
+        let h = api_headers(&orig, &acct(), "KEY");
+        let beta = h.iter().find(|(n, _)| n == "anthropic-beta").map(|(_, v)| v.as_str());
+        assert_eq!(beta, Some("interleaved-thinking-2025-05-14,context-1m-2025-08-07"));
     }
 }

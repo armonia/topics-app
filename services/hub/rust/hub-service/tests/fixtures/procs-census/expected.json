@@ -119,33 +119,6 @@
    "cwd": "/Users/tester/Projects/armonia-site"
   },
   {
-   "id": "mcp:wigolo",
-   "name": "MCP wigolo",
-   "type": "mcp",
-   "owner": {
-    "kind": "gateway",
-    "label": "gateway MCP"
-   },
-   "ageS": 300,
-   "use": {
-    "calls": 13,
-    "clients": 0,
-    "text": "13 chiamate nel log del gateway"
-   },
-   "returns": "torna da solo alla prossima chiamata",
-   "verb": "Parcheggia MCP",
-   "closable": true,
-   "memMB": 500,
-   "gpuPct": null,
-   "netInBps": null,
-   "netOutBps": null,
-   "n": 1,
-   "pids": [
-    601
-   ],
-   "mcp": "wigolo"
-  },
-  {
    "id": "macos",
    "name": "macOS",
    "type": "macos",
@@ -393,33 +366,6 @@
    "gateway": false
   },
   {
-   "id": "launchd:com.jarvis.mcp-gateway",
-   "name": "Gateway MCP",
-   "type": "servizio",
-   "owner": {
-    "kind": "launchd",
-    "label": "com.jarvis.mcp-gateway"
-   },
-   "ageS": 300,
-   "use": {
-    "clients": 0,
-    "text": "nessun client adesso"
-   },
-   "returns": "riparte da solo se si ferma",
-   "verb": "Ferma servizio",
-   "closable": true,
-   "memMB": 100,
-   "gpuPct": null,
-   "netInBps": null,
-   "netOutBps": null,
-   "n": 1,
-   "pids": [
-    600
-   ],
-   "label": "com.jarvis.mcp-gateway",
-   "gateway": false
-  },
-  {
    "id": "dev:322",
    "name": "Server di sviluppo · vite :5173 · darkroom",
    "type": "devserver",
@@ -478,33 +424,6 @@
     "1 connessione attiva",
     "nessun segnale che il padrone sia finito"
    ]
-  },
-  {
-   "id": "mcp:airbnb",
-   "name": "MCP airbnb",
-   "type": "mcp",
-   "owner": {
-    "kind": "gateway",
-    "label": "gateway MCP"
-   },
-   "ageS": 300,
-   "use": {
-    "calls": 0,
-    "clients": 0,
-    "text": "nessuna chiamata nel log del gateway"
-   },
-   "returns": "torna da solo alla prossima chiamata",
-   "verb": "Parcheggia MCP",
-   "closable": true,
-   "memMB": 60,
-   "gpuPct": null,
-   "netInBps": null,
-   "netOutBps": null,
-   "n": 1,
-   "pids": [
-    602
-   ],
-   "mcp": "airbnb"
   },
   {
    "id": "dev:221",
@@ -1151,15 +1070,15 @@
   }
  ],
  "summary": {
-  "processes": 87,
+  "processes": 84,
   "zombies": 5,
-  "units": 39,
-  "memMB": 7109,
+  "units": 36,
+  "memMB": 6449,
   "byType": {
    "servizio": {
-    "n": 3,
-    "procs": 4,
-    "memMB": 1820
+    "n": 2,
+    "procs": 3,
+    "memMB": 1720
    },
    "devserver": {
     "n": 9,
@@ -1175,11 +1094,6 @@
     "n": 2,
     "procs": 4,
     "memMB": 726
-   },
-   "mcp": {
-    "n": 2,
-    "procs": 2,
-    "memMB": 560
    },
    "macos": {
     "n": 1,

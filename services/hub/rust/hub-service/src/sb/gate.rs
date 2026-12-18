@@ -278,3 +278,86 @@ mod tests {
         assert_eq!(s.stats(), (2, 0));
     }
 }
+
+/// Freno verso Anthropic quando la rete non arriva (errore di connessione o timeout).
+/// Senza freno ogni richiesta ritentava dopo 500 ms e i client dopo 1 s: con tanti agenti è una raffica di SYN verso un
+/// solo indirizzo, e l'IDS del router di casa la blocca come «DoS Attack» (09/12/2026, 20:30). Dopo un errore il hub
+/// aspetta 1, 2, 4, 8... fino a 30 s (±25%) e in quella finestra risponde subito 503 senza aprire connessioni; alla
+/// riapertura passa una sola richiesta di prova, le altre aspettano ancora `PROBE_GAP_MS`.
+#[derive(Default)]
+pub struct Upstream {
+    state: Mutex<(u32, f64)>, // (errori di fila, epoch ms fino a cui non si esce)
+}
+
+pub const PROBE_GAP_MS: f64 = 2_000.0;
+const MAX_BACKOFF_MS: f64 = 30_000.0;
+
+impl Upstream {
+    /// None = si può uscire; Some(ms) = freno chiuso, ritentare fra ms.
+    pub fn admit(&self, now: f64) -> Option<f64> {
+        let mut g = self.state.lock().ok()?;
+        let (streak, until) = *g;
+        if now < until {
+            return Some(until - now);
+        }
+        if streak > 0 {
+            // riapertura: questa richiesta fa da prova, le altre restano ferme fino al suo esito o a PROBE_GAP_MS
+            g.1 = now + PROBE_GAP_MS;
+        }
+        None
+    }
+
+    /// Errore di rete: allunga l'attesa. Ritorna (errori di fila, ms di attesa).
+    pub fn failed(&self, now: f64) -> (u32, f64) {
+        let Ok(mut g) = self.state.lock() else { return (0, 0.0) };
+        g.0 = g.0.saturating_add(1);
+        let base = (1_000.0 * 2f64.powi(g.0.min(16) as i32 - 1)).min(MAX_BACKOFF_MS);
+        let wait = base * jitter(now);
+        g.1 = now + wait;
+        (g.0, wait)
+    }
+
+    /// Risposta arrivata (qualunque stato HTTP): la rete c'è, freno aperto. Ritorna gli errori di fila che c'erano.
+    pub fn ok(&self) -> u32 {
+        let Ok(mut g) = self.state.lock() else { return 0 };
+        let had = g.0;
+        *g = (0, 0.0);
+        had
+    }
+
+    pub fn streak(&self) -> u32 {
+        self.state.lock().map(|g| g.0).unwrap_or(0)
+    }
+}
+
+/// Fattore fra 0,75 e 1,25 dai nanosecondi dell'orologio: basta a non far ripartire tutti insieme.
+fn jitter(now: f64) -> f64 {
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(now as u32);
+    0.75 + (n % 1000) as f64 / 2000.0
+}
+
+#[cfg(test)]
+mod upstream_tests {
+    use super::*;
+
+    #[test]
+    fn backoff_grows_caps_and_reopens_with_one_probe() {
+        let u = Upstream::default();
+        assert_eq!(u.admit(0.0), None);
+        let (s1, w1) = u.failed(0.0);
+        assert_eq!(s1, 1);
+        assert!((750.0..=1250.0).contains(&w1));
+        assert!(u.admit(100.0).is_some(), "chiuso subito dopo l'errore");
+        let mut w = 0.0;
+        for _ in 0..10 {
+            w = u.failed(0.0).1;
+        }
+        assert!(w <= MAX_BACKOFF_MS * 1.25 && w >= MAX_BACKOFF_MS * 0.75);
+        // dopo l'attesa passa una sola prova
+        assert_eq!(u.admit(40_000.0), None);
+        assert!(u.admit(40_001.0).is_some(), "la seconda aspetta l'esito della prova");
+        assert_eq!(u.ok(), 11);
+        assert_eq!(u.admit(40_002.0), None);
+        assert_eq!(u.streak(), 0);
+    }
+}

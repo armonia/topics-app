@@ -186,6 +186,8 @@ pub struct Sb {
     pub label_tries: Mutex<HashMap<String, label::Try>>,
     /// Woken when a login is saved without an e-mail, so the lookup does not wait for the next 5-minute round.
     pub label_wake: tokio::sync::Notify,
+    /// Freno verso l'upstream quando la rete non arriva (gate::Upstream).
+    pub upstream: gate::Upstream,
 }
 
 const LOG_BUFFER_MAX: usize = 2000;
@@ -376,9 +378,9 @@ impl Sb {
             dedup_fps: HashMap::new(),
         };
         let log_file = std::fs::OpenOptions::new().create(true).append(true).open(cfg.state.join("switchboard.log")).ok().map(Mutex::new);
-        let http = reqwest::Client::builder().pool_idle_timeout(std::time::Duration::from_secs(30)).build().expect("http client");
+        let http = upstream_client();
         let (log_tx, _) = tokio::sync::broadcast::channel(256);
-        let sb = Arc::new(Sb { cfg, inner: Mutex::new(inner), http, refresh_locks: Mutex::new(HashMap::new()), log_file, balance: Default::default(), serial: Default::default(), log_tx, api_notice_at: Default::default(), api_notice_busy: Default::default(), api_key_rest: Mutex::new(HashMap::new()), label_tries: Mutex::new(HashMap::new()), label_wake: tokio::sync::Notify::new() });
+        let sb = Arc::new(Sb { cfg, inner: Mutex::new(inner), http, refresh_locks: Mutex::new(HashMap::new()), log_file, balance: Default::default(), serial: Default::default(), log_tx, api_notice_at: Default::default(), api_notice_busy: Default::default(), api_key_rest: Mutex::new(HashMap::new()), label_tries: Mutex::new(HashMap::new()), label_wake: tokio::sync::Notify::new(), upstream: Default::default() });
         sb.hydrate();
         sb.inherit();
         sb
@@ -812,4 +814,22 @@ mod tests {
         assert_eq!(s["usageCap5h"], Value::Null);
         assert_eq!(s["usdEur"], json!(0.92));
     }
+}
+
+
+/// The client toward Anthropic. HTTP/2 multiplexes every agent's request on one connection: over HTTP/1 each concurrent
+/// request opened its own TLS connection, and the bursts of new connections are what the home router's IDS blocked as a
+/// "DoS Attack" (card eb410d92, evening of 09/12). The pings and TCP keepalive notice a connection the network dropped
+/// silently within ~30 s, instead of leaving a request waiting for headers until the client gives up.
+pub fn upstream_client() -> reqwest::Client {
+    use std::time::Duration;
+    reqwest::Client::builder()
+        .pool_idle_timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(10))
+        .tcp_keepalive(Duration::from_secs(30))
+        .http2_keep_alive_interval(Duration::from_secs(20))
+        .http2_keep_alive_timeout(Duration::from_secs(10))
+        .http2_keep_alive_while_idle(true)
+        .build()
+        .expect("http client")
 }
