@@ -1,6 +1,6 @@
 # Delta: channel-probes
 
-## ADDED Requirements
+## MODIFIED Requirements
 
 ### Requirement: PROBE-01 — A light probe proves routing and delivery without the model
 
