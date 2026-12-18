@@ -62,6 +62,8 @@ import { join } from "node:path";
 import { isWorktreeJunk, realDirtPaths } from "./worktree-junk";
 import { directorySizeBytes, parseSlimSkip, slimWorktree, type SlimResult } from "./worktree-slim";
 import { findOwnIgnoredFile, type OwnIgnoredResult } from "../lib/own-ignored-file";
+import { defaultRunGit } from "./own-commits";
+import { OWNER_LOCK_PREFIX, lockOwned, lockedByTopics, readLockOffDisk, unlockOwned } from "./worktree-owner";
 
 const HOUR_MS = 3_600_000;
 
@@ -529,6 +531,10 @@ export interface SweepDeps extends FactsContext {
   probeOpenPaths?: () => readonly string[] | null | Promise<readonly string[] | null>;
   /** Called once the folder is cleared for removal and before the last lsof: stops the processes working inside it (only the session-end reap sets it). */
   stopInside?: (names: readonly string[]) => Promise<unknown>;
+  /** The session reap may lift Topics' own lock after checking that its owner is finished. */
+  unlockTopicsLocks?: boolean;
+  /** Last synchronous check before removing the checkout, after the process probe. */
+  beforeRemove?: (entry: WorktreeEntry) => boolean;
   /** Where the off switch is read: default `process.env` and `sweepReportDir()`. */
   env?: NodeJS.ProcessEnv;
   switchDir?: string;
@@ -595,8 +601,12 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
   }
 
   for (const e of entries) {
+    let restoreLock: string | null = null;
     try {
-      const d = decideIdle(await collectIdleFacts(e, deps), deps.now, deps.policy);
+      const lock = e.locked && deps.unlockTopicsLocks ? readLockOffDisk(e.path) : null;
+      const ownedLock = lock && lockedByTopics(lock) ? lock.lockReason : null;
+      const candidate = ownedLock ? { ...e, locked: false } : e;
+      const d = decideIdle(await collectIdleFacts(candidate, deps), deps.now, deps.policy);
       if (d.action === "flag") {
         report.flagged.push({ path: e.path, branch: e.branch });
         log(`flagged ${e.path}: commits not on origin and not in main`);
@@ -610,7 +620,7 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
         // Ask again right before: the git facts first, and lsof LAST, so that nothing slow sits between
         // the answer that clears the folder and the removal (a session may have walked in meanwhile).
         const bytes = await directorySizeBytes(e.path);
-        const again = decideIdle(await collectIdleFacts(e, { ...deps, openPaths: [] }), deps.now, deps.policy);
+        const again = decideIdle(await collectIdleFacts(candidate, { ...deps, openPaths: [] }), deps.now, deps.policy);
         if (again.action !== "remove") {
           if (again.action === "skip") bump(report.skipped, again.reason);
           else if (again.action === "slim" && again.blocked) bump(report.removalBlocked, again.blocked);
@@ -619,10 +629,19 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
         let real = e.path;
         try { real = realpathSync(e.path); } catch { /* listed path only */ }
         if (deps.stopInside) await deps.stopInside([e.path, real]);
+        if (ownedLock) {
+          if (!(await unlockOwned(defaultRunGit, e.repo, e.path, (current) => current.lockReason === ownedLock))) {
+            bump(report.skipped, "locked");
+            continue;
+          }
+          restoreLock = ownedLock;
+        }
         const fresh = await probeOpenPaths();
         if (fresh === null) { bump(report.skipped, "process-probe-failed"); continue; }
         if (openInside(fresh, [e.path, real])) { bump(report.skipped, "open-process"); continue; }
+        if (deps.beforeRemove && !deps.beforeRemove(e)) continue;
         if (await remove(e)) {
+          restoreLock = null;
           report.removed.count++;
           report.removed.bytes += bytes;
           report.removed.paths.push(e.path);
@@ -633,6 +652,11 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
       }
     } catch (err) {
       report.errors.push({ path: e.path, message: (err as Error)?.message ?? String(err) });
+    } finally {
+      if (restoreLock && existsSync(e.path)) {
+        const restored = await lockOwned(defaultRunGit, e.repo, e.path, restoreLock.slice(OWNER_LOCK_PREFIX.length)).catch(() => false);
+        if (!restored) report.errors.push({ path: e.path, message: "git worktree lock could not be restored" });
+      }
     }
   }
   report.freedBytes = report.removed.bytes + report.slimmed.bytes;

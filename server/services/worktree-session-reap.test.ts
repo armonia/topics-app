@@ -67,8 +67,9 @@ beforeAll(() => {
   git(repo, "push", "-q", "-u", "origin", "main");
   db = new Database(":memory:");
   db.run("PRAGMA foreign_keys = ON");
-  db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, abs_path TEXT UNIQUE, mode TEXT)");
+  db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, abs_path TEXT UNIQUE, mode TEXT, archived_checkout_ref TEXT)");
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, worktree_id TEXT REFERENCES worktrees(id) ON DELETE SET NULL, archived INTEGER DEFAULT 0, session_key TEXT, project_path TEXT)");
+  db.run("CREATE TABLE retirements (kind TEXT, ref_id TEXT, reason TEXT)");
   db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT)");
   db.run(`CREATE TABLE subagents (id TEXT PRIMARY KEY, cwd TEXT, state TEXT, session_key TEXT, ended_at TEXT)`);
 });
@@ -86,7 +87,7 @@ describe("reapSessionWorktree: what stays", () => {
     expect(db.query("SELECT id FROM worktrees WHERE id = ?").get(w.id)).toBeNull();
   });
 
-  it("keeps a worktree an archived chat is bound to: reopened without it, the chat would run in the main checkout", async () => {
+  it("keeps a worktree bound to a chat with no recorded user archive", async () => {
     const w = addWorktree();
     db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [`t-${w.id}`, w.id]);
     expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "bound-chat" });
@@ -177,6 +178,17 @@ describe("reapSessionWorktree: what stays", () => {
   it("keeps a worktree an open card uses, backlog included", async () => {
     const w = addWorktree();
     db.run("INSERT INTO tasks (id, status, archived, delivery_branch) VALUES (?, 'backlog', 0, ?)", [`k-${w.id}`, w.branch]);
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "active-card" });
+    expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("keeps a worktree when a second bound chat is assigned to a backlog card", async () => {
+    const w = addWorktree();
+    for (const id of [`first-${w.id}`, `second-${w.id}`]) {
+      db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [id, w.id]);
+      db.run("INSERT INTO retirements VALUES ('topic', ?, 'archive')", [id]);
+    }
+    db.run("INSERT INTO tasks (id, status, archived, assigned_topic_id) VALUES (?, 'backlog', 0, ?)", [w.id, `second-${w.id}`]);
     expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "active-card" });
     expect(existsSync(w.path)).toBe(true);
   });
@@ -302,10 +314,39 @@ describe("runSessionReapRound: only sessions that are over for good", () => {
     expect(paths).not.toContain(join(base, "projects"));
   });
 
-  it("never lists an archived chat's worktree", () => {
+  it("does not list a chat archived automatically", () => {
     const chat = addWorktree();
     db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, NULL)", [`t-${chat.id}`, chat.id]);
+    db.run("INSERT INTO retirements VALUES ('topic', ?, 'subagent-end')", [`t-${chat.id}`]);
     expect(finishedSessionPaths(db, Date.now(), [root])).not.toContain(chat.path);
+  });
+
+  it("keeps the worktree if its chat is reopened during the final process probe", async () => {
+    const w = addWorktree();
+    const topicId = `t-${w.id}`;
+    db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [topicId, w.id]);
+    db.run("INSERT INTO retirements VALUES ('topic', ?, 'archive')", [topicId]);
+    expect(await reapSessionWorktree(w.path, deps({
+      probeOpenPaths: () => {
+        db.run("UPDATE topics SET archived = 0 WHERE id = ?", [topicId]);
+        return [];
+      },
+    }))).toEqual({ removed: false, reason: "bound-chat" });
+    expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("keeps an archived chat's checkout if HEAD changes during the final process probe", async () => {
+    const w = addWorktree();
+    const topicId = `t-${w.id}`;
+    db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [topicId, w.id]);
+    db.run("INSERT INTO retirements VALUES ('topic', ?, 'archive')", [topicId]);
+    expect(await reapSessionWorktree(w.path, deps({
+      probeOpenPaths: () => {
+        git(w.path, "checkout", "-q", "--detach", "main");
+        return [];
+      },
+    }))).toEqual({ removed: false, reason: "checkout-ref-changed" });
+    expect(existsSync(w.path)).toBe(true);
   });
 
   it("writes one log line per round, not one per folder", async () => {

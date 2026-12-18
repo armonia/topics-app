@@ -910,8 +910,9 @@ Ogni cartella che nasce dentro la radice da una porta che non è il `create` di 
 
 A session that owned a worktree of its own and is over FOR GOOD hands it back without
 waiting for the idle days of WORKTREE-19, and the branch stays. Over for good means a
-sub-agent stopped, lost or retired for longer than its 24-hour resume window: all three
-states can be resumed by `send_to_agent` until then, so a sibling in any of them for less
+sub-agent stopped, lost or retired for longer than its 24-hour resume window, or a chat
+with its own worktree explicitly archived by a person. All three sub-agent states
+can be resumed by `send_to_agent` until then, so a sibling in any of them for less
 than 24 hours protects the worktree. NOT the end of a turn: a native sub-agent is retired
 and its chat archived after every turn. The server runs a round every 30 minutes (never
 one per turn end), with no synchronous git or lsof in its process, over the folders that
@@ -924,11 +925,13 @@ lsof asked LAST, right before the removal; an lsof killed by a signal or ended w
 bad code means "unknown", so keep. It also keeps: a folder outside the worktree root, a
 `reuse` row, an unregistered folder, the main checkout, any worktree a live session
 owns BY PREFIX (a running or still-resumable sub-agent, or an unarchived chat, whose
-cwd or project folder is inside it), and any worktree a chat is bound to, archived or
-not: reopened without it, that chat would run in the main checkout. Once every check has
-passed, the processes whose working directory is inside the folder are stopped (SIGTERM,
-then SIGKILL), those outside it are not touched, and the last lsof still decides. After the
-removal the row is deleted. `TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
+cwd or project folder is inside it), and worktrees of chats with an active turn.
+Once every check has passed, the processes with a working directory inside are stopped (SIGTERM,
+then SIGKILL), those outside it are not touched, and the last lsof still decides. The
+session reap can lift a Topics lock and restores it if removal fails. Other locks and
+the idle sweep's lock behavior stay as before. After removal, rows without a bound chat
+are deleted. A bound chat keeps its row and the Git reference needed for reopening.
+`TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
 
 #### Scenario: A clean, published worktree of a stopped sub-agent is removed
 - **WHEN** a sub-agent working in a clean worktree already on origin or main is stopped and the round runs
@@ -946,9 +949,20 @@ removal the row is deleted. `TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
 - **WHEN** a sub-agent is stopped or lost less than 24 hours ago, or a sibling is
 - **THEN** the worktree SHALL stay; at 25 hours it SHALL go
 
-#### Scenario: A chat bound to the worktree keeps it
-- **WHEN** a chat, archived or not, is bound to the worktree
+#### Scenario: An open chat protects its worktree through the last probe
+- **WHEN** a chat bound to the worktree is open or reopens during the final process probe
 - **THEN** the worktree and its row SHALL stay
+
+#### Scenario: A user-archived chat gives up its checkout and resumes on the same ref
+- **GIVEN** a user archives a chat with a clean, published checkout of its own
+- **WHEN** the round runs and that chat is later reopened individually or in bulk
+- **THEN** the checkout SHALL disappear between those operations, keep its binding, and be restored at the same path on its original Git ref before the chat reopens
+- **AND** if the checkout cannot be restored, the reopen SHALL report the failure and the chat SHALL stay archived
+
+#### Scenario: The session reap respects lock ownership
+- **WHEN** the checkout passes the removal checks and is locked by Topics
+- **THEN** the round SHALL lift that lock for removal and restore it if the final probe or Git refuses
+- **AND** an unrelated lock SHALL stay in place
 
 #### Scenario: Processes inside are stopped first
 - **WHEN** the worktree passed every check and a process has its working directory inside

@@ -92,8 +92,10 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
-  // Worktrees of sessions that can no longer be resumed (card 3b4b54a4): async, every 30 minutes, never per turn end.
-  if (sweepWorktreesOn) startSessionWorktreeReap({ db: ctx.db, log: (l) => console.log(l) }, bootTimerDelay(10 * 60_000));
+  // The round serves expired sub-agents and user-archived chats (card 3b4b54a4).
+  if (sweepWorktreesOn) startSessionWorktreeReap({
+    db: ctx.db, chatActive: (key) => activeStreams.has(key), log: (line) => console.log(line),
+  }, bootTimerDelay(10 * 60_000));
 
 
   const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;
