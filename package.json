@@ -96,6 +96,7 @@
     "obscura:build": "bun run scripts/obscura-track.ts build",
     "check:migrations": "bun run scripts/check-migration-numbers.ts",
     "migration:new": "bun run scripts/new-migration.ts",
+    "free-router:import-keys": "bun run scripts/free-router-import-keys.ts",
     "heavy-slot": "bun run scripts/heavy-slot.ts",
     "maintainer": "bun scripts/maintainer.ts",
     "report:placement": "bun scripts/test-placement-report.ts",
