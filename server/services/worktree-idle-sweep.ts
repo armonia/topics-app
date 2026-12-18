@@ -304,7 +304,7 @@ export function cwdPidsInsideAsync(names: readonly string[], bin = "lsof"): Prom
     let settled = false;
     const done = (v: number[] | null) => { if (!settled) { settled = true; resolve(v); } };
     try {
-      const child = spawn(bin, ["-w", "-d", "cwd", "-Fpn"], { stdio: ["ignore", "pipe", "ignore"] });
+      const child = spawn(bin, ["-w", "-d", "cwd", "-Fpn"], { stdio: ["ignore", "pipe", "ignore"], timeout: 120_000 });
       const timer = setTimeout(() => { child.kill(); done(null); }, 120_000);
       child.stdout.on("data", (b: Buffer) => { out += b.toString("utf8"); });
       child.on("error", () => { clearTimeout(timer); done(null); });
