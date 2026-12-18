@@ -337,17 +337,17 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   /**
    * Rows whose removal failed MAX_FAILED_PASSES passes running are left alone
-   * for FAILED_PASS_COOLDOWN_MS, said once in the log, then retried: a node never restarts.
+   * for FAILED_PASS_REST_MS, said once in the log, then retried: a node never restarts.
    */
   const MAX_FAILED_PASSES = 3;
-  const FAILED_PASS_COOLDOWN_MS = 6 * 3600_000;
+  const FAILED_PASS_REST_MS = 6 * 3600_000;
   const failedPasses = new Map<string, { n: number; lastAt: number }>();
   const now = deps.now ?? Date.now;
   /** The row is resting after MAX_FAILED_PASSES failures; a rest that is over clears it. */
   const resting = (id: string): boolean => {
     const f = failedPasses.get(id);
     if (!f || f.n < MAX_FAILED_PASSES) return false;
-    if (now() - f.lastAt < FAILED_PASS_COOLDOWN_MS) return true;
+    if (now() - f.lastAt < FAILED_PASS_REST_MS) return true;
     failedPasses.delete(id);
     return false;
   };
@@ -511,7 +511,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     else {
       const n = (failedPasses.get(id)?.n ?? 0) + 1;
       failedPasses.set(id, { n, lastAt: now() });
-      if (n === MAX_FAILED_PASSES) console.warn(`[worktree-gc] ${id}: ${n} passes failed in a row, left alone for ${FAILED_PASS_COOLDOWN_MS / 3600_000} h`);
+      if (n === MAX_FAILED_PASSES) console.warn(`[worktree-gc] ${id}: ${n} passes failed in a row, left alone for ${FAILED_PASS_REST_MS / 3600_000} h`);
     }
     return ok;
   };
