@@ -256,6 +256,42 @@ The transcript listing that feeds the project quota SHALL NOT stat again, on eac
 - **WHEN** both are touched again and the listing runs twice
 - **THEN** the old one reports its first time and the recent one its new time.
 
+### Requirement: GC-BURST-01 - The worktree busy check reads shared state once per burst
+
+The worktree GC question "is somebody inside this folder?" SHALL read the sub-agent table and the worktree row index once for a synchronous burst of questions, not once per folder, and SHALL still honour a chat mid-turn on the row.
+
+#### Scenario: many folders in one burst
+- **GIVEN** a store with many worktrees
+- **WHEN** the busy check is asked for each folder in the same tick
+- **THEN** the sub-agent table and the row list are each read once.
+
+### Requirement: GC-CAP-LAZY-01 - The worktree cap pass asks the busy question only for projects over the cap
+
+The worktree cap pass SHALL NOT ask "is a task working here, is somebody inside?" for the worktrees of a project that is within its cap, since they never produce a plan.
+
+#### Scenario: project under the cap
+- **GIVEN** a project with fewer worktrees than the cap
+- **WHEN** the cap pass runs
+- **THEN** neither the task lookup nor the live-inside check is called.
+
+### Requirement: HOLD-BINDING-01 - The plan wait does not reload per-card state on every ask
+
+While a provider wall is up, the dispatcher's plan wait SHALL NOT reload settings or provider state for each card that asks within a few seconds; the concrete reads reused are those of HOLD-READ-01.
+
+#### Scenario: many cards ask under a wall
+- **GIVEN** a provider wall is up
+- **WHEN** the plan wait is asked fifty times within the window
+- **THEN** the per-card reads are made once, as HOLD-READ-01 states.
+
+### Requirement: HOLD-READ-01 - The plan wait reads board routing and runtime availability once per few seconds
+
+While a provider wall is up, the dispatcher's plan wait SHALL NOT read the board's routing setting or the "a runtime is free" answer again for each card that asks within a few seconds: both are reused for 5 seconds, then read again.
+
+#### Scenario: many unassigned cards ask under a wall
+- **GIVEN** a provider wall is up and cards without a topic ask the plan wait
+- **WHEN** the plan wait is asked fifty times within the window
+- **THEN** the board settings and the free-runtime answer are each read once, and read again after the window passes.
+
 ### Requirement: QUOTA-SAMPLER-01 — Topics writes the plan quota history itself
 
 The server SHALL append, every few minutes, one line `{t, s: {"claude|<account>|7d": pct}}` to the quota history file the points count reads, so a clean install has a history. The key carries the address of the login read at runtime, so one account is one series. A round SHALL be skipped when the file holds a reading of that series younger than the sampling gap, or when a writer with other keys wrote within the last hour, so a second writer never doubles the points.
@@ -354,6 +390,11 @@ When a turn dies on "usage limit", a 429 "usage window exhausted" or "credit bal
 - **GIVEN** a chat on a provider whose plan is exhausted and another connected provider
 - **WHEN** the turn fails with an exhausted-plan error
 - **THEN** the chat is pinned to the other provider and the notice names it.
+
+#### Scenario: Claude's early stop on a board card
+- **GIVEN** a board card on Claude held by the five-hour early stop, and Codex free
+- **WHEN** the dispatcher evaluates the card, whatever the wait length
+- **THEN** the card moves to Codex, and returns to Claude when the stop lifts; with Codex blocked, or the board's engine order set to Claude alone, it stays held.
 
 ### Requirement: FREE-01 — Free models for mechanical cards, behind a billed reader
 
