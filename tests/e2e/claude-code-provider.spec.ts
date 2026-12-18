@@ -130,7 +130,7 @@ test.describe.serial("Claude Code Provider", () => {
     );
 
     // Verify tool call card is rendered with the tool name
-    await expect(page.locator("body")).toContainText("Read", {
+    await expect(page.locator("body")).toContainText("Lettura", {
       timeout: 10_000,
     });
   });

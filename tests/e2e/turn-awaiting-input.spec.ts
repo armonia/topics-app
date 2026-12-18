@@ -219,7 +219,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // Le due quote in chiaro, coi loro numeri: sommano al letto (900k + 100k) e
     // sono la ragione per cui il totale sopra non è un milione.
     const split = page.getByTestId("message-token-split").last();
-    await expect(split).toContainText("900k da cache");
+    await expect(split).toContainText("900k letti dalla cache");
     await expect(split).toContainText("100k nuovi");
     await expect(footer).toContainText("$0.42");
     // E i numeri NON sono più anche in riga: detti due volte sarebbero rumore.
