@@ -337,8 +337,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   /**
    * Rows whose removal failed MAX_FAILED_PASSES passes running are left alone
-   * for FAILED_PASS_COOLDOWN_MS, said once in the log, then tried again. Not «until
-   * the next restart»: a node never restarts (18/12: 28 done cards' checkouts on the PC).
+   * for FAILED_PASS_COOLDOWN_MS, said once in the log, then retried: a node never restarts.
    */
   const MAX_FAILED_PASSES = 3;
   const FAILED_PASS_COOLDOWN_MS = 6 * 3600_000;
@@ -356,6 +355,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   async function collectPopulation(opts: { repair?: boolean } = {}): Promise<GcRow[]> {
     const out: GcRow[] = [];
     for (const w of deps.worktreeStore.list() as GcRow[]) {
+      if (w.archivedCheckoutRef) continue;
       if (resting(w.id)) continue;
       // An `error` row is judged too (the folder a failed `worktree add` left,
       // or the row alone), but only once it is a day old: until then its message
@@ -733,7 +733,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   /** What the extra passes (cap, foreign, preview) read from this host. */
   const passesCtx: PassesCtx = {
     readSettings,
-    rows: () => deps.worktreeStore.list() as GcRow[],
+    rows: () => (deps.worktreeStore.list() as GcRow[]).filter((w) => !w.archivedCheckoutRef),
     isOurs,
     folderPresent: (absPath) => existsSync(absPath),
     taskOf: resolveTaskOf,
