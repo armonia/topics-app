@@ -121,6 +121,12 @@ ok "queued 12 min on a GitHub label -> no action" "$(sweep "$tmp/stranded.json" 
 : > "$tmp/unreadable.json"
 ok "runners unreadable -> no action" "$(sweep "$tmp/unreadable.json" "$tmp/j12.json")" ""
 
+# A partial page (total_count above what was read): the runner of pn-X may be on the next page.
+jq '.total_count = 150' "$tmp/stranded.json" > "$tmp/partial.json"
+ok "runners list partial -> no action" "$(sweep "$tmp/partial.json" "$tmp/j12.json")" ""
+jq '.total_count = 150' "$tmp/j12.json" > "$tmp/j12partial.json"
+ok "jobs list partial -> no action" "$(sweep "$tmp/stranded.json" "$tmp/j12partial.json")" ""
+
 # No active merge group: no jobs read, no action.
 ok "no active merge group -> no action" "$(RUNS=$tmp/none-runs.json sweep "$tmp/stranded.json" "$tmp/j12.json")" ""
 
@@ -141,5 +147,11 @@ sed 's/((.busy | not) or/(true or/' "$here/ci-stranded-booking.sh" > "$tmp/mut-b
 if cmp -s "$here/ci-stranded-booking.sh" "$tmp/mut-busy.sh"; then echo "FAIL mutation (busy is free) did not apply"; fail=1
 elif [ "$(sweep "$tmp/otherbusy.json" "$tmp/j12.json" "$tmp/mut-busy.sh")" = "$CANCEL" ]; then echo "FAIL mutation (busy is free) survived"; fail=1
 else echo "ok   mutation (busy is free) is caught"; fi
+
+# Mutation: the partial-list guard removed, the partial runners case must go red.
+sed '/complete "\$runners" runners/d' "$here/ci-stranded-booking.sh" > "$tmp/mut-partial.sh"
+if cmp -s "$here/ci-stranded-booking.sh" "$tmp/mut-partial.sh"; then echo "FAIL mutation (partial is whole) did not apply"; fail=1
+elif [ "$(sweep "$tmp/partial.json" "$tmp/j12.json" "$tmp/mut-partial.sh")" = "" ]; then echo "FAIL mutation (partial is whole) survived"; fail=1
+else echo "ok   mutation (partial is whole) is caught"; fi
 
 exit $fail

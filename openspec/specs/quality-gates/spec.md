@@ -1413,7 +1413,8 @@ ha avuto due shard in coda 90 minuti sulla sua etichetta di prenotazione, con i 
 messi in pausa. Per questo `ci-stranded-booking.yml` SHALL girare ogni 5 minuti su un runner di GitHub (mai su un
 runner prenotabile) e `scripts/ci-stranded-booking.sh` SHALL annullare una run di gruppo di merge con un job in coda da
 `STRANDED_MIN` minuti (10) o piu' su un'etichetta `BOOKING_PREFIX*` (`pn-`) che nessun runner online porta da libero o
-mentre esegue un job della stessa run, e SHALL scriverlo nel log. Runner illeggibili NON SHALL annullare niente.
+mentre esegue un job della stessa run, e SHALL scriverlo nel log. Runner illeggibili, o una lista di runner o di job
+letta solo in parte (`total_count` oltre la pagina letta), NON SHALL annullare niente.
 
 #### Scenario: gruppo di merge bloccato su una prenotazione
 - **GIVEN** un job di un gruppo di merge in coda da 12 minuti su `pn-X` e nessun runner di `pn-X` online e libero

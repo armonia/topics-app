@@ -24,7 +24,10 @@
 # with a stranded job is cancelled, and the cancel is logged with the job, the label and the wait.
 #
 # NEVER ON A GUESS: runners that cannot be read cancel nothing (a stranded label cannot be told
-# from an API hiccup), and a run whose jobs cannot be read is skipped. DRY_RUN=1 prints only.
+# from an API hiccup), and a run whose jobs cannot be read is skipped. The same holds for a
+# partial list: one page is read (100), and when `total_count` says there are more, a runner of
+# the label (or the runner of a shard of the run) may be on the page not read, so nothing is
+# judged on it. DRY_RUN=1 prints only.
 #
 # Env: GH_TOKEN (runners: repository admin), JOBS_TOKEN (runs, jobs and the cancel: actions write,
 # github.token is enough; GH_TOKEN when unset), GITHUB_REPOSITORY.
@@ -52,6 +55,11 @@ active_runs() {
   done
 }
 
+# True when the page holds every item: `total_count` (when given) is not above the items read.
+complete() {  # <page json> <array key>
+  jq -e --arg k "$2" '(.total_count // (.[$k] | length)) <= (.[$k] | length)' <<<"$1" >/dev/null 2>&1
+}
+
 # The stranded jobs of one run, one JSON object per line: {name, label, waited_s}.
 stranded_jobs() {  # <jobs json> <runners json> <now>
   jq -c --argjson runners "$2" --argjson now "$3" --argjson min "$STRANDED_MIN" --arg p "$BOOKING_PREFIX" '
@@ -77,6 +85,7 @@ sweep() {
   runners=$(gh_api GET "/actions/runners?per_page=100") \
     && jq -e '.runners | type == "array"' <<<"$runners" >/dev/null 2>&1 \
     || { echo "stranded: runners unreadable, nothing cancelled"; return 0; }
+  complete "$runners" runners || { echo "stranded: runners list partial, nothing cancelled"; return 0; }
   runs=$(active_runs) || { echo "stranded: runs unreadable, nothing cancelled"; return 0; }
   [ -n "$runs" ] || { echo "stranded: no active merge group run"; return 0; }
   t=$(now)
@@ -84,6 +93,7 @@ sweep() {
     [ -n "$id" ] || continue
     jobs=$(jobs_api GET "/actions/runs/$id/attempts/$attempt/jobs?per_page=100") \
       || { echo "stranded: jobs of run $id unreadable, skipped"; continue; }
+    complete "$jobs" jobs || { echo "stranded: jobs of run $id partial, skipped"; continue; }
     found=$(stranded_jobs "$jobs" "$runners" "$t") || { echo "stranded: jobs of run $id unparsable, skipped"; continue; }
     if [ -z "$found" ]; then echo "stranded: run $id ok"; continue; fi
     while read -r j; do
