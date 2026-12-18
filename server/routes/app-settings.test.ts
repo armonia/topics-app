@@ -708,5 +708,14 @@ describe("loosening an agent guard is the person's (card 8a595bf8)", () => {
 
   test("a neutral setting stays free", async () => {
     expect(await gated({ claudeModel: "claude-opus-5" })).toBe(200);
+    expect(await gated({ dockCount: "needs-you" })).toBe(200);
+    expect(getAppSettings().dockCount).toBe("needs-you");
+  });
+
+  test("a neutral key riding along a loosening is refused with it", async () => {
+    updateAppSettings({ claudeCodePermissionMode: "plan", dockCount: "lit" });
+    expect(await gated({ dockCount: "needs-you", claudeCodePermissionMode: "bypassPermissions" })).toBe(403);
+    expect(getAppSettings().dockCount).toBe("lit");
+    expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
   });
 });

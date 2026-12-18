@@ -1,7 +1,8 @@
 /**
- * Route coverage for the human channel (server/routes/permission.ts): ask-user,
- * permission, permission-response clicks and /api/tool-grants. The bridges run
- * for real (in-memory maps); only the ctx is a minimal fake.
+ * Route coverage for the human channel (server/routes/permission.ts): the
+ * `ask-user` and `permission` legs, the `permission-response` click and the
+ * `/api/tool-grants` rules. The two bridges run for real (in-memory maps);
+ * only the `ctx` is faked.
  * @covers PERM-06
  * @covers SUBAGENT-23
  */
