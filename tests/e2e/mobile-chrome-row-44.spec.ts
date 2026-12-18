@@ -5,6 +5,8 @@
  * not 40: the 44px buttons used to stick out 2px above and below. The shot is
  * taken with a chat open and the tab row on screen, and uploaded in `e2e-screens`.
  *
+ * @covers MOBILE-CHROME-10
+ *
  * CHROMEROW-01  the visible chrome row is 44px tall at 390px wide
  * CHROMEROW-02  every button in it sits inside the row and inside the viewport
  */
