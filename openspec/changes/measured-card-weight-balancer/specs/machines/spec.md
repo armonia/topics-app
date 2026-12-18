@@ -40,9 +40,9 @@ Un giro di check interrotto SHALL NOT entrare nelle misure, una misura più vecc
 
 ### Requirement: MACHINE-38 — Il peso vivo di ogni card si vede
 
-La capacità di dispatch SHALL portare per ogni card con un albero di processi misurato la memoria attuale e il picco, e la card in corso SHALL mostrarli. Oggi l'albero è misurato mentre girano i check prima della review; mentre l'agente nativo ragiona vive dentro il server e non ha un albero suo (fase 2, card 157b364b).
+La capacità di dispatch SHALL portare per ogni card con un albero di processi misurato la memoria attuale e il picco, e la card in corso SHALL mostrare il suo peso misurato. Il chip sulla card è uno solo: quello del peso vivo dell'intera sessione (MACHINE-44, change `card-live-weight`), che scrive la memoria attuale e porta il picco nel titolo.
 
 #### Scenario: chip sulla card
 - **GIVEN** una card con 142 MB attuali e picco di 310 MB
 - **WHEN** la board disegna la card in corso
-- **THEN** il chip mostra `142 MB` e il suo titolo il picco `310 MB`
+- **THEN** il chip mostra `142 MB`, senza CPU finché la CPU non è misurata
