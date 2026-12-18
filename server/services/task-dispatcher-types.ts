@@ -1,4 +1,5 @@
 /** Dispatcher contract: the injected dependencies and the public surface, split out of task-dispatcher.ts (types only). */
+import type { DispatchCapacity } from "../../shared/board-contract";
 import { type Task, type TaskService } from "./tasks";
 import { type SessionUsage } from "./transcript-usage";
 import { type ActivityLogEntry } from "../db/activity-log";
@@ -150,6 +151,16 @@ export interface DispatcherDeps {
   cardCheckPeakGB?: (taskId: string) => number | null;
   /** What the card's own process tree holds now in GB (null: not measured). */
   cardLiveTreeGB?: (taskId: string) => number | null;
+  /** The card's whole session now, at its peak, and how many readings it rests on, in GB (`card-live-weight.ts`); null = never read or the reading expired. */
+  cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number; samples: number } | null;
+  /** The highest session memory the card showed, even after its last reading expired, in GB. */
+  cardLastPeakGB?: (taskId: string) => number | null;
+  /** The recorded peak of the card's completed check rounds, in GB; null = no round measured (the admission then keeps a floor). */
+  cardCheckBurstGB?: (taskId: string) => number | null;
+  /** Highest live reading of one card's tree, kept after the tree is gone. */
+  cardObservedPeakGB?: (taskId: string) => number | null;
+  /** Measured per-card peaks across the cards seen by this server. */
+  measuredCardPeaksGB?: () => number[];
   /** Delete a worktree we created (called when its attempt is discarded — requeue/park/setup-fail). */
   deleteWorktree?: (worktreeId: string) => Promise<void>;
   /**
@@ -453,6 +464,8 @@ export interface DispatcherDeps {
   worktreeBranch?: (worktreeId: string) => string | null;
   /** Git facts about a previous attempt's branch before resuming it (task-dispatcher-carryover.ts). */
   resumeProbe?: import("./task-dispatcher-carryover").ResumeProbe;
+  /** A new folder on an existing, unlanded branch whose folder is gone (task-dispatcher-carryover.ts). */
+  reviveWorktree?: (projectStoreId: string, branch: string, opts: { baseBranch: string }) => Promise<import("./task-dispatcher-carryover").RevivedWorktree>;
   /** Setup script outcome retained by WorktreeManager until the next restart. */
   worktreeSetupResult?: (worktreeId: string) => { status: "not-configured" | "succeeded" | "failed" | "timed-out"; exitCode: number | null; output: string[] } | null;
   /** Archivia il topic di un tentativo scartato (la sua chat esce dalle tab). */
@@ -515,6 +528,12 @@ export interface DispatcherDeps {
   classifyLocalFiles?: (task: { text: string; description?: string | null }) => Promise<boolean | null>;
   /** Does the Claude plan have credit for a cloud run? Absent = no Claude provider hold. */
   cloudCredit?: () => boolean;
+  /** Is the cloud over its spending pace for this card (not urgent)? Absent = never. */
+  cloudPaced?: (task: Task) => boolean;
+  /** The sentence that says why the cloud pace holds this card, or null. */
+  cloudPaceReason?: (task: Task) => string | null;
+  /** The weekly cloud verdict (`cloud-quota.ts`); absent = the real `placement --cloud-quota` reader. */
+  cloudQuota?: () => import("./cloud-quota").CloudQuota;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
   githubOriginOf?: (projectId: string) => Promise<boolean>;
   /** The cloud account is known to be refused access to this project's repository: the overflow does not pick the cloud for it. */
@@ -690,7 +709,7 @@ export interface TaskDispatcher {
    * client needs to tell "the Mac is full" apart from "the Mac is full AND
    * there is nowhere else to send a card" (`/api/system/dispatch-capacity`).
    */
-  nodeStatus(): { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
+  nodeStatus(): NonNullable<DispatchCapacity["nodes"]>;
   /**
    * The sessions those runs are bound to (setup slots, still without one, are
    * left out). A card turn streams through /api/chat, so the restart gate

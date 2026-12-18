@@ -683,6 +683,8 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
+        "**/chat-running-action-no-jump.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
@@ -920,6 +922,8 @@ export default defineConfig({
         "**/board-dispatch-dashboard.spec.ts",
         // The drawer's ground in a narrow window: WKWebView is where it was seen.
         "**/board-drawer-opaque-narrow.spec.ts",
+        // A close the server never received must survive a renderer crash: WKWebView is the engine where that crash happens.
+        "**/pane-store-close-survives-crash.spec.ts",
         // Reads the OS RSS of the real `WebKitWebProcess` this project launches:
         // only exists on this engine, so it can only run here.
         "**/renderer-rss-growth.spec.ts",

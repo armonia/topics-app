@@ -4,3 +4,59 @@
 # gate changes on purpose. Only lines added against origin/main count: old lines declare nothing, prune at will.
 merge_group: gates-2 step Wait for an empty merge queue before the release bump (bot-push-main) runs differently
 push: gates-2 step Wait for an empty merge queue before the release bump (bot-push-main) runs differently
+merge_group: e2e step Restore the apt packages of the Playwright browsers runs differently
+merge_group: e2e step pw-version runs differently
+merge_group: e2e step Restore the Playwright browsers changed
+merge_group: e2e step Build client, and install Playwright browsers (Chromium + WebKit) meanwhile changed
+push: e2e step Restore the apt packages of the Playwright browsers runs differently
+push: e2e step pw-version runs differently
+push: e2e step Restore the Playwright browsers changed
+push: e2e step Build client, and install Playwright browsers (Chromium + WebKit) meanwhile changed
+merge_group: unit-shard step Install age changed
+push: unit-shard step Install age changed
+merge_group: process-groups step Card command route tests changed
+merge_group: process-groups step Card status process cleanup tests changed
+merge_group: process-groups step Command process tests changed
+merge_group: process-groups step Install server deps changed
+merge_group: process-groups step Process group registry tests changed
+merge_group: process-groups step Rebuild node-pty changed
+merge_group: process-groups step Restore executable bit on node-pty helpers changed
+merge_group: process-groups step Setup Bun changed
+merge_group: process-groups step Setup Node (node-pty native bridge used by route imports) changed
+merge_group: process-groups step actions/checkout@v5 changed
+push: process-groups step Card command route tests changed
+push: process-groups step Card status process cleanup tests changed
+push: process-groups step Command process tests changed
+push: process-groups step Install server deps changed
+push: process-groups step Process group registry tests changed
+push: process-groups step Rebuild node-pty changed
+push: process-groups step Restore executable bit on node-pty helpers changed
+push: process-groups step Setup Bun changed
+push: process-groups step Setup Node (node-pty native bridge used by route imports) changed
+push: process-groups step actions/checkout@v5 changed
+merge_group: verdict step Red when a blocking job failed or was cancelled changed
+push: verdict step Red when a blocking job failed or was cancelled changed
+merge_group: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+push: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+merge_group: gates-2 step Corsia degli shard e2e ancora viva (e2e-lane) runs differently
+merge_group: gates-2 step Run superati annullati (ci-cancel-superseded) runs differently
+merge_group: e2e waits for other jobs
+merge_group: living-doc waits for other jobs
+merge_group: inherit-verdict waits for other jobs
+merge_group: verdict waits for other jobs
+merge_group: job e2e-lane added or removed
+push: gates-2 step Corsia degli shard e2e ancora viva (e2e-lane) runs differently
+push: gates-2 step Run superati annullati (ci-cancel-superseded) runs differently
+push: e2e waits for other jobs
+push: living-doc waits for other jobs
+push: inherit-verdict waits for other jobs
+push: verdict waits for other jobs
+push: job e2e-lane added or removed
+merge_group: light-placement step actions/checkout@v5 changed
+merge_group: light-placement step lane runs differently
+merge_group: gates-2 step Corsia dei job leggeri ancora viva (light-lane) runs differently
+push: light-placement step actions/checkout@v5 changed
+push: gates-2 step Corsia dei job leggeri ancora viva (light-lane) runs differently
+merge_group: gates-2 step Corsia di prepare-e2e ancora viva (prep-lane) runs differently
+push: gates-2 step Corsia di prepare-e2e ancora viva (prep-lane) runs differently
+merge_group: gates step Il lavoro dichiara il requisito che cambia (spec-flow D24) runs differently

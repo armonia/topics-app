@@ -10,6 +10,7 @@
 
 import { spawn } from "child_process";
 import { join } from "path";
+import { tmpdir } from "os";
 import { readdirSync, existsSync, mkdirSync, writeFileSync } from "fs";
 import type { ChatMessage, CompletionOptions, CompletionResult } from "../types";
 import { agentBaseEnv } from "../../lib/agent-env";
@@ -53,6 +54,31 @@ export function resolveCliPath(): string {
 
   // Last resort: PATH
   return "claude";
+}
+
+/**
+ * Env var the user-level ai-memory hooks honour: when set, the hook exits
+ * without reporting the session. Card 8fbf0dc3: every ended session costs the
+ * ai-memory server ~6 MB of disk reads (measured), and throwaway runs in a temp
+ * directory made bursts of hundreds of them for no memory value.
+ */
+export const AI_MEMORY_SKIP_ENV = "AI_MEMORY_SKIP";
+
+/** True when `cwd` is a scratch directory (system temp), never a project or a worktree. */
+export function isEphemeralCwd(cwd: string | null | undefined): boolean {
+  if (!cwd) return false;
+  const roots = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders", tmpdir()];
+  return roots.some((r) => cwd === r || cwd.startsWith(r.endsWith("/") ? r : `${r}/`));
+}
+
+/**
+ * The ONE place that opts a spawn out of ai-memory capture: only runs whose cwd
+ * is a temp directory. Agents in worktrees and chats in project folders keep
+ * writing to the memory. Mutates and returns `env`.
+ */
+export function applyAiMemoryOptOut(env: Record<string, string>, cwd: string | null | undefined): Record<string, string> {
+  if (isEphemeralCwd(cwd)) env[AI_MEMORY_SKIP_ENV] = "1";
+  return env;
 }
 
 // ============ Env Sanitization ============
@@ -164,7 +190,7 @@ export function runOneshotCompletion(
     permissionMode, model, emptyMcpConfigPath, effort: options?.reasoningEffort, userFacing: options?.userFacing,
   });
 
-  const env = buildSafeEnv();
+  const env = applyAiMemoryOptOut(buildSafeEnv(), workspace);
 
   return new Promise((resolve, reject) => {
     const ownedGroup = process.platform !== "win32";

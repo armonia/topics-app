@@ -77,7 +77,7 @@ describe('la vivezza della pane', () => {
 
   test('il drawer DICHIARA il topic della sessione, e solo mentre è vivo', () => {
     expect(src).toContain('holdTopic(');
-    expect(src).toContain('paneAlive && assignedTopicId ? holdTopic(assignedTopicId) : undefined');
+    expect(src).toContain('paneAlive && sessionTopicId ? holdTopic(sessionTopicId) : undefined');
   });
 
   test('anche la lettura di recupero passa dal cancello', () => {

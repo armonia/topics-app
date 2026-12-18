@@ -15,6 +15,9 @@ chrono = "0.4"
 chrono-tz = "0.10"
 async-trait = "0.1"
 ureq = { version = "3", features = ["json"] }
+# SigV4 of the primary-lease read (primary_lease.rs): versions already in the lock through other crates
+sha2 = "0.11"
+hmac = "0.13"
 # senza "simd", che vuole il compilatore nightly
 # dal repository, non da crates.io: la 0.7.0 (agosto) non entra nelle chiamate di gruppo su invito (PR 1602/1617/1621)
 # e butta il 5% della voce in arrivo a ogni sbalzo di rete (PR 1815), che Gemini poi capisce male. Commit del 07/11 con
@@ -53,5 +56,9 @@ discord = ["dep:serenity"]
 
 # serenity 0.12.5: checked_shutdown spins forever on a socket that is already closed (None from next()).
 # Patched copy in vendor/serenity, one added match arm; drop it when upstream ships the fix.
+[dev-dependencies]
+# paused time in the tests of a slow send (tests/primary_lease.rs): no real minute waited
+tokio = { version = "1", features = ["test-util"] }
+
 [patch.crates-io]
 serenity = { path = "vendor/serenity" }

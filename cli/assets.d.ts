@@ -3,3 +3,7 @@ declare module "*.txt" {
   const content: string;
   export default content;
 }
+declare module "axe-core/axe.min.js" {
+  const content: string;
+  export default content;
+}

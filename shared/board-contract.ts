@@ -361,7 +361,7 @@ export interface BoardSettings {
    * nessuna board esistente cambia comportamento finché non lo si accende. Ha
    * senso solo con `dispatchUseWorktree` acceso (un task in-place non ha branch).
    */
-  dispatchAutoMerge: boolean;
+  dispatchAutoMerge: boolean; delegateSightOk: boolean; // delegateSightOk: an independent reviewer may give the sight-ok; a person turns it on
   /**
    * The generic analogue of `dispatchAutoMerge` for a board whose "done" does
    * not mean "merge to main" but "run this deploy script" — an external
@@ -615,7 +615,7 @@ export interface DispatchCapacity {
    * "the Mac is full" apart from "the Mac is full AND there is nowhere else
    * to send a card". Absent = no dispatcher, or an older server.
    */
-  nodes?: { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
+  nodes?: { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; daemonOutdated?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
 }
 
 /**

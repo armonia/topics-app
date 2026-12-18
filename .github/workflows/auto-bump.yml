@@ -57,7 +57,15 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [main]
+    # The merge queue's groups tick too. The bump pushes only with an empty queue
+    # (BOT_PUSH_WAIT_QUEUE), and the queue empties in two ways: the last group
+    # lands on main (its push runs CI, that run ticks) or the last group FAILS and
+    # leaves, with no push and so no CI on main to tick. Then only the schedule
+    # was left, and it does not keep its promise: 7 scheduled runs from 09/12 to
+    # 13/12/2026 instead of ~570, and on 13/12 the queue sat empty at 09:34 UTC
+    # with the bump waiting for the next merge. A group finishing is the moment
+    # the queue may have just emptied, so it asks the question then.
+    branches: [main, "gh-readonly-queue/main/**"]
   # Every 10 minutes. Cron on GitHub is best-effort and can drift by several
   # minutes under load, which is fine: this tick is the catch-up, not the
   # deadline. A tick with nothing to do is two API calls and exits.

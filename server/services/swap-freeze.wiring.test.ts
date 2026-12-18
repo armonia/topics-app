@@ -51,7 +51,7 @@ describe("the freezer is wired in the one order that works", () => {
 
   test("the boot thaw comes before the memory signal exists", () => {
     const boot = at(server, "thawLedgerAtBoot({", "the boot thaw");
-    const signal = at(server, "const memSignal = createMemSignal(", "the memory signal");
+    const signal = at(server, "const memSignal = createLocalMemSignal(", "the memory signal");
     expect(boot).toBeLessThan(signal);
   });
 

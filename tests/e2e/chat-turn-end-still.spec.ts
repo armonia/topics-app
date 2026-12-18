@@ -80,7 +80,11 @@ const SCRIPTS: Record<string, FakeRound[]> = {
   // The answer's text and the end of the turn back to back, no pause: on
   // the wire they reach the client in the same read. The check of 31/10 saw
   // the text drawn only in the frame the loader went, the row 27 px higher.
-  quick: [{ thinking: REASONING, afterThinkingMs: 2_000, text: ANSWER_QUICK }],
+  // The sampler (`settleOn: "row"`) needs the reasoning row held for 10 frames
+  // before the text: with 2 s, two WebKit pages on a loaded runner did not
+  // always get there and the test failed all 3 tries (run 49195304996). The
+  // pause before the text is not judged; text and end still come together.
+  quick: [{ thinking: REASONING, afterThinkingMs: 6_000, text: ANSWER_QUICK }],
   manytool: [
     { thinking: REASONING, afterThinkingMs: 500, tools: [echo("one"), echo("two"), echo("three")] },
     { text: ANSWER_TOOLS, holdMs: LIVE_HOLD_MS },

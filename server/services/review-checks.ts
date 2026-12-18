@@ -487,7 +487,7 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   let peakKB = 0;
   const onTreeKB = (kb: number) => {
     if (kb > peakKB) peakKB = kb;
-    if (opts.taskId) recordCardLiveTree(opts.taskId, (kb * 1024) / 1e9);
+    if (opts.taskId) recordCardLiveTree(opts.taskId, kb / 1024);
   };
   const roundStartedAt = Date.now();
   try {
@@ -518,8 +518,8 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
     if (opts.taskId) recordCardLiveTree(opts.taskId, null);
   }
   // An aborted round measured a card cut in half: its peak would price the
-  // next agent low, so it is not recorded. KB to the gate's gigabytes (1e9).
-  if (opts.taskId && peakKB > 0 && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, (peakKB * 1024) / 1e9);
+  // next agent low, so it is not recorded. KB to the gate's gigabytes (one base with the live weight: 1024 MB per GB).
+  if (opts.taskId && peakKB > 0 && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, peakKB / (1024 * 1024));
   return runs;
 }
 
@@ -848,6 +848,30 @@ export function checksVerdict(runs: CheckRun[], expected?: number): "pass" | "fa
   // started at all (gone cwd, missing binary), so it measured nothing about
   // the delivery's code.
   return runs.some((r) => !r.ok && !r.timedOut && !r.notMeasured && !r.spawnError) ? "fail" : "unknown";
+}
+
+/** The merge group reruns the suite on main plus the card: only a queue known to be on skips the pre-check realign. */
+export function queueSkipsRealign(queue: "on" | "off" | "unknown"): boolean {
+  return queue === "on";
+}
+
+export const QUEUE_DELEGATED_NOTE = "**Entrata in review con la CI non misurata**: la merge queue è accesa su main, e il verdetto lo dà il gruppo di merge, che rifà la suite su main più questa card."; // allow-italian: board notes are written in Italian like every other service comment
+
+/**
+ * Whether an `unknown` bar can still enter review because the merge queue judges it.
+ *
+ * With the GitHub merge queue on, the merge group reruns the whole CI on main plus
+ * the card (ci.yml `merge_group`), the same rule `integration-queue.ts` applies to
+ * the integration measure. A CI evidence row that got no CI result in time measured
+ * nothing about the code: bouncing it cost a median of hours (94 bounces in 48h).
+ * Only that case passes: a measured red, a local command that timed out or never
+ * started, a short list, or a queue we could not read keep today's behaviour.
+ */
+export function unmeasuredDelegatedToQueue(runs: CheckRun[], expected: number, queue: "on" | "off" | "unknown"): boolean {
+  if (queue !== "on") return false;
+  if (runs.length < expected) return false;
+  if (checksVerdict(runs, expected) !== "unknown") return false;
+  return runs.every((r) => r.ok || (isCiEvidenceCheck(r) && r.notMeasured === true && !r.spawnError));
 }
 
 /**

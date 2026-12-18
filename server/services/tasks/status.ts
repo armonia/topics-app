@@ -1,3 +1,5 @@
+import { asksSightOk } from "../visual-ok-gate";
+import { recordedActor } from "../../../shared/comment-author";
 import { readThreadMedia, runZoneCheck } from "../visual-zone-check";
 import { collectFeedback, formatFeedbackList, unansweredFeedback } from "../delivery-feedback";
 import type { Database } from "bun:sqlite";
@@ -13,7 +15,7 @@ import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
 import { openReviewThread } from "../review-discord-thread";
 import { liveAgentCount } from "../agent-census";
 import { agentWaitWindowMinutes } from "../../../shared/agent-wait-cap";
-import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL } from "../../lib/task-timer-reads";
+import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { readGlobalCap, readSpendCaps, readChecksMemFloorGB } from "../dispatch-capacity";
 import { projectIsPaused } from "../project-pause";
@@ -29,7 +31,7 @@ import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
  */
 const RESTING_RUN_SQL = "(status = 'in_progress' AND COALESCE(dispatch_state, '') IN ('waiting', 'needs_input'))";
 
-export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "taskIdOfTopic" | "getGlobalAutoDispatch" | "setGlobalAutoDispatch" | "getGlobalCap" | "setGlobalCap" | "getSpendCaps" | "setSpendCaps" | "projectPaused" | "getChecksMemFloorGB" | "setChecksMemFloorGB" | "agentSpend" | "agentSpendClearsAt"> {
+export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic" | "getGlobalAutoDispatch" | "setGlobalAutoDispatch" | "getGlobalCap" | "setGlobalCap" | "getSpendCaps" | "setSpendCaps" | "projectPaused" | "getChecksMemFloorGB" | "setChecksMemFloorGB" | "agentSpend" | "agentSpendClearsAt"> {
   const {
     agentAskOnThread,
     annotateDeliveryClaims,
@@ -669,7 +671,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
         // Chi chiude, e chi riapre — i due fatti che la board deve poter dire da
         // sé (il thread non basta: chi guarda la colonna vede solo il buco).
         if (patch.status === "done") {
-          put("done_actor", systemClose ? "system" : actor);
+          put("done_actor", systemClose ? "system" : recordedActor(actor, by));
           // Ciclo chiuso: la card è di nuovo fatta, non è più «riaperta».
           put("reopened_at", null); put("reopened_by", null); put("reopened_actor", null);
         } else if (current === "done" || (current === "review" && patch.status !== "review")) {
@@ -695,7 +697,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
           // «riaperta da te» di un ritiro che l'umano non ha deciso — cioè la
           // stessa bugia che questa card esiste per togliere, un livello più giù.
           const signature = by || "system";
-          const reopenedActor = signature === "system" || signature === "dispatcher" ? "system" : actor;
+          const reopenedActor = signature === "system" || signature === "dispatcher" ? "system" : recordedActor(actor, signature);
           // Il marchio dell'umano non lo cancella la macchina passandoci sopra.
           // Da quando anche `review` è una partenza, una card già segnata «riaperta
           // da Attilio» può riconsegnare e poi rientrare in coda per mano del
@@ -880,15 +882,28 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       // without it keeps working on the default workflow).
       if (nextStage !== undefined && (nextStage !== null || row.stage != null)) put("stage", nextStage);
       // The question for the person belongs to one delivery: back to work drops it.
+      // A land a person already decided has no sight-ok left to ask: a stale ask for it is dropped, not shown again.
+      if (humanAsk && patch.status === "review" && row.land_intent === "human" && asksSightOk(humanAsk)) {
+        humanAsk = null;
+        askFromThread = true;
+      }
       if (patch.humanAsk !== undefined || askFromThread) {
         put("human_ask", humanAsk);
         // The class goes with the question: declared by the asker, `system` when the server wrote it
         // (a system caller, or the fallback line of the description), none for the agent's own thread question.
         const serverWrote = askFromFallback || (patch.humanAsk !== undefined && (!!systemAction || by === "system"));
-        put("human_ask_class", humanAsk ? (parseAskClass(patch.humanAskClass) ?? (serverWrote ? SYSTEM_ASK_CLASS : null)) : null);
+        // Who wrote it, as the server saw the caller (never the body): an agent's own door, or its thread question.
+        // The description line, a person, a system caller and a script on the board door are not an agent.
+        const agentWrote = !!humanAsk && !serverWrote && actor === "agent" && by !== "system";
+        // `system` is the server's word only: an agent declaring it would hide its own question from the sweep.
+        const declared = parseAskClass(patch.humanAskClass);
+        const cls = declared === SYSTEM_ASK_CLASS && agentWrote ? null : declared;
+        put("human_ask_class", humanAsk ? (cls ?? (serverWrote ? SYSTEM_ASK_CLASS : null)) : null);
+        put("human_ask_by", agentWrote ? "agent" : null);
       } else if (row.human_ask != null && patch.status !== undefined && patch.status !== "review" && patch.status !== "done") {
         put("human_ask", null);
         put("human_ask_class", null);
+        put("human_ask_by", null);
       }
       // A card moved to another machine (or pinned to this Mac) no longer waits for the old node: the series named a
       // machine it will not go to, and kept counting hours (10/11: 1dc60129 «cloud claude non risponde» for 7 h after
@@ -1891,6 +1906,12 @@ boardsWithQueuedTodos(): string[] {
       // nient'altro. `rootsOnly` letterale come nel dispatcher: lì è una regola
       // di sicurezza (uno step non si dispaccia mai da solo), non di lettura.
       return (db.query(QUEUED_ROOT_BOARDS_SQL).all() as Array<{ project_id: string }>).map((r) => r.project_id);
+    },
+
+memoryWaiterIds(): string[] {
+      // Only ids, through idx_tasks_memory_waiters: the memory queue hydrates
+      // these few cards instead of every todo of every board.
+      return (db.query(MEMORY_WAITER_IDS_SQL).all() as Array<{ id: string }>).map((r) => r.id);
     },
 
 taskIdOfTopic(topicId: string): string | null {

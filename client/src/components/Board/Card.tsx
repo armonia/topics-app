@@ -3,7 +3,7 @@ import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExterna
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
-import { AlarmClock, AlertTriangle, ArchiveRestore, ArrowRightLeft, CalendarClock, CircleHelp, CircleSlash, ClipboardList, Clock, Copy, GitBranch, Link2, ListTree, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Square, Timer, Trash2, UserRound, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArchiveRestore, ArrowRightLeft, CalendarClock, ChevronRight, CircleHelp, CircleSlash, ClipboardList, Clock, Copy, GitBranch, Link2, ListTree, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Square, Timer, Trash2, UserRound, X } from 'lucide-react';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
@@ -18,6 +18,7 @@ import { TextField } from '../../ui/primitives/Field';
 import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, subtaskWorkChip, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
 import { deferredToFoot } from './deferredCards';
+import { splitReadyWaiting, readWaitingOpen, writeWaitingOpen } from './todoSplit';
 import { recallColumnPages, rememberColumnPages } from '../../lib/columnPages';
 import { cardCommentsFromRow, cardDetailNeed, isMachineVoice, selectCardComments, showsCardThread, type CardComments } from './cardComments';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -65,6 +66,7 @@ import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
+import { CardLiveWeightChip } from './CardLiveWeightChip';
 import { SessionPeek } from './SessionPeek';
 import { createSessionPeekIntent } from './sessionPeekIntent';
 import { SwapIce } from '../Shared/SwapIce';
@@ -158,9 +160,11 @@ export type ColumnProps = {
   dropId?: string;
   /** The column sits in a project lane: the page scrolls, not the column, and it is not a carousel slide. */
   inLane?: boolean;
+  /** Done cards the capped read left on the server while the full read travels (`unloadedDone.ts`): counted as hidden. */
+  unloaded?: number;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0 }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -171,12 +175,16 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
     return () => window.clearInterval(timer);
   }, []);
   const tasks = useMemo(() => (archived ? allTasks : deferredToFoot(allTasks, tasksById, clock)), [allTasks, tasksById, archived, clock]);
+  // Todo only: the cards that wait (by the server's `queueReason.tone`) sit in a folded group under the ready ones.
+  const splitTodo = status === 'todo' && !archived;
+  const split = useMemo(() => (splitTodo ? splitReadyWaiting(allTasks) : null), [splitTodo, allTasks]);
+  const [waitingOpen, setWaitingOpen] = useState(() => readWaitingOpen(paneBoardId));
+  const toggleWaiting = () => { const next = !waitingOpen; setWaitingOpen(next); writeWaitingOpen(paneBoardId, next); };
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
   const submit = () => { const v = text.trim(); if (v) { onCreate(v); } setText(''); setAdding(false); };
   const todoIds = useMemo(() => (status === 'todo' ? tasks.map((t) => t.id) : []), [status, tasks]);
-  // QUANTE card si disegnano. La regola (e il perché vale solo su Review e Done)
-  // sta in `columnSlice`; qui c'è solo la memoria di quante ne hai chieste.
+  // HOW MANY cards are drawn: the rule (Review and Done only) is `columnSlice`; here only the pages asked for.
   const colKey = columnId ?? status;
   const [shown, setShown] = useState(() => (viewKey === undefined ? COLUMN_PAGE : recallColumnPages(viewKey, colKey)));
   const [virtualViewport, setVirtualViewport] = useState({ top: 0, height: 0 });
@@ -184,7 +192,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   useEffect(() => {
     if (viewKey !== undefined) rememberColumnPages(viewKey, colKey, shown);
   }, [viewKey, colKey, shown]);
-  const slice = useMemo(() => columnSlice(status, tasks, shown), [status, tasks, shown]);
+  const slice = useMemo(() => columnSlice(status, tasks, shown, unloaded), [status, tasks, shown, unloaded]);
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
   const moreRef = useLoadOnReach(() => setShown((n) => n + COLUMN_PAGE), { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
   // Stable identity across the board's 4s live-usage tick: SortableContext gets a
@@ -199,7 +207,9 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // SortableContext value, which re-renders every `useSortable` card under it
   // at identical props. Same ids in the same order = the same array.
   const virtualized = status === 'backlog' || status === 'todo' || status === 'in_progress';
-  const sortableRows = virtualized ? tasks : slice.rows;
+  const readyTasks = split ? split.ready : tasks;
+  const waitingTasks = split && waitingOpen ? split.waiting : [];
+  const sortableRows = virtualized ? [...readyTasks, ...waitingTasks] : slice.rows;
   const idsKey = sortableRows.map((t) => t.id).join('\n');
   const itemIds = useMemo(() => (idsKey ? idsKey.split('\n') : []), [idsKey]);
   const onVirtualScroll = useCallback((element: HTMLDivElement | null) => {
@@ -317,15 +327,14 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           <StatusIcon status={status} />
           {label ?? STATUS_LABEL[status]}
         </span>
-        {/* Il TOTALE della colonna, non quante card se ne disegnano: sfogliare
-            Done non deve accorciarne la storia. La testid esiste perché il
-            numero è il solo posto in cui i due valori si potrebbero confondere. */}
+        {/* The column's TOTAL, closed cards left on the server included, not how many are drawn: paging Done
+            must not shorten its history. The testid exists because here the two numbers could be confused. */}
         <span className="flex items-center gap-1">
           {/* THE DISPATCHER LOAD, and only here: this is the column those agents
               are working in, so it is the one place where "why is nothing
               starting?" gets asked. Beside the count, never instead of it. */}
           {status === 'in_progress' && !archived && <DispatchLoadGauge onOpenSettings={onOpenSettings} />}
-          <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length}</span>
+          <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length + unloaded}</span>
         </span>
       </div>
       {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
@@ -363,15 +372,34 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
         {draft && <DraftCard draft={draft} />}
+        {split && split.waiting.length > 0 && (
+          <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>
+        )}
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           {virtualized ? (
             <VirtualizedCards
-              tasks={tasks}
+              tasks={readyTasks}
               activeId={activeId}
               viewport={virtualViewport}
               renderCard={renderCard}
             />
           ) : slice.rows.map((t) => renderCard(t))}
+          {split && split.waiting.length > 0 && (
+            <>
+              <Button
+                variant="ghost"
+                size="compact"
+                onClick={toggleWaiting}
+                expanded={waitingOpen}
+                testId="kanban-todo-waiting-toggle"
+                className="w-full justify-start font-semibold"
+              >
+                <ChevronRight className={`h-3.5 w-3.5 transition-transform ${waitingOpen ? 'rotate-90' : ''}`} aria-hidden />
+                {tr('board.column.waiting', { n: split.waiting.length })}
+              </Button>
+              {waitingOpen && <div data-testid="kanban-todo-waiting" className="space-y-2">{split.waiting.map((t) => renderCard(t))}</div>}
+            </>
+          )}
         </SortableContext>
         {/* La coda della colonna: quante card ci sono ancora e il gesto per
             tirarne su un'altra pagina. Si dice il numero perché una colonna
@@ -1962,8 +1990,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
         </div>
       )}
       {/* THE AGENT'S PROGRESS NOTE on a card still in progress. The kickoff
-          asks for a comment as soon as the work is framed, and the agent
-          writes it; the card showed a stopwatch and the words stayed in the
+          asks for a comment as soon as the work is framed, and the agent writes it; the card showed a stopwatch and the words stayed in the
           thread. Same clamp and fold as the review's word, no request pair:
           there is no answer to pair a request with yet. */}
       {!compact && task.status === 'in_progress' && (progressLine || (showsQuestion && notesOfMachine)) && (
@@ -2079,7 +2106,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             description block to one letter per line and ran past the card's edge. Wraps, never overflows. */}
         {task.status === 'in_progress' && (
           <div data-testid="card-work-row" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-compact leading-4 md:text-mini">
-            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskCountdown basis={estimate} elapsedMs={task.agentMs} stepsDone={task.subtaskDoneCount} stepsTotal={task.subtaskCount} />}
+            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}{task.status === 'in_progress' && <TaskCountdown basis={estimate} elapsedMs={task.agentMs} stepsDone={task.subtaskDoneCount} stepsTotal={task.subtaskCount} />}
           </div>
         )}
         {/* WHICH MACHINE it runs on, next to the model it runs with. Only when

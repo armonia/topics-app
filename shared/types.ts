@@ -376,6 +376,16 @@ export interface ToolGrant {
   createdBySession: string | null;
 }
 
+/**
+ * One card an `ask_user_question` option names, as the panel shows it (card be52a064): the title
+ * only for a card of the chat's own board, so an option cannot read cards across boards.
+ */
+export interface ApprovableCardView {
+  taskId: string;
+  verdict: "approvable" | "not_found" | "not_in_review" | "other_project";
+  title?: string;
+}
+
 export interface AskUserQuestionItem {
   question: string;
   /** Short label, ≤ 12 chars by SDK convention. */
@@ -402,6 +412,12 @@ export interface AskUserQuestionItem {
      * onora la prima e ignora le altre — meglio un consiglio solo che tre.
      */
     recommended?: boolean;
+    /**
+     * Board cards that picking this option approves (`ask_user_question`, card 0f97cbaa). The
+     * panel lists them under the option, title and link, before the click (card be52a064): a
+     * label like "Yes, go ahead" alone does not say what it approves.
+     */
+    approve_task_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -1215,6 +1231,13 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true }
   /**
+   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
+   * `send_to_agent`): a `user` row because that is the role a provider
+   * answers. The client draws it as a message, with its markdown, instead of
+   * the person's plain text (CHAT-AGENTMSG-01).
+   */
+  | { kind: 'agent-message' }
+  /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
    * It is a `user` row because it wakes the agent, and the block is what makes
@@ -1318,6 +1341,13 @@ export interface Topic {
    */
   subagentOf?: string;
   /**
+   * The session key of the chat this one was MOVED under by hand (card
+   * 43ff321b), when it was not spawned there. It nests like `subagentOf` and
+   * its parent hears every turn it ends, but it stays a person's chat: none
+   * of the rules for spawned chats apply to it.
+   */
+  adoptedBy?: string;
+  /**
    * ABSENT IN THE LIST. `GET /api/topics` omits it (255 KB across the topics of
    * this machine, for text no list draws) and `GET /api/topics/:id` carries it:
    * whoever EDITS or reads a prompt is looking at one topic. Use
@@ -1408,6 +1438,12 @@ export interface Topic {
    * first prompt, then PATCHes it back to null.
    */
   initialMessage?: string | null;
+  /**
+   * Created for the person (POST /api/topics: a hand-off, a topic opened with
+   * its first message): the sidebar lists it under its project as a closed row
+   * even if it was never opened, until it is archived. Omitted when false.
+   */
+  listed?: boolean;
   /**
    * CHAT-FORK-05: the chat this one was forked from, projected by the server
    * from `chat_forks`. Absent for a chat that is not a branch, so the list does
@@ -1513,13 +1549,21 @@ export interface Machine {
   /** Cards this node may run at once, as declared (1-8). `null` = the default of its kind. */
   slots: number | null;
   /** The Cloud Claude row only: sessions alive, the seats measured against the account and why they last changed. */
-  cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null } | null;
+  cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null; pace?: { account: string; usedPct: number; ratePerHour: number; allowedPerHour: number; resetsAtMs: number | null; over: boolean }[] } | null;
   /** Coding model ids the node last reported it can run (heartbeat probe); absent = not reported yet. */
   models?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
   freeMemoryMb?: number | null;
   /** Free disk the node last reported, in GB (heartbeat probe); absent = not reported. Under the dispatch floor the node gets no cards. */
   freeDiskGb?: number | null;
+  /** CPU busy % the node last reported (heartbeat probe); absent = not reported. Over the threshold the node takes no new card (MACHINE-35). */
+  cpuBusyPercent?: number | null;
+  /** The node's daemon declared the RAM+CPU report (`resourceReport: 1`); absent = an older daemon. */
+  resourceReport?: boolean | null;
+  /** The node's CPU gate after hysteresis (closes at 60%, reopens under 50%); absent = no reading. */
+  cpuClosed?: boolean | null;
+  /** When the older of the node's RAM and CPU readings arrived (epoch ms); absent = one of them missing. */
+  resourcesAtMs?: number | null;
   /** What the node last reported it can do (MACHINE-20): OS, tools on its PATH, secret NAMES. Absent = not reported. */
   capabilities?: { os: 'macos' | 'linux' | 'windows' | null; tools: string[]; secrets: string[] };
   createdAt: string;
@@ -1533,6 +1577,12 @@ export interface Machine {
  */
 export interface TopicsFilter {
   archived?: boolean;
+  /**
+   * The LIST shape, built by the SQL: no `systemPrompt` (only `hasSystemPrompt`,
+   * from the row header) and no `browserState`. A list asks for it so that
+   * dropping those two fields does not cost a per-row read of each prompt.
+   */
+  listShape?: boolean;
 }
 
 /** Corpo della risposta di `GET /api/topics`. */

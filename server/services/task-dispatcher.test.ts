@@ -575,6 +575,31 @@ describe("task-dispatcher", () => {
     expect(h.events.filter((e) => e.type === "task:parked")).toHaveLength(0);
   });
 
+  it("a card past its lifetime ceiling is not launched again: it asks a person, and Todo grants a new budget", async () => {
+    // Waits refund `dispatch_attempts` and deliveries reset it, so a card that
+    // cycles (55 launches on the cloud quota pace card) never hits that cap.
+    const h = harness();
+    h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchRetryCap: 2 });
+    h.svc.setGlobalCap({ auto: false, max: 2 });
+    seedTask(h.db, { id: "t1", status: "todo" });
+    h.db.run("UPDATE tasks SET agent_cost_cents = 4210, dispatch_error = 'In attesa: server non raggiungibile alla consegna' WHERE id = 't1'");
+    const store = createTaskAttemptStore(h.db);
+    for (let i = 1; i <= 8; i++) store.finish(store.create({ taskId: "t1", idx: i }).id, { state: "delivered" });
+
+    await h.dispatcher.tick(PID);
+    await flush();
+    const stopped = h.task("t1")!;
+    expect(h.turns.length).toBe(0);
+    expect(stopped.status).toBe("review");
+    expect(stopped.humanAsk).toContain("8 tentativi, $42.10 spesi");
+    expect(stopped.humanAsk).toContain("server non raggiungibile");
+
+    h.svc.update({ taskId: "t1", actor: "human", by: "user", patch: { status: "todo" } });
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.turns.length).toBe(1);
+  });
+
   it("sfondato il tetto delle attese la card resta `waited_out`: onTurnEnd non la azzera", async () => {
     // La trappola di `PARKED_STOPPED`, di nuovo: `deferForWait` parcheggia la
     // card DA SÉ a metà turno, e il turno finisce subito dopo. Senza guardia, la
@@ -2648,7 +2673,7 @@ describe("task-dispatcher", () => {
     const kickoff = h.turns[0].content;
     for (const gate of ["typecheck", "lint", "check:deadcode", "test:unit"]) expect(kickoff).toContain(gate);
     expect(kickoff).toContain("knip.jsonc");
-    expect(kickoff).toContain("scripts/disk-report.ts!");
+    expect(kickoff).toContain("scripts/x.ts!");
   });
 
   /**
@@ -2668,7 +2693,7 @@ describe("task-dispatcher", () => {
     const kickoff = h.turns[0].content;
     expect(kickoff).toContain("bun run bump");
     expect(kickoff).toContain("bun run bump sync");
-    expect(kickoff).toContain("lockfile");
+    expect(kickoff).toContain("ON A CARD YOU DO NOT BUMP");
   });
 
   /**
@@ -2684,14 +2709,14 @@ describe("task-dispatcher", () => {
     await h.dispatcher.tick(PID);
     await flush();
     const kickoff = h.turns[0].content;
-    expect(kickoff).toContain("first element of `options`");
+    expect(kickoff).toContain("YOUR PICK GOES FIRST in `options`");
     expect(kickoff).toContain("(consigliata)");
     expect(kickoff).toContain("(recommended)");
     // The carve-out ALWAYS travels with the rule, because this very envelope
     // prescribes `options=[LAND_ACTION_LABEL]` at every delivery and the two plan
     // labels in plan-first: the server matches those by value, and the suffix
     // would break them.
-    expect(kickoff).toContain("NEVER MARK A LABEL THE BOARD EXECUTES ITSELF");
+    expect(kickoff).toContain("NEVER mark a label the board executes by value");
   });
 
   it("kickoff carries the OPEN subtasks already on the board (accorpare non fa sparire il lavoro)", async () => {
@@ -3505,7 +3530,7 @@ describe("kickoff: shared ports line", () => {
 });
 
 describe("PREVIEW_RULE — una stringa sola, in tutti gli envelope", () => {
-  it("il kickoff porta la regola VERBATIM (tre rami, non due)", async () => {
+  it("il kickoff porta UNA riga di rinvio (tre rami), la regola intera sta nel tool e nel resume", async () => {
     const h = harness();
     h.svc.updateBoardSettings(PID, { autoDispatch: true });
     seedTask(h.db, { id: "t1", status: "todo" });
@@ -3513,15 +3538,16 @@ describe("PREVIEW_RULE — una stringa sola, in tutti gli envelope", () => {
     await flush();
 
     const kickoff = h.turns[0].content;
-    // Estratta per STRUTTURA (dalla riga «REVIEW EVIDENCE» a «One single
-    // gate»), non cercando la costante: un test che cerca la stringa che ha
-    // appena interpolato non può fallire.
-    const kickoffPreviewRule = extractPreviewRule(kickoff);
-    expect(kickoffPreviewRule).toBe(PREVIEW_RULE);
-    // E una sola volta: due blocchi nello stesso envelope sarebbero già la
-    // divergenza che ricomincia.
-    expect(kickoff.split(PREVIEW_RULE).length - 1).toBe(1);
-    expect(kickoff).toContain("· DIAGRAM");
+    // D23 level 3: the full rule lives in the `preview_image` description (checked below)
+    // and in the resume; the kickoff keeps one line with the three branches.
+    expect(extractPreviewRule(kickoff)).toBeNull();
+    const line = kickoff.split("\n").filter((l) => l.startsWith("- REVIEW EVIDENCE"));
+    expect(line).toHaveLength(1);
+    expect(line[0]).toContain("preview_image");
+    expect(line[0]).toContain("TWO OR MORE STATES");
+    expect(line[0]).toContain("≤20s");
+    expect(line[0]).toContain("diagram");
+    expect(line[0]).toContain("`preview_image` tool description");
     expect(kickoff).not.toContain("UI STATICA");   // il vecchio ramo a due vie è sparito
     expect(kickoff).not.toContain("· DIAGRAMMA");  // e nemmeno la versione italiana
   });
@@ -4470,7 +4496,7 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff();
     // I rami che devono essere davvero nel testo: senza questa riga il cancello
     // sotto passerebbe anche su un envelope a cui manca metà.
-    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
+    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "CODE GATES, ALL of them hold before you deliver", "comments and NEW identifiers in English", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
       expect(kickoff).toContain(ramo);
     }
     expect(italianRows(kickoff)).toEqual([]);
@@ -4612,7 +4638,7 @@ describe("l'envelope non parla italiano", () => {
     for (const fanOut of [undefined, 2]) {
       const { h, kickoff } = await envelopeDiKickoff(fanOut);
       const rule = kickoff.split("\n").find((r) => r.includes("E2E NEVER RUNS ON THIS MACHINE")) ?? "";
-      for (const word of ["check:e2e-touched", "--list", "playwright test", "client build", "install or launch a browser", "Targeted `bun test <file>` stays allowed"]) {
+      for (const word of ["check:e2e-touched", "--list", "playwright test", "client build", "install or launch a browser", "targeted `bun test <file>` stays allowed"]) {
         expect(rule).toContain(word);
       }
       // The VIDEO branch sends screenshots and clips to the e2e spec and forbids
@@ -4722,7 +4748,7 @@ describe("l'envelope non parla italiano", () => {
    *
    * `reviewDecision reject` hands `resume` EVERY comment it is delivering, and
    * the live-turn buffer kept `commentIds[0]`. Those ids are what
-   * `pendingHumanReopen` reads to answer "has the agent ever seen these
+   * `pendingReopen` reads to answer "has the agent ever seen these
    * words": with two of three left out of the envelope, the second and third
    * objection stay "never delivered" forever and every later re-adoption of
    * the card starts by handing the agent text it has already read.

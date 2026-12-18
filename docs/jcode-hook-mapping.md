@@ -1,9 +1,10 @@
 # Claude Code hooks to jcode events (card ce3a398e)
 
-jcode (v0.99) exposes six events: `session_start`, `session_end`, `turn_start`,
-`turn_end`, `pre_tool`, `post_tool`. Env: `JCODE_HOOK_EVENT`, `JCODE_HOOK_SESSION_ID`,
+jcode exposes eight events: `session_start`, `session_end`, `turn_start`, `post_tool_feedback` (stdout is appended to the tool result the model sees; verified in the jcode hook docs and `HooksConfig`),
+`turn_end`, `pre_tool`, `post_tool`, `pre_tool_transform`. Env: `JCODE_HOOK_EVENT`, `JCODE_HOOK_SESSION_ID`,
 `JCODE_HOOK_CWD`, `JCODE_HOOK_PAYLOAD` (JSON), tool name and input on `pre_tool`.
 `[hooks]` in `~/.jcode/config.toml` can wire `pre_tool` to `bun scripts/offload-guard-hook.ts` (the generic offload guard shipped in Topics, configured by `offload-guard.json` in the Topics home; off while `offloadCommand` is empty).
+`turn_end` + `post_tool_feedback` can run `bun scripts/close-claim-guard-hook.ts`: turn_end is an observer, so it stores a warning when a final report says "you can close it" while naming an open item, and post_tool_feedback hands it to the model on its next tool call (jcode counterpart of the Claude Code Stop guard). At `turn_end` the same script also enforces "decide yourself": when a report ends with a question touching no spend, public audience, irreversible step, real people or login (and is not an interpretation check or a "Da decidere" list), it injects a new message into the same session with `jcode transcript --mode send` (`server/lib/decide-yourself.ts`), once per question.
 
 | Claude Code hook | What it does | jcode event | Loss |
 |---|---|---|---|
