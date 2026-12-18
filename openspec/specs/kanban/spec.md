@@ -686,6 +686,11 @@ periodico: un turno già ripreso non viene mai raddoppiato.
 - **WHEN** la riconciliazione gira
 - **THEN** il task torna in `todo` senza binding e il tentativo interrotto è rimborsato
 
+#### Scenario: topic archived counts as gone
+- **GIVEN** un task in `todo` legato a un topic con `archived=1`
+- **WHEN** la riconciliazione (boot o poll) gira
+- **THEN** il binding è azzerato come per un topic cancellato, e il task torna dispatchabile
+
 #### Scenario: auto-dispatch spento durante il downtime
 - **GIVEN** un task `in_progress` chip `working` e l'interruttore globale spento
 - **WHEN** la riconciliazione gira
@@ -6494,3 +6499,25 @@ senza barra non la riceve.
 - **GIVEN** una card senza barra
 - **WHEN** si prepara il kickoff, la ripresa o la corsa di un nodo
 - **THEN** il testo non parla di barre
+
+### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
+
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body.
+
+#### Scenario: a pull request without a reference
+- **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
+- **WHEN** CI runs on the pull request or on its merge group
+- **THEN** the `gates` job SHALL fail with the missing reference, and the pull request SHALL NOT merge
+
+#### Scenario: a reference that does not resolve
+- **GIVEN** a pull request declaring `Req: KANBAN-9999`, which no spec defines
+- **WHEN** CI runs
+- **THEN** the `gates` job SHALL fail and name the nearest existing requirements, because a false link is worse than a missing one
+
+#### Scenario: the agent of a card is told
+- **GIVEN** a card dispatched to an agent
+- **WHEN** the agent reads its kickoff
+- **THEN** the kickoff SHALL ask for `Req: <ID>` or `Change: <name>` at the end of every commit message, and for the requirement to be written first when none exists
+
+> Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
+> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.
