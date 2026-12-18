@@ -358,6 +358,17 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **AND** con GitHub muto, una PR aperta o una testa estranea la card SHALL restare
   in review, mai `landed`
 
+#### Scenario: approvare una consegna mancante non chiude la card
+- **GIVEN** una card in review con `delivery_commit` vuoto e codice proprio fuori da
+  `main` (un ramo precedente con commit sopra `main`, o una PR chiusa senza merge),
+  oppure con un commit consegnato che non è su `main` e il cui ramo di consegna su
+  origin non esiste, oppure che né il ramo né `main` contengono
+- **WHEN** una persona la approva
+- **THEN** la risposta SHALL essere 409 «consegna mancante: <motivo>», e il motivo
+  SHALL nominare dove sta il lavoro
+- **AND** la card SHALL restare in review, mai `done`
+- **AND** una consegna vera SHALL avviare il land come prima
+
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
 Il land SHALL essere serializzato per repository: tutte le fusioni toccano lo
@@ -884,3 +895,17 @@ Una board ha l'impostazione `delegateSightOk`, spenta di default, che solo una p
 #### Scenario: un agente accende l'interruttore
 - **WHEN** una richiesta con credenziale d'agente cambia `delegateSightOk`
 - **THEN** SHALL rispondere 403 e il valore NON SHALL cambiare
+
+### Requirement: LAND-26 — Il land unisce sul branch di integrazione del repo, non su «main» scritto nel codice
+
+Il branch di integrazione di un repo è `git config topics.mainBranch`, altrimenti il branch a cui punta `origin/HEAD`, altrimenti `main`. Lo usano il land, la prova «già atterrato», il ref pubblicato e la base delle worktree nuove.
+
+#### Scenario: repo con trunk diverso da main
+- **GIVEN** un repo il cui `origin/HEAD` punta a `trunk` e senza `main` su origin
+- **WHEN** si chiede il branch di integrazione, il ref pubblicato e la base di una worktree
+- **THEN** tutti e tre SHALL essere `trunk` (`origin/trunk` per base e ref pubblicato)
+
+#### Scenario: config esplicita
+- **GIVEN** `topics.mainBranch` impostato a `release`
+- **WHEN** si chiede il branch di integrazione
+- **THEN** SHALL essere `release`, anche con `origin/HEAD` su `trunk`

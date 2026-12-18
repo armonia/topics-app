@@ -3,13 +3,13 @@
  *
  * A fast-forward of `main` is also a deploy: the bump workflow tags it and the
  * release workflow builds and ships it. The modules imported next to the app
- * (`harness/` today, `services/` later) have their own CI job and their own way
+ * (`harness/`, `scripts/ops/`, `services/`) have their own CI job and their own way
  * into service. If a release step started compiling or copying one of them, a
  * commit nobody released as a module would reach the machines through the app.
  *
  * What is read: the two release workflows, the scripts they call by path, the
  * sidecar build script, the Tauri config and manifest, and the `build*` scripts
- * of `package.json`. None may name a top-level `services/` or `harness/` path,
+ * of `package.json`. None may name a top-level `services/`, `harness/` or `scripts/ops/` path,
  * and the Tauri manifest declares no workspace that could pull one in.
  *
  * @covers MODULES-01
@@ -26,9 +26,9 @@ const BUILD_FILES = [
   "desktop-tauri/src-tauri/Cargo.toml",
 ];
 
-// A top-level module path: `services/x`, `./harness/x`, `../../services/x`, at
+// A top-level module path: `services/x`, `./harness/x`, `scripts/ops/x`, `../../services/x`, at
 // the start of a token. `server/services/x` is app code and must not match.
-const MODULE_PATH = /(?:^|[\s"'`=:(,[])(?:\.{1,2}\/)*(services|harness)\//m;
+const MODULE_PATH = /(?:^|[\s"'`=:(,[])(?:\.{1,2}\/)*(services|harness|scripts\/ops)\//m;
 
 function read(path: string): string {
   return readFileSync(join(ROOT, path), "utf8");
@@ -78,8 +78,9 @@ describe("release flow", () => {
       a: "run: cargo build --manifest-path services/channels/Cargo.toml",
       b: 'working-directory: "./harness/hooks"',
       c: "cp -R ../../services/hub dist/",
+      f: "run: bash scripts/ops/rotate-logs.sh",
     };
-    expect(offenders(planted).length).toBe(3);
-    expect(offenders({ d: "bun build server/services/x.ts", e: "see client/src/harness/y.ts" })).toEqual([]);
+    expect(offenders(planted).length).toBe(4);
+    expect(offenders({ d: "bun build server/services/x.ts", e: "see client/src/harness/y.ts", g: "bun scripts/opsx.ts" })).toEqual([]);
   });
 });

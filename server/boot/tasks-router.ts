@@ -3,6 +3,7 @@
  */
 import { createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
+import { workRefRefusal } from "../services/work-ref-gate";
 import { basename } from "path";
 import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
 import { cpus, loadavg } from "node:os";
@@ -15,6 +16,7 @@ import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/
 import { releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
+import { integrationBranchSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
@@ -157,6 +159,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const stray = await strayBranches(wt.absPath, wt.branchName);
       return stray && stray.length > 0 ? strayBranchesReason(wt.branchName, stray) : null;
     },
+    taskWorkRef: async (taskId) => {
+      const wt = worktreeOfTask(taskId);
+      if (!wt || wt.mode !== "branch") return null;
+      return workRefRefusal(wt.absPath);
+    },
     taskPublishBranch: (taskId) => publishCardBranch(taskId),
     // Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
     // Usato dal cancello `review_needs_commit` per distinguere «non ho trovato
@@ -281,7 +288,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // `main` di quel checkout, riletto da git dopo il merge. `defaultBranch` è
     // "main" ovunque qui (vedi `resolveTaskMerge` sopra), quindi la domanda è
     // esattamente quella che il land ha provato a rendere vera.
-    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, "main"),
+    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, integrationBranchSync(repoPath)),
     // THE SAME THREE QUESTIONS THE AUDIT ASKS (`landing-audit-pass.ts`), here
     // asked BEFORE the merge, on a card the unmeasured-delivery gate would
     // otherwise block forever: is the commit already an ancestor of the

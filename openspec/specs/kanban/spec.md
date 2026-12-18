@@ -522,6 +522,14 @@ implementa solo al resume con l'approvazione.
 - **THEN** il chip SHALL restare, e con lui il comando «Ferma», che è l'unico che serve
 - **AND** lo stesso SHALL valere per i chip che descrivono un parcheggio (`waiting`, `failed`, `blocked`, `stopped`): non sono una coda
 
+#### Scenario: nel checkout vivo non si riscrive l'indice né l'albero
+- **GIVEN** una sessione (motore nativo, chat comprese, o CLI dispatchata col hook PreToolUse) il cui comando bash gira nel checkout vivo da cui il server di produzione esegue
+- **WHEN** il comando è `git read-tree`, `checkout-index`, `update-index`, `rm`, `stash` (salvo `list`/`show`), `clean` (salvo `-n`) o `reset` con `--hard`, `--soft`, `--keep`, `--merge` o un commit posizionale
+- **THEN** il comando SHALL essere rifiutato con un messaggio che indica le alternative (`git show <sha>:<file>`, `git merge-tree --write-tree` + `git archive`, `GIT_INDEX_FILE=$(mktemp)`, il proprio worktree), anche quando il percorso è scritto `cd ~/…`
+- **AND** `git reset`, `git reset -q` e `git reset [HEAD] -- <path>` SHALL restare permessi: ricostruiscono l'indice da HEAD senza toccare l'albero, ed è la riparazione
+- **AND** con `GIT_INDEX_FILE=<file>` (in linea o `export` in un segmento precedente) `read-tree` e `update-index` SHALL essere permessi, e `checkout-index` solo con `--prefix=` che punta fuori dal checkout
+- **AND** in un worktree collegato gli stessi comandi SHALL restare permessi; merge, pull e commit non cambiano
+
 ### Requirement: KANBAN-08 — Task annidati (subtask a cascata)
 
 > Promoted verbatim from `openspec/changes/kanban-agent-authoring/`. It ships: `parent_task_id` arrived with migration 034 and the board columns list root tasks only (`server/services/tasks.ts:456`), covered by BOARD-10.
@@ -685,6 +693,11 @@ periodico: un turno già ripreso non viene mai raddoppiato.
 - **GIVEN** un task `in_progress` mid-dispatch il cui topic non esiste più (o mai legato)
 - **WHEN** la riconciliazione gira
 - **THEN** il task torna in `todo` senza binding e il tentativo interrotto è rimborsato
+
+#### Scenario: topic archived counts as gone
+- **GIVEN** un task in `todo` legato a un topic con `archived=1`
+- **WHEN** la riconciliazione (boot o poll) gira
+- **THEN** il binding è azzerato come per un topic cancellato, e il task torna dispatchabile
 
 #### Scenario: auto-dispatch spento durante il downtime
 - **GIVEN** un task `in_progress` chip `working` e l'interruttore globale spento
@@ -4160,7 +4173,7 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 
 ### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
-Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
+Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (prima il trasporto, cioè il ramo su origin e la sua PR, poi la misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo. La ripresa SHALL rileggere tutto dalla riga della card, così che un secondo riavvio durante la ripresa la riprenda di nuovo invece di lasciarla ferma. Il tetto di tempo della misura prima della review SHALL partire quando la misura ottiene il suo slot nel meter, mai mentre la card aspetta in coda: con più consegne riprese insieme di quante il meter ne misuri alla volta, quelle in coda SHALL essere misurate anche se aspettano lo slot più a lungo del tetto.
 
 #### Scenario: Il nodo è irraggiungibile al boot e poi torna
 - **GIVEN** una card con una corsa aperta su un nodo e un riavvio del server
@@ -4170,7 +4183,17 @@ Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo R
 #### Scenario: Riavvio durante la misura di una consegna già piantata
 - **GIVEN** una consegna del nodo piantata qui e la sua misura prima della review in corso
 - **WHEN** il server riparte
-- **THEN** la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+- **THEN** il ramo va su origin con la sua PR, la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Un secondo riavvio durante la ripresa
+- **GIVEN** una consegna del nodo piantata qui, ripresa al boot
+- **WHEN** il server riparte di nuovo durante il push o durante la misura
+- **THEN** al boot dopo la ripresa ricomincia dalla riga della card, la PR resta una sola e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Più consegne riprese insieme di quanti slot ha il meter
+- **GIVEN** quattro consegne del nodo piantate qui, riprese allo stesso boot, e il meter che ne misura tre alla volta
+- **WHEN** la quarta aspetta lo slot più a lungo del tetto della misura
+- **THEN** la quarta viene misurata comunque e va in review con il ramo su origin e la sua PR, senza nessuna corsa nuova
 
 ### Requirement: KANBAN-78 — Ciò che Topics lancia per un agente non passa mai davanti a chi usa la macchina
 
@@ -6225,6 +6248,10 @@ no UI file, SHALL leave no trace.
 - **GIVEN** a touched `.tsx` and a touched `openspec/changes/<name>/` file in the same diff
 - **THEN** the proof SHALL be written inside that change's own folder
 
+#### Scenario: a merge of main does not lend another card's change
+- **GIVEN** a branch that merged main, which brought in `openspec/changes/<other>/` from another card
+- **THEN** only the files of the branch's own commits SHALL count, and the proof SHALL never be written inside `<other>/`; a change where the branch only wrote proof artifacts SHALL never count, so a proof already misplaced there goes to `_visual-proof-auto/` on the next round
+
 #### Scenario: no UI touched, no proof
 - **GIVEN** a diff with no file under the declared UI roots
 - **THEN** no `visual-proof.json` SHALL be written or modified
@@ -6497,7 +6524,7 @@ senza barra non la riceve.
 
 ### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
 
-Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body.
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body. The move of a board card to review SHALL run the same `spec-flow check-work-ref` in the card's worktree against origin's main, and SHALL refuse the delivery (409 `review_needs_work_ref`) when it is red, naming `Req:` and `Change:` and the commit (even an empty one) that fixes it; a check that cannot run lets the delivery through, and CI still holds the line. The check SHALL apply only to a project whose CI workflows run `check-work-ref`, and a delivery planted from a node or the cloud SHALL be checked the same way on its planted branch before the card enters review, going back to its agent with the reasons when red.
 
 #### Scenario: a pull request without a reference
 - **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
@@ -6514,5 +6541,21 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 - **WHEN** the agent reads its kickoff
 - **THEN** the kickoff SHALL ask for `Req: <ID>` or `Change: <name>` at the end of every commit message, and for the requirement to be written first when none exists
 
+#### Scenario: a delivery without a reference
+- **GIVEN** a card whose branch has no commit carrying a `Req:` or `Change:` that resolves
+- **WHEN** its agent sets the card to review
+- **THEN** the move SHALL be refused with the reasons of `check-work-ref`, naming `Req:` and `Change:`, and the card SHALL stay with the agent, who fixes it in the same turn
+
+#### Scenario: a project whose CI does not ask for it
+- **GIVEN** a project with `openspec/specs` whose CI workflows never run `check-work-ref`
+- **WHEN** its agent sets a card to review with no trailer
+- **THEN** the delivery SHALL NOT be refused
+
+#### Scenario: a delivery planted from a node
+- **GIVEN** a run on a node or the cloud whose planted branch carries no `Req:` or `Change:`
+- **WHEN** the board concludes the delivery
+- **THEN** the card SHALL go back to its agent with the reasons instead of entering review
+
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
-> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.
+> The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
+> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.

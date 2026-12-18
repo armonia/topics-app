@@ -1,0 +1,48 @@
+name: mcp-gateway
+
+# The tests of the MCP gateway service, and only when it changes. The service is
+# a separate Node process installed and updated by Topics: it is never built or
+# copied by the app release flow (tests/unit/release-flow-skips-modules.test.ts).
+# The tests boot a real gateway on a free local port against a fake child.
+
+on:
+  pull_request:
+    paths:
+      - "services/mcp-gateway/**"
+      - ".github/workflows/mcp-gateway.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/mcp-gateway/**"
+      - ".github/workflows/mcp-gateway.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: mcp-gateway-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: services/mcp-gateway
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/mcp-gateway/package-lock.json
+
+      - name: Install
+        working-directory: services/mcp-gateway
+        run: npm ci
+
+      - name: Tests
+        working-directory: services/mcp-gateway
+        run: npm test

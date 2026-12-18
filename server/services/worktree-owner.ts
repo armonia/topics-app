@@ -23,7 +23,7 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync, statSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import type { GitRunner } from "./own-commits";
-import type { WorktreeSource } from "../../shared/types";
+import type { Worktree, WorktreeSource } from "../../shared/types";
 
 export interface CanonicalPathOptions {
   /** Path rules to apply; defaults to the platform the server runs on. */
@@ -203,6 +203,16 @@ export async function listRepoWorktrees(git: GitRunner, repoPath: string): Promi
 /** The lock is the one Topics took (its reason says so). */
 export function lockedByTopics(w: Pick<ListedWorktree, "locked" | "lockReason">): boolean {
   return w.locked && (w.lockReason ?? "").startsWith(OWNER_LOCK_PREFIX);
+}
+
+/** Record and lock a checkout Topics created or restored. */
+export async function markOwned(git: GitRunner, repo: string, path: string, row: Worktree): Promise<void> {
+  try {
+    writeOwnerMarker(path, { worktreeId: row.id, projectId: row.projectId, createdAt: row.createdAt });
+    await lockOwned(git, repo, path, row.name);
+  } catch (err) {
+    console.warn(`[WorktreeManager] owner marker/lock failed { worktree: ${path} }`, err);
+  }
 }
 
 /** Everything the `claude-code:` lock rule looks at, read off the disk by `readClaudeCodeLockFacts`. */

@@ -48,6 +48,7 @@ import { gitDiffBundle, gitDiffStat } from "../lib/git-diff-stat";
 import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import type { ChangeSet } from "../../shared/change-set";
 import { clearRetirement, recordRetirement } from "../services/retirement";
+import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 import { resolveOutputLanguage } from "../services/app-settings";
 import { parkTopicSession } from "../lib/session-parking";
 import { parseTranscriptToMessages } from "../lib/claude-transcript-import";
@@ -74,6 +75,7 @@ import { createTopicPreviews } from "./topics-preview";
 import { createProjectBinding } from "./topics-projects";
 import { createTopicUpdateRoutes } from "./topics-update";
 import { createChatMoveRoutes } from "./chat-move";
+import { createPersonKeyRoutes } from "./person-key";
 import { createSessionControlRoutes } from "./topics-session-control";
 import { createChatAbortRoutes } from "./topics-abort";
 import { createToolResponseRoutes } from "./topics-tool-response";
@@ -448,6 +450,7 @@ export function createTopicsRouter(
   }
 
   const chatMoveRoutes = createChatMoveRoutes(ctx);
+  const personKeyRoutes = createPersonKeyRoutes(ctx);
   const topicUpdateRoutes = createTopicUpdateRoutes(ctx, {
     resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses: extra.stopTopicProcesses,
   });
@@ -942,6 +945,8 @@ export function createTopicsRouter(
     {
       const moveResp = await chatMoveRoutes(req, url, pathname, method);
       if (moveResp) return moveResp;
+      const personKeyResp = await personKeyRoutes(req, url, pathname, method);
+      if (personKeyResp) return personKeyResp;
       const updateResp = await topicUpdateRoutes(req, url, pathname, method);
       if (updateResp) return updateResp;
     }
@@ -976,6 +981,20 @@ export function createTopicsRouter(
         }
       }
       if (updatedTopics.length === 0) return json({ error: "no topics found for projectPath" }, 404);
+      if (!archived) {
+        try {
+          for (const topic of updatedTopics) {
+            const id = topic.worktreeId;
+            if (id && ctx.worktreeStore.get(id)?.archivedCheckoutRef) await restoreArchivedWorktree(ctx, id);
+          }
+        } catch (error) {
+          return json({ error: "Could not restore a chat worktree.", details: String(error), code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+        }
+        // A cleanup could have started while another checkout was being restored.
+        if (updatedTopics.some((t) => t.worktreeId && ctx.worktreeStore.get(t.worktreeId)?.archivedCheckoutRef)) {
+          return json({ error: "Worktree cleanup is in progress. Try reopening the chats again.", code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+        }
+      }
       // Targeted writes wrapped in one transaction — only the topics we just
       // modified are written (no trampling of unrelated rows) AND a crash
       // mid-archive can't leave half the project archived. The unread reset

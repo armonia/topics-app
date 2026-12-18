@@ -18,7 +18,20 @@ pub fn env_names() -> Vec<String> {
 
 /// The folder of the secret files: `JC_SECRETS_DIR`, else `secrets/` inside the data folder.
 pub fn secrets_dir() -> PathBuf {
-    std::env::var("JC_SECRETS_DIR").map(PathBuf::from).unwrap_or_else(|_| crate::home_dir().join("secrets"))
+    resolve_secrets_dir(std::env::var("JC_SECRETS_DIR").ok())
+}
+
+/// `secrets_dir` with the variable passed in. Under test a `JC_SECRETS_DIR` outside the temp folder is refused:
+/// an inherited variable would otherwise point a test at the real secret files.
+pub(crate) fn resolve_secrets_dir(configured: Option<String>) -> PathBuf {
+    match configured {
+        Some(dir) => {
+            let dir = PathBuf::from(dir);
+            crate::prod_guard::check_secrets_path(&dir).unwrap_or_else(|error| panic!("{error}"));
+            dir
+        }
+        None => crate::home_dir().join("secrets"),
+    }
 }
 
 /// The value, trimmed, or `None` when no source has it.
@@ -35,7 +48,15 @@ pub fn lookup(service: &str, account: &str) -> Option<String> {
             return Some(v);
         }
     }
-    keychain(service, account)
+    keychain_unless_test(service, account, keychain)
+}
+
+/// The last source of `lookup`: never reached by a test, which would otherwise read the real Keychain.
+pub(crate) fn keychain_unless_test(service: &str, account: &str, read: impl Fn(&str, &str) -> Option<String>) -> Option<String> {
+    if crate::prod_guard::under_test() {
+        return None;
+    }
+    read(service, account)
 }
 
 /// The secrets this machine hands to its command jobs: `job-secrets` in the data folder (written by `cutover.sh unpack`
