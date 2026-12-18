@@ -296,3 +296,15 @@ Con `TOPICS_HEAVY_CHECK_PROBE` impostato, il contatto SHALL usare quel comando i
 #### Scenario: il comando vero è lento a partire
 - **WHEN** il comando leggero risponde e il modello della coda impiegherebbe più del tempo di contatto a partire
 - **THEN** il check pesante gira sul nodo e l'esito dice `remote`
+
+### Requirement: CI-DYNAMIC-01 — Il secondo server della CI nasce solo con la coda lunga ed entro il tetto mensile
+
+Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga in coda di merge supera la soglia (45 minuti di default), cancellato quando la coda è vuota, mai affiancato a un altro e mai creato oltre il tetto mensile, contando ogni ora iniziata per intera. Token, location e tipo vengono dalla configurazione.
+
+#### Scenario: attesa sotto e sopra soglia
+- **WHEN** l'attesa più lunga è sotto, poi sopra la soglia
+- **THEN** il server è creato solo nel secondo caso
+
+#### Scenario: tetto e server già presente
+- **WHEN** le ore del mese hanno raggiunto il tetto, oppure un server esiste già
+- **THEN** non si crea nulla; a coda vuota il server esistente è cancellato

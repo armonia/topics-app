@@ -1,3 +1,6 @@
+/**
+ * @covers CI-DYNAMIC-01
+ */
 import { describe, expect, test } from "bun:test";
 import { billedHours, cloudInit, createServer, decide, listServers, mergeQueue, SERVER_LABEL, type Config, type HServer } from "./ci-dynamic-server";
 
