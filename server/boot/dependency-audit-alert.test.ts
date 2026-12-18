@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { createTaskService } from "../services/tasks";
 import { freshDb, PID } from "../services/tasks-test-db";
 import { CHANNELS_CI_FILE, CHANNELS_CI_TOPIC, createDependencyAuditRound, createLatestRun, parseGithubRepo, pickVerdictRun, type AuditRun, type AuditSource } from "./dependency-audit-alert";
@@ -130,8 +131,8 @@ test("the channels read goes to channels.yml on main, in the repo of the board's
   try {
     mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
     writeFileSync(join(dir, ".github", "workflows", CHANNELS_CI_FILE), "name: x\n");
-    execFileSync("git", ["-C", dir, "init", "-q"]);
-    execFileSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+    execFileSync("git", ["-C", dir, "init", "-q"], { env: gitEnv() });
+    execFileSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"], { env: gitEnv() });
     const db = freshDb();
     db.run("INSERT INTO projects (id, path, slug) VALUES (?, ?, 'b-1')", [PID, dir]);
     const seen: AuditSource[] = [];
