@@ -810,8 +810,6 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         try { svc.setLandIntent({ taskId, who: "human" }); } catch { /* the measure is what matters */ }
         void remeasureInReview(queuedTask).catch((err) => console.warn(`[land] misura accodata fallita per ${taskId}:`, err));
       }
-      const commit0 = svc.get(taskId, { projectId })?.task?.deliveryCommit;
-      const commit = commit0 ? `\`${commit0.slice(0, 8)}\`` : "il commit consegnato";
       try {
         svc.addComment({
           taskId, author: "system", kind: "service",

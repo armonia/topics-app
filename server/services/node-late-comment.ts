@@ -76,7 +76,7 @@ export function createLateCommentGate(
       return true;
     },
     /** One service note per replaced run, on a replacement slot. */
-    writeNote(taskId: string, runId: string): void {
+    writeNote(taskId: string): void {
       if (!requeued.delete(taskId)) return;
       try {
         svc.addComment({

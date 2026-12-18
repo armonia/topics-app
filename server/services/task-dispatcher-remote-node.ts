@@ -960,7 +960,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         } } : {}),
       };
       emit(svc.setDispatchState({ taskId: task.id, state: CHIP_WORKING }));
-      lateComment.writeNote(task.id, runId);
+      lateComment.writeNote(task.id);
       try {
         svc.addComment({
           taskId: task.id, author: "system", kind: "service",

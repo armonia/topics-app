@@ -14,7 +14,10 @@ const FORBIDDEN: Array<[string, RegExp]> = [
   ["tool", /`(?:send_to_agent|spawn_agent|update_task|comment_task|get_task|list_tasks|create_task|read_agent|stop_agent|wait_for_[a-z_]+|bun [^`]*|git [^`]*|gh [^`]*|[a-z]+_[a-z_]+\([^`]*\))`/],
 ];
 
-/** Kinds of forbidden content found in `text`, empty when it is clean. */
+/**
+ * Kinds of forbidden content found in `text`, empty when it is clean.
+ * @knipignore used by the copy test only: it is the gate, not runtime code.
+ */
 export function humanTextViolations(text: string): string[] {
   return FORBIDDEN.filter(([, re]) => re.test(text)).map(([kind]) => kind);
 }
@@ -31,9 +34,6 @@ export function duplicatePreviewNote(otherTitle: string): string {
 export function runsOnNodeNote(node: string): string {
   return `Questa card gira sul nodo «${node}». Stato e commenti di servizio arrivano qui a ogni giro; il ramo torna a consegna fatta.`;
 }
-
-/** Prefix of the note: the board replaces an older copy of it by this text. */
-export const NODE_COMMENT_NOTE_TEXT = "Il tuo commento è arrivato alla corsa nuova";
 
 export function nodeKeepsOldCopyNote(node: string): string {
   return `Il nodo «${node}» ha ancora la copia della consegna precedente e non la cancella: cancellala là, poi rimetti la card in coda.`;

@@ -1047,7 +1047,7 @@ export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string |
  * stay in checks_json for the expandable decision panel; the agent still gets
  * formatChecksComment so it can act on the failure.
  */
-export function formatChecksThreadSummary(runs: CheckRun[], opts?: { commit?: string | null }): string {
+export function formatChecksThreadSummary(runs: CheckRun[], _opts?: { commit?: string | null }): string {
   const failed = headlineFailure(runs);
   if (!failed) {
     return checksSummaryGreen(runs.filter((r) => r.skipped).map((r) => r.name));
