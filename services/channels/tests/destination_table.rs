@@ -1,8 +1,9 @@
 //! Routing table: where a message of the agent lands (main channel, an existing thread, a new thread, a thread on the
-//! message it answers). One row per case, the past incidents included. The decision lives in `Outbox::thread_for`.
+//! message it answers, or refused so the sender splits it). One row per case, the past incidents included. The decision
+//! lives in `Outbox::thread_for`.
 use async_trait::async_trait;
 use jarvis_channels::channel::{Channel, Inbound, SendResult};
-use jarvis_channels::outbox::{Message, Outbox};
+use jarvis_channels::outbox::{Message, Outbox, Outcome};
 use jarvis_channels::store::{self, Db};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -68,6 +69,8 @@ enum Lands {
     NewThread,
     /// a new thread opened on the message the turn answers
     OnMessage,
+    /// refused at send time, naming the threads to split the text into
+    Split,
 }
 
 struct Case {
@@ -83,6 +86,8 @@ struct Case {
     thread: Option<&'static str>,
     origin: &'static str,
     text: &'static str,
+    /// threads already opened in the target chat tonight: (thread, title)
+    works: &'static [(&'static str, &'static str)],
     lands: Lands,
 }
 
@@ -101,6 +106,7 @@ fn base() -> Case {
         thread: None,
         origin: "turno:{turn}",
         text: "Risposta sul lavoro",
+        works: &[],
         lands: Lands::Channel,
     }
 }
@@ -144,15 +150,27 @@ fn table() -> Vec<Case> {
             ..base()
         },
         // 18/12 night, the real message (outbox 25766): a recap sent with `send-to` (origin `manda:<turn>`) by a turn of
-        // ANOTHER channel, with no background job behind it. It opens a thread of its own in the target channel. This row
-        // pins that shape; it is green before and after the cure below, so the cure for the incident itself (the recap
-        // wanted split across the threads of the works it sums up) is NOT covered by routing alone.
+        // ANOTHER channel, with no background job behind it, opened a thread of its own in the target channel while the
+        // works it summed up each had their thread there («why did you create it here in the channel?»). It is refused
+        // with those threads, so the sender splits it
         Case {
-            name: "18/12 outbox 25766: a send-to recap from a turn of another channel opens one thread there",
+            name: "18/12 outbox 25766: a send-to recap of works that have their threads is split into them",
             turn_meta: OWNER_MSG,
             chat: "200",
             origin: "manda:{turn}",
-            text: "Riepilogo della notte: tre lavori chiusi",
+            text: "Riepilogo della notte: slide del preventivo pronte, migrazione database completata, landing aggiornata",
+            works: &[("t21", "Slide del preventivo"), ("t22", "Migrazione database clienti"), ("t23", "Landing nuova")],
+            lands: Lands::Split,
+            ..base()
+        },
+        // the same recap shape about ONE work of the chat is not a recap to split: it opens its own thread as before
+        Case {
+            name: "a send-to touching one work thread of the chat still opens its thread",
+            turn_meta: OWNER_MSG,
+            chat: "200",
+            origin: "manda:{turn}",
+            text: "Riepilogo della notte: migrazione database completata",
+            works: &[("t21", "Slide del preventivo"), ("t22", "Migrazione database clienti")],
             lands: Lands::NewThread,
             ..base()
         },
@@ -180,6 +198,7 @@ fn table() -> Vec<Case> {
 
 /// @covers CHTHREAD-01
 /// @covers CHTHREAD-02
+/// @covers CHTHREAD-04
 #[tokio::test]
 async fn every_message_lands_where_the_routing_table_says() {
     for case in table() {
@@ -203,8 +222,30 @@ async fn every_message_lands_where_the_routing_table_says() {
             .unwrap();
             job_id = c.last_insert_rowid();
         }
+        for (thread, title) in case.works {
+            let c = db.lock().unwrap();
+            c.execute(
+                "INSERT INTO threads (marker, channel, chat, thread, title, link, origin, created) VALUES (?1, 'discord', ?2, ?1, ?3, '', 'cron:1', 990000)",
+                (thread, case.chat, title),
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO outbox (channel, chat, thread, text, origin, status, next_at, created) VALUES ('discord', ?1, ?2, ?3, 'cron:1', 'sent', 990000, 990000)",
+                (case.chat, thread, title),
+            )
+            .unwrap();
+        }
         let origin = case.origin.replace("{turn}", &turn_id.to_string()).replace("{job}", &job_id.to_string());
-        ob.enqueue(msg(case.chat, case.thread, case.text, &origin));
+        let outcome = ob.enqueue_checked(msg(case.chat, case.thread, case.text, &origin), None);
+        if case.lands == Lands::Split {
+            let Outcome::Refused(why) = outcome else { panic!("{}: not refused: {outcome:?}", case.name) };
+            for (thread, _) in case.works {
+                assert!(why.contains(thread), "{}: {thread} missing from {why}", case.name);
+            }
+            ob.tick().await;
+            assert!(d.sent.lock().unwrap().is_empty(), "{}: sent anyway", case.name);
+            continue;
+        }
         ob.tick().await;
         // the pointer line left in the channel by a continued thread is not the message under test
         let sent: Vec<_> = d.sent.lock().unwrap().iter().filter(|(_, _, t)| !t.starts_with("↪️")).cloned().collect();

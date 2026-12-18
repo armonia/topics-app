@@ -221,6 +221,26 @@ pub fn continuing(db: &Db, channel: &str, chat: &str, sender: &str, said: &str, 
     (on_topic(&title) || (short && now - at <= FOLLOW_UP_MS)).then_some((thread, title))
 }
 
+/// How far back a thread of a chat still counts as a work a recap can speak of: one night of work and the morning after.
+pub const RECAP_WINDOW_MS: i64 = 24 * 3_600_000;
+
+/// The opened threads of this chat, active within `RECAP_WINDOW_MS` and not closed, whose title shares a topic word with
+/// the text, with their titles. Two or more: the text sums up several works that each already have their thread.
+pub fn spanned(db: &Db, channel: &str, chat: &str, text: &str, now: i64) -> Vec<(String, String)> {
+    let rows: Vec<(String, String)> = {
+        let c = db.lock().unwrap();
+        let Ok(mut q) = c.prepare(&format!(
+            "SELECT t.thread, t.title FROM threads t WHERE t.channel = ?1 AND t.chat = ?2 AND EXISTS (SELECT 1 FROM outbox o              WHERE o.channel = t.channel AND o.chat = t.chat AND o.thread = t.thread AND o.created >= ?3 AND o.status NOT IN {DEAD}) ORDER BY t.created"
+        )) else {
+            return vec![];
+        };
+        q.query_map((channel, chat, now - RECAP_WINDOW_MS), |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    };
+    let said = words(text);
+    let mut seen = std::collections::HashSet::new();
+    rows.into_iter().filter(|(t, title)| seen.insert(t.clone()) && !said.is_disjoint(&words(title)) && !closed(db, t)).collect()
+}
+
 /// Il thread (vero o ancora segnaposto) in cui lo stesso lavoro ha scritto per ultimo in questa chat. Prima di aprire
 /// un discorso si guarda qui (il proprietario, 04/12: «ogni attività nel suo thread», prima di aprirne uno si cerca quello che
 /// c'è). Conta solo il più recente: se è stato chiuso, il lavoro ne apre uno nuovo invece di tornare a uno più vecchio.

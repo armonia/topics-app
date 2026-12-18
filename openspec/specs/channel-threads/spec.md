@@ -65,3 +65,17 @@ answer went into that thread with a pointer.
 - **WHEN** it is closed
 - **THEN** the jobs and notices SHALL move to the kept thread
 - **AND** a job with the same label as one already running or finished there SHALL be cancelled without notice
+
+### Requirement: CHTHREAD-04 — A recap of works that have their threads is split into them
+
+Born from the 18/12 night (outbox 25766): a recap sent with `send-to` from a
+turn of another channel opened a thread of its own in a work channel, while
+each work it summed up already had its thread there. The person asked why it
+was written there instead of in the threads of the works.
+
+#### Scenario: A send-to recap spanning several work threads is refused with them
+<!-- @covers CHTHREAD-04 -->
+- **GIVEN** a channel with two or more threads active in the last day, and a `send-to` with no thread whose text shares a topic word with the titles of two or more of them
+- **WHEN** it is queued
+- **THEN** it SHALL be refused, naming each of those threads with its id and title, and nothing SHALL be sent
+- **AND** a `send-to` that touches only one of those threads SHALL still open its own thread as before
