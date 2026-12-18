@@ -143,7 +143,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     // Reasoning row is present (collapsed by default).
     const reasoning = assistant.locator('[data-testid="reasoning-row"]');
     await expect(reasoning).toBeVisible();
-    await expect(reasoning).toContainText("Thinking");
+    await expect(reasoning).toContainText("Ragionamento");
 
     // Both tool-call rows are present, each labelled with the tool name.
     const bashRow = assistant.locator('[data-testid="tool-call-row-tc-bash-1"]');
@@ -153,8 +153,8 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     // A Bash tool call renders under its canonical display label "Shell"
     // (buildToolDisplayLabel → { name: 'Shell' } for a shell detail, toolDetail.ts:195),
     // not the raw tool name "Bash".
-    await expect(bashRow).toContainText("Shell");
-    await expect(readRow).toContainText("Read");
+    await expect(bashRow).toContainText("Comando");
+    await expect(readRow).toContainText("Lettura");
 
     // Lo stato è una proprietà della RIGA: da quando l'esito buono non ha più
     // un simbolo (la spunta verde confermava la norma su ogni riga riuscita),
