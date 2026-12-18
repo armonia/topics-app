@@ -15,7 +15,7 @@ import { type MemoryFloor } from "../services/review-checks-brakes";
 import { type CloseCiDraftInput, type DraftCleanup } from "../services/ci-evidence";
 import type { ScheduledCardsService } from "../schedule/cards-service";
 import type { IntegrationMeasure } from "../services/integration-queue";
-import { type NodeDeliveryCheckout } from "../services/node-delivery-meter";
+import { type MeasureBeforeReviewOpts, type NodeDeliveryCheckout } from "../services/node-delivery-meter";
 import { type TaskFile } from "../../shared/task-labels";
 import type { ScheduledReviewDeps } from "../services/scheduled-review";
 import type { StopCause } from "../lib/abort-cause";
@@ -84,6 +84,8 @@ export interface TasksRouterOpts {
   taskWorktreeDirtProbe?: (taskId: string) => Promise<{ ok: boolean; paths: string[] } | null>;
   /** The refusal text when the card's worktree visited another local branch holding commits outside the delivered one; null = nothing to say. */
   taskStrayBranches?: (taskId: string) => Promise<string | null>;
+  /** The refusal text when no commit of the card's branch declares a resolvable `Req:`/`Change:` (spec-flow D24); null = nothing to say. */
+  taskWorkRef?: (taskId: string) => Promise<string | null>;
   /** Publishes the card's branch to origin under its own name; a string = the refusal text. */
   taskPublishBranch?: (taskId: string) => Promise<string | null>;
   /** Ceiling (ms) for the delivery steps with no poll leg: the user hook and the worktree probe. */
@@ -224,7 +226,7 @@ export interface TasksRouterOpts {
     /** Measure a node delivery's bar, then land it by itself if the verdict allows. */
     measureNodeDelivery: (taskId: string) => Promise<void>;
     /** The bar measured while the card is still with its agent: the red to hand back, or null. */
-    measureNodeDeliveryBeforeReview: (taskId: string) => Promise<string | null | undefined>;
+    measureNodeDeliveryBeforeReview: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
     /** Re-run the verdict over every review card: lost timers do not strand a card. */
     sweepAutoLand: () => Promise<number>;
     /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */
