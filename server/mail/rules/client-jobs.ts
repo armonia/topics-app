@@ -83,10 +83,7 @@ export function legacyTableToJobs(raw: unknown): ClientJob[] {
 export function pythonDictConstant(source: string, name: string): Record<string, string> {
   const start = new RegExp(`^${name}\\s*(?::[^=\\n]*)?=\\s*\\{`, "m").exec(source);
   if (!start) throw new Error(`${name}: not found`);
-  const open = start.index + start[0].length;
-  const close = source.indexOf("}", open);
-  if (close < 0) throw new Error(`${name}: unterminated dict`);
-  const body = source.slice(open, close).replace(/#[^\n]*/g, "");
+  const body = dictBody(source, start.index + start[0].length, name);
   const entry = /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d+)\s*(?:,|$)/y;
   const out: Record<string, string> = {};
   let at = 0;
@@ -99,6 +96,36 @@ export function pythonDictConstant(source: string, name: string): Record<string,
     at = entry.lastIndex;
   }
   return out;
+}
+
+/**
+ * The text of a dict literal from just after its `{` to its matching `}`, with `#` comments removed.
+ * Braces and `#` inside quoted strings or comments are text, not syntax: a `}` in a comment must not end the dict
+ * early, or every entry after it would be dropped silently.
+ */
+function dictBody(source: string, open: number, name: string): string {
+  let out = "";
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i]!;
+    if (ch === "#") {
+      while (i < source.length && source[i] !== "\n") i++;
+      out += "\n";
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      let j = i + 1;
+      while (j < source.length && source[j] !== ch && source[j] !== "\n") j += source[j] === "\\" ? 2 : 1;
+      if (source[j] !== ch) throw new Error(`${name}: unterminated string`);
+      out += source.slice(i, j + 1);
+      i = j;
+      continue;
+    }
+    if (ch === "{") depth++;
+    if (ch === "}" && depth-- === 0) return out;
+    out += ch;
+  }
+  throw new Error(`${name}: unterminated dict`);
 }
 
 export function clientJobsToRules(jobs: ClientJob[], label = "Client job"): ClientJobRule[] {
