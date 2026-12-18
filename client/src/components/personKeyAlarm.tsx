@@ -11,7 +11,8 @@
  * It is a .ts on purpose and owns its own small toast root: it needs no change in
  * the app's component tree, so the person's alarm cannot be lost to a refactor of it.
  */
-import { createElement, useEffect, useRef } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
+import { ShieldAlert } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
 import { isTauri } from '@/lib/shell';
 import { readPersonKeyStatus, replacePersonKey, type PersonKeyStatus } from '@/lib/shell/personKey';
@@ -19,8 +20,6 @@ import { subscribeFrames } from '@/lib/wsFrameBus';
 import { useT } from '@/hooks/useT';
 import { ToastOutlet, ToastProvider, useToast } from './Shared/Toast';
 
-/** A day: the alarm stays until the person acts or closes it. */
-const ALARM_MS = 24 * 60 * 60 * 1000;
 const CHANGED_MS = 8000;
 
 const MESSAGE_KEY = {
@@ -31,33 +30,29 @@ const MESSAGE_KEY = {
 
 function PersonKeyAlarm() {
   const tr = useT();
-  const { warning, info } = useToast();
+  const { info } = useToast();
+  const [alarm, setAlarm] = useState<PersonKeyStatus | null>(null);
   // The handlers below outlive a render: they read the latest of these.
-  const say = useRef({ tr, warning, info });
+  const retryRef = useRef<(s: PersonKeyStatus | null) => void>(() => {});
+  const say = useRef({ tr, info });
   useEffect(() => {
-    say.current = { tr, warning, info };
+    say.current = { tr, info };
   });
 
   useEffect(() => {
     let alive = true;
     const show = (status: PersonKeyStatus | null) => {
-      if (!alive || !status || status.state === 'ok') return;
-      const { tr: t, warning: warn } = say.current;
-      const canReplace = status.state !== 'keychain_error';
-      warn(t(MESSAGE_KEY[status.state]), ALARM_MS, {
-        label: t(canReplace ? 'personKey.action.replace' : 'personKey.action.retry'),
-        onClick: () => {
-          // A retry is the only thing that asks the keychain again.
-          void (canReplace ? replacePersonKey() : readPersonKeyStatus(true)).then(show);
-        },
-      });
+      if (!alive || !status) return;
+      setAlarm(status.state === 'ok' ? null : status);
     };
+    retryRef.current = show;
     // The verdict is the shell's: only the desktop app has a key to judge.
     if (isTauri) void readPersonKeyStatus().then(show);
     const off = subscribeFrames(
       (frame) => {
         const f = frame as { from?: string | null; to?: string | null };
         const { tr: t, info: notify } = say.current;
+        if (f.to != null) setAlarm(null);
         const key = f.to == null ? 'personKey.changed.removed' : f.from == null ? 'personKey.changed.registered' : 'personKey.changed.replaced';
         notify(t(key), CHANGED_MS);
       },
@@ -69,7 +64,28 @@ function PersonKeyAlarm() {
     };
   }, []);
 
-  return null;
+  if (!alarm || alarm.state === 'ok') return null;
+  const canReplace = alarm.state !== 'keychain_error';
+  return (
+    <div
+      role="alert"
+      data-testid="person-key-alarm"
+      className="fixed inset-x-0 top-0 z-[10000] flex items-start gap-2 px-3 py-2 bg-amber-600 text-white text-mini font-medium shadow-lg"
+    >
+      <ShieldAlert size={14} className="flex-shrink-0 mt-0.5" />
+      <span data-testid="person-key-alarm-text" className="flex-1 min-w-0 break-words">{tr(MESSAGE_KEY[alarm.state])}</span>
+      <button
+        data-testid="person-key-alarm-action"
+        onClick={() => {
+          // A retry is the only thing that asks the keychain again.
+          void (canReplace ? replacePersonKey() : readPersonKeyStatus(true)).then(retryRef.current);
+        }}
+        className="flex-shrink-0 px-1.5 py-0.5 -my-0.5 rounded font-semibold underline underline-offset-2 decoration-white/40 hover:bg-white/15 transition-colors"
+      >
+        {tr(canReplace ? 'personKey.action.replace' : 'personKey.action.retry')}
+      </button>
+    </div>
+  );
 }
 
 let mounted = false;
