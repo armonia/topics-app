@@ -316,6 +316,8 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
   /** Writes the D20 visual proof on the planted branch before the card reaches review; the new tip, or `null`. */
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /**
@@ -1597,6 +1599,12 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         if (planted.planted && !l.dispatchError) void host.measureDelivery?.(taskId)?.catch((err) => log(`nodo: misura della consegna ${taskId} fallita`, err));
       } catch (err) { log(`nodo: consegna in review non riuscita per ${taskId}`, err); }
     };
+    // D24 like a local delivery: a planted branch with no `Req:`/`Change:` goes back to the agent, bounded by the
+    // same auto-bounce cap as any red. A check that cannot run lets the delivery through; CI still holds the line.
+    if (l.fresh && planted.planted && !l.dispatchError && branch && host.workRefBeforeReview) {
+      const missing = await host.workRefBeforeReview(taskId, branch).catch((err: unknown) => { log(`nodo: controllo work-ref di ${taskId} fallito`, err); return null; });
+      if (missing) return conclude(missing);
+    }
     // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
     // Detached from the reconcile pass: the measure can last minutes and the pass polls every other run, so the
     // verdict comes back through `conclude` and the card is held out of every sweep while it is measured.
