@@ -120,8 +120,13 @@ REALIGN_MIN_S = int(os.environ.get("NODE_POOL_REALIGN_MIN_MIN", "120")) * 60
 NODE_CODE_PATHS = ("server/", "server.ts", "shared/", "services/", "native/", "scripts/",
                    "desktop-tauri/pty-bridge/", "package.json", "bun.lock", "bunfig.toml", ".bun-version",
                    "tsconfig.server.json")
-# Inside those paths: tests, fixtures, test harnesses and prose are not executed by the server.
-NODE_CODE_IGNORED = re.compile(r"(\.(test|e2e\.test|spec|fixture|harness)\.[cm]?[jt]sx?$)|(/fixtures?/)|(\.md$)")
+# Inside those paths: tests, fixtures and test harnesses are not executed by the server. Prose is NOT
+# ignored here: the server reads some .md files at runtime (the agents' persona under server/agents/),
+# so a .md counts inside these paths and is ignored only outside them (the list above already does that).
+NODE_CODE_IGNORED = re.compile(r"(\.(test|e2e\.test|spec|fixture|harness)\.[cm]?[jt]sx?$)|(/fixtures?/)")
+# A change under these prefixes realigns at once, whatever the interval: the node is a destination of the
+# primary hand-over and its DB must not run on a schema older than the code that is about to write to it.
+NODE_URGENT_PATHS = ("server/db/migrations/",)
 
 
 def log(msg):
@@ -923,21 +928,36 @@ def runs_on_node(path):
 
 def changed_files(aligned, target):
     """Paths that differ between two Mac commits, or None when git cannot say (unknown commit, no
-    repo): the caller then realigns, because not knowing is not a reason to stay behind."""
+    repo): the caller then realigns, because not knowing is not a reason to stay behind. `--no-renames`
+    lists both sides of a move, so moving a node file out of the node's paths still counts."""
     if not aligned or not target:
         return None
-    r = subprocess.run(["git", "-C", APP_DIR, "diff", "--name-only", f"{aligned}..{target}"], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", APP_DIR, "diff", "--name-only", "--no-renames", f"{aligned}..{target}"], capture_output=True, text=True)
     if r.returncode != 0:
         return None
     return [x for x in r.stdout.splitlines() if x]
 
 
-def realign_deferral(sl, target, now):
+def node_head(ip):
+    """The commit the node's checkout is on, read over ssh, or None when it cannot be read."""
+    r = ssh(ip, "su - topics -c 'cd topics-app && git rev-parse HEAD'", timeout=60)
+    out = (getattr(r, "stdout", "") or "").strip()
+    return out if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{7,40}", out) else None
+
+
+def realign_deferral(sl, target, now, ip=None):
     """Why the node should NOT realign to `target` yet, or None when it should: "no-node-code" when nothing the
-    node runs changed since its aligned commit, "min-interval" when it realigned less than REALIGN_MIN_S ago."""
-    changed = changed_files(sl.get("aligned"), target)
+    node runs changed since the commit it runs, "min-interval" when it realigned less than REALIGN_MIN_S ago.
+    The base of the diff is the node's own checkout HEAD (a node moved by hand comes back in line), the
+    saved `aligned` when that cannot be read or when a failed realign left HEAD ahead of the running server."""
+    base = sl.get("aligned")
+    if ip and not (sl.get("align_failed") and sl.get("align_failed") != base):
+        base = node_head(ip) or base
+    changed = changed_files(base, target)
     if changed is not None and not any(runs_on_node(x) for x in changed):
         return "no-node-code"
+    if changed is not None and any(x.startswith(NODE_URGENT_PATHS) for x in changed):
+        return None
     at = sl.get("aligned_at")
     if isinstance(at, (int, float)) and now - at < REALIGN_MIN_S:
         return "min-interval"
@@ -1012,7 +1032,7 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     now = now or time.time()
     deferred = None
     if c and sl.get("aligned") != c and sl.get("align_failed") != c:
-        deferred = realign_deferral(sl, c, now)
+        deferred = realign_deferral(sl, c, now, ip)
         if deferred is None:
             sl.pop("realign_deferred", None)
         elif (sl.get("realign_deferred") or {}).get("why") != deferred or sl["realign_deferred"].get("commit") != c:
