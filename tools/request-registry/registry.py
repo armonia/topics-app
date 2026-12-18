@@ -881,8 +881,11 @@ def extract_items(messages, stats):
                 return by_index, used_model
             except (RuntimeError, ValueError, TypeError) as error:
                 failures.append(str(error))
-                dead_reason[provider[0]] = str(error)
-                dead.add(provider[0])
+                # only a quota or an HTTP failure retires the provider for the run; a timeout or an
+                # invalid answer hits one batch and must not push every later batch onto the other provider's quota
+                if "HTTP" in str(error):
+                    dead_reason[provider[0]] = str(error)
+                    dead.add(provider[0])
         raise ExtractionFailure("; ".join(failures) or "every provider already failed in this run")
 
     for batch in make_batches(missing):
