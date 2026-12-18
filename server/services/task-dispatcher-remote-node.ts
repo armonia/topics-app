@@ -251,6 +251,15 @@ export const NODE_BRANCH_GRACE_POLLS = 3;
 const NODE_RETRY_MINUTES = 5;
 /** The opening of the one note a card leaves when it leaves a blocked node (`deferForSilentNode`). */
 const NODE_LEFT_NOTE = "Tolta dal nodo bloccato";
+const CLOUD_PACE_LEFT_NOTE = "Tolta dal cloud sopra il ritmo";
+/** Minutes a card may wait on the cloud's pace brake before it leaves the cloud (`TOPICS_CLOUD_PACE_RELEASE_MINUTES`, 0 = at once). */
+function cloudPaceReleaseMs(): number {
+  const raw = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
+  const n = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;
+}
+/** When each card was first seen held by the pace on its machine; gone as soon as the hold is. */
+const paceSince = new Map<string, number>();
 /** "22:25": when a breaker closes, as the card's notes say it. */
 const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone: deviceTimeZone() });
 /** Longest wait for a node to archive one retired mirror: past it, the next round tries again. */
@@ -307,6 +316,8 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
   /** Writes the D20 visual proof on the planted branch before the card reaches review; the new tip, or `null`. */
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /**
@@ -644,7 +655,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     }
     // Over the cloud's pace: the card waits in the queue, the reason on its chip. Urgent cards never get here.
     const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
+    if (!paceReason) paceSince.delete(task.id);
     if (paceReason) {
+      // Held on the pace for too long: the card loses the cloud and goes where there is room. The skip keeps
+      // the overflow from sending it back while the pace stays over (the pick itself also skips a paced cloud).
+      const since = paceSince.get(task.id) ?? Date.now();
+      paceSince.set(task.id, since);
+      if (Date.now() - since >= cloudPaceReleaseMs() &&
+        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte su un'altra macchina.`, undefined, machineId)) {
+        paceSince.delete(task.id);
+        return;
+      }
       // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
       deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000, paceReason);
       return;
@@ -1578,6 +1599,12 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         if (planted.planted && !l.dispatchError) void host.measureDelivery?.(taskId)?.catch((err) => log(`nodo: misura della consegna ${taskId} fallita`, err));
       } catch (err) { log(`nodo: consegna in review non riuscita per ${taskId}`, err); }
     };
+    // D24 like a local delivery: a planted branch with no `Req:`/`Change:` goes back to the agent, bounded by the
+    // same auto-bounce cap as any red. A check that cannot run lets the delivery through; CI still holds the line.
+    if (l.fresh && planted.planted && !l.dispatchError && branch && host.workRefBeforeReview) {
+      const missing = await host.workRefBeforeReview(taskId, branch).catch((err: unknown) => { log(`nodo: controllo work-ref di ${taskId} fallito`, err); return null; });
+      if (missing) return conclude(missing);
+    }
     // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
     // Detached from the reconcile pass: the measure can last minutes and the pass polls every other run, so the
     // verdict comes back through `conclude` and the card is held out of every sweep while it is measured.

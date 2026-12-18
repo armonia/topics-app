@@ -93,6 +93,9 @@ function harness(overrides: Partial<DispatcherDeps> = {}) {
     graceMs: 0,
     retryBackoffMs: 0,
     log: () => {},
+    // No other engine to move to: the margin's wait is measured here. The brake
+    // moving a card onto a free Codex is in task-dispatcher-fallback.test.ts.
+    fallbackOrder: () => ["claude"],
     ...overrides,
   };
   const dispatcher = createTaskDispatcher(deps);
