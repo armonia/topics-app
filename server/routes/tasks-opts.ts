@@ -172,6 +172,8 @@ export interface TasksRouterOpts {
   landWaitCapMs?: number;
   /** Tests: the files between two commits of a card (git diff --name-only). */
   integrationFilesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
+  /** Tests: replaces the git probe the approve asks whether a card's delivery exists (`approve-delivery-guard.ts`). */
+  deliveryProbe?: import("../services/approve-delivery-guard").DeliveryProbe;
   taskDeliveryRef?: (taskId: string) => Promise<{
     branch: string; commit: string | null;
     /** L'entità del lavoro consegnato, quando git ha saputo dirla. */

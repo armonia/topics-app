@@ -206,7 +206,7 @@ describe("the CI phase", () => {
     expect(s.read().humanAsk).toContain("non ha dato un esito");
   }, 30_000);
 
-  test("a card with no code of its own does not enter the CI phase: it closes as before", async () => {
+  test("a card whose branch holds no code of its own does not enter the CI phase and is not closed: 409, it stays in review", async () => {
     const s = await setup();
     await s.deliver();
     db.prepare("UPDATE tasks SET delivery_commit = NULL WHERE id = ?").run(s.id);
@@ -216,7 +216,11 @@ describe("the CI phase", () => {
     // would stop testing the "verified empty" case it is named for.
     commit = null;
     const r = (await call(s.router, "POST", `/api/boards/${s.projectId}/tasks/${s.id}/review`, { decision: "approve" }))!;
-    expect(r.status).toBe(200);
+    // It used to close `done` "as before": that is how card 09047c0e (18/12) closed with its work orphaned
+    // on another branch. A delivery branch with no commit is a missing delivery; `superseded` closes it.
+    expect(r.status).toBe(409);
+    expect((await r.json()).code).toBe("delivery_missing");
+    expect(s.read().status).toBe("review");
     expect(s.read().stage).toBeUndefined();
     expect(measured).toEqual([]);
   }, 30_000);
