@@ -206,8 +206,12 @@ impl RecomposeGate {
         if !self.pending {
             return FireVerdict::Idle;
         }
+        // A wall clock that went back past the start of the burst (NTP, a manual
+        // change) would push `due` out by the size of the jump and hold every
+        // later notification in this pending burst: treat it as due instead.
+        let clock_went_back = now_ms < self.pending_since_ms;
         let due = self.earliest_fire(now_ms);
-        if now_ms < due {
+        if now_ms < due && !clock_went_back {
             return FireVerdict::WaitUntil(due);
         }
         self.pending = false;
@@ -489,6 +493,22 @@ mod tests {
         let GateVerdict::Schedule { at_ms } = g.on_notification(1_000_000, LAYOUT, Notice::Screen) else { panic!() };
         assert!(matches!(g.fire(at_ms), FireVerdict::Recompose { .. }));
         assert!(matches!(g.on_notification(10, LAYOUT, Notice::Screen), GateVerdict::Schedule { .. }));
+    }
+
+    /// A wall clock that jumps back an hour while a burst is pending does not
+    /// hold the repaint (and every notification after it) for that hour.
+    #[test]
+    fn a_clock_that_goes_back_while_pending_does_not_stall() {
+        let mut g = RecomposeGate::new();
+        let start = 10 * 3_600_000;
+        assert!(matches!(g.on_notification(start, LAYOUT, Notice::Screen), GateVerdict::Schedule { .. }));
+        let back = start - 3_600_000;
+        assert!(matches!(g.fire(back), FireVerdict::Recompose { coalesced: 1, .. }));
+        // And the gate keeps working on the corrected clock.
+        let GateVerdict::Schedule { at_ms } = g.on_notification(back + 1_000, LAYOUT + 1, Notice::Screen) else {
+            panic!("a new layout must be scheduled")
+        };
+        assert!(at_ms <= back + 1_000 + COOLDOWN_MS);
     }
 
     #[test]
