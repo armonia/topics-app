@@ -17,6 +17,7 @@ import type { MachineCapabilities } from "./machine-capabilities";
 import { type DispatchWork } from "../../shared/provider-hold";
 import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
+import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
 
@@ -68,13 +69,13 @@ export interface DispatcherDeps {
   measureDelivery?: (taskId: string) => Promise<void>;
   /** Writes the D20 visual proof on a planted node branch; answers the new branch tip, or `null` when nothing was added (`services/node-delivery-proof.ts`). */
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
-  /** The same bar measured before the card enters review: the red the agent must read, or null. */
-  measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
   /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
   workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
+  /** The same bar measured before the card enters review: the red the agent must read, or null. `onSlot`: see `RemoteNodeHost.measureDeliveryRed`. */
+  measureBeforeReview?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
   /** Publishes the planted branch of a node delivery (push, pull request): a refusal text keeps the card out of review. */
   publishBeforeReview?: (taskId: string) => Promise<string | null>;
-  /** Wall-clock ceiling of that measure (default 90 minutes). */
+  /** Wall-clock ceiling of that measure, from the slot it gets in the meter (default 90 minutes). */
   measureBeforeReviewCeilingMs?: number;
   /** Land one of a node's own attachments under this machine's own media. See `RemoteNodeHost.saveNodeMedia`. */
   saveNodeMedia?: (input: { taskId: string; commentId: string; nodePath: string; bytes: Uint8Array }) => string | null;
