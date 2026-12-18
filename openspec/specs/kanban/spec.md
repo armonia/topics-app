@@ -522,6 +522,14 @@ implementa solo al resume con l'approvazione.
 - **THEN** il chip SHALL restare, e con lui il comando «Ferma», che è l'unico che serve
 - **AND** lo stesso SHALL valere per i chip che descrivono un parcheggio (`waiting`, `failed`, `blocked`, `stopped`): non sono una coda
 
+#### Scenario: nel checkout vivo non si riscrive l'indice né l'albero
+- **GIVEN** una sessione (motore nativo, chat comprese, o CLI dispatchata col hook PreToolUse) il cui comando bash gira nel checkout vivo da cui il server di produzione esegue
+- **WHEN** il comando è `git read-tree`, `checkout-index`, `update-index`, `rm`, `stash` (salvo `list`/`show`), `clean` (salvo `-n`) o `reset` con `--hard`, `--soft`, `--keep`, `--merge` o un commit posizionale
+- **THEN** il comando SHALL essere rifiutato con un messaggio che indica le alternative (`git show <sha>:<file>`, `git merge-tree --write-tree` + `git archive`, `GIT_INDEX_FILE=$(mktemp)`, il proprio worktree), anche quando il percorso è scritto `cd ~/…`
+- **AND** `git reset`, `git reset -q` e `git reset [HEAD] -- <path>` SHALL restare permessi: ricostruiscono l'indice da HEAD senza toccare l'albero, ed è la riparazione
+- **AND** con `GIT_INDEX_FILE=<file>` (in linea o `export` in un segmento precedente) `read-tree` e `update-index` SHALL essere permessi, e `checkout-index` solo con `--prefix=` che punta fuori dal checkout
+- **AND** in un worktree collegato gli stessi comandi SHALL restare permessi; merge, pull e commit non cambiano
+
 ### Requirement: KANBAN-08 — Task annidati (subtask a cascata)
 
 > Promoted verbatim from `openspec/changes/kanban-agent-authoring/`. It ships: `parent_task_id` arrived with migration 034 and the board columns list root tasks only (`server/services/tasks.ts:456`), covered by BOARD-10.
@@ -4165,7 +4173,7 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 
 ### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
-Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
+Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (prima il trasporto, cioè il ramo su origin e la sua PR, poi la misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo. La ripresa SHALL rileggere tutto dalla riga della card, così che un secondo riavvio durante la ripresa la riprenda di nuovo invece di lasciarla ferma. Il tetto di tempo della misura prima della review SHALL partire quando la misura ottiene il suo slot nel meter, mai mentre la card aspetta in coda: con più consegne riprese insieme di quante il meter ne misuri alla volta, quelle in coda SHALL essere misurate anche se aspettano lo slot più a lungo del tetto.
 
 #### Scenario: Il nodo è irraggiungibile al boot e poi torna
 - **GIVEN** una card con una corsa aperta su un nodo e un riavvio del server
@@ -4175,7 +4183,17 @@ Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo R
 #### Scenario: Riavvio durante la misura di una consegna già piantata
 - **GIVEN** una consegna del nodo piantata qui e la sua misura prima della review in corso
 - **WHEN** il server riparte
-- **THEN** la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+- **THEN** il ramo va su origin con la sua PR, la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Un secondo riavvio durante la ripresa
+- **GIVEN** una consegna del nodo piantata qui, ripresa al boot
+- **WHEN** il server riparte di nuovo durante il push o durante la misura
+- **THEN** al boot dopo la ripresa ricomincia dalla riga della card, la PR resta una sola e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Più consegne riprese insieme di quanti slot ha il meter
+- **GIVEN** quattro consegne del nodo piantate qui, riprese allo stesso boot, e il meter che ne misura tre alla volta
+- **WHEN** la quarta aspetta lo slot più a lungo del tetto della misura
+- **THEN** la quarta viene misurata comunque e va in review con il ramo su origin e la sua PR, senza nessuna corsa nuova
 
 ### Requirement: KANBAN-78 — Ciò che Topics lancia per un agente non passa mai davanti a chi usa la macchina
 
@@ -6229,6 +6247,10 @@ no UI file, SHALL leave no trace.
 #### Scenario: an existing openspec change is reused
 - **GIVEN** a touched `.tsx` and a touched `openspec/changes/<name>/` file in the same diff
 - **THEN** the proof SHALL be written inside that change's own folder
+
+#### Scenario: a merge of main does not lend another card's change
+- **GIVEN** a branch that merged main, which brought in `openspec/changes/<other>/` from another card
+- **THEN** only the files of the branch's own commits SHALL count, and the proof SHALL never be written inside `<other>/`; a change where the branch only wrote proof artifacts SHALL never count, so a proof already misplaced there goes to `_visual-proof-auto/` on the next round
 
 #### Scenario: no UI touched, no proof
 - **GIVEN** a diff with no file under the declared UI roots
