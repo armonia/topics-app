@@ -112,7 +112,8 @@ fn table() -> Vec<Case> {
         Case { name: "a turn already in a thread stays in it", turn_thread: Some("t9"), lands: Lands::In("t9"), ..base() },
         Case { name: "cron round in a channel: a thread named after the work", origin: "cron:5", lands: Lands::NewThread, ..base() },
         Case { name: "a turn writing to another chat opens a thread there", chat: "200", lands: Lands::NewThread, ..base() },
-        // card c880cec5, 26/11: first of the wrong-thread incidents; its text is not in the repo, so it has no row of its own yet
+        // card c880cec5, 26/11: first of the wrong-thread incidents; its text is in no database reachable from the card
+        // sessions, so it has no row of its own yet
         // card 5e7af567, 06/12: the answer to a message in the channel opens a thread on that message
         Case { name: "5e7af567: reply to a channel message opens a thread on it", turn_meta: OWNER_MSG, lands: Lands::OnMessage, ..base() },
         // card 89edfff7, 09/12: a short follow-up goes where the discourse already is
@@ -140,6 +141,28 @@ fn table() -> Vec<Case> {
             turn_text: "Come condivido lo schermo del PC dello studio con il cliente durante la riunione di domani?",
             job: Some(Some("t1")),
             lands: Lands::OnMessage,
+            ..base()
+        },
+        // 18/12 night, the real message (outbox 25766): a recap sent with `send-to` (origin `manda:<turn>`) by a turn of
+        // ANOTHER channel, with no background job behind it. It opens a thread of its own in the target channel. This row
+        // pins that shape; it is green before and after the cure below, so the cure for the incident itself (the recap
+        // wanted split across the threads of the works it sums up) is NOT covered by routing alone.
+        Case {
+            name: "18/12 outbox 25766: a send-to recap from a turn of another channel opens one thread there",
+            turn_meta: OWNER_MSG,
+            chat: "200",
+            origin: "manda:{turn}",
+            text: "Riepilogo della notte: tre lavori chiusi",
+            lands: Lands::NewThread,
+            ..base()
+        },
+        // a work that already has a thread in the chat is continued by its next line, never a second thread
+        Case {
+            name: "a job outcome lands in the thread of the job, not in the channel",
+            turn_meta: OWNER_MSG,
+            job: Some(Some("t4")),
+            origin: "bg:{job}:esito",
+            lands: Lands::In("t4"),
             ..base()
         },
         // 18/12 night: the outcome of a job that has no thread, from a turn with no thread, went to the main channel
