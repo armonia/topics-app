@@ -197,12 +197,6 @@ export function createLaunch(ctx: DispatcherCtx) {
       }
 
       if (ctx.hold.deferHeldLaunch(task, chosenModel)) return;
-      // Saved after the deferral so a postponed launch never repeats it, and
-      // it names the model that really started.
-      if (pinFallbackNote) {
-        const started = chosenProvider && chosenModel ? taskModelValue(chosenProvider, chosenModel) : chosenModel ?? "automatico";
-        try { deps.svc.addComment({ taskId, author: "system", content: `${pinFallbackNote} Modello partito: ${started}.` }); } catch { /* the note never blocks the launch */ }
-      }
 
       if (!reuseTopicId && settings.useWorktree) {
         if (!deps.createWorktree || !resolved.projectStoreId) {
@@ -235,6 +229,14 @@ export function createLaunch(ctx: DispatcherCtx) {
           await releaseDeferredWorktree(carried, (id) => ctx.fanout.cleanupWorktree(id, { preserveWork: true }));
           return;
         }
+      }
+
+      // Saved only once no deferral is left (both checks above, the worktree
+      // one included), so a postponed launch never repeats it; it names the
+      // model that really started.
+      if (pinFallbackNote) {
+        const started = chosenProvider && chosenModel ? taskModelValue(chosenProvider, chosenModel) : chosenModel ?? "automatico";
+        try { deps.svc.addComment({ taskId, author: "system", content: `${pinFallbackNote} Modello partito: ${started}.` }); } catch { /* the note never blocks the launch */ }
       }
 
       let kickoff = ctx.kickoff.buildKickoff(task);

@@ -45,7 +45,7 @@ function asFloor(reason: string | null): ResourceFloorVerdict {
 
 import { currentDispatchBlock } from "./dispatch-block-signal";
 import { cancelled, type TurnEndInfo, describeTurnEnd } from "../providers/stop-reason";
-import { BOARD_HOLD_KEY, clearProviderHold, dispatchBrakes, isProviderHeld, providerHold } from "../lib/provider-hold";
+import { BOARD_HOLD_KEY, clearProviderHold, dispatchBrakes, isProviderHeld, providerHold, setProviderHold } from "../lib/provider-hold";
 import { beginAsk, endAsk } from "../lib/ask-user-bridge";
 import { beginPermission, endPermission } from "../lib/permission-bridge";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, APP_SETTINGS_DDL } from "../db/test-schema";
@@ -5343,8 +5343,9 @@ describe("task-dispatcher: pinned model missing from the runtime catalog", () =>
     providers: [{ name: "claude-code", label: "Claude Code", status, models, requirements: [] }],
   } as unknown as Snap);
 
-  function pinnedHarness(state: { snapshot: Snap }, pickModel: () => string = () => "claude-sonnet-5-5") {
+  function pinnedHarness(state: { snapshot: Snap }, pickModel: () => string = () => "claude-sonnet-5-5", extra: Partial<DispatcherDeps> = {}) {
     const h = harness({
+      ...extra,
       // The real identity resolution, as the boot wires it.
       createTopic: (opts) => {
         resolveDispatchTopicIdentity(opts as never, state.snapshot);
@@ -5387,7 +5388,7 @@ describe("task-dispatcher: pinned model missing from the runtime catalog", () =>
     expect(h.svc.get(task.id)?.comments.some(c => c.content.includes("claude-haiku-5-5") && c.content.includes("automatico") && c.content.includes("claude-sonnet-5-5"))).toBe(true);
   });
 
-  it("(d) a model the automatic pick saved is checked like any pin: once it leaves the catalog the next launch falls back to Auto", async () => {
+  it("(d) the model the automatic pick saved on the card is checked on the next launch of the SAME card", async () => {
     const state = { snapshot: snap("ready", ["claude-haiku-5-5", "claude-sonnet-5-5"]) };
     let pick = "claude-haiku-5-5";
     const h = pinnedHarness(state, () => pick);
@@ -5396,16 +5397,55 @@ describe("task-dispatcher: pinned model missing from the runtime catalog", () =>
     await flush();
     expect(h.topicsCreated[0]?.model).toBe("claude-haiku-5-5");
     expect(h.db.query("SELECT model FROM tasks WHERE id=?").get(task.id)).toEqual({ model: PIN });
-    // What the first launch saved is what the next launch reads as the card's model.
-    const saved = (h.db.query("SELECT model FROM tasks WHERE id=?").get(task.id) as { model: string }).model;
+    // The same card goes back to the queue (a retry) after the model left the catalog.
     state.snapshot = snap("ready", ["claude-sonnet-5-5"]);
     pick = "claude-sonnet-5-5";
-    const next = h.svc.create({ projectId: PID, status: "todo", text: "Auto again", model: saved });
+    h.finishTurn();
+    await flush();
+    h.finishTurn();
+    await flush();
+    // The person puts the card back in Todo after the turns closed without a review.
+    h.svc.update({ taskId: task.id, actor: "human", by: "user", patch: { status: "todo" } });
     await h.dispatcher.tick(PID);
     await flush();
-    expect(h.task(next.id)?.dispatchState).not.toBe("blocked");
+    expect(h.task(task.id)?.dispatchState).not.toBe("blocked");
+    expect(h.topicsCreated).toHaveLength(2);
     expect(h.topicsCreated[1]?.model).toBe("claude-sonnet-5-5");
-    expect(h.svc.get(next.id)?.comments.some(c => c.content.includes("claude-haiku-5-5") && c.content.includes("claude-sonnet-5-5"))).toBe(true);
+    expect(h.svc.get(task.id)?.comments.filter(c => c.content.includes("claude-haiku-5-5") && c.content.includes("claude-sonnet-5-5"))).toHaveLength(1);
+  });
+
+  it("(e) a launch postponed after the worktree step does not leave the note, and the real launch leaves it once", async () => {
+    const state = { snapshot: snap("ready", ["claude-sonnet-5-5"]) };
+    let held = true;
+    const created: string[] = [];
+    const h = pinnedHarness(state, undefined, {
+      createWorktree: async (storeId) => {
+        created.push(storeId);
+        if (held) setProviderHold({ untilMs: Date.now() + 3_600_000, window: "five_hour", reason: "test" });
+        return `wt-${storeId}`;
+      },
+    });
+    h.svc.updateBoardSettings(PID, { useWorktree: true });
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Pinned", model: PIN });
+    clearProviderHold();
+    clearProviderHold(BOARD_HOLD_KEY);
+    try {
+      // A plan limit that lands while the worktree is being prepared: the second deferral fires.
+      await h.dispatcher.tick(PID);
+      await flush();
+      const notes = () => h.svc.get(task.id)!.comments.filter(c => c.content.includes("claude-haiku-5-5"));
+      expect(created.length).toBeGreaterThan(0);
+      expect(h.turns).toHaveLength(0);
+      expect(notes()).toHaveLength(0);
+      held = false;
+      clearProviderHold();
+      await h.dispatcher.tick(PID);
+      await flush();
+      expect(h.turns).toHaveLength(1);
+      expect(notes()).toHaveLength(1);
+    } finally {
+      clearProviderHold();
+    }
   });
 
   it("(c) the pinned model is offered: nothing changes", async () => {
