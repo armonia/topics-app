@@ -198,10 +198,12 @@ export function noOutcomeMessage(commit: string, tries: number): string {
 }
 
 /** What the agent reads when its card comes back: the round and the failing output. */
-export function redBounceMessage(round: number, checksComment: string): string {
+export function redBounceMessage(round: number, checksComment: string, failLines: readonly string[] = []): string {
   return [
     `${RED_BOUNCE_NOTE} (giro ${round} di ${MAX_AUTO_BOUNCES}). Nessuno deve guardarla finché sono rossi.`,
     checksComment,
+    // The log rows that name the failing tests: a card that came back saw "unit-ci red" and measured another gate.
+    ...(failLines.length ? [["Righe `(fail)` del log (il rosso è nel tuo codice, un merge di main non lo cura):", ...failLines.map((l) => `  ${l}`)].join("\n")] : []),
     "Sistema il rosso nel tuo ramo, committa e rimetti in review con update_task(status=\"review\"). " +
       "Se per uscirne serve una decisione di una persona, dillo con human_ask: solo allora la card aspetta qualcuno.",
   ].join("\n\n");
