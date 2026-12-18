@@ -28,6 +28,7 @@ const MESSAGE_KEY = {
   keychain_error: 'personKey.alarm.keychain',
 } as const;
 
+// eslint-disable-next-line react-refresh/only-export-components -- the file mounts its own root; there is no HMR boundary to keep
 function PersonKeyAlarm() {
   const tr = useT();
   const { info } = useToast();
