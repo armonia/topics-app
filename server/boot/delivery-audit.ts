@@ -15,7 +15,7 @@ import { mainPushGit, sweepUnpushedMains } from "../services/main-on-origin";
 import { pruneDeliveryRefs, DELIVERY_REF_RETENTION_DAYS } from "../services/delivery-ref-keep";
 import { pruneLandCarryRefs } from "../services/land-carry";
 import { defaultRunGit } from "../services/own-commits";
-import { readBranchLives, sweepFinishedBranchesOnOrigin } from "../services/finished-branches-on-origin";
+import { readBranchLives, sweepFinishedBranchesAcross } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
@@ -138,27 +138,19 @@ export function bootDeliveryAudit(scope: AfterReattach) {
    */
   async function sweepFinishedBranches(): Promise<void> {
     const readLives = () => readBranchLives(ctx.db);
-    const seen = new Set<string>();
-    for (const p of ctx.projectStore.list()) {
-      const path = p.path;
-      if (!path || seen.has(path) || !existsSync(path)) continue;
-      seen.add(path);
-      // Pause between repositories: ls-remote on twenty repos back to back wakes the OS signature checks each time.
-      // A repo with no topics/* branch (local or remembered from origin) has nothing a finished card could have left.
-      const topicsRefs = await defaultRunGit(path, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/heads/topics", "refs/remotes/origin/topics"]).catch(() => null);
-      if (topicsRefs && topicsRefs.code === 0 && !topicsRefs.stdout.trim()) continue;
-      if (seen.size > 1) await new Promise((r) => setTimeout(r, REPO_PAUSE_MS));
-      try {
-        const done = await sweepFinishedBranchesOnOrigin(path, readLives);
-        if (!done) continue;
+    const paths = new Set<string>();
+    for (const p of ctx.projectStore.list()) if (p.path && existsSync(p.path)) paths.add(p.path);
+    await sweepFinishedBranchesAcross(paths, readLives, {
+      pauseMs: REPO_PAUSE_MS,
+      onRepo: (path, done, err) => {
+        if (err) { console.warn("[origin-branches] spazzata fallita", err); return; }
+        if (!done) return;
         if (done.deleted.length) {
           console.log(`[origin-branches] ${done.deleted.length} rami di card chiuse tolti da origin, ${Object.keys(done.archived).length} tenuti come tag archive/ { repo: ${path} }`);
         }
         if (done.problems.length) console.warn(`[origin-branches] ${path}: ${done.problems.slice(0, 5).join("; ")}`);
-      } catch (err) {
-        console.warn("[origin-branches] spazzata fallita", err);
-      }
-    }
+      },
+    });
   }
 
   const runLandingAudit = async () => {
