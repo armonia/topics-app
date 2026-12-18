@@ -26,7 +26,7 @@ import { githubMergeQueueMode } from "../services/land-merge-queue";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
-import { startReleaseDeploy } from "../lib/release-deploy";
+import { releaseLandedMain } from "./tasks-land-release";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
@@ -281,6 +281,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     landDirect: (projectId, taskId, landOpts) => landDirect(projectId, taskId, landOpts as LandRunOpts | undefined),
     markLandPending: opts?.markLandPending,
     whenLanded: (taskId) => landings.whenSettled(taskId),
+    landStatus: (taskId) => landings.status(taskId),
     tryAutoLand: (projectId, taskId) => autoLander.tryLand(projectId, taskId),
     integrationRepo: opts?.integrationRepo, mainCiPort: opts?.mainCiPort,
     integrationMeasure: opts?.integrationMeasure,
@@ -599,7 +600,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return asked;
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId) => nodeMeter.measureBeforeReview(taskId), sweepAutoLand, startScheduledPassOnGreen });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen });
   } catch { /* the host wiring is best-effort */ }
 
   /**
@@ -1065,13 +1066,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             taskId, author: "system",
             content: `⚠️ Landato su main ma NON ancora attivo: il server di produzione gira dal checkout fermo su '${res.checkoutBranch}', non su main. Per attivarlo riporta quel checkout su main (git switch main) oppure fai girare il server da un checkout dedicato su main.`,
           });
-        } else if (startReleaseDeploy(res.repoPath)) {
-          // Release mode (server/lib/release-deploy.ts): client and server go live
-          // together, from an immutable release of main, not from the checkout.
-          svc.addComment({
-            taskId, author: "system", kind: "service",
-            content: "Rilascio avviato: main diventa una release immutabile (build, cancello, smoke) e il server passa lì quando è pronta. Una build rotta lascia la release di adesso.",
-          });
+        } else if (await releaseLandedMain(svc, opts, taskId, res.repoPath, res.commit)) {
+          // Release mode: the receipt is in the thread (`tasks-land-release.ts`).
         } else {
           // THE REBUILD IS FOR THE APP THIS SERVER SERVES, not for every repo
           // with a `client/` folder: a dancerooms land got "Client NON
