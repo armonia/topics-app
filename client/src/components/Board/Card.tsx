@@ -41,7 +41,6 @@ import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { taskActionErrorMessage } from './taskActionError';
 import { cardProgressLine } from './cardProgressLine';
-import { CardWeightChip } from './CardWeightChip';
 import { choiceForText, reviewFaceExclude, reviewMenuExclude, taskChoices, usableQuestionOptions } from './taskChoices';
 import { taskChoiceState } from './taskChoices';
 import { checklistWindow } from './checklistWindow';
@@ -67,6 +66,7 @@ import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
+import { CardLiveWeightChip } from './CardLiveWeightChip';
 import { SessionPeek } from './SessionPeek';
 import { createSessionPeekIntent } from './sessionPeekIntent';
 import { SwapIce } from '../Shared/SwapIce';
@@ -1989,7 +1989,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           {showsQuestion && notesOfMachine && lastComment && <SystemNoteFold note={lastComment} />}
         </div>
       )}
-      {!compact && task.status === 'in_progress' && <CardWeightChip taskId={task.id} />}
       {/* THE AGENT'S PROGRESS NOTE on a card still in progress. The kickoff
           asks for a comment as soon as the work is framed, and the agent writes it; the card showed a stopwatch and the words stayed in the
           thread. Same clamp and fold as the review's word, no request pair:
@@ -2107,7 +2106,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             description block to one letter per line and ran past the card's edge. Wraps, never overflows. */}
         {task.status === 'in_progress' && (
           <div data-testid="card-work-row" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-compact leading-4 md:text-mini">
-            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskCountdown basis={estimate} elapsedMs={task.agentMs} stepsDone={task.subtaskDoneCount} stepsTotal={task.subtaskCount} />}
+            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}{task.status === 'in_progress' && <TaskCountdown basis={estimate} elapsedMs={task.agentMs} stepsDone={task.subtaskDoneCount} stepsTotal={task.subtaskCount} />}
           </div>
         )}
         {/* WHICH MACHINE it runs on, next to the model it runs with. Only when

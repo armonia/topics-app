@@ -2166,6 +2166,9 @@ const IT: Dict = {
   'board.gauge.agentsOfMax': '{running} agent al lavoro, massimo {max}',
   'board.gauge.agentsNoLimit': '{running} agent al lavoro, nessun tetto',
   'board.gauge.agentsPlain': '{running} agent al lavoro',
+  'board.liveWeight.checks': ' · di cui check pre-review {mem} (picco {peak})',
+  'board.liveWeight.title': 'Misurato ora: {mem} (picco {peak}), CPU {cpu}, disco {disk}',
+  'board.liveWeight.total': '{n} card in volo pesano {mem} (picco {peak}); misurarle costa {cost} della CPU',
   'board.gauge.details': 'Dettagli',
   // THE ONE NUMBER (24/09): how busy the whole Mac is, the larger of CPU%
   // and memory%. {pctAl}/{pctIl} carry the number WITH its article, so the
@@ -2255,7 +2258,6 @@ const IT: Dict = {
   'board.card.subtasksDone': '{done}/{total} sottotask completati',
   'board.card.subtasksToApprove': '{n} da approvare',
   'board.card.subtasksToApproveTitle': 'Sottotask in review che aspettano te: {n}',
-  'board.card.liveWeightTitle': 'Memoria occupata ora dai processi di questa card; picco visto: {peak}',
   'board.card.lastUpdate': 'Ultimo aggiornamento: {when}',
   'board.card.openParentNamedTitle': 'Apri la scheda del padre: {title}',
   'board.card.parent': 'padre',

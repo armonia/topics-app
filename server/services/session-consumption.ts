@@ -24,6 +24,7 @@ import {
   attachRemoteJobs, attributeProcesses, jobOwners, type AttrRow, type AttrHead, type JobOwnerCandidate, type RemoteJob,
 } from "../lib/session-attribution";
 import { RATE_WINDOW_MS, createRateTracker } from "../lib/session-rate";
+import type { CardLoadSample } from "../lib/card-live-weight";
 import { topicSessionKey } from "./agent-census";
 import { projectIdForPath } from "../../shared/board";
 import type {
@@ -130,12 +131,15 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export interface SessionConsumptionService {
   read(opts?: { remote?: RemoteReport | null }): Promise<ConsumptionAnswer>;
+  /** The cards measured by the last computation, with their own pids: what the live weight ledger records. */
+  cardLoads(): CardLoadSample[];
 }
 
 export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumptionService {
   const tracker = createRateTracker();
   let cache: { at: number; answer: ConsumptionAnswer; remoteKey: string } | null = null;
   let inFlight: { key: string; p: Promise<ConsumptionAnswer> } | null = null;
+  let lastCardLoads: CardLoadSample[] = [];
 
   async function compute(remote: RemoteReport | null): Promise<ConsumptionAnswer> {
     const now = deps.now();
@@ -281,6 +285,11 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
       };
     }).sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity));
 
+    lastCardLoads = sessions.flatMap((s) => {
+      if (s.cardId === null || s.memMB === null) return [];
+      return [{ taskId: s.cardId, memMB: s.memMB, cpuPct: s.cpuPct, pids: attribution?.units.get(s.key)?.ownPids ?? [] }];
+    });
+
     let idleSessions = 0;
     let idleKB = 0;
     // Processes this machine still holds for a card that runs elsewhere: no session here carries them, so they
@@ -325,6 +334,7 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
   }
 
   return {
+    cardLoads: () => lastCardLoads,
     async read(opts) {
       const remote = opts?.remote ?? null;
       const remoteKey = remote ? JSON.stringify(remote) : "";
