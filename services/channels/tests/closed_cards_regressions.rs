@@ -63,7 +63,6 @@ fn said_by_health(home: &Path) -> String {
 /// Private Discord messages lost after a gap. Discord does not list a bot's private chats, so the gap recovery re-reads
 /// the ones already seen. Cure: `store::dm_chats` takes them from the turns AND from the messages stopped before a turn
 /// (a private chat that never got a turn was lost for good). Without the second source "333" disappears.
-/// @covers CHANNELS-03
 #[test]
 fn the_gap_recovery_rereads_private_chats_seen_as_turns_and_as_stopped_messages() {
     let (dir, db) = home("dm-gap");
@@ -84,7 +83,6 @@ fn the_gap_recovery_rereads_private_chats_seen_as_turns_and_as_stopped_messages(
 /// Double sends after a restart, and sends from old turns. Cures: (1) a row left `sending` by a crash goes out again
 /// under the SAME delivery id, so the channel drops the second copy; (2) a reply of an old turn is dropped when a newer
 /// turn answered the same incoming message. Without (1) the id changes per attempt, without (2) both replies go out.
-/// @covers CHANNELS-03
 #[tokio::test]
 async fn a_restart_resends_under_the_same_delivery_id_and_an_old_turn_reply_is_dropped() {
     let (dir, db) = home("double");
@@ -121,7 +119,6 @@ async fn a_restart_resends_under_the_same_delivery_id_and_an_old_turn_reply_is_d
 
 /// WhatsApp alerts that never left: a message waiting in the queue for over 15 minutes means the channel is stuck even
 /// if the session looks alive, and `health` must say so. Cure: the «fermi in coda» check in `health::round`.
-/// @covers CHANNELS-03
 #[test]
 fn health_reports_a_whatsapp_message_stuck_in_the_queue_for_over_fifteen_minutes() {
     let (dir, db) = home("wa-stuck");
