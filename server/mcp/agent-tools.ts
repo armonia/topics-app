@@ -20,7 +20,7 @@ interface SpawnAgentResp {
   notify?: "chat" | "read_agent";
   runtime?: "topics" | "claude-code"; runtimeNote?: string;
 }
-interface AgentRow { agentId?: string; name?: string; cwd?: string; branch?: string | null; busy?: boolean; state?: string; phase?: string | null }
+interface AgentRow { agentId?: string; machine?: string; name?: string; cwd?: string; branch?: string | null; busy?: boolean; state?: string; phase?: string | null }
 interface ListAgentsResp { agents?: AgentRow[] }
 interface ReadAgentEvent { type?: string; text?: string; name?: string; input?: unknown }
 interface ReadAgentResp { events?: ReadAgentEvent[]; nextOffset?: number; source?: string; buffer?: string }
@@ -37,7 +37,7 @@ export const SPAWN_WAIT_LEG_MS = 25_000;
 
 export async function callSpawnAgent(
   args: ParsedArgs,
-  toolArgs: { prompt?: unknown; name?: unknown; cwd?: unknown; isolation?: unknown; model?: unknown; agent_type?: unknown; effort?: unknown; run_in_background?: unknown; runtime?: unknown },
+  toolArgs: { prompt?: unknown; name?: unknown; cwd?: unknown; isolation?: unknown; model?: unknown; agent_type?: unknown; effort?: unknown; run_in_background?: unknown; runtime?: unknown; machine?: unknown },
   fetchImpl: typeof fetch = fetch,
   opts: { onProgress?: (leg: number) => void; legMs?: number; foregroundMs?: number; now?: () => number } = {},
 ): Promise<string> {
@@ -45,7 +45,7 @@ export async function callSpawnAgent(
     throw new Error("spawn_agent: 'prompt' (string) is required");
   }
   const payload: Record<string, unknown> = { prompt: toolArgs.prompt };
-  for (const key of ["name", "cwd", "model", "agent_type", "effort", "runtime"] as const) {
+  for (const key of ["name", "cwd", "model", "agent_type", "effort", "runtime", "machine"] as const) {
     if (typeof toolArgs[key] === "string" && toolArgs[key]) payload[key] = toolArgs[key];
   }
   const foreground = toolArgs.run_in_background === false;
@@ -171,7 +171,7 @@ export async function callListAgents(
   return agents.map((a) => {
     const branch = a.branch ? ` branch=${a.branch}` : "";
     const state = a.state && a.state !== "running" ? a.state : (a.phase ?? (a.busy ? "busy" : "idle"));
-    return `[${state}] ${a.name ?? a.agentId} id=${a.agentId} cwd=${a.cwd ?? "?"}${branch}`;
+    return `[${state}] ${a.name ?? a.agentId} id=${a.agentId} machine=${a.machine ?? "local"} cwd=${a.cwd ?? "?"}${branch}`;
   }).join("\n");
 }
 
