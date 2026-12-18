@@ -16,8 +16,8 @@ export class ScheduledCardsError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
 
-type Input = { projectId: string; text: string; status: string; labels: unknown; cron: string; timeZone?: string };
-type UpdateInput = Omit<Input, "projectId"> & { enabled?: boolean };
+type Input = { projectId: string; text: string; status: string; labels: unknown; cron: string; timeZone?: string; enabled?: boolean };
+type UpdateInput = Omit<Input, "projectId">;
 
 export interface ScheduledCardsService {
   create(input: Input): ScheduledCard;
@@ -72,17 +72,18 @@ export function createScheduledCardsService(db: Database, now: () => Date = () =
     create(input) {
       const value = validate(input); const id = crypto.randomUUID(); const stamp = now().toISOString();
       db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, enabled, next_run_at, next_run_zone, created_by, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'user', ?, ?)`)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', ?, ?)`)
         .run(id, value.text.slice(0, 120), input.projectId, JSON.stringify(value.schedule),
-          JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }), value.next.toISOString(), value.nextZone, stamp, stamp);
+          JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }), input.enabled === false ? 0 : 1, value.next.toISOString(), value.nextZone, stamp, stamp);
       return view(id);
     },
     update(id, projectId, input) {
-      live(id, projectId);
+      const current = live(id, projectId);
       const value = validate({ ...input, projectId }); const stamp = now().toISOString();
       db.prepare("UPDATE scheduled_jobs SET name=?, schedule_json=?, action_json=?, enabled=?, next_run_at=?, next_run_zone=?, updated_at=? WHERE id=? AND project_id=?")
         .run(value.text.slice(0, 120), JSON.stringify(value.schedule), JSON.stringify({ kind: "card", text: value.text, status: value.status, labels: value.labels }),
-          input.enabled === false ? 0 : 1, value.next.toISOString(), value.nextZone, stamp, id, projectId);
+          // An edit that says nothing about `enabled` leaves the recurrence as it was: it never switches one on.
+          input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0, value.next.toISOString(), value.nextZone, stamp, id, projectId);
       return view(id);
     },
     setEnabled(id, projectId, enabled) {

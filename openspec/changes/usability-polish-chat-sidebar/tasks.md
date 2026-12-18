@@ -29,6 +29,7 @@
 - [ ] 2.7 CHAT-USAB-18 numeri con etichetta
 
 ## 3. Tab e testata (sottocard «tab»)
+- [x] 3.0 Fonti degli indicatori per tab e piano di caduta delle larghezze (`tab-indicators.md`, residuo di 95e14847)
 - [ ] 3.1 LAYOUT-USAB-01 stima prima → dopo
 - [ ] 3.2 LAYOUT-USAB-02 titolo che usa lo spazio
 - [ ] 3.3 LAYOUT-USAB-03 breadcrumb dei sotto-livelli
