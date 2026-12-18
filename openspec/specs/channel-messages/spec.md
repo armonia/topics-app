@@ -30,3 +30,33 @@ unavoidable, so no chunk has an unbalanced fence.
 - **GIVEN** a message over 2000 characters with a fenced block and a list
 - **WHEN** it is split for sending
 - **THEN** no list line is missing and every chunk has balanced fences
+
+### Requirement: CHANNELS-03 — A channel failure that was closed stays closed
+
+Three channel failures SHALL stay covered by a regression test: private
+Discord messages lost after a connection gap (the recovery rereads every
+private chat, including those only seen as stopped messages), double sends
+after a restart or from a superseded turn (a message left in `sending` is
+restored once and a duplicate of an old turn is dropped), and WhatsApp alerts
+that never left (health reports a message stuck in the queue for over fifteen
+minutes).
+
+#### Scenario: a cure is taken out
+- **GIVEN** one of the three cures removed from the channels service
+- **WHEN** its regression test runs
+- **THEN** the test fails
+
+### Requirement: CHANNELS-04 — Tests never reach the production Topics server, the real data folder or the Keychain
+
+In a test build, `engine::call` SHALL refuse the default local Topics address
+(port 3333 on a loopback host) with a message starting with `GUARD:` before
+any connection is opened. Without `engine.json` the Topics base address SHALL
+be an error carrying `GUARD: no engine.json` instead of a silent fallback on
+127.0.0.1:3333. The data folder SHALL default to a fresh temporary folder and
+the installed service folder SHALL be refused; a `JC_SECRETS_DIR` outside the
+temporary folder SHALL be refused; the Keychain lookup SHALL be skipped.
+
+#### Scenario: a test calls the engine without engine.json
+- **GIVEN** a test data folder with no `engine.json` and Topics running on 3333
+- **WHEN** the test resolves the Topics base and calls the production address
+- **THEN** both fail with the guard message and a local probe receives no request

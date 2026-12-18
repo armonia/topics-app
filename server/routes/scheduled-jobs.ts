@@ -9,6 +9,7 @@
  *   POST   /api/scheduled-jobs/:id/run        run now
  *   POST   /api/scheduled-jobs/:id/postpone   move the next occurrence later, the job stays as it is
  *   GET    /api/scheduled-jobs/:id/runs       the history
+ *   POST   /api/scheduled-jobs/:id/convert-to-card   an agent job becomes a recurring card on the board a person names (SCHED-12)
  *   POST   /api/scheduled-jobs/starts/pause   no run starts (shutdown, planned restart: R28)
  *   POST   /api/scheduled-jobs/starts/resume
  *
@@ -17,6 +18,8 @@
 import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
+import { ConvertError, convertAgentJobToCard } from "../schedule/convert-agent-job";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 
 export interface StartsControl {
   pauseStarts(): void;
@@ -47,7 +50,13 @@ export function createScheduledJobsRouter(
     try {
       if (parts.length === 0) {
         if (method === "GET") return json({ jobs: jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined }), ...state() });
-        if (method === "POST") { const input = await body(req); await checkModel(input); return json(jobs.create(input), 201); }
+        if (method === "POST") {
+          const input = await body(req);
+          // What runs by itself runs unseen: a job nobody verified is born off, and the person switches it on.
+          if (!(await isVerifiedPerson(req, ctx.db))) input.enabled = false;
+          await checkModel(input);
+          return json(jobs.create(input), 201);
+        }
         return null;
       }
       if (parts[0] === "starts" && parts.length === 2 && method === "POST") {
@@ -59,12 +68,24 @@ export function createScheduledJobsRouter(
       const id = decodeURIComponent(parts[0]);
       if (parts.length === 1) {
         if (method === "GET") return json(jobs.get(id));
-        if (method === "PATCH") { const input = await body(req); await checkModel(input); return json(jobs.update(id, input)); }
+        if (method === "PATCH") {
+          const input = await body(req);
+          // Switching a job ON is a control on the agents: what runs by itself runs unseen.
+          if (input.enabled === true && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("switching a scheduled job on"), 403);
+          await checkModel(input); return json(jobs.update(id, input));
+        }
         if (method === "DELETE") { jobs.remove(id); return json({ ok: true }); }
         return null;
       }
       if (parts.length === 2 && method === "POST" && parts[1] === "run") return json(jobs.runNow(id), 202);
       if (parts.length === 2 && method === "POST" && parts[1] === "postpone") return json(jobs.postpone(id, await body(req)));
+      if (parts.length === 2 && method === "POST" && parts[1] === "convert-to-card") {
+        // The destination board is a person's confirmation, never an agent's guess.
+        if (!(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("converting a scheduled job into a card"), 403);
+        const projectId = (await body(req)).projectId;
+        convertAgentJobToCard(ctx.db, id, typeof projectId === "string" ? projectId : null);
+        return json(jobs.get(id));
+      }
       if (parts.length === 2 && method === "GET" && parts[1] === "runs") {
         const limit = Number(url.searchParams.get("limit"));
         return json({ runs: jobs.runs(id, Number.isFinite(limit) && limit > 0 ? limit : undefined) });
@@ -72,6 +93,7 @@ export function createScheduledJobsRouter(
       return null;
     } catch (error) {
       if (error instanceof JobsError) return json({ error: error.message }, error.status);
+      if (error instanceof ConvertError) return json({ error: error.message }, 400);
       throw error;
     }
   };

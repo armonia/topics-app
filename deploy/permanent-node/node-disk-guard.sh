@@ -4,12 +4,14 @@
 # nessuno toglieva (cura alla fonte in ~/bin/offload-hetzner del Mac: la copia privata si toglie a fine giro).
 # Qui la rete per tutti i bacini del nodo, misurati uno per uno:
 #   sempre      copie offload private ferme da 3 ore, copie condivise e anteprime devremote ferme da 7 giorni,
-#               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo
+#               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
+#               target cargo fermi da 24 ore (o oltre 10 GB), cartelle /tmp dei test di topics-app ferme da 1 giorno
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
-#               copie offload e anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, cache dei runner fermi
-#               (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
+#               copie offload e anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
+#               cache dei runner fermi (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
 # "Fermo" = nessun processo con cwd o eseguibile li' dentro, e per le cache nessun processo dell'utente proprietario.
-# Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree, primary-precopy), /root, sistema.
+# Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree e dalla cache cargo condivisa,
+# primary-precopy), /root, sistema.
 # Scrive lo stato in $STATE (lo legge il maintainer del Mac via ssh) ed esce 1 se dopo la pulizia resta sotto THRESHOLD:
 # quello e' il rosso, il guardiano da solo non basta.
 # Prove: NODE_DISK_FREE_PCT finge la percentuale libera, NODE_DISK_DRY=1 elenca senza cancellare,
@@ -19,7 +21,9 @@ THRESHOLD=${NODE_DISK_SOGLIA:-25}
 TARGET=${NODE_DISK_OBIETTIVO:-40}
 STATE=${NODE_DISK_STATE:-/var/lib/node-disk-guard/state.json}
 DRY=${NODE_DISK_DRY:-}
-OFF=/srv/offload
+OFF=${NODE_DISK_OFFLOAD:-/srv/offload}
+CARGO_SHARED=${NODE_DISK_CARGO_SHARED:-/home/topics/.topics/worktrees/_cache/cargo}
+TMP_ROOT=${NODE_DISK_TMP:-/tmp}
 mkdir -p "$(dirname "$STATE")"
 log() { echo "$*"; }
 
@@ -91,6 +95,39 @@ playwright_old() {  # tiene l'ultima versione di ogni browser per cartella, e og
   done
 }
 
+# Cargo target/ inside the shared offload copies (17/12: 32 GB of test binaries in topics-app services/channels)
+# and the Topics node's shared CARGO_TARGET_DIR (worktrees/_cache/cargo): a shared copy stays alive as long as runs
+# use it, so the 7-day rule never fires, and cargo never collects the artifacts of past builds.
+# 18/12: the 10 GB cap alone never fired (targets of 2.7, 4.8 and 6.4 GB, untouched for 1 to 4 days, 14 GB together):
+# what matters is age, not size. A target nobody wrote for TARGET_IDLE_H hours (24) is no longer a warm build, so it
+# goes at any size; a busy one keeps the TARGET_CAP_GB cap (10). Below the threshold the idle window drops to 3 hours,
+# before the CI caches: those rebuild in seconds, then come back and keep the disk on the threshold (the churn the
+# rate alarm kept reporting as a new basin).
+# Only with no process inside the copy and nothing written in target/ for 30 minutes; the next build recreates it.
+cargo_targets() {  # cap in GB (0 = all), idle minutes that drop a target at any size
+  local t c
+  for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$CARGO_SHARED"/*; do
+    [ -f "$t/CACHEDIR.TAG" ] || continue
+    case "$t" in "$OFF"/w/*) c=${t#"$OFF"/w/}; c="$OFF/w/${c%%/*}" ;; *) c=$t ;; esac
+    busy "$c" && continue
+    idle_min "$t" 30 3 || continue
+    if ! idle_min "$t" "$2" 3; then
+      [ "$1" -gt 0 ] && [ "$(du -xsm "$t" 2>/dev/null | cut -f1)" -lt $(( $1 * 1024 )) ] && continue
+    fi
+    drop cargo-target "$t"
+  done
+}
+
+# Scratch folders the topics-app test preload makes under /tmp (topics-tt-*, one per bun process, plus the test data
+# and no-home folders): a process killed before its exit hook leaves one behind. 17/12: 11,437 of them (1.7 GB) in
+# one day, while the OOM loop killed test processes. Always, one day after the last write, never with a process inside.
+test_scratch() {
+  local d
+  for d in "$TMP_ROOT"/topics-tt-* "$TMP_ROOT"/topics-test-data-* "$TMP_ROOT"/topics-test-no-home-*; do
+    [ -d "$d" ] && idle_min "$d" 1440 1 && drop test-tmp "$d"
+  done
+}
+
 # cache dei runner, di offload e del nodo Topics: tetto CACHE_CAP_GB per cartella (4) sempre, tutte sotto soglia;
 # solo con l'utente fermo (si ricostruiscono al prossimo install)
 caches() {  # tetto in GB (0 = tutte)
@@ -132,6 +169,8 @@ for r in $(runner_dirs); do runner_idle "$r" || continue
   for t in "$r"/_work/_temp/*; do [ -e "$t" ] && idle_min "$t" 120 && drop runner-temp "$t"; done; done
 playwright_old
 caches "${CACHE_CAP_GB:-4}"
+cargo_targets "${TARGET_CAP_GB:-10}" $(( ${TARGET_IDLE_H:-24} * 60 ))
+test_scratch
 
 # --- sotto soglia: fino all'obiettivo, dal meno costoso ---
 PRESSURE=0
@@ -141,6 +180,7 @@ if [ "$(free_pct)" -lt "$THRESHOLD" ]; then
   ok_now || preview_copies 1
   ok_now || for d in "$OFF"/cestino/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mmin +120)" ] && drop cestino "$d"; done
   ok_now || for d in /var/tmp/zeno-e2e-*; do [ -d "$d" ] && idle_min "$d" 1440 1 && drop e2e-stack "$d"; done
+  ok_now || cargo_targets "${TARGET_CAP_GB:-10}" 180
   ok_now || caches 0
   ok_now || for w in /home/topics/.topics/worktrees/*/*/node_modules; do [ -d "$w" ] && idle_min "$(dirname "$w")" 10080 1 && drop worktree-moduli "$w"; done
   ok_now || for r in $(runner_dirs); do for w in "$r"/_work/*/; do w=${w%/}; case "$w" in */_temp|*/_actions|*/_tool) continue ;; esac
