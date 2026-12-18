@@ -30,6 +30,22 @@ if (process.argv.includes("--native-selftest")) {
   const reason = nativeModule ? `HEAD not found in ${process.cwd()}` : nativeModuleLoadError();
   console.error(`native selftest failed: ${reason}`);
   process.exit(1);
+} else if (process.argv.includes("--census-worker-selftest")) {
+  // The census worker is a separate build entrypoint: a binary built without it
+  // starts fine and fails only when the worker is spawned. The sidecar smoke runs this.
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { censusWorkerSelftest } = await import("./services/external-sessions");
+  const dir = mkdtempSync(join(tmpdir(), "census-selftest-"));
+  const failure = await censusWorkerSelftest(dir);
+  rmSync(dir, { recursive: true, force: true });
+  if (failure) {
+    console.error(`census worker selftest failed: ${failure}`);
+    process.exit(1);
+  }
+  console.log("census worker ok");
+  process.exit(0);
 } else if (process.argv.includes(AI_BRIDGE_DAEMON_FLAG)) {
   // runtime-dep-ok: a STATIC specifier, so the compiler embeds the daemon in
   // this same binary. Nothing is read from disk and no runtime is looked up.

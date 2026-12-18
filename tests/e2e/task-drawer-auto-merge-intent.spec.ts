@@ -19,18 +19,21 @@ const PROJECT_ID = projectIdForPath(PROJECT_PATH);
 const WIDTHS = [375, 1440] as const;
 
 test.describe("Task drawer: per-card auto-merge intent", () => {
+  // Each case owns its card: one case clicks "yes", so a shared card would
+  // leave the next case without the default "follow the board" choice.
   let taskId = "";
 
-  test.beforeAll(async ({ request }) => {
+  test.beforeEach(async ({ request }, testInfo) => {
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
-      data: { text: `Auto-merge intent ${STAMP}` },
+      data: { text: `Auto-merge intent ${STAMP} ${testInfo.testId} r${testInfo.repeatEachIndex}` },
     });
     expect(res.ok()).toBe(true);
     taskId = ((await res.json()) as { id: string }).id;
   });
 
-  test.afterAll(async ({ request }) => {
+  test.afterEach(async ({ request }) => {
     if (taskId) await deleteTask(request, PROJECT_ID, taskId);
+    taskId = "";
   });
 
   for (const width of WIDTHS) {

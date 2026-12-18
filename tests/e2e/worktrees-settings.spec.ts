@@ -118,8 +118,11 @@ test.describe("Impostazioni dei worktree", () => {
     const panel = await openForm(page);
     await expect(panel.getByTestId("worktrees-root")).toHaveValue(ROOT, { timeout: 15_000 });
 
-    // One ghost is planted, so the summary counts one folder, in the singular form.
-    await expect(panel.getByTestId("worktrees-preview-summary")).toContainText("1 cartella ·", { timeout: 15_000 });
+    // The test server is shared with the other Playwright process of the shard, and the root is a
+    // server-wide setting: while it points here, a card dispatched by a spec running in parallel
+    // puts its own worktree under it. So the total is not ours to assert (CI showed a count of 2);
+    // the summary only has to be there, and the ghost we planted is checked line by line below.
+    await expect(panel.getByTestId("worktrees-preview-summary")).toContainText(/^\d+ cartell[ae] ·/, { timeout: 15_000 });
     await panel.getByTestId("worktrees-preview-open").click();
     const list = panel.getByTestId("worktrees-preview-list");
     await expect(list).toBeVisible({ timeout: 20_000 });

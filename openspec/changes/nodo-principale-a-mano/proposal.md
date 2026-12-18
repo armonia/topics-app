@@ -1,39 +1,55 @@
-> **Stato (2026-11-20):** costruita solo T1 (`server/lib/primary-role.ts`, ruolo ed epoca). Mancano T0 (`queueAfterRestart` in `task-dispatcher-remote-node.ts` rimette ancora in coda e cancella la corsa invece di riattaccarla), T3 (nessun deposito segreti cifrato in `server/lib`), T4/T9 (nessun comando `primary switch`/`primary claim` in `server` o `scripts`), T5-T8 e T10.
+> **Stato (2026-12-14):** studio rifatto oggi (`studio-2026-12.md`): inventario del codice su main, mappa di ciò che si ferma a Mac spento, stato dell'arte. Il passaggio a mano esiste (`bun run primary switch|claim|reclaim|release`, tray, pre-copia, insieme di lavoro) ma **non è mai stato usato: il server vivo è a epoca 0**. Da oggi il disegno cambia: il principale non viaggia col Mac, **sta fisso sul server**.
 
 ## Da decidere
 
-1. **Segreti sul server: sì, ma solo l'elenco minimo del sistema agentico, cifrato a riposo, mai password personali o bancarie.** Il server Hetzner diventa la macchina che tiene i token dei bot Discord, il token dell'agente Topics, la chiave dei file cifrati del repo, i token Hetzner e Cloudflare, quello di fatturazione e la chiave di decifratura della replica del DB (elenco esatto in T4). Se il server viene compromesso, si compromettono quelli. Alternativa: il server riceve solo token a scadenza breve e il resto resta sul Mac, ma allora a Mac spento canali e cron non funzionano.
-2. **Account Claude: convertire i due che ruotano il refresh (`auto-4`, `auto-5`) in token da un anno, con un login ciascuno nel tuo browser (2 minuti l'uno, `switchboard-token`).** Così Mac e server li usano insieme senza invalidarsi, e non c'è nulla da trasferire a ogni passaggio. Alternativa: restano com'erano, un titolare solo per volta, trasferiti a ogni passaggio: funziona, ma un ordine sbagliato li scollega e serve un login. Gli altri due sono già token da un anno.
-3. **Dove vive il principale: sul nodo permanente già pagato (0 € in più), con la CI e le card accanto.** Occupazione da misurare a fine lavoro (T12); se la CI ne soffre, un server dedicato (costo mensile da quotare con `hetzner-tetto`, non stimato qui). Alternativa: server dedicato subito.
+1. **Dove sta il principale: un server piccolo suo, sempre acceso (cx33, 4 vCPU, 8 GB, 8,49 €/mese), e CI e card su nodi Hetzner accesi a richiesta da `node-pool` e pagati a ore.** Così niente CI può rallentare il principale, che è la causa dei blocchi di oggi. Topics usa circa 0,9 GB e un DB di 2,2 GB. Va rivista la decisione del 10/11 «niente server a richiesta». Il costo va confrontato con le ore di CI misurate in F0.4. Alternativa: tutto sul cx53 di oggi (29,49 €/mese, 0 € in più) con Topics davanti alla CI (`CPUWeight`) e la CI sotto tetto (`CPUQuota`). Niente ridimensionamento su e giù dello stesso server: per cambiare taglia Hetzner lo vuole spento, che è proprio il fermo da evitare.
+2. **Segreti sul server:** la decisione è già nel Punto (card b9021874), e questa change la segue senza anticiparla. Senza i segreti sul server, a Mac spento canali e cron restano fermi.
+3. **Account Claude:** convertire `auto-4` e `auto-5` in token da un anno (`switchboard-token`, un login nel tuo browser per account). Così non c'è nessun refresh conteso fra Mac e server.
 
-«ok» = tutte le consigliate · «ok ma 2 no» = cambio la 2.
+«ok» = tutte le consigliate · «ok ma 1 no» = cambio la 1.
 
-# Nodo principale scelto a mano, per tutto il sistema agentico
+# Il principale sta sul server, il Mac è un nodo
 
-**Perché.** Quando spegni o porti via il Mac, board, canali di Jarvis, cron e account Claude si fermano: oggi tutto il sistema agentico vive su una sola macchina. Attilio ha scelto: il principale si sceglie a mano dalla tray e il server Hetzner lo diventa per intero (decisione sua, 17/11).
+**Perché.** Attilio, 14/12: «se spengo il Mac il server deve riprendere tutto, distribuito, che non crasha». Oggi a Mac spento si ferma tutto: board, dispatcher, Jarvis (WhatsApp, Discord, 172 cron attivi), account Claude, coda delle deleghe. Si isola anche il PC, perché raggiunge il principale solo dal tunnel aperto dal Mac. Il passaggio a mano del 17/11 sposta il problema ma non lo toglie: va fatto prima di ogni spegnimento, e un passaggio dimenticato equivale a un Mac morto.
+
+**La scelta (stato dell'arte in `studio-2026-12.md` sez. 4).** Uno scrittore solo, fisso sul server sempre acceso. È il modello di Temporal e di n8n in queue mode: l'orchestratore sta su una macchina che non dorme, e i lavoratori, Mac compreso, prendono il lavoro che sanno fare.
+- **Scartato il failover automatico Mac↔server.** Con un portatile che dorme, due principali diventerebbero il caso normale, e servirebbe un terzo votante sempre acceso.
+- **Scartati rqlite e dqlite.** Vogliono 3 macchine sempre accese e un altro accesso al DB al posto di `bun:sqlite`.
+- **Scartati i DB a più scrittori** (Marmot, cr-sqlite, Turso sync). Perdono scritture o sono fermi o in beta.
+- **Scartato LiteFS.** È mantenuto ma ancora in beta, il suo servizio cloud è chiuso da ottobre 2024 e su macOS vuole FUSE.
 
 **Cosa cambia.**
-- **Un principale per volta, con epoca.** Chi ha l'epoca più alta comanda; chi ne ha una più bassa viene respinto (nodi, tunnel, hub). Niente doppio principale per costruzione.
-- **Passaggio pulito con drain** (`analisi.md` sez. 4): fermi i dispatch, `.backup` del DB, copia con cartella di stato, jarvis-channels e account, avvio sul nuovo con epoca+1. Mac morto: `claim` dal replicato Litestream (~1 s di scritture a rischio, dichiarato dal prodotto).
-- **Segue il principale** (`analisi.md` sez. 2): Topics (DB, board, dispatcher, turni), hub-service (account), jarvis-channels (canali, voce, 38 cron agent e i cron command del sistema), node-pool, gateway MCP e memoria. **Resta sul Mac** quello che è del Mac come computer: backup, salute, Promemoria, Beeper, iPhone, hobby; e le card su cartelle non git, che aspettano il Mac.
-- **Account** (`analisi.md` sez. 3): un solo titolare dei refresh per volta; i due token da un anno funzionano ovunque; i due che ruotano vengono convertiti (scelta 2).
-- **Requisito (Attilio, 17/11): sul principale i modelli Claude passano solo dagli abbonamenti** (account dello switch, token OAuth o da un anno), mai da una API key a consumo né da crediti comprati. L'hub ha un ripiego a chiave API (`sb/apikey.rs`, `api-accounts.json`, 3 voci): sul principale è spento e le chiavi non entrano nel deposito segreti. Barra in T2.
-- **Il Mac che torna** è un nodo, non il principale: la app si collega al principale, le card che gli servono arrivano a lui, il riporto del principale è un comando a mano dal menù (deciso da me: un ritorno automatico farebbe decidere al caso chi comanda). Il suo DB di prima resta da parte come `topics.db.prima-<epoca>`.
-- **Tray**: menù «Nodo principale» con la lista dei computer, chi lo è adesso, da quando; se il principale scelto non risponde per N minuti la tray lo dice e offre «prendi tu» a mano (mai automatico).
+- **Il Claude cloud non sostituisce il server:** esegue sessioni, non ospita un servizio sempre acceso. Il credito bonus è scaduto il 05/11 e da allora consuma la stessa quota settimanale del piano, quindi non fa risparmiare.
+- **Principale fisso sul server** (scelta 1), raggiunto dalla app del Mac e dal telefono (MACHINE-16). Spegnere, aggiornare o portare via il Mac non cambia niente per board, Jarvis, cron e card.
+- **Il Mac è un nodo con capacità sue** (MACHINE-20): Promemoria, iMessage, Beeper, iPhone via cavo, cartelle non git, profili browser, schermo. Un lavoro che le chiede aspetta il Mac con il motivo scritto, e riparte quando torna. Questo vale anche per i 25 cron del Mac per natura e i 13 fissati a `host: mac`.
+- **Segue il server:** Topics, hub-service e account (un solo titolare dei refresh), jarvis-channels (canali, voce, cron), node-pool, gateway MCP e memoria, il clone della cartella degli script di Jarvis e `~/.topics/agents` con git-crypt, e il tunnel del PC, che lo apre il PC stesso verso il server.
+- **Replica fuori dal Mac** (MACHINE-17). Litestream va su R2 o su Hetzner Object Storage, non su iCloud, con una prova di ripristino misurata ogni settimana. La perdita dichiarata è di circa 1 s di scritture.
+- **Il principale tiene una lease su R2** (T22, MACHINE-26): un oggetto scritto solo con scrittura condizionale, lease di 5 minuti contata sul tempo trascorso di ciascuna macchina, con un orologio che conta anche sonno e pausa della VM, così gli orologi sfasati non contano. Un riavvio riparte subito, senza aspettare Mac e PC che dormono: oggi resterebbe fermo finché tutti i nodi rispondono. Un server fermato o isolato perde la lease e smette di scrivere da solo. Con R2 muto all'avvio il server non scrive da solo: allarme e «Scrivi comunque» a mano. Tutti i punti che decidono «sono il principale», jarvis-channels e i cron compresi, leggono solo quella (T23), così non si aprono mai due WhatsApp.
+- **Se muore il server:** `primary claim` sul Mac dall'ultima replica e dall'ultimo `pack` di jarvis-channels, a mano. È il passaggio del 17/11, che resta come procedura d'emergenza con epoca e fencing già costruiti. Non c'è un subentro automatico: senza un terzo votante sempre acceso sarebbe split brain.
+- **Non crasha:**
+  - systemd con `Restart=always`;
+  - `WatchdogSec` alimentato dall'event loop, così un loop fermo viene riavviato e non solo segnalato;
+  - `MemoryHigh` e `MemoryMax`, con un `OOMScoreAdjust` che protegge sshd;
+  - un controllo di salute esterno che fa una query vera;
+  - ogni mese una prova di guasti su una copia (`kill -9`, disco pieno, rete lenta, ripristino);
+  - il governor del dispatcher legge il carico della macchina dove gira. Oggi legge `ps` e la memoria del Mac ogni 10 s, che è la causa dei blocchi di #3604. Il carico del Mac arriverà come quello di ogni nodo (`cpuBusyPercent`).
+- **Il Mac offline** (aereo) vede il principale solo quando ha rete. Claude Code, jcode e i file locali funzionano come oggi. Fuori: lavorare sulla board offline e fondere due DB.
 
-**Tutto deve poter girare sul server (Attilio, 29/11 22:30).** Oltre alle card, sul principale e sui nodi devono poter girare chat, browser, build e lavori programmati. La mappa di cosa oggi gira solo sul Mac è diventata nove requisiti in `specs/machines/spec.md`: MACHINE-15 (cartelle dei progetti per macchina), 16 (app e telefono da fuori rete), 17 (replica del DB fuori dal Mac), 18 (guardiano e aggiornamento del principale), 19 (browser e lavori pesanti), 20 (capacità per macchina al posto della regex), 21 (terminali al passaggio), 22 (ritorno che porta solo la differenza) e 23 (chat sui nodi). Ognuno ha la sua traccia, T11-T19. Il 23 supera la scelta 1 di `cloud-nodes` («chat mai al nodo»).
+**Barra.** Per traccia in `tasks.md`. Quella d'insieme è il passaggio vero e definitivo Mac → server, con video:
+- **Durante il passaggio:** una card in volo, un messaggio WhatsApp che arriva al server, un turno su un account Claude fatto dal server e il DB confrontato prima e dopo.
+- **Poi 24 ore con il Mac spento**, con almeno un riavvio del server provocato: 0 card perse, nessuna attesa al boot, il brief e il Punto arrivano, i cron fanno il loro giro (`jc cron-list` sul server), il loop resta sotto 1 blocco all'ora oltre 2 s.
+- **Infine:** un ripristino da R2 misurato in minuti e `openspec validate nodo-principale-a-mano` che esce 0.
 
-**Prima traccia, un giorno (T0).** Riattacco: al riavvio il Mac rilegge la corsa aperta sul nodo invece di cancellarla. Da sola evita di buttare una consegna finita a Mac spento (`analisi.md` sez. 1, punto 4) e non dipende da nient'altro.
+**Fuori.**
+- Chiavi API Claude a consumo e crediti sul server: requisito di Attilio del 17/11, invariato.
+- Il subentro automatico e la fusione di DB.
+- Il PC come principale, perché dorme.
+- Nomi, IP e account scritti nel codice.
 
-**Barra.** Per traccia in `tasks.md`; d'insieme: un passaggio vero Mac → server → Mac con video, con una card in volo, un messaggio WhatsApp ricevuto sul server, un turno su un account Claude fatto dal server e il DB confrontato prima e dopo; `openspec validate nodo-principale-a-mano` esce 0.
-
-**Fuori.** Qualunque chiave API Claude a consumo e crediti a pagamento sul principale. Sposta solo ciò che segue il principale; i servizi RESTA della mappa non si toccano. Nomi, IP e account nel codice: mai (tutto da `machines`, impostazioni, deposito segreti). Il PC Windows non è candidato a principale (dorme). Fusione di due DB: non si fa.
-
-**Costo.** ≈ 175 h di lavoro (tracce in `tasks.md`, ±30%; non misurato). Spesa nuova: 0 € se resta sul nodo permanente (scelta 3).
+**Costo.** Circa 210 ore (tracce in `tasks.md`, ±30%, non misurate). Spesa: 8,49 €/mese per il principale piccolo più le ore dei nodi a richiesta, oppure 0 € in più sul cx53 di oggi (scelta 1, con i numeri di F0.4). Le repliche su R2 stanno nei 10 GB gratis, oltre costano 0,015 $/GB.
 
 ## Non ancora specificato
 
-- Se Anthropic tollera i token di quegli abbonamenti da un IP di datacenter (si prova in T2 con un turno vero, prima di costruire il resto).
-- Se un `claim` dopo Mac morto richiede di ricollegare il dispositivo WhatsApp (dipende dall'età dello stato copiato).
-- Pannelli browser della app quando il principale è remoto (i terminali ora sono MACHINE-21).
-- Quali figli del gateway MCP hanno segreti o app solo-Mac (3 file con `security`/`osascript`, non letti uno per uno).
+- **Account da datacenter:** se l'abbonamento Claude regge da un IP di datacenter. È il primo passo di F0, perché senza questo il disegno non sta in piedi.
+- **WhatsApp:** se spostare jarvis-channels con `cutover.sh` tiene collegato il dispositivo WhatsApp senza un nuovo abbinamento.
+- **Anteprime per i clienti:** quali delle anteprime oggi servite dal Mac via Tailscale vanno sul server.

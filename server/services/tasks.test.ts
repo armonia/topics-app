@@ -2375,7 +2375,7 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          delivery_commit = 'abc1234', landing_state = 'landed', landing_checked_at = ?,
          checks_state = 'green', checks_at = ?, checks_commit = 'abc1234', checks_json = ?,
          delivered_by = 'claude', delivered_reason = 'finito', dispatch_weight = 'heavy',
-         created_source = 'session:s1', origin_topic_id = 'top-1', channel_topic_id = 'top-1', bar = 'bun test', created_missing = 'bar', stay_local_until = '2999-01-01T00:00:00.000Z', wait_source = 'machine', overflow_skip_machine = 'pc-1', overflow_skip_until = '2999-01-01T00:00:00.000Z', scheduled_by = 'Jarvis', scheduled_at = '2999-01-01T09:00:00.000Z',
+         created_source = 'session:s1', origin_topic_id = 'top-1', channel_topic_id = 'top-1', topic_id = 'top-1', bar = 'bun test', created_missing = 'bar', stay_local_until = '2999-01-01T00:00:00.000Z', wait_source = 'machine', overflow_skip_machine = 'pc-1', overflow_skip_until = '2999-01-01T00:00:00.000Z', scheduled_by = 'Jarvis', scheduled_at = '2999-01-01T09:00:00.000Z',
          created_by_topic_id = 'top-1', plan_comment_id = 'id-9', done_actor = 'human',
          reopened_at = ?, reopened_by = 'il-reviewer', reopened_actor = 'human',
          landing_witnessed = 1, wait_streak = 2, wait_reason = 'aspetto il gate',
@@ -2463,7 +2463,7 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          -- 20261129120000: when the brief of that run was cut. Same reason.
          node_run_briefed_at = '2020-01-01T00:00:00.000Z',
          -- 20261203234414: the class of the question and the review verdict commit.
-         human_ask_class = 'decision', ai_review_person_commit = 'abc1234',
+         human_ask_class = 'decision', human_ask_by = 'agent', ai_review_person_commit = 'abc1234',
          -- 20261204152558: what the card needs from a machine (MACHINE-20).
          requires = '["os:macos","tool:git"]'
        WHERE id = ?`,

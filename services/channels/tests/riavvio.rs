@@ -196,8 +196,8 @@ struct Bench {
 // SIGTERM (2 s per l'invio a metà); con 6 s il turno finiva prima e la prova non provava niente
 const CLAUDE: &str = "#!/bin/sh\nmode=new; sid=''; prev=''\nfor a in \"$@\"; do case \"$prev\" in --resume) mode=resume; sid=$a;; --session-id) sid=$a;; esac; prev=$a; done\n\
      cat > /dev/null\necho \"start $$ $mode\" >> \"$CALLS\"\n\
-     mkdir -p \"$HOME/.claude/projects/p\"; echo '{\"type\":\"user\"}' >> \"$HOME/.claude/projects/p/$sid.jsonl\"\n\
-     \"$JC\" s \"PARTE1 dal muro\" >/dev/null\nsleep 25\n\"$JC\" s \"PARTE2 dal muro\" >/dev/null\necho \"end $$\" >> \"$CALLS\"\n\
+     mkdir -p \"$PROJ/p\"; echo '{\"type\":\"user\"}' >> \"$PROJ/p/$sid.jsonl\"\n\
+     jc s \"PARTE1 dal muro\" >/dev/null\nsleep 25\njc s \"PARTE2 dal muro\" >/dev/null\necho \"end $$\" >> \"$CALLS\"\n\
      printf '{\"subtype\":\"success\",\"is_error\":false,\"result\":\"testo finale privato\",\"session_id\":\"%s\"}' \"$sid\"\n";
 
 /// Un claude finto che lavora 12 s quando parte nella modalità `when` («new» o «resume») e risponde subito nell'altra,
@@ -206,7 +206,7 @@ fn claude_with(when: &str, result: &str) -> String {
     format!(
         "#!/bin/bash\nmode=new; sid=''; prev=''\nfor a in \"$@\"; do case \"$prev\" in --resume) mode=resume; sid=$a;; --session-id) sid=$a;; esac; prev=$a; done\n\
          cat > /dev/null\necho \"start $$ $mode\" >> \"$CALLS\"\n\
-         mkdir -p \"$HOME/.claude/projects/p\"; echo '{{\"type\":\"user\"}}' >> \"$HOME/.claude/projects/p/$sid.jsonl\"\n\
+         mkdir -p \"$PROJ/p\"; echo '{{\"type\":\"user\"}}' >> \"$PROJ/p/$sid.jsonl\"\n\
          [ \"$mode\" = {when} ] && sleep 12\necho \"end $$\" >> \"$CALLS\"\nprintf '{result}' \"$sid\"\n"
     )
 }
@@ -226,8 +226,15 @@ impl Bench {
         let calls = base.join("calls.log");
         std::fs::write(&calls, "").unwrap();
         let claude = base.join("claude");
-        // guest turns ask `claude --version` first (2.1.299 or later, see engine::guest_claude_check)
-        std::fs::write(&claude, script.replacen('\n', "\n[ \"$1\" = --version ] && { echo '2.1.339 (Claude Code)'; exit 0; }\n", 1)).unwrap();
+        // guest turns ask `claude --version` first (2.1.299 or later, see engine::guest_claude_check). Nel muro claude gira
+        // nel suo sandbox con l'ambiente del motore (niente CALLS né JC): registra nella sua configurazione isolata e
+        // manda con `jc s` passando dal ponte, come il Bash vero (run-client.mjs)
+        let tools_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools");
+        let prelude = format!("\n[ \"$1\" = --version ] && {{ echo '2.1.339 (Claude Code)'; exit 0; }}\n\
+            if [ -n \"$JARVIS_BRIDGE_URL\" ]; then CALLS=\"$CLAUDE_CONFIG_DIR/calls.log\"; PROJ=\"$CLAUDE_CONFIG_DIR/projects\"\n\
+              jc() {{ node '{client}' \"$JARVIS_BRIDGE_URL\" \"$(printf 'jc %s \"%s\"' \"$1\" \"$2\" | /usr/bin/base64)\" \"$(printf %s \"$PWD\" | /usr/bin/base64)\"; }}\n\
+            else PROJ=\"$HOME/.claude/projects\"; jc() {{ \"$JC\" \"$@\"; }}; fi\n", client = tools_dir.join("run-client.mjs").display());
+        std::fs::write(&claude, script.replacen('\n', &prelude, 1)).unwrap();
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
         let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools");
         let cfg = json!({"channels": {"finto": {"base": format!("http://127.0.0.1:{port}/botfinto")}},
@@ -251,12 +258,16 @@ impl Bench {
             ("JARVIS_QUADRA_URL".into(), String::new()),
             // the bench stands in for a confined machine: its guest turns are fake and read no secret
             ("JC_ALLOW_UNCONFINED_GUESTS".into(), "1".into()),
+            // claude murato parla col proxy degli account (qui nessuno: il claude è finto)
+            ("ANTHROPIC_BASE_URL".into(), "http://127.0.0.1:9".into()),
         ];
         Bench { home, env, child: None }
     }
 
+    /// Le partenze del claude finto: fuori dal muro nel file del banco, nel muro nella configurazione isolata del gruppo.
     fn calls(&self) -> String {
-        std::fs::read_to_string(self.home.parent().unwrap().join("calls.log")).unwrap_or_default()
+        let guests = std::fs::read_dir(self.home.join("guest-claude")).into_iter().flatten().flatten().map(|d| d.path().join("calls.log"));
+        std::iter::once(self.home.parent().unwrap().join("calls.log")).chain(guests).map(|f| std::fs::read_to_string(f).unwrap_or_default()).collect()
     }
 
     fn db(&self) -> rusqlite::Connection {
@@ -576,7 +587,8 @@ fn a_restart_during_the_fresh_round_after_the_budget_does_not_pay_a_third_round(
     let budget = r#"{\"subtype\":\"error_max_budget_usd\",\"is_error\":true,\"result\":\"\",\"session_id\":\"%s\"}"#;
     let mut b = Bench::with("tetto", port, json!([]), &claude_with("new", budget));
     std::fs::write(b.home.join("sessions.json"), r#"{"k-tetto": "sess-vecchia"}"#).unwrap();
-    let transcripts = b.home.parent().unwrap().join("userhome/.claude/projects/p");
+    // la sessione murata sta nella configurazione isolata del gruppo (una in ~/.claude riparte nuova)
+    let transcripts = jarvis_channels::engine::guest_claude_dir(&b.home, "finto", "g").join("projects/p");
     std::fs::create_dir_all(&transcripts).unwrap();
     std::fs::write(transcripts.join("sess-vecchia.jsonl"), "").unwrap();
     b.seed_turn("k-tetto", "-", json!({"agent": "main", "walled": true, "sender_id": "x", "sender_name": "Ospite"}));
@@ -695,8 +707,9 @@ async fn a_round_given_up_at_its_deadline_leaves_no_orphan_even_if_it_ignores_si
     let _ = std::fs::remove_dir_all(&dir);
     unsafe { std::env::set_var("JARVIS_CHANNELS_SELF", BIN) };
     let spec = jarvis_channels::detach_run::Spec {
-        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "trap '' TERM; echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![] },
+        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "trap '' TERM; echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![], ..Default::default() },
         bridge: None,
+        ..Default::default()
     };
     let mut run = jarvis_channels::detach_run::Run::start(&dir, &spec, None).unwrap();
     let waited = tokio::time::timeout(Duration::from_secs(2), run.wait()).await;
@@ -851,34 +864,49 @@ async fn a_finished_command_leaves_no_plain_background_child_but_keeps_a_nohup_o
     let dir = std::env::temp_dir().join(format!("jc-riavvio-orfani-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     unsafe { std::env::set_var("JARVIS_CHANNELS_SELF", BIN) };
-    let script = "sleep 301 & echo $! > \"$D/nudo\"; nohup sleep 302 >/dev/null 2>&1 & echo $! > \"$D/nohup\"; echo fatto";
+    // «lento»: a nohup started late, as under a loaded Mac (16/12: the SIGHUP after a fixed second reached it before nohup
+    // ignored it, and it died with the group). The subshell runs no program for 2 s, then becomes `nohup sleep 303`
+    let script = "sleep 301 & echo $! > \"$D/nudo\"; nohup sleep 302 >/dev/null 2>&1 & echo $! > \"$D/nohup\"; \
+        ( sleep 2; exec nohup sleep 303 >/dev/null 2>&1 ) & echo $! > \"$D/lento\"; echo fatto";
     let spec = jarvis_channels::detach_run::Spec {
-        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![] },
+        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), script.into()], env: vec![("D".into(), dir.display().to_string())], cwd: None, secret_env: vec![], ..Default::default() },
         bridge: None,
+        ..Default::default()
     };
     let mut run = jarvis_channels::detach_run::Run::start(&dir, &spec, None).unwrap();
-    let out = tokio::time::timeout(Duration::from_secs(10), run.wait()).await.unwrap();
+    // events, not times: the run's end (`rc`), then the supervisor's exit, which comes only after its SIGHUP to the
+    // group. The caps only keep a broken run from hanging the suite
+    let out = tokio::time::timeout(Duration::from_secs(120), run.wait()).await.unwrap();
     let pid = |n: &str| std::fs::read_to_string(dir.join(n)).ok().and_then(|p| p.trim().parse::<i32>().ok()).unwrap();
-    let (plain, kept) = (pid("nudo"), pid("nohup"));
+    let (plain, kept, late) = (pid("nudo"), pid("nohup"), pid("lento"));
     let alive = |p: i32| unsafe { libc::kill(p, 0) == 0 };
+    // the supervisor holds the run's lock until it exits (a zombie of ours would still answer kill(pid, 0))
+    for _ in 0..1200 {
+        if !jarvis_channels::detach_run::alive(&dir) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // the SIGHUP has been sent: the plain child dies of it (a zombie until launchd or init reaps it)
     let mut gone = false;
-    // fino a 30 s: a Mac carico (load 70 il 17/11) il SIGHUP al gruppo arriva dopo i 3 s di prima, senza che il figlio resti
-    for _ in 0..300 {
+    for _ in 0..1200 {
         if !alive(plain) {
             gone = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let kept_alive = alive(kept);
+    let (kept_alive, late_alive) = (alive(kept), alive(late));
     unsafe {
         libc::kill(plain, libc::SIGKILL);
         libc::kill(kept, libc::SIGKILL);
+        libc::kill(late, libc::SIGKILL);
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(out.code, Some(0));
     assert!(gone, "il figlio in background nudo se ne va col giro");
     assert!(kept_alive, "quello staccato con nohup resta");
+    assert!(late_alive, "anche il nohup partito tardi resta: il SIGHUP aspetta che abbia fatto in tempo a ignorarlo");
 }
 
 /// Prima di mettere in servizio questo binario al posto di uno che non stacca i giri: `quieto` aspetta un momento senza
@@ -1008,8 +1036,9 @@ async fn the_round_of_a_removed_job_is_stopped_at_its_limit() {
     let round = dir.join("giro");
     db.lock().unwrap().execute("INSERT INTO cron_runs (job, start, status, dir) VALUES ('tolto', 1, 'running', ?1)", [round.display().to_string()]).unwrap();
     let spec = jarvis_channels::detach_run::Spec {
-        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), round.display().to_string())], cwd: None, secret_env: vec![] },
+        main: jarvis_channels::detach_run::Proc { program: "/bin/sh".into(), args: vec!["-c".into(), "echo $$ > \"$D/figlio\"; sleep 300".into()], env: vec![("D".into(), round.display().to_string())], cwd: None, secret_env: vec![], ..Default::default() },
         bridge: None,
+        ..Default::default()
     };
     // il servizio di prima è morto: nessuno tiene il giro (niente Drop che lo fermi)
     std::mem::forget(jarvis_channels::detach_run::Run::start(&round, &spec, None).unwrap());
@@ -1087,9 +1116,16 @@ impl Cutover {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
         std::fs::write(root.join("repo/tools/cutover.sh"), script).unwrap();
-        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs"] {
+        for f in ["wall.mjs", "bridge.mjs", "quadra.mjs", "egress.mjs", "guest-policy.mjs", "broker.mjs", "run-client.mjs", "guest-paths.py"] {
             std::fs::copy(format!("{}/tools/{f}", env!("CARGO_MANIFEST_DIR")), root.join("repo/tools").join(f)).unwrap();
         }
+        // the wall's test that `install` runs on the Mac before changing anything: a green stand-in here (the real one
+        // needs sandbox-exec and minutes), `install_refuses_when_the_wall_test_is_red` writes a red one. node from the
+        // PATH of whoever runs the tests, linked where the bare PATH of `run` finds it
+        std::fs::write(root.join("repo/tools/wall.test.mjs"), "process.exit(0);\n").unwrap();
+        let node = String::from_utf8(Command::new("/bin/sh").args(["-c", "command -v node"]).output().unwrap().stdout).unwrap();
+        assert!(!node.trim().is_empty(), "the install tests need node on the PATH");
+        std::os::unix::fs::symlink(node.trim(), root.join("fakebin/node")).unwrap();
         // un collegamento rigido (il binario dei test pesa 100 MB): `install` ne fa la sua copia, questo non si modifica
         let new = root.join("repo/target/release/jarvis-channels");
         std::fs::hard_link(BIN, &new).or_else(|_| std::fs::copy(BIN, &new).map(|_| ())).unwrap();
@@ -1171,6 +1207,141 @@ fn install_on_a_machine_without_a_binary_skips_the_wait_for_a_quiet_moment() {
     let said = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(out.status.success(), "{said}{}", String::from_utf8_lossy(&out.stderr));
     assert!(said.contains("momento quieto"), "un binario che non stacca i giri si aspetta: {said}");
+}
+
+/// 15/12: the wall's tools sat next to the binary, in the state folder, and claude behind the wall read that folder
+/// (whatsapp.db, config.json, service.env). `install` puts them in `<state>/tools`, a folder with only the tools, and
+/// leaves the copies an older install put next to the binary as they are (a return to an older binary uses them).
+#[test]
+fn install_puts_the_wall_tools_in_their_own_folder_and_leaves_the_old_copies() {
+    let c = Cutover::new("strumenti");
+    let svc = c.bin().parent().unwrap().to_path_buf();
+    std::fs::write(svc.join("wall.mjs"), "// del binario di prima\n").unwrap();
+    let out = c.run(&["install"]);
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let mut names: Vec<String> = std::fs::read_dir(svc.join("tools")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["bridge.mjs", "broker.mjs", "egress.mjs", "guest-policy.mjs", "quadra.mjs", "run-client.mjs", "wall.mjs"], "only the tools");
+    let repo_wall = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/wall.mjs")).unwrap();
+    assert_eq!(std::fs::read_to_string(svc.join("tools/wall.mjs")).unwrap(), repo_wall);
+    assert_eq!(std::fs::read_to_string(svc.join("wall.mjs")).unwrap(), "// del binario di prima\n", "the older binary's copy stays");
+    assert!(!svc.join("bridge.mjs").exists(), "nothing new next to the binary");
+}
+
+/// 16/12: the config with the guests' folders was prepared two days before the install, and lacked four rules added in
+/// between. `install` writes the `paths` of `guest-paths.json` into the config in service at that moment (a dated copy
+/// of it stays), and a rule of the list that is not there stops it with nothing changed.
+#[test]
+fn install_writes_the_guest_paths_into_the_config_in_service_or_changes_nothing() {
+    let c = Cutover::new("paths");
+    let state = c.bin().parent().unwrap().to_path_buf();
+    // the config in service, with a rule added after the list was written ("nuova") and its own format (no final newline)
+    let config = "{\n  \"channels\": {\n    \"discord\": {}\n  },\n  \"rules\": {\n    \"groups\": [\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"1\",\n        \"system\": \"gruppo uno\"\n      },\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"nuova\"\n      },\n      {\n        \"channel\": \"discord\",\n        \"chat\": \"crm\",\n        \"mcp\": {\n          \"crm\": {\n            \"type\": \"http\",\n            \"url\": \"https://crm.example/mcp\",\n            \"oauth\": \"crm-collaudo\"\n          }\n        }\n      }\n    ]\n  }\n}";
+    std::fs::write(state.join("config.json"), config).unwrap();
+    std::fs::write(state.join("guest-paths.json"), r#"{"rules": [{"channel": "discord", "chat": "1", "paths": ["~/Projects/uno"]}, {"channel": "discord", "chat": "crm", "paths": ["~/Projects/crm"]}]}"#).unwrap();
+    let out = c.run(&["install"]);
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let now: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(state.join("config.json")).unwrap()).unwrap();
+    let groups = now["rules"]["groups"].as_array().unwrap();
+    assert_eq!(groups[0]["paths"], serde_json::json!(["~/Projects/uno"]));
+    assert_eq!(groups[0]["system"], "gruppo uno");
+    assert_eq!(groups[1]["chat"], "nuova", "the rule added after the list stays");
+    assert_eq!(now["channels"], serde_json::json!({"discord": {}}));
+    // the CRM connector of its channel survives the install that writes the paths (16/12)
+    assert_eq!(groups[2]["mcp"], serde_json::json!({"crm": {"type": "http", "url": "https://crm.example/mcp", "oauth": "crm-collaudo"}}), "the install dropped the group's MCP server");
+    assert_eq!(groups[2]["paths"], serde_json::json!(["~/Projects/crm"]));
+    let copies: Vec<_> = std::fs::read_dir(&state).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("config.json.prima-paths-")).collect();
+    assert_eq!(copies.len(), 1, "the config in service stays as a dated copy");
+    assert_eq!(std::fs::read_to_string(copies[0].path()).unwrap(), config);
+    // a second install changes nothing more and makes no new copy
+    let out = c.run(&["install"]);
+    assert!(out.status.success());
+    assert_eq!(std::fs::read_dir(&state).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("config.json.prima-paths-")).count(), 1);
+    // a rule of the list missing from the config in service: nothing changes, neither the config nor the binary
+    std::fs::write(state.join("guest-paths.json"), r#"{"rules": [{"channel": "discord", "chat": "sparita", "paths": ["~/Projects/x"]}]}"#).unwrap();
+    let before = std::fs::read_to_string(state.join("config.json")).unwrap();
+    c.put_bin("#!/bin/sh\necho detach-run\nexit 0\n");
+    let bin_before = std::fs::read(c.bin()).unwrap();
+    let out = c.run(&["install"]);
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("regola mancante") && said.contains("niente cambiato"), "{said}");
+    assert_eq!(std::fs::read_to_string(state.join("config.json")).unwrap(), before);
+    assert_eq!(std::fs::read(c.bin()).unwrap(), bin_before, "the binary in service stays");
+    assert!(!state.join("config.json.paths").exists());
+}
+
+/// The wall's test is the gate of the install (16/12): CI runs on Linux and cannot run it, the install always runs on the
+/// Mac. A red `tools/wall.test.mjs` stops `install` before anything changes: the binary in service, the config, the
+/// tools of the wall and the dated copies stay as they were, and the service is not restarted.
+#[test]
+fn install_refuses_when_the_wall_test_is_red() {
+    let c = Cutover::new("muro");
+    let state = c.bin().parent().unwrap().to_path_buf();
+    std::fs::write(state.join("config.json"), "{\"rules\": {\"groups\": []}}").unwrap();
+    std::fs::write(state.join("guest-paths.json"), r#"{"rules": []}"#).unwrap();
+    c.put_bin("#!/bin/sh\necho detach-run\nexit 0\n");
+    std::fs::write(c.root.join("repo/tools/wall.test.mjs"), "console.log('una cura del muro tolta');\nprocess.exit(1);\n").unwrap();
+    let listing = || {
+        let mut v: Vec<String> = std::fs::read_dir(&state).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    let (files_before, bin_before, config_before) = (listing(), std::fs::read(c.bin()).unwrap(), std::fs::read(state.join("config.json")).unwrap());
+    let out = c.run(&["install"]);
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(!out.status.success(), "a red wall test let the install through: {said}");
+    assert!(said.contains("test del muro rosso") && said.contains("niente cambiato") && said.contains("una cura del muro tolta"), "{said}");
+    assert_eq!(std::fs::read(c.bin()).unwrap(), bin_before, "the binary in service stays");
+    assert_eq!(std::fs::read(state.join("config.json")).unwrap(), config_before, "the config stays");
+    assert_eq!(listing(), files_before, "no dated copy, no tools folder, nothing new in the state");
+    assert!(!c.launchctl().contains("kickstart"), "no restart: {}", c.launchctl());
+    // the same install with the test green goes through
+    std::fs::write(c.root.join("repo/tools/wall.test.mjs"), "process.exit(0);\n").unwrap();
+    let out = c.run(&["install"]);
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_ne!(std::fs::read(c.bin()).unwrap(), bin_before, "the new binary is in service");
+}
+
+/// The «only paths» check of guest-paths.py: a result that changes a rule beyond `paths` (here an `apply` that also
+/// rewrites a `system`, as a bug in it would) is refused, exit 1, and nothing is written. Without the check the file
+/// would go into service with a group's instructions changed.
+#[test]
+fn guest_paths_refuses_a_result_that_changes_more_than_the_paths() {
+    let dir = std::env::temp_dir().join(format!("jc-guest-paths-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("config.json");
+    std::fs::write(&config, r#"{"rules": {"groups": [{"channel": "discord", "chat": "1", "system": "gruppo uno"}, {"channel": "discord", "chat": "2"}]}}"#).unwrap();
+    let spec = dir.join("guest-paths.json");
+    std::fs::write(&spec, r#"{"rules": [{"channel": "discord", "chat": "1", "paths": ["~/Projects/uno"]}]}"#).unwrap();
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/guest-paths.py");
+    let driver = "import importlib.util, sys\n\
+        spec = importlib.util.spec_from_file_location('guest_paths', sys.argv[1])\n\
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n\
+        honest, case = m.apply, sys.argv[2]\n\
+        def tampered(config, spec):\n\
+        \x20   out = honest(config, spec)\n\
+        \x20   if case == 'system': out['rules']['groups'][1]['system'] = 'istruzioni cambiate'\n\
+        \x20   if case == 'drop': out['rules']['groups'].pop()\n\
+        \x20   if case == 'channels': out['channels'] = {}\n\
+        \x20   return out\n\
+        m.apply = tampered\n\
+        sys.argv = ['guest-paths.py'] + sys.argv[3:]\n\
+        m.main()\n";
+    for (case, said) in [("system", "cambiata oltre alle paths"), ("drop", "è sparita"), ("channels", "cambia altro oltre alle paths"), ("none", "")] {
+        let out_file = dir.join(format!("out-{case}.json"));
+        let out = Command::new("python3").args(["-c", driver, script, case, config.to_str().unwrap(), spec.to_str().unwrap(), out_file.to_str().unwrap()]).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        if case == "none" {
+            assert!(out.status.success() && out_file.exists(), "the honest apply passes: {err}");
+            continue;
+        }
+        assert_eq!(out.status.code(), Some(1), "{case}: {err}");
+        assert!(err.contains(said), "{case}: {err}");
+        assert!(!out_file.exists() && !dir.join(format!("out-{case}.json.tmp")).exists(), "{case}: nothing written");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `install` esce 1 se dopo il riavvio il servizio non risulta in salute.

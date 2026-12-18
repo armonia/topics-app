@@ -398,7 +398,9 @@ import { attemptsInChain, attemptsOnRow, chatHasCounts, recordResend, resendChai
 import { providerHoldKey } from "../../shared/provider-hold";
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
 import { waitingAskStartedAt } from "./waiting-ask";
-import { getSubagentBySessionKey } from "./subagent-store";
+import { getSubagentBySessionKey, isAdoptedSubagent } from "./subagent-store";
+import type { ResumeRefusal } from "./quiet-mode";
+import { sweepRefused } from "./resume-gate";
 
 /**
  * Does one of the chat's last rows carry a question still waiting for its
@@ -684,6 +686,8 @@ export interface CtxRipresa {
    *  `false` while the limit still stands, `true` when it is lifted, `null` when
    *  nobody can tell. Absent or `null` means no probe: the resend goes as before. */
   rateLimitFree?(): Promise<boolean | null>;
+  /** Why this process may not resend now (MACHINE-27, `resume-gate.ts`); absent = it may. */
+  mayResume?(): ResumeRefusal | null;
 }
 
 /** The blocks of the assistant rows after the user row `lastUserId`: the turn that answered it. */
@@ -894,7 +898,8 @@ async function assessLastRow(ctx: CtxRipresa, found: LastRow, ora: number): Prom
   // or `send_to_agent` resumes it (SUBAGENT-19); a retired one has reported its
   // last turn, and a resend would be a second result.
   const child = getSubagentBySessionKey(ctx.db as never, r.sk);
-  if (child?.runtime === "topics" && child.state !== "running") return null;
+  // An adopted chat is a person's: its cut turn is resent like any chat's (card 43ff321b).
+  if (child?.runtime === "topics" && child.state !== "running" && !isAdoptedSubagent(ctx.db as never, child.id)) return null;
   let chain = resendChainOf(ctx.db, r.sk, lastUser.id) ?? uncountedChain(ctx.db, r.sk, { id: r.id, blocks }, lastUser.id);
   // A RESTART THAT CUT A TURN AT WORK SPENDS NO ATTEMPT. The cap is for the
   // message that crashes its turn every time; a turn that got through some
@@ -1063,6 +1068,7 @@ export async function riprendiTurniInterrotti(
   // `fresh`: the resend is traced on a notice this sweep just wrote, which the
   // open windows have not seen yet.
   const candidati: Array<{ sessionKey: string; messaggio: string; idTurno: string; blocks: ContentBlock[]; chain: ResendChain; fresh?: { topicId: string; text: string } }> = [];
+  if (sweepRefused(ctx.mayResume?.() ?? null)) return;
   try {
     // L'ULTIMO messaggio di ogni chat, che è l'unico che possa essere
     // «interrotto»: più indietro è storia, e l'utente ci ha già parlato sopra.

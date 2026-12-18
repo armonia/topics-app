@@ -14,6 +14,13 @@
  * When the old primary comes back, its first call to a node is refused with the
  * newer epoch and it stops writing (`primary-replaced.ts`).
  *
+ * With the primary lease configured (track T23) the claim goes through it and
+ * never around it: it waits for the lease to stay still for a whole window
+ * (unless `--force`), writes the in-progress state at an epoch at least the
+ * role's next one, renews it while the replica is restored, and writes the done
+ * state only once the restore is committed. A claim the lease refuses changes
+ * nothing; a done state that does not land throws the restore away.
+ *
  * Secrets: the replica may be encrypted with age. The identity is read from the
  * secret store by the name the installation configures and handed to the
  * restore command in ITS environment only (Litestream expands `$VARS` in its
@@ -29,6 +36,8 @@ import {
   type SwitchManifest, verifyDatabaseFile,
 } from "./primary-switch";
 import type { PrimaryRole } from "./primary-role";
+import { RENEW_EVERY_MS } from "./primary-lease";
+import type { ClaimOutcome, LeaseTransfer } from "./primary-lease-claim";
 import { createMachineStore } from "../services/machine-store";
 
 /** Instance settings, read from the environment; every default is empty and leaves the claim off. */
@@ -93,8 +102,19 @@ export function localMachineIdIn(dbPath: string, rootDir: string): string {
   }
 }
 
+/** The lease side of a claim, present only when the lease is configured. */
+export interface ClaimLease {
+  /** Waits for a still lease (not with `force`) and writes the in-progress state at an epoch of at least `minEpoch`. */
+  begin(opts: { force: boolean; minEpoch: number }): Promise<ClaimOutcome>;
+  /** The done state landed: remember this process held it, so the restart takes the lease back at once. */
+  recordHolder(nonce: string): void;
+  renewEveryMs?: number;
+}
+
 export interface ClaimDeps {
   role: Pick<PrimaryRole, "isPrimary" | "epoch" | "state">;
+  /** Present when the primary lease is configured: the claim goes through it. */
+  lease?: ClaimLease | null;
   /** The checkout the server runs from (the machine row records its version). */
   rootDir: string;
   hostname: string;
@@ -166,6 +186,33 @@ export async function claimPrimary(deps: ClaimDeps): Promise<ClaimReport> {
     if (!identity) return refuse("no_age_identity", `the secret ${deps.settings.ageSecret} is not in the secret store`);
   }
 
+  let transfer: LeaseTransfer | null = null;
+  if (deps.lease) {
+    const begun = await deps.lease.begin({ force: deps.force, minEpoch: deps.role.epoch() + 1 });
+    if (!begun.ok) return refuse(`lease_${begun.reason}`, `the primary lease was not taken (${begun.reason}${begun.detail ? `: ${begun.detail}` : ""}): nothing changed`);
+    transfer = begun.transfer;
+  }
+  // The in-progress state lives one lease: renewed while the replica is restored, which can take minutes.
+  const renewer = transfer ? setInterval(() => { void transfer!.renew(); }, deps.lease?.renewEveryMs ?? RENEW_EVERY_MS) : null;
+  try {
+    return await restoreAndCommit(deps, { refuse, log, run, now, identity, restore: deps.settings.restore, heard: lastHeardFromPrimary, transfer });
+  } finally {
+    if (renewer) clearInterval(renewer);
+  }
+}
+
+async function restoreAndCommit(deps: ClaimDeps, c: {
+  refuse: (code: string, error: string) => ClaimReport;
+  log: (line: string) => void;
+  run: ClaimCommandRunner;
+  now: () => number;
+  identity: string | null;
+  restore: string;
+  heard: string | null;
+  transfer: LeaseTransfer | null;
+}): Promise<ClaimReport> {
+  const { refuse, log, run, now, identity, transfer } = c;
+  const lastHeardFromPrimary = c.heard;
   discardIncoming(deps.stateDir);
   mkdirSync(join(deps.stateDir, INCOMING_DIR), { recursive: true, mode: 0o700 });
   const restored = join(deps.stateDir, INCOMING_DIR, DB_NAME);
@@ -174,7 +221,7 @@ export async function claimPrimary(deps: ClaimDeps): Promise<ClaimReport> {
     discardIncoming(deps.stateDir);
     return refuse(code, error);
   };
-  const failed = await run(deps.settings.restore, { [RESTORE_OUTPUT_ENV]: restored, ...(identity ? { [AGE_IDENTITY_ENV]: identity } : {}) });
+  const failed = await run(c.restore, { [RESTORE_OUTPUT_ENV]: restored, ...(identity ? { [AGE_IDENTITY_ENV]: identity } : {}) });
   if (failed) return dropped("restore_failed", `the restore command failed: ${failed}`);
   if (!existsSync(restored)) return dropped("restore_empty", `the restore command wrote nothing at ${RESTORE_OUTPUT_ENV}`);
   let counts: RowCounts;
@@ -188,7 +235,8 @@ export async function claimPrimary(deps: ClaimDeps): Promise<ClaimReport> {
   }
   const newest = newestWrite(restored);
 
-  const epoch = deps.role.epoch() + 1;
+  // With the lease, its epoch: the claim asked for at least the role's next one.
+  const epoch = transfer ? transfer.epoch : deps.role.epoch() + 1;
   const manifest: SwitchManifest = {
     version: 1,
     epoch,
@@ -203,6 +251,12 @@ export async function claimPrimary(deps: ClaimDeps): Promise<ClaimReport> {
   };
   const verdict = await commitIncoming(deps.stateDir, manifest, { hostname: deps.hostname, epoch: deps.role.epoch(), receive: deps.receive });
   if (!verdict.ok) return dropped(verdict.code, verdict.error);
+  if (transfer) {
+    // Done state last: until it lands the restore is not the primary's, and the boot never applies it.
+    const holder = await transfer.finish({});
+    if (!holder) return dropped("lease_lost", "the done state of the lease did not land (the previous primary resumed or another claim won): the restore is thrown away");
+    deps.lease!.recordHolder(transfer.nonce);
+  }
   log(`[primary] claimed the primary at epoch ${epoch} from the replica of ${manifest.fromMachineId}: ${JSON.stringify(counts)}, newest write ${newest ?? "none"}`);
 
   let warning: string | undefined;

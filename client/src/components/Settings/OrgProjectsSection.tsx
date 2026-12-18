@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Circle, Copy, Folder } from 'lucide-react';
+import { Check, Circle, Copy, Folder, FolderOpen, Hash } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { ShareControl } from '../Share/ShareControl';
 import { type OrgProjectRow, scopeProjectsToOrg } from './orgProjects';
@@ -7,6 +7,8 @@ import { copyText } from '../../lib/clipboard';
 import { installationInviteUrl } from './installationInvite';
 import { collaborationProgress } from './orgCollaborationProgress';
 import { apiFetch } from '../../lib/shell/net';
+import { useCopyWithToast } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 
 /**
  * THE PROJECTS OF THE ORGANISATION: what is there, and nothing else.
@@ -53,6 +55,7 @@ export function OrgProjectsSection({ orgId }: { orgId: string | null }) {
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [progress, setProgress] = useState({ person: false, device: false, shared: false, start: false });
+  const copy = useCopyWithToast();
 
   useEffect(() => {
     let vivo = true;
@@ -107,22 +110,36 @@ export function OrgProjectsSection({ orgId }: { orgId: string | null }) {
       {!caricamento && visible.length > 0 && (
         <div className="overflow-hidden rounded-lg border border-app-border">
           {visible.map((p, i) => (
-            <div
+            // The row's only verb is the share control on it; the menu copies what it names.
+            <WithObjectMenu
               key={p.id}
-              data-testid="org-project-row"
-              className={`flex items-center gap-2 px-3 py-2 text-compact ${i < visible.length - 1 ? 'border-b border-app-border' : ''}`}
+              label={p.name}
+              testId="org-project-row-menu"
+              items={[
+                { id: 'copy-name', label: t('objectMenu.copyName'), icon: Copy, run: () => copy(p.name) },
+                { id: 'copy-path', label: t('objectMenu.copyPath'), icon: FolderOpen, run: () => copy(p.path) },
+                { id: 'copy-id', label: t('objectMenu.copyId'), icon: Hash, run: () => copy(p.id) },
+              ]}
             >
-              <Folder size={13} className="flex-shrink-0 text-app-text-tertiary" />
-              <span className="min-w-0 flex-1 truncate text-app-text">{p.name}</span>
-              <span className="flex-shrink-0 text-mini text-app-text-muted truncate max-w-30" title={p.path}>
-                {p.path.split('/').slice(-2).join('/')}
-              </span>
-              {/* Same control the sidebar already offers on a project: a
-                  grant (person, device, or another group) plus, if the relay
-                  is up, a remote link. It belongs here too — this IS the page
-                  somebody opens to ask "who can get at our work". */}
-              <ShareControl resourceType="project" resourceId={p.id} />
-            </div>
+              {(menuTarget) => (
+                <div
+                  {...menuTarget}
+                  data-testid="org-project-row"
+                  className={`flex items-center gap-2 px-3 py-2 text-compact ${i < visible.length - 1 ? 'border-b border-app-border' : ''}`}
+                >
+                  <Folder size={13} className="flex-shrink-0 text-app-text-tertiary" />
+                  <span className="min-w-0 flex-1 truncate text-app-text">{p.name}</span>
+                  <span className="flex-shrink-0 text-mini text-app-text-muted truncate max-w-30" title={p.path}>
+                    {p.path.split('/').slice(-2).join('/')}
+                  </span>
+                  {/* Same control the sidebar already offers on a project: a
+                      grant (person, device, or another group) plus, if the relay
+                      is up, a remote link. It belongs here too — this IS the page
+                      somebody opens to ask "who can get at our work". */}
+                  <ShareControl resourceType="project" resourceId={p.id} />
+                </div>
+              )}
+            </WithObjectMenu>
           ))}
         </div>
       )}

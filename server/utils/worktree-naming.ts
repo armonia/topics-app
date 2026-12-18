@@ -187,7 +187,7 @@ const MAX_RETRIES = 5;
  *   project. When provided, the generator retries on collision and falls back
  *   to a 4-char hex suffix after MAX_RETRIES.
  */
-export function generateWorktreeName(existingNames?: ReadonlySet<string>): string {
+export function generateWorktreeName(existingNames?: { has(name: string): boolean }): string {
   for (let i = 0; i < MAX_RETRIES; i++) {
     const adj = pickRandom(ADJECTIVES);
     const noun = pickRandom(NOUNS);

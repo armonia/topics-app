@@ -36,7 +36,7 @@ export const MACHINE_MARKS = MACHINE_ROW_KINDS.map((k) => `"kind":"${k}"`);
  * A row that carries a machine mark stays plain text at any size. Two readers
  * find those marks with `LIKE` on the raw column, which cannot see inside a
  * zstd blob: `MACHINE_ROW_SQL` (history numbering, resume, sidebar previews)
- * and the "already delivered" probe of `pendingHumanReopen`, which looks for
+ * and the "already delivered" probe of `pendingReopen`, which looks for
  * comment ids inside the `dispatched-envelope` block. An envelope carrying 12
  * comment ids is 515 bytes, got compressed, and disappeared from both.
  */

@@ -643,6 +643,7 @@ describe("handleMessage", () => {
       // combinazione in cui la CLI lo cerchi e il bridge non ce l'abbia.
       "approval_prompt",
       "move_session_to_project",
+      "move_chat",
       "spawn_agent",
       "send_to_agent",
       "read_agent",
@@ -726,7 +727,7 @@ describe("handleMessage", () => {
       "create_task", "update_task", "close_goal", "set_goal", "update_goal_steps",
       "comment_task", "label_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait",
       "create_global_task", "update_global_task", "comment_global_task",
-      "move_session_to_project", "spawn_agent", "send_to_agent", "stop_agent",
+      "move_session_to_project", "move_chat", "spawn_agent", "send_to_agent", "stop_agent",
       "switch_topic", "new_topic", "create_project", "open_project",
       "send_chat_message",
       // They leave the machine: a mail is sent, a Google write changes
@@ -774,7 +775,7 @@ describe("handleMessage", () => {
     for (const gone of [
       "list_agents",
       "send_chat_message", "new_topic", "switch_topic",
-      "import_chrome", "move_session_to_project", "create_project", "open_project",
+      "import_chrome", "move_session_to_project", "move_chat", "create_project", "open_project",
     ]) {
       expect(names).not.toContain(gone);
     }

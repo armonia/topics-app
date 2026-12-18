@@ -84,7 +84,6 @@ export function isNodeError(err: unknown): err is NodeError {
 
 /** The cookie name the node's `buildSessionCookie` uses (server/lib/device-auth.ts). */
 export const NODE_SESSION_COOKIE = "topics_device";
-
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
@@ -171,6 +170,7 @@ export interface CreateRunBody {
    * way `BundleResult` brings the delivery back.
    */
   branchBundle?: string;
+  gitIdentity?: { name: string; email: string }; // origin's commit identity, for the cloud lane (no hook)
   /** The ORIGIN project is paused by its quota limit: the node starts nothing for it. */
   originPaused?: boolean;
 }
@@ -235,6 +235,7 @@ export interface NodeRunReport {
    * counters). An older node does not send it: absent reads as "unknown".
    */
   usage?: { tokens: number; cacheReadTokens: number; costCents: number } | null;
+  aliveAt?: number | null; // last sign of life on the node, ms (`node-run-liveness.ts`); absent from an older node and the Claude cloud
 }
 
 export type BundleResult = { empty: true } | { empty: false; bytes: Uint8Array };
@@ -657,9 +658,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         comments: Array.isArray(out.comments)
           ? out.comments.map((c) => ({
               ...c,
-              media: Array.isArray((c as { media?: unknown }).media)
-                ? (c as { media: unknown[] }).media.filter((p): p is string => typeof p === "string")
-                : undefined,
+              media: Array.isArray((c as { media?: unknown }).media) ? (c as { media: unknown[] }).media.filter((p): p is string => typeof p === "string") : undefined,
             }))
           : [],
         deliveryBranch: typeof out.deliveryBranch === "string" ? out.deliveryBranch : null,
@@ -669,6 +668,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         reason: typeof out.reason === "string" ? out.reason : null,
         archived: out.archived === true,
         usage: parseRunUsage(out.usage),
+        aliveAt: typeof out.aliveAt === "number" && Number.isFinite(out.aliveAt) ? out.aliveAt : null,
       };
     },
 

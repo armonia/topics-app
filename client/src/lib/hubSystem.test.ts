@@ -3,9 +3,9 @@
  * hub's own shapes (usage-hub src/server.mjs), trimmed.
  * @covers HUBBR-03
  */
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, it, test } from 'bun:test';
 import {
-  automationJarvisText, automationKeyOfLink, automationSummary, hubPlaceOfLink, jarvisHref, jarvisLinks, macStrain, closeWaitingBody, failedJobs, firingAlerts, quotaLines, servicesDown, waitingItems,
+  automationJarvisText, automationKeyOfLink, automationSummary, hubPlaceOfLink, jarvisHref, jarvisLinks, macStrain, meterLevel, ramLine, closeWaitingBody, failedJobs, firingAlerts, quotaLines, servicesDown, waitingItems,
 } from './hubSystem';
 
 const SERVICES = { at: 1, services: [
@@ -130,5 +130,18 @@ describe('writing to Jarvis', () => {
     expect(jarvisHref(links, text)).toBe(`https://wa.me/1?text=${encodeURIComponent(text)}`);
     expect(jarvisHref({ whatsapp: null, discord: 'https://discord.com/x' }, text)).toBe('https://discord.com/x');
     expect(jarvisHref(null, text)).toBeNull();
+  });
+});
+
+describe('meters', () => {
+  it('shares one threshold scale', () => {
+    expect(meterLevel(69)).toBe('ok');
+    expect(meterLevel(70)).toBe('warm');
+    expect(meterLevel(85)).toBe('hot');
+    expect(meterLevel(null)).toBe('ok');
+  });
+  it('reads the RAM row', () => {
+    expect(ramLine(23, 32)).toEqual({ pct: 72, freeGB: 9, totalGB: 32 });
+    expect(ramLine(null, 32)).toBeNull();
   });
 });

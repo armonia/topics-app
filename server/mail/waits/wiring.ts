@@ -5,6 +5,7 @@ import { currentMailboxes } from "../inbox/wiring";
 import { wakeCardFromWait, type CardRequeued } from "./card-wake";
 import { createMailWaits } from "./service";
 import type { MailWait } from "./store";
+import { quietSkip } from "../../lib/quiet-mode";
 
 export interface WaitsWiring {
   db: Database;
@@ -34,6 +35,7 @@ export function startMailWaits(w: WaitsWiring) {
       wakeChat: async (wait) => (w.wakeChat()?.(wait) ?? "retry"),
     },
   });
-  waits.start();
+  // Quiet mode builds the service (routes read it) but arms no round.
+  if (!quietSkip("mail waits (chat and card wakes)")) waits.start();
   return waits;
 }

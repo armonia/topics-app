@@ -253,6 +253,12 @@ SHALL reflect the last navigation.
 - **AND** `GET /api/browsers/:id` reports a URL containing `example.com` — the fresh context is not sitting on `about:blank`
 - **AND** the topic's `browserState.url` contains `example.com`
 
+#### Scenario: Recording the last URL never scans the whole topics table
+- **GIVEN** a navigation in a browser context owned by a topic (8-char id prefix, full id, or stored `browserState.contextId`)
+- **WHEN** the navigation hook records `browserState.url`
+- **THEN** the owner is found with indexed or narrow-column lookups, never by loading every topic
+- **AND** a topic row with malformed `browser_state` JSON does not make the lookup fail for other contexts
+
 ### Requirement: BROWSER-CHAT-02 — Live pane transport: push frames, input latency, degradation and recovery
 
 The system SHALL stream the remote browser pane over a per-context WebSocket
@@ -3975,3 +3981,20 @@ fallback to the offload log.
 - **GIVEN** `pw-remote` exits 75 (PC not answering)
 - **WHEN** the server needs the browser
 - **THEN** it launches locally and the offload log has a `LOCALE(` line with the reason
+
+### Requirement: BROWSER-LOOPBACK-ENGINE-01 — A loopback address the PC cannot reach SHALL open on an engine running on this machine
+
+On the PC, `127.0.0.1` is the PC itself and only the exposed dev-server ports are
+tunnelled back, so the Topics server's own pages and media (or any local service
+on another port) failed with `ERR_SOCKS_CONNECTION_FAILED` / `ERR_SSL_PROTOCOL_ERROR`.
+The pane that navigates to such an address moves to a Chromium launched on this
+machine and stays there.
+
+#### Scenario: loopback media opens with the PC engine on
+- **GIVEN** the agents' browser is on the PC and fails any loopback address
+- **WHEN** a pane navigates to `http://127.0.0.1:<local port>/...` or `/api/media?path=...`
+- **THEN** the navigation succeeds on the local engine and the title is read
+
+#### Scenario: tunnelled ports and the public web stay on the PC
+- **WHEN** a pane navigates to an exposed dev-server port or an external site
+- **THEN** it is loaded by the PC engine

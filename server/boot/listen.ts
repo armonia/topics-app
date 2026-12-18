@@ -13,82 +13,114 @@ import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
+import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "../lib/person-signature";
+import type { createFrontDoor } from "../routes/front-door";
 import type { AfterFront } from "./scope";
 import { late } from "./late";
 
+/** The fetch handler of the front door, the one every listener ends up calling. */
+type ApiFetch = ReturnType<typeof createFrontDoor>["fetch"];
+
+/** What the response wrappers need from the boot scope, injected so a test can build them. */
+export interface ApiFetchDeps {
+  /** Is there a network between us and the peer? See `isRemotePeer` in server/boot/http.ts. */
+  isRemotePeer: (req: Request, srv: Server<WSData>) => boolean;
+  logRequest: (method: string, pathname: string, status: number, t0: number) => void;
+  requestIdentity?: (req: Request) => { deviceId: string | null } | null;
+}
+
+/**
+ * JSON responses leave compressed toward whoever is NOT local.
+ *
+ * The real handler is left alone: it is wrapped once, here, where every response
+ * of every listener goes through. The reasoning for the rule, and for why
+ * loopback stays raw, lives in `server/lib/compress-json.ts`. In short:
+ * `/api/history` for a working topic weighs 5.17 MB and 1.39 MB compressed, but
+ * the 60 ms of CPU that buys only buys a second and a half when there is a
+ * network in between.
+ */
+function withJsonCompression(handler: ApiFetch, deps: ApiFetchDeps): ApiFetch {
+  return async function (this: unknown, req, srv) {
+    const res = await handler.call(this as never, req, srv);
+    // `undefined` means the WebSocket upgrade succeeded: there is no HTTP
+    // response to compress.
+    if (!res) return res;
+    return compressJson(req, res, deps.isRemotePeer(req, srv));
+  } as ApiFetch;
+}
+
+/**
+ * One line per completed `/api/*` request: timestamp, status, duration.
+ *
+ * Before this the log had a start line for every API request (`[HTTP] -> GET
+ * /x`, no time, no outcome) and a completion line ONLY for 404s: under load you
+ * could not tell which route was slow or whether a request ever finished, and
+ * the file was mostly the 2s viewer poll. The outcome is what a log is for, so
+ * the start line is gone and the completion line is here, outside every
+ * handler, where every response of both listeners passes. `logRequest`
+ * (server/utils.ts, server/lib/http-log.ts) owns the format and keeps the
+ * chatty routes quiet unless they fail or are slow.
+ *
+ * `undefined` is a WebSocket upgrade: no response, nothing to log.
+ */
+function withHttpLog(handler: ApiFetch, deps: ApiFetchDeps): ApiFetch {
+  return async function (this: unknown, req, srv) {
+    const t0 = Date.now();
+    const res = await handler.call(this as never, req, srv);
+    if (res) {
+      const pathname = new URL(req.url).pathname;
+      if (pathname.startsWith("/api/")) deps.logRequest(req.method, pathname, res.status, t0);
+    }
+    return res;
+  } as ApiFetch;
+}
+
+/**
+ * Every `/api/nodes/*` answer to an authenticated device carries the epoch this
+ * server knows and the primary it recognizes (`nodeStateHeaders`, track T9),
+ * a 403 or a 404 included: that is how a primary back from being away learns
+ * its nodes still follow it. Stamped here, once, so no route can forget it;
+ * every port reaches this wrapper only after `rejectStale` let the call
+ * through, so a stale caller never gets them. An anonymous caller gets
+ * nothing: the primary's machine id is not for whoever knocks.
+ */
+function withNodeState(handler: ApiFetch, deps: ApiFetchDeps): ApiFetch {
+  return async function (this: unknown, req, srv) {
+    const res = await handler.call(this as never, req, srv);
+    if (!res || !new URL(req.url).pathname.startsWith("/api/nodes/")) return res;
+    if (!deps.requestIdentity?.(req)?.deviceId) return res;
+    return stampNodeState(res, nodeStateHeaders());
+  } as ApiFetch;
+}
+
+/**
+ * A request that carries the person's signature has its body hashed BEFORE any route reads it: the
+ * signature covers the body, and a route that reads first could no longer be checked. Unsigned
+ * requests (almost all of them) pay nothing.
+ */
+function withPersonBody(handler: ApiFetch): ApiFetch {
+  return async function (this: unknown, req, srv) {
+    if (req.headers.has(PERSON_SIGNATURE_HEADER)) await rememberRequestBody(req);
+    return handler.call(this as never, req, srv);
+  } as ApiFetch;
+}
+
+/**
+ * The handler every listener calls: the front door wrapped, once, by what has to
+ * happen to EVERY response. Exported so a test can go through the real
+ * composition instead of a copy of it.
+ */
+export function composeApiFetch(handler: ApiFetch, deps: ApiFetchDeps): ApiFetch {
+  return withPersonBody(withNodeState(withHttpLog(withJsonCompression(handler, deps), deps), deps));
+}
+
 export async function bootListen(scope: AfterFront) {
   const { PORT, ctx, isRemotePeer, logRequest, opzioniServer, useTls } = scope;
-  /**
-   * JSON responses leave compressed toward whoever is NOT local.
-   *
-   * The real handler is left alone: it is wrapped once, here, where every response
-   * of both listeners goes through. The reasoning for the rule, and for why
-   * loopback stays raw, lives in `server/lib/compress-json.ts`. In short:
-   * `/api/history` for a working topic weighs 5.17 MB and 1.39 MB compressed, but
-   * the 60 ms of CPU that buys only buys a second and a half when there is a
-   * network in between.
-   */
-  function withJsonCompression(
-    handler: typeof opzioniServer.fetch,
-  ): typeof opzioniServer.fetch {
-    return async function (this: unknown, req, srv) {
-      const res = await handler.call(this as never, req, srv);
-      // `undefined` means the WebSocket upgrade succeeded: there is no HTTP
-      // response to compress.
-      if (!res) return res;
-      return compressJson(req, res, isRemotePeer(req, srv));
-    } as typeof opzioniServer.fetch;
-  }
-
-
-  /**
-   * One line per completed `/api/*` request: timestamp, status, duration.
-   *
-   * Before this the log had a start line for every API request (`[HTTP] -> GET
-   * /x`, no time, no outcome) and a completion line ONLY for 404s: under load you
-   * could not tell which route was slow or whether a request ever finished, and
-   * the file was mostly the 2s viewer poll. The outcome is what a log is for, so
-   * the start line is gone and the completion line is here, outside every
-   * handler, where every response of both listeners passes. `logRequest`
-   * (server/utils.ts, server/lib/http-log.ts) owns the format and keeps the
-   * chatty routes quiet unless they fail or are slow.
-   *
-   * `undefined` is a WebSocket upgrade: no response, nothing to log.
-   */
-  function withHttpLog(
-    handler: typeof opzioniServer.fetch,
-  ): typeof opzioniServer.fetch {
-    return async function (this: unknown, req, srv) {
-      const t0 = Date.now();
-      const res = await handler.call(this as never, req, srv);
-      if (res) {
-        const pathname = new URL(req.url).pathname;
-        if (pathname.startsWith("/api/")) logRequest(req.method, pathname, res.status, t0);
-      }
-      return res;
-    } as typeof opzioniServer.fetch;
-  }
-
-
-  /**
-   * Every `/api/nodes/*` answer to an authenticated device carries the epoch this
-   * server knows and the primary it recognizes (`nodeStateHeaders`, track T9),
-   * a 403 or a 404 included: that is how a primary back from being away learns
-   * its nodes still follow it. Stamped here, once, so no route can forget it;
-   * every port reaches this wrapper only after `rejectStale` let the call
-   * through, so a stale caller never gets them. An anonymous caller gets
-   * nothing: the primary's machine id is not for whoever knocks.
-   */
-  function withNodeState(handler: typeof opzioniServer.fetch): typeof opzioniServer.fetch {
-    return async function (this: unknown, req, srv) {
-      const res = await handler.call(this as never, req, srv);
-      if (!res || !new URL(req.url).pathname.startsWith("/api/nodes/")) return res;
-      if (!ctx.requestIdentity?.(req)?.deviceId) return res;
-      return stampNodeState(res, nodeStateHeaders());
-    } as typeof opzioniServer.fetch;
-  }
-
-  const fetchCompresso = withNodeState(withHttpLog(withJsonCompression(opzioniServer.fetch)));
+  const fetchCompresso = composeApiFetch(opzioniServer.fetch, {
+    isRemotePeer,
+    logRequest,
+    requestIdentity: (req) => ctx.requestIdentity?.(req) ?? null,
+  });
 
   /**
    * A replaced primary is refused BEFORE authentication on the main port too, as

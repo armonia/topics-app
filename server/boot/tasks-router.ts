@@ -1,7 +1,7 @@
 /**
  * The tasks router and the process detection and presence that start with it.
  */
-import { publishDeliveryBranch } from "../services/publish-delivery-branch";
+import { createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { basename } from "path";
 import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
@@ -34,6 +34,8 @@ import { startDiscordPresence } from "../services/discord-presence";
 import { computePresenceCounts } from "../services/profile-stats";
 import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
 import { legacyNodeCheckRoot, sweepScratch } from "../services/worktree-scratch";
+import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
 
@@ -59,39 +61,8 @@ export function nodeDeliveryCheckoutFor(deps: NodeCheckoutDeps & {
   };
 }
 
-export function bootTasksRouter(scope: AfterPreviewDelivery) {
-  const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
-
-  // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
-  const publishCardBranch = async (taskId: string): Promise<string | null> => {
-    const ref = await resolveDeliveryBranch(deliveryBranchDeps(), taskId);
-    const card = dispatcherSvc.get(taskId)?.task;
-    if (!card) return null;
-    // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
-    if (!ref) {
-      // A delivery recorded on the card whose branch cannot be found anywhere is not "nothing to publish".
-      return card.deliveryCommit || card.deliveryBranch
-        ? "the branch of this delivery cannot be found in any checkout: publish the work under the card's own branch name, THEN set status='review'"
-        : null;
-    }
-    const outcome = await publishDeliveryBranch(
-      ref.repoPath, ref.branch, ctx.projectStore.getByPath(ref.repoPath)?.publishMode ?? "github",
-      undefined, undefined, undefined, card.deliveryCommit ?? null,
-    );
-    if (outcome.prUrl) {
-      try {
-        dispatcherSvc.addComment({
-          taskId, author: "system", kind: "service", replaces: "Pull request:",
-          content: `Pull request: ${outcome.prUrl}`,
-        });
-      } catch { /* the link is a courtesy: the branch is published */ }
-    }
-    return outcome.refusal;
-  };
-  // The throwaway checkouts node deliveries are measured on. No measure is in
-  // flight at boot, so whatever the previous process left (cut mid-measure by a
-  // restart, or killed) goes now: nothing else would ever remove it.
-  const nodeChecks = createNodeCheckWorktrees({ git: runGitCap, root: nodeCheckRoot(), resolveHead: (cwd) => resolveCommit(cwd, "HEAD") });
+/** The boot sweeps of the throwaway checkouts: nothing of this process is in flight yet. */
+function sweepThrowawayCheckouts(nodeChecks: ReturnType<typeof createNodeCheckWorktrees>): void {
   void nodeChecks.sweep()
     .then((gone) => { if (gone.length) console.warn(`[node-checks] ${gone.length} checkout lasciati dal processo prima, tolti: ${gone.map((p) => basename(p)).join(", ")}`); })
     .catch((err) => console.warn("[node-checks] spazzata d'avvio fallita", err));
@@ -104,6 +75,26 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   void createNodeCheckWorktrees({ git: runGitCap, root: legacyNodeCheckRoot(), resolveHead: (cwd) => resolveCommit(cwd, "HEAD") }).sweep()
     .then((gone) => { if (gone.length) console.warn(`[node-checks] ${gone.length} checkout del vecchio posto (temp), tolti`); })
     .catch((err) => console.warn("[node-checks] spazzata del vecchio posto fallita", err));
+}
+
+export function bootTasksRouter(scope: AfterPreviewDelivery) {
+  const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
+
+  // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
+  const publishCardBranch = createPublishCardBranch({
+    resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
+    card: (taskId) => dispatcherSvc.get(taskId)?.task,
+    // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
+    publishModeOf: (repoPath) => ctx.projectStore.getByPath(repoPath)?.publishMode,
+    addComment: (input) => { dispatcherSvc.addComment(input); },
+  });
+  // The throwaway checkouts node deliveries are measured on. No measure is in
+  // flight at boot, so whatever the previous process left (cut mid-measure by a
+  // restart, or killed) goes now: nothing else would ever remove it.
+  const nodeChecks = createNodeCheckWorktrees({ git: runGitCap, root: nodeCheckRoot(), resolveHead: (cwd) => resolveCommit(cwd, "HEAD") });
+  // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
+  // quiet copy those checkouts and their registrations in the repos belong to the real primary.
+  if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     scheduledCards,
@@ -260,7 +251,9 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
-      setTimeout(sweep, 90_000).unref?.();
+      // The sweep lands, pushes and asks `gh` about pull requests: quiet mode arms neither timer.
+      if (quietSkip("auto-land sweep")) return;
+      setTimeout(sweep, bootTimerDelay(90_000)).unref?.();
       setInterval(sweep, 10 * 60_000).unref?.();
     },
     // Main dentro il ramo PRIMA dei check, come fa il land prima di fondere: il
@@ -423,7 +416,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // quello che «da quanto stai lavorando» significa per chi guarda.
   const SERVER_STARTED_AT = Date.now();
 
-  startDiscordPresence({
+  if (!quietSkip("Discord presence")) startDiscordPresence({
     getSnapshot: () => ({
       ...computePresenceCounts(
         ctx.db,

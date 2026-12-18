@@ -21,6 +21,7 @@ import {
   clearRestoreStatus, commitIncoming, confirmsRestore, discardIncoming, isSafeBundleName, namesAlreadyCopied, readRestoreStatus, writeIncomingChunk,
   type ReceiveChecks, type SwitchManifest,
 } from "../lib/primary-switch";
+import { leaseRefusal } from "../lib/primary-lease-store";
 
 export const NODE_PRIMARY_INCOMING_PATH = "/api/nodes/primary/incoming";
 export const NODE_PRIMARY_COMMIT_PATH = "/api/nodes/primary/commit";
@@ -48,6 +49,8 @@ export interface NodePrimaryDeps {
   restart: () => void;
   /** This computer's folders and replica, checked before a commit is given. */
   receive: ReceiveChecks;
+  /** Where the lease settings are read (default `process.env`): with the lease on, no bundle is received. */
+  env?: NodeJS.ProcessEnv;
 }
 
 type RequestIdentity = ReturnType<NonNullable<AppContext["requestIdentity"]>>;
@@ -90,6 +93,9 @@ export function createNodePrimaryRouter(ctx: AppContext, deps: NodePrimaryDeps):
     const identity = ctx.requestIdentity?.(req) ?? null;
     const denied = authorizePrimaryReceive(identity);
     if (denied) return json(denied, 403);
+    // A switch bundle moves the primary around the lease: refused before anything is staged or adopted.
+    const leaseOn = leaseRefusal(deps.env);
+    if (leaseOn) return json(leaseOn, 409);
     const stale = guardNodesCall(req, identity);
     if (stale) return stale;
 

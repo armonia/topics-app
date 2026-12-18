@@ -467,12 +467,12 @@ describe("board router (human, project-scoped)", () => {
     expect(broadcasts.find((b) => b.type === "task:deleted").taskIds).toEqual([t.id]);
   });
 
-  test("human comment is authored 'user'", async () => {
+  test("a comment from an unmarked API caller is authored 'agent:unknown', never the person", async () => {
     const t = await (await call(router, "POST", "/api/boards/pX/tasks", { text: "x" }))!.json();
     const acknowledgement = await (await call(router, "POST", `/api/boards/pX/tasks/${t.id}/comments`, { content: "hi" }))!.json();
     expect(acknowledgement.delivery).toBe('note');
     const got = await (await call(router, "GET", `/api/boards/pX/tasks/${t.id}`))!.json();
-    expect(got.comments[0].author).toBe("user");
+    expect(got.comments[0].author).toBe("agent:unknown");
     expect(got.comments[0].origin).toBe("api");
   });
 
@@ -715,7 +715,7 @@ describe("board router (human, project-scoped)", () => {
     // The person clicks the confirm button on the OLD row.
     const ack = await (await call(r, "POST", `/api/boards/pX/tasks/${root.id}/comments`, {
       content: "Conferma", answerTo: superseded.askId,
-    }))!.json();
+    }, { "X-Topics-Action-Origin": "interface" }))!.json();
     expect(ack.delivery).toBe("note");
     // The open question is still the current one: an answer that was not its
     // own did not close it.
@@ -726,7 +726,7 @@ describe("board router (human, project-scoped)", () => {
     // On the right row, instead, it is delivered.
     const ok = await (await call(r, "POST", `/api/boards/pX/tasks/${root.id}/comments`, {
       content: "Conferma", answerTo: current.askId,
-    }))!.json();
+    }, { "X-Topics-Action-Origin": "interface" }))!.json();
     expect(ok.delivery).toBe("answered");
     expect(pendingRoutedAsk(root.id)).toBeNull();
     _resetRoutedAsks();
@@ -2016,7 +2016,7 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "lavoro" }))!.json();
     await call(router, "POST", `/api/sessions/s1/tasks/${t.id}/comments`, { content: "consegnato" });
     await call(router, "PATCH", `/api/sessions/s1/tasks/${t.id}`, { status: "review", summary: "riassunto della consegna" });
-    const ok = (await call(router, "POST", `/api/boards/${t.projectId}/tasks/${t.id}/review`, { decision: "approve" }))!;
+    const ok = (await call(router, "POST", `/api/boards/${t.projectId}/tasks/${t.id}/review`, { decision: "approve" }, { "X-Topics-Action-Origin": "interface" }))!;
     expect((await ok.json()).status).toBe("done");
     return { id: t.id, pid: t.projectId };
   }
@@ -2029,8 +2029,10 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     const { tasks } = await (await call(router, "GET", `/api/boards/${pid}/tasks`))!.json();
     const card = tasks.find((x: any) => x.id === id);
     expect(card.status).toBe("done");
-    expect(card.doneActor).toBe("human");
     expect(card.reopenedAt).toBeNull();
+    // doneActor is a detail-only field: the board list drops it (board-feed.ts).
+    const detail = await (await call(router, "GET", `/api/boards/${pid}/tasks/${id}`))!.json();
+    expect(detail.task.doneActor).toBe("human");
   });
 
   test("quando la card ESCE da done, l'API della board lo dice: reopenedAt/By/Actor sulla card", async () => {
@@ -2045,10 +2047,10 @@ describe("uscita da Done: il segno sulla card e chi può riaprirla", () => {
     expect(typeof card.reopenedAt).toBe("string");
     expect(card.reopenedActor).toBe("human");
     expect(card.reopenedBy).toBeTruthy();
-    expect(card.doneActor).toBeNull();
     // Il segno vive sulla CARD, non nei commenti: chi disegna la colonna lo vede.
     const detail = await (await call(router, "GET", `/api/boards/${pid}/tasks/${id}`))!.json();
     expect(detail.task.reopenedAt).toBe(card.reopenedAt);
+    expect(detail.task.doneActor).toBeNull();
   });
 });
 

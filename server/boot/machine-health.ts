@@ -35,6 +35,7 @@ import { createMemoryHistory, MEMORY_HISTORY_STEP_MS, memoryHistoryPath } from "
 import { localMemoryReadDeps, readMemory } from "../lib/memory-history-read";
 import { createSecurityAlertsRound } from "./machine-security-alerts";
 import { AUDIT_POLL_MS, createDependencyAuditRound, fetchLatestAuditRun, resolveAuditSource } from "./dependency-audit-alert";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** How long to wait for a node's probe: its commands have 5 s each, in parallel, and the macOS log needs longer. */
 const REMOTE_PROBE_TIMEOUT_MS = 30_000;
@@ -214,5 +215,5 @@ export function startMachineHealth(ctx: AppContext): void {
     setInterval(() => void auditRound().catch((err) => console.warn("[dependency-audit]", err)), AUDIT_POLL_MS).unref?.();
     void health.tick();
     setInterval(() => void health.tick(), STEP_S * 1000).unref?.();
-  }, FIRST_TICK_DELAY_MS).unref?.();
+  }, bootTimerDelay(FIRST_TICK_DELAY_MS)).unref?.();
 }

@@ -110,7 +110,10 @@ sum_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d
 # machine, JARVIS_HOST_ROLE would win over host-role. An archive also leaves out JARVIS_RELAY_CMD: it names the main
 # node as seen from this machine, and on the main node it would forward every message to itself
 NO_CARRY="PATH JARVIS_CHANNELS_HOME HOME JARVIS_HOST_ROLE"
-NO_TRAVEL="$NO_CARRY JARVIS_RELAY_CMD"
+# and TOPICS_PRIMARY_LEASE_MACHINE_ID: it names THIS machine in the primary lease (src/primary_lease.rs). Carried over,
+# the other machine would read the lease as this one, and two services with the same id both send. Unpack keeps the id
+# the target already had
+NO_TRAVEL="$NO_CARRY JARVIS_RELAY_CMD TOPICS_PRIMARY_LEASE_MACHINE_ID"
 # The previous launchd definition: the live plist, else the one `pack --stop` (or rollback) moved aside
 prev_plist() { for p in "$PLIST" "$PLIST.disabled"; do [ -f "$p" ] && { echo "$p"; return 0; }; done; return 0; }
 write_service_def() { # [force [relay]]: force rewrites an existing definition; relay (validated JSON) sets JARVIS_RELAY_CMD
@@ -306,12 +309,27 @@ install|installa)
   if [ -z "${JC_NEW:-}" ] && [ -z "${JC_DA_CARTELLA:-}" ]; then
     echo "install dalla cartella di lavoro rifiutato: usa tools/publish.sh [commit] (compila un commit pulito). Override: JC_DA_CARTELLA=\"motivo\"" >&2; exit 1
   fi
-  NEW=${JC_NEW:-$REPO/target/release/jarvis-channels}
+  NEW=${JC_NEW:-${CARGO_TARGET_DIR:-$REPO/target}/release/jarvis-channels}
   # install non compila: senza `cargo build --release` prima, rimetteva in servizio il binario di ore prima e diceva
   # «installato» (16/11, fix dei gruppi Discord dato per installato e non lo era). Un sorgente più nuovo del binario ferma tutto
   fresh_check "$NEW" || exit 1
   # gli accessori si controllano prima del cambio: un cp che fallisce dopo il mv lasciava binario nuovo su disco e vecchio in memoria
-  for f in wall.mjs bridge.mjs quadra.mjs egress.mjs; do [ -r "$REPO/tools/$f" ] || { echo "manca $REPO/tools/$f: niente cambiato" >&2; exit 1; }; done
+  for f in wall.mjs bridge.mjs quadra.mjs egress.mjs guest-policy.mjs broker.mjs run-client.mjs guest-paths.py; do [ -r "$REPO/tools/$f" ] || { echo "manca $REPO/tools/$f: niente cambiato" >&2; exit 1; }; done
+  # the wall's own test on the sources about to go into service (16/12). CI runs on Linux, without sandbox-exec, so a
+  # cure of the wall removed in a pull request would reach service with every check green; the install always runs on
+  # the Mac, and a red test stops it here, before anything changes. On Linux there is no Seatbelt wall to test.
+  if [ "$OS" = Darwin ]; then
+    [ -r "$REPO/tools/wall.test.mjs" ] || { echo "manca $REPO/tools/wall.test.mjs: niente cambiato" >&2; exit 1; }
+    NODE=$(command -v node 2>/dev/null || echo /opt/homebrew/bin/node)
+    [ -x "$NODE" ] || { echo "node non trovato: il test del muro non gira, niente cambiato" >&2; exit 1; }
+    WALL_LOG=$(mktemp "${TMPDIR:-/tmp}/jc-wall-test.XXXXXX")
+    echo "test del muro (tools/wall.test.mjs)…" >&2
+    if ! (cd "$REPO/tools" && "$NODE" --test --test-timeout=180000 wall.test.mjs) > "$WALL_LOG" 2>&1; then
+      tail -n 30 "$WALL_LOG" >&2
+      echo "test del muro rosso (uscita intera in $WALL_LOG): niente cambiato" >&2; exit 1
+    fi
+    rm -f "$WALL_LOG"
+  fi
   # on a machine that opens no channel on purpose (handed over, or `mac`) a binary that does not know roles would open
   # them all, whatever host-role says: refused before anything changes
   if no_channels_here && ! knows_roles "$NEW"; then
@@ -337,9 +355,29 @@ install|installa)
   fi
   # lingering keeps a service alive past logout: only for a service that is going to run
   [ -z "$START" ] || ensure_linger || { rm -f "$BIN.nuovo"; exit 1; }
+  # the groups' wall (hook and bridge of Claude Code) sits in $HOME_C/tools, a folder that holds only the tools: claude
+  # behind the wall reads the tools folder, and $HOME_C holds whatsapp.db, config.json and service.env (15/12). Copied
+  # before the switch: the binary in service does not look there, the new one does from its first turn. The copies an
+  # older install left next to the binary stay as they are: a return to an older binary still finds its own
+  # the folders of the walled groups (`rules.groups[].paths`) from $HOME_C/guest-paths.json, written into the config in
+  # service right now, never into one prepared days before (16/12: a file of the 14th lacked four rules of the 15th).
+  # Generated here, after the wait for a quiet moment and before anything changes: a rule of the list that is missing,
+  # or a result that changes more than the paths, stops the install with nothing changed
+  PATHS_NEW=
+  if [ -r "$HOME_C/guest-paths.json" ]; then
+    PATHS_NEW="$HOME_C/config.json.paths"
+    python3 "$REPO/tools/guest-paths.py" "$HOME_C/config.json" "$HOME_C/guest-paths.json" "$PATHS_NEW" || { rm -f "$BIN.nuovo" "$PATHS_NEW"; echo "cartelle dei gruppi (guest-paths.json) non applicabili alla config in servizio: niente cambiato" >&2; exit 1; }
+    if cmp -s "$PATHS_NEW" "$HOME_C/config.json"; then rm -f "$PATHS_NEW"; PATHS_NEW=; fi
+  fi
+  mkdir -p "$HOME_C/tools"
+  cp "$REPO/tools/wall.mjs" "$REPO/tools/bridge.mjs" "$REPO/tools/quadra.mjs" "$REPO/tools/egress.mjs" "$REPO/tools/guest-policy.mjs" "$REPO/tools/broker.mjs" "$REPO/tools/run-client.mjs" "$HOME_C/tools/"
   mv "$BIN.nuovo" "$BIN"
-  # il muro dei gruppi (hook e ponte di Claude Code) sta accanto al binario
-  cp "$REPO/tools/wall.mjs" "$REPO/tools/bridge.mjs" "$REPO/tools/quadra.mjs" "$REPO/tools/egress.mjs" "$HOME_C/"
+  # the config with the paths: the one in service stays as a dated copy (a binary of before reads either: `paths` is a
+  # field it ignores)
+  if [ -n "$PATHS_NEW" ]; then
+    cp -p "$HOME_C/config.json" "$HOME_C/config.json.prima-paths-$(date +%Y%m%d-%H%M%S)"
+    mv "$PATHS_NEW" "$HOME_C/config.json"
+  fi
   # gli script chiamano `jarvis-channels …`
   mkdir -p "$BREW_BIN"
   ln -sfn "$BIN" "$BREW_BIN/jarvis-channels"
@@ -647,7 +685,7 @@ unpack|spacchetta)
   # il binario che install metterebbe in servizio, e che sia fresco, si controlla PRIMA di estrarre: dopo, lo stato sarebbe
   # già al suo posto e il ruolo scritto, con un install che esce 1 e nessun servizio riavviato (Difetto 3 del 30/11).
   # Sul Mac del ritorno JC_NEW è una copia fresca del binario che il Mac già esegue (cp senza -p: data di adesso)
-  UNPACK_BIN=${JC_NEW:-$REPO/target/release/jarvis-channels}
+  UNPACK_BIN=${JC_NEW:-${CARGO_TARGET_DIR:-$REPO/target}/release/jarvis-channels}
   [ -x "$UNPACK_BIN" ] || { echo "manca il binario: cargo build --release"; exit 1; }
   fresh_check "$UNPACK_BIN" || exit 1
   ARC=${2:?archivio}
@@ -725,6 +763,9 @@ unpack|spacchetta)
     done
     echo "ritorno ($JC_UNPACK_OVER): lo stato di prima è in $PRIMA" >&2
   fi
+  # the lease id of THIS machine, kept across the service.env the archive brings (it never carries one: NO_TRAVEL)
+  # (a way back has just moved it into $PRIMA); written back after the fingerprints are checked
+  OWN_LEASE_ID=$(cat "$HOME_C/service.env" ${PRIMA:+"$PRIMA/service.env"} 2>/dev/null | grep '^TOPICS_PRIMARY_LEASE_MACHINE_ID=' | tail -n 1 | cut -d= -f2- || true)
   mkdir -p "$HOME_C" && tar -xzf "$ARC" -C "$HOME_C" --strip-components 1 --no-same-owner
   # ogni file dell'archivio uguale a com'è partito, o niente parte
   bad=0
@@ -796,6 +837,7 @@ PY
   [ ! -f "$HOME_C/service.env" ] || { sed "s|@HOME@|$HOME|g" "$HOME_C/service.env" > "$HOME_C/service.env.tmp" && mv "$HOME_C/service.env.tmp" "$HOME_C/service.env"; chmod 600 "$HOME_C/service.env"; }
   # il ritorno: un archivio senza service.env non toglie quello di qui (spostato in prima-<epoca>/ con il resto)
   [ -z "$OVER" ] || [ -f "$HOME_C/service.env" ] || [ ! -f "$PRIMA/service.env" ] || cp -p "$PRIMA/service.env" "$HOME_C/service.env"
+  [ -z "$OWN_LEASE_ID" ] || set_service_env TOPICS_PRIMARY_LEASE_MACHINE_ID "$OWN_LEASE_ID"
   # il ritorno: l'inoltro dei messaggi al nodo era di quando questa macchina era `mac`; ora i canali sono qui. Sul Mac anche
   # l'interruttore di gws «la chiave da file» (lo mette il nodo): qui gws resta sul suo Portachiavi
   if [ -n "$OVER" ] && [ -f "$HOME_C/service.env" ]; then

@@ -36,7 +36,7 @@ const PROJECT_PANE_PREFIX = "project:";
  *  a tombstone names the id that was CLOSED, and the raw id is exactly the
  *  one to keep closed. Moving it onto the canonical id would mark the live
  *  pane as closed. */
-const TOMBSTONE_KEYS = new Set(["tombstones", "tombstoneSeqs"]);
+const TOMBSTONE_KEYS = new Set(["tombstones", "tombstoneSeqs", "tombstoneArchived"]);
 
 export interface ProjectPathPair {
   raw: string;

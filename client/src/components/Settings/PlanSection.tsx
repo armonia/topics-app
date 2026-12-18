@@ -136,7 +136,7 @@ export function PlanSection() {
 
   if (!piano) return null;
 
-  const campo = 'flex-1 min-w-0 rounded border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text outline-none focus:border-app-accent coarse:min-h-11';
+  const campo = 'flex-1 min-w-0 rounded border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text outline-none focus:border-app-accent focus-visible:ring-1 focus-visible:ring-app-accent coarse:min-h-11';
   const bottone = 'flex-shrink-0 rounded border border-app-border px-2 py-1 text-mini text-app-text hover:bg-app-hover disabled:opacity-50 coarse:min-h-11 coarse:min-w-11';
 
   const giorni = giorniAllaScadenza(piano.expiresAt, Date.now());

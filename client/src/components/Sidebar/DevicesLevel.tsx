@@ -21,7 +21,7 @@
  * so, with a retry, instead of leaving the level empty.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Monitor, Pencil, Server, Smartphone, Trash2, Users } from 'lucide-react';
+import { Check, Copy, Monitor, Pencil, Server, Smartphone, Trash2, Users } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { CHIP_INK_DIM } from './identityChip';
@@ -41,6 +41,8 @@ import { useMachinesOverview } from '@/hooks/useMachinesOverview';
 import { healthOf, isCloudNode, useMachineHealth } from '@/state/machineHealthStore';
 import { SecurityRow } from './MachineSecurityMark';
 import { useActiveLocale, useT } from '@/hooks/useT';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
+import { WithObjectMenu } from '../Shared/WithObjectMenu';
 
 
 export function DevicesLevel({ devices, failed = false, width, onReadDevices, defaultOpen = false, machinesOpen = false }: {
@@ -58,6 +60,7 @@ export function DevicesLevel({ devices, failed = false, width, onReadDevices, de
 }) {
   const tr = useT();
   const locale = useActiveLocale();
+  const copy = useCopyWithToast();
   // The paired nodes are computers the board spans: listed right under this one
   // with their live state, so a node that stopped answering shows here and not
   // only in a form two levels away.
@@ -213,11 +216,21 @@ export function DevicesLevel({ devices, failed = false, width, onReadDevices, de
           >
             <div data-testid="devices-revoked" className="max-h-60 overflow-y-auto py-1">
               {revoked.map((d) => (
-                <div key={d.id} data-testid="device-revoked-row" className={`${ROW} text-app-text-muted`}>
-                  <Smartphone size={12} className="flex-shrink-0 opacity-50" />
-                  <span className="min-w-0 flex-1 truncate line-through">{d.name}</span>
-                  <span data-testid="device-revoked-when" className="flex-shrink-0 text-mini">{deviceRevokedLine(d, tr, locale)}</span>
-                </div>
+                // A revoked device has no verbs left but its name, for the audit.
+                <WithObjectMenu
+                  key={d.id}
+                  label={d.name}
+                  testId="device-revoked-row-menu"
+                  items={[{ id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(d.name) }]}
+                >
+                  {(menuTarget) => (
+                    <div {...menuTarget} data-testid="device-revoked-row" className={`${ROW} text-app-text-muted`}>
+                      <Smartphone size={12} className="flex-shrink-0 opacity-50" />
+                      <span className="min-w-0 flex-1 truncate line-through">{d.name}</span>
+                      <span data-testid="device-revoked-when" className="flex-shrink-0 text-mini">{deviceRevokedLine(d, tr, locale)}</span>
+                    </div>
+                  )}
+                </WithObjectMenu>
               ))}
             </div>
           </SubmenuItem>
@@ -256,6 +269,19 @@ function DeviceRow({ device: d, people, locale, run }: {
   const [whoseOpen, setWhoseOpen] = useState(false);
   const whoseRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const copy = useCopyWithToast();
+  // The row's own buttons as a menu; revoke goes through the same inline confirmation.
+  const deviceMenu = useObjectMenu({
+    label: d.name,
+    testId: 'device-row-menu',
+    enabled: mode === 'read',
+    items: [
+      { id: 'rename', label: tr('devices.rename'), icon: Pencil, run: () => { setName(d.name); setMode('rename'); } },
+      people.length > 1 && { id: 'whose', label: tr('devices.whose'), icon: Users, run: () => setWhoseOpen(true) },
+      { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(d.name), separated: true },
+      { id: 'revoke', label: tr('devices.revokeShort'), icon: Trash2, danger: true, separated: true, run: () => setMode('confirm') },
+    ],
+  });
 
   // ESCAPE CANCELS THE RENAME, IT DOES NOT CLOSE THE MENU. The menu listens for
   // Escape on the document in the capture phase, so the field's own handler
@@ -353,7 +379,8 @@ function DeviceRow({ device: d, people, locale, run }: {
 
   const owner = people.length > 1 ? d.person ?? null : null;
   return (
-    <div data-testid="device-row" data-connected={d.connected} className={ROW}>
+    <div {...deviceMenu.target} data-testid="device-row" data-connected={d.connected} className={ROW}>
+      {deviceMenu.menu}
       <Smartphone size={12} className="flex-shrink-0 text-app-text-muted" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1">

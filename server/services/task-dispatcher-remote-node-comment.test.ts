@@ -110,7 +110,8 @@ describe("a comment written after the node run was created", () => {
     await poll(h);
     await flush();
 
-    expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
+    // A stopped card's run is cut on the node (that is the point of Stop), but never relaunched.
+    expect(h.created.length).toBe(1);
     expect(h.task().status).toBe("backlog");
     expect(h.comments().some((c) => c.content.startsWith("Il tuo commento è arrivato"))).toBe(false); // allow-italian: the note the card really carries
   });

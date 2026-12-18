@@ -62,27 +62,37 @@ const SQL_MIA = estrai("SQL_MIA");
 // window itself had not changed at all.
 const SQL_IS_DELIVERY = estrai("SQL_IS_DELIVERY");
 
-/** La `WHERE` della finestra, letta dal sorgente. */
+/**
+ * La `WHERE` della finestra, letta dal sorgente. Since the window became ONE
+ * sort with running counts per kind (`parole_so_far`, ...) the WHERE names the
+ * subquery's columns through `w.`, so the fixture below keeps that alias and
+ * those column names: a WHERE that names a column the fixture never selects
+ * throws "no such column" instead of testing the rule.
+ */
 const WHERE = (() => {
-  const m = TASKS_TS.match(/\) WHERE rn <= \$\{CARD_COMMENTS_DEPTH\}([\s\S]*?)\n\s*ORDER BY task_id/);
-  if (!m) throw new Error("la WHERE della finestra non e' piu' riconoscibile in tasks.ts");
-  return `rn <= 3 ${m[1]!.replace(/\s+/g, " ").trim()}`;
+  const m = TASKS_TS.match(/WHERE w\.rn <= \$\{CARD_COMMENTS_DEPTH\}([\s\S]*?)\n\s*ORDER BY w\.task_id/);
+  if (!m) throw new Error("la WHERE della finestra non e' piu' riconoscibile nei moduli di server/services/tasks/shared");
+  return `w.rn <= 3 ${m[1]!.replace(/\s+/g, " ").trim()}`;
 })();
 
 const QUERY = `
-  SELECT author, content FROM (
-    SELECT c.*,
-      row_number() OVER (PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid DESC) AS rn,
-      row_number() OVER (PARTITION BY c.task_id, ${SQL_PAROLA} ORDER BY c.created_at DESC, c.rowid DESC) AS rn_parola,
-      row_number() OVER (PARTITION BY c.task_id, ${SQL_MIA} ORDER BY c.created_at DESC, c.rowid DESC) AS rn_mia,
-      row_number() OVER (PARTITION BY c.task_id, ${SQL_IS_DELIVERY} ORDER BY c.created_at DESC, c.rowid DESC) AS rn_delivery,
-      ${SQL_IS_DELIVERY} AS delivery,
+  SELECT c.author AS author, c.content AS content, c.kind AS kind FROM (
+    SELECT c.rowid AS rid,
+      row_number() OVER card_order AS rn,
+      ${SQL_PAROLA} AS parola,
+      SUM(${SQL_PAROLA}) OVER card_order AS parole_so_far,
       ${SQL_MIA} AS mia,
-      ${SQL_PAROLA} AS parola
+      SUM(${SQL_MIA}) OVER card_order AS mie_so_far,
+      ${SQL_IS_DELIVERY} AS delivery,
+      SUM(${SQL_IS_DELIVERY}) OVER card_order AS deliveries_so_far
     FROM task_comments c
     WHERE COALESCE(c.kind, 'comment') NOT IN ('status', 'service')
-  ) WHERE ${WHERE}
-  ORDER BY rn DESC`;
+    WINDOW card_order AS (
+      PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid DESC
+      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+  ) w JOIN task_comments c ON c.rowid = w.rid
+  WHERE ${WHERE}
+  ORDER BY w.rn DESC`;
 
 function dbWithComments(righe: Array<[string, string, string]>): Database {
   const db = new Database(":memory:");

@@ -26,7 +26,7 @@ interface DeferredActionsArgs {
   sidebarTogglePin: (id: string) => void;
   pinnedCloseBlocked: PanelHandlers['pinnedCloseBlocked'];
   /** Drops a closed-tab record: a closed row archived. */
-  removeClosedTab: (id: string) => void;
+  removeClosedTab: (id: string, opts?: { archive?: boolean }) => void;
   /** View setting: closing a chat archives it (the two-state model). Off, a
    *  closed chat is a closed row and unpinning one archives nothing. */
   closeArchives: boolean;
@@ -171,7 +171,7 @@ export function useDeferredActions({
       commit: () => {
         // The row leaves with its record: its exit is recorded first (lib/rowExit).
         markRowLeaving(paneId);
-        removeClosedTab(paneId);
+        removeClosedTab(paneId, { archive: true });
       },
     });
   }, [enqueueAndTick, removeClosedTab]);

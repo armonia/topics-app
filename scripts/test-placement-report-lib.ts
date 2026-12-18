@@ -51,3 +51,24 @@ export function summarizePlacement(
   }
   return [...byMachine.values()].sort((a, b) => b.totalSeconds - a.totalSeconds);
 }
+
+/**
+ * Timestamped text logs (`YYYY-MM-DD HH:MM:SS ...`, local time): count the lines of the last
+ * `hours` hours that match `pattern`, grouped by its first capture group (or one "all" bucket).
+ * For sources that record a decision or a request but no duration.
+ */
+export function countLogLines(text: string, now: number, hours: number, pattern?: RegExp): Map<string, number> {
+  const since = now - hours * 3600_000;
+  const out = new Map<string, number>();
+  for (const line of text.split("\n")) {
+    const stamp = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)/.exec(line);
+    if (!stamp) continue;
+    const [, y, mo, d, h, mi, s] = stamp.map(Number);
+    if (new Date(y as number, (mo as number) - 1, d, h, mi, s).getTime() < since) continue;
+    const m = pattern ? pattern.exec(line) : [line];
+    if (!m) continue;
+    const key = pattern ? (m[1] ?? "all") : "all";
+    out.set(key, (out.get(key) ?? 0) + 1);
+  }
+  return out;
+}

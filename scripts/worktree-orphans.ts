@@ -19,7 +19,14 @@
  *     request had exactly that tip as its head (squash merges never make the tip an ancestor).
  *
  *   bun run scripts/worktree-orphans.ts            print the table, remove nothing
- *   bun run scripts/worktree-orphans.ts --apply    move the orphans to the Trash, then `git worktree prune`
+ *   bun run scripts/worktree-orphans.ts --apply    move the orphans to the Trash, then `git worktree prune`,
+ *                                                  then the idle sweep (`server/services/worktree-idle-sweep.ts`):
+ *                                                  regenerable folders of worktrees idle 24 h go, clean published
+ *                                                  worktrees idle N days (`--idle-days`, default 7) go, worktrees
+ *                                                  with unpublished commits are only reported; the counts land in
+ *                                                  `~/.topics/worktree-sweep/last.json` (without --apply: printed only)
+ *                                                  Off switch for the idle sweep, no code to touch:
+ *                                                  TOPICS_WORKTREE_IDLE_SWEEP=off, or `touch ~/.topics/worktree-sweep/disabled`
  *   bun run scripts/worktree-orphans.ts --check    exit 1 when the Topics worktree root has leaked: ghosts,
  *                                                  unregistered orphans, rows without a folder, or a scan over 2 s
  *                                                  (reads the database read-only: --db, TOPICS_DB, DATA_DIR, or the
@@ -119,7 +126,8 @@ function mergedPrHeads(branch: string, repo: string): string[] {
 
 /** Dirty unless git says clean: a failed `git status` (corrupt index, ownership) is not "clean". */
 function isDirty(path: string): boolean {
-  const r = spawnSync("git", ["status", "--porcelain"], { cwd: path, encoding: "utf8" });
+  // Read-only: a plain `status` may rewrite the index, and the idle sweep that runs next must not read that as activity.
+  const r = spawnSync("git", ["--no-optional-locks", "status", "--porcelain"], { cwd: path, encoding: "utf8" });
   return r.status !== 0 || r.stdout.trim() !== "";
 }
 
@@ -216,5 +224,35 @@ if (import.meta.main && process.argv.includes("--check")) {
       console.log(r.status === 0 ? `trashed ${short(facts.path)}` : `could not trash ${short(facts.path)} (exit ${r.status})`);
     }
     if (orphans.length) git(["worktree", "prune"], repo);
+  }
+
+  // Second pass, over every worktree of every known repository: the idle rule
+  // (server/services/worktree-idle-sweep.ts). Regenerable folders go after 24 h,
+  // clean published worktrees after N days, unpublished commits are only reported.
+  // Destructured on purpose: an `import()` kept whole is opaque to knip, which
+  // would then call every export of the module used (check:deadcode-blindspots).
+  const { idlePolicyFrom, listWorktrees, activeCardLookup, runIdleSweep, openPathsProbe, summarizeSweep, writeSweepReport } = await import(
+    "../server/services/worktree-idle-sweep"
+  );
+  const { readRootInputs } = await import("../server/services/worktree-root-check");
+  const policy = idlePolicyFrom(process.argv);
+  const projectRepos = dbPath ? readRootInputs(dbPath).projects.map((p) => p.path) : [];
+  const repos = [...new Set([repo, ...projectRepos.filter((p) => existsSync(join(p, ".git")) && statSync(join(p, ".git")).isDirectory())])];
+  const entries = repos.flatMap((r) => listWorktrees(r));
+  const cards = activeCardLookup(dbPath);
+  try {
+    const report = await runIdleSweep(entries, {
+      apply,
+      now,
+      policy,
+      openPaths: openPathsProbe(),
+      activeCardFor: cards.activeCardFor,
+      landedByPr: (branch, tip, r) => mergedPrHeads(branch, r).includes(tip),
+      log: (line) => console.log(line.replace(homedir(), "~")),
+    });
+    console.log(`\n${summarizeSweep(report).replaceAll(homedir(), "~")}`);
+    if (apply) console.log(`report: ${short(writeSweepReport(report))}`);
+  } finally {
+    cards.close();
   }
 }

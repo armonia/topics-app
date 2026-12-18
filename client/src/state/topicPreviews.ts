@@ -201,9 +201,9 @@ export function getTopicPreview(topicId: string): TopicPreview | undefined {
  *
  * CONTEGGI, non byte: questo stato vive nel renderer condiviso, dove nessuna
  * lettura di sistema può separarne il costo da quello di chiunque altro (vedi
- * `lib/featureWeight.ts`). Il numero utile è quanto TIENE — e ha un tetto
- * dichiarato (`CACHE_MAX_TOPICS`), quindi conta anche sapere quanto ci si è
- * vicini.
+ * `lib/featureWeight.ts`). Il numero utile è quanto TIENE. `max` is the
+ * ceiling of the saved copy only (`CACHE_MAX_TOPICS`): memory stays complete,
+ * so `entries` may exceed it.
  */
 export function previewsCount(): { entries: number; max: number } {
   return { entries: Object.keys(state).length, max: CACHE_MAX_TOPICS };

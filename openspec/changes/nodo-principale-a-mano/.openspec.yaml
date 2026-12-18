@@ -2,3 +2,4 @@ schema: spec-driven
 created: 2026-11-17
 x-status: proposed
 x-richiesta: "il nodo principale si sceglie a mano dalla tray, così quando spengo o mi porto via il Mac il lavoro continua sul server Hetzner"
+x-richiesta-2: "se spengo il Mac il server deve riprendere tutto, distribuito, che non crasha (14/12): principale fisso sul server, Mac nodo"

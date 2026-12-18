@@ -2,6 +2,8 @@
 /**
  * One round of the supervision loop. Reads findings (JSON array) from a file or stdin, keeps
  * the loop state in a JSON file, prints each action as one JSON line for the caller to apply.
+ * Every round, dry or not, writes `<state.json>.beat`,
+ * which `offload:broker dms` watches.
  * Usage: bun scripts/maintainer.ts <state.json> [findings.json] [--dry]
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -19,3 +21,4 @@ const findings: Finding[] = JSON.parse(findingsPath ? readFileSync(findingsPath,
 const act = (a: Action) => console.log(JSON.stringify(a));
 processFindings(findings, state, Math.floor(Date.now() / 1000), act, dry);
 if (!dry) writeFileSync(statePath, JSON.stringify(state));
+writeFileSync(`${statePath}.beat`, String(Date.now()));

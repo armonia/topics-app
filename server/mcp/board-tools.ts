@@ -2,7 +2,7 @@
 import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { CHECKS_LEG_MS } from "../services/checks-gate";
-import { httpJson } from "./topics-http";
+import { createOutageClock, httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
 import { ASK_RETRY_BACKOFF_MS, ASK_TRANSPORT_GRACE_MS } from "./human-prompt-tools";
 import { sleep, type CommentResp, type CreateTaskResp, type GetTaskResp, type TaskRow, type TasksResp, type UpdateTaskResp } from "./bridge-shared";
@@ -124,13 +124,13 @@ export async function callUpdateTask(
   const now = opts.now ?? Date.now;
 
   let transportFailures = 0;
-  let firstFailureAt: number | null = null;
+  const outage = createOutageClock(now);
   for (let leg = 0; leg < maxLegs; leg++) {
     let body: UpdateTaskResp | undefined;
     try {
       body = await httpJson<UpdateTaskResp>(args, "PATCH", path, payload, fetchImpl);
       transportFailures = 0;
-      firstFailureAt = null;
+      outage.reset();
     } catch (err) {
       // Il server HA parlato (un 409 di check rossi, un 400): quello e' l'esito,
       // e ritentarlo sarebbe solo rumore. Si ritenta il silenzio, e solo mentre
@@ -139,8 +139,7 @@ export async function callUpdateTask(
       const spoke = err instanceof Error && /^HTTP \d/.test(err.message);
       if (spoke || leg === 0) throw err;
       transportFailures++;
-      if (firstFailureAt === null) firstFailureAt = now();
-      const downMs = now() - firstFailureAt;
+      const downMs = outage.fail();
       if (downMs > graceMs) {
         throw new Error(
           `update_task: lost contact with topics-app for ${Math.round(downMs / 1000)}s over ${transportFailures} attempts (${err instanceof Error ? err.message : String(err)})`,

@@ -4,7 +4,7 @@
  * @covers GATE-25
  */
 import { describe, expect, test } from "bun:test";
-import { barFailures, rankValue, report, type Job, type Run } from "./ci-queue-report.ts";
+import { alarmFailures, barFailures, rankValue, report, type Job, type Run } from "./ci-queue-report.ts";
 
 const M = 60_000;
 const run = (id: number, conclusion: string | null, event = "pull_request"): Run => ({ id, event, branch: `b${id}`, conclusion, status: "completed", created: 0 });
@@ -51,5 +51,10 @@ describe("ci-queue-report", () => {
     expect(barFailures(today).length).toBe(3);
     const drained = report([run(1, "success")], [job(1, 0, 0.5, 3), job(1, 3, 3.5, 11)], 1);
     expect(barFailures(drained)).toEqual([]);
+  });
+
+  test("the alarm trips when the PR verdict p50 passes 15 min", () => {
+    expect(alarmFailures(report([run(1, "success")], [job(1, 0, 0, 20)], 1)).length).toBe(1);
+    expect(alarmFailures(report([run(1, "success")], [job(1, 0, 0, 10)], 1))).toEqual([]);
   });
 });

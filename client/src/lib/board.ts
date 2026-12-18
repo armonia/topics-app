@@ -129,6 +129,19 @@ export const isProjectlessId = (projectId: string): boolean =>
   projectId === UNASSIGNED_PROJECT_ID || isCatchAllProjectId(projectId);
 
 /**
+ * The targets of "Move to…" in a card's drawer: the board of the cards without
+ * a project first, then the real projects (KANBAN-144). A card leaves a
+ * project for «no project» with the same gesture that brings it into one.
+ * `null` (the project index still loading) stays `null`: the picker shows its
+ * spinner instead of a list with one row.
+ */
+export const projectMoveTargets = (
+  projects: BoardProjectRef[] | null,
+  noProjectName: string,
+): BoardProjectRef[] | null =>
+  projects === null ? null : [{ projectId: UNASSIGNED_PROJECT_ID, name: noProjectName, path: '' }, ...projects];
+
+/**
  * The caller's translate function. The chip builders below are PURE (no React,
  * no locale of their own): the words live in the catalogues and whoever renders
  * hands its `tr` over, the way `taskChoices` already takes its `t`. Declared
@@ -600,6 +613,8 @@ export interface BoardTask {
   updatedAt: string;
   /** Topic (chat tab) the dispatched agent works this task in, if any. */
   assignedTopicId: string | null;
+  /** The card's own chat, kept across requeues and after done (KANBAN-150). Absent on an older server. */
+  topicId?: string | null;
   /** Soft-deleted: off the board, kept for history. A drawer already open on
    *  it still gets a GET — this is how it finds out, since the status
    *  `archive()` leaves untouched (still e.g. `review`) would read as live. */
@@ -1237,17 +1252,32 @@ export interface NightStatus {
   endsInMs: number | null;
 }
 
+/** One project board's rows. `doneLimit` = only the N most recently closed
+ *  cards (the other statuses stay whole), and then `doneTotal` says how many
+ *  closed ones the board has; without it the list is complete. */
+function listBoardPage(
+  projectId: string,
+  opts: { status?: TaskStatus; labels?: readonly TaskLabel[]; archived?: boolean; doneLimit?: number },
+): Promise<{ tasks: BoardTask[]; doneTotal: number | null }> {
+  const qs = new URLSearchParams();
+  if (opts.status) qs.set('status', opts.status);
+  if (opts.labels?.length) qs.set('labels', opts.labels.join(','));
+  if (opts.archived) qs.set('archived', '1');
+  if (opts.doneLimit !== undefined) qs.set('doneLimit', String(opts.doneLimit));
+  const q = qs.toString();
+  return req<{ tasks: BoardTask[]; doneTotal?: number }>(`/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`)
+    .then(r => ({ tasks: r.tasks, doneTotal: r.doneTotal ?? null }));
+}
+
+/** One delegated sight-ok close, as the server lists it. */
+export interface DelegatedSightOkItem { taskId: string; text: string; note: string; at: string }
+
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`
    *  sui progetti). Assente = i vivi, cioè la board di sempre. */
-  list: (projectId: string, status?: TaskStatus, labels?: readonly TaskLabel[], opts?: { archived?: boolean }) => {
-    const qs = new URLSearchParams();
-    if (status) qs.set('status', status);
-    if (labels?.length) qs.set('labels', labels.join(','));
-    if (opts?.archived) qs.set('archived', '1');
-    const q = qs.toString();
-    return req<{ tasks: BoardTask[] }>(`/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`).then(r => r.tasks);
-  },
+  list: (projectId: string, status?: TaskStatus, labels?: readonly TaskLabel[], opts?: { archived?: boolean }) =>
+    listBoardPage(projectId, { status, labels, archived: opts?.archived }).then(r => r.tasks),
+  listPage: listBoardPage,
   /** Riscrive l'INTERO insieme di etichette (PUT): la board manda ciò che vuole
    *  vedere, quindi togliere l'ultima etichetta è una chiamata come le altre.
    *  Da qui `invisibile` si può scrivere — questa è la porta umana. */
@@ -1426,6 +1456,9 @@ export const boardApi = {
    */
   nightStatus: (projectId: string) =>
     req<NightStatus>(`/boards/${enc(projectId)}/night-status`),
+  /** Every close an independent reviewer gave in place of the person, newest first. */
+  delegatedSightOks: (projectId: string) =>
+    req<{ items: DelegatedSightOkItem[] }>(`/boards/${enc(projectId)}/delegated-sight-oks`).then((r) => r.items),
   /** Recommended auto concurrency cap for this machine right now (CPU/load). */
   dispatchCapacity: () =>
     req<DispatchCapacity>('/system/dispatch-capacity'),

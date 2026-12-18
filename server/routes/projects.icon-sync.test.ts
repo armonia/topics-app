@@ -43,8 +43,10 @@ const svg = (w: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}"
 let root: string;
 let db: Database;
 let topicPaths: string[];
-/** How many times the known-project allowlist was built (each build reads the topics). */
+/** How many times the known-project allowlist was built (each build lists the worktrees once). */
 let allowlistBuilds: number;
+/** Topics hydrated whole: the allowlist must read the distinct paths in SQL instead. */
+let topicHydrations: number;
 let frames: Array<Record<string, unknown>>;
 let router: (req: Request, url: URL, pathname: string, method: string) => Promise<Response | null>;
 
@@ -53,14 +55,16 @@ beforeEach(() => {
   db = new Database(":memory:");
   db.run(`CREATE TABLE terminal_sessions (id TEXT PRIMARY KEY, cwd TEXT NOT NULL)`);
   db.run(`CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT)`);
+  db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, project_path TEXT)`);
   topicPaths = [];
   allowlistBuilds = 0;
+  topicHydrations = 0;
   frames = [];
   const ctx = {
     db,
     APP_DATA_DIR: join(root, ".app-data"),
-    loadTopics: () => (allowlistBuilds++, { topics: Object.fromEntries(topicPaths.map((p, i) => [`t${i}`, { projectPath: p }])) }),
-    worktreeStore: { list: () => [] },
+    loadTopics: () => (topicHydrations++, { topics: Object.fromEntries(topicPaths.map((p, i) => [`t${i}`, { projectPath: p }])) }),
+    worktreeStore: { list: () => (allowlistBuilds++, []) },
     projectStore: { list: () => [], getByPath: () => null },
     json: (data: unknown, status = 200) =>
       new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } }),
@@ -83,6 +87,7 @@ function knownProject(name: string): string {
   const p = join(root, name);
   mkdirSync(p, { recursive: true });
   topicPaths.push(p);
+  db.run("INSERT INTO topics (id, project_path) VALUES (?, ?)", [`t${topicPaths.length}`, p]);
   return p;
 }
 
@@ -144,8 +149,24 @@ describe("POST /api/projects/icon-versions", () => {
     const res = (await versions(strangers))!;
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ versions: {} });
-    // One build from the cold cache, one forced rebuild for the misses.
-    expect(allowlistBuilds).toBeLessThanOrEqual(2);
+    // The cold cache is rebuilt by the first lookup, and that rebuild already
+    // answers the misses: a second one a moment later would read the same rows.
+    expect(allowlistBuilds).toBe(1);
+    expect(topicHydrations).toBe(0);
+  });
+
+  test("a stale cache is rebuilt once per GET miss, and the topics are never hydrated whole", async () => {
+    const stranger = join(root, "stranger");
+    mkdirSync(stranger);
+    expect((await getIcon(stranger))!.status).toBe(403);
+    expect(allowlistBuilds).toBe(1);
+    // A warm cache that misses still rebuilds before denying: no denial is cached.
+    expect((await getIcon(stranger))!.status).toBe(403);
+    expect(allowlistBuilds).toBe(2);
+    const p = knownProject("opened-now");
+    expect((await getIcon(p))!.status).toBe(204);
+    expect(allowlistBuilds).toBe(3);
+    expect(topicHydrations).toBe(0);
   });
 
   test("one answer for many projects, behind the same gate as the GET", async () => {

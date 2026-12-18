@@ -5,7 +5,7 @@ import { cardTag, supersedePreviousDelivery } from "./ci-supersede";
 import { fakePort, run } from "./ci-evidence.testkit";
 
 const pr = (number: number, headRefName: string, card: string): OpenPullRequest => ({
-  number, url: `https://github.com/o/r/pull/${number}`, headRefName, title: `board: ${headRefName} ${cardTag(card)}`,
+  number, url: `https://github.com/o/r/pull/${number}`, headRefName, title: `board: ${headRefName} ${cardTag(card)}`, isDraft: true,
 });
 
 describe("supersedePreviousDelivery", () => {

@@ -1,0 +1,78 @@
+name: Cancel superseded CI runs
+
+# Runs of merge groups the queue has invalidated, and of closed pull requests, are cancelled
+# by scripts/ci-cancel-superseded.sh (the rules and the 17/12/2026 incident are in its header).
+#
+# When it runs:
+#  - merge_group: the queue builds new groups right when it invalidates old ones, so every new
+#    group is the moment an old one died (its ref is already gone). This is what keeps a dead
+#    group's run from holding runners: it is cancelled about as soon as its successor starts;
+#  - pull_request closed: a closed PR's runs created before the close (never by commit
+#    alone: a redelivery opens the new PR on the same commit seconds earlier), and its merge
+#    groups (closing dequeues it). pull_request, not pull_request_target: GitHub restricts
+#    pull_request_target on public repositories by default (the run ends in startup_failure
+#    until an Actions policy allows it, a security choice we do not make). A same-repo PR has
+#    the token below; a fork's PR gets a read-only one, so forks are covered by the schedule.
+#    No code of the pull request runs, and the inputs are the PR's number, head (repository,
+#    branch, commit) and close time, passed as data;
+#  - pull_request dequeued: a PR that left the queue (removed by hand, a failure, a
+#    conflict). The fast path for the groups no new group announces, e.g. the PR at the tail of
+#    the queue: its merge group runs are cancelled within a minute or two instead of waiting for
+#    the schedule. Only its merge group runs: the PR is still open and its own runs stay;
+#  - schedule: the backstop for what no event announces (a PR dequeued by hand, a group the queue
+#    dropped without building a new one). GitHub may run it late under load; the events above
+#    are the fast path.
+#
+# Not a check anyone requires: it always ends green, and a sweep that cannot read the API
+# cancels nothing (the script never cancels on a guess).
+on:
+  merge_group:
+    types: [checks_requested]
+  pull_request:
+    types: [closed, dequeued]
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+# One sweep at a time, one waiting: a sweep reads the whole state, so the waiting one covers
+# every event that arrived meanwhile (GitHub evicts older pending runs of the group, harmless).
+# A closed or dequeued PR has its own group, one per action: its cancel must not be evicted by a
+# burst of merge groups, nor the close by the dequeue that comes with it.
+concurrency:
+  group: ci-cancel-superseded-${{ github.event_name == 'pull_request' && format('pr-{0}-{1}', github.event.pull_request.number, github.event.action) || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: cancel superseded runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/ci-cancel-superseded.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Cancel the runs nobody will read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_CLOSED_AT: ${{ github.event.pull_request.closed_at }}
+          EVENT_NAME: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ] && [ "$ACTION" = dequeued ]; then
+            bash scripts/ci-cancel-superseded.sh dequeued "$PR_NUMBER" || true
+          elif [ "$EVENT_NAME" = pull_request ]; then
+            bash scripts/ci-cancel-superseded.sh pr "$PR_NUMBER" "$PR_SHA" "$PR_HEAD_REPO" "$PR_HEAD_REF" "$PR_CLOSED_AT" || true
+          fi
+          bash scripts/ci-cancel-superseded.sh sweep || true

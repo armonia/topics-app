@@ -157,4 +157,10 @@ describe('previewsCount — le anteprime dei topic', () => {
     // la' e non qui, questo test non deve diventare una copia sbagliata.
     expect(c.entries).toBeLessThanOrEqual(c.max);
   });
+
+  test('la memoria resta completa: il tetto riguarda solo la copia salvata', () => {
+    const total = previewsCount().max + 5;
+    for (let i = 0; i < total; i++) applyMessagePreview(`t${i}`, 'user', 'x');
+    expect(previewsCount().entries).toBe(total);
+  });
 });

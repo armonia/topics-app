@@ -5,6 +5,7 @@ import { creaRelayClient } from "../services/relay-client";
 import { leggiRelayConfig, leggiRelaySegreto } from "../services/relay-config";
 import { creaInterruttoreLicenza, baseUrlConcesso } from "../lib/licenza";
 import { clientIpOf } from "../lib/tunnel";
+import { quietSkip } from "../lib/quiet-mode";
 import type { AfterDeliveryAudit } from "./scope";
 
 export async function bootRelay(scope: AfterDeliveryAudit) {
@@ -124,9 +125,12 @@ export async function bootRelay(scope: AfterDeliveryAudit) {
     ferma: () => relay.ferma(),
   });
 
-  interruttoreRelay.riconcilia();
-
-  const relayLicenzaTimer = setInterval(() => interruttoreRelay.riconcilia(), 60_000);
+  // Quiet mode never connects out: no first reconcile, no timer (clearInterval of undefined is a no-op).
+  let relayLicenzaTimer: ReturnType<typeof setInterval> | undefined;
+  if (!quietSkip("relay client")) {
+    interruttoreRelay.riconcilia();
+    relayLicenzaTimer = setInterval(() => interruttoreRelay.riconcilia(), 60_000);
+  }
 
 
   ctx.requestIp = (req: Request) =>

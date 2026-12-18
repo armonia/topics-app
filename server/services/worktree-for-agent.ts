@@ -19,7 +19,8 @@ import type { GitRunner } from "./own-commits";
 import { carriedRef } from "./branch-on-origin";
 import type { Worktree } from "../types";
 import type { Database } from "bun:sqlite";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isInsideDir } from "../lib/path-containment";
 import { resolveCargoTargetMode } from "./app-settings";
 import { defaultWorktreeRootDir, worktreeRootDir } from "./worktree-root";
@@ -51,7 +52,7 @@ export function worktreeReadyMs(): number {
 export interface AgentWorktreeDeps {
   /** Repo path of a project, for the base-ref probe (`null` ⇒ no git call). */
   projectPath: (projectStoreId: string) => string | null | undefined;
-  create: (input: { projectId: string; mode: "branch"; baseRef: string }) => Promise<{ id: string }>;
+  create: (input: { projectId: string; mode: "branch"; baseRef: string; name?: string; resumeBranch?: string }) => Promise<{ id: string; absPath?: string }>;
   awaitMaterialisation: (
     worktreeId: string,
     timeoutMs: number,
@@ -192,6 +193,36 @@ export function cargoTargetEnv(opts: { mode: CargoTargetMode; root: string; slug
   return { CARGO_TARGET_DIR: cargoTargetDir(opts.root, opts.slug) };
 }
 
+// Read from the files git itself writes, never by spawning git: this runs on the
+// server thread at every agent spawn, once per project, and 36 synchronous
+// `git rev-parse` under load stall the whole server for seconds.
+function gitCommonDir(dir: string): string | null {
+  try {
+    const dotGit = join(dir, ".git");
+    if (statSync(dotGit).isDirectory()) return realpathSync(dotGit);
+    // A linked worktree: `.git` is a file pointing at `<common>/worktrees/<name>`,
+    // which holds a `commondir` file relative to itself.
+    const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
+    if (!m) return null;
+    const gitDir = resolve(dir, m[1].trim());
+    const common = readFileSync(join(gitDir, "commondir"), "utf8").trim();
+    return realpathSync(resolve(gitDir, common));
+  } catch {
+    return null;
+  }
+}
+
+/** Slug of the project whose repository owns `dir` (same git common dir), or null. */
+function projectSlugByCommonDir(db: Database, dir: string): string | null {
+  const common = gitCommonDir(dir);
+  if (!common) return null;
+  const rows = db.prepare("SELECT slug, path FROM projects WHERE archived = 0").all() as Array<{ slug: string; path: string }>;
+  for (const r of rows) {
+    if (r.path && r.slug && gitCommonDir(r.path) === common) return r.slug;
+  }
+  return null;
+}
+
 /**
  * The cargo environment of the agent behind a session key: its topic's worktree,
  * when that worktree is one Topics made (under the root, the current one or the
@@ -210,11 +241,60 @@ export function worktreeCargoEnv(
          FROM topics t JOIN worktrees w ON w.id = t.worktree_id JOIN projects p ON p.id = w.project_id
         WHERE t.session_key = ? LIMIT 1`,
     ).get(sessionKey) as { absPath?: string; slug?: string } | undefined;
-    if (!row?.absPath || !row.slug) return {};
     const root = opts.root ?? worktreeRootDir();
-    if (!isInsideDir(row.absPath, root) && !isInsideDir(row.absPath, opts.defaultRoot ?? defaultWorktreeRootDir())) return {};
-    return cargoTargetEnv({ mode: opts.mode ?? resolveCargoTargetMode(), root, slug: row.slug });
+    const inRoots = (dir: string) => isInsideDir(dir, root) || isInsideDir(dir, opts.defaultRoot ?? defaultWorktreeRootDir());
+    const mode = opts.mode ?? resolveCargoTargetMode();
+    if (row?.absPath && row.slug) {
+      if (!inRoots(row.absPath)) return {};
+      return cargoTargetEnv({ mode, root, slug: row.slug });
+    }
+    // A worktree made with a plain `git worktree add` has no row: the topic's own
+    // folder is the only trace. The project that owns it is the one sharing its git common dir.
+    const loose = db.prepare("SELECT project_path AS dir FROM topics WHERE session_key = ? LIMIT 1").get(sessionKey) as { dir?: string } | undefined;
+    if (!loose?.dir || !inRoots(loose.dir)) return {};
+    const slug = projectSlugByCommonDir(db, loose.dir);
+    return slug ? cargoTargetEnv({ mode, root, slug }) : {};
   } catch {
     return {};
   }
+}
+
+/**
+ * A new folder on a card's EXISTING branch, when the previous folder and its
+ * row are gone but the branch is alive and not landed (task-dispatcher-carryover.ts).
+ * The folder takes the branch's own name when free. Then origin/<base> is merged
+ * in: the land is a squash, so the merge costs nothing there. A conflict is
+ * aborted, and the abort is checked: the files are returned so the agent is told.
+ */
+export async function reviveAgentWorktree(
+  deps: AgentWorktreeDeps,
+  projectStoreId: string,
+  branch: string,
+  readyMs: number,
+  opts: { baseBranch: string },
+): Promise<{ worktreeId: string; mergeConflict: string[] }> {
+  const run = deps.runGit ?? defaultRunGit;
+  const baseRef = `origin/${opts.baseBranch}`;
+  const own = branch.replace(/^topics\//, "");
+  const input = { projectId: projectStoreId, mode: "branch" as const, baseRef, resumeBranch: branch };
+  let wt: { id: string; absPath?: string };
+  try { wt = await deps.create({ ...input, name: own }); }
+  catch { wt = await deps.create(input); } // name taken or invalid: a generated one
+  const ready = await deps.awaitMaterialisation(wt.id, readyMs);
+  if (ready.status !== "ready") {
+    throw new Error(`worktree ${wt.id}: ${ready.status}${ready.errorMessage ? " " + ready.errorMessage : ""}`);
+  }
+  const dir = (ready as { absPath?: string }).absPath ?? wt.absPath;
+  const result = { worktreeId: ready.id, mergeConflict: [] as string[] };
+  if (!dir || (await run(dir, ["merge-base", "--is-ancestor", baseRef, "HEAD"])).code !== 1) return result;
+  if ((await run(dir, ["merge", "--no-edit", baseRef])).code === 0) return result;
+  const unmerged = await run(dir, ["diff", "--name-only", "--diff-filter=U"]);
+  result.mergeConflict = unmerged.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (!result.mergeConflict.length) result.mergeConflict = ["(merge non riuscito, file non leggibili)"];
+  // A merge left half-done would block every later check (pendingOp): abort, then verify it is gone.
+  if ((await run(dir, ["merge", "--abort"])).code !== 0) await run(dir, ["reset", "--merge"]);
+  if ((await run(dir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).code === 0) {
+    throw new Error(`merge of ${baseRef} into ${branch} could not be aborted in ${dir}`);
+  }
+  return result;
 }

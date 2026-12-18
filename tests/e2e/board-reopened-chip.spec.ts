@@ -59,7 +59,7 @@ async function patchAsHuman(request: any, taskId: string, data: Record<string, u
   const res = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/tasks/${taskId}`, {
     data,
     // A person reopening a card closed by its owner says so on purpose (the UI click does the same).
-    headers: { "X-Topics-Confirm-Reopen": "1" },
+    headers: { "X-Topics-Confirm-Reopen": "1", "X-Topics-Action-Origin": "interface" },
   });
   expect(res.ok()).toBe(true);
 }
@@ -156,6 +156,8 @@ test.describe("Chip «riaperta» · una card che esce da Done lo dice", () => {
     await patchAsHuman(request, task.id, { status: "review" });
     const approve = await request.post(`${BASE}/api/boards/${PROJECT_ID}/tasks/${task.id}/review`, {
       data: { decision: "approve" },
+      // Only the interface signs as the person: an unmarked approve is an agent's.
+      headers: { "X-Topics-Action-Origin": "interface" },
     });
     expect(approve.ok()).toBe(true);
 

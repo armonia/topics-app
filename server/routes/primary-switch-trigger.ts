@@ -4,6 +4,12 @@
  * `/__daemon/*` endpoint; it resolves the target among the paired machines,
  * builds the orchestrator's dependencies from the live server and runs it.
  * One switch at a time.
+ *
+ * With the primary lease configured, the switch and the reclaim are refused
+ * (track T23): they move the primary through the state file and the nodes, and
+ * the lease would not follow. Until the planned switch writes the in-progress
+ * state of the lease, the way to move the primary is to stop the service and run
+ * `bun run primary claim` on the other machine, which goes through the lease.
  */
 import { homedir, hostname as osHostname } from "node:os";
 import { join } from "node:path";
@@ -18,9 +24,14 @@ import { isNodeSessionKey } from "../services/task-dispatcher-remote-node";
 import { runPrimarySwitch, type CommitAnswer, type ConfirmAnswer, type SwitchTarget, type WorkInFlight } from "../services/primary-switch-run";
 import type { StopCause } from "../lib/abort-cause";
 import { SERVER_VERSION } from "../ws-capabilities";
+import { leaseRefusal } from "../lib/primary-lease-store";
+
+export { leaseRefusal };
 
 export interface PrimarySwitchTriggerDeps {
   ctx: Pick<AppContext, "db" | "STATE_DIR" | "APP_DATA_DIR" | "machineStore" | "activeStreams">;
+  /** The environment the lease settings are read from (tests pass their own). */
+  env?: NodeJS.ProcessEnv;
   dispatcher: {
     drain: (reason: string) => void;
     undrain: (reason: string) => void;
@@ -184,6 +195,8 @@ const answer = (body: unknown, status: number) =>
 
 export async function handlePrimarySwitch(req: Request, deps: PrimarySwitchTriggerDeps): Promise<Response> {
   if (running) return answer({ error: "a switch is already running", code: "switch_in_progress" }, 409);
+  const leaseOn = leaseRefusal(deps.env);
+  if (leaseOn) return answer({ ok: false, outcome: "refused", step: "check", ...leaseOn }, 409);
   const body = await req.json().catch(() => null) as { machine?: unknown; drainTimeoutMs?: unknown } | null;
   if (typeof body?.machine !== "string" || !body.machine.trim()) return answer({ error: "machine is required", code: "invalid_input" }, 400);
   const role = getPrimaryRole();
@@ -244,8 +257,10 @@ export async function handlePrimarySwitch(req: Request, deps: PrimarySwitchTrigg
 }
 
 /** `POST /__daemon/primary-reclaim`: `bun run primary reclaim`, the way out of an uncertain switch. */
-export function handlePrimaryReclaim(deps: Pick<PrimarySwitchTriggerDeps, "ctx">): Response {
+export function handlePrimaryReclaim(deps: Pick<PrimarySwitchTriggerDeps, "ctx" | "env">): Response {
   if (running) return answer({ error: "a switch is running", code: "switch_in_progress" }, 409);
+  const leaseOn = leaseRefusal(deps.env);
+  if (leaseOn) return answer({ ok: false, ...leaseOn }, 409);
   const role = getPrimaryRole();
   if (!role) return answer({ error: "the primary role is not wired on this server", code: "unavailable" }, 503);
   const result = reclaimPrimary({

@@ -32,7 +32,7 @@ interface ContextAnalysisResult {
 const contextAnalysisCache = new Map<string, { data: ContextAnalysisResult; timestamp: number }>();
 
 export function createContextRouter(ctx: AppContext): RouteHandler {
-  const { json, loadTopics, loadLocalMessages } = ctx;
+  const { json, loadLocalMessages } = ctx;
 
   return async function contextRouter(_req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
 
@@ -117,8 +117,8 @@ export function createContextRouter(ctx: AppContext): RouteHandler {
       try {
         const breakdown: Array<{ label: string; tokens: number; color: string; description?: string }> = [];
         const localMsgs = loadLocalMessages(sessionKey);
-        const topicData = loadTopics();
-        const topic = Object.values(topicData.topics).find(t => t.sessionKey === sessionKey);
+        // Indexed lookup: this endpoint is polled, a loadTopics() here scanned every row.
+        const topic = ctx.getTopicBySessionKey?.(sessionKey) ?? null;
         const systemPromptTokens = topic?.systemPrompt ? Math.round(topic.systemPrompt.length / 4) : 0;
         let contextFilesTokens = 0;
         const contextFileDetails: string[] = [];
@@ -172,8 +172,7 @@ export function createContextRouter(ctx: AppContext): RouteHandler {
       const topicId = url.searchParams.get("topicId");
       if (!topicId) return json({ error: "topicId parameter required" }, 400);
 
-      const topicsData = loadTopics();
-      const topic = topicsData.topics[topicId];
+      const topic = ctx.getTopicById(topicId);
       if (!topic) return json({ error: "Topic not found" }, 404);
 
       // Resolve provider strategy so the envelope is shaped accurately even
