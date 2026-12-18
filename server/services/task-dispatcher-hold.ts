@@ -24,8 +24,9 @@ export function createProviderHold(ctx: DispatcherCtx) {
   // The two reads every card repeats on the hot path while a wall is up: the
   // board's routing switch (a settings row) and "is a runtime free" (the
   // provider snapshot). The tick, the queue chip and every resume ask them per
-  // card: a profile showed `getBoardSettings` as 62% of the time under
-  // `taskPlanWait` (card 63b071f3). Both change only when a person edits a
+  // card. A later profile pinned the 62% self time under `taskPlanWait` on
+  // `liveClientTurn` (one task SELECT per live stream, per card), memoised
+  // below too (card 63b071f3). Both change only when a person edits a
   // setting or a provider flips, so a few seconds of lag is harmless.
   const routingMemo = new Map<string, { at: number; value: boolean | null }>();
   function boardRouting(projectId: string): boolean | null {
@@ -36,6 +37,15 @@ export function createProviderHold(ctx: DispatcherCtx) {
     try { value = deps.svc.getBoardSettings(projectId).dispatchTopicsRouting; } catch { /* no board row: the task decides */ }
     if (routingMemo.size >= 200) routingMemo.clear();
     routingMemo.set(projectId, { at: now, value });
+    return value;
+  }
+  let liveChat: { at: number; value: boolean } | null = null;
+  function clientChatLive(): boolean {
+    const now = clock();
+    if (liveChat && now >= liveChat.at && now - liveChat.at < HOLD_READ_TTL_MS) return liveChat.value;
+    let value = false;
+    try { value = deps.liveClientTurn?.() === true; } catch { /* unsure: no chat */ }
+    liveChat = { at: now, value };
     return value;
   }
   let freeRuntime: { at: number; value: boolean } | null = null;
@@ -73,8 +83,7 @@ export function createProviderHold(ctx: DispatcherCtx) {
     if (starting && !window) {
       const strict = claudeEarlyStop(Date.now(), PLAN_CLIENT_MARGIN_AT);
       if (strict) {
-        let chatLive = false;
-        try { chatLive = deps.liveClientTurn?.() === true; } catch { /* unsure: no chat */ }
+        const chatLive = clientChatLive();
         let exempt = false;
         if (!chatLive) {
           try { exempt = task.priority >= PLAN_PRIORITY_CARD_MIN || deps.isClientProject?.(task.projectId) === true; } catch { /* unsure: not exempt */ }
