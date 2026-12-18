@@ -60,12 +60,18 @@ type SupersedeOutcome = { closed: number[]; cancelled: number[]; problems: strin
 async function cancelLive(port: GithubPort, repo: string, head: string, keep: (run: GithubRun) => boolean, out: SupersedeOutcome): Promise<void> {
   const runs = await port.branchRuns(repo, head);
   if (!runs.ok) { out.problems.push(runs.error); return; }
-  for (const r of runs.value) {
-    if (!isLive(r) || !keep(r)) continue;
-    const done = await port.cancelRun(repo, r.id);
-    if (done.ok) out.cancelled.push(r.id);
-    else out.problems.push(done.error);
-  }
+  const ids = runs.value.filter((r) => isLive(r) && keep(r)).map((r) => r.id);
+  if (ids.length === 0) return;
+  // One bulk operation, not a loop of `gh run cancel`: 28 of them in a row got the Mac
+  // blocked by the router's IDS (18/12/2026). The port paces it, or sends it from a node.
+  const done = port.cancelRuns
+    ? await port.cancelRuns(repo, ids)
+    : await Promise.all(ids.map((id) => port.cancelRun(repo, id)));
+  ids.forEach((id, i) => {
+    const d = done[i] ?? { ok: false as const, error: `no answer for run ${id}` };
+    if (d.ok) out.cancelled.push(id);
+    else out.problems.push(d.error);
+  });
 }
 
 /** The card's open DRAFT pull requests on a head other than `branch` (never `main`, never `keep`): closed with `comment`, their live runs cancelled. */

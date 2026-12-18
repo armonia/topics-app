@@ -6396,6 +6396,23 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **WHEN** the card goes to review
 - **THEN** the board SHALL NOT push the branch; `publish-script` only checks the commits are on the local main
 
+### Requirement: KANBAN-145 - The server's GitHub calls leave through one paced queue, and bulk operations can leave from a node
+
+Every GitHub call of the server (any `gh`, and git's push, fetch, pull, ls-remote and clone) SHALL wait in one queue, a token bucket configured by `TOPICS_GITHUB_RATE` (calls per second, default 1) and `TOPICS_GITHUB_BURST` (default 3): no burst above the bucket leaves, and no queued call is dropped. A bulk operation (the cancellation of many runs) SHALL run as one batch: with `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix and the batch at least `TOPICS_GITHUB_BULK_MIN` (default 5) large, the batch SHALL leave from that command in one invocation, not from this machine. No host or address is wired in the code.
+
+#### Scenario: fifty calls asked together
+- **GIVEN** a configured rate and burst
+- **WHEN** the server asks for 50 GitHub calls at once
+- **THEN** no window of time sees more calls than burst plus rate times the window, and all 50 complete
+
+#### Scenario: a bulk cancellation with a remote configured
+- **GIVEN** `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix
+- **WHEN** the server cancels 28 runs
+- **THEN** the remote command runs once and every `gh run cancel` runs on its side, none from this machine
+
+> Born on 18/12/2026: 28 `gh run cancel` back to back from the Mac got the pair Mac -> api.github.com blocked by the router's IDS for an hour; no land, pull request or check went out from 11:15 to 12:13.
+> Tests: `server/services/github-gate.test.ts`.
+
 ### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
 
 When a card enters review with a question, the review Discord thread SHALL open only for the person classes (visual, money, public, people, irreversible, decision), never for technical or system questions. The message SHALL mention the owner configured for the bridge and carry the question in plain words, the recommended answer and the card link, not the agent's raw text. Before opening a thread the server SHALL look for one of the card itself, then for a live one (last 72 hours) of another card of the same project, and write there. The card SHALL be linked to the topic of that thread, not to the channel's topic.
