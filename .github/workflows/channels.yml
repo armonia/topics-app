@@ -27,11 +27,11 @@ concurrency:
   group: channels-${{ github.ref }}
   cancel-in-progress: true
 
+# A red run on main (push or nightly) is read by the server's CI watch
+# (server/boot/dependency-audit-alert.ts, CHANNELS_CI_TOPIC), which opens a card
+# in "Ti aspetta" and closes it on the next green run. Nothing to do here.
 permissions:
   contents: read
-  # `issues`: the `report` job opens one issue when main (push or nightly) is
-  # red; the board mirrors it as a card in "Ti aspetta".
-  issues: write
 
 env:
   # Where the fixtures of the host-migration script find the synced checkouts.
@@ -100,53 +100,4 @@ jobs:
         run: >
           cargo test --manifest-path services/channels/Cargo.toml
           --test wall_reap --test muro_reap --test manifest --test handoff --test riavvio
-
-  # A red run on main (push or nightly) becomes an issue, which the board
-  # mirrors into "Ti aspetta"; the next green run closes it. Pull requests are
-  # reported by their own checks, not here.
-  report:
-    needs: [channels, macos]
-    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Open or update the issue when red
-        if: needs.channels.result != 'success' || needs.macos.result != 'success'
-        uses: actions/github-script@v7
-        env:
-          LINUX: ${{ needs.channels.result }}
-          MACOS: ${{ needs.macos.result }}
-        with:
-          script: |
-            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const body = [
-              `The channels CI is red on main: [run ${context.runId}](${run}), commit ${context.sha.slice(0, 7)}, trigger \`${context.eventName}\`.`,
-              "",
-              `Linux: \`${process.env.LINUX}\`. macOS (the wall): \`${process.env.MACOS}\`.`,
-              "",
-              "_Opened and closed by the workflow: it closes itself on the next green run on main._",
-            ].join("\n");
-            const { data: open } = await github.rest.issues.listForRepo({
-              ...context.repo, state: "open", labels: "channels-ci",
-            });
-            if (open.length) {
-              await github.rest.issues.createComment({ ...context.repo, issue_number: open[0].number, body });
-            } else {
-              await github.rest.issues.create({ ...context.repo, title: "Channels CI red on main", body, labels: ["channels-ci"] });
-            }
-
-      - name: Close the issue when green again
-        if: needs.channels.result == 'success' && needs.macos.result == 'success'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { data: open } = await github.rest.issues.listForRepo({
-              ...context.repo, state: "open", labels: "channels-ci",
-            });
-            for (const issue of open) {
-              await github.rest.issues.createComment({
-                ...context.repo, issue_number: issue.number,
-                body: `Green again on ${context.sha.slice(0, 7)}: closing.`,
-              });
-              await github.rest.issues.update({ ...context.repo, issue_number: issue.number, state: "closed" });
-            }
+          --test tools_layout

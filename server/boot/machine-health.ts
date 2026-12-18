@@ -27,7 +27,7 @@ import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { createTaskService } from "../services/tasks";
 import { getAppSettings } from "../services/app-settings";
 import { createSecurityAlertsRound } from "./machine-security-alerts";
-import { AUDIT_POLL_MS, createDependencyAuditRound, fetchLatestAuditRun, resolveAuditSource } from "./dependency-audit-alert";
+import { AUDIT_POLL_MS, CHANNELS_CI_FILE, CHANNELS_CI_TOPIC, createDependencyAuditRound, fetchLatestAuditRun, resolveAuditSource } from "./dependency-audit-alert";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** How long to wait for a node's probe: its commands have 5 s each, in parallel, and the macOS log needs longer. */
@@ -191,7 +191,23 @@ export function startMachineHealth(ctx: AppContext): void {
     },
   });
 
+  // Same round for the channels CI: only runs on main (push or nightly) count.
+  const channelsRound = createDependencyAuditRound({
+    db: ctx.db,
+    svc: createTaskService(ctx.db, {}),
+    broadcast: (event) => ctx.broadcastToAll(event as Parameters<typeof ctx.broadcastToAll>[0]),
+    projectId: () => getAppSettings().securityAlertsProjectId,
+    topic: CHANNELS_CI_TOPIC,
+    latestRun: async (projectId) => {
+      const row = ctx.db.query("SELECT path FROM projects WHERE id = ?").get(projectId) as { path: string } | null;
+      const source = await resolveAuditSource(row?.path ?? null, CHANNELS_CI_FILE, { branch: "main" });
+      return source ? fetchLatestAuditRun(source) : null;
+    },
+  });
+
   setTimeout(() => {
+    void channelsRound().catch((err) => console.warn("[channels-ci]", err));
+    setInterval(() => void channelsRound().catch((err) => console.warn("[channels-ci]", err)), AUDIT_POLL_MS).unref?.();
     void auditRound().catch((err) => console.warn("[dependency-audit]", err));
     setInterval(() => void auditRound().catch((err) => console.warn("[dependency-audit]", err)), AUDIT_POLL_MS).unref?.();
     void health.tick();

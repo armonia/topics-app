@@ -31,7 +31,36 @@ export interface AuditRun {
 export interface AuditSource {
   repo: string;
   workflow: string;
+  /** Only runs of this branch count (the channels workflow also runs on pull requests). */
+  branch?: string;
 }
+
+/** What one watched workflow says on the board when it is red. */
+export interface AuditTopic {
+  /** Alert key prefix of its cards. */
+  key: string;
+  redTitle: string;
+  notRunTitle: string;
+  what: string;
+  bar: string;
+}
+
+export const DEPENDENCY_AUDIT_TOPIC: AuditTopic = {
+  key: DEPENDENCY_AUDIT_KEY,
+  redTitle: "Dependency audit is red: a new advisory",
+  notRunTitle: "Dependency audit did not run: the CI job did not start",
+  what: "The daily dependency audit",
+  bar: "The next daily dependency audit run is green.",
+};
+
+export const CHANNELS_CI_FILE = "channels.yml";
+export const CHANNELS_CI_TOPIC: AuditTopic = {
+  key: `${ALERT_KEY_PREFIX}channels-ci`,
+  redTitle: "Channels CI is red on main",
+  notRunTitle: "Channels CI did not run on main: the CI job did not start",
+  what: "The channels CI (Linux tests and the macOS wall tests)",
+  bar: "The next channels CI run on main is green.",
+};
 
 function run(cmd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
@@ -45,13 +74,18 @@ export function parseGithubRepo(url: string): string | null {
 }
 
 /** Repo and workflow of the board's project: explicit env wins, else its git remote and its workflow file. */
-export async function resolveAuditSource(projectPath: string | null): Promise<AuditSource | null> {
-  const workflowOnDisk = projectPath && existsSync(join(projectPath, ".github", "workflows", WORKFLOW_FILE)) ? WORKFLOW_FILE : null;
-  const workflow = process.env.DEPENDENCY_AUDIT_WORKFLOW || workflowOnDisk;
+export async function resolveAuditSource(
+  projectPath: string | null,
+  file: string = WORKFLOW_FILE,
+  opts: { branch?: string; envOverrides?: boolean } = { envOverrides: true },
+): Promise<AuditSource | null> {
+  const env = opts.envOverrides ? process.env : {};
+  const workflowOnDisk = projectPath && existsSync(join(projectPath, ".github", "workflows", file)) ? file : null;
+  const workflow = env.DEPENDENCY_AUDIT_WORKFLOW || workflowOnDisk;
   if (!workflow) return null;
-  const repo = process.env.DEPENDENCY_AUDIT_REPO
+  const repo = env.DEPENDENCY_AUDIT_REPO
     || (projectPath ? parseGithubRepo((await run("git", ["-C", projectPath, "remote", "get-url", "origin"])) ?? "") : null);
-  return repo ? { repo, workflow } : null;
+  return repo ? { repo, workflow, ...(opts.branch ? { branch: opts.branch } : {}) } : null;
 }
 
 async function githubToken(): Promise<string | null> {
@@ -63,7 +97,7 @@ export async function fetchLatestAuditRun(source: AuditSource, log: (msg: string
   try {
     const token = await githubToken();
     const res = await fetch(
-      `https://api.github.com/repos/${source.repo}/actions/workflows/${source.workflow}/runs?status=completed&per_page=1`,
+      `https://api.github.com/repos/${source.repo}/actions/workflows/${source.workflow}/runs?status=completed&per_page=1${source.branch ? `&branch=${encodeURIComponent(source.branch)}&exclude_pull_requests=true` : ""}`,
       {
         headers: { Accept: "application/vnd.github+json", "User-Agent": "topics", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         signal: AbortSignal.timeout(15_000),
@@ -89,18 +123,21 @@ export interface AuditBoardDeps {
   /** The board that receives the cards; `null` = none. */
   projectId: () => string | null;
   latestRun: (projectId: string) => Promise<AuditRun | null>;
+  /** Which workflow this round watches; default the dependency audit. */
+  topic?: AuditTopic;
 }
 
 export function createDependencyAuditRound(deps: AuditBoardDeps) {
+  const topic = deps.topic ?? DEPENDENCY_AUDIT_TOPIC;
   return async (): Promise<void> => {
     const projectId = deps.projectId();
     if (!projectId) return;
     const run = await deps.latestRun(projectId);
     if (!run) return; // no reading is not a green reading
-    const keyOf = (id: number | string) => `${DEPENDENCY_AUDIT_KEY}${EPISODE_SEP}${id}`;
+    const keyOf = (id: number | string) => `${topic.key}${EPISODE_SEP}${id}`;
     const open = deps.db
       .query("SELECT id FROM tasks WHERE project_id = ? AND claude_task_id LIKE ? AND archived = 0 AND status != 'done'")
-      .get(projectId, `${DEPENDENCY_AUDIT_KEY}${EPISODE_SEP}%`) as { id: string } | null;
+      .get(projectId, `${topic.key}${EPISODE_SEP}%`) as { id: string } | null;
 
     if (run.conclusion !== "success") {
       if (open) return;
@@ -109,12 +146,12 @@ export function createDependencyAuditRound(deps: AuditBoardDeps) {
       if (seen) return;
       const notRun = NOT_RUN.has(run.conclusion);
       const task = deps.svc.create({
-        projectId, status: "todo", createdBy: "cron:dependency-audit", idempotencyKey: keyOf(run.id),
-        text: notRun ? "Dependency audit did not run: the CI job did not start" : "Dependency audit is red: a new advisory",
+        projectId, status: "todo", createdBy: "cron:ci-watch", idempotencyKey: keyOf(run.id),
+        text: notRun ? topic.notRunTitle : topic.redTitle,
         description: notRun
-          ? `The daily dependency audit ended as ${run.conclusion} without checking anything: ${run.url}\n\nThe card closes by itself when the audit is green again.`
-          : `The daily dependency audit failed; the run names the package and the advisory: ${run.url}\n\nThe card closes by itself when the audit is green again.`,
-        bar: "The next daily dependency audit run is green.",
+          ? `${topic.what} ended as ${run.conclusion} without checking anything: ${run.url}\n\nThe card closes by itself when it is green again.`
+          : `${topic.what} failed; the run says what: ${run.url}\n\nThe card closes by itself when it is green again.`,
+        bar: topic.bar,
       });
       deps.broadcast({ type: "task:updated", projectId, task });
     } else if (open) {

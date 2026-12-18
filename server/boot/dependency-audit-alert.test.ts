@@ -6,7 +6,7 @@
 import { expect, test } from "bun:test";
 import { createTaskService } from "../services/tasks";
 import { freshDb, PID } from "../services/tasks-test-db";
-import { createDependencyAuditRound, parseGithubRepo, type AuditRun } from "./dependency-audit-alert";
+import { CHANNELS_CI_TOPIC, createDependencyAuditRound, parseGithubRepo, type AuditRun } from "./dependency-audit-alert";
 
 function setup(projectId: string | null) {
   const db = freshDb();
@@ -79,4 +79,21 @@ test("the repo comes out of a github remote", () => {
   expect(parseGithubRepo("git@github.com:o/r.git")).toBe("o/r");
   expect(parseGithubRepo("https://github.com/o/r")).toBe("o/r");
   expect(parseGithubRepo("https://example.com/o/r.git")).toBeNull();
+});
+
+test("the channels CI is watched by the same round: red on main opens its own card, green closes it, the audit card is separate", async () => {
+  const db = freshDb();
+  const svc = createTaskService(db);
+  let run: AuditRun | null = { id: 7, conclusion: "failure", url: "https://github.com/x/y/actions/runs/7" };
+  const round = createDependencyAuditRound({
+    db, svc, broadcast: () => {}, projectId: () => PID, latestRun: async () => run, topic: CHANNELS_CI_TOPIC,
+  });
+  const cards = () => db.query("SELECT text, status FROM tasks WHERE claude_task_id LIKE 'security:channels-ci%'").all() as Array<{ text: string; status: string }>;
+  await round();
+  await round();
+  expect(cards()).toEqual([{ text: "Channels CI is red on main", status: "todo" }]);
+  run = { id: 8, conclusion: "success", url: "https://github.com/x/y/actions/runs/8" };
+  await round();
+  expect(cards().map((c) => c.status)).toEqual(["done"]);
+  expect(db.query("SELECT 1 FROM tasks WHERE claude_task_id LIKE 'security:dependency-audit%'").all()).toHaveLength(0);
 });
