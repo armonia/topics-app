@@ -16,6 +16,15 @@ hermetic(test);
  *
  * @covers OPENQ-01
  */
+/** True when the element's centre is the element itself or a child: nothing (the composer) covers it. */
+async function notCovered(loc: Locator): Promise<boolean> {
+  return loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && el.contains(hit);
+  });
+}
+
 test.describe("Open question pinned in chat", () => {
   let topicId: string;
   let topicName: string;
@@ -118,6 +127,8 @@ test.describe("Open question pinned in chat", () => {
     await expect(options.first()).toBeVisible();
     await expect(options.first()).toBeInViewport();
     await expect(options.last()).toBeInViewport();
+    await expect.poll(() => notCovered(options.last())).toBe(true);
+    await expect.poll(() => notCovered(question.getByTestId("open-question-other").first())).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: "test-results/open-question-390-open.png" });
   });
@@ -211,6 +222,7 @@ test.describe("Open question pinned in chat", () => {
       await page.screenshot({ path: `test-results/open-question-${width}-ten-closed.png` });
       await summary.click();
       await expect(page.getByTestId("open-question")).toHaveCount(10);
+      await expect.poll(() => notCovered(page.getByTestId("open-question").first())).toBe(true);
       await page.screenshot({ path: `test-results/open-question-${width}-ten-open.png` });
     });
   }

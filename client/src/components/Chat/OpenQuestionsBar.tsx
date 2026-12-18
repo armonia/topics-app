@@ -6,7 +6,7 @@
  * questions up the strip folds into one row («N open questions») that opens a
  * scrolling list, so a pile of questions never takes the chat away.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, MessageCircleQuestion } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { OpenQuestion } from '../../types';
@@ -26,6 +26,11 @@ export const OPEN_QUESTIONS_FOLD_AT = 3;
 export function OpenQuestionsBar({ questions, onAnswer }: Props) {
   const tr = useT();
   const [listOpen, setListOpen] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  // The bar sits at the end of the transcript, so opening it grows the footer under the composer: bring the list into view.
+  useEffect(() => {
+    if (listOpen) listRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [listOpen]);
   if (!questions.length) return null;
   const strips = questions.map((q) => <QuestionStrip key={q.id} q={q} onAnswer={onAnswer} />);
   if (questions.length < OPEN_QUESTIONS_FOLD_AT) return <>{strips}</>;
@@ -45,7 +50,7 @@ export function OpenQuestionsBar({ questions, onAnswer }: Props) {
           <span className="min-w-0 flex-1 truncate text-compact leading-snug text-app-text">{tr('openQuestion.many', { n: questions.length })}</span>
         </Button>
       </div>
-      {listOpen && <div className="flex max-h-[45vh] flex-col gap-1 overflow-y-auto" data-testid="open-questions-list">{strips}</div>}
+      {listOpen && <div ref={listRef} className="flex max-h-[45vh] flex-col gap-1 overflow-y-auto" data-testid="open-questions-list">{strips}</div>}
     </div>
   );
 }
@@ -54,8 +59,14 @@ function QuestionStrip({ q, onAnswer }: { q: OpenQuestion; onAnswer: Props['onAn
   const tr = useT();
   const [open, setOpen] = useState(false);
   const toggle = () => setOpen((v) => !v);
+  const stripRef = useRef<HTMLDivElement>(null);
+  // Same reason as the list: an opened question must not stay hidden under the composer.
+  useEffect(() => {
+    if (open) stripRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
   return (
           <div
+            ref={stripRef}
             data-testid="open-question"
             role="group"
             aria-label={tr('openQuestion.title')}
