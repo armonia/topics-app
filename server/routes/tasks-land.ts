@@ -281,6 +281,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     landDirect: (projectId, taskId, landOpts) => landDirect(projectId, taskId, landOpts as LandRunOpts | undefined),
     markLandPending: opts?.markLandPending,
     whenLanded: (taskId) => landings.whenSettled(taskId),
+    landStatus: (taskId) => landings.status(taskId),
     tryAutoLand: (projectId, taskId) => autoLander.tryLand(projectId, taskId),
     integrationRepo: opts?.integrationRepo, mainCiPort: opts?.mainCiPort,
     integrationMeasure: opts?.integrationMeasure,
@@ -599,7 +600,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return asked;
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId) => nodeMeter.measureBeforeReview(taskId), sweepAutoLand, startScheduledPassOnGreen });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen });
   } catch { /* the host wiring is best-effort */ }
 
   /**
