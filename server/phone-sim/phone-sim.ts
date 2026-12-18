@@ -53,8 +53,8 @@ const ok = (r: RunResult) => r.code === 0;
 export async function pickBackend(env: PhoneEnv, wanted: string | undefined, device: string | undefined): Promise<PhoneBackend | { error: string }> {
   if (wanted === "cloud") return "cloud";
   if (device === "android" || wanted === "android-emulator") {
-    const adb = await env.run(["adb", "devices"]).catch(() => null);
-    const live = adb && ok(adb) && /\tdevice$/m.test(adb.stdout);
+    const devices = await env.run(["adb", "devices"]).catch(() => null);
+    const live = devices && ok(devices) && /\tdevice$/m.test(devices.stdout);
     return live ? "android-emulator" : { error: "No Android emulator or device is running (adb devices is empty). Start one from the Android SDK, then retry." };
   }
   if (wanted === "webkit-playwright") return (await env.hasPlaywrightWebkit()) ? "webkit-playwright" : { error: webkitMissing() };
@@ -89,8 +89,8 @@ async function findDevice(env: PhoneEnv): Promise<{ udid: string; state: string 
 async function ensureBooted(env: PhoneEnv): Promise<string> {
   let dev = await findDevice(env);
   if (!dev) {
-    const rts = JSON.parse((await env.run(["xcrun", "simctl", "list", "runtimes", "available", "-j"])).stdout).runtimes as { identifier: string; name: string; supportedDeviceTypes?: { identifier: string; name: string }[] }[];
-    const rt = rts.filter((r) => /^iOS/.test(r.name)).pop();
+    const runtimes = JSON.parse((await env.run(["xcrun", "simctl", "list", "runtimes", "available", "-j"])).stdout).runtimes as { identifier: string; name: string; supportedDeviceTypes?: { identifier: string; name: string }[] }[];
+    const rt = runtimes.filter((r) => /^iOS/.test(r.name)).pop();
     // Only a device type the runtime supports: the newest one may not be (code 403 "Incompatible device").
     const supported = (rt?.supportedDeviceTypes ?? []).filter((t) => /^iPhone \d+$/.test(t.name));
     const type = supported[0] ?? (rt?.supportedDeviceTypes ?? []).find((t) => /iPhone/.test(t.name));
@@ -107,7 +107,7 @@ async function ensureBooted(env: PhoneEnv): Promise<string> {
   return dev.udid;
 }
 
-const recFile = (env: PhoneEnv, backend: string) => join(env.stateDir, `phone-rec-${backend}.json`);
+const recordingFile = (env: PhoneEnv, backend: string) => join(env.stateDir, `phone-rec-${backend}.json`);
 
 async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undefined, seconds?: number): Promise<Omit<PhoneResult, "backend">> {
   if (action === "status") {
@@ -144,7 +144,7 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     const file = join(env.mediaDir, `phone-ios-${stamp(env)}.mp4`);
     const cap = Math.min(seconds ?? MAX_RECORD_SECONDS, MAX_RECORD_SECONDS);
     const pid = env.spawn(["timeout", String(cap), "xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "--force", file]);
-    writeFileSync(recFile(env, "ios"), JSON.stringify({ pid, file }));
+    writeFileSync(recordingFile(env, "ios"), JSON.stringify({ pid, file }));
     return { text: `Recording started (stops by itself after ${cap}s, cap ${MAX_RECORD_SECONDS}s: a heavy game heats the machine).` };
   }
   // record_stop
@@ -152,7 +152,7 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
 }
 
 async function stopRecording(env: PhoneEnv, backend: string): Promise<Omit<PhoneResult, "backend">> {
-  const f = recFile(env, backend);
+  const f = recordingFile(env, backend);
   if (!existsSync(f)) return { text: "No recording in progress." };
   const { pid, file } = JSON.parse(readFileSync(f, "utf-8")) as { pid: number; file: string };
   try { process.kill(pid, "SIGINT"); } catch { /* already finished */ }
@@ -186,7 +186,7 @@ async function androidAction(env: PhoneEnv, action: PhoneAction, url: string | u
     case "status": return { text: "Android device reachable." };
     case "record_start": {
       const pid = env.spawn(["adb", "shell", "screenrecord", "--time-limit", String(MAX_RECORD_SECONDS), "/sdcard/topics-rec.mp4"]);
-      writeFileSync(recFile(env, "android"), JSON.stringify({ pid, file: "" }));
+      writeFileSync(recordingFile(env, "android"), JSON.stringify({ pid, file: "" }));
       return { text: `Recording started (cap ${MAX_RECORD_SECONDS}s).` };
     }
     default: {
