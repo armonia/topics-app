@@ -45,6 +45,7 @@ import { wakeBreaker, nodeBlocked } from "./wake-breaker";
 import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE } from "./red-bounce";
 import { hangBreaker } from "./task-dispatcher-remote-node";
 import { PID, TASK, MACHINE, BASE_URL, report, delegatedPolicy, harness, flush, poll, dispatch } from "./task-dispatcher-remote-node-test-support";
+import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 
 // Both breakers are shared singletons across every test in this file: a burial
 // in one `it` must never leave the next one looking at a node the test itself
@@ -1676,7 +1677,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // How many commits the planted branch carries above its base: what `plantBranch`
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
-    measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>,
+    measureBeforeReview?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>,
     hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null> } = {},
     // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
     hold: { on: boolean } = { on: false },
@@ -1924,7 +1925,9 @@ describe("la consegna del nodo è una consegna come le altre", () => {
   });
 
   it("a measure past the wall-clock ceiling is dropped and the card goes on to review", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}), { measureBeforeReviewCeilingMs: 5 });
+    // The ceiling counts from the slot the meter gives the measure (`onSlot`): this one gets it and then hangs.
+    const hangsInItsSlot = (_taskId: string, opts?: MeasureBeforeReviewOpts) => { opts?.onSlot?.(); return new Promise<string | null>(() => {}); };
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, hangsInItsSlot, { measureBeforeReviewCeilingMs: 5 });
     h.seed();
     await dispatch(h);
     await poll(h);

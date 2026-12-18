@@ -29,6 +29,7 @@ import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remo
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
+import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { CLOUD_HOLD_KEY, parseCloudWeeklyLimit, type CloudWeeklyLimit } from "../lib/cloud-weekly-limit";
 import { setProviderHold } from "../lib/provider-hold";
@@ -311,12 +312,13 @@ export interface RemoteNodeHost {
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /**
    * The bar measured before the card enters review (see `node-delivery-meter.ts`): null = green, a string = the red
-   * the agent must read, undefined = not measured (another measure of the card is running).
+   * the agent must read, undefined = not measured (another measure of the card is running). `onSlot` is called once
+   * the measure holds its slot in the meter: the wall-clock ceiling (`measureCeilingMs`) starts there, not before.
    */
-  measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
+  measureDeliveryRed?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
   /** The publish check of a planted node delivery; a string = the refusal, and the card does not enter review. */
   publishDelivery?: (taskId: string) => Promise<string | null>;
-  /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
+  /** Wall-clock ceiling of that measure, counted from the slot it gets in the meter; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
@@ -1617,11 +1619,18 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       measuringBeforeReview.add(taskId);
       const measuredRun = svc.nodeRunOf(taskId);
       // A wall-clock ceiling: the meter caps its legs, not a hung checkout or gate. Null means "go on to review".
+      // It starts when the meter gives the measure its slot (`onSlot`), never while the card waits in the queue
+      // for one: at a boot that resumes 20+ landings the ones behind the first three (`maxParallel`) spent their
+      // whole ceiling queued and went to review unmeasured (18/12, 06:53Z).
       let ceiling: ReturnType<typeof setTimeout> | undefined;
+      let startCeiling: () => void = () => undefined;
       const timedOut = new Promise<null>((resolve) => {
-        ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
+        startCeiling = () => {
+          if (ceiling !== undefined) return;
+          ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
+        };
       });
-      void Promise.race([host.measureDeliveryRed(taskId), timedOut])
+      void Promise.race([host.measureDeliveryRed(taskId, { onSlot: startCeiling }), timedOut])
         .catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; })
         .then((red) => {
           // Another measure of this card is running and never moves it out of in_progress: nobody else would

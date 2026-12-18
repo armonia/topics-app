@@ -16,6 +16,7 @@
  */
 import { describe, it, expect } from "bun:test";
 import { report, harness, flush, dispatch } from "./task-dispatcher-remote-node-test-support";
+import { createNodeDeliveryMeter } from "./node-delivery-meter";
 
 const BRANCH = "topics/sapphire-peony";
 
@@ -138,5 +139,112 @@ describe("ripristino al boot: una consegna di nodo a metà misura riprende il tr
     await flush(60);
 
     expectDeliveredWithoutNewRun(s);
+  });
+});
+
+/**
+ * The cause found on 18/12: the boot resumed 20+ landings at once, the meter measures three at a time
+ * (`maxParallel`), and the 90 minute ceiling started before the slot. The ones queued behind the first
+ * three spent their ceiling waiting and went to review unmeasured. Here: four landings resumed at one
+ * boot, the real meter at three slots, a short ceiling. The fourth waits longer than the ceiling for its
+ * slot, and must still be measured before it enters review.
+ */
+describe("ripristino al boot: quattro consegne riprese insieme, meter a tre slot", () => {
+  const CARDS = ["card-a", "card-b", "card-c", "card-d"];
+  const CEILING_MS = 300;
+  const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+
+  function setup() {
+    const onOrigin = new Set<string>();
+    const pullRequests: string[] = [];
+    const measured: string[] = [];
+    const ceilingLogs: string[] = [];
+    // One CI per card: the test decides when each answers.
+    const ci = new Map<string, () => void>();
+    const mode = { measure: "cut" as "cut" | "meter" };
+    let meter: ReturnType<typeof createNodeDeliveryMeter> | null = null;
+    const branchOfRun = (runId: string) => `topics/resumed-${runId}`;
+    const h = harness({
+      bundle: new Uint8Array([1, 2, 3]),
+      planted: { planted: true, commit: "c0ffeec0ffee", commitCount: 1, reason: null },
+      readRun: (runId) => Promise.resolve(report({ status: "review", deliveryBranch: branchOfRun(runId), deliveryCommit: "deadbeefdeadbeef", baseSha: "abcdef0123456789" })),
+    }, {
+      measureDelivery: async () => {},
+      measureBeforeReviewCeilingMs: CEILING_MS,
+      log: (msg) => { if (msg.includes("oltre il tetto")) ceilingLogs.push(msg); },
+      publishBeforeReview: async (taskId) => {
+        const branch = h.svc.get(taskId)!.task.deliveryBranch!;
+        if (!onOrigin.has(branch)) pullRequests.push(branch);
+        onOrigin.add(branch);
+        return null;
+      },
+      measureBeforeReview: (taskId, opts) => mode.measure === "cut"
+        ? new Promise<string | null>(() => {})
+        : meter!.measureBeforeReview(taskId, opts),
+    });
+    meter = createNodeDeliveryMeter({
+      readTask: (id) => h.svc.get(id)?.task,
+      declaredChecks: () => [{ name: "ci", cmd: "ci" }],
+      checkout: async () => ({ cwd: "/tmp", head: async () => "deadbeefdeadbeef", release: async () => {} }),
+      runGate: async (taskId) => {
+        // The CI row reads the pushed commit: a branch only here would never answer.
+        if (!onOrigin.has(h.svc.get(taskId)!.task.deliveryBranch!)) return { pending: true };
+        await new Promise<void>((resolve) => { ci.set(taskId, resolve); });
+        measured.push(taskId);
+        return null;
+      },
+      recapture: async () => {},
+      tryLand: async () => {},
+      redComment: async () => null,
+      maxParallel: 3,
+      maxLegs: 3,
+    });
+    return { h, onOrigin, pullRequests, measured, ceilingLogs, ci, mode };
+  }
+
+  it("la quarta, in coda per lo slot oltre il tetto, viene misurata e va in review con ramo e PR, senza corse nuove", async () => {
+    const s = setup();
+    for (const id of CARDS) s.h.seed(id);
+    // The node runs a few at a time: launch and land in rounds until all four delivered. Every measure hangs,
+    // and the restart below cuts them all.
+    for (let round = 0; round < CARDS.length && s.h.calls.filter((c) => c === "create").length < CARDS.length; round++) {
+      await dispatch(s.h);
+      await s.h.dispatcher.reconcile({ reason: "poll" });
+      await flush(60);
+    }
+    expect(s.h.calls.filter((c) => c === "create")).toHaveLength(CARDS.length);
+    for (const id of CARDS) expect(s.h.svc.get(id)!.task.status).toBe("in_progress");
+    expect(s.onOrigin.size).toBe(0);
+
+    s.mode.measure = "meter";
+    const afterRestart = s.h.restart();
+    await afterRestart.reconcile({ reason: "boot" });
+    await flush(60);
+    await sleep(20);
+
+    // Every branch is on origin with its pull request; three measures hold the slots, one waits.
+    expect(s.onOrigin.size).toBe(CARDS.length);
+    expect(s.pullRequests).toHaveLength(CARDS.length);
+    expect(s.ci.size).toBe(3);
+    const queued = CARDS.find((id) => !s.ci.has(id))!;
+
+    // The queue lasts past the ceiling: the first three finish just before theirs.
+    await sleep(CEILING_MS * 0.7);
+    for (const id of [...s.ci.keys()]) s.ci.get(id)!();
+    await sleep(CEILING_MS * 0.7);
+    // Waited for its slot longer than the ceiling, measured since a short while: still being measured.
+    expect(s.ci.has(queued)).toBe(true);
+    expect(s.h.svc.get(queued)!.task.status).toBe("in_progress");
+    s.ci.get(queued)!();
+    await sleep(20);
+    await flush(60);
+
+    expect([...s.measured].sort()).toEqual([...CARDS].sort());
+    expect(s.ceilingLogs).toEqual([]);
+    for (const id of CARDS) expect(s.h.svc.get(id)!.task.status).toBe("review");
+    expect(s.pullRequests).toHaveLength(CARDS.length); // one PR per branch, none opened twice
+    expect(s.h.calls.filter((c) => c === "create")).toHaveLength(CARDS.length); // no new agent run
+    expect(s.h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
+    expect(s.h.turns).toHaveLength(0);
   });
 });
