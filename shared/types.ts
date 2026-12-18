@@ -376,6 +376,16 @@ export interface ToolGrant {
   createdBySession: string | null;
 }
 
+/**
+ * One card an `ask_user_question` option names, as the panel shows it (card be52a064): the title
+ * only for a card of the chat's own board, so an option cannot read cards across boards.
+ */
+export interface ApprovableCardView {
+  taskId: string;
+  verdict: "approvable" | "not_found" | "not_in_review" | "other_project";
+  title?: string;
+}
+
 export interface AskUserQuestionItem {
   question: string;
   /** Short label, ≤ 12 chars by SDK convention. */
@@ -402,6 +412,12 @@ export interface AskUserQuestionItem {
      * onora la prima e ignora le altre — meglio un consiglio solo che tre.
      */
     recommended?: boolean;
+    /**
+     * Board cards that picking this option approves (`ask_user_question`, card 0f97cbaa). The
+     * panel lists them under the option, title and link, before the click (card be52a064): a
+     * label like "Yes, go ahead" alone does not say what it approves.
+     */
+    approve_task_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -1215,6 +1231,13 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true }
   /**
+   * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
+   * `send_to_agent`): a `user` row because that is the role a provider
+   * answers. The client draws it as a message, with its markdown, instead of
+   * the person's plain text (CHAT-AGENTMSG-01).
+   */
+  | { kind: 'agent-message' }
+  /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
    * It is a `user` row because it wakes the agent, and the block is what makes
@@ -1317,6 +1340,13 @@ export interface Topic {
    * nests the topic under that chat instead of listing it on its own.
    */
   subagentOf?: string;
+  /**
+   * The session key of the chat this one was MOVED under by hand (card
+   * 43ff321b), when it was not spawned there. It nests like `subagentOf` and
+   * its parent hears every turn it ends, but it stays a person's chat: none
+   * of the rules for spawned chats apply to it.
+   */
+  adoptedBy?: string;
   /**
    * ABSENT IN THE LIST. `GET /api/topics` omits it (255 KB across the topics of
    * this machine, for text no list draws) and `GET /api/topics/:id` carries it:
@@ -1547,6 +1577,12 @@ export interface Machine {
  */
 export interface TopicsFilter {
   archived?: boolean;
+  /**
+   * The LIST shape, built by the SQL: no `systemPrompt` (only `hasSystemPrompt`,
+   * from the row header) and no `browserState`. A list asks for it so that
+   * dropping those two fields does not cost a per-row read of each prompt.
+   */
+  listShape?: boolean;
 }
 
 /** Corpo della risposta di `GET /api/topics`. */

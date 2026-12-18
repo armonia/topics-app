@@ -92,6 +92,7 @@ const HUB_USAGE_IT: Dict = {
   'hubUsage.carried': '{tokens} token · {money} a listino · {n} rich.',
   'hubUsage.detail.line': '{n} rich. · {tokens} token · ultima {when}',
   'hubUsage.detail.personal': 'Tuo (sessioni a mano)',
+  'hubUsage.detail.codex': 'Tuo · Codex (quota Codex, non sommata sopra)',
   'hubUsage.detail.topics': 'Topics (lavoro automatico)',
   'hubUsage.detail.none': 'Il resoconto della settimana non ha questo progetto.',
   'hubUsage.curve.aria': 'Costo a listino cumulato contro il costo dei piani',

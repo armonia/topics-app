@@ -1,5 +1,6 @@
 import { isCiEvidenceCheck, type ReviewCheck } from "../../shared/board";
 import { CLI_AGENT_PEAK_GB, NATIVE_NO_LOCAL_CHECK_RESERVATION_GB } from "./dispatch-capacity";
+import { HEAVY_QUEUE_ENV, runsRemotely } from "../lib/remote-check";
 
 export const NO_LOCAL_CHECK_EMERGENCY_FLOOR_GB = 2;
 
@@ -7,8 +8,18 @@ export function reservationForRuntime(isCliRuntime: boolean): number {
   return isCliRuntime ? CLI_AGENT_PEAK_GB : NATIVE_NO_LOCAL_CHECK_RESERVATION_GB;
 }
 
-export function boardHasNoLocalChecks(checks: readonly ReviewCheck[]): boolean {
-  return checks.every(isCiEvidenceCheck);
+/**
+ * No check of the board runs on this machine: each is pull request CI evidence
+ * or, with the remote queue set (`TOPICS_HEAVY_CHECK_QUEUE`), a heavy check
+ * sent to the node. A node that falls through runs the check here only after
+ * the round's memory wait (`remote-check.ts`, `localGate`), so the card's price
+ * need not carry it.
+ */
+export function boardHasNoLocalChecks(
+  checks: readonly ReviewCheck[],
+  remoteTemplate: string = process.env[HEAVY_QUEUE_ENV] ?? "",
+): boolean {
+  return checks.every((c) => isCiEvidenceCheck(c) || runsRemotely(remoteTemplate, c.cmd));
 }
 
 export function canStartNoCheckExemption(input: {

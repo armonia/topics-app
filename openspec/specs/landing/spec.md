@@ -827,6 +827,23 @@ Un «ok» (un sì nudo) scritto sul thread di una card in review da un agente
 rifiutato con 403 `agent_ok_refused`, senza salvarlo: la card SHALL restare in
 review e NON SHALL tornare all'agente, salvo una domanda aperta sulla card, di cui
 quel sì è la risposta.
+Sotto un'opzione con `approve_task_ids` il pannello SHALL mostrare, prima del
+clic, ogni card che l'opzione approva con il suo titolo e un link alla card; una
+card che sceglierla non approverebbe (non in review, o di una board diversa da
+quella della chat che chiede) SHALL comparire come rifiutata, senza il titolo se
+è di un'altra board. Il server NON SHALL scrivere l'ok su una card nominata che
+non è in review o non sta sulla board della chat che ha fatto la domanda.
+
+#### Scenario: il pannello nomina le card prima del clic
+- **GIVEN** una domanda in chat con un'opzione che nomina in `approve_task_ids` due card in review della board della chat e una card di un'altra board
+- **WHEN** la persona guarda il pannello, prima di scegliere
+- **THEN** sotto l'opzione SHALL vedere titolo e link delle due card della board
+- **AND** la card dell'altra board SHALL comparire come rifiutata, senza titolo
+
+#### Scenario: un'opzione nomina card che non può approvare
+- **GIVEN** un'opzione che nomina una card non in review e una card di un'altra board
+- **WHEN** la persona sceglie quell'opzione
+- **THEN** su nessuna delle due card SHALL esserci un ok nuovo né un land
 
 #### Scenario: la persona approva in chat
 - **GIVEN** una card in review e una domanda in chat con un'opzione che la nomina in `approve_task_ids`
@@ -844,3 +861,26 @@ quel sì è la risposta.
 - **WHEN** un agente scrive «ok» sul suo thread
 - **THEN** la richiesta SHALL essere rifiutata con 403 `agent_ok_refused` e niente salvato
 - **AND** la card SHALL restare in review, senza ripresa dell'agente
+
+### Requirement: LAND-25 — L'ok a vista lo può dare il revisore indipendente, se una persona lo ha permesso
+
+Una board ha l'impostazione `delegateSightOk`, spenta di default, che solo una persona accende. Con l'impostazione accesa una card UI supera il gate dell'ok a vista quando il thread ha insieme: un verdetto «unire» di un revisore con firma d'agente reale e diversa da chi ha consegnato, e prove visive allegate. Resta in review se il brief o il revisore chiedono l'occhio umano. Ogni chiusura delegata lascia una nota sulla card ed è elencata da `GET /api/boards/:projectId/delegated-sight-oks`.
+
+#### Scenario: interruttore spento
+- **GIVEN** una card UI in review e un verdetto «unire» di un agente
+- **WHEN** parte il land
+- **THEN** la richiesta SHALL essere rifiutata con 409 `visual_ok_missing`
+
+#### Scenario: revisore indipendente
+- **GIVEN** l'interruttore acceso, un revisore diverso dall'autore con verdetto «unire» e una prova visiva
+- **WHEN** parte il land
+- **THEN** il gate NON SHALL trattenere la card, e una nota di traccia SHALL comparire nell'elenco
+
+#### Scenario: revisore uguale all'autore
+- **GIVEN** l'interruttore acceso e il verdetto scritto dalla firma di chi ha consegnato
+- **WHEN** parte il land
+- **THEN** la richiesta SHALL essere rifiutata con 409
+
+#### Scenario: un agente accende l'interruttore
+- **WHEN** una richiesta con credenziale d'agente cambia `delegateSightOk`
+- **THEN** SHALL rispondere 403 e il valore NON SHALL cambiare

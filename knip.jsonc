@@ -108,6 +108,8 @@
         "scripts/test-touched.ts",
         // `bun scripts/ci-impact.ts`: what a pull request reaches (e2e specs and unit tests); ci.yml runs it.
         "scripts/ci-impact.ts",
+        // `bun scripts/ci-ink-scope.ts`: does a pull request touch what click-to-ink measures; ci.yml runs it.
+        "scripts/ci-ink-scope.ts",
         // `bun scripts/ci-impact-measure.ts`: replays ci-impact on past red runs of main (needs gh).
         "scripts/ci-impact-measure.ts",
         // `bun scripts/test-touched-measure.ts`: replays the selector on past red CI runs (needs gh).
@@ -145,6 +147,8 @@
         // 24h and 7d with the split by surface, read-only, run by hand against a
         // COPY of the database. Imported by nobody.
         "scripts/project-quota-check.ts",
+        // Started as a Worker by URL (`quotaWorkerSpec` in server/usage/project-quota.ts), so no import reaches it.
+        "server/usage/project-quota-worker.ts",
         // `bun run scripts/terminal-attach-latency.ts` - how long a terminal
         // pane stays mute after a reload (socket open, `replay-end`, and the
         // server's roster warming window). Run by hand against its own server
@@ -220,6 +224,9 @@
         // waits: run by hand (`bun scripts/card-weight.mutants.ts`), imported
         // by nobody, and it rewrites the files it mutates while it runs.
         "scripts/card-weight.mutants.ts",
+        // The same proof for the idle sweep of worktrees (WORKTREE-19): run by
+        // hand (`bun scripts/worktree-idle-sweep.mutants.ts`), imported by nobody.
+        "scripts/worktree-idle-sweep.mutants.ts",
         // La sonda degli stalli muti: `bun run probe:stalls [--db <file>]
         // [--json] [--gate]`. Sola lettura sul DB della board, si lancia a mano
         // (o da un cron) e non la importa nessuno tranne il suo test.
@@ -252,11 +259,15 @@
         // guarda cosa risponde il tetto automatico. Si lancia a mano, occupa la
         // macchina un paio di minuti, e nessuno lo importa.
         "scripts/dispatch-brake-bench.ts",
+        // Hand-run probe of the live card weight (MACHINE-40): the sampling
+        // cost on the real process table. Nobody imports it.
+        "scripts/card-live-weight-bench.ts",
         // `bun run test:unit:junit [paths...]` - the unit suite with a junit
         // report on a path derived per run. Launched as a command, never
         // imported except by its own bench.
         "scripts/test-junit.ts",
     "scripts/disk-report.ts",        // `bun run report:disk`
+    "scripts/mail-client-jobs-to-rules.ts", // `bun scripts/mail-client-jobs-to-rules.ts <jobs.json>`
     "scripts/test-placement-report.ts", // `bun scripts/test-placement-report.ts <runs.jsonl>`
     "scripts/maintainer.ts", // `bun run maintainer <state.json> [findings.json]`: one round of the supervision loop (imports maintainer-core)
     "scripts/offload-broker.ts", // `bun run offload:broker plan|tunnel|dms`: JIT runners, ssh tunnel and dead man switch, config from the machines table
@@ -469,6 +480,10 @@
         // server, for the same reason as the disk budget above.
         "!server/services/worktree-root-check.ts!",
         "!server/services/project-worktree-check.ts!",
+        // The idle half of the same command (`worktree-orphans.ts --apply`, run
+        // nightly by launchd: com.armonia.topics-worktree-sweep): no caller in the
+        // server either.
+        "!server/services/worktree-idle-sweep.ts!",
         // The secret store of trace T3 (openspec/changes/nodo-principale-a-mano):
         // the trace lands the store and its tests only, with no real secret on the
         // server; its first production caller arrives with the later traces of the

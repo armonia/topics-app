@@ -106,13 +106,24 @@ function measurement(
     rmSync(path, { force: true });
     return;
   }
+  // A complete run (it has `send`) also carries the seeded-workspace gestures,
+  // so a case that lacks them is the one that exercises the abstention.
+  const scale =
+    "send" in gestures
+      ? {
+          "topic-open": gesture(20),
+          "topic-fresh": gesture(30),
+          "cmdk-open": gesture(25),
+          "cmdk-filter": gesture(35),
+        }
+      : {};
   writeFileSync(
     path,
     JSON.stringify({
       measuredAt: "2026-08-27T10:00:00.000Z",
       samplesPerGesture: 2,
       stallMs: 0,
-      gestures,
+      gestures: { ...scale, ...gestures },
       ...(stream === null ? {} : { stream }),
     }),
   );
@@ -148,7 +159,7 @@ describe("check:ink: i tre esiti si vedono ESEGUENDOLO", () => {
     measurement({ card: gesture(23), tab: gesture(14), send: gesture(12) }, greenStream());
     const { code, out } = runGate();
     expect(code).toBe(0);
-    expect(out).toContain("All four under budget.");
+    expect(out).toContain("All gestures under budget.");
   });
 
   it("un gesto oltre la mediana di budget: rosso (1), non un'astensione", () => {
@@ -244,6 +255,6 @@ describe("check:ink: i tre esiti si vedono ESEGUENDOLO", () => {
     );
     const { code, out } = runGate();
     expect(code).toBe(0);
-    expect(out).toContain("All four under budget.");
+    expect(out).toContain("All gestures under budget.");
   });
 });

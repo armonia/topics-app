@@ -1,5 +1,6 @@
 /** The tables of the rules (rule P9): the rules, the messages they still owe a look, and the history of the actions. */
 import type { Database } from "bun:sqlite";
+import { sessionKeyOfBridgeThread } from "../../services/bridge-topic-map";
 import { isWholeAddress, type Mailbox } from "../inbox/mailboxes";
 import type { StoredMessage } from "../inbox/store";
 import { ACTION_KINDS, RuleRefused, type ActionStatus, type MailRule, type RuleAction, type RuleActionRow, type RuleCondition } from "./types";
@@ -48,9 +49,15 @@ export function validateRule(input: unknown, boxes: Mailbox[]): { box: Mailbox; 
       return { kind: "draft" };
     }
     if (kind === "chat") {
-      const sessionKey = text(item.sessionKey, 200);
-      if (!sessionKey) throw new RuleRefused("the chat action needs the chat the mail goes to");
-      return { kind: "chat", sessionKey };
+      // `topic` names the destination: a chat key, or the id of a Discord thread the bridge maps to a topic.
+      const named = text(item.topic, 200) || text(item.sessionKey, 200);
+      if (!named) throw new RuleRefused("the chat action needs the chat the mail goes to");
+      const mapped = sessionKeyOfBridgeThread(named);
+      // A bare Discord id the bridge does not map is a typo or a stale thread: it would save a chat key nobody answers on.
+      if (!mapped && /^\d{5,}$/.test(named)) throw new RuleRefused(`the Discord id ${named} is not mapped to any topic by the bridge`);
+      const sessionKey = mapped ?? named;
+      const brief = text(item.brief, 1000);
+      return brief ? { kind: "chat", sessionKey, brief } : { kind: "chat", sessionKey };
     }
     return { kind: "alert" };
   });
@@ -145,6 +152,11 @@ export function owedMessages(db: Database, limit = 50): OwedMessage[] {
 export function sentIdsFor(db: Database, mailbox: string, inReplyTo: string): string[] {
   const rows = db.query("SELECT provider_id FROM mail_messages WHERE mailbox = ? AND own = 1 AND message_id = ?").all(mailbox, inReplyTo) as Array<{ provider_id: string }>;
   return [...rows.map((row) => row.provider_id), inReplyTo];
+}
+
+/** True when `inReplyTo` is the `Message-ID` of a mail the mailbox owner wrote (a stored own message). */
+export function answersOwnMail(db: Database, mailbox: string, inReplyTo: string | null): boolean {
+  return !!inReplyTo && !!db.query("SELECT 1 FROM mail_messages WHERE mailbox = ? AND own = 1 AND message_id = ? LIMIT 1").get(mailbox, inReplyTo);
 }
 
 /** What a chat delivery says about a stored message. There is no body column: the excerpt is the provider's snippet. */

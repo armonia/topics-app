@@ -206,7 +206,8 @@ export function subagentDepth(db: Db, sessionKey: string): number {
   for (let key: string | undefined = sessionKey; key && !seen.has(key); ) {
     seen.add(key);
     const row: SubagentRow | null = getSubagent(db, key) ?? getSubagentBySessionKey(db, key);
-    if (!row) break;
+    // An adopted chat is a person's chat placed under a parent: it starts a chain of its own.
+    if (!row || isAdoptedSubagent(db, row.id)) break;
     depth++;
     key = row.parentSessionKey;
   }
@@ -225,7 +226,7 @@ export function rootSessionKeyOf(db: Db, sessionKey: string): string {
   while (!seen.has(key)) {
     seen.add(key);
     const row: SubagentRow | null = getSubagent(db, key) ?? getSubagentBySessionKey(db, key);
-    if (!row?.parentSessionKey) break;
+    if (!row?.parentSessionKey || isAdoptedSubagent(db, row.id)) break;
     key = row.parentSessionKey;
   }
   return key;
@@ -402,4 +403,63 @@ export function allPendingResults(db: Db): Array<{ row: SubagentRow; results: Su
     const rows = db.query(`SELECT ${COLUMNS} FROM subagents WHERE pending_results IS NOT NULL`).all() as RawRow[];
     return rows.map((r) => ({ row: fromRaw(r), results: pendingResultsOf(db, r.id) })).filter((x) => x.results.length > 0);
   });
+}
+
+// ── Chats moved under a parent by hand (card 43ff321b) ────────────────────────
+//
+// An ADOPTED chat is a chat a person opened, placed under another chat by a
+// person or by an agent allowed to. It is a native child's row, so the parent
+// hears every turn it ends (`reportTurn`), writes to it with `send_to_agent`
+// and finds it in `list_agents`. The `adopted_at` mark keeps off it what only
+// a spawned child gets: tool trimming, depth, the archive after a turn, the
+// stop of its quiet commands, the 24 h window, the 409 on slash commands.
+
+/** Was this row adopted (moved under a parent), not spawned? False on a database older than the column. */
+export function isAdoptedSubagent(db: Db, id: string): boolean {
+  return attempt(false, () => {
+    const r = db.query("SELECT adopted_at AS v FROM subagents WHERE id = ?").get(id) as { v: string | null } | null;
+    return !!r?.v;
+  });
+}
+
+/**
+ * Put a chat that has no row under `parentSessionKey`. Born `retired`: it holds
+ * no slot, and the next turn its chat opens sets it to work (`onNativeChildChatTurnStart`).
+ * Engaged from the start, so the end of a turn never archives it. Its turn
+ * numbering goes on from the turns already reported under an earlier adoption,
+ * so the result dedup never sees a turn number twice.
+ */
+export function adoptChat(
+  db: Db,
+  chat: { id: string; sessionKey: string; parentSessionKey: string; name: string; cwd: string; adoptedBy: string },
+  at = new Date().toISOString(),
+): boolean {
+  return attempt(false, () => {
+    const prior = db.query("SELECT COUNT(*) AS n FROM subagent_reported_turns WHERE subagent_id = ?").get(chat.id) as { n: number } | null;
+    db.run(
+      `INSERT INTO subagents (id, parent_session_key, name, cwd, state, turns_reported, created_at, ended_at, runtime, session_key, engaged_at, adopted_at, adopted_by)
+       VALUES (?, ?, ?, ?, 'retired', ?, ?, ?, 'topics', ?, ?, ?, ?)`,
+      [chat.id, chat.parentSessionKey, chat.name, chat.cwd, prior?.n ?? 0, at, at, chat.sessionKey, at, at, chat.adoptedBy],
+    );
+    noteSubagentWaitChanged(chat.parentSessionKey);
+    return true;
+  });
+}
+
+/** Move a child row (adopted or spawned) under another parent: its pending results follow it. */
+export function reparentSubagent(db: Db, id: string, parentSessionKey: string): void {
+  const before = getSubagent(db, id)?.parentSessionKey;
+  attempt(undefined, () => { db.run("UPDATE subagents SET parent_session_key = ? WHERE id = ?", [parentSessionKey, id]); });
+  noteSubagentWaitChanged(before);
+  noteSubagentWaitChanged(parentSessionKey);
+}
+
+/**
+ * The chat stands alone again: its row goes, the chat and its messages stay.
+ * The turns it reported stay too, so a later adoption numbers on from them.
+ */
+export function releaseSubagentRow(db: Db, id: string): void {
+  const before = getSubagent(db, id)?.parentSessionKey;
+  attempt(undefined, () => { db.run("DELETE FROM subagents WHERE id = ?", [id]); });
+  noteSubagentWaitChanged(before);
 }

@@ -26,13 +26,13 @@ import { githubMergeQueueMode } from "../services/land-merge-queue";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
-import { startReleaseDeploy } from "../lib/release-deploy";
+import { releaseLandedMain } from "./tasks-land-release";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
 import { settleIfAlreadyLanded } from "./tasks-land-proof";
-import { sightOkHoldOf } from "../services/visual-ok-gate";
+import { sightOkHoldOf, sightDelegationFor, sightDelegatedNow } from "../services/visual-ok-gate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -236,7 +236,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     noteStaleChecks: createStaleChecksNoter(svc),
     files: opts?.deliveryFiles,
     referenced: opts?.deliveryReferenced,
-    personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
+    personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths, sightDelegated: (taskId, projectId) => sightDelegatedNow(svc, projectId, taskId),
     // A board with a CI phase (before or after the land) does not wait for every open turn on the server: a
     // person's "Landa" never did, the reload resumes the turns it cuts, and waiting for zero turns on a
     // working board meant waiting forever (3 hours, then the card stayed in review). Others keep the wait.
@@ -592,7 +592,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // clearing row is what lets the automatic land's verdict say yes, for a card with the label or without.
       const reviewOn = scheduledMinutes(t.projectId) > 0;
       if (reviewOn && t.checksState === "pass") startScheduledPass(t);
-      if (!(reviewOn ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) continue;
+      if (!(reviewOn || sightDelegatedNow(svc, t.projectId, t.id) ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) continue;
       asked += 1;
       await autoLander.tryLand(t.projectId, t.id, { quiet: true });
     }
@@ -753,7 +753,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // The automatic land's verdict is asked again INSIDE `tryMerge` (`beforeMerge`), not here.
     // Backstop for every caller (auto-lander, board action, queue replay): a UI card with no person's
     // sight-ok never merges, whatever door asked.
-    const sightHold = await sightOkHoldOf(svc.get(taskId, { projectId }), taskId, opts?.deliveryFiles);
+    const sightHold = await sightOkHoldOf(svc.get(taskId, { projectId }), taskId, opts?.deliveryFiles, sightDelegationFor(svc, projectId, taskId));
     if (sightHold) throw new Error(`visual_ok_missing: ${sightHold}`);
     const toMerge = task.deliveryCommit ?? null;
     // A FAILED LAND DOES NOT REOPEN A CARD A HUMAN CLOSED.
@@ -1065,13 +1065,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             taskId, author: "system",
             content: `⚠️ Landato su main ma NON ancora attivo: il server di produzione gira dal checkout fermo su '${res.checkoutBranch}', non su main. Per attivarlo riporta quel checkout su main (git switch main) oppure fai girare il server da un checkout dedicato su main.`,
           });
-        } else if (startReleaseDeploy(res.repoPath)) {
-          // Release mode (server/lib/release-deploy.ts): client and server go live
-          // together, from an immutable release of main, not from the checkout.
-          svc.addComment({
-            taskId, author: "system", kind: "service",
-            content: "Rilascio avviato: main diventa una release immutabile (build, cancello, smoke) e il server passa lì quando è pronta. Una build rotta lascia la release di adesso.",
-          });
+        } else if (await releaseLandedMain(svc, opts, taskId, res.repoPath, res.commit)) {
+          // Release mode: the receipt is in the thread (`tasks-land-release.ts`).
         } else {
           // THE REBUILD IS FOR THE APP THIS SERVER SERVES, not for every repo
           // with a `client/` folder: a dancerooms land got "Client NON

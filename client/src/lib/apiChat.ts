@@ -221,6 +221,15 @@ export const chatApi = {
     }
   },
 
+  /**
+   * The cards an `ask_user_question` option approves, with the verdict the answer will apply: the
+   * panel names them under the option before the click (card be52a064).
+   */
+  async approvableCards(sessionKey: string, ids: string[], signal?: AbortSignal): Promise<{ cards: import('../../../shared/types').ApprovableCardView[] }> {
+    const q = new URLSearchParams({ sessionKey, ids: ids.join(',') });
+    return await request<{ cards: import('../../../shared/types').ApprovableCardView[] }>(`/chat/approvable-cards?${q.toString()}`, { signal });
+  },
+
   async toolResponse(
     sessionKey: string,
     toolCallId: string,
@@ -259,6 +268,16 @@ export const chatApi = {
    */
   warmHistory(sessionKey: string, data: HistoryRequest = { limit: HISTORY_FIRST_PAGE }): void {
     warmRead(historyReadKey(sessionKey, data), () => readHistory(sessionKey, data));
+  },
+
+  /**
+   * Same read, started on intent (hover or focus of a tab, the highlighted
+   * palette result) and kept longer: the pointer rests on a row for a while
+   * before the click, and a keyboard highlight can wait seconds before Enter.
+   */
+  prefetchHistory(sessionKey: string): void {
+    const data = { limit: HISTORY_FIRST_PAGE };
+    warmRead(historyReadKey(sessionKey, data), () => readHistory(sessionKey, data), 15_000);
   },
 
   async getHistory(sessionKey: string, data: HistoryRequest = {}): Promise<HistoryResponse> {
