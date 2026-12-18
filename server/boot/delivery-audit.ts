@@ -21,6 +21,9 @@ import { readBranchLives, sweepFinishedBranchesOnOrigin } from "../services/fini
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
+
+/** Pause between two repositories in a sweep: at most one git at a time, with room for the OS in between. */
+const REPO_PAUSE_MS = 1_500;
 import type { AfterReattach } from "./scope";
 import { startSessionWorktreeReap } from "../services/worktree-session-reap";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
@@ -150,6 +153,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
       const path = p.path;
       if (!path || seen.has(path) || !existsSync(path)) continue;
       seen.add(path);
+      // Pause between repositories: ls-remote on twenty repos back to back wakes the OS signature checks each time.
+      if (seen.size > 1) await new Promise((r) => setTimeout(r, REPO_PAUSE_MS));
       try {
         const done = await sweepFinishedBranchesOnOrigin(path, readLives);
         if (!done) continue;
@@ -218,7 +223,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
         },
       });
     };
-    await sweepUnpushedMains([...repos], (repo, n) => { pendingAfter.push(afterPush(repo, n)); }, mainPushGit).then(async (out) => {
+    await sweepUnpushedMains([...repos], (repo, n) => { pendingAfter.push(afterPush(repo, n)); }, mainPushGit, undefined, REPO_PAUSE_MS).then(async (out) => {
       await Promise.all(pendingAfter.splice(0));
       for (const o of out) {
         const reason = o.result.ok ? "" : o.result.reason;
@@ -275,7 +280,11 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   };
   // The check script posts its alarm to the notifications route on port 3333 and to the desktop banner.
   if (!quietSkip("production checkout check")) {
-    setInterval(() => { void checkProductionCheckout().catch((e) => console.warn("[live-checkout] controllo fallito", e)); }, 10 * 60_000).unref?.();
+    // Offset from the unpushed-lands timer (240 s + 10 min) so the two never fire together.
+    setTimeout(() => {
+      void checkProductionCheckout().catch((e) => console.warn("[live-checkout] controllo fallito", e));
+      setInterval(() => { void checkProductionCheckout().catch((e) => console.warn("[live-checkout] controllo fallito", e)); }, 10 * 60_000).unref?.();
+    }, bootTimerDelay(540_000)).unref?.();
   }
 
   if (!quietSkip("unpushed lands sweep (git push)")) {
