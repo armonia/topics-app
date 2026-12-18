@@ -32,7 +32,8 @@ export const RANK_QUEUE_SQL = `SELECT t.priority AS priority, t.created_at AS cr
       AND t.scheduled_by IS NULL
       AND (t.blocked_by_task_id IS NULL OR EXISTS (
              SELECT 1 FROM tasks bk
-              WHERE bk.id = t.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1)))
+              WHERE bk.id = t.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1
+                   OR (bk.status = 'review' AND bk.landing_state = 'landed'))))
     ORDER BY t.priority DESC, t.created_at ASC`;
 
 export type SharedCardRead = ReturnType<typeof createSharedCardRead>;
