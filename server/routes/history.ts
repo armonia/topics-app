@@ -240,6 +240,11 @@ export function createHistoryRouter(ctx: AppContext, deps: HistoryDeps): RouteHa
       // Clear partial flag on messages with content
       for (const m of completeMsgs) {
         if (m.partial) {
+          // SAID IN THE LOG, like every other closer of a turn's row. This one
+          // wrote `closed-outside` in silence: on 18/12 (card b0fb391e) two
+          // rows of one chat were found closed that way, last block a tool,
+          // no text, and nothing in the journal could tell which closer it was.
+          console.warn(`[History] ${sessionKey}: closing open row ${m.id} as closed-outside (no stream in memory, broker=${brokerState ?? "not asked"})`);
           ctx.db.prepare(`UPDATE messages SET partial = 0, end_reason = 'closed-outside' WHERE id = ?`).run(m.id);
           m.partial = false;
         }

@@ -4462,18 +4462,16 @@ SHALL comportarsi come prima.
 - **WHEN** il database la rifiuta come occupato
 - **THEN** il rifiuto SHALL diventare un avviso, non un rifiuto non gestito
 
-### Requirement: CHAT-PERSIST-03 — Il testo finale dopo i tool arriva sulla riga
+### Requirement: CHAT-PERSIST-03 — Il testo finale dopo i tool arriva sulla riga, e chi chiude da fuori lo dice
 
 Il testo che il modello scrive dopo una o più chiamate di tool SHALL arrivare
 nel `content` della riga e in un blocco `text` della sua timeline, e la lettura
-della chat (`GET /api/history/:sessionKey`) SHALL restituirlo. Il runtime
-nativo SHALL consegnare all'handler ogni carattere di ogni blocco di testo del
-giro, anche quello che non arriva come `text_delta` (un `content_block_start`
-che lo porta già). La route SHALL leggere il testo finale anche da
-`ProviderDoneMessage.result` e aggiungere a contenuto e timeline solo la parte
-che manca, quando dove va è certo; altrimenti non aggiunge niente. Il 18/12
-(card b0fb391e) tre risposte di una chat erano righe di soli ragionamento e
-tool, con `content` vuoto, dopo un testo che il modello aveva scritto.
+della chat (`GET /api/history/:sessionKey`) SHALL restituirlo. Quando la pulizia
+di `GET /api/history` chiude una riga aperta come `closed-outside` (nessuno
+stream in memoria) SHALL scriverlo nel log con l'id della riga e la risposta del
+broker: era l'unico a chiudere in silenzio. Il 18/12 (card b0fb391e) due righe
+di una chat erano chiuse `closed-outside` con un tool come ultimo blocco e
+nessun testo, e niente nel log diceva chi le avesse chiuse.
 
 #### Scenario: un giro di tool, poi il testo
 - **GIVEN** un turno nativo che chiama un tool e poi scrive il testo finale
@@ -4483,9 +4481,11 @@ tool, con `content` vuoto, dopo un testo che il modello aveva scritto.
 - **GIVEN** un turno nativo con due giri di tool e poi il testo finale
 - **THEN** la riga chiusa e la history portano quel testo, una volta sola
 
-#### Scenario: il testo finale arriva solo nella fine del turno
-- **GIVEN** un turno nativo il cui testo finale non è passato dallo stream ma è nel `result` di `onDone`
-- **THEN** la riga e la history portano quel testo, una volta sola
+#### Scenario: la pulizia della history chiude la riga di un turno nativo vivo, poi la riadozione
+- **GIVEN** la riga aperta di un turno nativo dopo un riavvio, tool finiti, senza testo e senza stream in memoria
+- **WHEN** una finestra legge la history prima della riadozione
+- **THEN** la riga è chiusa `closed-outside` e il log lo dice con il suo id
+- **AND** la riadozione riprende quella riga e il testo finale ci arriva, con uno o due giri di tool
 
 ### Requirement: CHAT-INT-01 — Un turno interrotto dice perché, e offre una via d'uscita
 
