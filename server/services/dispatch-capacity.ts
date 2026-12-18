@@ -548,7 +548,7 @@ export interface VmStat {
   availGB: number | null;
   pageSize: number | null;
   compressorPages: number | null;
-  /** `Pages free`, alone: the macOS pressure gate backs its swap check with it. */
+  /** `Pages free`, alone: the macOS pressure gate backs its compressor check with it. */
   freePages: number | null;
   /** Cumulative since boot. */
   swapins: number | null;

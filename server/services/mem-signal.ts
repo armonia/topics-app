@@ -47,7 +47,7 @@ export interface MemSample {
   pressureLevel?: number | null;
   /**
    * `vm_stat` "Pages free" in MB, read by the macOS pressure gate to back its
-   * swap check. Optional for the same reason as `pressureLevel`.
+   * compressor check. Optional for the same reason as `pressureLevel`.
    */
   freeMB?: number | null;
   load1: number;

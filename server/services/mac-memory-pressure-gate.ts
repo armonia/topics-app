@@ -1,45 +1,49 @@
 /**
- * THE macOS MEMORY-PRESSURE GATE: three readings that close admissions even
- * when the "available memory" figure says there is room.
+ * THE macOS MEMORY-PRESSURE GATE: the kernel's own signs, which close
+ * admissions even when the "available memory" figure says there is room.
  *
  * WHY. On 18/12/2026 at 16:40 Beeper and Discord would not open on the
  * developer's Mac: 31 GB used of 32, 110-830 MB free, 8.5 GB compressed, swap
  * at 4.7 GB of 6, the CPU 60% idle, and the dispatcher kept starting cards.
  * Under compression and swap the reclaimable-page figures stay high, so a floor
- * that reads them alone sees room that is not there. The kernel's own signs
- * are read instead, and any ONE of them closes the gate:
+ * that reads them alone sees room that is not there. Any ONE of these closes
+ * the gate:
  *
- *  - swap used over `swapPct` of the swap allocated (`sysctl vm.swapusage`),
- *    AND the machine short right now: free pages under `swapFreeMB`
- *    (`vm_stat`, "Pages free") or the kernel's level at `pressureLevel`;
- *  - RAM held by the compressor over `compressorPct` of total RAM
- *    (`vm_stat`, "Pages occupied by compressor", the PHYSICAL pages);
+ *  - swap GROWING: swap used up by more than `swapGrowthMB` over the last
+ *    `swapGrowthMin` minutes (`sysctl vm.swapusage`);
+ *  - the machine out of free pages AND compressing: `vm_stat` "Pages free"
+ *    under `freeMB` together with RAM held by the compressor over
+ *    `compressorPct` of total RAM ("Pages occupied by compressor");
  *  - the kernel's pressure level at or above `pressureLevel`
  *    (`sysctl kern.memorystatus_vm_pressure_level`: 1 normal, 2 warn, 4 critical).
  *
- * WHY SWAP IS NOT ENOUGH ALONE. Measured on the same Mac at 18/12/2026 17:06
- * with nothing in crisis (kernel level 1, `memory_pressure` 62% free): swap at
- * 2500/4096 MB, 61%, still for the 48 s of samples. macOS gives swap back only
- * when the pages are read again, and the allocated total moves (4 GB then, 6 GB
- * at 16:40), so a share alone stays over 60% for hours of ordinary use with
- * nothing to empty it. Swap that is high AND a machine out of free pages is the
- * 16:40 picture; swap that is high on a machine with room is old debt.
+ * WHY A STILL SWAP NEVER CLOSES IT. Measured on the same Mac at 18/12/2026
+ * 17:05 with nothing in crisis (kernel level 1, 2.4 GB free): swap at 61%,
+ * still for the 48 s of samples, and 24.5% compressed. macOS gives swap back
+ * only when the pages are read again, and the allocated total moves (4 GB
+ * then, 6 GB at 16:40), so a share alone stays high for hours of ordinary use
+ * with nothing to empty it. Swap that grows is the machine paging out now;
+ * swap that sits is old debt.
  *
- * WHY 25% OF RAM FOR THE COMPRESSOR. The same Mac sits at 19-25% compressed in
- * ordinary use (24.5% at 17:06, level 1); 20% closed the gate on a calm
- * machine. The 16:40 crisis read 8.5/32 GB, 26.6%, and the 10/09 freeze 29%.
+ * WHY THE COMPRESSOR NEEDS THE FREE PAGES. The same Mac sits at 19-25%
+ * compressed in ordinary use (24.5% at 17:05, level 1, 2.4 GB free); the 16:40
+ * crisis read 26% with 110 MB free. The share alone cannot tell them apart,
+ * the free pages can.
  *
- * Pure over one reading: the probe lives in `dispatch-capacity.ts` (`probeVm`),
- * the thresholds in the settings (`shared/memory-gate-settings.ts`). Off macOS
- * it never closes: the thresholds are calibrated on the macOS compressor and
- * swap file, and a Linux box is judged by its own cgroup reading.
+ * Pure over one reading plus a swap history: the probe lives in
+ * `dispatch-capacity.ts` (`probeVm`), the history in `createSwapHistory`, the
+ * thresholds in the settings (`shared/memory-gate-settings.ts`). Off macOS it
+ * never closes: the thresholds are calibrated on the macOS compressor and swap
+ * file, and a Linux box is judged by its own cgroup reading.
  */
 
 import {
   DEFAULT_MEM_GATE_COMPRESSOR_PCT,
+  DEFAULT_MEM_GATE_FREE_MB,
   DEFAULT_MEM_GATE_PRESSURE_LEVEL,
-  DEFAULT_MEM_GATE_SWAP_FREE_MB,
-  DEFAULT_MEM_GATE_SWAP_PCT,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MB,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MIN,
+  MEM_GATE_SWAP_GROWTH_MIN_RANGE,
 } from "../../shared/memory-gate-settings";
 import { MEM_SAMPLE_GAP_MS, type MemSample } from "./mem-signal";
 
@@ -47,6 +51,11 @@ export interface MacMemoryPressureReading {
   platform: NodeJS.Platform;
   swapUsedMB: number | null;
   swapTotalMB: number | null;
+  /**
+   * How much swap used grew over the growth window (newest reading minus the
+   * lowest in the window), MB; `null` with fewer than two readings.
+   */
+  swapGrowthMB: number | null;
   compressorPages: number | null;
   pageSize: number | null;
   /** `os.totalmem()`, bytes. */
@@ -55,27 +64,30 @@ export interface MacMemoryPressureReading {
   pressureLevel: number | null;
   /**
    * `vm_stat` "Pages free" in MB, or `null` when unreadable (and on samples
-   * parked by an older server). With `null` the swap check needs the kernel level.
+   * parked by an older server). With `null` the compressor check stays quiet.
    */
   freeMB: number | null;
 }
 
 export interface MacMemoryPressureThresholds {
-  /** Percent of the allocated swap; the gate closes ABOVE it, with the machine short (`swapFreeMB` or `pressureLevel`). */
-  swapPct: number;
-  /** Free pages, MB, UNDER which high swap closes the gate. 0 = only the kernel level backs the swap check. */
-  swapFreeMB: number;
-  /** Percent of total RAM; the gate closes ABOVE it. */
-  compressorPct: number;
-  /** The gate closes AT OR ABOVE this level. */
+  /** The gate closes AT OR ABOVE this kernel level. */
   pressureLevel: number;
+  /** Free pages, MB, UNDER which a high compressor closes the gate. 0 = never. */
+  freeMB: number;
+  /** Percent of total RAM held by the compressor; with free pages short, the gate closes ABOVE it. */
+  compressorPct: number;
+  /** Swap growth, MB, ABOVE which the gate closes. */
+  swapGrowthMB: number;
+  /** The window of the swap growth, minutes. */
+  swapGrowthMin: number;
 }
 
 export const DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS: MacMemoryPressureThresholds = {
-  swapPct: DEFAULT_MEM_GATE_SWAP_PCT,
-  swapFreeMB: DEFAULT_MEM_GATE_SWAP_FREE_MB,
-  compressorPct: DEFAULT_MEM_GATE_COMPRESSOR_PCT,
   pressureLevel: DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  freeMB: DEFAULT_MEM_GATE_FREE_MB,
+  compressorPct: DEFAULT_MEM_GATE_COMPRESSOR_PCT,
+  swapGrowthMB: DEFAULT_MEM_GATE_SWAP_GROWTH_MB,
+  swapGrowthMin: DEFAULT_MEM_GATE_SWAP_GROWTH_MIN,
 };
 
 export type MacMemoryPressureCause = "swap" | "compressor" | "pressure";
@@ -98,30 +110,26 @@ export function macMemoryPressureVerdict(
 ): MacMemoryPressureVerdict | null {
   if (r.platform !== "darwin") return null;
 
-  if (r.swapUsedMB != null && r.swapTotalMB != null && r.swapTotalMB > 0) {
-    const share = (r.swapUsedMB / r.swapTotalMB) * 100;
-    const freeShort = r.freeMB != null && r.freeMB < t.swapFreeMB;
-    const kernelShort = r.pressureLevel != null && r.pressureLevel >= t.pressureLevel;
-    if (share > t.swapPct && (freeShort || kernelShort)) {
-      const why = freeShort
-        ? `e solo ${Math.round(r.freeMB!)} MB liberi, sotto i ${t.swapFreeMB}`
-        : `e il kernel a livello ${r.pressureLevel}`;
-      return {
-        cause: "swap",
-        reason: `Memoria sotto pressione (swap): ${gb(r.swapUsedMB / 1024)} GB di swap usati su ${gb(r.swapTotalMB / 1024)}, ` +
-          `il ${pct(share)}, sopra la soglia del ${pct(t.swapPct)}, ${why}. ${TAIL}`,
-      };
-    }
+  if (r.swapGrowthMB != null && r.swapGrowthMB > t.swapGrowthMB) {
+    const now = r.swapUsedMB != null && r.swapTotalMB != null && r.swapTotalMB > 0
+      ? `, ora ${gb(r.swapUsedMB / 1024)} GB su ${gb(r.swapTotalMB / 1024)}`
+      : "";
+    return {
+      cause: "swap",
+      reason: `Memoria sotto pressione (swap): lo swap è cresciuto di ${gb(r.swapGrowthMB / 1024)} GB negli ultimi ${t.swapGrowthMin} minuti${now}, ` +
+        `sopra la soglia di ${gb(t.swapGrowthMB / 1024)} GB. ${TAIL}`,
+    };
   }
 
-  if (r.compressorPages != null && r.pageSize != null && r.totalRamBytes != null && r.totalRamBytes > 0) {
+  if (r.freeMB != null && r.freeMB < t.freeMB
+    && r.compressorPages != null && r.pageSize != null && r.totalRamBytes != null && r.totalRamBytes > 0) {
     const bytes = r.compressorPages * r.pageSize;
     const share = (bytes / r.totalRamBytes) * 100;
     if (share > t.compressorPct) {
       return {
         cause: "compressor",
         reason: `Memoria sotto pressione (compressione): ${gb(bytes / 1024 ** 3)} GB compressi su ${gb(r.totalRamBytes / 1024 ** 3)} di RAM, ` +
-          `il ${pct(share)}, sopra la soglia del ${pct(t.compressorPct)}. ${TAIL}`,
+          `il ${pct(share)}, sopra la soglia del ${pct(t.compressorPct)}, e solo ${Math.round(r.freeMB)} MB liberi, sotto i ${t.freeMB}. ${TAIL}`,
       };
     }
   }
@@ -144,10 +152,62 @@ export function parsePressureLevel(out: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+export interface SwapPoint {
+  at: number;
+  usedMB: number;
+}
+
+/**
+ * Swap growth over `windowMs` ending at the NEWEST point: its reading minus the
+ * lowest reading in the window (so swap that dipped and climbed again counts).
+ * `null` with fewer than two points in the window.
+ */
+export function swapGrowthMB(points: readonly SwapPoint[], windowMs: number): number | null {
+  const last = points.at(-1);
+  if (!last) return null;
+  const inWindow = points.filter((p) => p.at >= last.at - windowMs && p.at <= last.at);
+  if (inWindow.length < 2) return null;
+  return last.usedMB - Math.min(...inWindow.map((p) => p.usedMB));
+}
+
+/** The longest window the settings allow, the horizon of the history. */
+const SWAP_HISTORY_KEEP_MS = MEM_GATE_SWAP_GROWTH_MIN_RANGE.max * 60_000;
+
+export interface SwapHistory {
+  /** Takes the swap readings of the samples not seen yet. */
+  observe(samples: readonly MemSample[]): void;
+  points(): readonly SwapPoint[];
+}
+
+/**
+ * The swap readings of the last hour, fed from the memory signal's samples.
+ *
+ * The signal keeps 180 s only (`mem-signal.ts`), too short for a 15-minute
+ * growth, so the gate keeps its own list of `{at, swapUsedMB}`: one point per
+ * sample, at most 360 an hour on the 10 s beat. In memory only: after a restart
+ * the growth starts again from the samples the signal parked on disk, and until
+ * the window fills it reads less growth, never more.
+ */
+export function createSwapHistory(): SwapHistory {
+  const list: SwapPoint[] = [];
+  return {
+    observe(samples) {
+      const lastAt = list.at(-1)?.at ?? -Infinity;
+      for (const s of samples) {
+        if (s.at > lastAt && s.swapUsedMB != null && Number.isFinite(s.swapUsedMB)) list.push({ at: s.at, usedMB: s.swapUsedMB });
+      }
+      const newest = list.at(-1)?.at;
+      if (newest != null) while (list.length && list[0]!.at < newest - SWAP_HISTORY_KEEP_MS) list.shift();
+    },
+    points: () => list,
+  };
+}
+
 /**
  * The gate on the memory signal's NEWEST sample, if it is at most
  * `MEM_SAMPLE_GAP_MS` old: the same freshness rule `heldMemory` applies. No
  * fresh sample = open, and the memory floor's own warm-up already speaks then.
+ * `history` gives the swap growth; without it the samples themselves do (180 s).
  */
 export function macMemoryPressureFromSamples(
   samples: readonly MemSample[],
@@ -155,13 +215,22 @@ export function macMemoryPressureFromSamples(
   platform: NodeJS.Platform,
   totalRamBytes: number | null,
   thresholds: MacMemoryPressureThresholds = DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS,
+  history?: SwapHistory,
 ): MacMemoryPressureVerdict | null {
   const last = samples.at(-1);
   if (!last || last.at > now || now - last.at > MEM_SAMPLE_GAP_MS) return null;
+  let points: readonly SwapPoint[];
+  if (history) {
+    history.observe(samples);
+    points = history.points();
+  } else {
+    points = samples.flatMap((s) => (s.swapUsedMB != null ? [{ at: s.at, usedMB: s.swapUsedMB }] : []));
+  }
   return macMemoryPressureVerdict({
     platform,
     swapUsedMB: last.swapUsedMB,
     swapTotalMB: last.swapTotalMB,
+    swapGrowthMB: swapGrowthMB(points, thresholds.swapGrowthMin * 60_000),
     compressorPages: last.compressorPages,
     pageSize: last.pageSize,
     totalRamBytes,
