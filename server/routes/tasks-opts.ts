@@ -306,6 +306,12 @@ export interface TasksRouterOpts {
    */
   /** Starts the release to production after a confirmed land (`late.releaseToProduction`); fire and forget, it reports in the log. Absent = none. */
   releaseAfterLand?: (repoPath: string, commit: string) => void;
+  /**
+   * Asks for the release of the live checkout's main (`requestMainRelease`, release mode).
+   * `commit` = the landed main commit, `null` = the newest main on origin (a land the merge
+   * queue merged). Absent = the real one. Test seam.
+   */
+  releaseMain?: (repoPath: string, commit: string | null) => Promise<"started" | "already" | "off">;
   pushMainAfterLand?: (repoPath: string) => Promise<{ ok: true; pushed: number } | { ok: false; reason: string }>;
   /**
    * Close the delivery's draft pull request and delete its branch on origin.
