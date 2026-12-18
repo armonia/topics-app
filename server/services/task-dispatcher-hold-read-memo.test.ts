@@ -1,4 +1,5 @@
 /** @covers HOLD-READ-01 */
+/** @covers HOLD-BINDING-01 */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createProviderHold, HOLD_READ_TTL_MS } from "./task-dispatcher-hold";
 import type { DispatcherCtx } from "./task-dispatcher-context";
