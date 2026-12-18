@@ -238,6 +238,15 @@ The native provider's `bash` tool SHALL spawn its command with the agent environ
 - **WHEN** a native agent runs a command that prints them
 - **THEN** the command sees neither, and still sees `HOME`.
 
+### Requirement: MP-NATCWD-01 — A native agent's command never runs in a folder that is gone
+
+A native session SHALL read its working folder again at every turn (the topic's ready worktree, else its project, else the configured root), so a worktree removed while the session lives is not the cwd of the next turn. When the cwd of a `bash` command does not exist, the tool SHALL run nothing and answer with an error that names that folder, not the binary spawned in front of the command (Bun reports a missing cwd as `ENOENT ... posix_spawn '<argv[0]>'`).
+
+#### Scenario: The topic's worktree is removed while the session lives
+- **GIVEN** a native session whose topic worked in a ready worktree
+- **WHEN** the worktree folder is removed and the next turn starts
+- **THEN** the session works in the topic's project, and a `bash` aimed at a missing folder answers with that folder's path.
+
 ### Requirement: MP-NATENV-02 — On Windows the agent's environment keeps the CLIs' config folders
 
 The agent environment SHALL carry the Windows system and profile variables (`APPDATA`, `LOCALAPPDATA`, `USERPROFILE`, `SystemRoot`, `TEMP` and the like), so a CLI logged in on the machine (`gh`) finds its login. The secret blocklist SHALL still apply.
