@@ -304,3 +304,11 @@ barra dei menu.
   porta (`DoorRow`): selezionate solo in primo piano, sfondo d'aperta quando aperte, cerchio che
   chiude, menu col tasto destro (Apri/Chiudi, Fissa per la Board). Ogni oggetto che si apre ha
   un menu col tasto destro; ciò che manca nel resto dell'app è sulla card 7f4cb1af.
+- 18/12 «sarebbe carino avere sulla barra del profilo utente gli FPS live con la history anche per
+  capire se topics sta laggando [...] mostrare nella barra utente bene anche che cos'è la %
+  indicata e il numero poi indicato dopo, penso dovremmo sviluppare in maniera adeguata il sistema
+  di icone. anche il pallino giallo non si capisce. inoltre dovremmo unire il tasto sistema
+  direttamente nel drop down dell'utente, non tenerlo come tasto a parte, riorganizzando al meglio
+  il menù» → nel piede ogni numero è icona più valore con una frase che dice di chi è (Topics o il
+  Mac), la fluidità ha il suo storico, e Sistema è una voce del menu utente col conto dei problemi
+  che resta visibile sulla card. Per Sistema supera la riga-porta nel piede del 10/12.
