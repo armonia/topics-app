@@ -295,6 +295,21 @@ describe("fallback on Claude's early-stop brake", () => {
     expect(h.svc.get("t1")!.task.model).toBe("codex");
     expect(thread(h, "t1")).toContain("passo a Codex");
   });
+  test("the client margin brake (75%, no client card) also moves the card to Codex", async () => {
+    const h = harness("topics", { isClientProject: () => false, liveClientTurn: () => false });
+    h.task("t1", CLAUDE);
+    claudeBrake(75);
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("codex");
+    expect(thread(h, "t1")).toContain("passo a Codex");
+  });
+  test("the client chat margin brake (72%, live client chat) also moves the card to Codex", async () => {
+    const h = harness("topics", { isClientProject: () => false, liveClientTurn: () => true });
+    h.task("t1", CLAUDE);
+    claudeBrake(72);
+    await h.dispatcher.tick(PID); await flush();
+    expect(h.svc.get("t1")!.task.model).toBe("codex");
+  });
   test("the brake at 93% with Codex held keeps the card waiting on Claude", async () => {
     const h = harness();
     h.task("t1", CLAUDE);

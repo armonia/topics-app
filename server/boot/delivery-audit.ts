@@ -1,12 +1,10 @@
 /**
  * The landing audit and the sweep of lands left behind.
  */
-import { onProviderHold, providerHold } from "../lib/provider-hold";
-import { releaseCodexHoldIfLoginChanged } from "../lib/codex-login-watch";
-import { releaseCodexHoldIfUsageFreed } from "../lib/codex-usage-watch";
-import { getAccessToken } from "../providers/native/auth";
-import { releaseHoldIfEngineFree, releaseHoldIfFreed } from "../providers/native/usage-window";
+import { onProviderHold } from "../lib/provider-hold";
+import { releaseHoldIfEngineFree } from "../providers/native/usage-window";
 import { engineHasFreeAccount } from "../providers/native/base-url";
+import { recheckProviderHolds } from "./hold-recheck";
 import { existsSync } from "fs";
 import { join } from "path";
 import { spawnBounded } from "../lib/bounded-spawn";
@@ -30,26 +28,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     const t = setTimeout(() => {
       void (async () => {
         try {
-          // The account engine first: the usage endpoint reads one account,
-          // and on 18/11 it answered 429 for hours while the hold sat on.
-          if (providerHold() && await releaseHoldIfEngineFree(engineHasFreeAccount)) {
-            console.log("[provider-hold] lifted: the account engine has an account that can serve");
-          }
-          if (providerHold()) {
-            const token = await getAccessToken();
-            if (token && await releaseHoldIfFreed(token)) {
-              console.log("[provider-hold] lifted: the usage endpoint no longer marks any window spent (current credential)");
-            }
-          }
-          if (releaseCodexHoldIfLoginChanged()) {
-            console.log("[provider-hold] lifted: the Codex CLI is logged in as a different account");
-          }
-          // The Codex wall is the date its error printed; the usage hub reads
-          // the real plan. A week reset since then (16/12, wall until 19/12)
-          // must not keep Codex closed.
-          if (releaseCodexHoldIfUsageFreed()) {
-            console.log("[provider-hold] lifted: the Codex usage read since the wall is under 100%");
-          }
+          await recheckProviderHolds();
         } catch (err) {
           console.error("[provider-hold] recheck failed", err);
         } finally {
