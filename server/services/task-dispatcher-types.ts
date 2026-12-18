@@ -70,6 +70,8 @@ export interface DispatcherDeps {
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /** The same bar measured before the card enters review: the red the agent must read, or null. */
   measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
+  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
   /** Publishes the planted branch of a node delivery (push, pull request): a refusal text keeps the card out of review. */
   publishBeforeReview?: (taskId: string) => Promise<string | null>;
   /** Wall-clock ceiling of that measure (default 90 minutes). */
@@ -151,6 +153,12 @@ export interface DispatcherDeps {
   cardCheckPeakGB?: (taskId: string) => number | null;
   /** What the card's own process tree holds now in GB (null: not measured). */
   cardLiveTreeGB?: (taskId: string) => number | null;
+  /** The card's whole session now, at its peak, and how many readings it rests on, in GB (`card-live-weight.ts`); null = never read or the reading expired. */
+  cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number; samples: number } | null;
+  /** The highest session memory the card showed, even after its last reading expired, in GB. */
+  cardLastPeakGB?: (taskId: string) => number | null;
+  /** The recorded peak of the card's completed check rounds, in GB; null = no round measured (the admission then keeps a floor). */
+  cardCheckBurstGB?: (taskId: string) => number | null;
   /** Highest live reading of one card's tree, kept after the tree is gone. */
   cardObservedPeakGB?: (taskId: string) => number | null;
   /** Measured per-card peaks across the cards seen by this server. */
