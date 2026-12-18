@@ -14,27 +14,37 @@ import { CHIP_QUEUED, PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { createFallback } from "./task-dispatcher-fallback";
 
-/** How long a topic's provider binding is reused by `taskPlanWait`. */
-export const TOPIC_BINDING_TTL_MS = 5_000;
+/** How long `taskPlanWait` reuses a board's routing switch and the "a runtime is free" answer. */
+export const HOLD_READ_TTL_MS = 5_000;
 
 export function createProviderHold(ctx: DispatcherCtx) {
   const { clock, deps, log, shared } = ctx.core;
   const fallback = createFallback(ctx);
 
-  // The topic's provider binding, read at most once per TOPIC_BINDING_TTL_MS.
-  // `topicModelSelection` loads the whole topic row, and the tick, the queue
-  // chip and every resume ask it again for each card while a wall is up: that
-  // was seconds of synchronous loop time (card 63b071f3). The binding changes
-  // only when a person re-binds the topic, so a few seconds of lag is harmless.
-  const bindingMemo = new Map<string, { at: number; value: ReturnType<NonNullable<typeof deps.topicModelSelection>> }>();
-  function topicBinding(topicId: string): ReturnType<NonNullable<typeof deps.topicModelSelection>> {
-    if (!deps.topicModelSelection) return null;
+  // The two reads every card repeats on the hot path while a wall is up: the
+  // board's routing switch (a settings row) and "is a runtime free" (the
+  // provider snapshot). The tick, the queue chip and every resume ask them per
+  // card: a profile showed `getBoardSettings` as 62% of the time under
+  // `taskPlanWait` (card 63b071f3). Both change only when a person edits a
+  // setting or a provider flips, so a few seconds of lag is harmless.
+  const routingMemo = new Map<string, { at: number; value: boolean | null }>();
+  function boardRouting(projectId: string): boolean | null {
     const now = clock();
-    const hit = bindingMemo.get(topicId);
-    if (hit && now - hit.at < TOPIC_BINDING_TTL_MS && now >= hit.at) return hit.value;
-    const value = deps.topicModelSelection(topicId);
-    if (bindingMemo.size >= 500) bindingMemo.clear();
-    bindingMemo.set(topicId, { at: now, value });
+    const hit = routingMemo.get(projectId);
+    if (hit && now >= hit.at && now - hit.at < HOLD_READ_TTL_MS) return hit.value;
+    let value: boolean | null = null;
+    try { value = deps.svc.getBoardSettings(projectId).dispatchTopicsRouting; } catch { /* no board row: the task decides */ }
+    if (routingMemo.size >= 200) routingMemo.clear();
+    routingMemo.set(projectId, { at: now, value });
+    return value;
+  }
+  let freeRuntime: { at: number; value: boolean } | null = null;
+  function runtimeIsFree(): boolean {
+    if (!deps.automaticModelAvailable) return false;
+    const now = clock();
+    if (freeRuntime && now >= freeRuntime.at && now - freeRuntime.at < HOLD_READ_TTL_MS) return freeRuntime.value;
+    const value = deps.automaticModelAvailable();
+    freeRuntime = { at: now, value };
     return value;
   }
 
@@ -78,18 +88,16 @@ export function createProviderHold(ctx: DispatcherCtx) {
     if (!topicId && task.reuseBlockerContext && task.blockedByTaskId) {
       topicId = deps.svc.get(task.blockedByTaskId)?.task.assignedTopicId ?? null;
     }
-    const session = topicId ? topicBinding(topicId) : null;
+    const session = topicId ? deps.topicModelSelection?.(topicId) : null;
     let provider = session?.provider;
     if (!provider) {
       const selected = model ?? task.model;
       const selection = taskModelSelection(selected);
       // Same switch the launch reads: the task's, then the board's, then the legacy prefix.
-      let boardRouting: boolean | null = null;
-      try { boardRouting = deps.svc.getBoardSettings(task.projectId).dispatchTopicsRouting; } catch { /* no board row: the task decides */ }
-      const topicsRouting = effectiveTopicsRouting(task.topicsRouting ?? boardRouting, selected, "task", task.createdAt);
+      const topicsRouting = effectiveTopicsRouting(task.topicsRouting ?? boardRouting(task.projectId), selected, "task", task.createdAt);
       // MSEL-06: the switch no longer narrows the Automatic ballot (GPT stays a
       // candidate with it ON), so a free runtime elsewhere is a way out either way.
-      if (!topicId && !selection.model && !selection.provider && deps.automaticModelAvailable?.()) return null;
+      if (!topicId && !selection.model && !selection.provider && runtimeIsFree()) return null;
       try { provider = deps.resolveTaskProvider?.(selected, topicsRouting) ?? taskModelSelection(selected).provider ?? "topics"; }
       catch { return null; } // Unavailable routing is reported by createTopic, not disguised as quota.
     }

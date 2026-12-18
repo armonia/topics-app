@@ -274,14 +274,14 @@ The worktree cap pass SHALL NOT ask "is a task working here, is somebody inside?
 - **WHEN** the cap pass runs
 - **THEN** neither the task lookup nor the live-inside check is called.
 
-### Requirement: HOLD-BINDING-01 - The plan wait reads a topic's provider binding once per few seconds
+### Requirement: HOLD-READ-01 - The plan wait reads board routing and runtime availability once per few seconds
 
-While a provider wall is up, the dispatcher's plan wait SHALL NOT reload the whole topic row for each card that asks within a few seconds: the topic's provider binding is reused for 5 seconds, then read again.
+While a provider wall is up, the dispatcher's plan wait SHALL NOT read the board's routing setting or the "a runtime is free" answer again for each card that asks within a few seconds: both are reused for 5 seconds, then read again.
 
-#### Scenario: many cards ask under a wall
-- **GIVEN** a provider wall is up and a card is bound to a topic
+#### Scenario: many unassigned cards ask under a wall
+- **GIVEN** a provider wall is up and cards without a topic ask the plan wait
 - **WHEN** the plan wait is asked fifty times within the window
-- **THEN** the binding is read once, and read again after the window passes.
+- **THEN** the board settings and the free-runtime answer are each read once, and read again after the window passes.
 
 ### Requirement: QUOTA-SAMPLER-01 — Topics writes the plan quota history itself
 
