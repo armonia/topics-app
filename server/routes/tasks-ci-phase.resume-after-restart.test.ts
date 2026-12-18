@@ -15,7 +15,7 @@ import { freshDb } from "./tasks-test-support";
 let db: Database; let svc: TaskService;
 beforeEach(() => { db = freshDb(); svc = createTaskService(db); });
 
-function boot(verdict: "pass" | "fail") {
+function boot(verdict: "pass" | "fail", landStatus?: () => { phase: string; outcome?: string | null } | null) {
   const landed: string[] = [];
   const bounced: string[] = [];
   const phase = createCiPhase({
@@ -23,6 +23,7 @@ function boot(verdict: "pass" | "fail") {
     cardTurnIsLive: () => false,
     landDirect: (_p, id) => { landed.push(id); return null; },
     whenLanded: () => null,
+    ...(landStatus ? { landStatus } : {}),
     tryAutoLand: async () => undefined,
     integrationRepo: async () => "/repo",
     integrationMeasure: async (_p, ids) => verdict === "pass"
@@ -61,5 +62,23 @@ describe("CI phase queue after a restart", () => {
     expect(landed).toEqual([]);
     const got = svc.get(task.id, { projectId: task.projectId })!;
     expect(got.comments.some((c) => c.content.includes("foo.test.ts"))).toBe(true);
+  });
+
+  test("a land waiting on GitHub is not queued again by the sweep", async () => {
+    const task = cardInCiOnDisk();
+    const { phase, landed } = boot("pass", () => ({ phase: "settled", outcome: "waiting" }));
+    await phase.sweepAfterLand();
+    await Bun.sleep(200);
+    expect(landed).toEqual([]);
+    expect(phase.pending(task.projectId)).toEqual([]);
+  });
+
+  test("a delivery other than the approved commit is not landed blindly", async () => {
+    const task = cardInCiOnDisk();
+    db.prepare("UPDATE tasks SET land_intent_commit = 'old0000' WHERE id = ?").run(task.id);
+    const { phase, landed } = boot("pass");
+    await phase.sweepAfterLand();
+    await Bun.sleep(200);
+    expect(landed).toEqual([]);
   });
 });

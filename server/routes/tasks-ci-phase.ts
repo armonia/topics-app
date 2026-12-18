@@ -8,6 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { isCiEvidenceCheck } from "../../shared/board";
 import { STAGE_CI, type CiPhaseMode } from "../../shared/workflow";
+import { resumeCiQueueOf } from "./tasks-ci-resume";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
@@ -40,6 +41,7 @@ export interface CiPhaseDeps {
    */
   markLandPending?: (taskId: string) => void;
   whenLanded(taskId: string): Promise<unknown> | null;
+  landStatus?: (taskId: string) => { phase: string; outcome?: string | null } | null;
   tryAutoLand(projectId: string, taskId: string): Promise<unknown>;
   integrationRepo?: (taskId: string) => Promise<string | null>;
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
@@ -815,30 +817,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       console.warn(`[ci-quarantine] ${c.key}: aperta ${task.id.slice(0, 8)}`);
     }
   }
-
-  /**
-   * The `before` queue lives in memory and a restart drops it, while the card keeps its `ci` stage and its
-   * land decision on disk. Every such card that is in no queue goes back in at once: the queue reads the
-   * outcome GitHub already holds (green lands, red goes back to the agent with the failed tests).
-   * Returns how many cards were put back.
-   */
-  async function resumeCiQueue(): Promise<number> {
-    let rows: Array<{ id: string; project_id: string }> = [];
-    try { rows = deps.db.query("SELECT id, project_id FROM tasks WHERE archived = 0 AND status = 'review' AND stage = ? AND land_intent IS NOT NULL").all(STAGE_CI) as typeof rows; } catch { return 0; }
-    let resumed = 0;
-    for (const r of rows) {
-      if (boardCiMode(r.project_id) !== "before") continue;
-      if (integration.pending(r.project_id).includes(r.id)) continue;
-      const t = deps.svc.get(r.id, { projectId: r.project_id })?.task;
-      if (!t || !t.deliveryCommit || (t.humanAsk ?? "").trim() || deps.cardTurnIsLive(t)) continue;
-      // A red already on the card goes back to its agent; a missing or running verdict is measured by the queue.
-      if (t.checksState === "fail") { if (await bounceRed(r.project_id, r.id)) { resumed += 1; continue; } }
-      console.warn(`[ci-phase] ${r.id.slice(0, 8)} era in fase CI prima del riavvio: la rimetto in coda`);
-      integration.request(r.project_id, r.id);
-      resumed += 1;
-    }
-    return resumed;
-  }
+  const resumeCiQueue = () => resumeCiQueueOf({ deps, boardCiMode, queued: (p, id) => integration.pending(p).includes(id), bounceRed, returnToCiPhase });
 
   /** What the periodic sweep asks of the `after` rule: the lost queue back in, main's own CI looked at. Never throws. */
   async function sweepAfterLand(): Promise<void> {
