@@ -271,6 +271,23 @@ describe("PERSON-SIG-05: macOS reads the key from the keychain and has no door t
     expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(true);
   });
 
+  test("a key seen once is pinned: deleting it or swapping it for another refuses, never falls back to compat", async () => {
+    const fake = fakeSecurity();
+    const k = newKey();
+    writeFileSync(fake.keyFile, `${k.raw}\n`);
+    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: k.privateKey }))).toBe(true);
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + 6_000;
+      rmSync(fake.keyFile);
+      expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(false);
+      const other = newKey();
+      writeFileSync(fake.keyFile, `${other.raw}\n`);
+      Date.now = () => realNow() + 12_000;
+      expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: other.privateKey }))).toBe(false);
+    } finally { Date.now = realNow; }
+  });
+
   test("POST /api/person-key answers 409: the server has no registration door on macOS", async () => {
     fakeSecurity();
     const ctx = { db, json: (d: unknown, s = 200) => Response.json(d, { status: s }), readJSON: async (r: Request) => r.json() } as unknown as AppContext;

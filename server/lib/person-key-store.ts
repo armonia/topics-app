@@ -55,6 +55,28 @@ export function keyFingerprint(rawBase64: string): string {
   return createHash("sha256").update(Buffer.from(rawBase64.trim(), "base64")).digest("hex").slice(0, 16);
 }
 
+/**
+ * The key this server has already trusted, kept in the owner's home. A key seen once is pinned: from then on
+ * a keychain that reads empty or holds another key is a refusal, never the compat door (an agent can delete
+ * or add a keychain item without a prompt, so "no key" must not mean "no check" once there was one).
+ * Clearing the pin is the owner's gesture: remove this file and restart the server.
+ */
+function pinPath(home: string): string {
+  return join(home, "person-key.pin");
+}
+
+export function readPinnedKey(home: string = topicsHome()): string | null {
+  try {
+    const raw = readFileSync(pinPath(home), "utf8").trim();
+    return toPublicKey(raw) ? raw : null;
+  } catch { return null; }
+}
+
+export function writePinnedKey(home: string, raw: string): void {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(pinPath(home), `${raw.trim()}\n`, { mode: 0o600 });
+}
+
 function fileStore(home: string): PublicKeyStore {
   const path = personKeyPath(home);
   return {

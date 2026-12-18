@@ -13,7 +13,7 @@
  *   - the server itself (`internalRequest`: the digest replies, the board's own calls);
  *   - a paired device of the owner (its cookie, not a screen, a node or a guest);
  *   - the app, with a valid signature;
- *   - anyone, while no key is registered (compat), unless
+ *   - anyone, while no key was ever registered (compat; once one was seen it is pinned and its loss refuses), unless
  *     `TOPICS_REQUIRE_PERSON_SIGNATURE=1`.
  *
  * Signature v2 covers method, path with query, the body's digest, a time and a
@@ -25,7 +25,7 @@ import { topicsHome } from "../services/daemon-state";
 import { isInternalRequest } from "./abort-cause";
 import { readSessionCookie } from "./device-auth";
 import { resolveIdentity } from "./identity";
-import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, toPublicKey } from "./person-key-store";
+import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, readPinnedKey, toPublicKey, writePinnedKey } from "./person-key-store";
 import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
@@ -96,7 +96,11 @@ async function decide(req: Request, db: Database | null | undefined, home: strin
   if (resolveRequestSigner(req, db, home).kind !== "human") return false;
   if (isInternalRequest(req) || isPairedOwnerDevice(req, db)) return true;
   const registered = await currentPersonKey(home);
-  if (!registered) return process.env.TOPICS_REQUIRE_PERSON_SIGNATURE !== "1";
+  // Fail closed once a key was trusted: an emptied or swapped keychain item is not the compat door.
+  const pinned = readPinnedKey(home);
+  if (!registered) return !pinned && process.env.TOPICS_REQUIRE_PERSON_SIGNATURE !== "1";
+  if (pinned && pinned !== registered.raw) return false;
+  if (!pinned) writePinnedKey(home, registered.raw);
   return signatureIsValid(req, registered.key, now);
 }
 
@@ -127,7 +131,7 @@ export type EnrollOutcome = { ok: true; replaced: boolean } | { ok: false; statu
 /** Registers the app's public key where the server has a door at all: first one wins, a change needs the current key's signature. */
 export async function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown): Promise<EnrollOutcome> {
   const store = personKeyStore(home);
-  if (!store.write) return { ok: false, status: 409, error: "on macOS the app registers its key in the system keychain" };
+  if (!store.write) return adoptKeychainKey(home, publicKey, replaceSignature);
   if (typeof publicKey !== "string" || !toPublicKey(publicKey)) return { ok: false, status: 400, error: "publicKey must be 32 raw bytes in base64" };
   const next = publicKey.trim();
   const current = await currentPersonKey(home);
@@ -139,7 +143,25 @@ export async function enrollPersonKey(home: string, publicKey: unknown, replaceS
   }
   try { store.write(next, !!current); } catch { return { ok: false, status: 409, error: "a key was registered a moment ago: retry" }; }
   observePersonKey(next);
+  writePinnedKey(home, next);
   return { ok: true, replaced: !!current };
+}
+
+/**
+ * macOS: the app registers in the keychain, the server never writes it. The one thing it accepts is the
+ * app asking to trust the key now in the keychain in place of the pinned one, proven by the pinned key's signature.
+ */
+async function adoptKeychainKey(home: string, publicKey: unknown, replaceSignature: unknown): Promise<EnrollOutcome> {
+  const refuse: EnrollOutcome = { ok: false, status: 409, error: "on macOS the app registers its key in the system keychain" };
+  const pinned = readPinnedKey(home);
+  const pinnedKey = pinned ? toPublicKey(pinned) : null;
+  if (!pinned || !pinnedKey || typeof publicKey !== "string" || typeof replaceSignature !== "string") return refuse;
+  const next = publicKey.trim();
+  const current = await currentPersonKey(home);
+  if (!current || current.raw !== next || next === pinned) return refuse;
+  if (!checkSignature(pinnedKey, `enroll\n${next}`, replaceSignature)) return { ok: false, status: 403, error: "replacing the trusted key needs a signature by the current one" };
+  writePinnedKey(home, next);
+  return { ok: true, replaced: true };
 }
 
 /** What the app may know about the registered key: whether there is one and its fingerprint, never the key. */

@@ -1196,7 +1196,7 @@ Off macOS the first public key registered wins, a different one needs the curren
 
 ### Requirement: PERSON-SIG-05 — On macOS the key lives in the Keychain, written by the app only
 
-On macOS the server SHALL only read the public key from the Keychain (cached 5 s); `POST /api/person-key` answers 409. A failing Keychain reads as no key (old mark rule); the app shows an alarm when the registered key is not its own.
+On macOS the server SHALL only read the public key from the Keychain (cached 5 s); `POST /api/person-key` answers 409. A failing Keychain reads as no key (old mark rule) only until a key was first seen: that key is pinned in the owner's home and from then on an empty or different Keychain item refuses (fail closed), cleared only by the owner removing the pin file; the app shows an alarm when the registered key is not its own.
 
 #### Scenario: Keychain read fails
 - **GIVEN** the keychain tool fails

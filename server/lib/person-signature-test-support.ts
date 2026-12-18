@@ -32,6 +32,7 @@ export async function enrollTestKey(key: TestKey = newKey()): Promise<TestKey> {
 
 export function clearTestKey(): void {
   rmSync(join(topicsHome(), "person-key.pub"), { force: true });
+  rmSync(join(topicsHome(), "person-key.pin"), { force: true });
 }
 
 export interface SignOptions { ts?: number; nonce?: string; signedMethod?: string; signedTarget?: string; signedBody?: string }
