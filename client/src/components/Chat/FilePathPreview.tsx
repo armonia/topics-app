@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
+import { Button } from '../../ui/primitives/Button';
 import { filesApi } from '../../lib/apiWorkspace';
 
 const PREVIEW_LINES = 12;
@@ -48,8 +49,8 @@ export function FilePathPreview({ path, children }: { path: string; children: Re
             {text === undefined ? tr('chat.filePreview.loading') : text === null ? tr('chat.filePreview.unavailable') : text}
           </pre>
           <span className="mt-1.5 flex gap-1.5">
-            <button type="button" data-testid="file-preview-open" onClick={act('open-file')} className="rounded border border-app-border px-2 py-0.5 text-app-text hover:bg-app-bg-tertiary coarse:min-h-11">{tr('chat.filePreview.open')}</button>
-            <button type="button" data-testid="file-preview-folder" onClick={act('reveal-in-explorer')} className="rounded border border-app-border px-2 py-0.5 text-app-text hover:bg-app-bg-tertiary coarse:min-h-11">{tr('chat.filePreview.folder')}</button>
+            <Button variant="outline" size="sm" testId="file-preview-open" onClick={act('open-file')}>{tr('chat.filePreview.open')}</Button>
+            <Button variant="outline" size="sm" testId="file-preview-folder" onClick={act('reveal-in-explorer')}>{tr('chat.filePreview.folder')}</Button>
           </span>
         </span>
       )}
