@@ -1,17 +1,36 @@
-//! Guard against tests talking to the real Topics server or reading the real keychain (card 9c0a9b9c).
-//! Active in unit tests (`cfg(test)`) and in integration tests, whose binaries live in a `deps` folder of the target dir.
+//! Keep the channels tests away from the installed service, its data and the Keychain.
 
-/// True when this process is a cargo test binary.
+use std::path::Path;
+
+/// True in unit tests, in integration test binaries (`deps` folder), and in a debug build launched by cargo:
+/// the CLI children an integration test spawns inherit cargo's `CARGO_PKG_NAME`, so they are guarded too.
 pub fn under_test() -> bool {
     cfg!(test)
+        || std::env::var("JARVIS_CHANNELS_TEST").as_deref() == Ok("1")
+        || (cfg!(debug_assertions) && std::env::var("CARGO_PKG_NAME").as_deref() == Ok(env!("CARGO_PKG_NAME")))
         || std::env::current_exe().ok().is_some_and(|p| p.parent().and_then(|d| d.file_name()).is_some_and(|n| n == "deps"))
+}
+
+pub(crate) fn check_data_path(path: &Path) -> Result<(), String> {
+    if under_test() {
+        let real = crate::service_home();
+        let resolved_real = real.canonicalize().unwrap_or_else(|_| real.clone());
+        let resolved_path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if path.starts_with(&real) || resolved_path.starts_with(resolved_real) {
+            return Err("GUARD: a test is using the real data folder. Set JARVIS_CHANNELS_HOME to a temp folder".into());
+        }
+    }
+    Ok(())
 }
 
 /// True when the URL points at the default local Topics address (the production port).
 pub fn is_prod_url(url: &str) -> bool {
-    let rest = url.split("://").nth(1).unwrap_or(url);
-    let host = rest.split('/').next().unwrap_or("");
-    matches!(host, "127.0.0.1:3333" | "localhost:3333" | "[::1]:3333" | "0.0.0.0:3333")
+    let Ok(uri) = url.parse::<ureq::http::Uri>() else { return false };
+    uri.port_u16() == Some(3333)
+        && uri.host().is_some_and(|host| {
+            host.trim_end_matches('.').eq_ignore_ascii_case("localhost")
+                || matches!(host, "127.0.0.1" | "[::1]" | "0.0.0.0")
+        })
 }
 
 /// Err with the guard message when a test is about to contact the production address.
@@ -33,14 +52,26 @@ mod tests {
         assert!(check_url("http://127.0.0.1:40123/x").is_ok());
     }
 
+    // @covers CHANNELS-04
     #[test]
     fn engine_call_without_engine_json_hits_the_guard() {
-        let home = std::env::temp_dir().join(format!("guard-{}", std::process::id()));
-        std::fs::create_dir_all(&home).unwrap();
-        let r = std::panic::catch_unwind(|| crate::engine::topics_base(&home));
-        let _ = std::fs::remove_dir_all(&home);
-        assert!(r.is_err(), "topics_base must not fall back to production");
-        let e = crate::engine::call(&crate::engine::http(1), "GET", "https://127.0.0.1:3333/api/x", None).unwrap_err();
-        assert!(e.contains("GUARD"), "{e}");
+        use std::{io::ErrorKind, net::TcpListener, time::Duration};
+
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        probe.set_nonblocking(true).unwrap();
+        let proxy = ureq::Proxy::new(&format!("http://{}", probe.local_addr().unwrap())).unwrap();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(Some(proxy))
+            .timeout_global(Some(Duration::from_secs(1)))
+            .build().into();
+        let home = crate::test_home().join("no-engine-config");
+
+        let base = crate::engine::topics_base_checked(&home);
+        let production = "https://127.0.0.1:3333";
+        let result = crate::engine::call(&agent, "GET", &format!("{production}/api/topics/streaming"), None);
+        let connection = probe.accept();
+        assert!(matches!(connection, Err(ref e) if e.kind() == ErrorKind::WouldBlock), "production request reached the probe: {result:?}");
+        assert!(base.unwrap_err().contains("GUARD: no engine.json"));
+        assert!(result.unwrap_err().contains("GUARD: test contacting the production Topics server"));
     }
 }
