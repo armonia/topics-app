@@ -278,17 +278,6 @@ function UserCard({ identity, commands, alarm, alarmText }: {
           }
           setOpen((v) => !v);
         }}
-        // THE RIGHT CLICK IS HANDLED (10/12: every object that opens has one):
-        // the card's own menu is the menu it opens, so a right click opens it
-        // too instead of the browser's.
-        onContextMenu={(e) => {
-          e.preventDefault();
-          if (!open) {
-            readDevices();
-            setRequest((r) => ({ level: null, n: r.n, focusN: r.focusN }));
-            setOpen(true);
-          }
-        }}
         onPointerEnter={prefetchProfileMenu}
         onFocus={prefetchProfileMenu}
         aria-haspopup="dialog"
