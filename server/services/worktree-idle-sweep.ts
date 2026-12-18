@@ -53,7 +53,7 @@
  * caller (`collectIdleFacts`); `runIdleSweep` applies it, asking the facts again
  * right before a removal.
  */
-import { spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { taskOfWorktree } from "./worktree-task-of";
@@ -62,6 +62,8 @@ import { join } from "node:path";
 import { isWorktreeJunk, realDirtPaths } from "./worktree-junk";
 import { directorySizeBytes, parseSlimSkip, slimWorktree, type SlimResult } from "./worktree-slim";
 import { findOwnIgnoredFile, type OwnIgnoredResult } from "../lib/own-ignored-file";
+import { defaultRunGit } from "./own-commits";
+import { OWNER_LOCK_PREFIX, lockOwned, lockedByTopics, readLockOffDisk, unlockOwned } from "./worktree-owner";
 
 const HOUR_MS = 3_600_000;
 
@@ -205,6 +207,16 @@ export interface WorktreeEntry {
 
 const GIT_TIMEOUT_MS = 30_000;
 
+/** The same question as `git`, asked without blocking the event loop of the server. */
+function gitAsync(cwd: string, args: string[]): Promise<{ out: string; code: number }> {
+  return new Promise((resolve) => {
+    execFile("git", ["--no-optional-locks", "-C", cwd, ...args], { encoding: "utf8", timeout: GIT_TIMEOUT_MS, maxBuffer: 64 << 20 }, (err, stdout) => {
+      const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : 1) : 0;
+      resolve({ out: String(stdout ?? "").trim(), code });
+    });
+  });
+}
+
 function git(cwd: string, args: string[]): { out: string; code: number } {
   const r = spawnSync("git", ["--no-optional-locks", "-C", cwd, ...args], {
     encoding: "utf8",
@@ -234,6 +246,25 @@ export function listWorktrees(repo: string): WorktreeEntry[] {
   });
 }
 
+/** `listWorktrees` without blocking the event loop. */
+export async function listWorktreesAsync(repo: string): Promise<WorktreeEntry[]> {
+  const r = await gitAsync(repo, ["worktree", "list", "--porcelain"]);
+  if (r.code !== 0) return [];
+  const blocks = r.out.split("\n\n").filter(Boolean);
+  const main = blocks[0]?.split("\n")[0]?.slice("worktree ".length) ?? repo;
+  return blocks.map((block, i) => {
+    const lines = block.split("\n");
+    const field = (key: string) => lines.find((l) => l === key || l.startsWith(`${key} `))?.slice(key.length + 1);
+    return {
+      path: field("worktree")!,
+      repo: main,
+      branch: field("branch")?.replace(/^refs\/heads\//, "") ?? null,
+      isMain: i === 0,
+      locked: lines.some((l) => l === "locked" || l.startsWith("locked ")),
+    };
+  });
+}
+
 /**
  * The paths every process has open, cwd included, read once per round. null when
  * lsof could not answer: then no worktree can be called unused. lsof exits 1 when
@@ -243,6 +274,84 @@ export function openPathsProbe(): string[] | null {
   const r = spawnSync("lsof", ["-w", "-Fn"], { encoding: "utf8", maxBuffer: 512 << 20, timeout: 120_000 });
   if (r.error || r.signal || !r.stdout) return null;
   return r.stdout.split("\n").filter((l) => l.startsWith("n/")).map((l) => l.slice(1));
+}
+
+/** The same question as `openPathsProbe`, without blocking the event loop of the server that asks it. */
+export function openPathsProbeAsync(bin = "lsof"): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    let out = "";
+    let settled = false;
+    const done = (v: string[] | null) => { if (!settled) { settled = true; resolve(v); } };
+    try {
+      const child = spawn(bin, ["-w", "-Fn"], { stdio: ["ignore", "pipe", "ignore"], timeout: 120_000 });
+      const timer = setTimeout(() => { child.kill(); done(null); }, 120_000);
+      child.stdout.on("data", (b: Buffer) => { out += b.toString("utf8"); });
+      child.on("error", () => { clearTimeout(timer); done(null); });
+      // lsof exits 1 with a good answer when it could not look into some process. A signal (killed,
+      // out of memory) or a worse code leaves a partial list that says nothing about the rest: "I do not know".
+      child.on("close", (code, signal) => {
+        clearTimeout(timer);
+        done(signal || (code !== 0 && code !== 1) || !out ? null : out.split("\n").filter((l) => l.startsWith("n/")).map((l) => l.slice(1)));
+      });
+    } catch {
+      done(null);
+    }
+  });
+}
+
+/** Pids whose working directory is inside one of the names (`lsof -d cwd`), or null when lsof could not say. */
+export function cwdPidsInsideAsync(names: readonly string[], bin = "lsof"): Promise<number[] | null> {
+  return new Promise((resolve) => {
+    let out = "";
+    let settled = false;
+    const done = (v: number[] | null) => { if (!settled) { settled = true; resolve(v); } };
+    try {
+      const child = spawn(bin, ["-w", "-d", "cwd", "-Fpn"], { stdio: ["ignore", "pipe", "ignore"], timeout: 120_000 });
+      const timer = setTimeout(() => { child.kill(); done(null); }, 120_000);
+      child.stdout.on("data", (b: Buffer) => { out += b.toString("utf8"); });
+      child.on("error", () => { clearTimeout(timer); done(null); });
+      child.on("close", (code, signal) => {
+        clearTimeout(timer);
+        if (signal || (code !== 0 && code !== 1)) return done(null);
+        const pids: number[] = [];
+        let pid = 0;
+        for (const l of out.split("\n")) {
+          if (l.startsWith("p")) pid = Number(l.slice(1));
+          else if (l.startsWith("n/") && pid > 0 && openInside([l.slice(1)], names)) pids.push(pid);
+        }
+        done([...new Set(pids)].filter((p) => p !== process.pid && p !== process.ppid));
+      });
+    } catch {
+      done(null);
+    }
+  });
+}
+
+/**
+ * Stops the processes working inside the folder: SIGTERM, then SIGKILL after a short wait, but only
+ * for the pids lsof still finds inside on a second look (a pid that ended may have been reused by
+ * an unrelated process meanwhile; an lsof that cannot say kills nothing more).
+ */
+export async function stopProcessesInside(
+  names: readonly string[],
+  opts: { find?: (names: readonly string[]) => Promise<number[] | null>; graceMs?: number } = {},
+): Promise<number[]> {
+  const find = opts.find ?? cwdPidsInsideAsync;
+  const pids = (await find(names)) ?? [];
+  const send = (targets: readonly number[], signal: NodeJS.Signals) => {
+    for (const p of targets) { try { process.kill(p, signal); } catch { /* already gone */ } }
+  };
+  if (pids.length === 0) return pids;
+  send(pids, "SIGTERM");
+  await new Promise((r) => setTimeout(r, opts.graceMs ?? 3000));
+  const still = new Set((await find(names)) ?? []);
+  send(pids.filter((p) => still.has(p)), "SIGKILL");
+  return pids;
+}
+
+/** Does any of the open paths sit inside one of the worktree's names? */
+export function openInside(openPaths: readonly string[], names: readonly string[]): boolean {
+  return openPaths.some((p) => names.some((w) => p === w || p.startsWith(`${w}/`)));
 }
 
 export interface FactsContext {
@@ -266,12 +375,12 @@ function mtimeMs(path: string): number {
   }
 }
 
-function isAncestor(cwd: string, a: string, b: string): boolean {
-  return git(cwd, ["merge-base", "--is-ancestor", a, b]).code === 0;
+async function isAncestor(cwd: string, a: string, b: string): Promise<boolean> {
+  return (await gitAsync(cwd, ["merge-base", "--is-ancestor", a, b])).code === 0;
 }
 
-function revParse(cwd: string, ref: string): string | null {
-  const r = git(cwd, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
+async function revParse(cwd: string, ref: string): Promise<string | null> {
+  const r = await gitAsync(cwd, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
   return r.code === 0 && r.out ? r.out : null;
 }
 
@@ -285,9 +394,9 @@ export async function collectIdleFacts(e: WorktreeEntry, ctx: FactsContext): Pro
   };
   if (e.isMain || e.locked || !base.exists) return base;
 
-  const gitDir = git(e.path, ["rev-parse", "--absolute-git-dir"]);
+  const gitDir = await gitAsync(e.path, ["rev-parse", "--absolute-git-dir"]);
   if (gitDir.code !== 0) return base;
-  const status = git(e.path, ["status", "--porcelain=v1", "--untracked-files=normal"]);
+  const status = await gitAsync(e.path, ["status", "--porcelain=v1", "--untracked-files=normal"]);
   if (status.code !== 0) return base;
   const lines = status.out.split("\n").filter(Boolean);
   const untracked = lines.some((l) => l.startsWith("?? ") && !isWorktreeJunk(l.slice(3).replace(/^"|"$/g, "")));
@@ -296,7 +405,7 @@ export async function collectIdleFacts(e: WorktreeEntry, ctx: FactsContext): Pro
   // Activity: the last commit, the reflog of HEAD (commit, checkout, reset, rebase) and
   // the files being worked on. Not the index (a read-only `git status` elsewhere can
   // rewrite it) nor the folder (slimming it would restart the clock).
-  const commitSec = Number(git(e.path, ["log", "-1", "--format=%ct", "HEAD"]).out);
+  const commitSec = Number((await gitAsync(e.path, ["log", "-1", "--format=%ct", "HEAD"])).out);
   const lastActivityMs = Math.max(
     Number.isFinite(commitSec) ? commitSec * 1000 : 0,
     mtimeMs(join(gitDir.out, "logs", "HEAD")),
@@ -305,19 +414,20 @@ export async function collectIdleFacts(e: WorktreeEntry, ctx: FactsContext): Pro
 
   // An unknown HEAD is a git error, never "in main": a detached worktree with a
   // commit of its own would otherwise go, and the commit with it.
-  const head = revParse(e.path, "HEAD");
+  const head = await revParse(e.path, "HEAD");
   if (head === null) return base;
-  const mains = ["refs/remotes/origin/main", "refs/heads/main"].filter((r) => revParse(e.path, r) !== null);
-  const inMain = mains.some((m) => isAncestor(e.path, head, m));
-  const originTip = e.branch ? revParse(e.path, `refs/remotes/origin/${e.branch}`) : null;
+  const mains: string[] = [];
+  for (const r of ["refs/remotes/origin/main", "refs/heads/main"]) if ((await revParse(e.path, r)) !== null) mains.push(r);
+  let inMain = false;
+  for (const m of mains) if (await isAncestor(e.path, head, m)) { inMain = true; break; }
+  const originTip = e.branch ? await revParse(e.path, `refs/remotes/origin/${e.branch}`) : null;
   const sameAsOrigin = originTip === head;
-  const onOrigin = sameAsOrigin || (originTip !== null && isAncestor(e.path, head, originTip));
+  const onOrigin = sameAsOrigin || (originTip !== null && (await isAncestor(e.path, head, originTip)));
   const unpublished = !inMain && !onOrigin && !(e.branch && ctx.landedByPr?.(e.branch, head, e.repo));
 
   let real = e.path;
   try { real = realpathSync(e.path); } catch { /* listed path only */ }
-  const inside = (p: string) => [e.path, real].some((w) => p === w || p.startsWith(`${w}/`));
-  const openProcess = ctx.openPaths === null ? null : ctx.openPaths.some(inside);
+  const openProcess = ctx.openPaths === null ? null : openInside(ctx.openPaths, [e.path, real]);
   const facts: IdleFacts = {
     ...base, gitOk: true, dirty, untracked, inMain, sameAsOrigin, unpublished, lastActivityMs,
     openProcess, activeCard: ctx.activeCardFor(e.path, e.branch),
@@ -350,6 +460,11 @@ export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsC
   } catch {
     return { activeCardFor: () => undefined, close: () => {} };
   }
+  return { activeCardFor: activeCardOver(db), close: () => db.close() };
+}
+
+/** `activeCardFor` over a database somebody else owns (the running server's). */
+export function activeCardOver(db: Pick<Database, "prepare">): FactsContext["activeCardFor"] {
   const active = (status: string | undefined, archived: unknown) => !!status && ACTIVE_CARD_STATUSES.has(status) && !archived;
   const activeCardFor = (path: string, branch: string | null): string | null | undefined => {
     try {
@@ -357,7 +472,7 @@ export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsC
       try { real = realpathSync(path); } catch { /* gone: the path as listed */ }
       const rows = db.prepare("SELECT id FROM worktrees WHERE abs_path IN (?, ?)").all(path, real) as Array<{ id: string }>;
       for (const r of rows) {
-        const t = taskOfWorktree(db, r.id);
+        const t = taskOfWorktree(db as Database, r.id);
         if (t.taskId && active(t.status, t.archived)) return t.taskId;
       }
       if (branch) {
@@ -373,7 +488,7 @@ export function activeCardLookup(dbPath: string | null): { activeCardFor: FactsC
       return undefined;
     }
   };
-  return { activeCardFor, close: () => db.close() };
+  return activeCardFor;
 }
 
 // ── The round ─────────────────────────────────────────────────────────────
@@ -413,7 +528,13 @@ export interface SweepDeps extends FactsContext {
    * The lsof asked again right before each removal (default `openPathsProbe`):
    * the round's first answer can be minutes old by then.
    */
-  probeOpenPaths?: () => readonly string[] | null;
+  probeOpenPaths?: () => readonly string[] | null | Promise<readonly string[] | null>;
+  /** Called once the folder is cleared for removal and before the last lsof: stops the processes working inside it (only the session-end reap sets it). */
+  stopInside?: (names: readonly string[]) => Promise<unknown>;
+  /** The session reap may lift Topics' own lock after checking that its owner is finished. */
+  unlockTopicsLocks?: boolean;
+  /** Last synchronous check before removing the checkout, after the process probe. */
+  beforeRemove?: (entry: WorktreeEntry) => boolean;
   /** Where the off switch is read: default `process.env` and `sweepReportDir()`. */
   env?: NodeJS.ProcessEnv;
   switchDir?: string;
@@ -423,7 +544,7 @@ export interface SweepDeps extends FactsContext {
 }
 
 function defaultRemove(e: WorktreeEntry): Promise<boolean> {
-  return Promise.resolve(git(e.repo, ["worktree", "remove", e.path]).code === 0);
+  return gitAsync(e.repo, ["worktree", "remove", e.path]).then((r) => r.code === 0);
 }
 
 function defaultSlim(path: string): Promise<SlimResult> {
@@ -480,8 +601,12 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
   }
 
   for (const e of entries) {
+    let restoreLock: string | null = null;
     try {
-      const d = decideIdle(await collectIdleFacts(e, deps), deps.now, deps.policy);
+      const lock = e.locked && deps.unlockTopicsLocks ? readLockOffDisk(e.path) : null;
+      const ownedLock = lock && lockedByTopics(lock) ? lock.lockReason : null;
+      const candidate = ownedLock ? { ...e, locked: false } : e;
+      const d = decideIdle(await collectIdleFacts(candidate, deps), deps.now, deps.policy);
       if (d.action === "flag") {
         report.flagged.push({ path: e.path, branch: e.branch });
         log(`flagged ${e.path}: commits not on origin and not in main`);
@@ -492,15 +617,31 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
         await doSlim(e);
       } else {
         if (!deps.apply) { report.removed.count++; report.removed.paths.push(e.path); continue; }
-        // Ask again right before, lsof included: a session may have walked in since the round started.
-        const again = decideIdle(await collectIdleFacts(e, { ...deps, openPaths: probeOpenPaths() }), deps.now, deps.policy);
+        // Ask again right before: the git facts first, and lsof LAST, so that nothing slow sits between
+        // the answer that clears the folder and the removal (a session may have walked in meanwhile).
+        const bytes = await directorySizeBytes(e.path);
+        const again = decideIdle(await collectIdleFacts(candidate, { ...deps, openPaths: [] }), deps.now, deps.policy);
         if (again.action !== "remove") {
           if (again.action === "skip") bump(report.skipped, again.reason);
           else if (again.action === "slim" && again.blocked) bump(report.removalBlocked, again.blocked);
           continue;
         }
-        const bytes = await directorySizeBytes(e.path);
+        let real = e.path;
+        try { real = realpathSync(e.path); } catch { /* listed path only */ }
+        if (deps.stopInside) await deps.stopInside([e.path, real]);
+        if (ownedLock) {
+          if (!(await unlockOwned(defaultRunGit, e.repo, e.path, (current) => current.lockReason === ownedLock))) {
+            bump(report.skipped, "locked");
+            continue;
+          }
+          restoreLock = ownedLock;
+        }
+        const fresh = await probeOpenPaths();
+        if (fresh === null) { bump(report.skipped, "process-probe-failed"); continue; }
+        if (openInside(fresh, [e.path, real])) { bump(report.skipped, "open-process"); continue; }
+        if (deps.beforeRemove && !deps.beforeRemove(e)) continue;
         if (await remove(e)) {
+          restoreLock = null;
           report.removed.count++;
           report.removed.bytes += bytes;
           report.removed.paths.push(e.path);
@@ -511,6 +652,11 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
       }
     } catch (err) {
       report.errors.push({ path: e.path, message: (err as Error)?.message ?? String(err) });
+    } finally {
+      if (restoreLock && existsSync(e.path)) {
+        const restored = await lockOwned(defaultRunGit, e.repo, e.path, restoreLock.slice(OWNER_LOCK_PREFIX.length)).catch(() => false);
+        if (!restored) report.errors.push({ path: e.path, message: "git worktree lock could not be restored" });
+      }
     }
   }
   report.freedBytes = report.removed.bytes + report.slimmed.bytes;

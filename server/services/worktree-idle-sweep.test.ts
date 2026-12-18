@@ -15,6 +15,7 @@ import {
   ACTIVE_CARD_STATUSES, DEFAULT_IDLE_POLICY, activeCardLookup, decideIdle, idleSweepOffReason, idlePolicyFrom, listWorktrees, openPathsProbe,
   resolveCargo, runIdleSweep, summarizeSweep, writeSweepReport, type IdleFacts, type SweepDeps, type SweepReport, type WorktreeEntry,
 } from "./worktree-idle-sweep";
+import { readLockOffDisk } from "./worktree-owner";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -367,6 +368,54 @@ describe("the question asked again right before a removal", () => {
     const { r, removed } = await stubbedRound([entry], { probeOpenPaths: () => null });
     expect(removed).toEqual([]);
     expect(r.skipped["process-probe-failed"]).toBe(1);
+  });
+});
+
+/** @covers WORKTREE-20 */
+describe("owned locks in a session reap", () => {
+  function lockedEntry(name: string, reason: string): WorktreeEntry {
+    const entry = publishedEntry(name);
+    git(repo, "worktree", "lock", "--reason", reason, entry.path);
+    return listWorktrees(repo).find((worktree) => worktree.path === entry.path)!;
+  }
+
+  it("allows a session reap to remove the worktree locked by Topics", async () => {
+    const entry = lockedEntry("owned-lock", "topics:owned-lock");
+    const idle = await stubbedRound([entry], { remove: undefined });
+    expect(idle.r.skipped.locked).toBe(1);
+    const reap = await stubbedRound([entry], { unlockTopicsLocks: true, remove: undefined });
+    expect(reap.r.removed.count).toBe(1);
+    expect(existsSync(entry.path)).toBe(false);
+    expect(git(repo, "branch", "--list", "topics/owned-lock")).toContain("topics/owned-lock");
+  });
+
+  it("keeps a lock taken outside Topics", async () => {
+    const entry = lockedEntry("foreign-lock", "manual lock");
+    const reap = await stubbedRound([entry], { unlockTopicsLocks: true, remove: undefined });
+    expect(reap.r.skipped.locked).toBe(1);
+    expect(readLockOffDisk(entry.path)?.lockReason).toBe("manual lock");
+  });
+
+  it("restores the lock when the final process probe cannot answer", async () => {
+    const entry = lockedEntry("unknown-lock", "topics:unknown-lock");
+    const reap = await stubbedRound([entry], {
+      unlockTopicsLocks: true, remove: undefined, probeOpenPaths: () => null,
+    });
+    expect(reap.r.skipped["process-probe-failed"]).toBe(1);
+    expect(readLockOffDisk(entry.path)?.lockReason).toBe("topics:unknown-lock");
+  });
+
+  it("restores the lock when git refuses removal", async () => {
+    const entry = lockedEntry("refused-lock", "topics:refused-lock");
+    const reap = await stubbedRound([entry], {
+      unlockTopicsLocks: true, remove: undefined,
+      probeOpenPaths: () => {
+        writeFileSync(join(entry.path, "README"), "dirty before removal\n");
+        return [];
+      },
+    });
+    expect(reap.r.errors).toEqual([{ path: entry.path, message: "git worktree remove refused" }]);
+    expect(readLockOffDisk(entry.path)?.lockReason).toBe("topics:refused-lock");
   });
 });
 

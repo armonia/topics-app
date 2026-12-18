@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 
 const SWEEP = "server/services/worktree-idle-sweep.ts";
 const SLIM = "server/services/worktree-slim.ts";
-const TESTS = ["server/services/worktree-idle-sweep.test.ts", "server/services/worktree-slim.test.ts"];
+const TESTS = ["server/services/worktree-idle-sweep.test.ts", "server/services/worktree-slim.test.ts", "server/services/worktree-session-reap.test.ts"];
 
 /** [name, file, line to switch off, the line that switches it off]. */
 const MUTATIONS: ReadonlyArray<readonly [string, string, string, string]> = [
@@ -28,10 +28,10 @@ const MUTATIONS: ReadonlyArray<readonly [string, string, string, string]> = [
   ["removes when the card database did not answer", SWEEP, "if (f.activeCard === undefined) return \"card-probe-failed\";", ""],
   ["removes when HEAD is not on origin", SWEEP, "if (!f.sameAsOrigin && !f.inMain) return \"not-on-origin\";", ""],
   ["any origin tip counts as the same commit", SWEEP, "const sameAsOrigin = originTip === head;", "const sameAsOrigin = originTip !== null;"],
-  ["HEAD in main does not count as published", SWEEP, "const inMain = mains.some((m) => isAncestor(e.path, head, m));", "const inMain = false;"],
-  ["an unknown HEAD reads as in main", SWEEP, "if (head === null) return base;\n  const mains = [", "const mains = ["],
-  ["an unknown HEAD reads as in main (the old rule)", SWEEP, "if (head === null) return base;\n  const mains = [\"refs/remotes/origin/main\", \"refs/heads/main\"].filter((r) => revParse(e.path, r) !== null);\n  const inMain = mains", "const mains = [\"refs/remotes/origin/main\", \"refs/heads/main\"].filter((r) => revParse(e.path, r) !== null);\n  const inMain = head === null || mains"],
-  ["removes on the round's old lsof answer", SWEEP, "{ ...deps, openPaths: probeOpenPaths() }", "deps"],
+  ["HEAD in main does not count as published", SWEEP, "for (const m of mains) if (await isAncestor(e.path, head, m)) { inMain = true; break; }", ""],
+  ["an unknown HEAD reads as clean", SWEEP, "if (head === null) return base;", ""],
+  ["an unknown HEAD reads as in main (the old rule)", SWEEP, "if (head === null) return base;", "if (head === null) return { ...base, gitOk: true, inMain: true };"],
+  ["removes without asking lsof again right before", SWEEP, "const fresh = await probeOpenPaths();", "const fresh: string[] = [];"],
   ["touches a worktree a process uses", SWEEP, "if (f.openProcess) return skip(\"open-process\");", ""],
   ["lsof silent reads as nobody inside", SWEEP, "if (f.openProcess === null) return skip(\"process-probe-failed\");", ""],
   ["touches unpublished commits", SWEEP, "if (f.unpublished) return { action: \"flag\", reason: \"unpublished-commits\" };", ""],
@@ -48,6 +48,9 @@ const MUTATIONS: ReadonlyArray<readonly [string, string, string, string]> = [
   ["the disabled file does not switch it off", SWEEP, "return existsSync(file) ? `${file} exists` : null;", "return null;"],
   ["node_modules is not freed", SLIM, "  \"node_modules\",\n", ""],
   [".next is not freed", SLIM, "  \".next\",\n", ""],
+  ["stops every process with a cwd, not only those inside", SWEEP, " && pid > 0 && openInside([l.slice(1)], names)", " && pid > 0"],
+  ["removes with --force", SWEEP, "[\"worktree\", \"remove\", e.path]", "[\"worktree\", \"remove\", \"--force\", e.path]"],
+  ["SIGKILL without looking again", SWEEP, "send(pids.filter((p) => still.has(p)), \"SIGKILL\");", "send(pids, \"SIGKILL\");"],
   ["test-results is not freed", SLIM, "  \"test-results\",\n", ""],
   ["playwright-report is not freed", SLIM, "  \"playwright-report\",\n", ""],
   ["dist is not freed", SLIM, "  [\"dist\", \"package.json\"],\n", ""],
