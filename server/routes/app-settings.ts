@@ -4,6 +4,7 @@ import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
 import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePermissionMode, resolveCodexApprovalMode, type AppSettings } from "../services/app-settings";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
+import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
@@ -35,15 +36,6 @@ import {
   clampInto,
 } from "../../shared/worktree-settings";
 
-/** Strictest first: a higher rank asks the agent for less. An unknown mode ranks loosest. */
-const CLAUDE_MODE_RANK = ["plan", "default", "acceptEdits", "auto", "bypassPermissions"];
-const CODEX_MODE_RANK = ["auto", "full-access"];
-
-function modeRank(order: string[], mode: string | undefined): number {
-  const i = mode ? order.indexOf(mode) : -1;
-  return i < 0 ? order.length : i;
-}
-
 /**
  * Does this patch move a guard on the agents toward less control, compared with
  * what is in force now (setting, else env, else the code default)? Clearing an
@@ -55,7 +47,7 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   if ("claudeCodePermissionMode" in patch) {
     const was = resolveClaudeCodePermissionMode(before) ?? DEFAULT_PERMISSION_MODE;
     const now = resolveClaudeCodePermissionMode(after) ?? DEFAULT_PERMISSION_MODE;
-    if (modeRank(CLAUDE_MODE_RANK, now) > modeRank(CLAUDE_MODE_RANK, was)) return true;
+    if (claudeModeLoosens(was, now)) return true;
   }
   if ("codexApprovalMode" in patch) {
     const was = resolveCodexApprovalMode(before) ?? "auto";
