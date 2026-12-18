@@ -76,6 +76,8 @@ export function createCardWeightMeter(deps: {
   now?: () => number;
   /** The peak of the card's pre-review checks in GB, or null when none ran (`cardMemPeakGB`). */
   checkPeakGB?: (taskId: string) => number | null;
+  /** The peak of the card's whole session in GB (`card-live-weight.ts`), or null when never read. */
+  livePeakGB?: (taskId: string) => number | null;
 } = {}) {
   const now = deps.now ?? Date.now;
   const idle: { gb: number; at: number }[] = [];
@@ -128,8 +130,13 @@ export function createCardWeightMeter(deps: {
       const card = running.get(taskId);
       if (!card) return;
       running.delete(taskId);
+      // The server tree cannot see a CLI session (it is not our child): its own
+      // measured peak, when read, is the vote too.
+      let live: number | null = null;
+      try { live = deps.livePeakGB?.(taskId) ?? null; } catch { /* unread: the tree alone */ }
+      const gb = Math.max(card.gb, live != null && Number.isFinite(live) ? live : 0);
       const list = (boards.get(card.projectId) ?? []).filter((c) => c.taskId !== taskId);
-      list.push({ taskId, gb: card.gb, at: now() });
+      list.push({ taskId, gb, at: now() });
       if (list.length > MEASURED_WEIGHT_KEPT) list.splice(0, list.length - MEASURED_WEIGHT_KEPT);
       boards.set(card.projectId, list);
     },

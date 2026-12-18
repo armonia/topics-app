@@ -1,16 +1,55 @@
-/** What one card holds on this machine right now, measured (not priced). */
+/** The live weight of the cards in flight, as `/api/usage/live-weights` serves it (`server/lib/card-live-weight.ts`). */
+
+/** The one unit base of every card weight: a GB is 1024 MB, from the kernel's KB to the chip. */
+export const MB_PER_GB = 1024;
+
+/** What a card weighs now and the most it weighed in its life. `null` = not measured, never zero. */
 export interface CardLiveWeight {
+  taskId: string;
+  memMB: number;
+  peakMB: number;
+  cpuPct: number | null;
+  peakCpuPct: number | null;
+  /** Bytes per second read plus written by its processes since the previous reading. */
+  diskBytesPerSec: number | null;
+  peakDiskBytesPerSec: number | null;
+  /** Memory of the card's pre-review check tree while one runs (it sits under the server, not under the session), in MB. */
+  checkMB?: number;
+  checkPeakMB?: number;
+  samples: number;
+  /** Epoch ms of the last reading. */
+  at: number;
+}
+
+/** What measuring costs the server, over the readings kept. */
+export interface SamplingCost {
+  samples: number;
+  /** Mean CPU time of one reading, in ms (the server's own CPU, user plus system). */
+  cpuMsPerSample: number | null;
+  /** That CPU over the interval between readings, as % of ONE core. */
+  coreSharePct: number | null;
+  /** The same, as % of the whole machine (all cores). */
+  machinePct: number | null;
+}
+
+/** GET /api/dispatch/live-weights: every card measured on the last beat, and what measuring costs. */
+export interface CardLiveWeightsAnswer {
+  cards: CardLiveWeight[];
+  cost: SamplingCost;
+  /** The sampling interval, in ms (the dispatcher's beat). */
+  intervalMs: number;
+}
+
+/** What one card's check tree holds on this machine right now, as the capacity reading carries it. */
+export interface CardMemWeight {
   taskId: string;
   /** Resident footprint of the card's process tree now, in MB. */
   memMB: number;
   /** Highest footprint seen on this card, in MB. */
   peakMB: number;
-  /** CPU of the tree in percent of one core, or null/absent when not measured (never zero for "unknown"). */
-  cpuPct?: number | null;
-  diskReadKBs?: number | null;
-  diskWriteKBs?: number | null;
 }
 
+/** The capacity reading as it travels: the memory of each measured card. */
 /** Checks waiting for a place and running, with the memory the waiting ones would take. */
 export interface CheckQueueWeight {
   waiting: number;
@@ -18,12 +57,7 @@ export interface CheckQueueWeight {
   waitingMemMB: number;
 }
 
-/** The capacity reading as it travels: the live weight of each measured card. */
 export interface WithCardWeights {
-  cardWeights?: CardLiveWeight[];
   checkQueue?: CheckQueueWeight;
-  /** What the per-card sampler itself spends per sample, in ms. */
-  samplerCostMs?: number;
-  /** Machine-wide network rate in KB/s (the kernel has no per-process counter), null when not measured. */
-  netKBs?: { rxKBs: number; txKBs: number } | null;
+  cardWeights?: CardMemWeight[];
 }
