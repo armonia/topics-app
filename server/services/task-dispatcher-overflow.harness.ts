@@ -136,6 +136,8 @@ export function harness(opts: {
   repoPath?: string;
   /** The Mac bridge's verdict (absent = bridge off, the default). */
   macBridge?: DispatcherDeps["macBridge"];
+  /** What the cloud answers on the project's repository refusal (absent = not wired). */
+  cloudRefusal?: DispatcherDeps["cloudRefusesProject"];
 } = {}) {
   const db = freshDb();
   const svc: TaskService = createTaskService(db);
@@ -223,6 +225,7 @@ export function harness(opts: {
     ...(opts.localCaps ? { localCapabilities: () => opts.localCaps! } : {}),
     ...(opts.repoPath ? { repoPathOfTask: () => opts.repoPath! } : {}),
     githubOriginOf: async () => opts.github ?? true,
+    ...(opts.cloudRefusal ? { cloudRefusesProject: opts.cloudRefusal } : {}),
     ...(opts.paceReason ? { cloudPaced: () => true, cloudPaceReason: () => opts.paceReason! } : {}),
     ...(opts.realCredit ? {} : { cloudCredit: () => opts.cloudCredit ?? true }),
     // Default `unknown`: the previous order, so a test asks for cloud-first explicitly.
