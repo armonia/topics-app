@@ -1,4 +1,4 @@
-/** @covers MACHINE-40 */
+/** @covers MACHINE-45 */
 import { describe, expect, test } from "bun:test";
 import { checkQueueSnapshot, checkRoute, localCheckThresholdGB, placeCheck } from "./heavy-check-queue";
 
