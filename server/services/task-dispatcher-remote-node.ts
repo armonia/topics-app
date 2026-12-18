@@ -251,6 +251,15 @@ export const NODE_BRANCH_GRACE_POLLS = 3;
 const NODE_RETRY_MINUTES = 5;
 /** The opening of the one note a card leaves when it leaves a blocked node (`deferForSilentNode`). */
 const NODE_LEFT_NOTE = "Tolta dal nodo bloccato";
+const CLOUD_PACE_LEFT_NOTE = "Tolta dal cloud sopra il ritmo";
+/** Minutes a card may wait on the cloud's pace brake before it leaves the cloud (`TOPICS_CLOUD_PACE_RELEASE_MINUTES`, 0 = at once). */
+function cloudPaceReleaseMs(): number {
+  const raw = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
+  const n = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;
+}
+/** When each card was first seen held by the pace on its machine; gone as soon as the hold is. */
+const paceSince = new Map<string, number>();
 /** "22:25": when a breaker closes, as the card's notes say it. */
 const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone: deviceTimeZone() });
 /** Longest wait for a node to archive one retired mirror: past it, the next round tries again. */
@@ -644,7 +653,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     }
     // Over the cloud's pace: the card waits in the queue, the reason on its chip. Urgent cards never get here.
     const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
+    if (!paceReason) paceSince.delete(task.id);
     if (paceReason) {
+      // Held on the pace for too long: the card loses the cloud and goes where there is room. The skip keeps
+      // the overflow from sending it back while the pace stays over (the pick itself also skips a paced cloud).
+      const since = paceSince.get(task.id) ?? Date.now();
+      paceSince.set(task.id, since);
+      if (Date.now() - since >= cloudPaceReleaseMs() &&
+        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte su un'altra macchina.`, undefined, machineId)) {
+        paceSince.delete(task.id);
+        return;
+      }
       // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
       deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000, paceReason);
       return;
