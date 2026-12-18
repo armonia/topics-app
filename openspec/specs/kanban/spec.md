@@ -4165,7 +4165,7 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 
 ### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
-Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
+Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (prima il trasporto, cioè il ramo su origin e la sua PR, poi la misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo. La ripresa SHALL rileggere tutto dalla riga della card, così che un secondo riavvio durante la ripresa la riprenda di nuovo invece di lasciarla ferma.
 
 #### Scenario: Il nodo è irraggiungibile al boot e poi torna
 - **GIVEN** una card con una corsa aperta su un nodo e un riavvio del server
@@ -4175,7 +4175,12 @@ Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo R
 #### Scenario: Riavvio durante la misura di una consegna già piantata
 - **GIVEN** una consegna del nodo piantata qui e la sua misura prima della review in corso
 - **WHEN** il server riparte
-- **THEN** la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+- **THEN** il ramo va su origin con la sua PR, la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Un secondo riavvio durante la ripresa
+- **GIVEN** una consegna del nodo piantata qui, ripresa al boot
+- **WHEN** il server riparte di nuovo durante il push o durante la misura
+- **THEN** al boot dopo la ripresa ricomincia dalla riga della card, la PR resta una sola e la card va in review senza nessuna corsa nuova
 
 ### Requirement: KANBAN-78 — Ciò che Topics lancia per un agente non passa mai davanti a chi usa la macchina
 

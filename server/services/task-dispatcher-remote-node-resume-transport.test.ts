@@ -12,8 +12,7 @@
  *
  * Its own file on the lane's shared bench (`task-dispatcher-remote-node-test-support.ts`).
  *
- * @covers KANBAN-76
- * @covers KANBAN-77
+ * @covers KANBAN-137
  */
 import { describe, it, expect } from "bun:test";
 import { report, harness, flush, dispatch } from "./task-dispatcher-remote-node-test-support";
@@ -23,13 +22,13 @@ const BRANCH = "topics/sapphire-peony";
 /** Origin as the measure and the publish see it: a branch set, the pull requests opened, and who waits for a push. */
 function fakeOrigin() {
   const branches = new Set<string>();
-  const prs = new Set<string>();
+  const pullRequests = new Set<string>();
   const waiting: Array<() => void> = [];
   return {
-    branches, prs,
+    branches, pullRequests,
     push(branch: string) {
       branches.add(branch);
-      prs.add(branch); // one PR per branch: a second publish finds it open
+      pullRequests.add(branch); // one PR per branch: a second publish finds it open
       for (const w of waiting.splice(0)) w();
     },
     whenPushed(): Promise<void> {
@@ -82,7 +81,7 @@ describe("ripristino al boot: una consegna di nodo a metà misura riprende il tr
 
   function expectDeliveredWithoutNewRun(s: ReturnType<typeof setup>) {
     expect(s.origin.branches.has(BRANCH)).toBe(true);
-    expect([...s.origin.prs]).toEqual([BRANCH]);
+    expect([...s.origin.pullRequests]).toEqual([BRANCH]);
     expect(s.measured()).toBe(1);
     expect(s.h.task().status).toBe("review");
     expect(s.h.calls.filter((c) => c === "create")).toHaveLength(1); // no new agent run
