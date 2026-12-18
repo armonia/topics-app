@@ -5,9 +5,21 @@
  * @covers KANBAN-NODE-PUSH-01
  */
 import { describe, it, expect } from "bun:test";
-import { TASK, MACHINE, harness, dispatch } from "./task-dispatcher-remote-node-test-support";
+import { TASK, MACHINE, delegatedPolicy, harness, dispatch } from "./task-dispatcher-remote-node-test-support";
 
 describe("ramo di consegna solo in locale", () => {
+  it("anche per una card delegata la spinta precede il brief", async () => {
+    const pushed: string[] = [];
+    const h = harness(
+      { ensureBranchOnOrigin: async ({ branch }) => { pushed.push(branch); return { ok: true as const }; } },
+      { delegatedPolicyForTask: () => delegatedPolicy() },
+    );
+    h.seed();
+    h.db.run("UPDATE tasks SET delivery_branch = 'topics/yielding-guild', delegated_start_capability_id = 'capability-confined' WHERE id = ?", [TASK]);
+    await dispatch(h);
+    expect(pushed).toEqual(["topics/yielding-guild"]);
+  });
+
   it("viene spinto su origin prima di affidare la card al nodo", async () => {
     const pushed: string[] = [];
     const h = harness({ ensureBranchOnOrigin: async ({ branch }) => { pushed.push(branch); return { ok: true as const }; } });

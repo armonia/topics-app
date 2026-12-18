@@ -236,7 +236,7 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   // implementation: a second copy here would be the one that forgets the stop.
   // The revocation is the machine's, and the stop it causes says so (card C9).
   const deleteDelegatedBoardTask = (projectId: string, taskId: string) => {
-    const url = new URL(`http://localhost/api/boards/${projectId}/tasks/${taskId}`);
+    const url = new URL(`http://localhost/api/boards/${projectId}/tasks/${taskId}?keepRemote=1`);
     const req = internalRequest(url, { method: "DELETE", headers: { [STOP_CAUSE_HEADER]: "superseded" } });
     return tasksRouter(req, url, url.pathname, "DELETE");
   };
