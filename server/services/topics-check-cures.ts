@@ -71,12 +71,14 @@ export function cureDepsOf(
   db: Database,
   svc: CureDeps["svc"] & { getBoardSettings(projectId: string): { dispatchModel?: string | null } },
   dispatcher: { reassignFromForbidden(task: Task, settings: { dispatchModel?: string | null }): boolean; emitTask(task: Task): void },
+  /** Free GB of the fullest worktree volume (`nodeWorktreeFreeGb`): the figure the dispatcher's floor reads. */
+  diskGB?: () => number | null,
 ): CureDeps {
   return {
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
-    resourceFloorActive: () => resourceFloorActiveNow(),
+    resourceFloorActive: () => resourceFloorActiveNow({ diskGB }),
   };
 }
 
