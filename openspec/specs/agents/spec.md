@@ -1362,6 +1362,8 @@ Rows written before this change carry no `byPerson` and no `tool-budget-resume` 
 
 ### Requirement: PERSONKEY-ALARM-01 — The signing-key alarm is read in full and stays until the key is resolved
 When the shell's verdict on the person's signing key is not `ok`, the app SHALL show a banner (not a toast) with the whole remedy text wrapped on as many lines as it needs, with no ellipsis, and no close button. The banner SHALL stay until the verdict becomes `ok` (after the "replace the key" action or a `person-key:changed` frame with a key).
+
+#### Scenario: Mismatch banner wraps and stays
 - **GIVEN** the registered key does not match the app's (`mismatch`), at 390 and 1440 px
 - **WHEN** the app loads
 - **THEN** the banner text has `scrollWidth <= clientWidth`, the banner offers only the replace action, and after it is pressed the banner is gone (`tests/e2e/person-key-alarm.spec.ts`)
