@@ -18,7 +18,7 @@
  * let the delivery through; CI still holds the line.
  */
 import { dirname, join } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 
@@ -47,7 +47,11 @@ async function defaultBase(worktreePath: string): Promise<string | null> {
 export function specFlowCli(): string | null {
   try {
     const pkg = Bun.resolveSync("@armonia-io/spec-flow/package.json", import.meta.dir);
-    const cli = join(dirname(pkg), "dist", "cli.mjs");
+    // The entry file comes from the package's own bin map, not a literal name.
+    const bin = (JSON.parse(readFileSync(pkg, "utf-8")) as { bin?: string | Record<string, string> }).bin;
+    const rel = typeof bin === "string" ? bin : bin ? Object.values(bin)[0] : undefined;
+    if (!rel) return null;
+    const cli = join(dirname(pkg), rel);
     return existsSync(cli) ? cli : null;
   } catch {
     return null;
