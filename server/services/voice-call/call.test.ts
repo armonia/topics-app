@@ -229,6 +229,27 @@ describe("call loop", () => {
     expect(w.has("risultato_a_gemini")).toBe(false);
   });
 
+  test("a phrase about a result goes through the grounding check, and the voice gets what the check returns", async () => {
+    const calls: { say: string; result: string }[] = [];
+    const ground: NonNullable<CallDeps["ground"]> = async (say, result) => {
+      calls.push({ say, result });
+      return { say: "Non lo so.", ms: 5, checked: true, changed: true };
+    };
+    const w = new World({ brain: true, quick: true, ground });
+    await jobRunning(w);
+    w.call.reply("Due mail importanti: il backup è fermo.");
+    w.main.emit({ type: "toolCall", id: "c2", name: "chiedi_a_jarvis", args: { frase: "e il backup?" } });
+    await w.flush();
+    w.thinks.at(-1)!.resolve({ ok: true, thought: { say: "Ci sto già lavorando io.", task: "", close: false } });
+    await w.advance(3000);
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.say).toBe("Ci sto già lavorando io.");
+    expect(calls[0]!.result).toContain("backup è fermo");
+    const said = JSON.stringify(w.main.toolResponses());
+    expect(said).toContain("Non lo so.");
+    expect(said).not.toContain("Ci sto già lavorando");
+  });
+
   test("a result in hand is still told when the brain's answer is about something else", async () => {
     const w = new World({ brain: true, quick: true });
     await jobRunning(w);

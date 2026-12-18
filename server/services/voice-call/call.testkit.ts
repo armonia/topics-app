@@ -52,6 +52,7 @@ export interface WorldOptions {
   speed?: number;
   handoff?: (task: string) => Promise<void>;
   previous?: PreviousCall | null;
+  ground?: CallDeps["ground"];
 }
 
 export class World {
@@ -90,6 +91,7 @@ export class World {
       toPeer: (c) => (this.chunks.push(c), true),
       log: (event, data) => this.log.push({ t: this.t, event, data }),
       spokenNow: "sabato 14/11/2026, 18:05",
+      ground: o.ground,
     };
     const spec: CallSpec = {
       id: "test",
