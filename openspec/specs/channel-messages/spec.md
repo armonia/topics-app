@@ -30,3 +30,24 @@ unavoidable, so no chunk has an unbalanced fence.
 - **GIVEN** a message over 2000 characters with a fenced block and a list
 - **WHEN** it is split for sending
 - **THEN** no list line is missing and every chunk has balanced fences
+
+### Requirement: CHANNELS-03 — A progress line says where the work stands, not the raw log
+
+A progress line of a running job SHALL tell the person waiting where the work
+stands. A new job of the same work (same turn, same agent, a relaunch, or the
+same group within 30 minutes) SHALL inherit the work's start, name and
+estimate, so the clock counts from the work and a higher estimate is told as
+revised. The step SHALL be a readable sentence: no file paths, ISO times, tool
+names or machine load; a provider quota that ran out SHALL be told as what
+stops the work and until when, in local time. Past the estimate the line SHALL
+say so once and then what the work is still doing.
+
+#### Scenario: a second agent continues the same work
+- **GIVEN** a job of a work already announced with a name and an estimate
+- **WHEN** a new job of the same work reaches its first progress line
+- **THEN** the line carries the work's name, the time since the work started and its estimate
+
+#### Scenario: a quota error is the last step
+- **GIVEN** a job whose last step is a provider usage-window error with an ISO reset time
+- **WHEN** its progress line is written
+- **THEN** the line says the work is stopped by the quota and when it resumes, in local time, with no ISO time
