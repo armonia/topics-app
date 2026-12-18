@@ -52,6 +52,7 @@ import type { StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";
 import { stopCauseFromSignal } from "../stop-reason";
 import { splitLongWindow, betaHeader, spiegaErrore } from "./long-window";
+import { contextManagementFor } from "./context-editing";
 import { thinkingConfigFor, DEFAULT_MAX_TOKENS } from "../../lib/native-parity";
 import { ROUTE_HOOKED_TOOLS, type LifecycleHookRunner } from "../../services/lifecycle-hooks";
 import { anthropicMessagesUrl, engineHoldUntil, engineJustGaveUp, workingDirectoryHeader } from "./base-url";
@@ -330,6 +331,8 @@ export function buildRoundRequest(opts: RoundRequestOptions): { body: Record<str
   if (thinking.output_config) body.output_config = thinking.output_config;
   const tools = opts.tools?.() ?? CODING_TOOLS;
   if (tools.length > 0) body.tools = tools;
+  // The API clears old tool results itself, leaving our prefix stable (see context-editing.ts).
+  body.context_management = contextManagementFor(opts.model);
 
   // I BREAKPOINT DI CACHE, e qui pesano più che altrove. Un turno d'agente non
   // è una chiamata: sono N giri che rimandano OGNI VOLTA gli schemi dei tool, il
@@ -363,7 +366,7 @@ function apiHeaders(token: string, longWindow: boolean, workspace?: string | nul
     "content-type": "application/json",
     authorization: `Bearer ${token}`,
     "anthropic-version": API_VERSION,
-    "anthropic-beta": betaHeader(longWindow),
+    "anthropic-beta": betaHeader(longWindow, true),
     "user-agent": claudeCliUserAgent(),
   };
 }

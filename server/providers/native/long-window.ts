@@ -28,6 +28,8 @@ const BETA_OAUTH = 'oauth-2025-04-20';
  */
 const BETA_1M = 'context-1m-2025-08-07';
 
+import { BETA_CONTEXT_MANAGEMENT } from './context-editing';
+
 export interface ModelloRichiesto {
   /** Il nome che va all'API: senza suffisso. */
   model: string;
@@ -55,8 +57,11 @@ export function splitLongWindow(id: string): ModelloRichiesto {
  * duplicati e l'ultimo vincerebbe in silenzio, cioè il modo peggiore di
  * perdere l'autorizzazione.
  */
-export function betaHeader(longWindow: boolean): string {
-  return longWindow ? `${BETA_OAUTH},${BETA_1M}` : BETA_OAUTH;
+export function betaHeader(longWindow: boolean, contextEditing = false): string {
+  const betas = [BETA_OAUTH];
+  if (longWindow) betas.push(BETA_1M);
+  if (contextEditing) betas.push(BETA_CONTEXT_MANAGEMENT);
+  return betas.join(",");
 }
 
 /**
