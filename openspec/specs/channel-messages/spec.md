@@ -46,6 +46,21 @@ minutes).
 - **WHEN** its regression test runs
 - **THEN** the test fails
 
+### Requirement: CHANNELS-04 — Tests never reach the production Topics server, the real data folder or the Keychain
+
+In a test build, `engine::call` SHALL refuse the default local Topics address
+(port 3333 on a loopback host) with a message starting with `GUARD:` before
+any connection is opened. Without `engine.json` the Topics base address SHALL
+be an error carrying `GUARD: no engine.json` instead of a silent fallback on
+127.0.0.1:3333. The data folder SHALL default to a fresh temporary folder and
+the installed service folder SHALL be refused; a `JC_SECRETS_DIR` outside the
+temporary folder SHALL be refused; the Keychain lookup SHALL be skipped.
+
+#### Scenario: a test calls the engine without engine.json
+- **GIVEN** a test data folder with no `engine.json` and Topics running on 3333
+- **WHEN** the test resolves the Topics base and calls the production address
+- **THEN** both fail with the guard message and a local probe receives no request
+
 ### Requirement: CHANNELS-PROGRESS-01 — A progress line says where the work stands, not the raw log
 
 A progress line of a running job SHALL tell the person waiting where the work
