@@ -45,7 +45,7 @@
  * working digit in the menu's tail and the tooltip's phrase.
  */
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { Gauge, Monitor, Smartphone, Stethoscope } from 'lucide-react';
+import { Gauge, Monitor, Smartphone } from 'lucide-react';
 import { usePresenceSummary } from '@/hooks/usePresenceSummary';
 import { presenceSummary } from '../../../../shared/presence-phrase';
 import { openPersonProfile } from '@/state/profileTarget';
@@ -66,7 +66,6 @@ import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
 import { useLoad } from '@/state/systemLoad';
 import { useLocale, useT } from '@/hooks/useT';
 import { highestSeverity, useSystemHealth } from '@/state/systemHealth';
-import { DANGER_TEXT } from '@/lib/popoverStyles';
 import { MOD } from '@/lib/shortcutLabel';
 import { FpsFigureChip, LoadFigureChips } from './UserBarFigures';
 import { useHubLive } from '@/state/hubLive';
@@ -306,12 +305,30 @@ function UserCard({ identity, commands, alarm, alarmText }: {
       >
         {/* THE FACE, and only when there is a person: a disc holding the
             initial of "This computer" would be a fake avatar. */}
-        <span data-testid="identity-glyph" className={`flex ${IDENTITY_GLYPH_BOX} flex-shrink-0 items-center justify-center`}>
+        <span data-testid="identity-glyph" className={`relative flex ${IDENTITY_GLYPH_BOX} flex-shrink-0 items-center justify-center`}>
           {who.personale
             ? (who.avatarUrl
                 ? <img src={who.avatarUrl} alt="" className="h-full w-full rounded-full object-cover" />
                 : <span className="flex h-full w-full items-center justify-center rounded-full bg-primary text-nano font-semibold leading-none text-white">{who.iniziali}</span>)
             : <DeviceIcon size={IDENTITY_GLYPH_INK} className="text-app-text-secondary" />}
+          {/* THE SYSTEM'S PROBLEMS, on the corner of the face: the badge of a
+              menu that holds something to fix, as on the phone's profile door.
+              On the corner and not in the row because the row is full at 248
+              (the three figures and the Mac mark): a pill there cut the first
+              name to one letter. Amber for warnings, red once one is an error,
+              the same tones as the «Sistema» entry it points to. */}
+          {problemCount > 0 && (
+            <span
+              data-testid="identity-system-problems"
+              data-severity={problemSeverity}
+              role="img"
+              aria-label={problemsTitle}
+              title={problemsTitle}
+              className={`absolute -right-1.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-nano font-semibold leading-none tabular-nums ring-1 ring-app-chrome ${problemSeverity === 'error' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-black'}`}
+            >
+              <span aria-hidden="true">{problemCount}</span>
+            </span>
+          )}
         </span>
         {/* THE FIRST NAME. The whole name is on the tooltip, on the accessible
             name and in the account block: what the card gives up is the half a
@@ -325,7 +342,7 @@ function UserCard({ identity, commands, alarm, alarmText }: {
             the load) and carries the alarm when the transport is down. */}
         <span
           data-testid="metrics-total"
-          className="ml-auto flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums"
+          className="ml-auto flex flex-shrink-0 items-center gap-1 text-app-text-secondary tabular-nums"
         >
           {hot && (
             <span data-testid="identity-hot-quota" className={`flex h-5 items-center gap-0.75 rounded-xs bg-amber-500/15 px-1.5 font-semibold ${SEGNALE_ATTESA}`}>
@@ -335,19 +352,6 @@ function UserCard({ identity, commands, alarm, alarmText }: {
           <LoadFigureChips load={load} />
           <FpsFigureChip />
         </span>
-        {problemCount > 0 && (
-          <span
-            data-testid="identity-system-problems"
-            data-severity={problemSeverity}
-            role="img"
-            aria-label={problemsTitle}
-            title={problemsTitle}
-            className={`flex h-5 flex-shrink-0 items-center gap-0.5 rounded-xs px-1 font-semibold tabular-nums ${problemSeverity === 'error' ? `bg-rose-500/15 ${DANGER_TEXT}` : `bg-amber-500/15 ${SEGNALE_ATTESA}`}`}
-          >
-            <Stethoscope size={11} aria-hidden="true" />
-            <span aria-hidden="true">{problemCount}</span>
-          </span>
-        )}
         {/* AGENTS AT WORK, as a pill. After the load numbers and before the
             dot, so a badge appearing does not shove the name or the digits:
             the row is `ml-auto` up to here and only the dot moves. Rendered
