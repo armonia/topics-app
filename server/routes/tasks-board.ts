@@ -1769,6 +1769,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // for a blocker that is not going anywhere (review feedback, 26/11).
           const takesChildrenDown = new URL(req.url).searchParams.get("withChildren") === "1";
           const cause = stopCauseOf(req, req.headers.get(STOP_CAUSE_HEADER));
+          const keepRemote = new URL(req.url).searchParams.get("keepRemote") === "1";
           try {
             svc.assertArchivable({ taskId, projectId, detachingOpenChildren: !takesChildrenDown });
           } catch (e) {
@@ -1823,9 +1824,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // origin branches too: nothing will ever land them, and nobody will
           // ever look at them again. No `landed` here - not one of these
           // branches is on its way into main, so every draft gets closed.
-          void sweepRemoteDelivery(projectId, taskId,
-            "Closed by the Topics board: the card was archived, this branch will not land.",
-            { extra: [deliveryBranch] })
+          // Not for a node archiving its OWN old run (`?keepRemote=1`): PR and branch are the origin card's (84514a12).
+          if (!keepRemote) void sweepRemoteDelivery(projectId, taskId, "Closed by the Topics board: the card was archived, this branch will not land.", { extra: [deliveryBranch] })
             .catch((err) => console.warn(`[land] remote cleanup after an archive failed for ${taskId}:`, err));
           // Le tab del task se ne vanno con lui: un task archiviato è fuori
           // dalla board e la sua evidenza durevole è l'anteprima, non la tab
