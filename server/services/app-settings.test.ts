@@ -17,25 +17,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { initDatabase, closeDatabase } from "../db";
 import { DEFAULT_AGENT_RUNTIME } from "../../shared/types";
-import {
-  getAppSettings,
-  updateAppSettings,
-  resolveAiProvider,
-  resolveClaudeModel,
-  resolveClaudeMaxTokens,
-  resolveCodexApprovalMode,
-  resolveClaudeCodeEnabled,
-  resolveAgentRuntime,
-  settingClaudeEffort,
-  resolveWorktreeRootSetting,
-  resolveWorktreeMaxPerProject,
-  resolveWorktreeDiskFloorGb,
-  resolveCargoTargetMode,
-  resolveGcForeign,
-  resolveWorktreeAbandonDays,
-  resolveTaskSubagentModel,
-  readAppSettings,
-} from "./app-settings";
+import { getAppSettings, updateAppSettings, resolveAiProvider, resolveClaudeModel, resolveClaudeMaxTokens, resolveCodexApprovalMode, resolveClaudeCodeEnabled, resolveAgentRuntime, settingClaudeEffort, resolveTaskSubagentModel, readAppSettings } from "./app-settings";
+import { resolveWorktreeRootSetting, resolveWorktreeMaxPerProject, resolveWorktreeDiskFloorGb, resolveCargoTargetMode, resolveGcForeign, resolveWorktreeAbandonDays } from "./app-settings-worktree";
 
 let tmpRoot: string;
 const ENV_KEYS = [

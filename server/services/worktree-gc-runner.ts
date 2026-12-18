@@ -40,7 +40,7 @@ import { headHoldsCommitsOffBranch, headStatusOfCheckout } from "./worktree-head
 
 export { taskIdleDays };
 import { defaultRunGit, type GitRunner } from "./own-commits";
-import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings";
+import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings-worktree";
 import { runRootPass, type RootPassDeps, type RootPassResult, type StoredWorktree } from "./worktree-gc-root-pass";
 import { capPass, foreignPass, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
 import { MIN_REMOVAL_AGE_MS, canonicalPath } from "./worktree-root-gc";

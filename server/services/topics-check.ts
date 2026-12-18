@@ -12,7 +12,7 @@
  * works.
  */
 import { waitOnPerson } from "../../shared/waits-on-person";
-import { resolveOwnerNames } from "./app-settings";
+import { resolveOwnerNames } from "./app-settings-worktree";
 import type { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { getAppSettings } from "./app-settings";

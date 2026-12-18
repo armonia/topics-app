@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 import { pastRootsFromRows } from "./worktree-root-ledger";
 import { topicsHome } from "./daemon-state";
-import { resolveWorktreeRootSetting } from "./app-settings";
+import { resolveWorktreeRootSetting } from "./app-settings-worktree";
 import { WORKTREE_ROOT_FOLDER } from "../../shared/worktree-settings";
 
 /**

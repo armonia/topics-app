@@ -17,6 +17,7 @@ import { zonedParts } from "./device-time-zone";
 import { compareVersions } from "../../shared/modelMergeKey";
 import type { MachineHealthSettings } from "./machine-health-settings";
 import { optionalHealthChecks } from "./machine-health-probes";
+import { DETAIL_MAX, clip, whyNoAnswer, type RunResult } from "./machine-security-text";
 import type { CheckMsg, AccessFacts, CheckKey, SecurityCheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
 
 /** Deadline of a probe. */
@@ -27,8 +28,6 @@ const MAC_LOG_TIMEOUT_MS = 20_000;
 export const PENDING_WARN_DAYS = 7;
 /** A Linux reboot-required flag older than this = warning (the patch is installed but not active). */
 const REBOOT_WARN_MS = 24 * 3_600_000;
-/** Maximum length of a check sentence (file contract). */
-export const DETAIL_MAX = 60;
 const DAY_MS = 86_400_000;
 /** Failed logins in 24 h above which even a key-only server deserves a warning. */
 const FAILED_LOGINS_WARN = 1000;
@@ -40,15 +39,6 @@ const WINDOWS_KB_WARN_DAYS = 45;
 const XPROTECT_WARN_DAYS = 30;
 /** Ports that must not be reachable from outside: databases, telnet, remote desktop. */
 const RISKY_PORTS = new Set([21, 23, 3389, 5900, 3306, 5432, 6379, 11211, 27017, 9200]);
-
-export interface RunResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-  timedOut: boolean;
-  /** The command does not exist on this machine. */
-  missing: boolean;
-}
 
 export type Runner = (argv: string[], timeoutMs?: number) => Promise<RunResult>;
 
@@ -70,13 +60,9 @@ export interface ProbeEnv {
   homeDir?: string;
 }
 
-const SEVERITY: Record<CheckStatus, number> = { ok: 0, info: 0, unknown: -1, warn: 1, problem: 2 };
+export { DETAIL_MAX, clip, whyNoAnswer, type RunResult };
 
-/** Cuts a sentence to the contract maximum, with an ellipsis. */
-export function clip(text: string, max = DETAIL_MAX): string {
-  const t = text.replace(/\s+/g, " ").trim();
-  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
-}
+const SEVERITY: Record<CheckStatus, number> = { ok: 0, info: 0, unknown: -1, warn: 1, problem: 2 };
 
 /**
  * The worst of the checks, with `info` not counting. An `unknown` does not stain
@@ -94,14 +80,6 @@ export function worstStatus(checks: ReadonlyArray<Pick<SecurityCheck, "status">>
   }
   if (!known) return "unknown";
   return worst >= 2 ? "problem" : worst === 1 ? "warn" : "ok";
-}
-
-/** Why a command gave no answer, in a sentence. */
-export function whyNoAnswer(r: RunResult): string {
-  if (r.missing) return "comando non disponibile";
-  if (r.timedOut) return "nessuna risposta in tempo";
-  if (/permission denied|not permitted|operation not permitted|must be root|need to be root|access is denied|accesso negato/i.test(r.stderr)) return "permessi insufficienti";
-  return "lettura non riuscita";
 }
 
 function ok(r: RunResult): boolean {

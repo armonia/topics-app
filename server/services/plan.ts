@@ -16,7 +16,7 @@ import { awaitsHuman } from "../../shared/workflow";
 import { isGroupingParent } from "../../shared/grouping-parent";
 import { waitOnPerson } from "../../shared/waits-on-person";
 import { readWorkflowRules } from "./board-workflow";
-import { resolveOwnerNames } from "./app-settings";
+import { resolveOwnerNames } from "./app-settings-worktree";
 import { findDuplicateGroups } from "../../shared/task-similarity";
 import {
   PLAN_SOURCE_KINDS,

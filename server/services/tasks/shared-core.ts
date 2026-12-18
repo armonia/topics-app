@@ -14,7 +14,7 @@ import { type WorkflowColumn, agentAskInThread } from "../../../shared/workflow"
 import { checkStage } from "../board-workflow";
 import { waitsLineAsk } from "../../../shared/waits-on-person";
 import { SYSTEM_ASK_CLASS, type AskClass } from "../../../shared/ask-class";
-import { resolveOwnerNames } from "../app-settings";
+import { resolveOwnerNames } from "../app-settings-worktree";
 import { UNASSIGNED_PROJECT_ID, AUTO_PROJECT_ID, TaskServiceError } from "./shared-constants";
 
 export type SharedCore = ReturnType<typeof createSharedCore>;

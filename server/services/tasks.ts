@@ -10,7 +10,7 @@ import { agentCardGaps } from "../../shared/agent-card-contract";
 
 import { WORKFLOW_COLUMNS } from "../../shared/workflow";
 import { parseAskClass } from "../../shared/ask-class";
-import { resolveOwnerNames } from "./app-settings";
+import { resolveOwnerNames } from "./app-settings-worktree";
 
 import { createTasksShared, STATUSES, UNASSIGNED_PROJECT_ID, AUTO_PROJECT_ID, commentAsksHuman, VALID_EFFORT, clampInt, TaskServiceError, GLOBAL_SETTINGS_KEY } from "./tasks/shared";
 export {

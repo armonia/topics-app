@@ -19,7 +19,7 @@ import { isPidAlive } from "../lib/pid-liveness";
 import { topicIdOfSubject } from "../../shared/attention";
 import { addToRecent, endFollow, followLog, followOf, pumpTail, startFollow } from "./processes-output";
 import { existsSync } from "fs";
-import { resolveCommandMaxMinutes } from "../services/app-settings";
+import { resolveCommandMaxMinutes } from "../services/app-settings-worktree";
 import { exitPathOf, loadProcessRegistry, logPathOf, pidStartTime, saveState, stderrPathOf, stdinPathOf, timeoutMarkPathOf } from "./processes-persist";
 import { broadcastScriptsUpdate, lastLineOf } from "./processes-snapshot";
 import { type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScripts, _broadcastCtx } from "./processes-state";

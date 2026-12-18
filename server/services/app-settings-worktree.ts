@@ -1,7 +1,7 @@
 /**
  * Resolvers of the worktree, owner-name, ask-class and command-cap settings,
- * split out of `app-settings.ts` to keep it readable. Re-exported from there,
- * so callers keep importing `./app-settings`.
+ * split out of `app-settings.ts` to keep it readable. Not re-exported from there:
+ * that would be an import cycle, so callers import this module directly.
  */
 import { getAppSettings } from "./app-settings";
 import { normalizeWorktreeRoot } from "../lib/worktree-root-setting";

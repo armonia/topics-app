@@ -7,7 +7,7 @@
  */
 import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
-import { resolveReservedAskClasses } from "../services/app-settings";
+import { resolveReservedAskClasses } from "../services/app-settings-worktree";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../types";

@@ -1,7 +1,7 @@
 /**
  * Request guards of the tasks routes: attachments, session resolution, review and fan-out gates.
  */
-import { resolveReservedAskClasses } from "../services/app-settings";
+import { resolveReservedAskClasses } from "../services/app-settings-worktree";
 import { existsSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { TASK_STATUSES, type TaskStatus } from "../../shared/board";

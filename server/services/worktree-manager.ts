@@ -56,7 +56,7 @@ import { copyWorktreeIncludes, readWorktreeProjectConfig, runWorktreeCommand, wo
 import { defaultRunGit } from "./own-commits";
 import { guardBranchDelete, worktreeHasUncommitted } from "./branch-custody";
 import { lockLiftRule, lockOwned, unlockOwned, writeOwnerMarker } from "./worktree-owner";
-import { resolveWorktreeAbandonDays } from "./app-settings";
+import { resolveWorktreeAbandonDays } from "./app-settings-worktree";
 
 export class WorktreeRefusalError extends Error {
   constructor(reason: string) {

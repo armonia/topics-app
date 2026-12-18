@@ -35,7 +35,7 @@
 import type { Database } from "bun:sqlite";
 import { waitOnPerson } from "../../shared/waits-on-person";
 import { readWorkflowRules } from "./board-workflow";
-import { resolveOwnerNames } from "./app-settings";
+import { resolveOwnerNames } from "./app-settings-worktree";
 import type { MachineAgentItem, MachineAgentState, MachineAgents } from "../../shared/machine-overview";
 import { isPlanWaitReason } from "../../shared/provider-hold";
 import { projectLabel } from "../../shared/project-label";
