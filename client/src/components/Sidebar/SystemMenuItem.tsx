@@ -16,7 +16,7 @@ import SYSTEM_ROW_IT from '../../lib/i18n-system-row-it';
 import SYSTEM_ROW_EN from '../../lib/i18n-system-row-en';
 import { highestSeverity, useSystemHealth } from '../../state/systemHealth';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
-import { menuRowClass } from './menuRow';
+import { MenuRowButton } from '../Shared/MenuRowButton';
 
 addCatalogue('it', SYSTEM_ROW_IT);
 addCatalogue('en', SYSTEM_ROW_EN);
@@ -27,17 +27,15 @@ export function SystemMenuItem({ onNavigate }: { onNavigate?: () => void }) {
   const count = problems?.length ?? 0;
   const severity = problems ? highestSeverity(problems) : null;
   return (
-    <button
-      type="button"
-      data-testid="menu-system-page"
+    // The menu's own row: same gap and padding as the levels around it, so
+    // the label starts on the same column (POPOVER_ITEM's gap is 2 px less).
+    <MenuRowButton
+      testId="menu-system-page"
       title={tr('system.rowTitle')}
       onClick={() => {
         onNavigate?.();
         window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'system-page' } }));
       }}
-      // The menu's own row: same gap and padding as the levels around it, so
-      // the label starts on the same column (POPOVER_ITEM's gap is 2px less).
-      className={menuRowClass(false)}
     >
       <Stethoscope size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate text-left">{tr('system.row')}</span>
@@ -51,6 +49,6 @@ export function SystemMenuItem({ onNavigate }: { onNavigate?: () => void }) {
           {tr('system.rowProblems', { n: count })}
         </span>
       )}
-    </button>
+    </MenuRowButton>
   );
 }

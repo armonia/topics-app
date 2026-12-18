@@ -110,7 +110,7 @@ export function FpsFigureChip() {
       title={figure.label}
       className={`flex flex-shrink-0 items-center gap-0.5 ${toneClass(figure.tone)}`}
     >
-      {/* THE CURVE GOES FIRST WHEN ROOM RUNS OUT (18/12): under 224px of
+      {/* THE CURVE GOES FIRST WHEN ROOM RUNS OUT (18/12): under 224 px of
           card content (the 248 column: 236 wide, 220 inside its padding) it
           steps aside, the value and its unit stay; from the 256 column (228
           inside) it is drawn.
@@ -122,7 +122,7 @@ export function FpsFigureChip() {
         height={SPARK_H}
         viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
         aria-hidden="true"
-        className="hidden flex-shrink-0 @min-[224px]:block"
+        className="hidden flex-shrink-0 @userbar-curve:block"
       >
         <line x1={0} y1={SPARK_H - 0.5} x2={SPARK_W} y2={SPARK_H - 0.5} stroke="currentColor" strokeWidth={1} opacity={0.3} />
         <polyline points={points} fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinejoin="round" strokeLinecap="round" opacity={0.85} />
@@ -130,7 +130,7 @@ export function FpsFigureChip() {
       <span aria-hidden="true">{figure.text}</span>
       {/* The unit, because a bare 60 beside two other numbers was the exact
           «what is this number» of the report. */}
-      <span aria-hidden="true" className="text-nano text-app-text-tertiary">fps</span>
+      <span aria-hidden="true" className="text-mini text-app-text-tertiary">fps</span>
     </span>
   );
 }
