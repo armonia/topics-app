@@ -6238,6 +6238,10 @@ no UI file, SHALL leave no trace.
 - **GIVEN** a touched `.tsx` and a touched `openspec/changes/<name>/` file in the same diff
 - **THEN** the proof SHALL be written inside that change's own folder
 
+#### Scenario: a merge of main does not lend another card's change
+- **GIVEN** a branch that merged main, which brought in `openspec/changes/<other>/` from another card
+- **THEN** only the files of the branch's own commits SHALL count, and the proof SHALL never be written inside `<other>/`; a change where the branch only wrote proof artifacts SHALL never count, so a proof already misplaced there goes to `_visual-proof-auto/` on the next round
+
 #### Scenario: no UI touched, no proof
 - **GIVEN** a diff with no file under the declared UI roots
 - **THEN** no `visual-proof.json` SHALL be written or modified
