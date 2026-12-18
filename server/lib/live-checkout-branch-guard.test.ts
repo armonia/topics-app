@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { buildClaudeArgs } from "../providers/claude/args";
 import { evaluateBranchChange, LIVE_CHECKOUT_GUARD_CMD } from "./live-checkout-branch-guard";
 
@@ -145,7 +146,7 @@ describe("live checkout branch guard", () => {
 
     it("scopes the native-engine entry point to the production checkout only", () => {
       const run = (dir: string, args: string[]) => {
-        const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8" });
+        const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8", env: gitEnv() });
         return r.status === 0 ? r.stdout : null;
       };
       expect(evaluateBranchChange({ command: "git read-tree --empty", cwd: live, onlyRoot: live }, run)).toContain("live checkout");
