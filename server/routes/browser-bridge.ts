@@ -43,7 +43,7 @@ import { findTopicIdByBrowserContextId } from "../boot/resolve-context-topic";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import type { BrowserService } from "../browser-service";
 import { dispatchBrowserToolCallByContext, resolveContextIdForTopic } from "../browser-tool-dispatcher";
-import { announceLoginDone, announceLoginRequest } from "./browser-login-request";
+import { announceLoginRequest, routeLoginDone } from "./browser-login-request";
 import { makeFocusPaneFlow } from "./browser-bridge-focus";
 import { makeOpenPaneFlow, type OpenPaneFlowOptions } from "./browser-open-pane-flow";
 import { maybeOpenPaneForPageOp } from "./browser-auto-open";
@@ -794,28 +794,7 @@ export function createBrowserBridgeRouter(
       }
     }
 
-    // POST /api/{topics/:id,sessions/:sessionKey}/browser/login-done
-    //
-    // request_login's wait ended (`reason`: the page left the login, or the 30
-    // minutes ran out). A login that popped its topic out is brought back to the
-    // main window (`browser:login-done`), and the topic may detach again on its
-    // next login. Body: { contextId, reason }.
-    {
-      const byTopic = matchRoute(pathname, "/api/topics/:id/browser/login-done");
-      const bySession = matchRoute(pathname, "/api/sessions/:sessionKey/browser/login-done");
-      if ((byTopic || bySession) && method === "POST") {
-        if (!tokenOk(req)) return json({ error: "unauthorized" }, 401);
-        const body = (await readJSON(req)) as { contextId?: unknown; reason?: unknown } | null;
-        if (typeof body?.contextId !== "string" || !body.contextId) return json({ error: "'contextId' (string) is required" }, 400);
-        const reason = body.reason === "timeout" ? "timeout" : "logged_in";
-        const reattach = announceLoginDone(
-          { broadcastToAll, getTopicBySessionKey },
-          { contextId: body.contextId, reason, topicId: byTopic?.id, sessionKey: bySession?.sessionKey },
-        );
-        return json({ ok: true, reattach });
-      }
-    }
-
-    return null;
+    // POST /api/{topics/:id,sessions/:sessionKey}/browser/login-done, last route: null when no match.
+    return routeLoginDone(req, pathname, method, { matchRoute, readJSON, json, tokenOk, broadcastToAll, getTopicBySessionKey });
   };
 }

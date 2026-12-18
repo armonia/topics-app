@@ -88,3 +88,39 @@ export function announceLoginDone(
   deps.broadcastToAll({ type: "browser:login-done", contextId: args.contextId, topicId, reason: args.reason });
   return true;
 }
+
+type LoginDoneRouteDeps = Pick<LoginDeps, "broadcastToAll" | "getTopicBySessionKey"> & {
+  matchRoute: (pathname: string, pattern: string) => Record<string, string> | null;
+  readJSON: (req: Request) => Promise<unknown>;
+  json: (data: unknown, status?: number) => Response;
+  tokenOk: (req: Request) => boolean;
+};
+
+/**
+ * POST /api/{topics/:id,sessions/:sessionKey}/browser/login-done
+ *
+ * request_login's wait ended (`reason`: the page left the login, or the 30
+ * minutes ran out). A login that popped its topic out is brought back to the
+ * main window (`browser:login-done`), and the topic may detach again on its
+ * next login. Body: { contextId, reason }. Returns null when the path is not
+ * this route, so the bridge router moves on. Lives here, not in
+ * browser-bridge.ts, to keep that router under the check:bloat line limit.
+ */
+export async function routeLoginDone(
+  req: Request,
+  pathname: string,
+  method: string,
+  deps: LoginDoneRouteDeps,
+): Promise<Response | null> {
+  const byTopic = deps.matchRoute(pathname, "/api/topics/:id/browser/login-done");
+  const bySession = deps.matchRoute(pathname, "/api/sessions/:sessionKey/browser/login-done");
+  if ((!byTopic && !bySession) || method !== "POST") return null;
+  if (!deps.tokenOk(req)) return deps.json({ error: "unauthorized" }, 401);
+  const body = (await deps.readJSON(req)) as { contextId?: unknown; reason?: unknown } | null;
+  if (typeof body?.contextId !== "string" || !body.contextId) return deps.json({ error: "'contextId' (string) is required" }, 400);
+  const reason = body.reason === "timeout" ? "timeout" : "logged_in";
+  const reattach = announceLoginDone(deps, {
+    contextId: body.contextId, reason, topicId: byTopic?.id, sessionKey: bySession?.sessionKey,
+  });
+  return deps.json({ ok: true, reattach });
+}
