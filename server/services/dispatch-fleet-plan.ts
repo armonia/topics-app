@@ -16,7 +16,7 @@
  */
 
 /** The kind of work a card does, which prices it until it has a measured peak. */
-export type WorkKind = "native" | "cli" | "heavy";
+export type CardWorkKind = "native" | "cli" | "heavy";
 
 /**
  * The price of each kind, in MB. CLI: the measured p90 of a card's check tree
@@ -24,7 +24,7 @@ export type WorkKind = "native" | "cli" | "heavy";
  * in the server process, so what remains is its tool calls, a fraction of a
  * gate run. Heavy: a card that takes the machine for builds or suites.
  */
-export const WORK_KIND_MB: Readonly<Record<WorkKind, number>> = { native: 1024, cli: 4096, heavy: 6144 };
+export const WORK_KIND_MB: Readonly<Record<CardWorkKind, number>> = { native: 1024, cli: 4096, heavy: 6144 };
 
 /**
  * How long a card the dispatcher placed waits on a machine with no room before
@@ -40,14 +40,14 @@ export const STEAL_SKIP_MS = 30 * 60_000;
 export const MIN_MEASURED_MB = 64;
 
 /** The predicted memory of a card, in MB: its measured peak when kept, else the price of its kind. */
-export function predictCardMb(card: { kind: WorkKind; measuredPeakMb?: number | null }): number {
+export function predictCardMb(card: { kind: CardWorkKind; measuredPeakMb?: number | null }): number {
   const measured = card.measuredPeakMb ?? null;
   if (measured !== null && Number.isFinite(measured) && measured >= MIN_MEASURED_MB) return Math.ceil(measured);
   return WORK_KIND_MB[card.kind];
 }
 
 /** The kind of a board card, from the fields the dispatcher already holds. */
-export function workKindOf(card: { dispatchWeight?: string | null; nativeEngine?: boolean }): WorkKind {
+export function workKindOf(card: { dispatchWeight?: string | null; nativeEngine?: boolean }): CardWorkKind {
   if (card.dispatchWeight === "heavy") return "heavy";
   return card.nativeEngine ? "native" : "cli";
 }
