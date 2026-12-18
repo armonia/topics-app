@@ -187,3 +187,6 @@ export function readCollapsedProjects(): Set<string> {
 export function writeCollapsedProjects(ids: ReadonlySet<string>): void {
   writeBoardPreference(BOARD_COLLAPSED_PROJECTS_STORAGE_KEY, JSON.stringify([...ids].sort()));
 }
+
+/** The origin chips row (LAYOUT-USAB-12): a sideways strip on a desktop, wrapped on a phone so «Hide» is never cut at the edge. */
+export const ORIGIN_FILTERS_ROW = 'flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1 scrollbar-none max-sm:flex-wrap max-sm:gap-y-1 max-sm:overflow-x-visible';
