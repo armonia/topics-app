@@ -204,6 +204,9 @@ const step = (doc: Doc, job: string, name: string) => doc.jobs[job]?.steps?.find
 
 const FULL_SHARDS = [1, 2, 3, 4, 5, 6, 7, 8];
 
+/** The merge group's `e2e (0)`: the specs the group's diff touches, out of the PR tier too. */
+export const TOUCHED_E2E_STEP = "E2E dei file toccati, anche fuori dal tier (merge group)";
+
 /** Every job of the e2e tier: none of them runs on a pull request, all of them in the merge group. */
 const E2E_TIER_JOBS = ["hcloud", "prepare-e2e", "e2e-lane", "client-bundle", "e2e", "living-doc"];
 
@@ -347,7 +350,19 @@ export function mergeGroupGaps(text: string): string[] {
     if (event === "push" && noMacLegs !== '["ubuntu-latest","macos-latest"]') gaps.push(`${event}: process-groups macOS follows the diff`);
     if (event === "merge_group" && noMacLegs !== '["ubuntu-latest"]') gaps.push(`${event}: process-groups macOS runs on a group with no macOS file`);
     const shards = matrix(doc, "e2e", c, "shard");
-    if (JSON.stringify(shards) !== JSON.stringify(FULL_SHARDS)) gaps.push(`${event}: e2e shards ${JSON.stringify(shards)}`);
+    // The merge group adds `e2e (0)`, the specs its diff touches (out of the tier too): a pull
+    // request ran them until 18/12/2026, and runs no e2e any more. A push to main needs none.
+    const wantShards = event === "merge_group" ? [0, ...FULL_SHARDS] : FULL_SHARDS;
+    if (JSON.stringify(shards) !== JSON.stringify(wantShards)) gaps.push(`${event}: e2e shards ${JSON.stringify(shards)}`);
+    const touchedAt = (shard: number) => walkSteps(doc, "e2e", { ...c, matrix: { shard } }).get(TOUCHED_E2E_STEP) ?? false;
+    if (event === "merge_group" && !touchedAt(0)) gaps.push(`${event}: e2e (0) does not run the touched specs`);
+    if (FULL_SHARDS.some(touchedAt)) gaps.push(`${event}: a tier shard runs the touched specs`);
+    if (event === "merge_group") {
+      const touched = step(doc, "e2e", TOUCHED_E2E_STEP) as (Step & { env?: Record<string, string> }) | undefined;
+      const diffsTheGroup = touched?.env?.GROUP_BASE === "${{ github.event.merge_group.base_sha }}" && /bun run check:e2e-touched --base="\$GROUP_BASE"/.test(touched?.run ?? "");
+      if (!diffsTheGroup) gaps.push(`${event}: the touched specs are not those of the group's diff`);
+      if ((touched as Record<string, unknown> | undefined)?.["continue-on-error"] !== undefined) gaps.push(`${event}: the touched specs cannot turn the group red`);
+    }
     // The whole tier: the plan of prepare-e2e reduces only on a pull request.
     const plan = step(doc, "prepare-e2e", "plan")?.run ?? "";
     // The shards read the plan of prepare-e2e, and the bundle of client-bundle.
@@ -487,9 +502,43 @@ describe("the merge queue runs the whole suite whatever the diff", () => {
   });
 
   it("mutation: the full e2e matrix cut on merge_group, red", () => {
-    const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]') }}", "|| '[1, 2]') }}");
+    const m = TEXT.replace("&& '[0, 1, 2, 3, 4, 5, 6, 7, 8]' ||", "&& '[0, 1, 2]' ||");
     expect(m).not.toBe(TEXT);
-    expect(mergeGroupGaps(m)).toContain("merge_group: e2e shards [1,2]");
+    expect(mergeGroupGaps(m)).toContain("merge_group: e2e shards [0,1,2]");
+  });
+
+  it("mutation: the full e2e matrix cut on push, red", () => {
+    const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]')) }}", "|| '[1, 2]')) }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("push: e2e shards [1,2]");
+  });
+
+  it("the merge group runs the specs its diff touches, in e2e (0) beside the shards", () => {
+    expect(mergeGroupGaps(TEXT).filter((g) => /touched|e2e \(0\)|e2e shards/.test(g))).toEqual([]);
+  });
+
+  it("mutation: no e2e (0) in the merge group (the touched specs left to the nightly), red", () => {
+    const m = TEXT.replace("&& '[0, 1, 2, 3, 4, 5, 6, 7, 8]' ||", "&& '[1, 2, 3, 4, 5, 6, 7, 8]' ||");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: e2e shards [1,2,3,4,5,6,7,8]");
+  });
+
+  it("mutation: the touched-specs step gone from the merge group, red", () => {
+    const m = TEXT.replace("matrix.shard == 0 && github.event_name == 'merge_group' }}", "matrix.shard == 0 && github.event_name == 'pull_request' }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: e2e (0) does not run the touched specs");
+  });
+
+  it("mutation: the touched specs run on every shard, red", () => {
+    const m = TEXT.replace("matrix.shard == 0 && github.event_name == 'merge_group' }}", "github.event_name == 'merge_group' }}");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: a tier shard runs the touched specs");
+  });
+
+  it("mutation: the touched specs diffed against main instead of the group's base, red", () => {
+    const m = TEXT.replace('bun run check:e2e-touched --base="$GROUP_BASE"', "bun run check:e2e-touched --base=origin/main");
+    expect(m).not.toBe(TEXT);
+    expect(mergeGroupGaps(m)).toContain("merge_group: the touched specs are not those of the group's diff");
   });
 
 
@@ -748,7 +797,7 @@ describe("merge_group and push are the same as on main", () => {
   });
 
   it("mutation: the e2e matrix cut on the queue, red", () => {
-    const m = TEXT.replace("|| '[1, 2, 3, 4, 5, 6, 7, 8]') }}", "|| '[1, 2, 3]') }}");
+    const m = TEXT.replace("&& '[0, 1, 2, 3, 4, 5, 6, 7, 8]' ||", "&& '[0, 1, 2, 3]' ||");
     expect(m).not.toBe(TEXT);
     expect(queueDrift(TEXT, m)).toContain("merge_group: e2e matrix differs");
   });

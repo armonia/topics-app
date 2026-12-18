@@ -1947,7 +1947,8 @@ jobs:
     uses: ./.github/workflows/hcloud-runner.yml
     with:
       mode: create
-      # The same list as the matrix of `e2e`: the map has one entry per job.
+      # The same list as the matrix of `e2e`: the map has one entry per job. The merge
+      # group's `e2e (0)` (touched specs) is not in the map and runs on ubuntu-24.04.
       shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
       pc_slots: 4
       # A merge group runs the whole suite like a push, and books the node like one.
@@ -2160,9 +2161,11 @@ jobs:
     # Two is nearly all the gain at a load the runner carries. The plan is cut
     # in 16 pieces and runner N takes pieces 2N-1 and 2N.
     #
-    # `e2e (0)` is the single no-op job of a run whose diff no shard reads (above).
-    # Until 18/12/2026 it was also the pull request's "E2E dei file toccati" job;
-    # the pull request runs no e2e any more. Its name keeps the `e2e (N)` shape:
+    # `e2e (0)` is the single no-op job of a run whose diff no shard reads (above),
+    # and in a merge group the job of "E2E dei file toccati": the specs the group's
+    # diff touches, out of the tier too, beside the eight shards. Until 18/12/2026
+    # it was a pull request's job; the pull request runs no e2e any more, and the
+    # push to main needs none (its tree passed the group). Its name keeps the `e2e (N)` shape:
     # the board's e2e row reads every job matching `^e2e( \(\d+\))?$`
     # (E2E_JOB in server/services/ci-evidence.ts).
     #
@@ -2194,7 +2197,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.e2e == 'false' && '[0]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+        shard: ${{ fromJSON(needs.changes.outputs.e2e == 'false' && '[0]' || (github.event_name == 'merge_group' && '[0, 1, 2, 3, 4, 5, 6, 7, 8]' || '[1, 2, 3, 4, 5, 6, 7, 8]')) }}
     steps:
       - name: Nothing the e2e shards read has changed
         if: ${{ needs.changes.outputs.e2e == 'false' }}
@@ -2466,6 +2469,26 @@ jobs:
         env:
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
           E2E_TIER: pr
+          E2E_STOP_TOKEN: ${{ github.token }}
+
+      # THE TIER IS NOT THE WHOLE SUITE: the specs out of it (`testIgnore` in the PR tier, the
+      # @nightly tag) run only in the nightly. Until 18/12/2026 this step ran on every pull
+      # request, in its `e2e (0)`; the pull request runs no e2e any more, so it moved HERE, to
+      # the merge group's `e2e (0)` (only that event has it in the matrix), or a change to one
+      # of those surfaces would reach main and be found red at night. The diff is the group's
+      # own: base_sha is main or the head of the group ahead, so it lists exactly the pull
+      # request(s) this group adds. Exit 2 (no merge base, nothing listed) is red, as it was.
+      # scripts/ci-pr-jobs.test.ts ("the merge group runs the specs its diff touches").
+      - name: E2E dei file toccati, anche fuori dal tier (merge group)
+        if: ${{ needs.changes.outputs.e2e != 'false' && matrix.shard == 0 && github.event_name == 'merge_group' }}
+        shell: bash scripts/e2e-stop-on-red.sh {0}
+        run: |
+          # The checkout is one commit deep: the base and the history down to it must be here.
+          git fetch --no-tags --unshallow origin "$GROUP_BASE" "$GITHUB_SHA" || git fetch --no-tags origin "$GROUP_BASE"
+          bun run check:e2e-touched --base="$GROUP_BASE"
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
           E2E_STOP_TOKEN: ${{ github.token }}
 
       # The JSON reports for the `living-doc` job, only on a push to main. Renamed
