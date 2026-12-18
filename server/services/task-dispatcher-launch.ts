@@ -196,8 +196,13 @@ export function createLaunch(ctx: DispatcherCtx) {
         // retains Auto, so retry cannot lose the effort half of the plan.
       }
 
-      if (pinFallbackNote) { try { deps.svc.addComment({ taskId, author: "system", content: pinFallbackNote }); } catch { /* the note never blocks the launch */ } }
       if (ctx.hold.deferHeldLaunch(task, chosenModel)) return;
+      // Saved after the deferral so a postponed launch never repeats it, and
+      // it names the model that really started.
+      if (pinFallbackNote) {
+        const started = chosenProvider && chosenModel ? taskModelValue(chosenProvider, chosenModel) : chosenModel ?? "automatico";
+        try { deps.svc.addComment({ taskId, author: "system", content: `${pinFallbackNote} Modello partito: ${started}.` }); } catch { /* the note never blocks the launch */ }
+      }
 
       if (!reuseTopicId && settings.useWorktree) {
         if (!deps.createWorktree || !resolved.projectStoreId) {
@@ -336,6 +341,9 @@ export function createLaunch(ctx: DispatcherCtx) {
       // quattro (misurato il 18/08 su `eef64e32`: tre dispatch, tre topic, e al
       // terzo la sessione aveva due messaggi).
       deps.svc.bindTopic({ taskId, topicId, freshSession: !reuseTopicId, ownChat: !reuseTopicId });
+      // The automatic pick is saved so a retry keeps its paired effort, but the
+      // next launch checks it against the catalog like any pin: when the model
+      // left it, the launch falls back to Auto again (pinnedModelMissing above).
       if (chosenModel && !reuseTopicId) {
         deps.svc.setModel({
           taskId,

@@ -5343,7 +5343,7 @@ describe("task-dispatcher: pinned model missing from the runtime catalog", () =>
     providers: [{ name: "claude-code", label: "Claude Code", status, models, requirements: [] }],
   } as unknown as Snap);
 
-  function pinnedHarness(state: { snapshot: Snap }) {
+  function pinnedHarness(state: { snapshot: Snap }, pickModel: () => string = () => "claude-sonnet-5-5") {
     const h = harness({
       // The real identity resolution, as the boot wires it.
       createTopic: (opts) => {
@@ -5353,7 +5353,7 @@ describe("task-dispatcher: pinned model missing from the runtime catalog", () =>
         return { topicId: "topic-pin", sessionKey: "topic:pin" };
       },
       pinnedModelMissing: (provider, model) => pinnedModelMissing(provider, model, state.snapshot),
-      pickAutoModel: async () => ({ model: "claude-sonnet-5-5", provider: "claude-code", effort: "medium" }),
+      pickAutoModel: async () => ({ model: pickModel(), provider: "claude-code", effort: "medium" }),
     });
     h.svc.updateBoardSettings(PID, { autoDispatch: true });
     return h;
@@ -5384,7 +5384,28 @@ describe("task-dispatcher: pinned model missing from the runtime catalog", () =>
     expect(h.task(task.id)?.dispatchState).not.toBe("blocked");
     expect(h.topicsCreated[0]?.model).toBe("claude-sonnet-5-5");
     expect(h.turns).toHaveLength(1);
-    expect(h.svc.get(task.id)?.comments.some(c => c.content.includes("claude-haiku-5-5") && c.content.includes("automatico"))).toBe(true);
+    expect(h.svc.get(task.id)?.comments.some(c => c.content.includes("claude-haiku-5-5") && c.content.includes("automatico") && c.content.includes("claude-sonnet-5-5"))).toBe(true);
+  });
+
+  it("(d) a model the automatic pick saved is checked like any pin: once it leaves the catalog the next launch falls back to Auto", async () => {
+    const state = { snapshot: snap("ready", ["claude-haiku-5-5", "claude-sonnet-5-5"]) };
+    let pick = "claude-haiku-5-5";
+    const h = pinnedHarness(state, () => pick);
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Auto" });
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated[0]?.model).toBe("claude-haiku-5-5");
+    expect(h.db.query("SELECT model FROM tasks WHERE id=?").get(task.id)).toEqual({ model: PIN });
+    // What the first launch saved is what the next launch reads as the card's model.
+    const saved = (h.db.query("SELECT model FROM tasks WHERE id=?").get(task.id) as { model: string }).model;
+    state.snapshot = snap("ready", ["claude-sonnet-5-5"]);
+    pick = "claude-sonnet-5-5";
+    const next = h.svc.create({ projectId: PID, status: "todo", text: "Auto again", model: saved });
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.task(next.id)?.dispatchState).not.toBe("blocked");
+    expect(h.topicsCreated[1]?.model).toBe("claude-sonnet-5-5");
+    expect(h.svc.get(next.id)?.comments.some(c => c.content.includes("claude-haiku-5-5") && c.content.includes("claude-sonnet-5-5"))).toBe(true);
   });
 
   it("(c) the pinned model is offered: nothing changes", async () => {
