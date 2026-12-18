@@ -1,7 +1,7 @@
 /** @covers CARD-EVIDENCE-01 */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fetchCardEvidence } from "./ci-card-evidence";
 
@@ -20,7 +20,7 @@ describe("fetchCardEvidence", () => {
       return { code: 0, out: "" };
     };
     const files = await fetchCardEvidence({ cwd: "/r", sha: "abc", outDir: join(out, "o"), run });
-    expect(files.map((f) => f.split("/").pop())).toEqual(["after-1440.png", "clip.webm"]);
+    expect(files.map((f) => basename(f))).toEqual(["after-1440.png", "clip.webm"]);
     expect(files.every(existsSync)).toBe(true);
     expect(calls[1]).toContain("card-evidence-*");
   });
@@ -39,7 +39,7 @@ describe("fetchCardEvidence", () => {
       return { code: 0, out: "" };
     };
     const files = await fetchCardEvidence({ cwd: "/r", sha: "abc", outDir: join(out, "o"), run });
-    expect(files.map((f) => f.split("/").pop())).toEqual(["shot.png", "after-375-shot.png"]);
+    expect(files.map((f) => basename(f))).toEqual(["shot.png", "after-375-shot.png"]);
   });
 
   test("no run or no artifact answers an empty list", async () => {
