@@ -14,6 +14,7 @@ import { existsSync, realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
+import { proveSshRm, rebuildableInWorktree, underAllowedFolder } from "./rm-guard-allow";
 
 /** True when the absolute path `abs` sits inside (or is) `dir`. */
 function insideDir(abs: string, dir: string): boolean {
@@ -176,30 +177,6 @@ function followsLast(target: string): boolean {
 function absoluteTarget(target: string, cwd: string | null): string | null {
   if (isAbsolute(target)) return resolve(target);
   return cwd ? resolve(cwd, target) : null;
-}
-
-/** Folders a build or install brings back, so removing one inside a worktree loses nothing. */
-const REBUILDABLE_DIRS: ReadonlySet<string> = new Set(["node_modules", ".next", "dist", "target", "test-results", "playwright-report"]);
-
-/** True when `abs` is a regenerable folder inside a copy (at least `<copy>/<dir>`) under the worktree root. */
-function rebuildableInWorktree(abs: string, root: string | undefined): boolean {
-  if (!root || !isAbsolute(root)) return false;
-  const rel = relative(resolve(root), abs);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
-  const parts = rel.split("/");
-  return parts.length >= 2 && REBUILDABLE_DIRS.has(parts[parts.length - 1]!);
-}
-
-/** True when `abs` sits strictly under one of the configured prefixes (never the prefix itself, never `/`). */
-function underAllowedFolder(abs: string, prefixes: readonly string[] | undefined): boolean {
-  for (const raw of prefixes ?? []) {
-    if (!isAbsolute(raw)) continue;
-    const prefix = resolve(raw);
-    if (prefix === "/") continue;
-    const rel = relative(prefix, abs);
-    if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return true;
-  }
-  return false;
 }
 
 function owned(path: string, scope?: TurnScope, includeCreated = true): boolean {
@@ -692,31 +669,6 @@ function proveRm(args: Word[], shell: ShellState): boolean {
   return targets > 0;
 }
 
-/**
- * `ssh [flags] host rm [-rRfvd] /abs/path...` where every path sits strictly under a configured
- * deletable prefix. The remote cwd is unknown, so only absolute literal paths count.
- */
-function proveSshRm(values: string[], scope?: TurnScope): boolean {
-  let i = 0;
-  while (i < values.length && /^-[46AaCqTtvx]+$/.test(values[i]!)) i++;
-  const host = values[i++];
-  if (!host || host.startsWith("-") || values[i++] !== "rm") return false;
-  let optionsOver = false;
-  let targets = 0;
-  for (; i < values.length; i++) {
-    const v = values[i]!;
-    if (!optionsOver && v === "--") { optionsOver = true; continue; }
-    if (!optionsOver && v.startsWith("-")) {
-      if (!/^-[rRfvd]+$/.test(v)) return false;
-      continue;
-    }
-    if (!isAbsolute(v) || v.split("/").includes("..") || /[\s*?[\]{}$`~]/.test(v)) return false;
-    if (!underAllowedFolder(resolve(v), scope?.deletableFolders)) return false;
-    targets++;
-  }
-  return targets > 0;
-}
-
 /** `git rm --cached` on literal paths: it drops index entries, never a file on disk. */
 function proveGitRm(values: string[]): boolean {
   let cached = false;
@@ -777,12 +729,9 @@ function proveCommand(command: Command, proof: Proof, cdCommits: boolean): boole
   }
   const values = args.map((w) => plainWord(w, proof.shell));
   if (!values.every((v): v is string => v !== null)) return false;
-  if (name === "ssh" && proveSshRm(values, proof.shell.scope)) {
-    proof.spans.push([command.pos, command.end]);
-    return true;
-  }
   if (NEUTRAL_COMMANDS.has(name)) return true;
   const cleared =
+    (name === "ssh" && proveSshRm(values, proof.shell.scope)) ||
     (name === "git" && values[0] === "rm" && proveGitRm(values.slice(1))) ||
     (name === "npm" && NPM_RM_VERBS.has(values[0] ?? "") && proveNpmRm(values.slice(1)));
   if (!cleared) return false;
