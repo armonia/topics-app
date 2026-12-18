@@ -117,16 +117,16 @@ export function currentFiveHour(
     fresh.push({ pct: r.fiveH.pct, t: r.fiveH.t, resetsAtMs, account: r.account });
   }
   if (!fresh.length) return null;
-  const fullest = (pool: typeof fresh) => pool.reduce((a, b) => (b.pct > a.pct || (b.pct === a.pct && b.t > a.t) ? b : a));
+  const highestReading = (pool: typeof fresh) => pool.reduce((a, b) => (b.pct > a.pct || (b.pct === a.pct && b.t > a.t) ? b : a));
   let best: (typeof fresh)[number];
   if (rotating) {
     const open = fresh.filter((f) => f.pct < FIVE_HOUR_SPENT_AT);
     best = open.length
       ? open.reduce((a, b) => (b.pct < a.pct || (b.pct === a.pct && b.t > a.t) ? b : a))
-      : fullest(fresh);
+      : highestReading(fresh);
   } else {
     const own = account ? fresh.filter((f) => f.account === account) : [];
-    best = fullest(own.length ? own : fresh);
+    best = highestReading(own.length ? own : fresh);
   }
   return { utilization: best.pct, resetsAtMs: best.resetsAtMs, observedAtMs: best.t * 1000, account: best.account };
 }
