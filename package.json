@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.150",
+  "version": "2.5.151",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -72,7 +72,7 @@
     "check:comment-language": "bun run scripts/check-comment-language.ts",
     "check:safe-area-source": "bun run scripts/check-safe-area-source.ts",
     "check:identifier-language": "bun run scripts/check-identifier-language.ts",
-    "check:names": "npx -y @armonia-io/spec-flow@0.13.0 check-names --base origin/main",
+    "check:names": "npx -y @armonia-io/spec-flow@0.13.1 check-names --base origin/main",
     "check:eslint-disable": "bun run scripts/check-eslint-disable.ts",
     "check:test-skips": "bun run scripts/check-test-skips.ts",
     "check:sleeps": "bun run scripts/check-e2e-sleeps.ts",
@@ -194,11 +194,12 @@
     "imapflow": "2.12.2",
     "node-pty": "^1.0.0",
     "playwright-core": "^1.59.1",
+    "unbash": "4.0.10",
     "web-push": "^3.6.7",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@armonia-io/spec-flow": "0.13.0",
+    "@armonia-io/spec-flow": "0.13.1",
     "@hughescr/stryker-bun-runner": "1.6.0",
     "@playwright/test": "^1.58.2",
     "@stryker-mutator/core": "10.1.1",
