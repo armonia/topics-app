@@ -35,7 +35,7 @@ import { existsSync, readFileSync, writeFileSync } from "fs";
 import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } from "./task-automerge-gates";
 import { worktreeHasNoGit, worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
-import { findAttributionViolations } from "./land-attribution-gate";
+import { findOrResignViolations } from "./land-attribution-gate";
 import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
@@ -1896,9 +1896,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
 
         // Attribution gate (LAND-13): the commits this card would publish must
         // not credit an assistant nor carry a foreign author.
-        const violations = await findAttributionViolations(
-          repoPath, `${base}..${branch}`, others.map((o) => (o.startsWith("refs/") ? o : `refs/heads/${o}`)), runGit,
-        );
+        const attributionExclude = others.map((o) => (o.startsWith("refs/") ? o : `refs/heads/${o}`));
+        const fixed = await findOrResignViolations(repoPath, branch, base, attributionExclude, runGit);
+        const violations = fixed.violations;
+        if (fixed.newTip && pinnedSha) pinnedSha = fixed.newTip;
         if (violations === null) {
           return {
             status: "skipped", code: "unisolable",

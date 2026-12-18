@@ -85,6 +85,8 @@ beforeEach(() => {
   db = new Database(":memory:");
   db.run(`CREATE TABLE terminal_sessions (id TEXT PRIMARY KEY, cwd TEXT NOT NULL)`);
   db.run(`CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT)`);
+  // The topic source is read in SQL (`topicProjectPathsOf`), as on the server.
+  db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, project_path TEXT)`);
 
   topicPaths = [];
   const ctx = {
@@ -149,6 +151,7 @@ describe("GET /api/projects/icon — il cancello", () => {
     expect((await icon(fromTerminal))!.status).toBe(403);
 
     topicPaths.push(daTopic);
+    db.run("INSERT INTO topics (id, project_path) VALUES (?, ?)", ["t-da-topic", daTopic]);
     db.run("INSERT INTO terminal_sessions (id, cwd) VALUES (?, ?)", ["s1", fromTerminal]);
 
     expect((await icon(daTopic))!.status).toBe(200);

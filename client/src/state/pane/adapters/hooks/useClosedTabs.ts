@@ -74,7 +74,7 @@ export function useClosedTabs() {
     return projectRecord(top);
   }, []);
 
-  const removeClosedTab = useCallback((recordId: string) => {
+  const removeClosedTab = useCallback((recordId: string, opts?: { archive?: boolean }) => {
     // Cancel any pending terminal cleanup BEFORE dispatching — cleanupTimers
     // are module-level (pitfall #4) so the reducer can't reach them. If the
     // record doesn't have a terminal or no timer is pending, this is a
@@ -85,7 +85,7 @@ export function useClosedTabs() {
     if (rec?.pane.type === 'terminal') cancelTerminalCleanup(recordId);
     usePaneStore
       .getState()
-      .dispatch({ type: 'CLEAR_CLOSED_RECORD', payload: { id: recordId } });
+      .dispatch({ type: 'CLEAR_CLOSED_RECORD', payload: { id: recordId, ...(opts?.archive ? { archive: true } : {}) } });
   }, []);
 
   const clearClosedTabs = useCallback(() => {

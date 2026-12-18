@@ -121,7 +121,7 @@ export function createTopicsRouter(
 ): RouteHandler {
   const {
     broadcastToAll,
-    loadTopics, saveSingleTopic,
+    loadTopics, countTopics, topicIdsInProject, saveSingleTopic,
     getTopicById, getTopicBySessionKey,
     loadUnread,
     loadLocalMessages, loadThreadWindow, hydrateMessageBodies, saveLocalMessages, appendLocalMessage,
@@ -407,6 +407,12 @@ export function createTopicsRouter(
    * payload, re-sent on every WS reconnect and re-serialised whole into
    * localStorage, for text no list draws. `GET /api/topics/:id` serves them for
    * the one topic that is being looked at, archived or not.
+   *
+   * The topics come from `loadTopics({ listShape: true })`, which already left
+   * both out in the SQL and set `hasSystemPrompt` from the row header. A plain
+   * `loadTopics()` topic carries a LAZY prompt: destructuring it here read the
+   * prompt back, one query per row - 2,970 of them for the archive half, on
+   * the loop. Here only the side questions are dropped.
    */
   function listShape(topics: Record<string, Topic>): Record<string, Topic> {
     const out: Record<string, Topic> = {};
@@ -477,9 +483,9 @@ export function createTopicsRouter(
       // Gate: tests/integration/topics-list-weight.test.ts.
       const wantArchived = url.searchParams.get("archived");
       if (wantArchived === "1" || wantArchived === "true") {
-        return json({ topics: listShape(loadTopics({ archived: true }).topics) });
+        return json({ topics: listShape(loadTopics({ archived: true, listShape: true }).topics) });
       }
-      const liveTopics = loadTopics({ archived: false }).topics;
+      const liveTopics = loadTopics({ archived: false, listShape: true }).topics;
       const workspaceProjects = getWorkspaceProjects();
       const known = new Set<string>(workspaceProjects);
       const topicPaths: string[] = [];
@@ -644,7 +650,10 @@ export function createTopicsRouter(
       const body = await readJSON(req);
       // typeof guard: slugify() calls .toLowerCase() and would 500 on a non-string name.
       if (!body || typeof body.name !== "string" || !body.name) return json({ error: "name (string) required" }, 400);
-      const data = loadTopics();
+      // A COUNT, not `loadTopics()`: the new topic needs only how many there
+      // are, and building every one of them (archive included, with its
+      // relations) to count them was the cost of creating a chat.
+      const topicCount = countTopics();
       const id = crypto.randomUUID();
       const slug = slugify(body.name);
       const parentId = body.parentId || null;
@@ -654,7 +663,7 @@ export function createTopicsRouter(
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
         archived: false, systemPrompt: body.systemPrompt || "",
         contextFiles: [], pinnedMessages: [],
-        sortOrder: Object.keys(data.topics).length,
+        sortOrder: topicCount,
         provider: body.provider || null,
       };
       // One-call create: model and effort are accepted here with the same rules
@@ -703,7 +712,6 @@ export function createTopicsRouter(
       // chat created in a project stays tab-driven (TOPIC-09), and board card
       // sessions and sub-agents are created elsewhere and stay unlisted.
       if (topic.projectPath && (initialMessage || body.listed === true)) topic.listed = true;
-      data.topics[id] = topic;
       topic.sessionKey = "topic:" + id.slice(0, 8);
       saveSingleTopic(topic);
       broadcastToAll({ type: "topic:created", topic });
@@ -871,7 +879,7 @@ export function createTopicsRouter(
         // history. All-or-nothing so a half-adopted topic never appears.
         const nowIso = new Date().toISOString();
         const topic = ctx.db.transaction((): Topic => {
-          const data = loadTopics();
+          const topicCount = countTopics();
           const t: Topic = {
             id, name, slug: slugify(name), parentId: null, links: [],
             sessionKey,
@@ -879,7 +887,7 @@ export function createTopicsRouter(
             createdAt: nowIso, updatedAt: nowIso,
             archived: false, systemPrompt: "",
             contextFiles: [], pinnedMessages: [],
-            sortOrder: Object.keys(data.topics).length,
+            sortOrder: topicCount,
             provider: "claude-code",
             // THE SAME CONVERSATION, NOT A COPY OF IT. With the switch at its
             // chat default (ON) the turn went to Topics' own engine, which
@@ -945,11 +953,15 @@ export function createTopicsRouter(
         return json({ error: "projectPath and archived (boolean) required" }, 400);
       }
       const { projectPath, archived } = body;
-      const data = loadTopics();
+      // Only the project's topics, on `idx_topics_project_path`: the whole
+      // table was built (archive included, relations included) to keep these.
+      const projectTopicIds = typeof projectPath === "string" ? topicIdsInProject(projectPath) : [];
       const unread: UnreadData = {};
       const updatedTopics: Topic[] = [];
       const now = new Date().toISOString();
-      for (const topic of Object.values(data.topics)) {
+      for (const id of projectTopicIds) {
+        const topic = getTopicById(id);
+        if (!topic) continue;
         // A globally registered coordinator stays durable even if a manual DB
         // corruption gave it a matching project path. Bulk archive is project
         // lifecycle control, not a path around the coordinator invariant.

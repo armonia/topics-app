@@ -38,6 +38,7 @@ import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpe
 import { goToApp } from "./helpers";
 import { openPerfPanel } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
+import { strainedMacAnswers } from "./helpers/strained-mac";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -172,6 +173,10 @@ test.describe("the machine's processes", () => {
     // hub's memory history is the pressure, named in the section's head instead.
     await expect(pane.getByTestId("machine-processes-mac").getByTestId("machine-gauge-history")).toHaveCount(2);
     await expect(pane.getByTestId("machine-processes-mac")).toContainText("tranquillo · pressione della memoria 62%");
+    // The pressure has its own bar like the other gauges, under the same colour scale (62% is below the 70% amber step).
+    await expect(pane.getByTestId("machine-gauge-pressure")).toContainText("62%");
+    await expect(pane.getByTestId("machine-gauge-pressure").locator("[data-level]")).toHaveAttribute("data-level", "ok");
+    await page.screenshot({ path: testInfo.outputPath("vero-processi-macchina-1440.png") });
     await expect(pane.getByTestId("machine-processes-pc").getByTestId("machine-gauge-history")).toHaveCount(4);
     await expect(pane.getByTestId("machine-processes-mac").getByTestId("machine-gauge-history").first()).toHaveAttribute("aria-label", /Ultime 24 ore, picco \d+%/);
 
@@ -265,6 +270,37 @@ test.describe("the machine's processes", () => {
     await expect(page.getByTestId(PANE)).toBeVisible({ timeout: 20_000 });
   });
 
+
+  test("strained Mac: all seven gauges under the threshold colours, at desktop and phone width", async ({ page, request }, testInfo) => {
+    hub!.answersOverride = strainedMacAnswers();
+    try {
+      for (const [width, height, name] of [[1440, 900, "1440"], [375, 812, "375"]] as const) {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await goToApp(page);
+        // The same event the menu row sends: the phone's sheet has no stable row to click.
+        await expect.poll(() => page.evaluate(() => {
+          window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "processes" } }));
+          return document.querySelector('[data-testid="machine-processes"]') !== null;
+        }), { timeout: 20_000 }).toBe(true);
+        const mac = page.getByTestId("machine-processes-mac");
+        await expect(mac.getByTestId("machine-gauge-pressure")).toContainText("74%", { timeout: 20_000 });
+        await expect(mac.getByTestId("machine-gauge-pressure").locator("[data-level]")).toHaveAttribute("data-level", "warm");
+        await expect(mac.getByTestId("machine-gauge-disk").locator("[data-level]")).toHaveAttribute("data-level", "hot");
+        await expect(mac.getByTestId("machine-gauge-history").first()).toHaveAttribute("data-level", "hot");
+        // RAM (28 of 32 GB) and disk are the two red bars; swap is amber.
+        await expect(mac.locator("i[data-level=\"hot\"]")).toHaveCount(2);
+        await expect(mac.locator("i[data-level=\"warm\"]")).toHaveCount(2);
+        await mac.scrollIntoViewIfNeeded();
+        // Nothing sticks out of the Mac section, the network figure included.
+        expect(await mac.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        expect(await mac.getByTestId("machine-gauge-net").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await page.screenshot({ path: testInfo.outputPath(`processi-macchina-soglie-${name}.png`) });
+      }
+    } finally {
+      hub!.answersOverride = {};
+    }
+  });
 
   test("hub down while the view is open: the band says so, the last numbers stay, Retry is there", async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 1100 });

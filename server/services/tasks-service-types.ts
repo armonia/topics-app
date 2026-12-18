@@ -90,6 +90,13 @@ export interface TaskService {
    */
   boardsWithQueuedTodos(): string[];
   /**
+   * The ids of the root cards waiting for memory (`queued` chip, error
+   * `waiting-memory`): the candidate rows of the dispatch memory queue, read
+   * through a partial index. Rebuilt after every tick, so it must not hydrate
+   * the other todos (`[LAG]` 16/12/2026, notifyMemoryQueue -> all).
+   */
+  memoryWaiterIds(): string[];
+  /**
    * The card a chat topic belongs to, or `null`.
    *
    * Two links, in this order, and the second one is why this lives here instead
@@ -466,6 +473,8 @@ export interface TaskService {
    * very thing: same normalized title, or same idempotency key. Exact only; the
    * fuzzy neighbours stay with `findDuplicates`.
    */
+  /** The newest card an automation or agent closed (done, not archived, not by a person) since `sinceMs`: a recurring signal reopens it. */
+  findClosedTwin(args: { projectId: string; fingerprint: string; sinceMs: number; rootsOnly?: boolean }): Task | null;
   findOpenTwin(args: { projectId: string; text?: string; idempotencyKey?: string | null; fingerprint?: string | null; rootsOnly?: boolean }): Task | null;
 
   archive(args: { taskId: string; projectId?: string; excludeDependentIds?: readonly string[] }): Task;
