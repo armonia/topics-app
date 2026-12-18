@@ -5,7 +5,7 @@
  * `mismatch`. The alarm is a banner, not a toast: its text wraps (no ellipsis,
  * scrollWidth <= clientWidth), it has no close button, and it goes away only
  * after "Replace the key" is answered with an `ok` verdict. The shell is faked
- * by `helpers/fake-tauri-shell.ts`. Shots at 390 and 1440 for the review.
+ * by `helpers/fake-tauri-shell.ts`. @covers PERSONKEY-ALARM-01. Shots at 390 and 1440 for the review.
  */
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
