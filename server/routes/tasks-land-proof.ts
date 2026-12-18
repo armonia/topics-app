@@ -8,6 +8,7 @@ import type { TasksRouterOpts } from "./tasks-opts";
 import type { TaskAutoMerge } from "../services/task-automerge";
 import type { StopCause } from "../lib/abort-cause";
 import { requestCardProcessStop } from "./tasks-shared";
+import { releaseLandedMain } from "./tasks-land-release";
 
 export interface AlreadyLandedDeps {
   svc: TaskService;
@@ -67,6 +68,11 @@ export async function settleIfAlreadyLanded(
       }
     }
     await reapAfterLand(taskId, "landed");
+    // The land through GitHub's merge queue ENDS HERE: the queue merged the pull request, and the
+    // next land finds it on main. The local merge path asks for the release after its own merge;
+    // this one has to ask too, or no queued land ever reaches production (15-17/12, 68 PRs).
+    // `null`: the newest main, read from origin, since the local main may not have the merge yet.
+    if (repoPath) await releaseLandedMain(svc, opts, taskId, repoPath, null);
     return { outcome: "landed", reason: `already on main: ${proof}` };
   }
   return null;

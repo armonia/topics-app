@@ -532,6 +532,12 @@ Il server di produzione SHALL girare dalla cartella a cui punta `~/.topics/relea
 - **WHEN** una release risponde a healthz sul suo commit al riavvio vero
 - **THEN** `public/` del checkout SHALL ricevere il bundle di quella release (chunk nuovi aggiunti, quelli vecchi tenuti, `index.html` per ultimo), così un ricarico della finestra porta al bundle che il server annuncia e l'avviso «Build più recente pronta» non torna
 
+#### Scenario: land unita dalla merge queue
+- **GIVEN** la modalità release accesa e una card la cui pull request è stata unita dalla merge queue di GitHub
+- **WHEN** il land la trova già su main e la chiude
+- **THEN** SHALL partire `release.sh deploy` del main più recente di origin, come dopo un land in locale
+- **AND** più card unite insieme SHALL produrre un solo rilascio, sul main più recente, e un main già nella release `current` nessuno
+
 #### Scenario: supervisore fuori dal checkout
 - **GIVEN** la modalità release accesa
 - **THEN** `start-prod.sh` SHALL rieseguirsi dalla release `current`, e watcher e controllo d'avvio SHALL girare dagli script di quella release
