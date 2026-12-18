@@ -1,3 +1,6 @@
+/**
+ * @covers MACHINE-51
+ */
 // A card that cites another card's attachments needs this machine's media folder: a node never has it.
 import { describe, expect, it } from "bun:test";
 import { macOnlyMatch, overflowEligible } from "./dispatch-overflow";
