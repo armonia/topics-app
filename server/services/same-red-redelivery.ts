@@ -9,6 +9,7 @@
  * Pure: no db, no git. The delivery gate reads the card and the commits and calls it.
  */
 import type { CheckRun } from "./review-checks";
+import type { TaskService } from "./tasks";
 import { isCiEvidenceCheck } from "../../shared/board";
 
 export interface OwnCommit { sha: string; files: string[] }
@@ -63,4 +64,22 @@ export function sameRedRefusal(prev: { state: string | null; runs: readonly Chec
     ...lines.map((l) => `  ${l}`),
     "Correggi il codice che il log nomina, rilancia `bun run test:unit` sui file toccati, committa e riconsegna.", // allow-italian: board notes are written in Italian like every other service comment
   ].join("\n");
+}
+
+/** Refuses (and records on the card) a delivery that repeats the red the card has with no own commit since; null = go on. */
+export async function sameRedGate(
+  svc: Pick<TaskService, "get" | "addComment">,
+  taskId: string,
+  projectId: string,
+  ref: { cwd: string; commit?: string | null },
+  commitsSince: (cwd: string, since: string) => Promise<OwnCommit[] | null>,
+): Promise<string | null> {
+  try {
+    const prior = svc.get(taskId, { projectId })?.task;
+    if (prior?.checksState !== "fail" || !prior.checksCommit || !ref.commit || prior.checksCommit === ref.commit) return null;
+    const commits = await commitsSince(ref.cwd, prior.checksCommit).catch(() => null);
+    const refusal = sameRedRefusal({ state: prior.checksState, runs: prior.checks ?? [] }, commits);
+    if (refusal) try { svc.addComment({ taskId, author: "system", kind: "comment", content: refusal }); } catch { /* the refusal counts more than its record */ }
+    return refusal;
+  } catch { return null; /* a gate that cannot read the card measures as before */ }
 }
