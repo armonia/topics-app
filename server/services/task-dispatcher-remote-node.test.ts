@@ -1677,7 +1677,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
     measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>,
-    hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null> } = {},
+    hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null>; workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null> } = {},
     // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
     hold: { on: boolean } = { on: false },
     prove?: (taskId: string, branch: string) => Promise<string | null>,
@@ -1931,6 +1931,21 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     await new Promise((r) => setTimeout(r, 30));
     await flush();
     expect(h.task().status).toBe("review");
+  });
+
+  it("a node delivery whose branch declares no requirement goes back to the agent, and one that does reaches review (D24)", async () => {
+    const asked: string[] = [];
+    const red = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {
+      workRefBeforeReview: async (_id, branch) => { asked.push(branch); return "add a commit with `Req: <ID>` or `Change: <name>`"; },
+    });
+    red.h.seed(); await dispatch(red.h); await poll(red.h);
+    expect(asked).toEqual([BRANCH]);
+    expect(red.h.task().status).not.toBe("review");
+    expect(red.h.svc.get(TASK)?.comments.some((c) => c.author === "system" && c.content.includes("Req: <ID>"))).toBe(true);
+
+    const green = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { workRefBeforeReview: async () => null });
+    green.h.seed(); await dispatch(green.h); await poll(green.h);
+    expect(green.h.task().status).toBe("review");
   });
 
   it("a node delivery with the publish check not wired never enters review", async () => {

@@ -13,12 +13,17 @@
  * fixes in the same turn. Nothing is reimplemented here: the verdict and its
  * reasons are spec-flow's own, run through its CLI exactly as CI runs it.
  *
+ * Only a project whose own CI asks for D24 is held to it: another project can
+ * have `openspec/specs` and never write a trailer, and the server's spec-flow
+ * must not refuse every delivery there.
+ *
  * Fail open: no base to compare against, no spec-flow installed, a spawn that
  * fails or outlives its deadline, or spec-flow saying it is blind (exit 2) all
  * let the delivery through; CI still holds the line.
  */
 import { dirname, join } from "node:path";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 
@@ -28,10 +33,22 @@ export interface WorkRefRun {
 }
 
 export interface WorkRefDeps {
+  /** Does the project's CI run `check-work-ref`? false = the gate passes. */
+  required?: (worktreePath: string) => boolean;
   /** The base the branch's commits are read against; null = none here, the gate passes. */
   base?: (worktreePath: string) => Promise<string | null>;
   /** Runs `spec-flow check-work-ref --base <base>` in the worktree. */
   check?: (worktreePath: string, base: string) => Promise<WorkRefRun | null>;
+}
+
+/** The project asks for D24 when one of its CI workflows runs `check-work-ref`. */
+export function ciRequiresWorkRef(worktreePath: string): boolean {
+  const dir = join(worktreePath, ".github", "workflows");
+  try {
+    return readdirSync(dir).some((f) => /\.ya?ml$/.test(f) && readFileSync(join(dir, f), "utf-8").includes("check-work-ref"));
+  } catch {
+    return false;
+  }
 }
 
 /** origin's main, else the local main: the same base `strayBranches` reads. */
@@ -88,9 +105,28 @@ export function workRefReason(output: string): string {
  * requirement, or names one that does not exist; null = the delivery may go on.
  */
 export async function workRefRefusal(worktreePath: string, deps: WorkRefDeps = {}): Promise<string | null> {
+  if (!(deps.required ?? ciRequiresWorkRef)(worktreePath)) return null;
   const base = await (deps.base ?? defaultBase)(worktreePath);
   if (!base) return null;
   const run = await (deps.check ?? defaultCheck)(worktreePath, base);
   if (!run || run.code !== 1) return null;
   return workRefReason(run.output);
+}
+
+/**
+ * The same refusal for a branch planted in the repo by a node or cloud run: no
+ * worktree exists for it, so a detached throwaway checkout of the branch is
+ * read and removed. Fails open like the rest (a checkout that cannot be made = null).
+ */
+export async function workRefRefusalForBranch(repoPath: string, branch: string, deps: WorkRefDeps = {}): Promise<string | null> {
+  const tmp = mkdtempSync(join(tmpdir(), "work-ref-branch-"));
+  const dir = join(tmp, "wt");
+  try {
+    const add = await runGit(repoPath, ["worktree", "add", "--detach", "--quiet", dir, branch], { timeoutMs: SPAWN_TIMEOUT.query });
+    if (add.code !== 0) return null;
+    return await workRefRefusal(dir, deps);
+  } finally {
+    await runGit(repoPath, ["worktree", "remove", "--force", dir], { timeoutMs: SPAWN_TIMEOUT.query }).catch(() => undefined);
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }

@@ -7,10 +7,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { specFlowCli, workRefRefusal } from "./work-ref-gate";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { specFlowCli, workRefRefusal, workRefRefusalForBranch } from "./work-ref-gate";
 
 const sh = (cwd: string, cmd: string) => {
-  const r = Bun.spawnSync(["bash", "-c", cmd], { cwd });
+  const r = Bun.spawnSync(["bash", "-c", cmd], { cwd, env: gitEnv() });
   if (r.exitCode !== 0) throw new Error(r.stderr.toString());
 };
 
@@ -22,6 +23,8 @@ describe("the work-ref gate on a real branch", () => {
     mkdirSync(join(dir, "openspec", "changes", "add-thing"), { recursive: true });
     writeFileSync(join(dir, "openspec", "specs", "demo", "spec.md"), "# Demo\n\n### Requirement: DEMO-01 — A thing\n\nIt SHALL be.\n");
     writeFileSync(join(dir, "openspec", "changes", "add-thing", "proposal.md"), "# add-thing\n");
+    mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(dir, ".github", "workflows", "ci.yml"), "jobs:\n  gates:\n    steps:\n      - run: spec-flow check-work-ref --base x\n");
     sh(dir, "git init -q -b main && git config user.email a@b.c && git config user.name t && git add -A && git commit -q -m base");
     sh(dir, "git checkout -q -b card");
   });
@@ -61,13 +64,34 @@ describe("the work-ref gate on a real branch", () => {
   });
 });
 
+describe("a branch planted without a worktree", () => {
+  test("is read in a throwaway checkout, and a project whose CI does not ask for D24 is never refused", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "work-ref-planted-"));
+    try {
+      mkdirSync(join(repo, "openspec", "specs", "demo"), { recursive: true });
+      writeFileSync(join(repo, "openspec", "specs", "demo", "spec.md"), "# Demo\n\n### Requirement: DEMO-01 — A thing\n\nIt SHALL be.\n");
+      sh(repo, "git init -q -b main && git config user.email a@b.c && git config user.name t && git add -A && git commit -q -m base && git checkout -q -b card");
+      writeFileSync(join(repo, "a.txt"), "a");
+      sh(repo, "git add a.txt && git commit -q -m 'work without a reference' && git checkout -q main");
+      // No workflow runs check-work-ref: nothing is asked of this project.
+      expect(await workRefRefusalForBranch(repo, "card")).toBeNull();
+      // The same branch, with a project that does ask: refused.
+      const refused = await workRefRefusalForBranch(repo, "card", { required: () => true });
+      expect(refused).toContain("Req:");
+      expect(refused).toContain("Change:");
+      // Nothing is left behind.
+      expect(Bun.spawnSync(["git", "worktree", "list"], { cwd: repo, env: gitEnv() }).stdout.toString().trim().split("\n")).toHaveLength(1);
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  });
+});
+
 describe("the gate fails open", () => {
   test("no base to read against: no refusal", async () => {
-    expect(await workRefRefusal("/nowhere", { base: async () => null, check: async () => ({ code: 1, output: "x" }) })).toBeNull();
+    expect(await workRefRefusal("/nowhere", { required: () => true, base: async () => null, check: async () => ({ code: 1, output: "x" }) })).toBeNull();
   });
   test("spec-flow blind (exit 2) or not runnable: no refusal", async () => {
-    expect(await workRefRefusal("/x", { base: async () => "main", check: async () => ({ code: 2, output: "blind" }) })).toBeNull();
-    expect(await workRefRefusal("/x", { base: async () => "main", check: async () => null })).toBeNull();
+    expect(await workRefRefusal("/x", { required: () => true, base: async () => "main", check: async () => ({ code: 2, output: "blind" }) })).toBeNull();
+    expect(await workRefRefusal("/x", { required: () => true, base: async () => "main", check: async () => null })).toBeNull();
   });
   test("a repo without openspec/ passes: spec-flow says D24 is advisory there", async () => {
     const dir = mkdtempSync(join(tmpdir(), "work-ref-bare-"));
