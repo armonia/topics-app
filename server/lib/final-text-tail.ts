@@ -45,3 +45,15 @@ export function missingFinalText(content: string, blocks: readonly ContentBlock[
   if (finalText.startsWith(tail)) return finalText.slice(tail.length);
   return "";
 }
+
+/**
+ * The final text a provider's end message carries in `result`, for the one
+ * provider where that field is this turn's own last prose: the native runtime.
+ * On the CLI the `result` of a replayed or woken turn belongs to ANOTHER turn
+ * (a background command's wake answers after the row's turn ended), and
+ * writing it on the row would put a stranger's answer under the person's.
+ */
+export function nativeResultText(providerName: string | undefined, message: { result?: unknown } | null | undefined): string | null {
+  if (providerName !== "topics") return null;
+  return typeof message?.result === "string" ? message.result : null;
+}
