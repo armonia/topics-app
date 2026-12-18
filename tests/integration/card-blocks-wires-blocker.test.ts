@@ -10,6 +10,8 @@
  * The contract, read back from the card and never from the response:
  *   - with `blocks`, the blocked card gets `blockedByTaskId` = the new card;
  *   - a blocker it already has is never overwritten by a later one.
+ *
+ * @covers KANBAN-124
  */
 import { describe, test, expect, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
