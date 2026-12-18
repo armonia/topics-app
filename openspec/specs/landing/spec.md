@@ -358,6 +358,17 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **AND** con GitHub muto, una PR aperta o una testa estranea la card SHALL restare
   in review, mai `landed`
 
+#### Scenario: approvare una consegna mancante non chiude la card
+- **GIVEN** una card in review con `delivery_commit` vuoto e codice proprio fuori da
+  `main` (un ramo precedente con commit sopra `main`, o una PR chiusa senza merge),
+  oppure con un commit consegnato che non è su `main` e il cui ramo di consegna su
+  origin non esiste, oppure che né il ramo né `main` contengono
+- **WHEN** una persona la approva
+- **THEN** la risposta SHALL essere 409 «consegna mancante: <motivo>», e il motivo
+  SHALL nominare dove sta il lavoro
+- **AND** la card SHALL restare in review, mai `done`
+- **AND** una consegna vera SHALL avviare il land come prima
+
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
 Il land SHALL essere serializzato per repository: tutte le fusioni toccano lo
