@@ -30,7 +30,8 @@ function shQuote(s: string): string {
 
 /** Fills the template: both values are shell-quoted, so the template holds no quotes of its own. */
 export function remoteCommand(template: string, cwd: string, cmd: string): string {
-  return template.split("{cwd}").join(shQuote(cwd)).split("{cmd}").join(shQuote(cmd));
+  // One pass: a value that itself contains a placeholder is never substituted again.
+  return template.replace(/\{(cwd|cmd)\}/g, (_m, k: string) => shQuote(k === "cwd" ? cwd : cmd));
 }
 
 type Exec<O extends { cwd: string; timeoutMs: number; signal?: AbortSignal }> = (

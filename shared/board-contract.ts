@@ -274,14 +274,9 @@ export interface CheckRun {
   code: number | null;
   ms: number;
   timedOut: boolean;
-  /** Where a heavy check ran when a remote queue is configured; absent = no queue, local as always. */
+  /** Where a heavy check ran when a remote queue is set; absent = no queue. */
   ranOn?: "local" | "remote";
-  /**
-   * Il comando ha DICHIARATO di non aver misurato (uscita 97): `tsc` o `eslint`
-   * non c'erano, cioè un worktree senza `bun install` in client/. Campo suo e
-   * non `timedOut`, perché dire «fermato oltre il tempo massimo» di un binario
-   * che non esiste sarebbe una bugia, e il testo del commento la ripeterebbe.
-   */
+  /** Dichiarato non misurato (uscita 97): `tsc`/`eslint` assenti (worktree senza `bun install`). Non è `timedOut`: sarebbe una bugia. */
   notMeasured?: boolean;
   /**
    * A CI evidence row with nothing of its own to measure: the delivery's

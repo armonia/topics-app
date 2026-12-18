@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { CheckRun, ReviewCheck } from "../../shared/board-contract";
-import { withRemoteFallback } from "./remote-check";
+import { remoteCommand, withRemoteFallback } from "./remote-check";
 
 const TEMPLATE = "contact-node {cwd} {cmd}";
 const heavy: ReviewCheck = { name: "e2e", cmd: "bun run test:e2e" };
@@ -54,8 +54,13 @@ describe("remote heavy checks", () => {
   test("empty template or light check: untouched", async () => {
     const calls: string[] = [];
     const inner = async (c: ReviewCheck) => { calls.push(c.cmd); return run({}); };
+    expect(withRemoteFallback<O>(inner, "")).toBe(inner);
     await withRemoteFallback<O>(inner, "")(heavy, opts);
     await withRemoteFallback<O>(inner, TEMPLATE)({ name: "l", cmd: "bun run lint" }, opts);
     expect(calls).toEqual(["bun run test:e2e", "bun run lint"]);
+  });
+
+  test("a cwd containing {cmd} is not substituted twice", () => {
+    expect(remoteCommand("node {cwd} {cmd}", "/w/{cmd}", "x y")).toBe("node '/w/{cmd}' 'x y'");
   });
 });
