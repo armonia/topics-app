@@ -5,7 +5,7 @@ import { hostname } from "node:os";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
 import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
-import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
+import { ciVerdictMissing } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
 import type { LandingState } from "../services/landing-audit";
@@ -14,7 +14,7 @@ import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
 import { createCiRerunAsk } from "./tasks-ci-rerun";
 import { CHECKS_NEVER_MEASURED_STOP, CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createSilentDoneHold, createUnmeasuredStop, repairsMainCiIn } from "./tasks-land-unmeasured";
 import { createLandingQueue, type LandingTicket, type LandOutcomeResult } from "../services/landing-queue";
-import { type TaskAttempt } from "../services/task-attempts";
+import { createAttemptLiveness } from "./tasks-land-attempts";
 import { autoLandVerdict, createAutoLander, personSpokeSinceReview, SCHEDULED_REVIEW_PREFIX, sameCommit, scheduledReviewCmd, type AutoLandBoard } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
 import type { Task } from "../services/tasks";
@@ -64,6 +64,7 @@ export interface LandRunOpts {
 
 export function createTasksLand(core: TasksCore, late: TasksLate) {
   const { opts, svc, attempts, db, broadcastToAll, dispatcher } = core;
+  const { runningAttempts, cardTurnIsLive, closeOrphanAttempts } = createAttemptLiveness(core);
   const reapAfterLand: TasksLate["reapAfterLand"] = (...args) => late.reapAfterLand(...args);
   const sweepRemoteDelivery: TasksLate["sweepRemoteDelivery"] = (...args) => late.sweepRemoteDelivery(...args);
   const capturaConsegna: TasksLate["capturaConsegna"] = (...args) => late.capturaConsegna(...args);
@@ -107,67 +108,6 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * prima di chiudere la card significa quindi farla ripartire — su `done` la
    * stessa strada si limita a spegnere il chip.
    */
-  /** The `running` attempts of a card; none when the table is missing (degraded host). */
-  function runningAttempts(taskId: string): TaskAttempt[] {
-    try { return attempts.list(taskId).filter((a) => a.state === "running"); }
-    catch { return []; }
-  }
-
-  /** The session key of an attempt: its own topic, else the card's (attempt 1 is the card's topic). */
-  function attemptSessionKey(a: TaskAttempt, assignedTopicId: string | null): string | null {
-    const topic = a.topicId ?? assignedTopicId;
-    return topic ? "topic:" + topic.slice(0, 8) : null;
-  }
-
-  /**
-   * Whether a `running` attempt really has a turn in progress. The row's state
-   * alone is NOT proof: a row left `running` after its turn ended (cards
-   * 4cc0e199 and 0e3bf737, 18/12) held approved cards out of the CI phase for
-   * hours. The session's stream is asked; only a host that cannot answer
-   * (`hasLiveTurn` not wired) falls back to the row.
-   */
-  function attemptTurnIsLive(a: TaskAttempt, assignedTopicId: string | null): boolean {
-    if (!opts?.hasLiveTurn) return true;
-    const key = attemptSessionKey(a, assignedTopicId);
-    return !!key && opts.hasLiveTurn(key) === true;
-  }
-
-  /**
-   * A live turn exists if the card declares an agent at work, has a `running`
-   * attempt whose session has a turn in progress, or its topic has an open
-   * stream right now. `assignedTopicId` alone is NOT enough: the topic stays
-   * bound to the card forever, even one closed months ago (card 47b63de2). The
-   * stream has to be asked, because after a land `dispatch_state` is already
-   * cleared and the process still runs.
-   */
-  function cardTurnIsLive(
-    t: { id: string; assignedTopicId: string | null; dispatchState: string | null },
-    running: TaskAttempt[] = runningAttempts(t.id),
-  ): boolean {
-    const streamLive = !!t.assignedTopicId && opts?.hasLiveTurn?.("topic:" + t.assignedTopicId.slice(0, 8)) === true;
-    return isAgentWorking(t.dispatchState) || streamLive || running.some((a) => attemptTurnIsLive(a, t.assignedTopicId));
-  }
-
-  /**
-   * A delivery entered review: the card's `running` attempts whose session has
-   * no turn in progress are orphans, closed with an outcome and an end time.
-   * One with a live turn is left to its own turn end, which writes the real
-   * outcome (and closing it early would sweep its worktree under the agent).
-   */
-  function closeOrphanAttempts(taskId: string): number {
-    const t = svc.get(taskId)?.task;
-    if (!t || t.status !== "review" || !t.deliveryCommit) return 0;
-    let closed = 0;
-    for (const a of runningAttempts(taskId)) {
-      if (!opts?.hasLiveTurn || attemptTurnIsLive(a, t.assignedTopicId)) continue;
-      try {
-        attempts.finish(a.id, { state: "delivered", commit: t.deliveryCommit, error: "closed on delivery: the session had no turn in progress" });
-        closed++;
-      } catch { /* best-effort: the live check above already ignores the row */ }
-    }
-    return closed;
-  }
-
   function cutLiveTurn(
     t: { id: string; assignedTopicId: string | null; dispatchState: string | null },
     reason: string,

@@ -5,7 +5,7 @@
  * Cards 4cc0e199 and 0e3bf737 (18/12): each carried a `task_attempts` row still
  * `running` hours after its turn had ended. `cardTurnIsLive` read the row as a live
  * turn, `stillWanted` answered no and the queue dropped the card every sweep
- * ("Tolta dalla fase CI: la card non è più attesa dalla coda"). An attempt counts as a
+ * (logged as "removed from the CI phase: no longer wanted by the queue"). An attempt counts as a
  * live turn only when its session has a turn in progress: red if `cardTurnIsLive`
  * goes back to trusting the row's state.
  *
