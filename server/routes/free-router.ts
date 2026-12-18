@@ -12,6 +12,7 @@
  */
 import { createFreeRouter, type FreeRouter } from "../providers/free-router/router";
 import { createFreeUsageStore } from "../providers/free-router/usage";
+import { importFreeKeysFromKeychain } from "../providers/free-router/keychain-import";
 import { readFreeCredentials } from "../providers/free-router/key-store";
 import { FREE_ENDPOINT_ID } from "../../shared/free-models";
 
@@ -45,6 +46,10 @@ export async function handleFreeRouterRequest(
   const rest = pathname.slice(FREE_ROUTER_PATH.length).replace(/\/+$/, "");
   if (method === "GET" && rest === "/models") return json(router().models());
   if (method === "GET" && rest === "/usage") return json(router().usageReport());
+  if (method === "POST" && rest === "/import-keys") {
+    const body = (await req.json().catch(() => null)) as { cloudflareAccount?: string } | null;
+    return json(importFreeKeysFromKeychain({ cloudflareAccount: body?.cloudflareAccount }));
+  }
   if (method === "POST" && rest === "/chat/completions") {
     const body: unknown = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) {

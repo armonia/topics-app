@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createDirectEndpointsRouter } from "./direct-endpoints";
 import { readEndpointSecret } from "../services/direct-endpoint-store";
 import { createFreeRouter, type FreeRouter } from "../providers/free-router/router";
-import { completion, scratchUsageStore } from "../providers/free-router/test-support";
+import { completion, scratchUsageStore } from "../providers/free-router/fixtures-test-support";
 
 const roots: string[] = [];
 let realFetch: typeof fetch;

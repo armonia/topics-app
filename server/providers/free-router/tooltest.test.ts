@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createFreeRouter } from "./router";
-import { completion, scratchUsageStore } from "./test-support";
+import { completion, scratchUsageStore } from "./fixtures-test-support";
 
 const tools = [{
   type: "function",

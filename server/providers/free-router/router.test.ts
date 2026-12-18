@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { createFreeRouter, BENCH_MS } from "./router";
 import { FREE_CHANNELS, type FreeCredentialName } from "./channels";
 import { freeUsageReport } from "./usage";
-import { completion, scratchUsageStore } from "./test-support";
+import { completion, scratchUsageStore } from "./fixtures-test-support";
 
 type Upstream = (body: Record<string, unknown>) => Response | Promise<Response>;
 

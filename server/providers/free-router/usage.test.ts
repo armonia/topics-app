@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { extractUsage, freeUsageReport, neuronsEstimate } from "./usage";
 import { FREE_CHANNELS } from "./channels";
-import { scratchUsageStore } from "./test-support";
+import { scratchUsageStore } from "./fixtures-test-support";
 
 describe("extractUsage", () => {
   test("from a whole JSON answer", () => {
