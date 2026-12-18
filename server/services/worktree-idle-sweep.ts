@@ -297,6 +297,48 @@ export function openPathsProbeAsync(bin = "lsof"): Promise<string[] | null> {
   });
 }
 
+/** Pids whose working directory is inside one of the names (`lsof -d cwd`), or null when lsof could not say. */
+export function cwdPidsInsideAsync(names: readonly string[], bin = "lsof"): Promise<number[] | null> {
+  return new Promise((resolve) => {
+    let out = "";
+    let settled = false;
+    const done = (v: number[] | null) => { if (!settled) { settled = true; resolve(v); } };
+    try {
+      const child = spawn(bin, ["-w", "-d", "cwd", "-Fpn"], { stdio: ["ignore", "pipe", "ignore"] });
+      const timer = setTimeout(() => { child.kill(); done(null); }, 120_000);
+      child.stdout.on("data", (b: Buffer) => { out += b.toString("utf8"); });
+      child.on("error", () => { clearTimeout(timer); done(null); });
+      child.on("close", (code, signal) => {
+        clearTimeout(timer);
+        if (signal || (code !== 0 && code !== 1)) return done(null);
+        const pids: number[] = [];
+        let pid = 0;
+        for (const l of out.split("\n")) {
+          if (l.startsWith("p")) pid = Number(l.slice(1));
+          else if (l.startsWith("n/") && pid > 0 && openInside([l.slice(1)], names)) pids.push(pid);
+        }
+        done([...new Set(pids)].filter((p) => p !== process.pid && p !== process.ppid));
+      });
+    } catch {
+      done(null);
+    }
+  });
+}
+
+/** Stops the processes working inside the folder: SIGTERM, then SIGKILL for what is still there after a short wait. */
+export async function stopProcessesInside(
+  names: readonly string[],
+  opts: { find?: (names: readonly string[]) => Promise<number[] | null>; graceMs?: number } = {},
+): Promise<number[]> {
+  const pids = (await (opts.find ?? cwdPidsInsideAsync)(names)) ?? [];
+  const sig = (signal: NodeJS.Signals) => { for (const p of pids) { try { process.kill(p, signal); } catch { /* already gone */ } } };
+  if (pids.length === 0) return pids;
+  sig("SIGTERM");
+  await new Promise((r) => setTimeout(r, opts.graceMs ?? 3000));
+  sig("SIGKILL");
+  return pids;
+}
+
 /** Does any of the open paths sit inside one of the worktree's names? */
 export function openInside(openPaths: readonly string[], names: readonly string[]): boolean {
   return openPaths.some((p) => names.some((w) => p === w || p.startsWith(`${w}/`)));
@@ -477,6 +519,8 @@ export interface SweepDeps extends FactsContext {
    * the round's first answer can be minutes old by then.
    */
   probeOpenPaths?: () => readonly string[] | null | Promise<readonly string[] | null>;
+  /** Called once the folder is cleared for removal and before the last lsof: stops the processes working inside it (only the session-end reap sets it). */
+  stopInside?: (names: readonly string[]) => Promise<unknown>;
   /** Where the off switch is read: default `process.env` and `sweepReportDir()`. */
   env?: NodeJS.ProcessEnv;
   switchDir?: string;
@@ -564,10 +608,11 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
           else if (again.action === "slim" && again.blocked) bump(report.removalBlocked, again.blocked);
           continue;
         }
-        const fresh = await probeOpenPaths();
-        if (fresh === null) { bump(report.skipped, "process-probe-failed"); continue; }
         let real = e.path;
         try { real = realpathSync(e.path); } catch { /* listed path only */ }
+        if (deps.stopInside) await deps.stopInside([e.path, real]);
+        const fresh = await probeOpenPaths();
+        if (fresh === null) { bump(report.skipped, "process-probe-failed"); continue; }
         if (openInside(fresh, [e.path, real])) { bump(report.skipped, "open-process"); continue; }
         if (await remove(e)) {
           report.removed.count++;

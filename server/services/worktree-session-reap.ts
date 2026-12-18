@@ -6,9 +6,8 @@
  * WHEN A SESSION IS OVER FOR GOOD. Not at the end of a turn: a native sub-agent is
  * retired and its chat archived after EVERY turn, and `send_to_agent` reopens it for
  * 24 hours. So the candidates are only:
- *   - a sub-agent stopped on purpose (`stopped`);
- *   - a sub-agent retired for longer than the resume window;
- *   - a chat archived that is no sub-agent's (the person archived it).
+ *   - a sub-agent stopped, lost or retired for longer than the resume window
+ *   (stopped, lost and retired all come back by `send_to_agent` for 24 hours, so all three wait the window out).
  *
  * HOW. A round every 30 minutes (`startSessionWorktreeReap`), never a reap per turn
  * end, and no synchronous git or lsof in the server: the facts are the idle sweep's own
@@ -21,19 +20,18 @@
  * worktree root and its row must not be a `reuse` one (a registered project folder is
  * never ours to remove); no live session may own it, by PREFIX (a running or
  * still-resumable sub-agent, or an unarchived chat, whose cwd or project folder is
- * inside it); and it must be registered. After the removal the row is deleted: the
- * foreign key nulls the topic's worktree, and the chat's next turn runs in the project
- * folder and resumes the same session (the same way the GC frees a checkout).
+ * inside it, or any chat bound to it: its reopened turn would run in the main checkout); and it must be registered. After the removal the row is deleted (no chat is bound to it).
+ * Processes working inside the folder (cwd) are stopped first, once every check passed.
  * The branch stays. The main checkout is never touched. A worktree that stays is
  * logged with the reason, and the idle sweep still covers it.
  */
 import type { Database } from "bun:sqlite";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { isInsideDir } from "../lib/path-containment";
 import { SUBAGENT_RESUME_WINDOW_MS } from "../lib/subagent-store";
 import { worktreeRootDir } from "./worktree-root";
 import {
-  activeCardOver, idleSweepOffReason, listWorktreesAsync, openPathsProbeAsync, runIdleSweep,
+  activeCardOver, idleSweepOffReason, listWorktreesAsync, openPathsProbeAsync, runIdleSweep, stopProcessesInside,
   type IdlePolicy, type SweepDeps,
 } from "./worktree-idle-sweep";
 import { execFile } from "node:child_process";
@@ -54,6 +52,8 @@ export interface SessionReapDeps {
   roots?: readonly string[];
   /** Overrides for tests; defaults are the idle sweep's own. */
   probeOpenPaths?: SweepDeps["probeOpenPaths"];
+  /** Stops the processes working inside the folder before the last lsof; default `stopProcessesInside`. */
+  stopInside?: SweepDeps["stopInside"];
   remove?: SweepDeps["remove"];
   ownIgnored?: SweepDeps["ownIgnored"];
   landedByPr?: SweepDeps["landedByPr"];
@@ -74,18 +74,27 @@ function realOf(p: string): string {
   try { return realpathSync(p); } catch { return p; }
 }
 
-/** The worktree paths of sessions that are over for good, deduplicated. */
-export function finishedSessionPaths(db: Db, now: number = Date.now()): string[] {
+/** The states a sub-agent can still be resumed from for `SUBAGENT_RESUME_WINDOW_MS` after `ended_at` (`resumeVerdict`). */
+const RESUMABLE_STATES = "('stopped', 'lost', 'retired')";
+
+/**
+ * The worktree paths of sessions that are over for good, deduplicated: sub-agents whose
+ * resume window has run out (a `stopped`, `lost` or `retired` child can come back for 24 hours),
+ * and only folders that still exist inside the worktree root, so a round never pays a git call
+ * for a folder somebody already removed.
+ *
+ * An archived chat is NOT a candidate: its worktree row would have to go with the folder, and a
+ * reopened chat without it would run in the main checkout.
+ */
+export function finishedSessionPaths(db: Db, now: number = Date.now(), roots: readonly string[] = [worktreeRootDir()]): string[] {
   const since = new Date(now - SUBAGENT_RESUME_WINDOW_MS).toISOString();
   const out = new Set<string>();
+  const rootNames = roots.flatMap((r) => [r, realOf(r)]);
   try {
-    const kids = db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'stopped' OR (state = 'retired' AND ended_at < ?))").all(since) as Array<{ cwd: string }>;
-    for (const k of kids) out.add(k.cwd);
-    const chats = db.prepare(
-      `SELECT w.abs_path AS p FROM topics t JOIN worktrees w ON w.id = t.worktree_id
-       WHERE t.archived = 1 AND (t.session_key IS NULL OR t.session_key NOT IN (SELECT session_key FROM subagents WHERE session_key IS NOT NULL))`,
-    ).all() as Array<{ p: string }>;
-    for (const c of chats) out.add(c.p);
+    const kids = db.prepare(`SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND state IN ${RESUMABLE_STATES} AND ended_at < ?`).all(since) as Array<{ cwd: string }>;
+    for (const k of kids) {
+      if (rootNames.some((r) => isInsideDir(k.cwd, r) && k.cwd !== r) && existsSync(k.cwd)) out.add(k.cwd);
+    }
   } catch { /* an older schema: nothing is a candidate */ }
   return [...out];
 }
@@ -95,10 +104,13 @@ function liveOwner(db: Db, rowId: string, names: readonly string[], now: number)
   const inside = (p: string | null | undefined) => !!p && names.some((n) => isInsideDir(p, n));
   try {
     const since = new Date(now - SUBAGENT_RESUME_WINDOW_MS).toISOString();
-    const kids = db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR (state = 'retired' AND ended_at >= ?))").all(since) as Array<{ cwd: string }>;
+    const kids = db.prepare(`SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR (state IN ${RESUMABLE_STATES} AND ended_at >= ?))`).all(since) as Array<{ cwd: string }>;
     if (kids.some((k) => inside(k.cwd) || inside(realOf(k.cwd)))) return "live-subagent";
-    const chats = db.prepare("SELECT worktree_id AS w, project_path AS p FROM topics WHERE COALESCE(archived, 0) = 0").all() as Array<{ w: string | null; p: string | null }>;
-    if (chats.some((c) => c.w === rowId || inside(c.p) || inside(c.p ? realOf(c.p) : null))) return "live-chat";
+    // A topic bound to the worktree, archived or not, keeps it: without its row the chat, once reopened,
+    // would run in the main checkout. A live chat also keeps what its project folder sits inside.
+    const chats = db.prepare("SELECT worktree_id AS w, project_path AS p, COALESCE(archived, 0) AS a FROM topics").all() as Array<{ w: string | null; p: string | null; a: number }>;
+    if (chats.some((c) => c.w === rowId)) return "bound-chat";
+    if (chats.some((c) => !c.a && (inside(c.p) || inside(c.p ? realOf(c.p) : null)))) return "live-chat";
     return null;
   } catch {
     return "owner-probe-failed";
@@ -116,10 +128,7 @@ function registryRow(db: Db, names: readonly string[]): { id?: string; mode?: st
 /** Reaps the worktree whose folder is (or contains) `cwd`, when it is safe. Never throws. */
 export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): Promise<SessionReapOutcome> {
   const log = deps.log ?? (() => {});
-  const keep = (reason: string): SessionReapOutcome => {
-    log(`[worktree-reap] kept ${cwd}: ${reason}`);
-    return { removed: false, reason };
-  };
+  const keep = (reason: string): SessionReapOutcome => ({ removed: false, reason });
   try {
     const off = idleSweepOffReason(deps.env, deps.switchDir);
     if (off) return keep("off");
@@ -150,6 +159,7 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
       landedByPr: deps.landedByPr,
       ownIgnored: deps.ownIgnored,
       probeOpenPaths: probe,
+      stopInside: deps.stopInside ?? stopProcessesInside,
       // Kept worktrees are not slimmed here: that stays the idle sweep's job.
       slim: async () => ({ removed: [], bytes: 0, refused: [], errors: [] }),
       remove: deps.remove,
@@ -173,10 +183,13 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
 export async function runSessionReapRound(deps: SessionReapDeps): Promise<{ removed: number; kept: number }> {
   let removed = 0;
   let kept = 0;
-  for (const path of finishedSessionPaths(deps.db, deps.now)) {
+  const reasons: Record<string, number> = {};
+  for (const path of finishedSessionPaths(deps.db, deps.now, deps.roots)) {
     const r = await reapSessionWorktree(path, deps);
-    if (r.removed) removed++; else kept++;
+    if (r.removed) removed++; else { kept++; reasons[r.reason] = (reasons[r.reason] ?? 0) + 1; }
   }
+  // One line per round, not per folder: a kept worktree is told by its reason, in count.
+  (deps.log ?? (() => {}))(`[worktree-reap] round: ${removed} removed, ${kept} kept${kept ? ` (${Object.entries(reasons).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""}`);
   return { removed, kept };
 }
 

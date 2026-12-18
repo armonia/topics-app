@@ -9,12 +9,12 @@ import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from "bu
 
 setDefaultTimeout(60_000);
 import { Database } from "bun:sqlite";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound } from "./worktree-session-reap";
-import { openPathsProbeAsync } from "./worktree-idle-sweep";
+import { cwdPidsInsideAsync, openPathsProbeAsync, stopProcessesInside } from "./worktree-idle-sweep";
 
 let base: string;
 let repo: string;
@@ -44,7 +44,7 @@ function addWorktree(opts: { register?: boolean; mode?: string; outside?: boolea
 const HOUR = 3_600_000;
 const probeNothing = () => [] as string[];
 const deps = (extra: Partial<Parameters<typeof reapSessionWorktree>[1]> = {}) => ({
-  db, roots: [root], probeOpenPaths: probeNothing, env: {}, switchDir: join(base, "switch"), ...extra,
+  db, roots: [root], probeOpenPaths: probeNothing, stopInside: async () => {}, env: {}, switchDir: join(base, "switch"), ...extra,
 });
 const addChild = (id: string, cwd: string, state: string, endedHoursAgo: number | null, sessionKey: string | null = `k-${id}`) =>
   db.run("INSERT INTO subagents (id, cwd, state, session_key, ended_at) VALUES (?, ?, ?, ?, ?)",
@@ -80,13 +80,19 @@ afterAll(() => {
 describe("reapSessionWorktree: what stays", () => {
   it("removes a clean, published worktree, keeps its branch and forgets its row", async () => {
     const w = addWorktree();
-    db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [`t-${w.id}`, w.id]);
     expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: true });
     expect(existsSync(w.path)).toBe(false);
     expect(git(repo, "branch", "--list", w.branch)).toContain(w.branch);
-    // The row is gone and the chat's worktree is null: its next turn runs in the project folder.
     expect(db.query("SELECT id FROM worktrees WHERE id = ?").get(w.id)).toBeNull();
-    expect((db.query("SELECT worktree_id AS w FROM topics WHERE id = ?").get(`t-${w.id}`) as { w: string | null }).w).toBeNull();
+  });
+
+  it("keeps a worktree an archived chat is bound to: reopened without it, the chat would run in the main checkout", async () => {
+    const w = addWorktree();
+    db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [`t-${w.id}`, w.id]);
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "bound-chat" });
+    expect(existsSync(w.path)).toBe(true);
+    expect(db.query("SELECT id FROM worktrees WHERE id = ?").get(w.id)).not.toBeNull();
+    expect((db.query("SELECT worktree_id AS w FROM topics WHERE id = ?").get(`t-${w.id}`) as { w: string | null }).w).toBe(w.id);
   });
 
   it("removes a worktree whose commit is already on origin", async () => {
@@ -170,8 +176,7 @@ describe("reapSessionWorktree: what stays", () => {
 
   it("keeps a worktree an open card uses, backlog included", async () => {
     const w = addWorktree();
-    db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [`t-${w.id}`, w.id]);
-    db.run("INSERT INTO tasks (id, status, archived, assigned_topic_id) VALUES (?, 'backlog', 0, ?)", [`k-${w.id}`, `t-${w.id}`]);
+    db.run("INSERT INTO tasks (id, status, archived, delivery_branch) VALUES (?, 'backlog', 0, ?)", [`k-${w.id}`, w.branch]);
     expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "active-card" });
     expect(existsSync(w.path)).toBe(true);
   });
@@ -179,7 +184,7 @@ describe("reapSessionWorktree: what stays", () => {
   it("keeps a worktree another chat still owns by its row", async () => {
     const w = addWorktree();
     db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 0)", [`t-${w.id}`, w.id]);
-    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "live-chat" });
+    expect(await reapSessionWorktree(w.path, deps())).toEqual({ removed: false, reason: "bound-chat" });
   });
 
   it("keeps a worktree a chat is bound to by folder only (no worktree row link)", async () => {
@@ -234,57 +239,127 @@ describe("reapSessionWorktree: what stays", () => {
 });
 
 describe("runSessionReapRound: only sessions that are over for good", () => {
-  it("leaves a sub-agent retired at the end of its turn, and its archived chat, alone", async () => {
+  it("leaves a sub-agent retired at the end of its turn alone", async () => {
     const w = addWorktree();
     addChild(`turn-${w.id}`, w.path, "retired", 0.1);
-    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, ?)", [`t-${w.id}`, w.id, `k-turn-${w.id}`]);
     await runSessionReapRound(deps());
     expect(existsSync(w.path)).toBe(true);
   });
 
-  it("removes the worktree of a sub-agent stopped on purpose, and a clean worktree whose resume window expired", async () => {
+  it("keeps a stopped or lost sub-agent's worktree inside the resume window, and removes it after", async () => {
     const stopped = addWorktree();
+    const lost = addWorktree();
     const expired = addWorktree();
     addChild(`stop-${stopped.id}`, stopped.path, "stopped", 0.1);
-    addChild(`old-${expired.id}`, expired.path, "retired", 30);
+    addChild(`lost-${lost.id}`, lost.path, "lost", 6);
+    addChild(`old-${expired.id}`, expired.path, "stopped", 30);
     const r = await runSessionReapRound(deps());
-    expect(r.removed).toBe(2);
-    expect(existsSync(stopped.path)).toBe(false);
+    expect(r.removed).toBe(1);
+    expect(existsSync(stopped.path)).toBe(true);
+    expect(existsSync(lost.path)).toBe(true);
     expect(existsSync(expired.path)).toBe(false);
+  });
+
+  it("at the window edge: 23 hours keeps, 25 hours removes", async () => {
+    const early = addWorktree();
+    const late = addWorktree();
+    addChild(`e-${early.id}`, early.path, "retired", 23);
+    addChild(`l-${late.id}`, late.path, "retired", 25);
+    await runSessionReapRound(deps());
+    expect(existsSync(early.path)).toBe(true);
+    expect(existsSync(late.path)).toBe(false);
+  });
+
+  it("a sibling stopped a few minutes ago protects the worktree of an expired one", async () => {
+    const w = addWorktree();
+    mkdirSync(join(w.path, "sub"));
+    addChild(`old-${w.id}`, w.path, "stopped", 30);
+    addChild(`sib-${w.id}`, join(w.path, "sub"), "stopped", 0.1);
+    await runSessionReapRound(deps());
+    expect(existsSync(w.path)).toBe(true);
   });
 
   it("keeps a stopped sub-agent's dirty worktree", async () => {
     const w = addWorktree();
     writeFileSync(join(w.path, "a.txt"), "changed\n");
-    addChild(`stop-${w.id}`, w.path, "stopped", 0.1);
+    addChild(`stop-${w.id}`, w.path, "stopped", 30);
     await runSessionReapRound(deps());
     expect(existsSync(w.path)).toBe(true);
   });
 
-  it("lists as finished only a stopped sub-agent, a long-retired one and a chat of the person", () => {
-    const turnEnd = addWorktree();
-    const stopped = addWorktree();
+  it("lists only expired sub-agents, and only folders that still exist inside the root", () => {
+    const recent = addWorktree();
     const expired = addWorktree();
-    const chat = addWorktree();
-    const childChat = addWorktree();
-    addChild(`te-${turnEnd.id}`, turnEnd.path, "retired", 0.1);
-    addChild(`st-${stopped.id}`, stopped.path, "stopped", 0.1);
-    addChild(`ex-${expired.id}`, expired.path, "retired", 30);
-    addChild(`cc-${childChat.id}`, childChat.path, "retired", 0.1, `k-cc-${childChat.id}`);
-    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, NULL)", [`t-${chat.id}`, chat.id]);
-    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, ?)", [`t-${childChat.id}`, childChat.id, `k-cc-${childChat.id}`]);
-    const paths = finishedSessionPaths(db);
-    expect(paths).toContain(stopped.path);
+    const gone = join(root, "never-existed");
+    addChild(`r-${recent.id}`, recent.path, "stopped", 0.1);
+    addChild(`x-${expired.id}`, expired.path, "lost", 30);
+    addChild("g-gone", gone, "stopped", 30);
+    addChild("o-outside", join(base, "projects"), "stopped", 30);
+    const paths = finishedSessionPaths(db, Date.now(), [root]);
     expect(paths).toContain(expired.path);
-    expect(paths).toContain(chat.path);
-    expect(paths).not.toContain(turnEnd.path);
-    expect(paths).not.toContain(childChat.path);
+    expect(paths).not.toContain(recent.path);
+    expect(paths).not.toContain(gone);
+    expect(paths).not.toContain(join(base, "projects"));
   });
 
-  it("removes the worktree of a chat the person archived", async () => {
+  it("never lists an archived chat's worktree", () => {
+    const chat = addWorktree();
+    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, NULL)", [`t-${chat.id}`, chat.id]);
+    expect(finishedSessionPaths(db, Date.now(), [root])).not.toContain(chat.path);
+  });
+
+  it("writes one log line per round, not one per folder", async () => {
+    for (let i = 0; i < 3; i++) {
+      const w = addWorktree();
+      writeFileSync(join(w.path, "a.txt"), "changed\n");
+      addChild(`log-${w.id}`, w.path, "stopped", 30);
+    }
+    const lines: string[] = [];
+    await runSessionReapRound(deps({ log: (l) => lines.push(l) }));
+    expect(lines.filter((l) => l.startsWith("[worktree-reap] round")).length).toBe(1);
+    expect(lines.filter((l) => l.startsWith("[worktree-reap] kept")).length).toBe(0);
+  });
+});
+
+describe("processes working inside a worktree are stopped before it goes", () => {
+  it("calls stopInside after the checks pass and before the last lsof, and never for a kept worktree", async () => {
+    const clean = addWorktree();
+    const dirty = addWorktree();
+    writeFileSync(join(dirty.path, "a.txt"), "changed\n");
+    const order: string[] = [];
+    const d = deps({ stopInside: async () => { order.push("stop"); }, probeOpenPaths: () => { order.push("lsof"); return [] as string[]; } });
+    await reapSessionWorktree(dirty.path, d);
+    expect(order).toEqual([]);
+    await reapSessionWorktree(clean.path, d);
+    expect(order).toEqual(["stop", "lsof"]);
+  });
+
+  it("keeps the worktree when a process survives the stop", async () => {
     const w = addWorktree();
-    db.run("INSERT INTO topics (id, worktree_id, archived, session_key) VALUES (?, ?, 1, NULL)", [`t-${w.id}`, w.id]);
-    await runSessionReapRound(deps());
-    expect(existsSync(w.path)).toBe(false);
+    const out = await reapSessionWorktree(w.path, deps({ probeOpenPaths: () => [w.path] }));
+    expect(out).toEqual({ removed: false, reason: "open-process" });
+    expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("stops a process whose working directory is inside, and leaves one outside alive", async () => {
+    const inside = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    const outside = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    try {
+      const stopped = await stopProcessesInside(["/inside/wt"], { find: async () => [inside.pid!], graceMs: 50 });
+      expect(stopped).toEqual([inside.pid!]);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(inside.exitCode !== null || inside.signalCode !== null).toBe(true);
+      expect(outside.exitCode === null && outside.signalCode === null).toBe(true);
+    } finally {
+      inside.kill("SIGKILL");
+      outside.kill("SIGKILL");
+    }
+  });
+
+  it("reads lsof killed by a signal as unknown", async () => {
+    const killed = join(base, "fake-lsof-cwd-killed");
+    writeFileSync(killed, "#!/bin/sh\necho p1\nkill -9 $$\n");
+    chmodSync(killed, 0o755);
+    expect(await cwdPidsInsideAsync(["/inside/wt"], killed)).toBeNull();
   });
 });
