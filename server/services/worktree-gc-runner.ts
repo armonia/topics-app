@@ -337,13 +337,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   /**
    * Rows whose removal failed MAX_FAILED_PASSES passes running are left alone
-   * for FAILED_PASS_COOLDOWN_MS instead of being retried every 30 minutes; said
-   * once, in the log. Then they are tried again.
-   *
-   * It used to be «until the next restart»: on Windows a process still inside
-   * the folder (EBUSY) fails three passes in an hour and a half, and a node that
-   * never restarts kept every such checkout of a closed card for good (18/12: 28
-   * worktrees of done cards on the PC, disk under the dispatch floor).
+   * for FAILED_PASS_COOLDOWN_MS, said once in the log, then tried again. Not «until
+   * the next restart»: a node never restarts (18/12: 28 done cards' checkouts on the PC).
    */
   const MAX_FAILED_PASSES = 3;
   const FAILED_PASS_COOLDOWN_MS = 6 * 3600_000;

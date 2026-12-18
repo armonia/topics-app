@@ -13,6 +13,9 @@
  *   (b) the checkout of an open card stays where it is, lock included; so does
  *       the checkout of a done card with uncommitted files, untouched (nothing
  *       committed for it, nothing removed).
+ *
+ * @covers WORKTREE-STD-03
+ * @covers WORKTREE-09
  */
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";

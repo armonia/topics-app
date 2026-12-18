@@ -10,6 +10,8 @@
  * with its real deadline, and the node's route, joined by a fetch that keeps the
  * abort signal's meaning. Only the pass itself is a stand-in, and it lasts more
  * than 15 s.
+ *
+ * @covers WORKTREE-STD-11
  */
 import { describe, expect, test } from "bun:test";
 import type { AppContext } from "../types";
