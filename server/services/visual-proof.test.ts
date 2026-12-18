@@ -140,6 +140,30 @@ describe("writeVisualProof", () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
+  test("never writes into a change the branch did not write itself (stale base, two changes in the diff)", async () => {
+    const cwd = makeCwd();
+    const deps = fakeDeps();
+    deps.diffNames = () => ["client/src/Foo.tsx", "openspec/changes/card-live-weight/proposal.md", "openspec/changes/usability/proposal.md"];
+    deps.ownNames = () => ["client/src/Foo.tsx", "openspec/changes/usability/proposal.md"];
+
+    const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "any" });
+
+    expect(result && "dir" in result ? result.dir : null).toBe("openspec/changes/usability");
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("a single foreign change in the diff and none of the branch's own falls to the branch folder", async () => {
+    const cwd = makeCwd();
+    const deps = fakeDeps();
+    deps.diffNames = () => ["client/src/Foo.tsx", "openspec/changes/card-live-weight/proposal.md"];
+    deps.ownNames = () => ["client/src/Foo.tsx"];
+
+    const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "my-branch" });
+
+    expect(result && "dir" in result ? result.dir : null).toBe("openspec/changes/_visual-proof-auto/my-branch");
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
   test("falls back to a generic branch folder with no openspec change in the diff", async () => {
     const cwd = makeCwd();
     const deps = fakeDeps();
