@@ -1,0 +1,82 @@
+[
+  {
+    "component": "client/src/components/Sidebar/IdentityBlock.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The user bar with two system problems: memory, CPU and frame-rate chips with their curve, the problem badge off the avatar, and the open user menu grouped by what one looks for, «Sistema» inside it, the version pinned at the foot (375: the phone sheet). Before: the bar had bare numbers and a separate «Sistema» row above the card (tests/visual baseline on main). Shots from tests/e2e user-bar staging, run on the Linux node."
+  },
+  {
+    "component": "client/src/components/Sidebar/IdentityMenuItems.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The user bar with two system problems: memory, CPU and frame-rate chips with their curve, the problem badge off the avatar, and the open user menu grouped by what one looks for, «Sistema» inside it, the version pinned at the foot (375: the phone sheet). Before: the bar had bare numbers and a separate «Sistema» row above the card (tests/visual baseline on main). Shots from tests/e2e user-bar staging, run on the Linux node."
+  },
+  {
+    "component": "client/src/components/Sidebar/ProfileMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The user bar with two system problems: memory, CPU and frame-rate chips with their curve, the problem badge off the avatar, and the open user menu grouped by what one looks for, «Sistema» inside it, the version pinned at the foot (375: the phone sheet). Before: the bar had bare numbers and a separate «Sistema» row above the card (tests/visual baseline on main). Shots from tests/e2e user-bar staging, run on the Linux node."
+  },
+  {
+    "component": "client/src/components/Sidebar/SidebarSystemMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The user bar with two system problems: memory, CPU and frame-rate chips with their curve, the problem badge off the avatar, and the open user menu grouped by what one looks for, «Sistema» inside it, the version pinned at the foot (375: the phone sheet). Before: the bar had bare numbers and a separate «Sistema» row above the card (tests/visual baseline on main). Shots from tests/e2e user-bar staging, run on the Linux node."
+  },
+  {
+    "component": "client/src/components/Sidebar/SystemMenuItem.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The user bar with two system problems: memory, CPU and frame-rate chips with their curve, the problem badge off the avatar, and the open user menu grouped by what one looks for, «Sistema» inside it, the version pinned at the foot (375: the phone sheet). Before: the bar had bare numbers and a separate «Sistema» row above the card (tests/visual baseline on main). Shots from tests/e2e user-bar staging, run on the Linux node."
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicsLoadDot.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The user bar with two system problems: memory, CPU and frame-rate chips with their curve, the problem badge off the avatar, and the open user menu grouped by what one looks for, «Sistema» inside it, the version pinned at the foot (375: the phone sheet). Before: the bar had bare numbers and a separate «Sistema» row above the card (tests/visual baseline on main). Shots from tests/e2e user-bar staging, run on the Linux node."
+  },
+  {
+    "component": "client/src/components/Sidebar/UserBarFigures.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The user bar with two system problems: memory, CPU and frame-rate chips with their curve, the problem badge off the avatar, and the open user menu grouped by what one looks for, «Sistema» inside it, the version pinned at the foot (375: the phone sheet). Before: the bar had bare numbers and a separate «Sistema» row above the card (tests/visual baseline on main). Shots from tests/e2e user-bar staging, run on the Linux node."
+  },
+  {
+    "component": "client/src/components/Shared/MenuRowButton.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The «Sistema» row of the user menu is drawn by this primitive: same row, gap and padding as the hand-made button it replaces (1440 and 768 show it open). The user bar with two system problems: memory, CPU and frame-rate chips with their curve, the problem badge off the avatar, and the open user menu grouped by what one looks for, «Sistema» inside it, the version pinned at the foot (375: the phone sheet). Before: the bar had bare numbers and a separate «Sistema» row above the card (tests/visual baseline on main). Shots from tests/e2e user-bar staging, run on the Linux node."
+  }
+]

@@ -26,6 +26,12 @@ export interface SystemLoad {
   totalMB: number | null;
   /** Percent of the machine, or null where it cannot be measured. */
   totalCpu: number | null;
+  /** The whole Mac's CPU share, 0-100, or null where it is not measured. With
+   *  `machineMemPct` it tells which of the two axes set the level above, the
+   *  axis the card's Mac mark names («72% (RAM)»). */
+  machineCpuPct: number | null;
+  /** The whole Mac's memory in use, 0-100, or null. */
+  machineMemPct: number | null;
   /** Frames per second in this window. Not part of the level: it measures this
    *  window, not the machine, and drops for reasons unrelated to load. */
   fps: number;
@@ -47,6 +53,8 @@ export function publishLoad(c: SystemLoad): void {
     && corrente.totalMB === c.totalMB
     && corrente.totalCpu === c.totalCpu
     && corrente.fps === c.fps
+    && corrente.machineCpuPct === c.machineCpuPct
+    && corrente.machineMemPct === c.machineMemPct
     && corrente.partial === c.partial
     && corrente.misurato === c.misurato) return;
   corrente = c;
