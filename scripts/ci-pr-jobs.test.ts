@@ -22,7 +22,7 @@ type Doc = { jobs: Record<string, Job> };
 const TEXT = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const parse = (t: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(t);
 
-import { evaluate, truthy, type Ctx, type Value } from "./gha-expression.ts";
+import { evaluate, truthy, type Ctx, type Value } from "./workflow-expression.ts";
 
 export { evaluate };
 

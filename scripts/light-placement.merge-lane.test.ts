@@ -19,7 +19,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evaluate, truthy, type Ctx } from "./gha-expression.ts";
+import { evaluate, truthy, type Ctx } from "./workflow-expression.ts";
 
 type Step = { id?: string; if?: string; env?: Record<string, string> };
 type Job = { "runs-on"?: string; outputs?: Record<string, string>; steps?: Step[]; strategy?: { matrix?: Record<string, unknown> } };
