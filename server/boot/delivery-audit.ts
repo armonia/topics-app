@@ -21,6 +21,7 @@ import { runLandingAudit as runLandingAuditPass } from "../services/landing-audi
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterReattach } from "./scope";
+import { startSessionWorktreeReap } from "../services/worktree-session-reap";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
@@ -91,6 +92,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
+  // Worktrees of sessions that can no longer be resumed (card 3b4b54a4): async, every 30 minutes, never per turn end.
+  if (sweepWorktreesOn) startSessionWorktreeReap({ db: ctx.db, log: (l) => console.log(l) }, bootTimerDelay(10 * 60_000));
 
 
   const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;
