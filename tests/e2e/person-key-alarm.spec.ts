@@ -43,13 +43,23 @@ for (const width of [390, 1440]) {
     }
     // AA contrast of the banner text on its ground (>= 4.5:1).
     const ratio = await text.evaluate((el) => {
-      const lum = (c: string) => {
-        const m = c.match(/[\d.]+/g)!.map(Number);
-        const f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
-        return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]);
+      // Canvas normalises any CSS colour syntax (oklch, color-mix...) to RGBA.
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const rgba = (c: string) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = "#000";
+        ctx.fillStyle = c;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
       };
-      const box = el.parentElement!;
-      const a = lum(getComputedStyle(el).color), b = lum(getComputedStyle(box).backgroundColor);
+      const f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      const lumOf = (m: number[]) => 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]);
+      let ground = [255, 255, 255, 255];
+      for (let n: Element | null = el; n; n = n.parentElement) {
+        const c = rgba(getComputedStyle(n).backgroundColor);
+        if (c[3] === 255) { ground = c; break; }
+      }
+      const a = lumOf(rgba(getComputedStyle(el).color)), b = lumOf(ground);
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     });
     expect(ratio).toBeGreaterThanOrEqual(4.5);
