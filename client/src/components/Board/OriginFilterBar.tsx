@@ -22,6 +22,7 @@ import { BOARD_PRESET_STORAGE_KEY, presetFilters, taskMatchesFilters, type Board
 import { taskWaitsOnPerson } from './boardLanes';
 import { OwnerGlyph } from './OriginChipView';
 import { ownerLabel } from './ownerChip';
+import { ORIGIN_FILTERS_ROW } from './boardGeometry';
 
 const KIND_NAME: Record<string, string> = { discord: 'Discord', whatsapp: 'WhatsApp', telegram: 'Telegram' };
 
@@ -71,7 +72,7 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   const toggleOwner = (key: string) => set({ owners: owners.includes(key) ? owners.filter((k) => k !== key) : [...owners, key] });
 
   return (
-    <div role="group" aria-label={tr('board.filters.label')} data-testid="board-origin-filters" className="flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1 scrollbar-none">
+    <div role="group" aria-label={tr('board.filters.label')} data-testid="board-origin-filters" className={ORIGIN_FILTERS_ROW}>
       <div role="radiogroup" aria-label={tr('board.filters.preset')} className="mr-1 flex shrink-0 items-center gap-px rounded-full bg-black/5 p-0.5 coarse:p-0 dark:bg-white/5">
         {/* Toolbar-height buttons (24px, never less: WCAG 2.5.8) in a 2px inset, so the
             toggle is 28px and `BoardSkeleton` draws this row 28px tall too. Under a

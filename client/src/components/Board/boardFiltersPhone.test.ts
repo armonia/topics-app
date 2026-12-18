@@ -30,3 +30,11 @@ describe('board filters on a phone', () => {
     expect(classes(PROJECT_FILTER_HOST)).toEqual(expect.arrayContaining(['grow', 'basis-0', 'min-w-0']));
   });
 });
+
+describe('origin chips on a phone', () => {
+  test('the row wraps and does not scroll sideways', async () => {
+    const { ORIGIN_FILTERS_ROW } = await import('./boardGeometry');
+    expect(classes(ORIGIN_FILTERS_ROW)).toContain('max-sm:flex-wrap');
+    expect(classes(ORIGIN_FILTERS_ROW)).toContain('max-sm:overflow-x-visible');
+  });
+});

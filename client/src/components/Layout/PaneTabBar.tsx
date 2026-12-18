@@ -1013,7 +1013,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // insets 6 from the bar's edge: a second 6 here put the tab 12
             // from the left against 6 from the top (card 0b363072, point 5).
             : (hasLeadingBlock && panes.length === 0) || asTitle
-              ? 'pl-0'
+              // On a phone the sidebar toggle is drawn by the window, so a
+              // title with no overlay of its own still keeps its room
+              // (LAYOUT-USAB-06): the tab never starts under the button.
+              ? (asTitle && !hasLeadingBlock ? 'pl-0 max-md:pl-[48px]' : 'pl-0')
               : 'pl-1.5'
         }`}
       >
