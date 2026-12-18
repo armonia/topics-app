@@ -106,7 +106,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
     proveDelivery: (taskId, branch) => late.proveNodeDelivery ? late.proveNodeDelivery(taskId, branch) : Promise.resolve(null),
-    measureBeforeReview: (taskId) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId) : Promise.resolve(null),
+    measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
     saveNodeMedia,
     uncommittedInWorktree: (taskId) =>
