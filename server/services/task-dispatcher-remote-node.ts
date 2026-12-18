@@ -355,7 +355,8 @@ export interface RemoteNodeHost {
   ) => Task;
   deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
-  seatElsewhere?: (skip: readonly string[]) => boolean;
+  /** MACHINE-47: whether another machine has a seat this card could use (the placement's filters). */
+  seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
   /** The board's effective answer language (`langFor`). Absent = no language block. */
   languageOf?: (projectId: string) => OutputLanguage;
   recordDelegatedPhase?: (input: {
@@ -1917,11 +1918,12 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       // MACHINE-47, work stealing: an overflow-placed run (a person's pin has no `overflowedAt`) queued on the node too long.
       const stolen = !!task?.overflowedAt && report.status === "todo" && report.dispatchState === "queued"
         && (host.now ?? Date.now)() - Date.parse(task.inProgressAt ?? "") >= STEAL_AFTER_MS
-        && host.seatElsewhere?.([...(task.overflowSkipMachines ?? []), node.machineId]) === true;
+        && host.seatElsewhere?.(task, [...(task.overflowSkipMachines ?? []), node.machineId]) === true;
       if ((observed.stalled || stolen) && task && task.status === "in_progress" && !svc.isArchived?.(taskId)) {
-        inFlight.delete(taskId);
+        // A queued run that did not cancel would start on the node too: the card stays here until it does.
         try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
-        catch (err) { log(`nodo: la corsa ferma ${node.runId} di ${taskId} non si è cancellata, la cancella il prossimo avvio`, err); }
+        catch (err) { log(`nodo: la corsa ${node.runId} di ${taskId} non si è cancellata`, err); if (!observed.stalled) continue; }
+        inFlight.delete(taskId);
         try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
         requeueOffMachine(taskId, stolen
           ? `La card era in coda sul nodo «${nodeName(node.machineId)}» da oltre ${STEAL_AFTER_MS / 60_000} minuti mentre un'altra macchina ha posto. La rimetto in coda col tentativo rimborsato: parte dove c'è posto.`
