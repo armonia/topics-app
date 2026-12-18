@@ -1,0 +1,171 @@
+/**
+ * The person's signature on the actions that control the agents (card 023cba88).
+ *
+ * The interface mark (`X-Topics-Action-Origin: interface`) is a header: any
+ * process of the user can add it to a curl. For the few actions where an agent
+ * acting alone would skip a review or grant itself a permission, the desktop
+ * app signs the request with an Ed25519 private key that lives in the system
+ * keychain and that only the app reads. The server keeps the PUBLIC half only
+ * (`person-key-store.ts` says where, and why macOS has no registration door).
+ *
+ * A request is the person's when it carries no agent credential AND comes
+ * through one of the channels an agent does not hold:
+ *   - the server itself (`internalRequest`: the digest replies, the board's own calls);
+ *   - a paired device of the owner (its cookie, not a screen, a node or a guest);
+ *   - the app, with a valid signature;
+ *   - anyone, while no key was ever registered (compat; once one was seen it is pinned and its loss refuses), unless
+ *     `TOPICS_REQUIRE_PERSON_SIGNATURE=1`.
+ *
+ * Signature v2 covers method, path with query, the body's digest, a time and a
+ * nonce usable once, so a header copied off one request signs nothing else.
+ */
+import { createHash, verify, type KeyObject } from "node:crypto";
+import type { Database } from "bun:sqlite";
+import { topicsHome } from "../services/daemon-state";
+import { isInternalRequest } from "./abort-cause";
+import { readSessionCookie } from "./device-auth";
+import { resolveIdentity } from "./identity";
+import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, readPinnedKey, toPublicKey, writePinnedKey } from "./person-key-store";
+import { resolveRequestSigner } from "./request-signer";
+
+export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
+/** A signature older (or newer) than this is a replay, not a gesture. */
+const SIGNATURE_WINDOW_MS = 60_000;
+const NONCE_SHAPE = /^[0-9a-f]{32}$/;
+
+/** Nonce to the time its entry may go: a nonce is usable once inside the window. */
+const usedNonces = new Map<string, number>();
+
+/** What the app signs, byte for byte (the client builds the same string). */
+function signedPayload(method: string, target: string, bodyDigest: string, ts: string, nonce: string): string {
+  return `v2\n${method.toUpperCase()}\n${target}\n${bodyDigest}\n${ts}\n${nonce}`;
+}
+
+const sha256Hex = (bytes: ArrayBuffer | Uint8Array): string => createHash("sha256").update(new Uint8Array(bytes as ArrayBuffer)).digest("hex");
+
+function checkSignature(key: KeyObject, payload: string, signatureBase64: string): boolean {
+  try { return verify(null, Buffer.from(payload), key, Buffer.from(signatureBase64, "base64")); } catch { return false; }
+}
+
+/**
+ * The body's digest, taken BEFORE a route reads the body (the front door calls this for any request that
+ * carries a signature). A route that reads first and asks later would otherwise find nothing to hash.
+ */
+const bodyDigests = new WeakMap<Request, Promise<string | null>>();
+export function rememberRequestBody(req: Request): Promise<string | null> {
+  let digest = bodyDigests.get(req);
+  if (!digest) {
+    digest = req.bodyUsed
+      ? Promise.resolve(null)
+      : req.clone().arrayBuffer().then(sha256Hex, () => null);
+    bodyDigests.set(req, digest);
+  }
+  return digest;
+}
+
+async function signatureIsValid(req: Request, key: KeyObject, now: number): Promise<boolean> {
+  const header = req.headers.get(PERSON_SIGNATURE_HEADER)?.trim();
+  if (!header) return false;
+  const parts = header.split(".");
+  if (parts.length !== 3) return false;
+  const [tsText, nonce, signature] = parts as [string, string, string];
+  if (!/^\d{1,16}$/.test(tsText) || !NONCE_SHAPE.test(nonce) || !signature) return false;
+  const ts = Number(tsText);
+  if (Math.abs(now - ts) > SIGNATURE_WINDOW_MS) return false;
+  const digest = await rememberRequestBody(req);
+  if (digest === null) return false;
+  const url = new URL(req.url);
+  if (!checkSignature(key, signedPayload(req.method, url.pathname + url.search, digest, tsText, nonce), signature)) return false;
+  // Consumed only by a VALID signature, and with no await between the check and the write.
+  if (usedNonces.has(nonce)) return false;
+  for (const [seen, until] of usedNonces) if (until <= now) usedNonces.delete(seen);
+  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
+  return true;
+}
+
+/** A request from a device the owner paired: its cookie names a live device that is not a screen, a node or a guest. */
+function isPairedOwnerDevice(req: Request, db: Database | null | undefined): boolean {
+  if (!db || !readSessionCookie(req.headers.get("cookie"))) return false;
+  try {
+    const identity = resolveIdentity(db, req.headers.get("cookie"), false);
+    return !!identity.device && !identity.confined && !identity.screen && !identity.node;
+  } catch { return false; }
+}
+
+async function decide(req: Request, db: Database | null | undefined, home: string, now: number): Promise<boolean> {
+  if (resolveRequestSigner(req, db, home).kind !== "human") return false;
+  if (isInternalRequest(req) || isPairedOwnerDevice(req, db)) return true;
+  const registered = await currentPersonKey(home);
+  // Fail closed once a key was trusted: an emptied or swapped keychain item is not the compat door.
+  const pinned = readPinnedKey(home);
+  if (!registered) return !pinned && process.env.TOPICS_REQUIRE_PERSON_SIGNATURE !== "1";
+  if (pinned && pinned !== registered.raw) return false;
+  if (!pinned) writePinnedKey(home, registered.raw);
+  return signatureIsValid(req, registered.key, now);
+}
+
+/** One verdict per request: a second look would find the nonce already spent. */
+const verdicts = new WeakMap<Request, Promise<boolean>>();
+
+/**
+ * Is this request the person's, for an action reserved to them? No agent credential
+ * (`resolveRequestSigner`) AND one of the channels in the header of this file.
+ */
+export function isVerifiedPerson(req: Request, db: Database | null | undefined, home: string = topicsHome(), now: number = Date.now()): Promise<boolean> {
+  let verdict = verdicts.get(req);
+  if (!verdict) {
+    verdict = decide(req, db, home, now);
+    verdicts.set(req, verdict);
+  }
+  return verdict;
+}
+
+/** The 403 an agent gets on a reserved action: says why, and what is open to it instead. */
+const PERSON_ONLY_CODE = "person_only";
+export function personOnlyBody(what: string): { error: string; code: string } {
+  return { error: `${what} is a control on the agents: only the person can do it, from the Topics app. An agent cannot, with any header`, code: PERSON_ONLY_CODE };
+}
+
+export type EnrollOutcome = { ok: true; replaced: boolean } | { ok: false; status: number; error: string };
+
+/** Registers the app's public key where the server has a door at all: first one wins, a change needs the current key's signature. */
+export async function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown): Promise<EnrollOutcome> {
+  const store = personKeyStore(home);
+  if (!store.write) return adoptKeychainKey(home, publicKey, replaceSignature);
+  if (typeof publicKey !== "string" || !toPublicKey(publicKey)) return { ok: false, status: 400, error: "publicKey must be 32 raw bytes in base64" };
+  const next = publicKey.trim();
+  const current = await currentPersonKey(home);
+  if (current && current.raw === next) return { ok: true, replaced: false };
+  if (current) {
+    if (typeof replaceSignature !== "string" || !checkSignature(current.key, `enroll\n${next}`, replaceSignature)) {
+      return { ok: false, status: 403, error: "a key is already enrolled: replacing it needs a signature by the current one" };
+    }
+  }
+  try { store.write(next, !!current); } catch { return { ok: false, status: 409, error: "a key was registered a moment ago: retry" }; }
+  observePersonKey(next);
+  writePinnedKey(home, next);
+  return { ok: true, replaced: !!current };
+}
+
+/**
+ * macOS: the app registers in the keychain, the server never writes it. The one thing it accepts is the
+ * app asking to trust the key now in the keychain in place of the pinned one, proven by the pinned key's signature.
+ */
+async function adoptKeychainKey(home: string, publicKey: unknown, replaceSignature: unknown): Promise<EnrollOutcome> {
+  const refuse: EnrollOutcome = { ok: false, status: 409, error: "on macOS the app registers its key in the system keychain" };
+  const pinned = readPinnedKey(home);
+  const pinnedKey = pinned ? toPublicKey(pinned) : null;
+  if (!pinned || !pinnedKey || typeof publicKey !== "string" || typeof replaceSignature !== "string") return refuse;
+  const next = publicKey.trim();
+  const current = await currentPersonKey(home);
+  if (!current || current.raw !== next || next === pinned) return refuse;
+  if (!checkSignature(pinnedKey, `enroll\n${next}`, replaceSignature)) return { ok: false, status: 403, error: "replacing the trusted key needs a signature by the current one" };
+  writePinnedKey(home, next);
+  return { ok: true, replaced: true };
+}
+
+/** What the app may know about the registered key: whether there is one and its fingerprint, never the key. */
+export async function personKeyStatus(home: string): Promise<{ enrolled: boolean; fingerprint: string | null }> {
+  const current = await currentPersonKey(home);
+  return { enrolled: !!current, fingerprint: current ? keyFingerprint(current.raw) : null };
+}

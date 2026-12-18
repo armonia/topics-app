@@ -200,10 +200,10 @@ describe("a child is a chat on the Topics engine, not a CLI (SUBAGENT-18)", () =
     const before = creates().length;
     const { status, body } = await spawn(PARENT, { name: "finder" });
     expect(status).toBe(200);
-    expect(body).toMatchObject({ runtime: "topics", model: "claude-sonnet-5-5[1m]", modelSource: "parent", notify: "chat" });
+    expect(body).toMatchObject({ runtime: "topics", model: "claude-sonnet-5-5", modelSource: "plain", notify: "chat" });
     expect(creates().length).toBe(before);
     const child = ctx.getTopicBySessionKey(body.sessionKey as string);
-    expect(child).toMatchObject({ provider: "topics", model: "claude-sonnet-5-5[1m]", projectPath: PROJECT, name: "finder" });
+    expect(child).toMatchObject({ provider: "topics", model: "claude-sonnet-5-5", projectPath: PROJECT, name: "finder" });
     // The sidebar nests it under the parent from this projection (read back from the DB).
     expect(child?.subagentOf).toBe(PARENT);
     expect(rowOf(body.agentId as string)).toMatchObject({ runtime: "topics", session_key: body.sessionKey });
