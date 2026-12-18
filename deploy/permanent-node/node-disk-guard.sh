@@ -58,7 +58,7 @@ offload_copies() {  # giorni per le condivise
   done
 }
 # Cargo target/ dirs of the shared offload copies: cap TARGET_CAP_GB (10) each, always. Only when no process lives in the
-# copy and the target has been still for 30 minutes (it is rebuilt by the next cargo run).
+# copy and nothing under the target (4 levels deep) changed for 30 minutes (it is rebuilt by the next cargo run).
 cargo_targets() {
   for d in "$OFF"/w/*/; do d=${d%/}; [ -d "$d" ] || continue
     case "$d" in *_r[0-9]*) continue ;; esac
@@ -67,7 +67,7 @@ cargo_targets() {
       [ -e "$t/CACHEDIR.TAG" ] || [ -e "$t/.rustc_info.json" ] || continue
       [ "$(du -xsm "$t" 2>/dev/null | cut -f1)" -lt $(( TARGET_CAP_GB * 1024 )) ] && continue
       busy "$d" && continue
-      idle_min "$t" 30 && drop cargo-target "$t"
+      idle_min "$t" 30 4 && drop cargo-target "$t"
     done < <(find "$d" -maxdepth 3 -type d -name target -not -path '*/node_modules/*' 2>/dev/null)
   done
 }
