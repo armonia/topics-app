@@ -1158,7 +1158,7 @@ export function liveNativeChildren(parentSessionKey: string) {
   return runningSubagents(getDatabase(), parentSessionKey)
     .filter((r) => r.runtime === "topics")
     .map((r) => ({
-      agentId: r.id, name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, runtime: "topics" as const, sessionKey: r.sessionKey,
+      agentId: r.id, name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, runtime: "topics" as const, sessionKey: r.sessionKey, remoteMachineId: r.remoteMachineId,
       busy: childPhase(r.id) !== "finished" && childPhase(r.id) !== "waiting-results", state: "running" as const, phase: childPhase(r.id),
     }));
 }
