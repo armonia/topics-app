@@ -1,4 +1,5 @@
 /** Dispatcher contract: the injected dependencies and the public surface, split out of task-dispatcher.ts (types only). */
+import type { RepoRefusal } from "../providers/claude-cloud/repo-refusals";
 import type { DispatchCapacity } from "../../shared/board-contract";
 import { type Task, type TaskService } from "./tasks";
 import { type SessionUsage } from "./transcript-usage";
@@ -536,8 +537,12 @@ export interface DispatcherDeps {
   cloudQuota?: () => import("./cloud-quota").CloudQuota;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
   githubOriginOf?: (projectId: string) => Promise<boolean>;
-  /** The cloud account is known to be refused access to this project's repository: the overflow does not pick the cloud for it. */
-  cloudRefusesProject?: (projectId: string) => boolean;
+  /**
+   * Every cloud account that may launch is known to be refused access to this project's
+   * repository: the refusals, each account with its expiry; null = some account can clone it.
+   * The overflow does not pick the cloud for the project only while this answers non-null.
+   */
+  cloudRefusesProject?: (projectId: string) => CloudRepoRefusal | null;
   /** Live delegated authority. A marked task fails closed when this is absent. */
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
   /** Node-local bindings stay delegated even after expiry makes their live policy disappear. */
@@ -755,3 +760,6 @@ export interface TaskDispatcher {
   /** Cancel only queued or active work bound to one revoked capability. */
   revokeDelegatedCapability(capabilityId: string): Promise<number>;
 }
+
+/** The cloud refuses a repository with every account that may launch: who refused, until when (epoch ms). */
+export type CloudRepoRefusal = RepoRefusal;

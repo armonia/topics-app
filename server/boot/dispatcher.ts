@@ -505,7 +505,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     },
     cloudRefusesProject: (projectId) => {
       const slug = projectSlugs.get(projectId);
-      return !!slug && cloudNode.repoRefused(slug);
+      return slug ? cloudNode.repoRefusal(slug) : null;
     },
     // The cloud row is online only while the account has an active cloud
     // environment (the heartbeat asks, `tickHeartbeat`); a node asleep is still a
