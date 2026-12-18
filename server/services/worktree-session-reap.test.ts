@@ -344,11 +344,11 @@ describe("processes working inside a worktree are stopped before it goes", () =>
   it("stops a process whose working directory is inside, and leaves one outside alive", async () => {
     const inside = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
     const outside = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
-    const neighbour = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    const sibling = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
     // A fake lsof that lists all three with their cwd: only the one inside the folder may be stopped,
     // not one elsewhere nor one in a sibling folder that merely shares the prefix.
     const fake = join(base, "fake-lsof-cwd-mixed");
-    writeFileSync(fake, `#!/bin/sh\nprintf 'p${inside.pid}\\nfcwd\\nn/inside/wt/sub\\np${outside.pid}\\nfcwd\\nn/elsewhere\\np${neighbour.pid}\\nfcwd\\nn/inside/wtx\\n'\n`);
+    writeFileSync(fake, `#!/bin/sh\nprintf 'p${inside.pid}\\nfcwd\\nn/inside/wt/sub\\np${outside.pid}\\nfcwd\\nn/elsewhere\\np${sibling.pid}\\nfcwd\\nn/inside/wtx\\n'\n`);
     chmodSync(fake, 0o755);
     try {
       const stopped = await stopProcessesInside(["/inside/wt"], { find: (n) => cwdPidsInsideAsync(n, fake), graceMs: 50 });
@@ -356,9 +356,9 @@ describe("processes working inside a worktree are stopped before it goes", () =>
       await new Promise((r) => setTimeout(r, 300));
       expect(inside.exitCode !== null || inside.signalCode !== null).toBe(true);
       expect(outside.exitCode === null && outside.signalCode === null).toBe(true);
-      expect(neighbour.exitCode === null && neighbour.signalCode === null).toBe(true);
+      expect(sibling.exitCode === null && sibling.signalCode === null).toBe(true);
     } finally {
-      for (const c of [inside, outside, neighbour]) c.kill("SIGKILL");
+      for (const c of [inside, outside, sibling]) c.kill("SIGKILL");
     }
   });
 
