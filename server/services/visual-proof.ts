@@ -93,8 +93,8 @@ function isProofArtifact(rel: string): boolean {
 export function proofDirFor(touched: string[], branchSlug: string): string {
   const changeOf = (f: string): string | null => f.match(/^(openspec\/changes\/[^/]+)\//)?.[1] ?? null;
   const authored = touched.find((f) => changeOf(f) && !changeOf(f)!.endsWith("/_visual-proof-auto") && !isProofArtifact(f));
-  const any = authored ?? touched.find((f) => changeOf(f) && !changeOf(f)!.endsWith("/_visual-proof-auto"));
-  return any ? changeOf(any)! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
+  const picked = authored ?? touched.find((f) => changeOf(f) && !changeOf(f)!.endsWith("/_visual-proof-auto"));
+  return picked ? changeOf(picked)! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
 }
 
 /**

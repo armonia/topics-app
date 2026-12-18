@@ -365,7 +365,7 @@ describe("proofBaseRef", () => {
 
 describe("proof folder after main is merged into the branch (card a5e6cdeb)", () => {
   /**
-   * Main grows another card's `openspec/changes/altra/` after the branch was
+   * Main grows another card's `openspec/changes/other-card/` after the branch was
    * born; the branch merges main; the local `origin/main` is still the old
    * one (a node fetches rarely). The other card's files reach the branch
    * through the merge only, so they are not the branch's own.
@@ -382,9 +382,9 @@ describe("proof folder after main is merged into the branch (card a5e6cdeb)", ()
     git(cwd, "add", "-A");
     git(cwd, "commit", "-q", "-m", "own work");
     git(cwd, "checkout", "-q", "main");
-    mkdirSync(join(cwd, "openspec/changes/altra"), { recursive: true });
-    writeFileSync(join(cwd, "openspec/changes/altra/proposal.md"), "# other card\n");
-    writeFileSync(join(cwd, "openspec/changes/altra/visual-proof.json"), "[]\n");
+    mkdirSync(join(cwd, "openspec/changes/other-card"), { recursive: true });
+    writeFileSync(join(cwd, "openspec/changes/other-card/proposal.md"), "# other card\n");
+    writeFileSync(join(cwd, "openspec/changes/other-card/visual-proof.json"), "[]\n");
     git(cwd, "add", "-A");
     git(cwd, "commit", "-q", "-m", "other card lands on main");
     git(cwd, "checkout", "-q", "topics/coral-card");
@@ -396,7 +396,7 @@ describe("proof folder after main is merged into the branch (card a5e6cdeb)", ()
     const cwd = mergedMainRepo(null);
     const names = gitDiffNames(cwd, "origin/main");
     expect(names).toContain("client/src/components/Foo.tsx");
-    expect(names.some((f) => f.startsWith("openspec/changes/altra/"))).toBe(false);
+    expect(names.some((f) => f.startsWith("openspec/changes/other-card/"))).toBe(false);
     rmSync(cwd, { recursive: true, force: true });
   });
 
@@ -408,15 +408,15 @@ describe("proof folder after main is merged into the branch (card a5e6cdeb)", ()
       const result = await writeVisualProof(deps, { cwd, baseRef: "origin/main", url: "http://127.0.0.1:3400", branchName: "topics/coral-card" });
       const dir = result && "dir" in result ? result.dir : "";
       expect(dir).toBe(own ? `openspec/changes/${own}` : "openspec/changes/_visual-proof-auto/topics-coral-card");
-      expect(git(cwd, "diff", "--name-only", "HEAD~1", "HEAD", "--", "openspec/changes/altra")).toBe("");
+      expect(git(cwd, "diff", "--name-only", "HEAD~1", "HEAD", "--", "openspec/changes/other-card")).toBe("");
       rmSync(cwd, { recursive: true, force: true });
     }
   });
 
   test("the card's authored change wins over one holding only proof artifacts", () => {
     expect(proofDirFor([
-      "openspec/changes/altra/visual-proof.json",
-      "openspec/changes/altra/visual-proof/Foo-375.jpg",
+      "openspec/changes/other-card/visual-proof.json",
+      "openspec/changes/other-card/visual-proof/Foo-375.jpg",
       "openspec/changes/mine/tasks.md",
     ], "x")).toBe("openspec/changes/mine");
   });
