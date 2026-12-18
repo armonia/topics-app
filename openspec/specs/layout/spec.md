@@ -4572,7 +4572,7 @@ During a drag exactly one indicator SHALL be painted: on an edge, the area the p
 
 When a surface holds more than one cell and the tabs are on the side, every cell SHALL carry a header with the pane's icon and name, the header of the focused cell SHALL be lit, a click on a header SHALL focus its cell, and the header SHALL drag like a tab. With one cell the header SHALL be lit for no cell and carry no cell commands. Cells SHALL be counted on screen: a cell the saved layout keeps for a closed pane SHALL NOT make a lone pane a split cell.
 
-With the tabs on the side the title of the pane in front SHALL be its tab, in a split or alone: the same tab the strip draws, alone, so everything a tab shows comes with it (a browser's icon and commands, the countdown of a close, the loaders and badges); at rest it SHALL read as a title with no fill, under the pointer it SHALL take the tab's fill, and it SHALL drag into a split. A project's window SHALL then draw no bar of its own while it holds one group: its tabs are rows of the column, the project's commands SHALL sit on the title row with the column open or closed, with no "+" (the project's row in the column has it) and with their badges whole, and its body SHALL start under the title with no empty band. The column's sections SHALL be islands: each a card of its own, the column with no ground or edge of its own.
+With the tabs on the side the title of the pane in front SHALL be its tab, in a split or alone: the same tab the strip draws, alone, so everything a tab shows comes with it (a browser's icon and commands, the countdown of a close, the loaders and badges); at rest it SHALL read as a title with no fill, under the pointer it SHALL take the tab's fill, and it SHALL drag into a split. A project's window SHALL then draw no bar of its own while it holds one group: its tabs are rows of the column, the project's commands SHALL sit on the title row with the column open or closed, with no "+" (the project's row in the column has it) and with their badges whole, and its body SHALL start under the title with no empty band. Divided into more than one group, each cell of the project SHALL carry only its tab in front, as a title, never the group's other tabs (they are rows of the column); with the tabs on top the cell's bar SHALL list every tab of its group. The column's sections SHALL be islands: each a card of its own, the column with no ground or edge of its own.
 
 #### Scenario: due celle, due testate
 - **GIVEN** a grid split in two with tabs on the side
@@ -4581,6 +4581,13 @@ With the tabs on the side the title of the pane in front SHALL be its tab, in a 
 #### Scenario: a cell kept for a closed pane
 - **GIVEN** one open chat and a saved layout that still names a cell for a closed one
 - **THEN** no title is lit and none carries the cell commands
+
+#### Scenario: a divided project names one tab per cell
+- **GIVEN** a project with three chats, divided in two cells, the left one holding two of them
+- **WHEN** the tabs are on the side
+- **THEN** each cell's bar holds exactly one tab, the one in front
+- **WHEN** the tabs are on top
+- **THEN** the left cell's bar holds both its tabs and the right one its one
 
 #### Scenario: a project's window has only its title
 - **GIVEN** the tabs on the side and a project in front, with a chat open inside and its column closed
