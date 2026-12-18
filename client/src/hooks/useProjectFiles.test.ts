@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { desiredInterval, graftChildren, ROOT_DEPTH, shareTree } from './useProjectFiles';
+import { desiredInterval, watchReloadDelayMs, WATCH_RELOAD_GAP_MS, graftChildren, ROOT_DEPTH, shareTree } from './useProjectFiles';
 import type { FileNode } from '../types';
 
 /**
@@ -11,6 +11,7 @@ import type { FileNode } from '../types';
  * che è la cosa che l'utente ha segnalato.
  *
  * @covers FILE-01
+ * @covers FILE-WATCH-01
  */
 
 const dir = (path: string, children?: FileNode[]): FileNode =>
@@ -156,5 +157,13 @@ describe('shareTree', () => {
     const out = shareTree(prev, listing());
     expect(out[1].children).toBeUndefined();
     expect(out[0]).toBe(prev[0]);
+  });
+});
+
+describe('watchReloadDelayMs', () => {
+  test('a push right after a read waits for the gap, a late one runs now', () => {
+    expect(watchReloadDelayMs(1_000, 0)).toBe(WATCH_RELOAD_GAP_MS - 1_000);
+    expect(watchReloadDelayMs(WATCH_RELOAD_GAP_MS, 0)).toBe(0);
+    expect(watchReloadDelayMs(5, 5)).toBe(WATCH_RELOAD_GAP_MS);
   });
 });
