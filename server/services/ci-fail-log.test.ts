@@ -1,5 +1,6 @@
 /** The (fail) rows of a red unit row come from the job that ran the tests, not from the summary job.  @covers KANBAN-15 */
 import { describe, expect, test } from "bun:test";
+import { citedFiles } from "./same-red-redelivery";
 import { failLogExcerpt, redLogRows } from "./ci-fail-log";
 import type { GithubJob, GithubPort } from "./ci-evidence";
 
@@ -30,5 +31,32 @@ describe("failLogExcerpt", () => {
     const tab = String.fromCharCode(9);
     expect(failLogExcerpt("2026-12-18T10:00:02.5Z (fail) a > b [1ms]")).toEqual(["(fail) a > b [1ms]"]);
     expect(failLogExcerpt(["gates", "Unit", "2026-12-18T10:00:02Z (fail) a > b"].join(tab))).toEqual(["(fail) a > b"]);
+  });
+});
+
+describe("a scan test whose culprits sit above the stack frame", () => {
+  const ts = (n: number, row: string) => `2026-12-18T10:00:${String(n).padStart(2, "0")}.1Z ${row}`;
+  const body = [
+    "(pass) previous > test [1ms]",
+    "tests/unit/git-env-nei-test.test.ts:",
+    "241 |     expect(offenders).toEqual([]);",
+    "error: expect(received).toEqual(expected)",
+    "",
+    "- Expected  - 0",
+    "+ Received  + 3",
+    "",
+    "- []",
+    "+ [",
+    '+   "server/routes/tasks-git.own-commits.test.ts (1)",',
+    "+ ]",
+    "",
+    "      at <anonymous> (/repo/tests/unit/git-env-nei-test.test.ts:241:21)",
+    "(fail) git env > no test file spawns git without an env [900ms]",
+  ].map((r, i) => ts(i, r)).join("\n");
+
+  test("the culprit file reaches the cited files, and the previous test's rows do not", () => {
+    const rows = failLogExcerpt(body);
+    expect(rows).not.toContain("(pass) previous > test [1ms]");
+    expect(citedFiles(rows)).toContain("server/routes/tasks-git.own-commits.test.ts");
   });
 });
