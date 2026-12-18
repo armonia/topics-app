@@ -92,6 +92,7 @@ import {
 } from "../../shared/tab-link";
 import { projectPanesKey, PROJECT_PANES_PREFIX } from "../../shared/project-keys";
 import { projectIdForPath } from "../services/tasks";
+import { matchTaskIdPrefix } from "./task-id-prefix";
 
 // ── Il contratto della risposta ──────────────────────────────────────────────
 
@@ -955,12 +956,34 @@ function resolvePanel(
 
 function resolveTask(target: TabTarget, deps: TabResolverDeps, fallbackTitle: string): ResolvedTab {
   const { db } = deps;
-  const taskId = target.key;
-  const task = safeGet<TaskRow>(
+  const readTask = (id: string) => safeGet<TaskRow>(
     db,
     "SELECT id, text, archived, project_id, assigned_topic_id FROM tasks WHERE id = ?",
-    taskId,
+    id,
   );
+  let taskId = target.key;
+  let task = readTask(taskId);
+  if (!task) {
+    // The short id an agent quotes (8+ characters): resolve it when unique.
+    // Ambiguous, it does not guess: `next` sends the caller to get_task with
+    // the prefix, which answers with the candidates.
+    const hit = matchTaskIdPrefix(db, taskId);
+    if (hit.kind === "ambiguous") {
+      return {
+        kind: "task",
+        key: target.key,
+        title: fallbackTitle,
+        state: "unknown",
+        surface: "app",
+        pointers: {},
+        next: { tool: "get_task", args: { task_id: target.key } },
+      };
+    }
+    if (hit.kind === "one") {
+      taskId = hit.id;
+      task = readTask(taskId);
+    }
+  }
 
   // Un task non è una pane: si apre nel DRAWER della board. La sua «presenza»
   // è il workspace che gli appartiene (`task-browser-layout:<id>`), se c'è.

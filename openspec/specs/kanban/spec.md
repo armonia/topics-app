@@ -6545,3 +6545,17 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+
+### Requirement: KANBAN-159 — get_task accetta l'id breve che gli agenti citano
+
+Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `get_task` (e `resolve_tab` sul link di una card) riceve un riferimento di almeno 8 caratteri che è prefisso di UN solo id della board, SHALL restituire quella card. Quando il prefisso ne colpisce più d'una, SHALL rispondere 409 con l'elenco dei candidati, senza indovinare. Un riferimento più corto di 8 caratteri non è un id breve e SHALL restare 404.
+
+#### Scenario: id breve univoco
+- **GIVEN** una card il cui id inizia con `b65c8543`
+- **WHEN** l'agente chiama `get_task` con `b65c8543`
+- **THEN** la risposta SHALL essere la card
+
+#### Scenario: prefisso ambiguo
+- **GIVEN** due card della stessa board i cui id iniziano con lo stesso prefisso di 8 caratteri
+- **WHEN** l'agente chiama `get_task` con quel prefisso
+- **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
