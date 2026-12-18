@@ -1823,14 +1823,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // origin branches too: nothing will ever land them, and nobody will
           // ever look at them again. No `landed` here - not one of these
           // branches is on its way into main, so every draft gets closed.
-          // Not for a node archiving its OWN old run (`?keepRemote=1`): the PR and branch belong to the
-          // origin card, which restarts from them (84514a12, 18/12).
-          if (!keepRemote) {
-            void sweepRemoteDelivery(projectId, taskId,
-              "Closed by the Topics board: the card was archived, this branch will not land.",
-              { extra: [deliveryBranch] })
-              .catch((err) => console.warn(`[land] remote cleanup after an archive failed for ${taskId}:`, err));
-          }
+          // Not for a node archiving its OWN old run (`?keepRemote=1`): PR and branch are the origin card's (84514a12).
+          if (!keepRemote) void sweepRemoteDelivery(projectId, taskId, "Closed by the Topics board: the card was archived, this branch will not land.", { extra: [deliveryBranch] })
+            .catch((err) => console.warn(`[land] remote cleanup after an archive failed for ${taskId}:`, err));
           // Le tab del task se ne vanno con lui: un task archiviato è fuori
           // dalla board e la sua evidenza durevole è l'anteprima, non la tab
           // viva. DOPO l'archiviazione perché il sottoalbero è quello che
