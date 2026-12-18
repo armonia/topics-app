@@ -418,7 +418,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     const sessionKey = await sessionKeyOf(request, focusChat.id);
     const toolCallId = `toolu_seen_perm_${Date.now()}`;
     await request.delete(`${BASE}/api/tool-grants/${encodeURIComponent(TOOL)}`);
-    await request.patch(`${BASE}/api/topics/${focusChat.id}`, { data: { autonomyLevel: "auto-apply" } });
+    await request.patch(`${BASE}/api/topics/${focusChat.id}`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { autonomyLevel: "auto-apply" } });
     // The turn as the route paints it: the tool on the row, waiting on the person.
     const tc = {
       id: toolCallId, name: TOOL, args: TOOL_INPUT, status: "awaiting_permission" as const, startedAt: Date.now(),

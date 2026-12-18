@@ -61,7 +61,7 @@ test.describe("a wait in the middle of a turn, a card in review, a chat read els
     const toolCallId = `toolu_attn_perm_${stamp}`;
     try {
       await request.delete(`${E2E_BASE}/api/tool-grants/${encodeURIComponent(TOOL)}`);
-      await request.patch(`${E2E_BASE}/api/topics/${chat.id}`, { data: { autonomyLevel: "auto-apply" } });
+      await request.patch(`${E2E_BASE}/api/topics/${chat.id}`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { autonomyLevel: "auto-apply" } });
       // The turn as the route paints it: the tool on the row, waiting on the person.
       const tc = {
         id: toolCallId, name: TOOL, args: TOOL_INPUT, status: "awaiting_permission" as const, startedAt: Date.now(),

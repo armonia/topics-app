@@ -140,7 +140,7 @@ async function buildScene(request: APIRequestContext, root: string): Promise<Sce
   const sessionKey = await sessionKeyOf(request, chat.id);
   const toolCallId = `toolu_bell_perm_${Date.now()}`;
   await request.delete(`${E2E_BASE}/api/tool-grants/${encodeURIComponent("Bash")}`);
-  await request.patch(`${E2E_BASE}/api/topics/${chat.id}`, { data: { autonomyLevel: "auto-apply" } });
+  await request.patch(`${E2E_BASE}/api/topics/${chat.id}`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { autonomyLevel: "auto-apply" } });
   const tc = {
     id: toolCallId, name: "Bash", args: TOOL_INPUT, status: "awaiting_permission" as const, startedAt: Date.now(),
     permissionRequest: { toolName: "Bash", input: TOOL_INPUT, requestedAt: Date.now() },

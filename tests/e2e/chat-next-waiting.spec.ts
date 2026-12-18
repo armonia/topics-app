@@ -124,7 +124,7 @@ function legUntilAnswered(request: APIRequestContext, url: string, data: Record<
 /** A parked on a permission: a row with the tool waiting, and the bridge's legs. */
 async function permission(request: APIRequestContext, s: Seeded): Promise<void> {
   await request.delete(`${E2E_BASE}/api/tool-grants/${encodeURIComponent(TOOL)}`);
-  await request.patch(`${E2E_BASE}/api/topics/${s.id}`, { data: { autonomyLevel: "auto-apply" } });
+  await request.patch(`${E2E_BASE}/api/topics/${s.id}`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { autonomyLevel: "auto-apply" } });
   const id = `perm-${s.id.slice(0, 8)}-${Date.now()}`;
   const tc = {
     id, name: TOOL, args: TOOL_INPUT, status: "awaiting_permission" as const, startedAt: Date.now(),
