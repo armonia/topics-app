@@ -318,15 +318,27 @@ fn first_words(text: &str) -> String {
 /// Il turno ha preso dentro di sé (steer «preso») un messaggio del proprietario arrivato mentre lavorava: le righe unite con
 /// la stessa chiave fra questo turno e il turno dopo.
 fn took_owner_steer(db: &Db, r: &TurnRow) -> bool {
+    taken_steers(db, r).iter().any(|(_, m)| m.as_deref().is_some_and(|m| serde_json::from_str::<Meta>(m).is_ok_and(|m| m.owner)))
+}
+
+/// I messaggi presi dentro questo turno (steer «preso»): le righe unite con la stessa chiave fra questo turno e il turno
+/// dopo, con l'ora d'arrivo e il meta.
+fn taken_steers(db: &Db, r: &TurnRow) -> Vec<(i64, Option<String>)> {
     let c = db.lock().unwrap();
-    let rows: Vec<String> = c
-        .prepare(
-            "SELECT meta FROM turns WHERE key = ?1 AND id > ?2 AND status = 'unito' AND error LIKE 'steer:%:preso'
-               AND id < COALESCE((SELECT MIN(id) FROM turns WHERE key = ?1 AND id > ?2 AND status != 'unito'), 1000000000000000009)",
-        )
-        .and_then(|mut q| q.query_map((&r.key, r.id), |x| x.get::<_, Option<String>>(0)).map(|m| m.flatten().flatten().collect()))
-        .unwrap_or_default();
-    rows.iter().any(|m| serde_json::from_str::<Meta>(m).is_ok_and(|m| m.owner))
+    c.prepare(
+        "SELECT created, meta FROM turns WHERE key = ?1 AND id > ?2 AND status = 'unito' AND error LIKE 'steer:%:preso'
+           AND id < COALESCE((SELECT MIN(id) FROM turns WHERE key = ?1 AND id > ?2 AND status != 'unito'), 1000000000000000009)",
+    )
+    .and_then(|mut q| q.query_map((&r.key, r.id), |x| Ok((x.get::<_, i64>(0)?, x.get::<_, Option<String>>(1)?))).map(|m| m.flatten().collect()))
+    .unwrap_or_default()
+}
+
+/// Un messaggio è entrato nel turno quando il messaggio cresciuto in streaming era già nella chat (`since`: quando è
+/// nato). Quel messaggio sta SOPRA il nuovo: il testo finale scritto lì come modifica non suona e resta fuori vista.
+/// 18/12, thread di un cliente: il «Sì» alla domanda di Attilio è finito nel messaggio delle 01:40, lui ha scritto «?»
+/// alle 01:57 e «non mi hai confermato» alle 02:12. Con un messaggio unito dopo, la risposta parte come messaggio nuovo.
+fn joined_after_progress(db: &Db, r: &TurnRow, since: Option<i64>) -> bool {
+    since.is_some_and(|since| taken_steers(db, r).iter().any(|(created, _)| *created >= since))
 }
 
 /// Il turno è un messaggio del proprietario in una chat vera: senza quota aspetta e riparte da solo.
@@ -2550,6 +2562,8 @@ impl TurnQueue {
             self.busy.lock().unwrap().insert(r.key.clone(), (std::time::Instant::now(), None));
         }
         let (mut progress, mut shown, mut asked): (Option<String>, String, Option<String>) = (None, String::new(), None);
+        // quando è nato il messaggio di avanzamento di adesso (stesso orologio di `turns.created`): vedi `joined_after_progress`
+        let mut progress_since: Option<i64> = None;
         let mut typed = std::time::Instant::now() - Duration::from_secs(60);
         // Scoped: the engine future borrows the row, and the follow handling below mutates it.
         let mut res = {
@@ -2604,6 +2618,9 @@ impl TurnQueue {
                     if text != shown {
                         let dest = Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: "", origin: &format!("turno:{}", r.id), media: None };
                         let (h, done) = refresh_progress(&self.db, &self.outbox, &dest, stream, progress.as_deref(), &text).await;
+                        if h.is_some() && h != progress {
+                            progress_since = Some(now_ms());
+                        }
                         progress = h;
                         if done {
                             shown = text;
@@ -2808,7 +2825,11 @@ impl TurnQueue {
         if let Some(h) = &progress {
             let final_text = streamed_final_text(&text);
             let ours = self.ours.lock().unwrap().of(r.channel.split(':').next().unwrap_or("discord"));
-            let fits = final_edits_progress(stream && deliver && !failed, &ours, &r.channel, &text, final_text.as_deref());
+            let joined = stream && deliver && !failed && joined_after_progress(&self.db, &r, progress_since);
+            if joined {
+                note(&self.db, "risposta_dopo_messaggio_unito", &format!("turno:{}", r.id));
+            }
+            let fits = final_edits_progress(stream && deliver && !failed && !joined, &ours, &r.channel, &text, final_text.as_deref());
             let edited = match final_text.as_deref() {
                 Some(t) if fits => shown == t || self.outbox.progress(&r.channel, &r.chat, thread.as_deref(), Some(h), t).await.is_some(),
                 _ => false,
