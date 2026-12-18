@@ -5,6 +5,7 @@ import { filterFocusRingClass, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilt
 import { runInitiatorName } from './taskFilter';
 import { FilterTokenField } from './FilterTokenField';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
+import { FILTERS_ROW } from './boardGeometry';
 
 interface FilterPanelProps {
   filters: BoardFilters;
@@ -47,7 +48,7 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode }: FilterP
        (basis 0) a crowded bar computed it as zero wide and its own chips ended
        up drawn over the neighbouring controls - the project strip gained space
        by taking it from the real filters. */
-    <div className="flex min-w-0 grow items-center gap-1.5">
+    <div className={FILTERS_ROW} data-testid="board-inline-filters">
       {/* ONE field: text, priority, who-closes, kind and assignee, with the
           catalogue in its own dropdown. See `FilterTokenField.tsx`. The project
           keeps its own picker (it already has a search box and an inline chip

@@ -49,6 +49,27 @@ export const COLUMN_FRAME = 'flex flex-col rounded-lg border border-app-border b
 /** The frame of a column with no cards: the same box (border width included, so nothing shifts), no line and no fill. */
 export const COLUMN_FRAME_BARE = 'flex flex-col rounded-lg border border-transparent';
 
+/**
+ * The slot the filters take in the board toolbar (LAYOUT-USAB-12). On a desktop
+ * it is the row's free space. On a phone the toolbar is a sideways strip and
+ * the search field alone takes most of the window, so the project chip after
+ * it was cut at the right edge («Proge…»): there the slot is exactly as wide as
+ * the bar's visible width (`cqw`: the toolbar's wrapper is a size container) and
+ * its filters wrap onto a second line instead of running past the edge.
+ */
+export const TOOLBAR_FILTERS_SLOT = 'ml-2 flex min-w-0 grow items-center max-sm:ml-0 max-sm:w-[calc(100cqw-1rem)]';
+
+/** The filters' own row: one line where there is room, wrapped on a phone (see `TOOLBAR_FILTERS_SLOT`). */
+export const FILTERS_ROW = 'flex min-w-0 grow items-center gap-1.5 max-sm:flex-wrap max-sm:gap-y-1';
+
+/**
+ * The project filter's block: only the space left in the filter row (`grow
+ * basis-0`), never under the chip. On a phone the row wraps (`FILTERS_ROW`) and
+ * `min-w-min` keeps the chip whole: it goes to the next line instead of
+ * shrinking to «Proge…».
+ */
+export const PROJECT_FILTER_HOST = 'relative flex min-w-0 grow basis-0 items-center gap-1.5 px-1 max-sm:min-w-min';
+
 /** The class a row carries while it fades its edges (the `scroll-edge-fade` utility in index.css, a mask). */
 export const SOFT_EDGE_CLASS = 'scroll-edge-fade';
 
@@ -166,3 +187,6 @@ export function readCollapsedProjects(): Set<string> {
 export function writeCollapsedProjects(ids: ReadonlySet<string>): void {
   writeBoardPreference(BOARD_COLLAPSED_PROJECTS_STORAGE_KEY, JSON.stringify([...ids].sort()));
 }
+
+/** The origin chips row (LAYOUT-USAB-12): a sideways strip on a desktop, wrapped on a phone so «Hide» is never cut at the edge. */
+export const ORIGIN_FILTERS_ROW = 'flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1 scrollbar-none max-sm:flex-wrap max-sm:gap-y-1 max-sm:overflow-x-visible';

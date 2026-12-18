@@ -1,5 +1,7 @@
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { useT } from '../../hooks/useT';
+import { parentCrumb, phoneTitleRowClass, projectHeader } from '../../lib/projectHeaderTitle';
+import { BreadcrumbTrail } from '../Shared/BreadcrumbTrail';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, PanelTab, CompactionMarker } from '../../types';
@@ -17,7 +19,7 @@ import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAc
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AutomationsPhoneBell, AutomationsPhoneGlyph } from '../Sidebar/AutomationsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
-import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS, TITLE_LABEL } from '../../lib/selectionStyles';
+import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS, TITLE_LABEL } from '../../lib/selectionStyles';
 import { CONTENT_CHROME_INSET_PROPERTY } from '../../lib/shell/windowControlsGeometry';
 import { isUtilityPanelId, parseUtilityPanelType } from './UtilityPanel';
 import {
@@ -275,6 +277,16 @@ export function StandaloneChatGroup({
   // drilled here as props.
   const topics = useTopics();
   const terminalSessions = useTerminalSessions();
+  // The topic open inside each project window, to name the header after it (LAYOUT-USAB-07).
+  const [projectTopicIds, setProjectTopicIds] = useState<Record<string, string | null>>({});
+  const headerTopicName = useCallback(
+    (projectPath: string): string | null => {
+      if (!mobile && tabStrip) return null; // a strip's tab keeps naming the folder
+      const id = projectTopicIds[projectPath];
+      return id ? topics[id]?.name ?? null : null;
+    },
+    [mobile, tabStrip, projectTopicIds, topics],
+  );
 
   // Component-local UI state.
   // Browser navigate URL (from WS) — owned here, mutated by ordering hook via callback.
@@ -391,7 +403,9 @@ export function StandaloneChatGroup({
           // rollup badge) — they'd only render on the sidebar, which uses the
           // raw path. Set it so the project TAB matches the row.
           projectPath,
-          title: getProjectName(projectPath),
+          // Where the title is the header (phone, tabs at the side) it names the
+          // topic open in the project, and the folder moves to a breadcrumb.
+          title: projectHeader(getProjectName(projectPath), headerTopicName(projectPath)).title,
           preview: false, // project panes are always pinned
           color: hashToColor(projectPath),
         };
@@ -429,7 +443,7 @@ export function StandaloneChatGroup({
         title: topics[id]?.name || 'New Chat',
         preview: isPreview,
       };
-    }), [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts]);
+    }), [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts, headerTopicName]);
 
   // Il nome della superficie davanti — lo legge la riga del telefono (vedi la
   // prop `mobile`). Viene dalla STESSA lista da cui nascono le tab, così il
@@ -977,7 +991,10 @@ export function StandaloneChatGroup({
           pendingFocusTargetGroupId={pendingProjectFocus && pendingProjectFocus.projectPath === projectPath ? pendingProjectFocus.targetGroupId : undefined}
           pendingFocusPreview={!!(pendingProjectFocus && pendingProjectFocus.projectPath === projectPath && pendingProjectFocus.preview)}
           onPendingFocusConsumed={onPendingProjectFocusConsumed}
-          onActiveTopicChange={onProjectActiveTopicChange ? (topicId) => onProjectActiveTopicChange(projectPath, topicId) : undefined}
+          onActiveTopicChange={(topicId) => {
+            setProjectTopicIds((prev) => (prev[projectPath] === topicId ? prev : { ...prev, [projectPath]: topicId }));
+            onProjectActiveTopicChange?.(projectPath, topicId);
+          }}
           onOpenPanesChange={onProjectOpenPanesChange ? (paneIds) => onProjectOpenPanesChange(projectPath, paneIds) : undefined}
         />
       );
@@ -1128,7 +1145,7 @@ export function StandaloneChatGroup({
                 event.preventDefault();
                 openTabSheet(titleSheetKey, 'commands');
               }}
-              className={`flex-1 flex items-center min-w-0 overflow-hidden outline-none ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
+              className={phoneTitleRowClass(!!onToggleSidebar)}
             >
               {/* The open chat's chosen colour, before its name: the phone
                   has no tab strip and its list is a drawer, so without this
@@ -1177,6 +1194,25 @@ export function StandaloneChatGroup({
               data-testid="cell-title-row"
               className={`flex-1 flex items-center min-w-0 self-stretch ${onToggleSidebar ? `${CHROME_ROW_TAB_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
             >
+              {projectInTitle && surfaceInFront?.projectPath && (() => {
+                const crumb = projectHeader(getProjectName(surfaceInFront.projectPath), headerTopicName(surfaceInFront.projectPath)).crumb;
+                // The file explorer's own breadcrumb, leading into the title tab (LAYOUT-USAB-03).
+                return crumb ? (
+                  <BreadcrumbTrail items={[{ key: 'folder', label: crumb, title: crumb }]} trailingSeparator testId="title-breadcrumb" className="flex-shrink-0 max-w-[30%] mr-1" />
+                ) : null;
+              })()}
+              {!projectInTitle && surfaceInFront && (() => {
+                // A sub-topic names its parent before its own title; the parent is a button (LAYOUT-USAB-03).
+                const parent = parentCrumb(topics, surfaceInFront.id);
+                return parent ? (
+                  <BreadcrumbTrail
+                    items={[{ key: parent.id, label: parent.name, title: parent.name, onSelect: () => openTopicFromBoard(parent.id) }]}
+                    trailingSeparator
+                    testId="parent-breadcrumb"
+                    className="flex-shrink-0 max-w-[30%] mr-1"
+                  />
+                ) : null;
+              })()}
               {surfaceInFront && !(projectInTitle && projectTitleTaken) && renderTabBar(true)}
               {projectInTitle && <div ref={setTitleTabSlot} className="flex items-center min-w-0 empty:hidden" data-testid="title-inner-tab" />}
               {/* The strip's "+", kept where the strip went: it adds INTO this

@@ -31,9 +31,12 @@ import { pickSwapFreeze, useSwapFreezeViews } from '../../state/swapFreeze';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
 import { TabSlot, TabLabel, ProjectTabLead } from './TabSlot';
+import { KanbanTabStatusTrail } from './KanbanTabStatusTrail';
+import { TAB_W, TAB_W_BROWSER, TAB_W_BROWSER_ACTIVE, TAB_W_KANBAN, TAB_W_PROJECT, titleTabStyle } from './tabWidths';
+import { ProjectTabIndicators } from './ProjectTabIndicators';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
-import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL, TITLE_WRAP } from '../../lib/selectionStyles';
+import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL } from '../../lib/selectionStyles';
 import { ensurePaneUsageFresh, formatPaneUsageLine, formatProjectUsageLine, subscribePaneUsage, getPaneUsageVersion } from '@/lib/paneUsage';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import {
@@ -65,31 +68,8 @@ function prefetchChatTail(pane: { type: string; id: string; stableKey?: string }
   if (key) chatApi.prefetchHistory(key);
 }
 
-/** The width of a tab, in px. Fixed on purpose: tabs that resize with their
- *  own content make the tab under the pointer move while you are aiming at it. */
-const TAB_W = 150;
-/** ...and the width of a BROWSER tab at rest, which carries a page title plus
- *  a favicon and a menu. See the note at the call site for why it is wider. */
-const TAB_W_BROWSER = 200;
-/** ...and the width of the ACTIVE browser tab, the one that is showing the
- *  address. The extra 100px are the address bar this pane no longer draws. */
-const TAB_W_BROWSER_ACTIVE = 300;
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
-
-/** The tab in front drawn as the window's title: as wide as the same tab when
- *  it is active on a strip (300 for a browser, 150 otherwise), never wider
- *  than the row (25/11, the owner: "the tab in the top bar should be bigger,
- *  now it is tiny"). */
-function titleTabStyle(type: string): React.CSSProperties {
-  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : TAB_W;
-  // `width` and not `minWidth`: the width is the bar's content, so the bar
-  // asks the row for it, and in a cell narrower than that the bar (min-w-0)
-  // gets less, the 100% cap becomes definite and the tab shrinks and
-  // truncates like a strip's tab. A floor would keep it wide inside a strip
-  // that scrolls, with its close and its menu scrolled out of reach.
-  return { width: naturalPx, minWidth: 0, maxWidth: '100%', flexShrink: 1 };
-}
 
 // Every pane type closes through the same soft-confirm path: hovering the X
 // reveals an empty "mark as done" circle, clicking it starts the 3 s L→R
@@ -506,7 +486,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const naturalTabs = useMemo(() => panes.map((pane) => ({
     naturalPx: pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
-      : TAB_W,
+      : pane.type === 'kanban' ? TAB_W_KANBAN : pane.type === 'project' ? TAB_W_PROJECT : TAB_W,
     active: pane.id === activePaneId,
   })), [panes, activePaneId]);
   const naturalTabsRef = useRef(naturalTabs);
@@ -1033,7 +1013,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // insets 6 from the bar's edge: a second 6 here put the tab 12
             // from the left against 6 from the top (card 0b363072, point 5).
             : (hasLeadingBlock && panes.length === 0) || asTitle
-              ? 'pl-0'
+              // On a phone the sidebar toggle is drawn by the window, so a
+              // title with no overlay of its own still keeps its room
+              // (LAYOUT-USAB-06): the tab never starts under the button.
+              ? (asTitle && !hasLeadingBlock ? 'pl-0 max-md:pl-12' : 'pl-0')
               : 'pl-1.5'
         }`}
       >
@@ -1312,6 +1295,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
           : pane.type === 'project' && pane.projectPath ? { kind: 'project', path: pane.projectPath }
           : null;
         const compactInnerLayout = densityMode !== 'full';
+        // The project behind a board tab: its own path, or the project window it lives in.
+        const boardPath = pane.type === 'kanban'
+          ? (pane.projectPath ?? (dndScope && dndScope !== STANDALONE_SCOPE ? dndScope : undefined))
+          : undefined;
         const denseBrowserExtras = densityMode !== 'full'
           && frozenTabWidth >= DENSE_TAB_MENU_MIN_WIDTH;
         const browserExtrasClass = densityMode === 'full'
@@ -1574,7 +1561,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 Usage and elapsed time ride in its tooltip (see TabLabel): the
                 container uses `aria-label` and not `title` on purpose. */}
             <TabLabel
-              className={`${isSquareInactive ? 'hidden' : `${asTitle && !titleAddress ? TITLE_WRAP : 'truncate'} ${titleAddress ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : 'min-w-14'}`} ${pane.preview ? 'italic' : ''} ${
+              className={`${isSquareInactive ? 'hidden' : `truncate ${titleAddress ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : 'min-w-14'}`} ${pane.preview ? 'italic' : ''} ${
                 pane.type === 'browser' && isFullyActive ? 'cursor-text' : ''
               }`}
               sheetDoor={pane.type === 'browser'}
@@ -1602,6 +1589,21 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 pane.type === 'project',
               )}${pane.type === 'project' ? formatProjectUsageLine(pane.projectPath) : ''}`}
             >{label}</TabLabel>
+            {/* A project board's cards per column, only while the bar gives
+                every tab its full width: squeezed, they live in the slot's
+                tooltip and the label keeps its minimum (LAYOUT-USAB-10). */}
+            {boardPath && densityMode === 'full' && !isSquareInactive && <KanbanTabStatusTrail projectPath={boardPath} />}
+            {/* A project's git changes, processes, open files and budget, as many
+                as the tab's width leaves beside the label's minimum; they leave
+                in the order files, processes, git, budget (LAYOUT-USAB-04). */}
+            {pane.type === 'project' && pane.projectPath && !isSquareInactive && (
+              <ProjectTabIndicators
+                projectPath={pane.projectPath}
+                tabPx={asTitle ? undefined : frozenTabWidth}
+                density={densityMode}
+                onFill={onFill}
+              />
+            )}
             {/* The address beside the name on the title tab, which has the
                 room for it: the line the strip shows only on hover. */}
             {titleAddress && (
@@ -1634,9 +1636,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 topicId={pane.type === 'chat' ? pane.topicId : undefined}
                 terminalSessionId={termSid}
                 projectPath={pane.projectPath}
-                boardProjectPath={pane.type === 'kanban'
-                  ? (pane.projectPath ?? (dndScope && dndScope !== STANDALONE_SCOPE ? dndScope : undefined))
-                  : undefined}
+                boardProjectPath={boardPath}
                 freeze={tabFreeze}
                 attention={badgeCount}
                 attentionTitle={pane.type === 'project' && pane.projectPath ? describeProjectBadge(pane.projectPath) || undefined : undefined}

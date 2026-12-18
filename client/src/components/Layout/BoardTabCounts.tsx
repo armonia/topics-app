@@ -15,7 +15,7 @@
  * (`useBoardAttention`, ATTN-16), never read from a local cache.
  */
 import { useEffect, useMemo } from 'react';
-import { boardTabCounts, type StatusCount } from '../../lib/boardTabCounts';
+import { boardTabCounts, projectStatusCounts, type StatusCount } from '../../lib/boardTabCounts';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
 import { estimatesByProject, summarizeRunning, type RunningSummary } from '../../../../shared/task-countdown';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
@@ -130,6 +130,18 @@ export function useBoardTabCounts(projectPath?: string): StatusCount[] {
   const cached = useMemo(() => readCachedCounts(cacheKey), [cacheKey]);
   useEffect(() => { if (loaded) rememberCounts(cacheKey, live); }, [loaded, live, cacheKey]);
   return loaded ? live : cached;
+}
+
+/**
+ * A project board's cards per open column (LAYOUT-USAB-10), from the same feed
+ * and the same board ids as the slot. Empty for the general board and while the
+ * project's board id is not resolved: no number beats a wrong one.
+ */
+export function useProjectStatusCounts(projectPath?: string): StatusCount[] {
+  const tasks = useBoardTasks();
+  const ownId = useBoardProjectId(projectPath);
+  const projectId = useBoardFamilyIds(ownId);
+  return useMemo(() => (projectPath && projectId ? projectStatusCounts(tasks, projectId) : []), [tasks, projectId, projectPath]);
 }
 
 /**

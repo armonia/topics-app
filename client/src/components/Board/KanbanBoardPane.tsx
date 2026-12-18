@@ -49,7 +49,7 @@ import { BoardSkeleton } from './BoardSkeleton';
 import { DropNotice } from './DropNotice';
 import {
   BOARD_SHOW_DONE_STORAGE_KEY, COLUMNS_LANE_ROW, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST,
-  readBoardShowDone, writeBoardPreference, type BoardLayout,
+  readBoardShowDone, TOOLBAR_FILTERS_SLOT, writeBoardPreference, type BoardLayout,
 } from './boardGeometry';
 import { laneDropId } from './boardLanes';
 import { ColumnsToggle, DensitySlider, DoneToggle, GroupSelectors, ViewSelector } from './BoardViewControls';
@@ -590,6 +590,20 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     return out;
   }, [byStatus, boardColumns]);
 
+  // With «For you» on, how many cards each column has without it: the header
+  // count then reads «0 of 4» instead of a bare «0» (LAYOUT-USAB-11).
+  const unfilteredByColumn = useMemo(() => {
+    if (!filters.forYou) return null;
+    const out = new Map<string, number>();
+    const ctx = { personName };
+    for (const t of tasks) {
+      if (!taskMatchesFilters(t, filters, ctx, { forYou: true })) continue;
+      const col = columnOfTask(boardColumns, t);
+      if (col) out.set(col.id, (out.get(col.id) ?? 0) + 1);
+    }
+    return out;
+  }, [tasks, filters, personName, boardColumns]);
+
   const motionKey = useMemo(
     () => TASK_STATUSES.map((s) => byStatus[s].map((t) => t.id).join(',')).join('|'),
     [byStatus],
@@ -972,6 +986,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onRefetch={refetch}
       onOpenTopic={onOpenTopic}
       onShowAll={filters.forYou ? showAll : undefined}
+      unfilteredCount={unfilteredByColumn && !lane && !merged ? unfilteredByColumn.get(columnKey) ?? 0 : undefined}
       unloaded={status === 'done' && !merged ? doneUnloaded : 0}
       paneBoardId={projectId}
       paneSettings={settings}
@@ -1249,7 +1264,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             libero della riga. Quando ce n'è, i progetti ci diventano chip; se
             manca, la striscia resta a zero e restano nel menu — senza che i
             filtri veri perdano un pixel (vedi la nota dentro `InlineFilters`). */}
-        <div className="ml-2 flex min-w-0 grow items-center">
+        <div className={TOOLBAR_FILTERS_SLOT}>
           <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} />
         </div>
         {/* THE ALTERNATIVE TO THE CLASSIC KANBAN, next to the search: one
