@@ -39,9 +39,27 @@ describe("delegated sight-ok without a mandatory image", () => {
     expect(delegatedSightOfCard(card({ checksState: null, checksCommit: null }))).not.toBeNull();
   });
 
-  test("(c) red checks: denied, on the delivered commit or any other", () => {
+  test("(c) red checks on the delivered commit: denied", () => {
     expect(delegatedSightOfCard(card({ checksState: "fail" }))).toBeNull();
-    expect(delegatedSightOfCard(card({ checksState: "fail", checksCommit: "deadbeef0000" }))).toBeNull();
+    expect(delegatedSightOfCard(card({ checksState: "fail", checksCommit: "abc1234" }))).toBeNull();
+  });
+
+  test("a red whose commit is unknown counts as red on the delivered one (fail closed)", () => {
+    expect(delegatedSightOfCard(card({ checksState: "fail", checksCommit: null }))).toBeNull();
+  });
+
+  test("a red measured on an older commit is stale: the delivered commit is just not measured yet", () => {
+    expect(delegatedSightOfCard(card({ checksState: "fail", checksCommit: "deadbeef0000" }))).not.toBeNull();
+  });
+
+  test("running, unknown or a pass on another commit do not block it either", () => {
+    for (const checksState of ["running", "unknown"]) expect(delegatedSightOfCard(card({ checksState }))).not.toBeNull();
+    expect(delegatedSightOfCard(card({ checksState: "pass", checksCommit: "deadbeef0000" }))).not.toBeNull();
+  });
+
+  test("no delivered commit: denied", () => {
+    const c = card();
+    expect(delegatedSightOfCard({ ...c, task: { ...c.task, deliveryCommit: null as unknown as string } })).toBeNull();
   });
 
   test("(d) verdict written by the delivery's author: denied", () => {

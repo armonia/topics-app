@@ -98,8 +98,8 @@ describe("delegated sight-ok", () => {
     expect(bare?.status).toBe(403);
   });
 
-  test("CI red never lands, and force does not open the delegated way", async () => {
-    for (const commit of ["abc123456789", "deadbeef0000"]) {
+  test("CI red on the delivered commit (or on an unknown one) never lands, and force does not open the delegated way", async () => {
+    for (const commit of ["abc123456789", null]) {
       const { review, land, forceLand, turn, setChecks } = await setup();
       await turn(true);
       review("agent:reviewer-1");
@@ -118,6 +118,16 @@ describe("delegated sight-ok", () => {
       const r = await land();
       expect(r?.status).not.toBe(409);
     }
+  });
+
+  test("a red measured on an older commit is not the sight-ok gate's business: the CI-red gate rechecks it (card 7354187b)", async () => {
+    const { review, land, turn, setChecks } = await setup();
+    await turn(true);
+    review("agent:reviewer-1");
+    setChecks("fail", "deadbeef0000");
+    const r = await land();
+    const body = r?.status === 409 ? ((await r.json()) as { code?: string }) : null;
+    expect(body?.code).not.toBe("visual_ok_missing");
   });
 
   test("a verdict with tests and mutations but no image lands the card and names its evidence (card 7354187b)", async () => {

@@ -191,13 +191,19 @@ interface HoldTask { status: string; text: string; assignedTopicId?: string | nu
 
 /**
  * The delegated sight-ok of a card in review, read from the card alone (the board's switch is the caller's).
- * The checks must NOT be red: a red result (on any commit, fail closed) refuses it; checks not yet measured
- * are fine, because the land's CI phase measures the delivered commit before the merge (card 7354187b, 18/12).
- * A delivered commit is still required. `force` is not read here, it never reaches this gate.
+ * The checks must NOT be red on the delivered commit; checks not yet measured on it are fine, because the
+ * land's CI phase measures the delivered commit before the merge (card 7354187b, 18/12). A red result whose
+ * commit is unknown counts as red on the delivered one (fail closed); a red measured on an older commit only
+ * says the delivered one is not measured yet. A delivered commit is still required. `force` is not read here.
  */
 export function delegatedSightOfCard(got: { task: HoldTask; comments?: ReadonlyArray<VisualOkComment> }): DelegatedSightOk | null {
   const delivered = (got.task.deliveryCommit ?? "").trim().toLowerCase();
-  if (got.task.checksState === "fail" || delivered.length < 7) return null;
+  if (delivered.length < 7) return null;
+  if (got.task.checksState === "fail") {
+    const measured = (got.task.checksCommit ?? "").trim().toLowerCase();
+    const onDelivered = measured.length < 7 || delivered.startsWith(measured) || measured.startsWith(delivered);
+    if (onDelivered) return null;
+  }
   return delegatedSightOk({
     brief: `${got.task.text}\n${got.task.description ?? ""}`,
     reviewAt: got.task.reviewAt ?? null,
