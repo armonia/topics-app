@@ -142,7 +142,7 @@ function rememberSuccess(key: string, outcome: PublishOutcome, now: number): voi
   publishSuccesses.set(key, { outcome: { ...outcome }, at: now });
 }
 
-/** Tests only: forgets every remembered success and cleanup. */
+/** @internal Test seam: forgets every remembered success and cleanup. */
 export function resetPublishCachesForTests(): void {
   publishSuccesses.clear();
   supersededRounds.clear();
