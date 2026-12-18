@@ -42,7 +42,7 @@ import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } f
 import { landedMergeRange } from "./task-diff-range";
 import { resolveLandingBaseFresh } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
-import { reqIdCollisions } from "../../scripts/pr-overlap-lib";
+import { migrationNumberCollision, specIdCollision } from "./realign-collisions";
 import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
@@ -52,7 +52,6 @@ import { discardWorktree } from "../lib/worktree-discard";
 import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
 import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepush-message";
 import { missingPackageManager, runScriptArgv } from "../lib/project-scripts";
-import { MIGRATIONS_DIR, findNumberCollisions } from "../../shared/migration-numbers";
 import { applyRenumber, isAmbiguousPlan, isRenumberPlan, planDuplicateIds, rewriteIdReferences } from "../../shared/spec-duplicate-ids";
 import { makeSerialQueue } from "../lib/serial-queue";
 import { bundleBreakageReason } from "../lib/client-bundle";
@@ -648,57 +647,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   }
 
   /**
-   * Shared by `tryMerge` (land) and the pre-review `realignOnMain`: a migration
-   * number claimed by two different filenames between `defaultBranch` and
-   * `branchName`. `null` = no collision. The rule lives in
-   * `shared/migration-numbers.ts`; this only reads the two trees and phrases it.
-   */
-  async function migrationNumberCollision(repoPath: string, branchName: string, defaultBranch: string): Promise<string | null> {
-    const read = async (ref: string): Promise<string[]> => {
-      const r = await runGit(repoPath, ["ls-tree", "-r", "--name-only", ref, "--", MIGRATIONS_DIR]);
-      return r.code === 0 ? r.stdout.split("\n").filter((l) => l.trim() !== "") : [];
-    };
-    const [base, mine] = await Promise.all([read(defaultBranch), read(branchName)]);
-    const clash = findNumberCollisions(mine, base);
-    if (clash.length === 0) return null;
-    const detail = clash.map((c) => `${c.version}: ${c.files.join(" e ")}`).join(" · ");
-    return (
-      `collisione di numeri di migration (${detail}). Due file con lo stesso contatore vogliono dire che ` +
-      "almeno uno dei due l'ha scelto credendolo libero: l'ordine che qualcuno si aspettava e' gia' saltato. " +
-      "Rinumera la migration del RAMO col prefisso timestamp (`bun run migration:new <slug>`, mai le migration " +
-      "gia' applicate su main) e rigenera il manifest."
-    );
-  }
-
-  /**
-   * Same rule as `bun run check:req-ids` (CI), run before the push: when the
-   * branch diff touches `openspec/`, read every spec and active-change delta at
-   * `ref` and report an id defined twice, naming it. `null` = no collision.
-   * Costs a few `git show`, against a CI round trip lost on a taken id.
-   */
-  async function specIdCollision(cwd: string, ref: string, defaultBranch: string): Promise<string | null> {
-    const diff = await runGit(cwd, ["diff", "--name-only", `${defaultBranch}...${ref}`, "--", "openspec"]);
-    if (diff.code !== 0 || diff.stdout.trim() === "") return null;
-    const tree = await runGit(cwd, ["ls-tree", "-r", "--name-only", ref, "--", "openspec/specs", "openspec/changes"]);
-    if (tree.code !== 0) return null;
-    const files = tree.stdout.split("\n").map((l) => l.trim())
-      .filter((f) => f.endsWith("/spec.md") && !f.startsWith("openspec/changes/archive/"));
-    const docs = await Promise.all(files.map(async (path) => {
-      const shown = await runGit(cwd, ["show", `${ref}:${path}`]);
-      return { path, text: shown.code === 0 ? shown.stdout : "" };
-    }));
-    const errors = reqIdCollisions(
-      docs.filter((d) => d.path.startsWith("openspec/specs/")),
-      docs.filter((d) => d.path.startsWith("openspec/changes/")),
-    );
-    if (errors.length === 0) return null;
-    return (
-      `id di requisito già preso, rifiutato prima del push (stesso controllo di check:req-ids): ${errors.join("; ")}. ` +
-      "Rinumera la tua definizione nel primo id libero guardando sia openspec/specs sia openspec/changes."
-    );
-  }
-
-  /**
    * `git fetch origin B:B`, then a check that nothing on origin was left behind.
    * Returns the refusal reason when origin holds PATCHES of `branch` that the
    * local one lacks (the fetch is non-forced, so a branch checked out in a
@@ -1070,7 +1018,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           const sha = head.code === 0 ? head.stdout.trim() || null : null;
           onRealigned(`il manifest delle migration era fuori ordine dopo una fusione a mano di '${defaultBranch}' nel ramo: l'ho riordinato con un commit`, sha);
         }
-        const clash = await specIdCollision(repoPath, target.branch, defaultBranch);
+        const clash = await specIdCollision(runGit, repoPath, target.branch, defaultBranch);
         if (clash) return { status: "skipped", code: "realign-spec-id-collision", reason: clash };
         return null;
       }
@@ -1150,7 +1098,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // minutes later in CI: a migration number is a hard stop (the runner would
           // apply both files silently, in file-name order, never what either card
           // meant); a duplicate spec id is renumbered on the branch's own copy.
-          const migClash = await migrationNumberCollision(repoPath, target.branch, defaultBranch);
+          const migClash = await migrationNumberCollision(runGit, repoPath, target.branch, defaultBranch);
           if (migClash) {
             await runGit(wtPath, ["reset", "--hard", headBefore]);
             return { status: "skipped", code: "realign-migration-collision", reason: migClash };
@@ -1168,7 +1116,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           }
           // After the renumbering: a duplicate inside `openspec/specs` is settled above, what is left
           // (typically an id already in an active change) is not the branch's to keep.
-          const specClash = await specIdCollision(wtPath, "HEAD", defaultBranch);
+          const specClash = await specIdCollision(runGit, wtPath, "HEAD", defaultBranch);
           if (specClash) {
             await runGit(wtPath, ["reset", "--hard", headBefore]);
             return { status: "skipped", code: "realign-spec-id-collision", reason: specClash };
@@ -1411,7 +1359,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     // inesistente. Costo letto sul posto: 18 turni di agente, $27,50, spesi a
     // rifare lavoro gia' su main. Un cancello che scatta sempre non protegge:
     // si aggira.
-    const migrationCollision = () => migrationNumberCollision(repoPath, branch, defaultBranch);
+    const migrationCollision = () => migrationNumberCollision(runGit, repoPath, branch, defaultBranch);
 
     /**
      * The FOREIGN commits - reachable from another local branch - that are NOT
