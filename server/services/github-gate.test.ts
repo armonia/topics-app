@@ -213,7 +213,7 @@ appendFileSync(process.env.GH_LOG, JSON.stringify({ t: Date.now(), remote: proce
   }, 30_000);
 
   test("without a remote, the same bulk cancellation runs here, paced by the queue", async () => {
-    process.env.TOPICS_GITHUB_RATE = "50";
+    process.env.TOPICS_GITHUB_RATE = "10";
     process.env.TOPICS_GITHUB_BURST = "2";
     const out = await githubPort().cancelRuns!("o/r", [1, 2, 3, 4, 5, 6]);
     expect(out.every((r) => r.ok)).toBe(true);
@@ -221,6 +221,24 @@ appendFileSync(process.env.GH_LOG, JSON.stringify({ t: Date.now(), remote: proce
     const got = entries();
     expect(got.length).toBe(6);
     expect(got.every((e) => e.remote === null)).toBe(true);
-    expect(maxExcess(got.map((e) => e.t), 50, 2)).toBeLessThanOrEqual(2);
+    expect(maxExcess(got.map((e) => e.t), 10, 2)).toBeLessThanOrEqual(2);
   }, 30_000);
+});
+
+describe("every server door to GitHub goes through the queue", () => {
+  test("runGit waits its turn for network git and not for local git", async () => {
+    const { runGit } = await import("../lib/run-git");
+    resetGithubGate();
+    process.env.TOPICS_GITHUB_RATE = "5";
+    process.env.TOPICS_GITHUB_BURST = "1";
+    resetGithubGate();
+    const dir = process.cwd();
+    const t0 = Date.now();
+    await Promise.all(Array.from({ length: 4 }, () => runGit(dir, ["ls-remote", "--exit-code", "/nonexistent-remote-for-test"], { timeoutMs: 5000 })));
+    // 4 calls at 5/s with burst 1: the last one leaves at >= 3 * 200 ms.
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(550);
+    const t1 = Date.now();
+    await Promise.all(Array.from({ length: 4 }, () => runGit(dir, ["rev-parse", "HEAD"], { timeoutMs: 5000 })));
+    expect(Date.now() - t1).toBeLessThan(500);
+  });
 });

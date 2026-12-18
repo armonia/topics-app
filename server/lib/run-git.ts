@@ -16,6 +16,7 @@
  */
 import { runBounded } from "./bounded-spawn";
 import { gitEnvFor } from "./git-identity";
+import { githubGate, isGithubCall } from "../services/github-gate";
 
 export interface RunGitResult {
   code: number;
@@ -47,6 +48,8 @@ export const GIT_TIMEOUT_CODE = 124;
 
 export async function runGit(cwd: string, args: string[], opts: RunGitOptions): Promise<RunGitResult> {
   try {
+    // Network git (fetch, push, pull, clone, ls-remote) waits its turn in the single GitHub queue.
+    if (isGithubCall(["git", ...args])) await githubGate().acquire();
     const base = opts.identity ? await gitEnvFor(cwd) : undefined;
     const env = base || opts.env ? { ...(base ?? process.env), ...(opts.env ?? {}) } : undefined;
     const r = await runBounded(["git", "-C", cwd, ...args], {
