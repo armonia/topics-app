@@ -9,9 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { projectIdForPath } from "../../shared/board-base";
 import { createTaskService } from "../services/tasks";
 import { freshDb, PID } from "../services/tasks-test-db";
-import { CHANNELS_CI_FILE, CHANNELS_CI_TOPIC, createDependencyAuditRound, createLatestRun, parseGithubRepo, pickVerdictRun, type AuditRun, type AuditSource } from "./dependency-audit-alert";
+import { CHANNELS_CI_FILE, CHANNELS_CI_TOPIC, createDependencyAuditRound, createLatestRun, parseGithubRepo, resolveAlertProject, pickVerdictRun, type AuditRun, type AuditSource } from "./dependency-audit-alert";
 
 function setup(projectId: string | null) {
   const db = freshDb();
@@ -115,15 +116,17 @@ test("a cancelled or skipped run is no verdict: the run before it still stands",
   expect(pickVerdictRun(runs.slice(0, 2))).toBeNull();
 });
 
-test("the board setting may be a project id or the board id (slug): cards land on the real project", async () => {
+test("the board setting may be the board id or the project id: cards land on the board id of the project path", async () => {
   const db = freshDb();
-  db.run("INSERT INTO projects (id) VALUES (?)", [PID]);
-  db.run("UPDATE projects SET slug = 'topics-app-heb33m' WHERE id = ?", [PID]);
-  const round = createDependencyAuditRound({
-    db, svc: createTaskService(db), broadcast: () => {}, projectId: () => "topics-app-heb33m", latestRun: async () => red, topic: CHANNELS_CI_TOPIC,
-  });
-  await round();
-  expect(db.query("SELECT project_id FROM tasks WHERE claude_task_id LIKE 'security:channels-ci%'").all()).toEqual([{ project_id: PID }]);
+  db.run("INSERT INTO projects (id, path) VALUES (?, ?)", [PID, "/work/topics-app"]);
+  const board = projectIdForPath("/work/topics-app");
+  for (const ref of [board, PID]) {
+    const round = createDependencyAuditRound({
+      db, svc: createTaskService(db), broadcast: () => {}, projectId: () => ref, latestRun: async () => red, topic: CHANNELS_CI_TOPIC,
+    });
+    await round();
+  }
+  expect(db.query("SELECT project_id FROM tasks WHERE claude_task_id LIKE 'security:channels-ci%'").all()).toEqual([{ project_id: board }]);
 });
 
 test("the channels read goes to channels.yml on main, in the repo of the board's project", async () => {
@@ -135,12 +138,23 @@ test("the channels read goes to channels.yml on main, in the repo of the board's
     execFileSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"], { env: gitEnv() });
     const db = freshDb();
     db.run("INSERT INTO projects (id, path, slug) VALUES (?, ?, 'b-1')", [PID, dir]);
+    const boardRef = projectIdForPath(dir);
     const seen: AuditSource[] = [];
-    const got = await createLatestRun(db, () => "b-1", CHANNELS_CI_FILE, { branch: "main" }, async (s) => { seen.push(s); return red; })();
+    const got = await createLatestRun(db, () => boardRef, CHANNELS_CI_FILE, { branch: "main" }, async (s) => { seen.push(s); return red; })();
     expect(got).toEqual(red);
     expect(seen).toEqual([{ repo: "o/r", workflow: CHANNELS_CI_FILE, branch: "main" }]);
     expect(await createLatestRun(db, () => null, CHANNELS_CI_FILE, { branch: "main" }, async () => red)()).toBeNull();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the board id setting resolves to the project path and the card lands on the board id; an unknown ref resolves to nothing", () => {
+  const db = freshDb();
+  db.run("INSERT INTO projects (id, path, slug) VALUES (?, ?, 'topics-app')", [PID, "/work/topics-app"]);
+  const board = projectIdForPath("/work/topics-app");
+  expect(resolveAlertProject(db, board)).toEqual({ id: board, path: "/work/topics-app" });
+  expect(resolveAlertProject(db, PID)).toEqual({ id: board, path: "/work/topics-app" });
+  expect(resolveAlertProject(db, "topics-app")).toBeNull();
+  expect(resolveAlertProject(db, null)).toBeNull();
 });

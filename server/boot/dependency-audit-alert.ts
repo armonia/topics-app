@@ -11,6 +11,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../types";
+import { projectIdForPath } from "../../shared/board-base";
 import { ALERT_KEY_PREFIX } from "../lib/machine-security-alerts";
 import type { TaskService } from "../services/tasks-service-types";
 
@@ -100,10 +101,17 @@ export function pickVerdictRun(runs: GithubRun[]): AuditRun | null {
   return run?.conclusion ? { id: run.id, conclusion: run.conclusion, url: run.html_url } : null;
 }
 
-/** The board setting may hold a project id or the board id the UI shows (the project slug): the real project id, or `null`. */
+/**
+ * The board setting may hold the board id the cards live under (`projectIdForPath`
+ * of the project path) or the project's own id. Returns the board that receives
+ * the cards and the project path to read the repo from, or `null` when no project matches.
+ */
 export function resolveAlertProject(db: AppContext["db"], ref: string | null): { id: string; path: string | null } | null {
   if (!ref) return null;
-  return (db.query("SELECT id, path FROM projects WHERE id = ? OR slug = ? ORDER BY (id = ?) DESC LIMIT 1").get(ref, ref, ref) as { id: string; path: string | null } | null) ?? null;
+  const rows = db.query("SELECT id, path FROM projects").all() as Array<{ id: string; path: string | null }>;
+  const row = rows.find((r) => r.id === ref) ?? rows.find((r) => r.path && projectIdForPath(r.path) === ref);
+  if (!row) return null;
+  return { id: row.path ? projectIdForPath(row.path) : row.id, path: row.path };
 }
 
 /** The `latestRun` of a round: resolves the board's project, then reads one workflow (optionally one branch). */
