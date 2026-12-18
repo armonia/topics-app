@@ -88,6 +88,8 @@ pub fn work_of(db: &Db, origin: &str) -> Option<String> {
     match kind {
         "cron" | "cron-guasto" if !rest.is_empty() => Some(format!("cron:{rest}")),
         "manda" if rest.is_empty() => Some("manda:".into()),
+        // the lines of one background job (`bg:<job>:<mark>`) are one piece of work
+        "bg" => rest.split(':').next().filter(|id| id.parse::<i64>().is_ok()).map(|id| format!("bg:{id}")),
         "turno" | "invio" | "manda" | "ripresa" => {
             let id: i64 = rest.parse().ok()?;
             let key: Option<String> = db.lock().unwrap().query_row("SELECT key FROM turns WHERE id = ?1", [id], |r| r.get(0)).ok();

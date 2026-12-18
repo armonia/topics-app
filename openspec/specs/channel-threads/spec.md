@@ -45,6 +45,12 @@ answer went into that thread with a pointer.
 - **WHEN** it posts a progress line
 - **THEN** the line SHALL go to that thread, never to the main channel, and the title SHALL NOT be cut inside a parenthesis
 
+#### Scenario: The outcome of a job with no thread opens one thread for the job
+<!-- @covers CHTHREAD-02 -->
+- **GIVEN** a background job whose own record and whose turn have no thread (18/12 night: a recap written in the main channel)
+- **WHEN** it posts its outcome or a progress line
+- **THEN** the line SHALL open one thread for that job, later lines SHALL reuse it, and the main channel SHALL stay free of it
+
 #### Scenario: A card born from another card's chat writes in the mother's thread
 <!-- @covers CHTHREAD-02 -->
 - **GIVEN** a card whose creator topic is the topic of another card

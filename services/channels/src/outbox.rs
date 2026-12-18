@@ -737,7 +737,7 @@ impl Outbox {
         // thread, or the one its turn answers in
         if kind == "bg" {
             let id = m.origin.split(':').nth(1).and_then(|t| t.parse::<i64>().ok())?;
-            return self
+            let known = self
                 .db
                 .lock()
                 .unwrap()
@@ -746,9 +746,22 @@ impl Outbox {
                     (id, m.chat),
                     |r| r.get::<_, Option<String>>(0),
                 )
-                .ok()
-                .flatten()
+                .ok()?
                 .filter(|t| !t.is_empty());
+            if known.is_some() {
+                return known;
+            }
+            // a job of this chat with no thread of its own and none from its turn (18/12 night: a recap written in the
+            // main channel): its lines open ONE thread for the job, later ones reuse it, never the main channel
+            let title = headline(text);
+            if title.is_empty() {
+                return None;
+            }
+            let thread = crate::threads::work_of(&self.db, m.origin)
+                .and_then(|w| crate::threads::of_work(&self.db, m.channel, m.chat, &w, now))
+                .unwrap_or_else(|| crate::threads::marker(&title, None));
+            self.exec("UPDATE bg_jobs SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (id, &thread));
+            return Some(thread);
         }
         let initiative = match kind {
             "cron" | "cron-guasto" => true,

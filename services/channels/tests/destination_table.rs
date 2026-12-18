@@ -1,0 +1,198 @@
+//! Routing table: where a message of the agent lands (main channel, an existing thread, a new thread, a thread on the
+//! message it answers). One row per case, the past incidents included. The decision lives in `Outbox::thread_for`.
+use async_trait::async_trait;
+use jarvis_channels::channel::{Channel, Inbound, SendResult};
+use jarvis_channels::outbox::{Message, Outbox};
+use jarvis_channels::store::{self, Db};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc::UnboundedSender;
+
+#[derive(Default)]
+struct FakeDiscord {
+    // (chat, thread, testo) di ogni invio, e i thread aperti (chat, titolo)
+    sent: Mutex<Vec<(String, Option<String>, String)>>,
+    opened: Mutex<Vec<(String, String)>>,
+    // (chat, message) of every thread opened on a message
+    anchored: Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait]
+impl Channel for FakeDiscord {
+    fn name(&self) -> &str {
+        "discord"
+    }
+    async fn start(&self, _: UnboundedSender<Inbound>) -> Result<(), String> {
+        Ok(())
+    }
+    async fn send(&self, chat: &str, text: &str, thread: Option<&str>) -> SendResult {
+        self.sent.lock().unwrap().push((chat.into(), thread.map(Into::into), text.into()));
+        SendResult::ok_id("m")
+    }
+    async fn send_file(&self, chat: &str, _path: &str, caption: &str, thread: Option<&str>) -> SendResult {
+        self.sent.lock().unwrap().push((chat.into(), thread.map(Into::into), caption.into()));
+        SendResult::ok_id("f")
+    }
+    async fn open_thread(&self, chat: &str, title: &str) -> Result<(String, String), SendResult> {
+        let mut o = self.opened.lock().unwrap();
+        o.push((chat.into(), title.into()));
+        let id = format!("t{}", o.len());
+        Ok((id.clone(), format!("https://discord.com/channels/g/{id}")))
+    }
+    async fn open_thread_on(&self, chat: &str, message: &str, title: &str) -> Result<(String, String), SendResult> {
+        self.anchored.lock().unwrap().push((chat.into(), message.into()));
+        self.open_thread(chat, title).await
+    }
+    async fn stop(&self) {}
+}
+
+fn setup() -> (Db, Arc<FakeDiscord>, Outbox) {
+    let db = store::open(":memory:").unwrap();
+    jarvis_channels::status_dots::init(&db);
+    let d = Arc::new(FakeDiscord::default());
+    let mut m: HashMap<String, Arc<dyn Channel>> = HashMap::new();
+    m.insert("discord".into(), d.clone());
+    (db.clone(), d, Outbox::new(db, m, Some(Arc::new(|| 1_000_000))))
+}
+fn msg<'a>(chat: &'a str, thread: Option<&'a str>, text: &'a str, origin: &'a str) -> Message<'a> {
+    Message { channel: "discord", chat, thread, text, origin, media: None }
+}
+
+#[derive(Debug, PartialEq)]
+enum Lands {
+    /// no thread: the chat itself
+    Channel,
+    /// an existing thread, by id
+    In(&'static str),
+    /// a new thread opened on the channel (a cron round, another chat)
+    NewThread,
+    /// a new thread opened on the message the turn answers
+    OnMessage,
+}
+
+struct Case {
+    name: &'static str,
+    turn_chat: &'static str,
+    chat_type: &'static str,
+    turn_thread: Option<&'static str>,
+    turn_meta: &'static str,
+    turn_text: &'static str,
+    /// a running job of the turn: Some(thread of the job, possibly none)
+    job: Option<Option<&'static str>>,
+    chat: &'static str,
+    thread: Option<&'static str>,
+    origin: &'static str,
+    text: &'static str,
+    lands: Lands,
+}
+
+const OWNER_MSG: &str = r#"{"owner":true,"sender_id":"921","msg_id":"501"}"#;
+
+fn base() -> Case {
+    Case {
+        name: "",
+        turn_chat: "100",
+        chat_type: "group",
+        turn_thread: None,
+        turn_meta: "{}",
+        turn_text: "t",
+        job: None,
+        chat: "100",
+        thread: None,
+        origin: "turno:{turn}",
+        text: "Risposta sul lavoro",
+        lands: Lands::Channel,
+    }
+}
+
+fn table() -> Vec<Case> {
+    vec![
+        Case { name: "private chat: never a thread", chat_type: "dm", turn_meta: OWNER_MSG, lands: Lands::Channel, ..base() },
+        Case { name: "an explicit thread is kept", thread: Some("t7"), turn_meta: OWNER_MSG, lands: Lands::In("t7"), ..base() },
+        Case { name: "a turn already in a thread stays in it", turn_thread: Some("t9"), lands: Lands::In("t9"), ..base() },
+        Case { name: "cron round in a channel: a thread named after the work", origin: "cron:5", lands: Lands::NewThread, ..base() },
+        Case { name: "a turn writing to another chat opens a thread there", chat: "200", lands: Lands::NewThread, ..base() },
+        // card 5e7af567, 06/12: the answer to a message in the channel opens a thread on that message
+        Case { name: "5e7af567: reply to a channel message opens a thread on it", turn_meta: OWNER_MSG, lands: Lands::OnMessage, ..base() },
+        // card 89edfff7, 09/12: a short follow-up goes where the discourse already is
+        Case {
+            name: "89edfff7: short follow-up beside a running job continues its thread",
+            turn_meta: OWNER_MSG,
+            turn_text: "Aggiorni?",
+            job: Some(Some("t1")),
+            lands: Lands::In("t1"),
+            ..base()
+        },
+        // card acd4ed37, 10/12 (family 6cf9a7e9): a job started before the turn had a thread follows the thread of its turn
+        Case {
+            name: "acd4ed37: progress of a job with no thread follows the thread of its turn",
+            turn_thread: Some("t9"),
+            job: Some(None),
+            origin: "bg:{job}:start",
+            lands: Lands::In("t9"),
+            ..base()
+        },
+        // e5fa202032, 15/12: a running job does not attract an unrelated message of its person
+        Case {
+            name: "e5fa202032: a running job does not attract an unrelated long message",
+            turn_meta: OWNER_MSG,
+            turn_text: "Come condivido lo schermo del PC dello studio con il cliente durante la riunione di domani?",
+            job: Some(Some("t1")),
+            lands: Lands::OnMessage,
+            ..base()
+        },
+        // 18/12 night: the outcome of a job that has no thread, from a turn with no thread, went to the main channel
+        Case {
+            name: "18/12: the recap of a job with no thread opens its own thread, never the main channel",
+            turn_meta: OWNER_MSG,
+            job: Some(None),
+            origin: "bg:{job}:esito",
+            text: "Fatto: slide e mail pronte, ecco il riepilogo del lavoro",
+            lands: Lands::NewThread,
+            ..base()
+        },
+    ]
+}
+
+/// @covers CHTHREAD-01
+/// @covers CHTHREAD-02
+#[tokio::test]
+async fn every_message_lands_where_the_routing_table_says() {
+    for case in table() {
+        let (db, d, ob) = setup();
+        let turn_id = {
+            let c = db.lock().unwrap();
+            c.execute(
+                "INSERT INTO turns (key, channel, chat, thread, chat_type, text, status, created, meta) VALUES ('k', 'discord', ?1, ?2, ?3, ?4, 'pending', 1000000, ?5)",
+                (case.turn_chat, case.turn_thread, case.chat_type, case.turn_text, case.turn_meta),
+            )
+            .unwrap();
+            c.last_insert_rowid()
+        };
+        let mut job_id = 0;
+        if let Some(job_thread) = case.job {
+            let c = db.lock().unwrap();
+            c.execute(
+                "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', ?2, ?3, 'group', 'agent', 'a1', 'slide', '{\"sender_id\":\"921\"}', 1000000)",
+                (turn_id, case.turn_chat, job_thread),
+            )
+            .unwrap();
+            job_id = c.last_insert_rowid();
+        }
+        let origin = case.origin.replace("{turn}", &turn_id.to_string()).replace("{job}", &job_id.to_string());
+        ob.enqueue(msg(case.chat, case.thread, case.text, &origin));
+        ob.tick().await;
+        // the pointer line left in the channel by a continued thread is not the message under test
+        let sent: Vec<_> = d.sent.lock().unwrap().iter().filter(|(_, _, t)| !t.starts_with("↪️")).cloned().collect();
+        assert_eq!(sent.first().map(|_| sent.len()), Some(1), "{}: {sent:?}", case.name);
+        let (opened, anchored) = (d.opened.lock().unwrap().len(), d.anchored.lock().unwrap().len());
+        let got = match (sent[0].1.as_deref(), opened, anchored) {
+            (None, 0, _) => Lands::Channel,
+            (Some(t), 0, _) => Lands::In(Box::leak(t.to_string().into_boxed_str())),
+            (Some(_), _, 0) => Lands::NewThread,
+            (Some(_), _, _) => Lands::OnMessage,
+            (None, _, _) => panic!("{}: opened a thread but sent outside it: {sent:?}", case.name),
+        };
+        assert_eq!(got, case.lands, "{}: {sent:?}", case.name);
+    }
+}
