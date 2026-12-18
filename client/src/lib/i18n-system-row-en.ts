@@ -28,7 +28,7 @@ const SYSTEM_ROW_EN: Dict = {
   'userBar.alarm.offline': 'Connection to the server lost: the figures stay at the last reading until it is back.',
   'userBar.alarm.data': 'Data notice: {text}',
   'userBar.menuShortcut': '{keys} opens the menu',
-  'userBar.performanceAndAgents': 'Performance and agents',
+  'userBar.activity': 'Activity',
 };
 
 export default SYSTEM_ROW_EN;

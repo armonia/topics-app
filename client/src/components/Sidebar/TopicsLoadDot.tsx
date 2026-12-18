@@ -132,7 +132,9 @@ export function TopicsLoadDot({ hidden = false, alarm = false, alarmText = null,
         // beside it are Topics' own, and a dot gave no way to tell the two
         // apart. Same three colours as every load surface; unmeasured is the
         // muted ink, never a reassuring green.
-        className={`flex h-3 w-3 flex-shrink-0 items-center justify-center ${alarm ? 'animate-pulse' : ''} ${hidden ? 'invisible' : ''}`}
+        // `-ml-1`: half the row's gap, the mark belongs with the figures
+        // before it and the 248 column has no pixel to spare.
+        className={`-ml-1 flex h-3 w-3 flex-shrink-0 items-center justify-center ${alarm ? 'animate-pulse' : ''} ${hidden ? 'invisible' : ''}`}
         style={{ color: alarm ? 'var(--warning, #f59e0b)' : measured ? busyDotColor(tone) : 'var(--text-muted)' }}
       >
         <Laptop size={12} strokeWidth={2.25} aria-hidden="true" />

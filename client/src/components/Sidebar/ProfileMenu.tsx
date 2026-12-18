@@ -128,6 +128,8 @@ export function ProfileMenu({
   focusRequest?: number;
 }) {
   const width = useAnchorWidth(anchorEl, MIN_WIDTH);
+  // The pinned foot the version row is drawn into (`SidebarSystemMenu`).
+  const [versionHost, setVersionHost] = useState<HTMLDivElement | null>(null);
 
   return (
     <PresencePopover
@@ -150,7 +152,11 @@ export function ProfileMenu({
           the menu open behind it, and answering is not a press outside. */}
       <ConfirmInsidePopoverContext.Provider value={true}>
       <MenuWidthProvider width={width}>
-      <div className="max-h-[min(70vh,560px)] overflow-y-auto">
+      {/* The body is capped and scrolls; the VERSION stays below it, pinned
+          (18/12: with «Sistema» in here the body passed 560 and the last rows,
+          the version among them, ended below the fold of the panel). 640 fits
+          the whole body on a 900px window. */}
+      <div className="max-h-[min(75vh,640px)] overflow-y-auto">
         <AccountHeader data={identity} onClose={onClose} />
         <PlanRows onClose={onClose} openLevel={openLevel} />
 
@@ -172,6 +178,7 @@ export function ProfileMenu({
           onNavigate={onClose}
           onOpenChangelog={(version) => { onClose(); commands.onOpenChangelog(version); }}
           leading={<SystemMenuItem onNavigate={onClose} />}
+          versionHost={versionHost}
           beforeVersion={(
             <>
               <MachineRows data={identity} width={width} onClose={onClose} openLevel={openLevel} />
@@ -182,6 +189,7 @@ export function ProfileMenu({
           )}
         />
       </div>
+      <div ref={setVersionHost} data-testid="profile-menu-foot" className="border-t border-app-border" />
       </MenuWidthProvider>
       </ConfirmInsidePopoverContext.Provider>
     </PresencePopover>

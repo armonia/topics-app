@@ -4,8 +4,8 @@
  * are none, amber for warnings, red as soon as one is an error).
  *
  * It was a row of its own at the foot of the column, above the user card. On
- * 18/12 it moved in here («unire il tasto sistema direttamente nel drop down
- * dell'utente»): one door at the foot of the column instead of two. The count
+ * 18/12 it moved in here (asked: merge the System button into the user's
+ * dropdown): one door at the foot of the column instead of two. The count
  * did not go behind the gesture with it, it rides on the card as a badge
  * (`IdentityBlock`), from the same store.
  */
@@ -15,7 +15,8 @@ import { addCatalogue } from '../../lib/i18n';
 import SYSTEM_ROW_IT from '../../lib/i18n-system-row-it';
 import SYSTEM_ROW_EN from '../../lib/i18n-system-row-en';
 import { highestSeverity, useSystemHealth } from '../../state/systemHealth';
-import { DANGER_TEXT, POPOVER_ITEM, WARNING_TEXT } from '../../lib/popoverStyles';
+import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { menuRowClass } from './menuRow';
 
 addCatalogue('it', SYSTEM_ROW_IT);
 addCatalogue('en', SYSTEM_ROW_EN);
@@ -34,10 +35,12 @@ export function SystemMenuItem({ onNavigate }: { onNavigate?: () => void }) {
         onNavigate?.();
         window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'system-page' } }));
       }}
-      className={POPOVER_ITEM}
+      // The menu's own row: same gap and padding as the levels around it, so
+      // the label starts on the same column (POPOVER_ITEM's gap is 2px less).
+      className={menuRowClass(false)}
     >
-      <Stethoscope size={14} aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate">{tr('system.row')}</span>
+      <Stethoscope size={14} className="flex-shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate text-left">{tr('system.row')}</span>
       {count > 0 && (
         <span
           data-testid="menu-system-page-count"

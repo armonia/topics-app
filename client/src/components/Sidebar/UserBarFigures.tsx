@@ -1,8 +1,8 @@
 /**
  * THE FIGURES ON THE USER CARD, each one an icon, a value and a sentence.
  *
- * 18/12: «mostrare nella barra utente bene anche che cos'è la % indicata e il
- * numero poi indicato dopo». A bare «1.9 GB 12%» was two numbers without a
+ * 18/12, asked: show clearly on the user bar what the percentage and the
+ * number after it are. A bare «1.9 GB 12%» was two numbers without a
  * subject. Each figure now has a glyph that says its kind (a memory stick, a
  * processor, the frame-rate curve) and a tooltip plus accessible name that say
  * it in a sentence (`loadFigures`). The menu's «Performance and agents» tail
@@ -69,7 +69,7 @@ export function LoadFigureChips({ load, labelled = true }: { load: SystemLoad | 
   );
 }
 
-const SPARK_W = 18;
+const SPARK_W = 14;
 const SPARK_H = 10;
 
 function toneClass(tone: FpsTone): string {
@@ -96,7 +96,8 @@ export function FpsFigureChip() {
   const points = values
     .map((v, i) => {
       const x = (i / (n - 1)) * SPARK_W;
-      const y = SPARK_H - 1 - (Math.max(0, v) / top) * (SPARK_H - 2);
+      // Drawn between y=1 and y=SPARK_H-2, clear of the baseline.
+      const y = SPARK_H - 2 - (Math.max(0, v) / top) * (SPARK_H - 3);
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
@@ -109,17 +110,27 @@ export function FpsFigureChip() {
       title={figure.label}
       className={`flex flex-shrink-0 items-center gap-0.5 ${toneClass(figure.tone)}`}
     >
+      {/* THE CURVE GOES FIRST WHEN ROOM RUNS OUT (18/12): under 224px of
+          card content (the 248 column: 236 wide, 220 inside its padding) it
+          steps aside, the value and its unit stay; from the 256 column (228
+          inside) it is drawn.
+          A faint baseline under it, so a steady 60, a flat line at the top,
+          still reads as a chart and not as a dash. */}
       <svg
         data-testid="figure-fps-sparkline"
         width={SPARK_W}
         height={SPARK_H}
         viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
         aria-hidden="true"
-        className="flex-shrink-0 opacity-80"
+        className="hidden flex-shrink-0 @min-[224px]:block"
       >
-        <polyline points={points} fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinejoin="round" strokeLinecap="round" />
+        <line x1={0} y1={SPARK_H - 0.5} x2={SPARK_W} y2={SPARK_H - 0.5} stroke="currentColor" strokeWidth={1} opacity={0.3} />
+        <polyline points={points} fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinejoin="round" strokeLinecap="round" opacity={0.85} />
       </svg>
       <span aria-hidden="true">{figure.text}</span>
+      {/* The unit, because a bare 60 beside two other numbers was the exact
+          «what is this number» of the report. */}
+      <span aria-hidden="true" className="text-nano text-app-text-tertiary">fps</span>
     </span>
   );
 }
