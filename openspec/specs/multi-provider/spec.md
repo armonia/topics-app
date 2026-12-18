@@ -370,3 +370,16 @@ When a board or a card selects `free:auto` or a free model, a mechanical card (t
 #### Scenario: Two rejections
 - **WHEN** the billed verifier rejects the free delivery twice
 - **THEN** the card's model goes back to Auto and the next launch is billed.
+
+### Requirement: FREE-02 — The free router runs inside the server
+
+The server SHALL serve an OpenAI-compatible endpoint at `/api/providers/endpoints/free-router/v1` (`chat/completions`, `models`, `usage`) that answers `free-auto` by trying the free channels in order. It SHALL move to the next channel only before the first byte of an answer: on 429, 5xx, a network error or timeout, 401/403/404/410, or an error carried in a 200 body, benching the failed channel (429 and network 5 minutes, 5xx 2 minutes, dead channels 1 hour); on 413 without benching it; a different 4xx SHALL go back to the client untouched. The tokens of every answer SHALL be counted in the DB per channel and per UTC day, on the channel that answered, and `GET /api/providers/endpoints/free-router/usage` SHALL read that count. Channel keys SHALL live in the server credentials, never in a tracked file; nothing SHALL switch a client to this endpoint on its own.
+
+#### Scenario: A channel in 429
+- **GIVEN** the first channel of the chain answers 429
+- **WHEN** a client asks for `free-auto`
+- **THEN** the next channel answers, the first is benched, and the tokens are counted on the one that answered.
+
+#### Scenario: A stream that breaks mid-answer
+- **WHEN** an upstream stream fails after its first byte
+- **THEN** the error reaches the client and no other channel is tried.
