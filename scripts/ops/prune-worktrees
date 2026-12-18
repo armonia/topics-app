@@ -1,0 +1,28 @@
+#!/bin/bash
+# Remove finished git worktrees: clean checkouts, idle, with no process inside and the commit already on a remote.
+# Sessions that open ~13 worktrees a day (1-2 GB each between checkout and dependencies) and never close them
+# eat tens of GB in a day; removing only node_modules leaves the checkout for ever.
+# Everything that is real data stays: changes, untracked files, unpushed commits, locked worktrees.
+# Usage: prune-worktrees [--dry-run] [--days N] REPO...   (default 1 day of quiet)
+set -u
+DRY=0; DAYS=1
+while [ $# -gt 0 ]; do
+  case "$1" in --dry-run) DRY=1;; --days) DAYS=$2; shift;; *) break;; esac; shift
+done
+cwds=$(lsof -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+for repo in "$@"; do
+  [ -d "$repo/.git" ] || continue
+  git -C "$repo" worktree prune 2>/dev/null
+  git -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2 | while IFS= read -r wt; do
+    [ -f "$wt/.git" ] || continue
+    git -C "$repo" worktree list --porcelain | grep -A4 -xF "worktree $wt" | grep -q '^locked' && continue
+    printf '%s\n' "$cwds" | grep -qF "$wt" && continue
+    [ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] || continue          # changes or untracked
+    [ -n "$(git -C "$wt" branch -r --contains HEAD 2>/dev/null | head -1)" ] || continue  # local-only commits
+    [ -n "$(find "$wt" \( -name node_modules -o -name .next -o -name .wrangler -o -name dist -o -name .turbo -o -name target \) -prune -o -type f -mtime -"$DAYS" -print -quit 2>/dev/null)" ] && continue
+    mb=$(du -sm "$wt" 2>/dev/null | cut -f1)
+    if [ "$DRY" = 1 ]; then echo "toglierebbe ${mb} MB $wt"; continue; fi
+    br=$(git -C "$wt" symbolic-ref -q --short HEAD)
+    git -C "$repo" worktree remove --force "$wt" && echo "tolto ${mb} MB $wt${br:+ (ramo $br resta)}"
+  done
+done

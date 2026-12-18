@@ -1,0 +1,158 @@
+#!/bin/bash
+# Remove git worktrees that are really finished, left behind by the sessions that opened them.
+# Finished = no changes or new files, no process inside, untouched for 2 days, and the work is already in main
+# or untouched for 14 days (last commit and files) even outside main: there the branch always stays
+# (ancestor of origin/main or of the local main, or a PR of the branch merged on GitHub with the same head as the
+# local branch: squash and rebase merges leave the ancestor test blind). gh not answering = not finished.
+# The worktree is removed with --force but only after the checks above: the branch stays, only ignored
+# regenerable files (dependencies, builds) are lost; an .env that differs from the main checkout's keeps the worktree.
+# Usage: finished-worktrees [--dry-run] [--solo <worktree>]
+# Where to look: WT_ROOTS, a colon-separated list of folders holding repos (default $HOME/Projects), up to 3 levels.
+# --solo ("who opens closes"): only that worktree, without the 2-day wait, and the session that asks does not
+# count as "in use" (the processes it descends from: its shell, the harness).
+WT_ROOT_LIST="${WT_ROOTS:-$HOME/Projects}"
+DRY=0; SOLO=""
+while [ $# -gt 0 ]; do case "$1" in --dry-run) DRY=1;; --solo) SOLO=$(cd "$2" 2>/dev/null && pwd -P); shift;; esac; shift; done
+miei=" "; p=$$
+while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do miei="$miei$p "; p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); done
+[ -n "$SOLO" ] || miei=" "
+cd / # i figli di questo script (lsof, awk, git) non devono sembrare processi dentro il worktree
+cwds=$(lsof -d cwd -Fpn 2>/dev/null | awk -v m="$miei" '/^p/{pid=substr($0,2)} /^n/{ if (index(m," " pid " ")==0) print substr($0,2) }')
+now=$(date +%s); tolti=0; tenuti=0
+fetched=" "
+# gh answers cached per repo, one call per repo per run: lines "branch<TAB>head sha" of merged PRs.
+# A ".rotto" (broken) file = gh did not answer, and for that repo no branch counts as finished.
+GHC=$(mktemp -d /tmp/finished-worktrees-gh.XXXXXX); trap 'rm -r "$GHC"' EXIT
+# PR merged on GitHub (squash or rebase: for git the branch is not in main) with the branch as head, and the local
+# head equal to headRefOid: a commit made after the merge is new work and the worktree stays.
+pr_merged() {
+  local url repo f
+  url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
+  [[ "$url" == *github.com* ]] || return 1
+  repo=$(echo "$url" | sed -E 's#.*github.com[:/]##; s#\.git$##')
+  f="$GHC/$(echo "$repo" | tr '/' '_')"
+  if [ ! -e "$f" ] && [ ! -e "$f.rotto" ]; then
+    gh pr list -R "$repo" --state merged --limit 1000 --json headRefName,headRefOid \
+      -q '.[] | "\(.headRefName)\t\(.headRefOid)"' > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" || { rm -f "$f.tmp"; : > "$f.rotto"; }
+  fi
+  [ -e "$f.rotto" ] && nogh=1
+  [ -e "$f" ] && /usr/bin/grep -qxF "$2"$'\t'"$3" "$f"
+}
+# The changes that count: a new file that is just the link to the main checkout's node_modules, or an identical
+# copy of one of its files (the config agents copy into every worktree), is not work.
+real_changes() {
+  git -C "$2" status --porcelain 2>/dev/null | while IFS= read -r l; do
+    p=${l:3}; p=${p%/}
+    if [ "${l:0:2}" = "??" ]; then
+      [ -L "$2/$p" ] && [ "$(basename "$p")" = node_modules ] && continue
+      [ -f "$2/$p" ] && cmp -s "$2/$p" "$1/$p" && continue
+    fi
+    echo "$l"; break
+  done
+}
+# `worktree remove --force` also deletes ignored files: dependencies and builds regenerate,
+# but .env*, settings.local.json, .claude-task-summary.md or a test DB do not. The first ignored file that
+# is not regenerable keeps the worktree alive.
+# Same list as DISPOSABLE_IGNORED and PRECIOUS_GLOBS in server/lib/own-ignored-file.ts:
+# change one, change the other.
+REGEN='(^|/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler|\.open-next|generated/prisma|dist-[^/]+)(/|$)|test-results\.json$|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$'
+# Precious names: its own even inside a regenerable folder. status reports `!! build/` as a whole,
+# and without this question a build/.env vanished with it.
+PRECIOUS=(':(glob)**/.env*' ':(glob)**/*.local.json' ':(glob)**/*.sqlite*' ':(glob)**/*.db' ':(glob)**/*.pem'
+  ':(glob)**/*.key' ':(glob)**/.claude-task-summary.md' ':(glob)**/.claude/settings.local.json')
+# Prints the first precious file of its own; "git ls-files fallito" if git does not answer (fail-closed: the worktree stays).
+precious_own() {
+  local out p
+  out=$(git -C "$1" ls-files -o -i --exclude-standard -- "${PRECIOUS[@]}" 2>/dev/null) || { echo "git ls-files fallito"; return; }
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    [ -f "$1/$p" ] && cmp -s "$1/$p" "$2/$p" && continue
+    echo "$p"; return
+  done <<<"$out"
+}
+ignored_own() {
+  git -C "$1" status --porcelain --ignored=matching 2>/dev/null | sed -n 's/^!! //p' | sed 's#/$##' \
+    | /usr/bin/grep -Ev "$REGEN" | while IFS= read -r p; do
+      # an identical copy of a main-checkout file (the config agents copy) is not its own
+      [ -f "$1/$p" ] && cmp -s "$1/$p" "$2/$p" && continue
+      echo "$p"; break
+    done
+}
+# Candidate repo folders: up to 3 levels under each root.
+wt_tops() {
+  local IFS=:; local r; for r in $WT_ROOT_LIST; do printf '%s\n' "$r"/* "$r"/*/* "$r"/*/*/*; done
+}
+list() {
+  # --solo: the worktree itself says where its main repo is, wherever it sits
+  if [ -n "$SOLO" ]; then
+    c=$(git -C "$SOLO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return
+    printf '%s\t%s\n' "$(dirname "$c")" "$SOLO"; return
+  fi
+  # a root often holds symlinks to the real repos: without pwd -P the same worktree came out 2-3 times
+  # and the dry-run total counted double
+  for top in $(wt_tops); do
+    [ -d "$top/.git" ] || continue
+    top=$(cd "$top" && pwd -P)
+    git -C "$top" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | tail -n +2 | sed "s|^|$top\t|"
+  done | sort -u
+}
+while IFS=$'\t' read -r main wt; do
+  [ -d "$wt" ] || continue
+  [ -z "$SOLO" ] || [ "$(cd "$wt" && pwd -P)" = "$SOLO" ] || continue
+  why=""
+  if printf '%s\n' "$cwds" | /usr/bin/grep -qF "$wt"; then why="in uso"
+  elif [ -n "$(real_changes "$main" "$wt")" ]; then why="modifiche non salvate"
+  elif [ -z "$SOLO" ] && [ -n "$(find "$wt" \( -name node_modules -o -name .git -o -name .next -o -name target \) -prune -o -mtime -2 -print -quit 2>/dev/null)" ]; then why="toccato da meno di 2 giorni"
+  fi
+  if [ -z "$why" ]; then
+    for e in "$wt"/.env*; do
+      [ -f "$e" ] || continue
+      # un .env tracciato (.env.example) e' gia' coperto da git status: il ramo vecchio ne ha solo un'altra versione
+      git -C "$wt" ls-files --error-unmatch "$(basename "$e")" >/dev/null 2>&1 && continue
+      cmp -s "$e" "$main/$(basename "$e")" || { why="$(basename "$e") suo"; break; }
+    done
+  fi
+  if [ -z "$why" ]; then
+    own=$(ignored_own "$wt" "$main"); [ -n "$own" ] && why="file ignorato suo: $own"
+  fi
+  if [ -z "$why" ]; then
+    own=$(precious_own "$wt" "$main"); [ -n "$own" ] && why="file prezioso suo: $own"
+  fi
+  if [ -z "$why" ]; then
+    case "$fetched" in *" $main "*) ;; *) git -C "$main" fetch -q origin 2>/dev/null; fetched="$fetched$main ";; esac
+    def=$(git -C "$main" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
+    br=$(git -C "$wt" branch --show-current)
+    head=$(git -C "$wt" rev-parse HEAD); nogh=0; vecchio=0
+    # "In main" = ancestor of origin/main or of the local main of the main checkout: where main deliberately
+    # diverges from origin (a repo whose main is never pushed by hand) merged branches live only in the local main.
+    loc=""; git -C "$main" rev-parse -q --verify "refs/heads/${def#origin/}" >/dev/null 2>&1 && loc="refs/heads/${def#origin/}"
+    if git -C "$main" merge-base --is-ancestor "$head" "$def" 2>/dev/null \
+       || { [ -n "$loc" ] && git -C "$main" merge-base --is-ancestor "$head" "$loc" 2>/dev/null; }; then :
+    elif [ -n "$br" ] && pr_merged "$main" "$br" "$head"; then :
+    # rebase or cherry-pick onto main (a local land): every commit of the branch already has its patch in main
+    elif c=$(git -C "$main" cherry "$def" "$head" 2>/dev/null) && [ -n "$c" ] && ! printf '%s\n' "$c" | /usr/bin/grep -q '^+'; then :
+    # Untouched for 14 days (last commit and files): removed even outside main, because remove leaves the branch
+    # and the commits stay in the repo. Only with a branch: on a detached HEAD no branch remains and those
+    # commits would be left without a reference.
+    elif [ -n "$br" ] && [ $(( (now - $(git -C "$wt" log -1 --format=%ct)) / 86400 )) -ge 14 ] \
+         && [ -z "$(find "$wt" \( -name node_modules -o -name .git -o -name .next -o -name target \) -prune -o -mtime -14 -print -quit 2>/dev/null)" ]; then vecchio=1
+    elif [ $nogh = 1 ]; then why="non ancora in main, gh non risponde"
+    else why="non ancora in main"
+    fi
+  fi
+  if [ -n "$why" ]; then tenuti=$((tenuti+1)); { [ $DRY = 1 ] || [ -n "$SOLO" ]; } && echo "tengo  $wt ($why)"; continue; fi
+  k=$(du -sk "$wt" | cut -f1)
+  resta=""; [ $vecchio = 1 ] && resta=", fuori da main, ramo $br resta"
+  if [ $DRY = 1 ]; then echo "tolgo  $wt ($((k/1024)) MB$resta)"; tolti=$((tolti+k)); continue; fi
+  if git -C "$main" worktree remove --force "$wt" 2>/dev/null; then
+    echo "tolto  $wt ($((k/1024)) MB$resta)"; tolti=$((tolti+k))
+    # the branch only if git already knows it merged (-d); after a squash it stays, and weighs nothing.
+    # Outside main (the 14-day case) the branch is never deleted: it is the only copy of those commits.
+    if [ $vecchio = 1 ]; then echo "ramo  $br resta"
+    elif [ -n "$SOLO" ] && [ -n "$br" ] && git -C "$main" branch -d "$br" >/dev/null 2>&1; then echo "ramo  $br tolto"
+    fi
+  fi
+done < <(list)
+git_prune() { for top in $(wt_tops); do [ -d "$top/.git" ] && git -C "$top" worktree prune; done; }
+[ $DRY = 0 ] && git_prune
+echo "totale: $((tolti/1024/1024)) GB $([ $DRY = 1 ] && echo da togliere || echo tolti), $tenuti tenuti"

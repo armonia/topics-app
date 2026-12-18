@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Fails (exit 1) when Topics has a duplicate project, an archived project that
+is still pinned, or a pinned project with no open card.
+Usage: projects-check [--base URL] | projects-check --fixture file.json"""
+import json, re, ssl, sys, urllib.request
+
+def pinned_of(state):
+    # The server may store the state wrapped (or double wrapped) in {"value": ...}.
+    while isinstance(state, dict) and "pinnedItems" not in state and "value" in state:
+        state = state["value"]
+    return state.get("pinnedItems", []) if isinstance(state, dict) else []
+
+def load(base):
+    ctx = ssl._create_unverified_context()
+    get = lambda p: json.load(urllib.request.urlopen(base + p, context=ctx, timeout=15))
+    return {"projects": get("/api/projects")["projects"],
+            "tasks": get("/api/all-boards/tasks")["tasks"],
+            "pinned": pinned_of(get("/api/ui-state")["data"]["sidebar-state"])}
+
+def board_slug(board_id):
+    return re.sub(r"-[a-z0-9]{6}$", "", board_id)
+
+def path_slug(path):
+    # A board id is the slugified folder name of the project path plus a random suffix.
+    return re.sub(r"[^a-z0-9]+", "-", path.rstrip("/").rsplit("/", 1)[-1].lower()).strip("-")
+
+def check(d):
+    errs, projs = [], d["projects"]
+    for key in ("path", "name"):
+        seen = {}
+        for p in projs:
+            if p.get("archived"):
+                continue
+            k = (p[key] or "").rstrip("/").lower()
+            if k in seen:
+                errs.append(f"duplicate project {key}: {p['name']} / {seen[k]}")
+            seen[k] = p["name"]
+    open_by_slug = {}
+    for t in d["tasks"]:
+        if t["status"] != "done" and not t.get("archived"):
+            s = board_slug(t["projectId"])
+            open_by_slug[s] = open_by_slug.get(s, 0) + 1
+    by_path = {p["path"].rstrip("/"): p for p in projs}
+    for pin in d["pinned"]:
+        if not pin.startswith("project:"):
+            continue
+        p = by_path.get(pin[8:].rstrip("/"))
+        if p is None:
+            errs.append(f"pinned path is not a project: {pin[8:]}")
+        elif p.get("archived"):
+            errs.append(f"pinned but archived: {p['name']}")
+        elif not (open_by_slug.get(path_slug(p["path"]), 0) or open_by_slug.get(p["slug"], 0)):
+            errs.append(f"pinned with no open card: {p['name']}")
+    return errs
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    data = json.load(open(a[1])) if a[:1] == ["--fixture"] else load(a[1] if a[:1] == ["--base"] else "https://127.0.0.1:3333")
+    if "sidebarState" in data:
+        data["pinned"] = pinned_of(data["sidebarState"])
+    errs = check(data)
+    print("\n".join(errs) if errs else "ok: no duplicate, archived or idle pinned project")
+    sys.exit(1 if errs else 0)

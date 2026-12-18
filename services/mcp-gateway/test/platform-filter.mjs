@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { splitByPlatform } from "../platform-filter.mjs";
+const kids = [{ name: "any" }, { name: "beeper", platforms: ["darwin"], reason: "needs the desktop app" }, { name: "both", platforms: ["darwin", "linux"] }];
+const names = (a) => a.map((c) => c.name);
+const linux = splitByPlatform(kids, "linux");
+assert.deepEqual(names(linux.active), ["any", "both"]);
+assert.deepEqual(names(linux.excluded), ["beeper"]);
+const mac = splitByPlatform(kids, "darwin");
+assert.deepEqual(names(mac.active), ["any", "beeper", "both"]);
+assert.equal(mac.excluded.length, 0);
+console.log("  ✓ platform filter: disjoint per platform, union = all");
