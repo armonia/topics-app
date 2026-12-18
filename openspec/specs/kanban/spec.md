@@ -6560,7 +6560,7 @@ sulla card; NON SHALL essere parcheggiata in backlog.
 #### Scenario: spinta fallita
 - **GIVEN** la stessa card e un origin che rifiuta la spinta
 - **WHEN** il dispatcher prova a mandarla
-- **THEN** la card resta in todo con il motivo e non finisce in backlog
+- **THEN** la card resta in todo con il motivo e ritenta con intervalli crescenti, anche oltre il tetto delle attese del nodo
 
 #### Scenario: si archivia la corsa precedente
 - **GIVEN** una card ancora attiva sul server di origine con una PR aperta e un ramo su origin

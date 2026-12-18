@@ -736,13 +736,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // Nothing left that exists: the card starts from main, as a card with no branch does.
       if (!ready.ok && ready.guard && returnGuardRefusalToAgent(task, branch, ready.guard)) return;
       if (!ready.ok && ready.reason !== BRANCH_NOWHERE_REASON) {
-        // The push failed: the card waits in the queue with the reason written on it and
-        // is tried again, it is not parked in backlog (84514a12, 18/12).
-        deferForSilentNode(
-          task,
+        // A push failure is an external condition. Use the uncapped wait with
+        // backoff so the silent-node cap cannot park the card (84514a12, 18/12).
+        host.deferWait(
+          task.id,
           `il ramo «${branch}» non è su origin e non si è potuto pusharlo (${ready.reason}): il nodo «${name}» partirebbe da main senza i suoi commit`,
-          null,
-          `branch push failed: ${ready.reason}`.slice(0, 200),
+          NODE_RETRY_MINUTES,
+          "agent",
         );
         return;
       }

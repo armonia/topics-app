@@ -33,10 +33,13 @@ describe("ramo di consegna solo in locale", () => {
     expect(pushed).toEqual(["topics/yielding-guild"]);
   });
 
-  it("con la spinta che fallisce la card resta in todo col motivo, non in backlog", async () => {
+  it("dopo ripetuti push falliti la card resta in todo col motivo anche oltre il tetto delle attese del nodo", async () => {
     const h = harness({ ensureBranchOnOrigin: async () => ({ ok: false as const, reason: "push rifiutato: rete" }) });
     h.seed();
-    h.db.run("UPDATE tasks SET delivery_branch = 'topics/yielding-guild' WHERE id = ?", [TASK]);
+    h.db.run(
+      "UPDATE tasks SET delivery_branch = 'topics/yielding-guild', wait_streak = 7, wait_since = '2000-01-01T00:00:00Z' WHERE id = ?",
+      [TASK],
+    );
     await dispatch(h);
     const t = h.task();
     expect(t.status).toBe("todo");
