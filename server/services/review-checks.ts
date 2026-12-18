@@ -32,7 +32,7 @@ import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../../shared/test-time
 import { cpus, loadavg } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cardObservedPeakGB, measuredCardPeaksGB, recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/card-memory-peaks";
+import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/card-memory-peaks";
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
@@ -526,7 +526,7 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   }
   } finally {
     // The round is over: its tree no longer holds anything the reserve could discount.
-    if (opts.taskId) { recordCardLiveTree(opts.taskId, null); }
+    if (opts.taskId) recordCardLiveTree(opts.taskId, null);
   }
   // An aborted round measured a card cut in half: its peak would price the
   // next agent low, so it is not recorded. KB to the gate's gigabytes (one base with the live weight: 1024 MB per GB).
