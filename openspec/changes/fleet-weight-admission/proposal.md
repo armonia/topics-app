@@ -13,7 +13,7 @@ Borg e Kubernetes ammettono sulla richiesta (requests) contro il limite della ma
 - **Peso previsto** (`dispatch-fleet-plan.ts`): il picco misurato della card (`card-memory-peaks.ts`) quando c'è, altrimenti il prezzo del tipo di lavoro: nativo 1 GB, CLI 4 GB, pesante 6 GB. I posti di un nodo (`effectiveSlots`) si contano su quel peso, non su 4 GB fissi.
 - **Tetto per macchina** (`overflowCardToFreeSeat`): un giro manda al massimo 2 card a OGNI macchina, non 2 in tutto.
 - **Work stealing**: una card che il dispatcher ha messo su una macchina (mai una che una persona ha appuntato) e che aspetta da oltre 10 minuti su una macchina piena o frenata dal ritmo del cloud va su un'altra macchina con posto; la macchina lasciata resta esclusa per 30 minuti. Lo stesso per una corsa che il nodo tiene nella sua coda da oltre 10 minuti: si cancella sul nodo e riparte dove c'è posto, col tentativo rimborsato.
-- **Il piano della flotta** (`planFleetRound`): la regola in un posto puro, provata da una simulazione a 3 macchine e 20 card.
+- **Simulazione sul dispatcher vero**: 3 macchine e 20 card di peso e priorità diversi passano dal dispatcher (non da un modello), con consegne tra un giro e l'altro. Il work stealing controlla requires, modello e Mac bridge prima di liberare la card.
 - Una card consegnata non tiene posto: lo faceva già `countOnMachine`, il piano lo modella.
 
 ## Barra

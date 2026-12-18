@@ -1,142 +1,87 @@
 /**
  * @covers MACHINE-45 MACHINE-46 MACHINE-47 MACHINE-48
  *
- * The acceptance simulation of card 5aa64019: three machines, twenty cards of
- * different weight, rounds of the fleet planner with deliveries in between.
+ * The acceptance simulation, driven through the REAL dispatcher (its harness):
+ * the Mac under its floor, a PC that reports its memory, a cloud with its seats,
+ * twenty cards of different weight and priority, rounds with deliveries between.
  */
-import { describe, expect, it } from "bun:test";
-import {
-  fleetRoom, planFleetRound, predictCardMb, workKindOf, WORK_KIND_MB,
-  type FleetCard, type FleetMachine, type WorkKind,
-} from "./dispatch-fleet-plan";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
+import { CLOUD, PC, harness, settleTwoRounds } from "./task-dispatcher-overflow.harness";
+import { STEAL_AFTER_MS, WORK_KIND_MB } from "./dispatch-fleet-plan";
+import { OVERFLOW_SLOTS } from "./dispatch-overflow";
 
-const GiB = 1024;
-const MACHINES: FleetMachine[] = [
-  { id: "mac", online: true, budgetMb: 10 * GiB, maxCards: 12 },
-  { id: "node", online: true, budgetMb: 16 * GiB, maxCards: 13 },
-  { id: "cloud", online: true, budgetMb: 32 * GiB, maxCards: 31 },
-];
+const RESERVE_MB = 4096;
+const PC_BUDGET_MB = 3 * WORK_KIND_MB.cli;
 
-const KINDS: WorkKind[] = ["native", "cli", "heavy", "native", "cli"];
+afterEach(() => setSystemTime());
 
-/** Twenty cards: mixed kinds, some with a measured peak, mixed priorities, a few bound to one machine. */
-function twentyCards(): FleetCard[] {
-  return Array.from({ length: 20 }, (_, i) => ({
-    id: `c${i}`,
-    priority: i === 17 ? 4 : i % 3 === 0 ? 1 : 2,
-    kind: KINDS[i % KINDS.length]!,
-    measuredPeakMb: i % 4 === 0 ? 300 + i * 100 : null,
-    // The night case: six cards queued on the node by the dispatcher.
-    machineId: i < 6 ? "node" : null,
-    phase: "queued" as const,
-    queuedAtMs: i,
-    eligible: i === 9 ? ["mac"] : undefined,
-  }));
+function card(h: ReturnType<typeof harness>, id: string, o: { priority?: number; heavy?: boolean; native?: boolean; peakMb?: number } = {}) {
+  h.seed(id);
+  h.db.run("UPDATE tasks SET priority = ?, dispatch_weight = ?, topics_routing = ? WHERE id = ?", [o.priority ?? 2, o.heavy ? "heavy" : null, o.native ? 1 : null, id]);
 }
 
-/** Applies a round: started cards work where the planner put them. */
-function apply(cards: FleetCard[], machines: FleetMachine[]): ReturnType<typeof planFleetRound> {
-  const round = planFleetRound(machines, cards);
-  for (const s of round.starts) {
-    const c = cards.find((x) => x.id === s.cardId)!;
-    c.machineId = s.machineId;
-    c.phase = "working";
+function priceOf(h: ReturnType<typeof harness>, id: string): number {
+  const t = h.db.query("SELECT dispatch_weight AS w FROM tasks WHERE id = ?").get(id) as { w: string | null };
+  return t.w === "heavy" ? WORK_KIND_MB.heavy : WORK_KIND_MB.cli;
+}
+
+function placed(h: ReturnType<typeof harness>, machineId: string): string[] {
+  return (h.db.query("SELECT id FROM tasks WHERE machine_id = ? AND status != 'review' AND archived = 0 ORDER BY id").all(machineId) as { id: string }[]).map((r) => r.id);
+}
+
+function usedOnPc(h: ReturnType<typeof harness>): number {
+  return placed(h, PC).reduce((n, id) => n + priceOf(h, id), 0);
+}
+
+describe("three machines, twenty cards, through the dispatcher", () => {
+  function setup() {
+    const used = { mb: 0 };
+    const clock = { now: () => 0 };
+    const h = harness({
+      pcSlots: 20,
+      pcResources: () => ({ freeMemoryMb: RESERVE_MB + PC_BUDGET_MB - used.mb, cpuBusyPercent: 10, cpuClosed: false, resourcesAtMs: clock.now() }),
+    });
+    clock.now = h.now;
+    setSystemTime(new Date(h.now()));
+    return { h, used };
   }
-  return round;
-}
 
-function usedMb(cards: readonly FleetCard[], machineId: string): number {
-  return cards.filter((c) => c.phase === "working" && c.machineId === machineId).reduce((n, c) => n + predictCardMb(c), 0);
-}
-
-/** A queued card some eligible online machine could take now: the planner must never leave one. */
-function strandedCards(cards: readonly FleetCard[], machines: readonly FleetMachine[]): string[] {
-  const room = fleetRoom(machines, cards);
-  return cards.filter((c) => c.phase === "queued" && machines.some((m) => m.online
-    && (!c.eligible || c.eligible.includes(m.id))
-    && (!c.pinnedByPerson || m.id === c.machineId)
-    && room.get(m.id)!.seatsLeft >= 1 && room.get(m.id)!.freeMb >= predictCardMb(c))).map((c) => c.id);
-}
-
-describe("fleet admission on predicted weight: 3 machines, 20 cards", () => {
-  it("no machine goes over its memory budget, round after round, with deliveries in between", () => {
-    const cards = twentyCards();
-    for (let round = 0; round < 8; round++) {
-      apply(cards, MACHINES);
-      for (const m of MACHINES) expect(usedMb(cards, m.id)).toBeLessThanOrEqual(m.budgetMb);
-      // Two cards deliver each round.
-      cards.filter((c) => c.phase === "working").slice(0, 2).forEach((c) => { c.phase = "delivered"; });
+  it("no machine goes over its budget, a delivery frees its place within a round, no card waits with room elsewhere", async () => {
+    const { h, used } = setup();
+    for (let i = 0; i < 20; i++) card(h, `c${String(i).padStart(2, "0")}`, { heavy: i % 5 === 0 });
+    let started = 0;
+    for (let round = 0; round < 12; round++) {
+      used.mb = usedOnPc(h);
+      await h.tick();
+      h.advance(60_000);
+      setSystemTime(new Date(h.now()));
+      started += placed(h, PC).length + placed(h, CLOUD).length;
+      expect(usedOnPc(h)).toBeLessThanOrEqual(PC_BUDGET_MB);
+      expect(placed(h, CLOUD).length).toBeLessThanOrEqual(OVERFLOW_SLOTS.cloud);
+      // Two cards deliver each round: their places open for the next one.
+      for (const id of [...placed(h, PC), ...placed(h, CLOUD)].slice(0, 2)) h.db.run("UPDATE tasks SET status = 'review', node_run_open = 0 WHERE id = ?", [id]);
     }
-    expect(cards.every((c) => c.phase !== "queued")).toBe(true);
+    expect(started).toBeGreaterThan(0);
+    const left = h.db.query("SELECT COUNT(*) AS n FROM tasks WHERE status = 'todo' AND machine_id IS NULL").get() as { n: number };
+    expect(left.n).toBe(0);
   });
 
-  it("no card stays queued while another eligible machine has room: the node's queue is stolen", () => {
-    const machines = MACHINES.map((m) => m.id === "node" ? { ...m, budgetMb: 4 * GiB } : m);
-    const cards = twentyCards();
-    // The node is full of cards at work: the six queued there must not wait for it.
-    for (let i = 0; i < 1; i++) cards.push({ id: `busy${i}`, priority: 2, kind: "cli", machineId: "node", phase: "working", queuedAtMs: -1 });
-    const round = apply(cards, machines);
-    expect(strandedCards(cards, machines)).toEqual([]);
-    const stolen = round.steals.filter((s) => s.from === "node").map((s) => s.cardId).sort();
-    expect(stolen.length).toBeGreaterThan(0);
-    for (const id of stolen) expect(cards.find((c) => c.id === id)!.machineId).not.toBe("node");
+  it("an urgent card queued last goes before the normal ones when places are scarce", async () => {
+    const { h } = setup();
+    for (let i = 0; i < 12; i++) card(h, `n${i}`, { priority: 2 });
+    card(h, "urgent", { priority: 4 });
+    await settleTwoRounds(h);
+    expect(placed(h, CLOUD).concat(placed(h, PC))).toContain("urgent");
+    const normalPlaced = placed(h, CLOUD).concat(placed(h, PC)).filter((id) => id !== "urgent").length;
+    expect(normalPlaced).toBeLessThan(12);
   });
 
-  it("a card a person pinned stays on its machine even when it is full", () => {
-    const machines = MACHINES.map((m) => m.id === "node" ? { ...m, budgetMb: 0 } : m);
-    const cards = twentyCards().map((c) => c.machineId === "node" ? { ...c, pinnedByPerson: true } : c);
-    const round = apply(cards, machines);
-    expect(round.steals).toEqual([]);
-    expect(cards.filter((c) => c.machineId === "node").every((c) => c.phase === "queued")).toBe(true);
-  });
-
-  it("a delivered card frees its room within one round", () => {
-    const machines: FleetMachine[] = [
-      { id: "mac", online: true, budgetMb: 4 * GiB, maxCards: 1 },
-      { id: "node", online: true, budgetMb: 4 * GiB, maxCards: 1 },
-      { id: "cloud", online: true, budgetMb: 4 * GiB, maxCards: 1 },
-    ];
-    const cards = twentyCards().map((c) => ({ ...c, machineId: null, eligible: undefined }));
-    apply(cards, machines);
-    const waiting = cards.filter((c) => c.phase === "queued").length;
-    expect(waiting).toBe(17);
-    const delivered = cards.find((c) => c.phase === "working" && c.machineId === "node")!;
-    delivered.phase = "delivered";
-    const next = apply(cards, machines);
-    expect(next.starts.map((s) => s.machineId)).toEqual(["node"]);
-    expect(cards.filter((c) => c.phase === "queued").length).toBe(waiting - 1);
-  });
-
-  it("an urgent card starts before the normal ones, even when it was queued last", () => {
-    const machines: FleetMachine[] = [
-      { id: "mac", online: true, budgetMb: 6 * GiB, maxCards: 1 },
-      { id: "node", online: true, budgetMb: 0, maxCards: 0 },
-      { id: "cloud", online: false, budgetMb: 32 * GiB, maxCards: 31 },
-    ];
-    const cards = twentyCards().map((c) => ({ ...c, machineId: null, eligible: undefined }));
-    const round = apply(cards, machines);
-    expect(round.starts.map((s) => s.cardId)).toEqual(["c17"]);
-    expect(cards.find((c) => c.id === "c17")!.priority).toBe(4);
-  });
-
-  it("light cards are not held behind a heavy one that does not fit", () => {
-    const machines: FleetMachine[] = [{ id: "mac", online: true, budgetMb: 3 * GiB, maxCards: 10 }];
-    const cards: FleetCard[] = [
-      { id: "heavy", priority: 2, kind: "heavy", machineId: null, phase: "queued", queuedAtMs: 0 },
-      { id: "light1", priority: 2, kind: "native", machineId: null, phase: "queued", queuedAtMs: 1 },
-      { id: "light2", priority: 2, kind: "native", machineId: null, phase: "queued", queuedAtMs: 2 },
-    ];
-    expect(planFleetRound(machines, cards).starts.map((s) => s.cardId)).toEqual(["light1", "light2"]);
-  });
-});
-
-describe("predicted weight", () => {
-  it("is the measured peak when kept, else the price of the kind of work", () => {
-    expect(predictCardMb({ kind: "cli", measuredPeakMb: 1500 })).toBe(1500);
-    expect(predictCardMb({ kind: "cli", measuredPeakMb: null })).toBe(WORK_KIND_MB.cli);
-    expect(predictCardMb({ kind: "native", measuredPeakMb: 2 })).toBe(WORK_KIND_MB.native);
-    expect(workKindOf({ dispatchWeight: "heavy", nativeEngine: true })).toBe("heavy");
-    expect(workKindOf({ nativeEngine: true })).toBe("native");
-    expect(workKindOf({})).toBe("cli");
+  it("a queue stuck on a full machine is stolen once STEAL_AFTER_MS has passed", async () => {
+    const { h } = setup();
+    for (let i = 0; i < 3; i++) { card(h, `s${i}`); h.db.run("UPDATE tasks SET machine_id = ?, overflowed_at = ? WHERE id = ?", [PC, new Date(h.now() - STEAL_AFTER_MS - 1000).toISOString(), `s${i}`]); }
+    const real = h.svc.countRunningOnMachine.bind(h.svc);
+    h.svc.countRunningOnMachine = (id: string, except?: string) => (id === PC ? 99 : real(id, except));
+    await h.tick(); h.advance(5 * 60_000); setSystemTime(new Date(h.now())); await h.tick();
+    expect(placed(h, PC).length).toBeLessThan(3);
   });
 });

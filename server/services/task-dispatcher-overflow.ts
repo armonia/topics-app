@@ -360,7 +360,17 @@ export function createOverflow(ctx: DispatcherCtx) {
     let localId: string | null = null;
     try { localId = deps.node.localMachineId?.() ?? null; } catch { return false; }
     const skip = [...new Set([...(t.overflowSkipMachines ?? []), from])];
-    if (!anyOverflowSeatElsewhere(localId, skip)) return false;
+    // The same filters the placement applies: a card that needs a tool, a model or the Mac bridge
+    // must not be unpinned for a seat it could not use (it would fall back to the Mac).
+    const cloudOnly = needsMacBridge({ ...t, delegated: false, description: t.description ?? t.descriptionPreview }, repoOf(t));
+    const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
+    const cardMb = predictedMbOf(t, settings);
+    let candidates: OverflowMachine[] = [];
+    try { candidates = deps.overflowMachines().map(withSent); } catch { return false; }
+    const seat = candidates.some((m) => m.id !== localId && !skip.includes(m.id) && m.online
+      && (!cloudOnly || m.kind === "cloud") && machineFitsRequires(m, t.requires) && !machineLacksModel(m, wantedModel)
+      && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id), Date.now(), cardMb));
+    if (!seat) return false;
     let freed: Task;
     try {
       freed = deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { machineId: null, overflowSkip: { machineId: skip.join(","), until: new Date(clock() + STEAL_SKIP_MS).toISOString() } } });

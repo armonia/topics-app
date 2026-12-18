@@ -187,7 +187,9 @@ export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Da
   const fresh = m.resourcesAtMs !== undefined && now - m.resourcesAtMs <= NODE_READING_MAX_AGE_MS;
   if (!fresh || m.freeMemoryMb === undefined || m.cpuBusyPercent === undefined || m.cpuClosed !== false) return runs;
   const byRam = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / Math.max(1, cardMb)));
-  const step = Math.max(0, Math.min(NODE_STEP_PER_READING - Math.max(0, m.sentSinceReading ?? 0), byRam));
+  // The reading is of free memory before the cards sent since: each of them already took its price out of it.
+  const sent = Math.max(0, m.sentSinceReading ?? 0);
+  const step = Math.max(0, Math.min(NODE_STEP_PER_READING - sent, byRam - sent));
   return Math.min(NODE_SAFETY_CEILING, runs + step);
 }
 

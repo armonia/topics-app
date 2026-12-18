@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 import { CLOUD, PC, harness, settleTwoRounds } from "./task-dispatcher-overflow.harness";
-import { STEAL_AFTER_MS } from "./dispatch-fleet-plan";
+import { STEAL_AFTER_MS, WORK_KIND_MB } from "./dispatch-fleet-plan";
 
 const QUEUED = "card-in-fila";
 
@@ -83,5 +83,57 @@ describe("work stealing: a run the node keeps in its own queue", () => {
     // Requeued off the node, it starts at once where the seat is.
     expect(h.task(QUEUED).machineId).toBe(CLOUD);
     expect(h.task(QUEUED).overflowSkipMachines).toContain(PC);
+  });
+});
+
+describe("the node's free memory is priced at the card being placed", () => {
+  function pcWith(freeMb: number, priceMb: number) {
+    const clock = { now: () => 0 };
+    let hh: ReturnType<typeof harness> | null = null;
+    // The node reads its own memory again each round: every card it holds has taken its price.
+    const held = () => (hh ? (hh.db.query("SELECT COUNT(*) AS n FROM tasks WHERE machine_id = ?").get(PC) as { n: number }).n : 0);
+    const h = harness({ cloudOnline: false, pcSlots: 20, pcResources: () => ({ freeMemoryMb: freeMb - held() * priceMb, cpuBusyPercent: 10, cpuClosed: false, resourcesAtMs: clock.now() }) });
+    clock.now = h.now;
+    hh = h;
+    return synced(h);
+  }
+  const onPc = (h: ReturnType<typeof harness>, ids: string[]) => ids.filter((id) => h.task(id).machineId === PC).length;
+
+  it("room for one CLI card takes one of two CLI cards and both of two native ones", async () => {
+    const free = 4096 + 4096;
+    const cli = pcWith(free, WORK_KIND_MB.cli);
+    cli.seed("a"); cli.seed("b");
+    await settleTwoRounds(cli);
+    expect(onPc(cli, ["a", "b"])).toBe(1);
+    const native = pcWith(free, WORK_KIND_MB.native);
+    for (const id of ["a", "b"]) { native.seed(id); native.db.run("UPDATE tasks SET topics_routing = 1 WHERE id = ?", [id]); }
+    await settleTwoRounds(native);
+    expect(onPc(native, ["a", "b"])).toBe(2);
+  });
+});
+
+describe("work stealing: only where the card could actually run", () => {
+  it("a card that needs a tool the cloud lacks is not unpinned for the cloud's seat", async () => {
+    const h = synced(harness({ pcSlots: 2, pcCaps: { os: "windows", tools: ["photoshop"], secrets: [] } }));
+    placedBy(h, QUEUED, PC, true, STEAL_AFTER_MS + 60_000);
+    h.db.run("UPDATE tasks SET requires = ? WHERE id = ?", [JSON.stringify(["tool:photoshop"]), QUEUED]);
+    pcFull(h);
+    await settleTwoRounds(h);
+    expect(h.task(QUEUED).machineId).toBe(PC);
+    expect(h.task(QUEUED).overflowSkipMachines ?? []).toEqual([]);
+  });
+
+  it("a run a person sent to the node (no overflowedAt) stays in the node's queue", async () => {
+    const opts = { cloudOnline: false, runReport: () => ({ status: "todo", dispatchState: "queued" }) };
+    const h = synced(harness(opts));
+    h.seed(QUEUED);
+    await settleTwoRounds(h);
+    h.db.run("UPDATE tasks SET overflowed_at = NULL WHERE id = ?", [QUEUED]);
+    h.advance(STEAL_AFTER_MS + 60_000);
+    synced(h);
+    opts.cloudOnline = true;
+    await h.poll();
+    expect(h.cancels).toEqual([]);
+    expect(h.task(QUEUED).machineId).toBe(PC);
   });
 });

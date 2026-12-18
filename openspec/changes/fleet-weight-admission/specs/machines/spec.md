@@ -4,7 +4,7 @@
 
 The dispatcher SHALL price a card at its measured memory peak when one of at least 64 MB is kept, else at the price of its kind of work: native engine 1 GB, CLI 4 GB, heavy 6 GB. A node's free seats SHALL be its free memory over its reserve divided by that price, still bounded by the step per reading and the safety ceiling.
 
-MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/services/dispatch-fleet-plan.simulation.test.ts` green, and red on the fixed 4 GB price.
+MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/services/dispatch-fleet-plan.simulation.test.ts` green, and `bun test server/services/task-dispatcher-overflow-steal.test.ts` red when the card price is not passed to the placement.
 
 #### Scenario: a native card fits where a CLI card does not
 - **GIVEN** a node with a fresh reading and 4 GB of free memory plus one CLI price plus two native prices

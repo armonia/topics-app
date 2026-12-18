@@ -1,5 +1,5 @@
 ## 1. Piano della flotta
-- [x] 1.1 Peso previsto, tipo di lavoro, ordine per urgenza, `planFleetRound` (`server/services/dispatch-fleet-plan.ts`)
+- [x] 1.1 Peso previsto e tipo di lavoro (`server/services/dispatch-fleet-plan.ts`)
 - [x] 1.2 Simulazione a 3 macchine e 20 card (`server/services/dispatch-fleet-plan.simulation.test.ts`)
 
 ## 2. Dispatcher
