@@ -13,13 +13,14 @@
 # Scrive lo stato in $STATE (lo legge il maintainer del Mac via ssh) ed esce 1 se dopo la pulizia resta sotto THRESHOLD:
 # quello e' il rosso, il guardiano da solo non basta.
 # Prove: NODE_DISK_FREE_PCT finge la percentuale libera, NODE_DISK_DRY=1 elenca senza cancellare,
-# NODE_DISK_STATE sposta lo stato. Ricetta: deploy/permanent-node/install-node-disk-guard.sh.
+# NODE_DISK_STATE sposta lo stato, NODE_DISK_OFFLOAD sposta la radice offload, NODE_DISK_TARGET_CAP_GB il tetto dei target cargo. Ricetta: deploy/permanent-node/install-node-disk-guard.sh.
 set -u
 THRESHOLD=${NODE_DISK_SOGLIA:-25}
 TARGET=${NODE_DISK_OBIETTIVO:-40}
 STATE=${NODE_DISK_STATE:-/var/lib/node-disk-guard/state.json}
 DRY=${NODE_DISK_DRY:-}
-OFF=/srv/offload
+OFF=${NODE_DISK_OFFLOAD:-/srv/offload}
+TARGET_CAP_GB=${NODE_DISK_TARGET_CAP_GB:-10}
 mkdir -p "$(dirname "$STATE")"
 log() { echo "$*"; }
 
@@ -54,6 +55,20 @@ offload_copies() {  # giorni per le condivise
       *_r[0-9]*) idle_min "$d" 180 && drop offload-private "$d" ;;
       *) [ -z "$(find "$d/.offload-manifest" -mtime -"$1" 2>/dev/null)" ] && idle_min "$d" 180 && drop offload-copie "$d" ;;
     esac
+  done
+}
+# Cargo target/ dirs of the shared offload copies: cap TARGET_CAP_GB (10) each, always. Only when no process lives in the
+# copy and nothing under the target (4 levels deep) changed for 30 minutes (it is rebuilt by the next cargo run).
+cargo_targets() {
+  for d in "$OFF"/w/*/; do d=${d%/}; [ -d "$d" ] || continue
+    case "$d" in *_r[0-9]*) continue ;; esac
+    while read -r t; do
+      [ -n "$t" ] || continue
+      [ -e "$t/CACHEDIR.TAG" ] || [ -e "$t/.rustc_info.json" ] || continue
+      [ "$(du -xsm "$t" 2>/dev/null | cut -f1)" -lt $(( TARGET_CAP_GB * 1024 )) ] && continue
+      busy "$d" && continue
+      idle_min "$t" 30 4 && drop cargo-target "$t"
+    done < <(find "$d" -maxdepth 3 -type d -name target -not -path '*/node_modules/*' 2>/dev/null)
   done
 }
 preview_copies() {  # giorni
@@ -126,6 +141,7 @@ BEFORE=$(free_pct)
 # --- sempre ---
 docker_basin
 offload_copies 7
+cargo_targets
 preview_copies 7
 for d in "$OFF"/cestino/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mtime +1)" ] && drop cestino "$d"; done
 for r in $(runner_dirs); do runner_idle "$r" || continue
