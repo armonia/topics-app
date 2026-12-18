@@ -36,7 +36,7 @@ import { commandWakeState, stopCardCommandProcesses } from "../routes/processes"
 import { subagentWakeOwed } from "../lib/subagent-runtime";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { resolveAgentRuntime, resolveMacMemoryGateThresholds } from "../services/app-settings";
-import { macMemoryPressureFromSamples } from "../services/mac-memory-pressure-gate";
+import { createSwapHistory, macMemoryPressureFromSamples } from "../services/mac-memory-pressure-gate";
 import { totalmem as osTotalmem } from "node:os";
 import { readDelegatedNodeToken } from "../services/node-client";
 import { appendDelegatedRunAudit, delegatedPolicyForTask } from "../lib/delegated-agent-start";
@@ -72,13 +72,16 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
   // The measured card peaks survive a restart: without this the gate prices from the list again after every boot.
   loadCardPeaksFile(join(resolveAppDataDir(), "card-memory-peaks.json"));
   const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
-  // THE macOS PRESSURE GATE on the memory signal's newest sample: swap, compressor
-  // or the kernel's level close admissions even when the available-GB floor reads
-  // room (18/12/2026: 110 MB free, 8.5 GB compressed, swap 4.7/6 GB, cards still
-  // starting). Thresholds re-read each call, like the runtime: a change in the
-  // settings applies at the next tick. Off macOS it never closes.
+  // THE macOS PRESSURE GATE on the memory signal's newest sample: swap growing,
+  // compressor with free pages short, or the kernel's level close admissions even
+  // when the available-GB floor reads room (18/12/2026: 110 MB free, 8.5 GB
+  // compressed, swap 4.7/6 GB, cards still starting). The swap growth reads its
+  // own hour of history, the signal keeps 180 s. Thresholds re-read each call,
+  // like the runtime: a change in the settings applies at the next tick. Off
+  // macOS it never closes.
+  const swapHistory = createSwapHistory();
   const macMemoryPressure = () => macMemoryPressureFromSamples(
-    memSignal.samples(), Date.now(), process.platform, osTotalmem(), resolveMacMemoryGateThresholds(),
+    memSignal.samples(), Date.now(), process.platform, osTotalmem(), resolveMacMemoryGateThresholds(), swapHistory,
   );
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
   persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));

@@ -1,15 +1,18 @@
 /**
- * The macOS memory-pressure gate: swap (backed by free pages or the kernel
- * level), compressor and kernel level close admissions; off macOS nothing.
+ * The macOS memory-pressure gate: swap growth, compressor with free pages
+ * short, and kernel level close admissions; a still swap does not; off macOS
+ * nothing.
  *
  * @covers KANBAN-MAC-PRESSURE-01
  */
 import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS,
+  createSwapHistory,
   macMemoryPressureFromSamples,
   macMemoryPressureVerdict,
   parsePressureLevel,
+  swapGrowthMB,
   type MacMemoryPressureReading,
 } from "./mac-memory-pressure-gate";
 import { createDispatchResourceBlock } from "./dispatch-resource-block";
@@ -20,12 +23,14 @@ const GiB = 1024 ** 3;
 const PAGE = 16384;
 const RAM_32 = 32 * GiB;
 const pagesOf = (gib: number) => Math.round((gib * GiB) / PAGE);
+const MIN = 60_000;
 
-/** A quiet 32 GB Mac: 1 GB of 6 in swap, 3 GB compressed, 4 GB free, kernel level normal. */
+/** A quiet 32 GB Mac: 1 GB of 6 in swap and still, 3 GB compressed, 4 GB free, kernel level normal. */
 const calm: MacMemoryPressureReading = {
   platform: "darwin",
   swapUsedMB: 1024,
   swapTotalMB: 6144,
+  swapGrowthMB: 0,
   compressorPages: pagesOf(3),
   pageSize: PAGE,
   totalRamBytes: RAM_32,
@@ -33,35 +38,44 @@ const calm: MacMemoryPressureReading = {
   freeMB: 4096,
 };
 
-/** The 18/12/2026 16:40 swap reading: 4.7 of 6 GB used, 110 MB free. */
-const swap1640 = { swapUsedMB: 4.7 * 1024, swapTotalMB: 6 * 1024, freeMB: 110 };
+/** The 18/12/2026 16:40 swap reading: 4.7 of 6 GB used, up from 3.5 GB ten minutes before, 110 MB free. */
+const swap1640 = { swapUsedMB: 4.7 * 1024, swapTotalMB: 6 * 1024, swapGrowthMB: 1.2 * 1024, freeMB: 110 };
+
+/** The calm 17:05 reading of the same Mac: 2.4 GB free, 24.5% compressed (514887 pages), swap 61% and still, level 1. */
+const calm1705: MacMemoryPressureReading = {
+  ...calm, swapUsedMB: 2500.5, swapTotalMB: 4096, swapGrowthMB: 0, compressorPages: 514887, freeMB: 2.4 * 1024, pressureLevel: 1,
+};
 
 describe("the macOS pressure gate on fake readings", () => {
-  test("(a) swap 4.7/6 GB with 110 MB free: closed, cause swap", () => {
-    // The 18/12/2026 16:40 reading, with the other two signs kept quiet so
-    // that only the swap check can close it: drop that check and this goes red.
+  test("(a) swap 4.7/6 GB with 110 MB free, grown 1.2 GB: closed, cause swap", () => {
+    // The 16:40 reading with the other two signs kept quiet (3 GB compressed,
+    // level 1) so that only the swap check can close it: drop it and this goes red.
     const v = macMemoryPressureVerdict({ ...calm, ...swap1640 });
     expect(v?.cause).toBe("swap");
     expect(v?.reason).toContain("swap");
-    expect(v?.reason).toContain("4,7 GB");
+    expect(v?.reason).toContain("cresciuto di 1,2 GB negli ultimi 15 minuti");
+    expect(v?.reason).toContain("4,7 GB su 6,0");
+  });
+
+  test("a high but still swap is old debt: open, even at 78% with 110 MB free", () => {
+    expect(macMemoryPressureVerdict({ ...calm, ...swap1640, swapGrowthMB: 0 })).toBeNull();
+    // No history yet (fewer than two readings): no growth to read, open.
+    expect(macMemoryPressureVerdict({ ...calm, ...swap1640, swapGrowthMB: null })).toBeNull();
+    // Growth at the threshold is not over it.
+    expect(macMemoryPressureVerdict({ ...calm, ...swap1640, swapGrowthMB: 1024 })).toBeNull();
+  });
+
+  test("the calm 17:05 reading: open", () => {
+    expect(macMemoryPressureVerdict(calm1705)).toBeNull();
+  });
+
+  test("the whole 16:40 reading (110 MB free, 26% compressed, swap 78%): closed", () => {
+    const v = macMemoryPressureVerdict({ ...calm, ...swap1640, swapGrowthMB: 0, compressorPages: pagesOf(0.26 * 32) });
+    expect(v?.cause).toBe("compressor");
     expect(v?.reason).toContain("110 MB liberi");
   });
 
-  test("high swap on a machine with room is old debt: open (the same Mac at 17:06, level 1)", () => {
-    // 2500.5/4096 MB = 61%, kernel level 1, plenty free: macOS had not given
-    // the swap back and nothing was short. The share alone would hold the queue.
-    expect(macMemoryPressureVerdict({ ...calm, swapUsedMB: 2500.5, swapTotalMB: 4096, freeMB: 4096 })).toBeNull();
-    // Free pages unreadable (an older sample): swap needs the kernel's word.
-    expect(macMemoryPressureVerdict({ ...calm, ...swap1640, freeMB: null })).toBeNull();
-  });
-
-  test("high swap with the kernel at warn closes as swap even with free pages", () => {
-    const v = macMemoryPressureVerdict({ ...calm, swapUsedMB: 2500.5, swapTotalMB: 4096, pressureLevel: 2 });
-    expect(v?.cause).toBe("swap");
-    expect(v?.reason).toContain("livello 2");
-  });
-
-  test("(a) through the resource floor: 110 MB held, swap high, the floor speaks of swap and grants no first-card exemption", () => {
+  test("(a) through the resource floor: 110 MB held, swap growing, the floor speaks of swap and grants no first-card exemption", () => {
     const held: HeldMemory = { measurable: true, latestGB: 0.11, heldGB: 0.11, coveredMs: 130_000 };
     const floor = createDispatchResourceBlock({
       worktreesPath: () => "/tmp",
@@ -77,22 +91,19 @@ describe("the macOS pressure gate on fake readings", () => {
     expect(v.reason).toContain("swap");
   });
 
-  test("(b) 8.5 GB compressed of 32: closed, cause compressor", () => {
-    const v = macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5) });
+  test("(b) 8.5 GB compressed of 32 with the 16:40 free pages (830 MB): closed, cause compressor", () => {
+    const v = macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: 830 });
     expect(v?.cause).toBe("compressor");
     expect(v?.reason).toContain("8,5 GB");
+    expect(v?.reason).toContain("830 MB liberi");
   });
 
-  test("the ordinary compression of this Mac (19-25%, 24.5% at 17:06) stays open", () => {
-    // 514887 pages of 16 KB on 32 GB, read on the Mac at 17:06 with level 1.
-    expect(macMemoryPressureVerdict({ ...calm, compressorPages: 514887 })).toBeNull();
-    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(0.25 * 32) })).toBeNull();
-  });
-
-  test("the whole 17:06 reading of the calm Mac: open", () => {
-    expect(macMemoryPressureVerdict({
-      ...calm, swapUsedMB: 2500.5, swapTotalMB: 4096, compressorPages: 514887, pressureLevel: 1,
-    })).toBeNull();
+  test("the same compression with free pages to spare is this Mac's ordinary state: open", () => {
+    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: 2.4 * 1024 })).toBeNull();
+    // Free pages unreadable (an older sample): the compressor stays quiet.
+    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: null })).toBeNull();
+    // Free pages short but little compressed: open.
+    expect(macMemoryPressureVerdict({ ...calm, freeMB: 110 })).toBeNull();
   });
 
   test("(c) kernel pressure level 2: closed, cause pressure", () => {
@@ -113,15 +124,18 @@ describe("the macOS pressure gate on fake readings", () => {
   });
 
   test("off macOS nothing changes, whatever the readings", () => {
-    expect(macMemoryPressureVerdict({ ...calm, platform: "linux", swapUsedMB: 5900, pressureLevel: 4, compressorPages: pagesOf(20) })).toBeNull();
+    expect(macMemoryPressureVerdict({
+      ...calm, platform: "linux", swapGrowthMB: 5000, pressureLevel: 4, compressorPages: pagesOf(20), freeMB: 10,
+    })).toBeNull();
   });
 
-  test("thresholds come from the settings: raised, the same reading is open", () => {
-    const r = { ...calm, ...swap1640 };
-    expect(macMemoryPressureVerdict(r, { ...DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS, swapPct: 90 })).toBeNull();
-    expect(macMemoryPressureVerdict(r, { ...DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS, swapFreeMB: 100 })).toBeNull();
-    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(7) }, { ...DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS, compressorPct: 20 })?.cause).toBe("compressor");
-    expect(macMemoryPressureVerdict({ ...calm, pressureLevel: 2 }, { ...DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS, pressureLevel: 4 })).toBeNull();
+  test("thresholds come from the settings", () => {
+    const t = DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS;
+    expect(macMemoryPressureVerdict({ ...calm, ...swap1640 }, { ...t, swapGrowthMB: 2048 })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: 830 }, { ...t, freeMB: 500 })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: 830 }, { ...t, compressorPct: 30 })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, pressureLevel: 2 }, { ...t, pressureLevel: 4 })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, ...swap1640 }, { ...t, swapGrowthMin: 5 })?.reason).toContain("ultimi 5 minuti");
   });
 
   test("a full disk still speaks first", () => {
@@ -136,30 +150,68 @@ describe("the macOS pressure gate on fake readings", () => {
   });
 });
 
+describe("swap growth", () => {
+  test("newest minus the lowest in the window, null with fewer than two points", () => {
+    expect(swapGrowthMB([], 15 * MIN)).toBeNull();
+    expect(swapGrowthMB([{ at: 0, usedMB: 100 }], 15 * MIN)).toBeNull();
+    expect(swapGrowthMB([{ at: 0, usedMB: 3000 }, { at: 5 * MIN, usedMB: 2000 }, { at: 10 * MIN, usedMB: 3500 }], 15 * MIN)).toBe(1500);
+    // A point older than the window does not count.
+    expect(swapGrowthMB([{ at: 0, usedMB: 1000 }, { at: 16 * MIN, usedMB: 3000 }, { at: 20 * MIN, usedMB: 3100 }], 15 * MIN)).toBe(100);
+    // Shrinking swap is no growth.
+    expect(swapGrowthMB([{ at: 0, usedMB: 4000 }, { at: MIN, usedMB: 3000 }], 15 * MIN)).toBe(0);
+  });
+
+  test("the history keeps readings beyond the signal's 180 s, each sample once", () => {
+    const h = createSwapHistory();
+    const s = (at: number, swapUsedMB: number | null) => ({ at, swapUsedMB } as MemSample);
+    h.observe([s(0, 3500), s(10_000, 3510)]);
+    h.observe([s(10_000, 3510), s(20_000, null), s(30_000, 3520)]);
+    h.observe([s(12 * MIN, 4800)]);
+    expect(h.points().map((p) => p.at)).toEqual([0, 10_000, 30_000, 12 * MIN]);
+    expect(swapGrowthMB(h.points(), 15 * MIN)).toBe(1300);
+    // An hour later the old readings are gone.
+    h.observe([s(80 * MIN, 4800)]);
+    expect(h.points().map((p) => p.at)).toEqual([80 * MIN]);
+  });
+});
+
 describe("the gate on the memory signal", () => {
   const sample = (at: number, extra: Partial<MemSample> = {}): MemSample => ({
     at, availGB: 0.11, swapins: 0, compressorPages: pagesOf(3), pageSize: PAGE,
     swapUsedMB: 4.7 * 1024, swapTotalMB: 6 * 1024, pressureLevel: 1, freeMB: 110, load1: 2, ...extra,
   });
 
+  test("swap growing over the history window closes as swap; still, it stays open", () => {
+    const now = 20 * MIN;
+    const h = createSwapHistory();
+    // Ten minutes ago 3.5 GB: the signal's own 180 s no longer holds that sample.
+    expect(macMemoryPressureFromSamples([sample(now - 10 * MIN, { swapUsedMB: 3.5 * 1024 })], now - 10 * MIN, "darwin", RAM_32, undefined, h)).toBeNull();
+    expect(macMemoryPressureFromSamples([sample(now - 5_000)], now, "darwin", RAM_32, undefined, h)?.cause).toBe("swap");
+    const still = createSwapHistory();
+    expect(macMemoryPressureFromSamples([sample(now - 10 * MIN)], now - 10 * MIN, "darwin", RAM_32, undefined, still)).toBeNull();
+    expect(macMemoryPressureFromSamples([sample(now - 5_000)], now, "darwin", RAM_32, undefined, still)).toBeNull();
+  });
+
   test("reads the newest sample while it is fresh, and stays open on a stale one", () => {
     const now = 1_000_000;
-    expect(macMemoryPressureFromSamples([sample(now - 5_000)], now, "darwin", RAM_32)?.cause).toBe("swap");
-    expect(macMemoryPressureFromSamples([sample(now - 60_000)], now, "darwin", RAM_32)).toBeNull();
+    const kernel = (at: number) => sample(at, { pressureLevel: 2 });
+    expect(macMemoryPressureFromSamples([kernel(now - 5_000)], now, "darwin", RAM_32)?.cause).toBe("pressure");
+    expect(macMemoryPressureFromSamples([kernel(now - 60_000)], now, "darwin", RAM_32)).toBeNull();
     expect(macMemoryPressureFromSamples([], now, "darwin", RAM_32)).toBeNull();
   });
 
-  test("a sample parked by an older server, without pressure level and free pages, still judges the compressor", () => {
+  test("a sample parked by an older server, without pressure level and free pages, judges swap growth only", () => {
     const now = 1_000_000;
-    const old = sample(now - 1_000, { swapUsedMB: 100, compressorPages: pagesOf(8.5) });
-    delete (old as Partial<MemSample>).pressureLevel;
-    delete (old as Partial<MemSample>).freeMB;
-    expect(macMemoryPressureFromSamples([old], now, "darwin", RAM_32)?.cause).toBe("compressor");
-    // High swap with nothing to back it: open, not a guess.
-    const oldSwap = sample(now - 1_000);
-    delete (oldSwap as Partial<MemSample>).pressureLevel;
-    delete (oldSwap as Partial<MemSample>).freeMB;
-    expect(macMemoryPressureFromSamples([oldSwap], now, "darwin", RAM_32)).toBeNull();
+    const old = (at: number, extra: Partial<MemSample>) => {
+      const s = sample(at, { compressorPages: pagesOf(8.5), ...extra });
+      delete (s as Partial<MemSample>).pressureLevel;
+      delete (s as Partial<MemSample>).freeMB;
+      return s;
+    };
+    expect(macMemoryPressureFromSamples([old(now - 1_000, {})], now, "darwin", RAM_32)).toBeNull();
+    expect(macMemoryPressureFromSamples(
+      [old(now - 120_000, { swapUsedMB: 3000 }), old(now - 1_000, { swapUsedMB: 4200 })], now, "darwin", RAM_32,
+    )?.cause).toBe("swap");
   });
 
   test("the probe reads the kernel level by absolute path, and the free pages", async () => {
