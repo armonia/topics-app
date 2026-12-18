@@ -59,7 +59,8 @@ const BASE = '/api/scheduled-jobs';
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(path, {
     ...init,
-    headers: init?.body ? { 'content-type': 'application/json' } : undefined,
+    // The mark says the person did it: a job made without it is born off (the server's rule).
+    headers: { 'X-Topics-Action-Origin': 'interface', ...(init?.body ? { 'content-type': 'application/json' } : {}) },
   });
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
