@@ -548,3 +548,24 @@ diversi.
 #### Scenario: due finestre aperte
 - **GIVEN** un aggiornamento dell'istantanea
 - **THEN** entrambe SHALL riceverla, senza interrogare
+
+### Requirement: TOOLCAP-01 — Un singolo output di tool entra nella storia a testa e coda
+
+Il runtime nativo SHALL tagliare ogni `tool_result` oltre il tetto per singolo
+output prima che torni al modello, tenendo testa e coda con una riga che dice
+quanti caratteri sono stati omessi. Il tetto totale vale 48000 caratteri e si
+configura con `TOPICS_TOOL_RESULT_CAP_CHARS`; un valore assente o non valido
+SHALL ripiegare sul default, mai disattivare il tetto.
+
+#### Scenario: output oltre il tetto
+- **GIVEN** un tool che restituisce più caratteri del tetto
+- **WHEN** il risultato entra nella storia
+- **THEN** il modello SHALL ricevere testa, riga di omissione e coda
+
+#### Scenario: tetto configurato
+- **GIVEN** `TOPICS_TOOL_RESULT_CAP_CHARS=12000`
+- **THEN** testa più coda SHALL valere 12000 caratteri
+
+#### Scenario: valore non valido
+- **GIVEN** `TOPICS_TOOL_RESULT_CAP_CHARS=abc`
+- **THEN** il tetto SHALL essere il default

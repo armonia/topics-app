@@ -346,8 +346,22 @@ export function promptTooLong(message: string): { tokens: number; max: number } 
  * by itself: the calls per round are bounded by the output cap, and each one
  * is bounded here.
  */
-export const RESULT_HEAD_CHARS = 40_000;
-export const RESULT_TAIL_CHARS = 8_000;
+export const DEFAULT_RESULT_CAP_CHARS = 48_000;
+
+/**
+ * Head and tail sizes for the per-result cap. `TOPICS_TOOL_RESULT_CAP_CHARS`
+ * sets the total (head gets five sixths, tail the rest); unset, tiny or
+ * garbage falls back to the default, so a typo never disables the cap.
+ */
+export function resultCaps(env: Record<string, string | undefined> = process.env): { head: number; tail: number } {
+  const raw = Number(env.TOPICS_TOOL_RESULT_CAP_CHARS);
+  const total = Number.isFinite(raw) && raw >= 1_000 ? Math.floor(raw) : DEFAULT_RESULT_CAP_CHARS;
+  const tail = Math.floor(total / 6);
+  return { head: total - tail, tail };
+}
+
+export const RESULT_HEAD_CHARS = resultCaps().head;
+export const RESULT_TAIL_CHARS = resultCaps().tail;
 
 /** How much of a recent result survives when the tail is the problem. */
 const TAIL_RESULT_HEAD = 6_000;
