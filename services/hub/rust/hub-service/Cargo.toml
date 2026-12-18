@@ -1,0 +1,27 @@
+[package]
+name = "hub-service"
+version = "0.1.0"
+edition = "2024"
+description = "Il servizio unico dell'hub (traccia R1): un processo, una porta più alias, /health, stato sotto un solo scrittore, log; più golden-diff, footprint-bar e rollback"
+
+[dependencies]
+# un thread solo e HTTP/1: il servizio deve stare sotto i 60 MB
+tokio = { version = "1", features = ["rt", "net", "macros", "signal", "process", "time", "sync", "io-util"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+# preserve_order: come Object.entries in JS
+serde_json = { version = "1", features = ["preserve_order"] }
+# already under serde_json: only for streaming a sequence to a file (token-usage.json)
+serde = { version = "1", features = ["derive"] }
+# R5: segnali (kill) e carico (getloadavg) senza un processo per segnale
+libc = "0.2"
+# giorno del dispositivo per lo storico del Mac e il diario
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# R4: il proxy verso Anthropic (rustls, niente gzip: il corpo passa così com'è) e lo streaming SSE
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+bytes = "1"
+sha2 = "0.10"
+# la logica dell'hub (feedback, coda, «Ti aspetta») è quella di hub-core, non una copia
+hub-core = { path = "../hub-core" }
+# already a dependency of hub-core: the PC and server cards parse the free text of their probes
+regex = "1"
