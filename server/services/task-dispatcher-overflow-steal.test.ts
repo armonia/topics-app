@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 import { CLOUD, PC, harness, settleTwoRounds } from "./task-dispatcher-overflow.harness";
 import { STEAL_AFTER_MS, WORK_KIND_MB } from "./dispatch-fleet-plan";
+import type { MachineCapabilities } from "./machine-capabilities";
 
 const QUEUED = "card-in-fila";
 
@@ -147,7 +148,7 @@ describe("work stealing: only where the card could actually run", () => {
 
 describe("work stealing on the node: the same rules as the queued card", () => {
   /** A card the overflow sent to the node, which keeps it queued; the cloud comes online later. */
-  async function queuedOnNode(extra: { pcCaps?: { os: string; tools: string[]; secrets: string[] }; requires?: string[] } = {}) {
+  async function queuedOnNode(extra: { pcCaps?: MachineCapabilities; requires?: string[] } = {}) {
     const opts = { cloudOnline: false, runReport: () => QUEUED_REPORT, ...(extra.pcCaps ? { pcCaps: extra.pcCaps } : {}) };
     const h = synced(harness(opts));
     h.seed(QUEUED);
