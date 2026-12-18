@@ -45,9 +45,9 @@ export async function alreadyArchived(repoPath: string, sha: string, run?: GitRu
   if (!/^[0-9a-f]{7,64}$/i.test(sha)) return false;
   const key = `${repoPath}\0${sha}`;
   // Only a yes is cached: an archive ref is never dropped by the GC, while a no can turn into a yes.
-  if (!run && archivedYes.has(key)) return true;
+  if (archivedYes.has(key)) return true;
   const out = await gitOut(repoPath, ["for-each-ref", "--contains", sha, "--format=%(refname)", "refs/topics/archive", "refs/tags/archive"], run);
   const yes = out.split("\n").some((ref) => ARCHIVE_REF_PREFIXES.some((ns) => ref.startsWith(ns)));
-  if (yes && !run) archivedYes.add(key);
+  if (yes) archivedYes.add(key);
   return yes;
 }
