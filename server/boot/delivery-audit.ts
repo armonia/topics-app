@@ -23,6 +23,7 @@ import { bootTimerDelay } from "../lib/boot-timer-delay";
 /** Pause between two repositories in a sweep: at most one git at a time, with room for the OS in between. */
 const REPO_PAUSE_MS = 1_500;
 import type { AfterReattach } from "./scope";
+import { startSessionWorktreeReap } from "../services/worktree-session-reap";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
@@ -80,6 +81,10 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
+  // The round serves expired sub-agents and user-archived chats (card 3b4b54a4).
+  if (sweepWorktreesOn) startSessionWorktreeReap({
+    db: ctx.db, chatActive: (key) => activeStreams.has(key), log: (line) => console.log(line),
+  }, bootTimerDelay(10 * 60_000));
 
 
   // 31 min against the GC's 30: the two rounds drift apart instead of firing together every cycle.
