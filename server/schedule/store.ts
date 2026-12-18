@@ -42,7 +42,6 @@ export interface CardJobAction {
   labels: string[];
   prompt?: string;
   model?: string;
-  agentId?: string;
 }
 
 export type JobAction =
