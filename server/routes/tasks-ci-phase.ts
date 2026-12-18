@@ -816,8 +816,33 @@ export function createCiPhase(deps: CiPhaseDeps) {
     }
   }
 
+  /**
+   * The `before` queue lives in memory and a restart drops it, while the card keeps its `ci` stage and its
+   * land decision on disk. Every such card that is in no queue goes back in at once: the queue reads the
+   * outcome GitHub already holds (green lands, red goes back to the agent with the failed tests).
+   * Returns how many cards were put back.
+   */
+  async function resumeCiQueue(): Promise<number> {
+    let rows: Array<{ id: string; project_id: string }> = [];
+    try { rows = deps.db.query("SELECT id, project_id FROM tasks WHERE archived = 0 AND status = 'review' AND stage = ? AND land_intent IS NOT NULL").all(STAGE_CI) as typeof rows; } catch { return 0; }
+    let resumed = 0;
+    for (const r of rows) {
+      if (boardCiMode(r.project_id) !== "before") continue;
+      if (integration.pending(r.project_id).includes(r.id)) continue;
+      const t = deps.svc.get(r.id, { projectId: r.project_id })?.task;
+      if (!t || !t.deliveryCommit || (t.humanAsk ?? "").trim() || deps.cardTurnIsLive(t)) continue;
+      // A red already on the card goes back to its agent; a missing or running verdict is measured by the queue.
+      if (t.checksState === "fail") { if (await bounceRed(r.project_id, r.id)) { resumed += 1; continue; } }
+      console.warn(`[ci-phase] ${r.id.slice(0, 8)} era in fase CI prima del riavvio: la rimetto in coda`);
+      integration.request(r.project_id, r.id);
+      resumed += 1;
+    }
+    return resumed;
+  }
+
   /** What the periodic sweep asks of the `after` rule: the lost queue back in, main's own CI looked at. Never throws. */
   async function sweepAfterLand(): Promise<void> {
+    try { await resumeCiQueue(); } catch (err) { console.warn("[ci-phase] ripresa della coda fallita:", err); }
     try { resumeAfterMeasures(); } catch (err) { console.warn("[ci-after] ripresa delle misure fallita:", err); }
     try { await watchMainAll(); } catch (err) { console.warn("[main-ci] controllo di main fallito:", err); }
     try { raiseStalledPath(); } catch (err) { console.warn("[landing-path] allarme fallito:", err); }
@@ -966,7 +991,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   }
 
   return {
-    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand, raiseStalledPath,
+    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, resumeCiQueue, watchMain, watchMainAll, sweepAfterLand, raiseStalledPath,
     pending: (projectId: string) => integration.pending(projectId),
     pendingAfter: (projectId: string) => afterQueue.pending(projectId),
     idleAfter: (projectId: string) => afterQueue.idle(projectId),
