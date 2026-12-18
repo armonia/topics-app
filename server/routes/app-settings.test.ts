@@ -17,7 +17,8 @@
  * @covers APPSET-01, BROWSER-STORE-REAP-02, BROWSER-STORE-REAP-03, BROWSER-STORE-REAP-05, BROWSER-STORE-REAP-08, WORKTREE-STD-15
  */
 
-import { describe, expect, test, beforeAll, afterAll, beforeEach, spyOn } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll, beforeEach, afterEach, spyOn } from "bun:test";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -639,5 +640,47 @@ describe("time zone setting", () => {
     const r = await put({ timeZone: null });
     expect(r.status).toBe(200);
     expect(getAppSettings().timeZone).toBeNull();
+  });
+});
+
+/** @covers PERSON-SIG-08 */
+describe("loosening an agent guard is the person's (card 8a595bf8)", () => {
+  let key: import("node:crypto").KeyObject;
+  beforeEach(async () => { key = (await enrollTestKey()).privateKey; });
+  afterEach(() => { clearTestKey(); });
+
+  /** One PUT as the front door hands it over: interface mark, signed only when `signed`. */
+  async function gated(body: unknown, signed = false): Promise<number> {
+    const req = await personRequest("PUT", "/api/app-settings", { body, headers: INTERFACE_MARK, ...(signed ? { key } : {}) });
+    return (await router(req, new URL(req.url), "/api/app-settings", "PUT"))!.status;
+  }
+
+  test("claudeCodePermissionMode: loosening unsigned is 403 and keeps the value, signed passes, tightening is free", async () => {
+    updateAppSettings({ claudeCodePermissionMode: "plan" });
+    expect(await gated({ claudeCodePermissionMode: "bypassPermissions" })).toBe(403);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+    expect(await gated({ claudeCodePermissionMode: "bypassPermissions" }, true)).toBe(200);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("bypassPermissions");
+    expect(await gated({ claudeCodePermissionMode: "plan" })).toBe(200);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+  });
+
+  test("codexApprovalMode: loosening unsigned is 403 and keeps the value, signed passes, tightening is free", async () => {
+    updateAppSettings({ codexApprovalMode: "auto" });
+    expect(await gated({ codexApprovalMode: "full-access" })).toBe(403);
+    expect(getAppSettings().codexApprovalMode).toBe("auto");
+    expect(await gated({ codexApprovalMode: "full-access" }, true)).toBe(200);
+    expect(await gated({ codexApprovalMode: "auto" })).toBe(200);
+    expect(getAppSettings().codexApprovalMode).toBe("auto");
+  });
+
+  test("clearing an override that falls back to a looser default is a loosening", async () => {
+    updateAppSettings({ claudeCodePermissionMode: "plan" });
+    expect(await gated({ claudeCodePermissionMode: null })).toBe(403);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+  });
+
+  test("a neutral setting stays free", async () => {
+    expect(await gated({ claudeModel: "claude-opus-5" })).toBe(200);
   });
 });
