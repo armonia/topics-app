@@ -454,7 +454,7 @@ export const MessageBubble = memo(function MessageBubble({
               in rows that climbed under the pane header. The toolbar takes its own
               width and wraps only when the viewport (max-w) is narrower than it. */}
           {!grouped && (
-            <div className={`absolute top-0 right-1 flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
+            <div className={`absolute top-0 right-1 flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity pointer-events-none [&>*]:pointer-events-none ${showActions ? '[&>*]:pointer-events-auto' : hasHover ? 'group-hover:[&>*]:pointer-events-auto' : ''} ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
               {msg.role === 'user' && onEdit && (
                 <button onClick={() => onEdit(msg)} className={actionBtnClass} title={tr('chat.message.edit')} aria-label={tr('chat.message.editAria')}>
                   <Pencil size={14} />
