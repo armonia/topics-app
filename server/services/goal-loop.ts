@@ -267,15 +267,9 @@ const GOAL_JUDGE_MODELS: Record<string, string> = {
   topics: "claude-haiku-5-5",
 };
 
-/**
- * The model to ask for the goal judge on `provider`, or undefined for the
- * provider's default. `TOPICS_GOAL_JUDGE_MODEL` replaces the built-in pick, on
- * the providers listed above only.
- */
-export function goalJudgeModel(provider: string, env: Record<string, string | undefined> = process.env): string | undefined {
-  const builtIn = GOAL_JUDGE_MODELS[provider];
-  if (!builtIn) return undefined;
-  return env.TOPICS_GOAL_JUDGE_MODEL?.trim() || builtIn;
+/** The model to ask for the goal judge on `provider`, or undefined for the provider's default. */
+export function goalJudgeModel(provider: string): string | undefined {
+  return GOAL_JUDGE_MODELS[provider];
 }
 
 /**
