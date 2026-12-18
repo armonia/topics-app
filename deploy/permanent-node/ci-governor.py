@@ -1618,6 +1618,10 @@ def main():
             t0 = max(idle_since.setdefault(u, now), last_awake.get(u, 0))
             if now - t0 < REAP_GRACE:
                 continue
+            # A Worker born between scan() and here is a live job: re-read before killing.
+            if not dry and scan().get(u, {}).get("worker"):
+                idle_since.pop(u, None)
+                continue
             kill_job(u, r["listener"], f"orfano (runner senza job da {int(now - t0)} s) di", dry)
             idle_since[u] = now - REAP_GRACE + 30      # riprova fra 30 s, non a ogni giro
         if now - last_load >= 60:                      # il campione che prova il tetto (barra: log di 2 ore)
