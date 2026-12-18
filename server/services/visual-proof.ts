@@ -90,10 +90,10 @@ function proofDirFor(touched: string[], branchSlug: string): string {
   return match ? match[1]! : `openspec/changes/_visual-proof-auto/${branchSlug}`;
 }
 
-/** Files touched by the commits the branch wrote itself (no merges), not by what a stale base lags behind main on. */
+/** Files touched by the commits the branch wrote itself (first-parent line, no merges: main commits arriving through a merge are skipped). */
 export function gitOwnNames(cwd: string, baseRef: string, tipRef: string = "HEAD"): string[] {
   try {
-    return execFileSync("git", ["log", "--no-merges", "--name-only", "--format=", `${baseRef}..${tipRef}`], { cwd, encoding: "utf8", timeout: 5000 })
+    return execFileSync("git", ["log", "--first-parent", "--no-merges", "--name-only", "--format=", `${baseRef}..${tipRef}`], { cwd, encoding: "utf8", timeout: 5000 })
       .split("\n").filter(Boolean);
   } catch {
     return [];
