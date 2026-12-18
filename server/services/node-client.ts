@@ -772,6 +772,9 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         `${baseUrl}/api/nodes/worktrees/gc${dryRun ? "?dryRun=1" : ""}`,
         { method: "POST", headers: headersFor(token) },
         "worktree cleanup",
+        // A node answers `started` within seconds; an older node answers only when its pass is
+        // over, which on a full disk takes longer than the status deadline (18/12, «unreachable»).
+        deps.deliveryTimeoutMs ?? NODE_DELIVERY_TIMEOUT_MS,
       );
     },
 
