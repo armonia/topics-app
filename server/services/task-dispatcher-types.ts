@@ -70,6 +70,8 @@ export interface DispatcherDeps {
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /** The same bar measured before the card enters review: the red the agent must read, or null. */
   measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
+  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
   /** Publishes the planted branch of a node delivery (push, pull request): a refusal text keeps the card out of review. */
   publishBeforeReview?: (taskId: string) => Promise<string | null>;
   /** Wall-clock ceiling of that measure (default 90 minutes). */
