@@ -683,6 +683,8 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
+        "**/chat-running-action-no-jump.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
