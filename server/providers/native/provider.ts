@@ -631,10 +631,32 @@ export class NativeProvider implements AIProvider {
     return built;
   }
 
+  /**
+   * The folder a session's tools work in, as the topic says NOW: its ready
+   * worktree, else its project, else the configured root. Never the
+   * production checkout: its own checkout instead, which `sendChat` makes
+   * before every turn (production-isolation.ts).
+   */
+  private resolveWorkspace(sessionKey: string): string | null {
+    const bound = getTopicWorkspaceForSession(sessionKey) || this.config.defaultWorkspace || null;
+    return sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT);
+  }
+
   /** `messageRows`: how many of the thread's last user rows the message about to be sent is made of (see `sendChat`'s options). */
   private sessionFor(sessionKey: string, messageRows = 1): NativeSession {
     const existing = this.sessions.get(sessionKey);
-    if (existing) { existing.lastUsedAt = Date.now(); return existing; }
+    if (existing) {
+      existing.lastUsedAt = Date.now();
+      // THE FOLDER IS READ AGAIN AT EVERY TURN, NOT KEPT FROM THE FIRST ONE.
+      // A topic with a ready worktree works in it, and that worktree can go
+      // (GC, land, discard) while the session lives in memory for days. Kept,
+      // the dead path stayed the cwd of every `bash`: Bun answered
+      // "ENOENT ... posix_spawn '/usr/sbin/taskpolicy'", naming the binary and
+      // not the folder, while `run_command` (which resolves the topic on every
+      // call) kept working from the same chat (18/12, coordinator topic).
+      existing.workspace = this.resolveWorkspace(sessionKey);
+      return existing;
+    }
     contextEpochs.set(sessionKey, (contextEpochs.get(sessionKey) ?? 0) + 1);
     // La radice: il progetto della topic, poi quella dichiarata a config.
     //
@@ -645,13 +667,7 @@ export class NativeProvider implements AIProvider {
     // credendo di essere altrove: ha cercato il file che gli avevo chiesto con
     // un `find /` (osservato il 2026-08-16), e la volta che lo trova lo
     // modifica pure. Meglio un turno che fallisce con un motivo leggibile.
-    const bound =
-      getTopicWorkspaceForSession(sessionKey)
-      || this.config.defaultWorkspace
-      || null;
-    // Never the production checkout: its own checkout instead, which `sendChat`
-    // makes before the first turn (production-isolation.ts).
-    const workspace = sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT);
+    const workspace = this.resolveWorkspace(sessionKey);
     // UNA SESSIONE FRESCA NON È UNA CONVERSAZIONE NUOVA.
     //
     // Questa Map muore col processo, e su una macchina con
