@@ -17,7 +17,8 @@ import {
 } from "./topics-hooks";
 import { WORKTREE_HOOK_SCRIPT, worktreeHookPath } from "./topics-hook-script";
 import { buildClaudeArgs } from "../providers/claude/args";
-import { resolveClaudeWorktreeHooks, type AppSettings } from "../services/app-settings";
+import { type AppSettings } from "../services/app-settings";
+import { resolveClaudeWorktreeHooks } from "../services/app-settings-worktree";
 
 const SCRIPT = "/Users/me/My Home/.topics/claude-hooks/post-hook.sh";
 

@@ -735,5 +735,3 @@ export function resolveTaskSubagentModel(s = getAppSettings()): string | null {
   return (SUBAGENT_MODELS as readonly string[]).includes(raw.toLowerCase()) ? raw.toLowerCase() : null;
 }
 
-// The worktree, owner-name, ask-class and command-cap resolvers live in their own module.
-export * from "./app-settings-worktree";

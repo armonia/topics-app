@@ -14,7 +14,7 @@
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { topicsHome } from "../services/daemon-state";
-import { resolveClaudeWorktreeHooks } from "../services/app-settings";
+import { resolveClaudeWorktreeHooks } from "../services/app-settings-worktree";
 import { writeFileAtomic } from "./atomic-write";
 import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "./topics-hooks";
 import POST_HOOK_SCRIPT from "../../scripts/claude-hooks/post-hook.sh" with { type: "text" };

@@ -68,7 +68,7 @@ import { cardLiveWeights } from "../lib/card-live-weight";
 import type { WithCardWeights } from "../../shared/card-live-weight";
 import { AGENT_COST_FLOOR_MEM_GB, BUDGET_SHARE_DEFAULT, BUDGET_SHARE_MAX, BUDGET_SHARE_MIN, clampGlobalCap, estimatedAgentCost, estimatedAgentMemCost, governorReading, machineBudget } from "../../shared/board";
 import { CHECKS_MEM_FLOOR_DEFAULT_GB, checksMemFloorGB } from "../../shared/checks-memory-floor";
-import { resolveWorktreeDiskFloorGb } from "./app-settings";
+import { resolveWorktreeDiskFloorGb } from "./app-settings-worktree";
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 

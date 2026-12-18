@@ -11,7 +11,8 @@
 import { join } from "node:path";
 import { homedir } from "node:os";
 import type { CheckKey, SecurityCheck } from "../../shared/machine-health";
-import { clip, whyNoAnswer, type ProbeEnv, type RunResult } from "./machine-security";
+import type { ProbeEnv } from "./machine-security";
+import { clip, whyNoAnswer, type RunResult } from "./machine-security-text";
 import { coded, WHY_CODE } from "./machine-security-msgs";
 import { memoryHistoryPath, parseMemoryHistory, pressureCheck } from "./memory-history";
 

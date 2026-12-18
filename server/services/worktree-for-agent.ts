@@ -22,7 +22,7 @@ import type { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isInsideDir } from "../lib/path-containment";
-import { resolveCargoTargetMode } from "./app-settings";
+import { resolveCargoTargetMode } from "./app-settings-worktree";
 import { defaultWorktreeRootDir, worktreeRootDir } from "./worktree-root";
 import type { CargoTargetMode } from "../../shared/worktree-settings";
 

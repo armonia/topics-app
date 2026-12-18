@@ -11,7 +11,7 @@ import { cloudPaceHoldOf, currentDispatchBlock, currentMemoryWait, heldResumeBlo
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
 import { readWorkflowRules } from "../board-workflow";
-import { resolveOwnerNames } from "../app-settings";
+import { resolveOwnerNames } from "../app-settings-worktree";
 import { awaitsHumanSql } from "../../../shared/workflow";
 import { channelKindOfIcon, type ChannelKind, type ChannelPlace } from "../../../shared/channel-origin";
 import { agentOfPath } from "../../../shared/agent-home";

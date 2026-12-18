@@ -16,7 +16,8 @@ import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, moveTarget
 import type { Task, TaskService } from "./tasks";
 import { homedir } from "node:os";
 import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB, freeDiskGB } from "./dispatch-capacity";
-import { resolveAgentRuntime, resolveWorktreeDiskFloorGb } from "./app-settings";
+import { resolveAgentRuntime } from "./app-settings";
+import { resolveWorktreeDiskFloorGb } from "./app-settings-worktree";
 import { gateAutomationCard } from "./card-dedupe";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
 

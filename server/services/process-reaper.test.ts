@@ -25,7 +25,7 @@ function harness(settings: Partial<ProcessReaperSettings>, over: Partial<Process
   let swap: number | null = 10;
   const reaper = createProcessReaper({
     settings: () => ({ ...DEFAULT_PROCESS_REAPER_SETTINGS, ...settings }),
-    snapshot: () => PS,
+    snapshot: async () => PS,
     ownPid: 5000,
     ownUid: 501,
     trackedPids: () => [6000],
@@ -35,7 +35,7 @@ function harness(settings: Partial<ProcessReaperSettings>, over: Partial<Process
     establishedTcp: async (pids) => { asked.tcp.push([...pids]); return new Map(pids.map((p) => [p, 0] as const)); },
     swapPercent: async () => swap,
     kill: (pid, signal) => { kills.push([pid, signal]); },
-    stillSame: (pid) => pid === 700,
+    stillSame: async (pid) => pid === 700,
     sleep: async () => {},
     graceMs: 0,
     log: (m) => logs.push(m),
@@ -47,7 +47,7 @@ function harness(settings: Partial<ProcessReaperSettings>, over: Partial<Process
 describe("process reaper runner", () => {
   test("disabled by default: reads nothing, kills nothing", async () => {
     let snapshots = 0;
-    const h = harness({}, { snapshot: () => { snapshots++; return PS; } });
+    const h = harness({}, { snapshot: async () => { snapshots++; return PS; } });
     const r = await h.reaper.pass();
     expect(r.status).toBe("disabled");
     expect(snapshots).toBe(0);
@@ -82,7 +82,7 @@ describe("process reaper runner", () => {
   });
 
   test("an unreadable process list is reported, not taken as clean", async () => {
-    const h = harness({ enabled: true }, { snapshot: () => null });
+    const h = harness({ enabled: true }, { snapshot: async () => null });
     expect((await h.reaper.pass()).status).toBe("no-snapshot");
     expect(h.kills).toEqual([]);
   });

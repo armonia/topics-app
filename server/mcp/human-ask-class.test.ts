@@ -106,7 +106,7 @@ describe("the two settings, as the settings route validates them", () => {
   });
 
   test("the store keeps the lists and the resolvers read them", async () => {
-    const { resolveOwnerNames, resolveReservedAskClasses } = await import("../services/app-settings");
+    const { resolveOwnerNames, resolveReservedAskClasses } = await import("../services/app-settings-worktree");
     updateAppSettings({ ownerNames: '["Dora"]', reservedAskClasses: '["money","bogus"]' });
     expect(resolveOwnerNames()).toEqual(["Dora"]);
     expect(resolveReservedAskClasses()).toEqual(["money"]);
