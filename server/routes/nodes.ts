@@ -643,7 +643,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
       // Everything that can refuse the run before a card is created, run once. The
       // repoint below needs it ahead of the unhook: a refusal after the unhook would
       // leave a node-born card without its blocker.
-      let preflightDone: { resp: Response } | { baseBranch: string | undefined } | undefined;
+      let preflightDone: { resp: Response } | { baseBranch: string | null } | undefined;
       const preflight = async () => {
         if (preflightDone) return preflightDone;
         // PROJECT PAUSE. A node does not start the run of a paused project: the

@@ -28,7 +28,7 @@ const RUN_KEY = `node-run:${ORIGIN_TASK_ID}`;
 type RunGit = (cwd: string, args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>;
 
 // Archives only when no live dependent hangs on the card, like the real board.
-function archivingDelete(db: ReturnType<typeof freshDb>) {
+function archiveOnDelete(db: ReturnType<typeof freshDb>) {
   return async (_projectId: string, taskId: string) => {
     const live = db.prepare("SELECT 1 FROM tasks WHERE blocked_by_task_id = ? AND archived = 0").get(taskId);
     if (live) return new Response(JSON.stringify({ error: "x", code: "blocks_live_dependent" }), { status: 409 });
@@ -144,7 +144,7 @@ describe("resending a node run whose prior copy is parked in backlog", () => {
 
 describe("a todo copy blocked only by a card born on the node (KANBAN-77)", () => {
   test("the copy is replaced and the node-born blocker now waits on the new copy", async () => {
-    const { db, tasksRouter, nodesRouter } = setup(async (projectId, taskId) => {
+    const { db, tasksRouter, nodesRouter } = setup(async (_projectId, taskId) => {
       const live = db.prepare("SELECT 1 FROM tasks WHERE blocked_by_task_id = ? AND archived = 0").get(taskId);
       if (live) return new Response(JSON.stringify({ error: "x", code: "blocks_live_dependent" }), { status: 409 });
       db.prepare("UPDATE tasks SET archived = 1 WHERE id = ?").run(taskId);
@@ -164,7 +164,7 @@ describe("a todo copy blocked only by a card born on the node (KANBAN-77)", () =
   });
 
   test("a blocker that is itself a mirror of an origin card keeps the refusal", async () => {
-    const { db, tasksRouter, nodesRouter } = setup(async (projectId, taskId) => archivingDelete(db)(projectId, taskId));
+    const { db, tasksRouter, nodesRouter } = setup(async (projectId, taskId) => archiveOnDelete(db)(projectId, taskId));
     const prior = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "old copy" }))!.json();
     db.prepare("UPDATE tasks SET claude_task_id = ?, status = 'todo', dispatch_state = 'queued' WHERE id = ?").run(RUN_KEY, prior.id);
     const mirror = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "mirror", blockedByTaskId: prior.id }))!.json();
@@ -179,7 +179,7 @@ describe("a todo copy blocked only by a card born on the node (KANBAN-77)", () =
 
   test("a refusal after the check (unreachable branch) leaves the node-born blocker hooked and the copy unarchived", async () => {
     const { db, tasksRouter, nodesRouter } = setup(
-      async (projectId, taskId) => archivingDelete(db)(projectId, taskId),
+      async (projectId, taskId) => archiveOnDelete(db)(projectId, taskId),
       async (_cwd, args) => (args[0] === "fetch" ? { code: 1, stdout: "", stderr: "no" } : { code: 0, stdout: ORIGIN_KEY, stderr: "" }),
     );
     const prior = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "old copy" }))!.json();
