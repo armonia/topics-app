@@ -483,7 +483,7 @@ test.describe.serial("Tool grouping + highlighting (chat-tool-experience)", () =
       const group = page.locator('[data-testid="tool-group-row"]');
       await expect(group).toBeVisible({ timeout: RENDER });
       await expect(group).toContainText("5 azioni");
-      await expect(group).toContainText("Read ×3");
+      await expect(group).toContainText("Lettura ×3");
       // Wall-clock span: first startedAt → last endedAt = 41s.
       await expect(group).toContainText("41s");
       // The errored call stays IN the aggregate but its count is surfaced

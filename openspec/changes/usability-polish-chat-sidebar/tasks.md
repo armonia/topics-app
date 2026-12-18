@@ -23,7 +23,7 @@
 - [x] 2.1 CHAT-USAB-05 barra dei metadati solo all'hover
 - [x] 2.2 CHAT-USAB-10 una lingua sola
 - [x] 2.3 CHAT-USAB-11 una durata sola (barra «4m 12s» con title «Durata del turno: dalla richiesta all'ultima uscita», gruppo «in strumenti 1m 29s»; `evidence/prima-dopo-1440.jpg`)
-- [x] 2.4 CHAT-USAB-15 righe intere a 375 (durate e costi misurati dentro 375, nessuno tagliato: `evidence/chat-dettagli-misure.json`, `evidence/prima-dopo-375.jpg`)
+- [x] 2.4 CHAT-USAB-15 righe intere a 375 (durate e costi misurati dentro 375, nessuno tagliato: `evidence/chat-measurements.json`, `evidence/prima-dopo-375.jpg`)
 - [x] 2.5 CHAT-USAB-16 «vai in fondo» fuori dal testo
 - [x] 2.6 CHAT-USAB-17 composer a 375 (segnaposto «Messaggio…» su una riga; modello «Automatico» intero al posto di «Automatico…», nome completo nel title e nel menu)
 - [x] 2.7 CHAT-USAB-18 numeri con etichetta
