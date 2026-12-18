@@ -161,7 +161,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     for (const a of runningAttempts(taskId)) {
       if (!opts?.hasLiveTurn || attemptTurnIsLive(a, t.assignedTopicId)) continue;
       try {
-        attempts.finish(a.id, { state: "delivered", commit: t.deliveryCommit, error: "chiuso alla consegna: la sessione non aveva più un turno in corso" });
+        attempts.finish(a.id, { state: "delivered", commit: t.deliveryCommit, error: "closed on delivery: the session had no turn in progress" });
         closed++;
       } catch { /* best-effort: the live check above already ignores the row */ }
     }
