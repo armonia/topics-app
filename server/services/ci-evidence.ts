@@ -71,7 +71,7 @@ import { ChecksInterruptedError } from "./checks-gate";
 import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-supersede";
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
-import { cancelRunsInBulk, githubGate, isGithubCall } from "./github-gate";
+import { cancelRunsInBulk, githubGate, githubLane, isGithubCall } from "./github-gate";
 import { slimBody, splitIncluded } from "./github-etag";
 export { slimBody, splitIncluded };
 import type { QueueMode } from "./merge-queue";
@@ -589,7 +589,7 @@ type Spawned = { code: number; out: string; err: string };
 const EXIT_DRAIN_MS = 2_000;
 
 export async function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_TIMEOUT_MS): Promise<Spawned> {
-  if (isGithubCall(argv)) await githubGate().acquire(); // the server's one GitHub queue, BEFORE the cap starts
+  if (isGithubCall(argv)) await githubGate().acquire(githubLane(argv)); // the server's one GitHub queue, BEFORE the cap starts
   return new Promise((resolve) => {
     const ownGroup = process.platform !== "win32";
     let out = "";

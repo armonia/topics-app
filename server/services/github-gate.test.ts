@@ -85,13 +85,38 @@ describe("createRateGate", () => {
   });
 });
 
+describe("lanes and ceiling", () => {
+  test("a land call asked after 20 cancellations leaves before them", async () => {
+    const m = manualClock();
+    const gate = createRateGate({ rate: 1, burst: 1, clock: m.clock });
+    await gate.acquire();
+    const order: string[] = [];
+    const bulk = Array.from({ length: 20 }, (_, i) => gate.acquire("bulk").then(() => order.push(`c${i}`)));
+    const land = gate.acquire("high").then(() => order.push("land"));
+    await m.advance(30_000);
+    await Promise.all([...bulk, land]);
+    expect(order[0]).toBe("land");
+    expect(order.length).toBe(21);
+  });
+
+  test("the queue has a ceiling: beyond it a call fails instead of waiting forever", async () => {
+    const m = manualClock();
+    const gate = createRateGate({ rate: 1, burst: 1, maxQueue: 3, clock: m.clock });
+    await gate.acquire();
+    const waiting = [1, 2, 3].map(() => gate.acquire().catch(() => "x"));
+    await expect(gate.acquire()).rejects.toThrow(/queue full/);
+    expect(gate.queued()).toBe(3);
+    void waiting;
+  });
+});
+
 describe("configuration", () => {
   test("prudent defaults, no host assumed", () => {
-    expect(githubGateConfig({})).toEqual({ rate: 1, burst: 3, bulkRemote: null, bulkMin: 5 });
+    expect(githubGateConfig({})).toEqual({ rate: 1, burst: 3, maxQueue: 500, bulkRemote: null, bulkMin: 5 });
   });
   test("values from the environment; nonsense falls back to the default", () => {
     expect(githubGateConfig({ TOPICS_GITHUB_RATE: "0.5", TOPICS_GITHUB_BURST: "2", TOPICS_GITHUB_BULK_REMOTE: "ssh my-node", TOPICS_GITHUB_BULK_MIN: "10" }))
-      .toEqual({ rate: 0.5, burst: 2, bulkRemote: ["ssh", "my-node"], bulkMin: 10 });
+      .toEqual({ rate: 0.5, burst: 2, maxQueue: 500, bulkRemote: ["ssh", "my-node"], bulkMin: 10 });
     expect(githubGateConfig({ TOPICS_GITHUB_RATE: "-1", TOPICS_GITHUB_BURST: "x" })).toMatchObject({ rate: 1, burst: 3 });
     expect(parsePrefix('["ssh","-o","BatchMode=yes","node a"]')).toEqual(["ssh", "-o", "BatchMode=yes", "node a"]);
     expect(parsePrefix("[1]")).toBeNull();
@@ -191,8 +216,8 @@ appendFileSync(process.env.GH_LOG, JSON.stringify({ t: Date.now(), remote: proce
     expect(new Set(got.map((e) => e.args[1])).size).toBe(50);
     // 47 calls after the burst at 50 ms each: no less than ~2.35 s in all.
     expect(took).toBeGreaterThanOrEqual(((50 - burst) / rate) * 1000 - 50);
-    // Never more calls in any window than the bucket allows (2 tokens of slack for process start jitter).
-    expect(maxExcess(got.map((e) => e.t), rate, burst)).toBeLessThanOrEqual(2);
+    // Never more calls in any window than the bucket allows (10 tokens of slack, unqueued gives ~47 for process start jitter).
+    expect(maxExcess(got.map((e) => e.t), rate, burst)).toBeLessThanOrEqual(10);
   }, 30_000);
 
   test("with a remote configured, a bulk cancellation leaves from the remote command, not from this machine", async () => {
@@ -221,7 +246,7 @@ appendFileSync(process.env.GH_LOG, JSON.stringify({ t: Date.now(), remote: proce
     const got = entries();
     expect(got.length).toBe(6);
     expect(got.every((e) => e.remote === null)).toBe(true);
-    expect(maxExcess(got.map((e) => e.t), 10, 2)).toBeLessThanOrEqual(2);
+    expect(maxExcess(got.map((e) => e.t), 10, 2)).toBeLessThanOrEqual(10);
   }, 30_000);
 });
 

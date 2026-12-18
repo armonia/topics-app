@@ -24,6 +24,7 @@
  * Configuration (read when the gate is first used; `resetGithubGate` re-reads):
  *   TOPICS_GITHUB_RATE              calls per second, default 1
  *   TOPICS_GITHUB_BURST             calls allowed at once, default 3
+ *   TOPICS_GITHUB_QUEUE_MAX         calls allowed to wait, default 500 (beyond it a call fails)
  *   TOPICS_GITHUB_BULK_REMOTE       command prefix, JSON array or space separated; unset = local
  *   TOPICS_GITHUB_BULK_MIN          a batch this large or larger goes remote, default 5
  */
@@ -45,9 +46,17 @@ const realClock: RateGateClock = {
   later: (fn, ms) => { setTimeout(fn, ms).unref?.(); },
 };
 
+export type GateLane = "high" | "bulk";
+
+export const GITHUB_QUEUE_MAX_DEFAULT = 500;
+
 export type RateGate = {
-  /** Resolves when the caller may make one call. FIFO: calls leave in the order they asked. */
-  acquire(): Promise<void>;
+  /**
+   * Resolves when the caller may make one call. FIFO inside a lane; the "high" lane (land, pull
+   * requests, checks) always leaves before the "bulk" lane (mass cancellations). Rejects when the
+   * queue holds `maxQueue` calls: the queue has a ceiling, it never grows without bound.
+   */
+  acquire(lane?: GateLane): Promise<void>;
   /** Calls waiting right now. */
   queued(): number;
   readonly rate: number;
@@ -55,14 +64,17 @@ export type RateGate = {
 };
 
 /** A token bucket: `burst` tokens, refilled at `rate` per second, handed out strictly in order. */
-export function createRateGate(opts: { rate: number; burst: number; clock?: RateGateClock }): RateGate {
+export function createRateGate(opts: { rate: number; burst: number; maxQueue?: number; clock?: RateGateClock }): RateGate {
   const rate = opts.rate > 0 && Number.isFinite(opts.rate) ? opts.rate : GITHUB_RATE_DEFAULT;
   const burst = opts.burst >= 1 && Number.isFinite(opts.burst) ? Math.floor(opts.burst) : GITHUB_BURST_DEFAULT;
   const clock = opts.clock ?? realClock;
   let tokens = burst;
   let last = clock.now();
   let timerSet = false;
-  const waiting: Array<() => void> = [];
+  const maxQueue = opts.maxQueue && opts.maxQueue >= 1 ? Math.floor(opts.maxQueue) : GITHUB_QUEUE_MAX_DEFAULT;
+  const high: Array<() => void> = [];
+  const bulk: Array<() => void> = [];
+  const pending = () => high.length + bulk.length;
 
   const refill = () => {
     const t = clock.now();
@@ -72,11 +84,11 @@ export function createRateGate(opts: { rate: number; burst: number; clock?: Rate
 
   const pump = () => {
     refill();
-    while (waiting.length > 0 && tokens >= 1) {
+    while (pending() > 0 && tokens >= 1) {
       tokens -= 1;
-      waiting.shift()!();
+      (high.length > 0 ? high : bulk).shift()!();
     }
-    if (waiting.length > 0 && !timerSet) {
+    if (pending() > 0 && !timerSet) {
       timerSet = true;
       const ms = Math.max(1, Math.ceil(((1 - tokens) / rate) * 1000));
       clock.later(() => { timerSet = false; pump(); }, ms);
@@ -86,8 +98,12 @@ export function createRateGate(opts: { rate: number; burst: number; clock?: Rate
   return {
     rate,
     burst,
-    queued: () => waiting.length,
-    acquire: () => new Promise<void>((resolve) => { waiting.push(resolve); pump(); }),
+    queued: () => pending(),
+    acquire: (lane = "high") => new Promise<void>((resolve, reject) => {
+      if (pending() >= maxQueue) { reject(new Error(`github queue full (${maxQueue} calls waiting)`)); return; }
+      (lane === "bulk" ? bulk : high).push(resolve);
+      pump();
+    }),
   };
 }
 
@@ -96,13 +112,14 @@ const num = (raw: string | undefined, fallback: number): number => {
   return raw !== undefined && raw.trim() !== "" && Number.isFinite(n) && n > 0 ? n : fallback;
 };
 
-export type GithubGateConfig = { rate: number; burst: number; bulkRemote: string[] | null; bulkMin: number };
+export type GithubGateConfig = { rate: number; burst: number; maxQueue: number; bulkRemote: string[] | null; bulkMin: number };
 
 /** The gate's configuration from the environment; every value has a prudent default and no host is assumed. */
 export function githubGateConfig(env: Record<string, string | undefined> = process.env): GithubGateConfig {
   return {
     rate: num(env.TOPICS_GITHUB_RATE, GITHUB_RATE_DEFAULT),
     burst: Math.floor(num(env.TOPICS_GITHUB_BURST, GITHUB_BURST_DEFAULT)) || GITHUB_BURST_DEFAULT,
+    maxQueue: Math.floor(num(env.TOPICS_GITHUB_QUEUE_MAX, GITHUB_QUEUE_MAX_DEFAULT)) || GITHUB_QUEUE_MAX_DEFAULT,
     bulkRemote: parsePrefix(env.TOPICS_GITHUB_BULK_REMOTE),
     bulkMin: Math.floor(num(env.TOPICS_GITHUB_BULK_MIN, GITHUB_BULK_MIN_DEFAULT)) || GITHUB_BULK_MIN_DEFAULT,
   };
@@ -129,7 +146,7 @@ let gate: RateGate | null = null;
 export function githubGate(): RateGate {
   if (!gate) {
     const c = githubGateConfig();
-    gate = createRateGate({ rate: c.rate, burst: c.burst });
+    gate = createRateGate({ rate: c.rate, burst: c.burst, maxQueue: c.maxQueue });
   }
   return gate;
 }
@@ -256,4 +273,9 @@ export async function cancelRunsInBulk(
   const calls = runIds.map((id) => ["gh", "run", "cancel", String(id), "--repo", repo]);
   const { results } = await runGithubBulk(calls, cwd, local);
   return results.map((r, i) => ({ ...r, argv: calls[i]! }));
+}
+
+/** The lane a call waits in: mass cancellations are "bulk", everything else (land, PR, checks) is "high". */
+export function githubLane(argv: readonly string[]): GateLane {
+  return argv[0] === "gh" && argv[1] === "run" && argv[2] === "cancel" ? "bulk" : "high";
 }
