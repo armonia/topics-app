@@ -10,9 +10,9 @@
  * What has to hold:
  *   (a) a clean checkout of a done card, under the `topics:` lock, is removed and
  *       its lock lifted; also after three refused removals, once the rest is over;
- *   (b) the checkout of an open card stays where it is, lock included; the
- *       uncommitted changes of a done card are never lost (saved on its branch
- *       before the folder goes, the standing `commit-residue` contract).
+ *   (b) the checkout of an open card stays where it is, lock included; so does
+ *       the checkout of a done card with uncommitted files, untouched (nothing
+ *       committed for it, nothing removed).
  */
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -180,14 +180,18 @@ describe("the node GC removes the checkout of a closed card", () => {
     }
   }, 30_000);
 
-  test("(b) uncommitted changes of a done card are never lost: saved on the branch before the folder goes", async () => {
-    // The standing contract (`commit-residue` in worktree-gc.ts): the residue is
-    // committed on the card's own branch, THEN the checkout is a spare copy.
+  test("(b) the checkout of a done card with uncommitted files stays, untouched, lock included", async () => {
     const dirty = await card("done-dirty", "done");
     writeFileSync(join(dirty.row.absPath, "unsaved.txt"), "not committed anywhere\n");
+    const tip = git(repo, "rev-parse", dirty.row.branchName).out;
 
     await createWorktreeGcRunner(deps()).runWorktreeGc();
 
-    expect(git(repo, "show", `${dirty.row.branchName}:unsaved.txt`).out).toBe("not committed anywhere");
+    expect(existsSync(dirty.row.absPath)).toBe(true);
+    expect(rows.has(dirty.row.id)).toBe(true);
+    expect(readFileSync(join(dirty.row.absPath, "unsaved.txt"), "utf8")).toBe("not committed anywhere\n");
+    // Nothing sealed on the branch either: the files are still only in the folder, for a human.
+    expect(git(repo, "rev-parse", dirty.row.branchName).out).toBe(tip);
+    expect(lockOf(dirty.row.absPath)).toBe("topics:done-dirty");
   }, 30_000);
 });
