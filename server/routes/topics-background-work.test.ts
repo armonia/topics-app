@@ -77,7 +77,7 @@ async function harness(name: string, autonomyLevel: Topic["autonomyLevel"]) {
   const router = createTopicsRouter(ctx, undefined, undefined, { exposeGoalLoop: (l) => { goalLoop = l; } });
   const call = async (path: string, method: string, body: unknown) => {
     const url = new URL(`http://topics.test${path}`);
-    const req = new Request(url.toString(), { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const req = new Request(url.toString(), { method, headers: { "content-type": "application/json", ...INTERFACE_MARK }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return (await router(req, url, url.pathname, method)) as Response;
   };
   // Decoded, not LIKE'd: a notice naming three tasks is over the blob threshold.
