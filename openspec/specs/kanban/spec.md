@@ -6502,7 +6502,7 @@ senza barra non la riceve.
 
 ### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
 
-Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body.
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body. The move of a board card to review SHALL run the same `spec-flow check-work-ref` in the card's worktree against origin's main, and SHALL refuse the delivery (409 `review_needs_work_ref`) when it is red, naming `Req:` and `Change:` and the commit (even an empty one) that fixes it; a check that cannot run lets the delivery through, and CI still holds the line.
 
 #### Scenario: a pull request without a reference
 - **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
@@ -6519,5 +6519,11 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 - **WHEN** the agent reads its kickoff
 - **THEN** the kickoff SHALL ask for `Req: <ID>` or `Change: <name>` at the end of every commit message, and for the requirement to be written first when none exists
 
+#### Scenario: a delivery without a reference
+- **GIVEN** a card whose branch has no commit carrying a `Req:` or `Change:` that resolves
+- **WHEN** its agent sets the card to review
+- **THEN** the move SHALL be refused with the reasons of `check-work-ref`, naming `Req:` and `Change:`, and the card SHALL stay with the agent, who fixes it in the same turn
+
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
-> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.
+> The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
+> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.

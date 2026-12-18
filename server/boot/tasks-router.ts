@@ -3,6 +3,7 @@
  */
 import { createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
+import { workRefRefusal } from "../services/work-ref-gate";
 import { basename } from "path";
 import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
 import { cpus, loadavg } from "node:os";
@@ -156,6 +157,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
       const stray = await strayBranches(wt.absPath, wt.branchName);
       return stray && stray.length > 0 ? strayBranchesReason(wt.branchName, stray) : null;
+    },
+    taskWorkRef: async (taskId) => {
+      const wt = worktreeOfTask(taskId);
+      if (!wt || wt.mode !== "branch") return null;
+      return workRefRefusal(wt.absPath);
     },
     taskPublishBranch: (taskId) => publishCardBranch(taskId),
     // Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
