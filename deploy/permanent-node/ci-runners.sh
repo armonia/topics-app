@@ -134,7 +134,6 @@ printf '[Service]\nCPUWeight=100\n' > /etc/systemd/system/topics.service.d/prece
 # stays under 30G (06/12 01:51: CI plus agents hit a global OOM that killed sshd and the tunnel).
 printf '[Service]\nMemoryHigh=12G\n' > /etc/systemd/system/topics.service.d/60-high.conf
 mkdir -p /etc/systemd/system/ssh.service.d
-printf '[Service]\nOOMScoreAdjust=-1000\n' > /etc/systemd/system/ssh.service.d/60-oom.conf
 # The node answers only on loopback (the Mac comes through the ssh tunnel): a server made
 # from an older recipe listened on *:3333, on the public address.
 printf '[Service]\nEnvironment=SERVER_HOST=127.0.0.1\n' > /etc/systemd/system/topics.service.d/locale.conf
