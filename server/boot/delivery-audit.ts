@@ -20,6 +20,7 @@ import { runLandingAudit as runLandingAuditPass } from "../services/landing-audi
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterReattach } from "./scope";
+import { startSessionWorktreeReap } from "../services/worktree-session-reap";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
@@ -77,6 +78,10 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
+  // The round serves expired sub-agents and user-archived chats (card 3b4b54a4).
+  if (sweepWorktreesOn) startSessionWorktreeReap({
+    db: ctx.db, chatActive: (key) => activeStreams.has(key), log: (line) => console.log(line),
+  }, bootTimerDelay(10 * 60_000));
 
 
   const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;

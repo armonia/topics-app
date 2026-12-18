@@ -48,6 +48,7 @@ import { gitDiffBundle, gitDiffStat } from "../lib/git-diff-stat";
 import { gitDiffFilePatch, serveDiffBlob } from "../services/task-diff-file";
 import type { ChangeSet } from "../../shared/change-set";
 import { clearRetirement, recordRetirement } from "../services/retirement";
+import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 import { resolveOutputLanguage } from "../services/app-settings";
 import { parkTopicSession } from "../lib/session-parking";
 import { parseTranscriptToMessages } from "../lib/claude-transcript-import";
@@ -980,6 +981,20 @@ export function createTopicsRouter(
         }
       }
       if (updatedTopics.length === 0) return json({ error: "no topics found for projectPath" }, 404);
+      if (!archived) {
+        try {
+          for (const topic of updatedTopics) {
+            const id = topic.worktreeId;
+            if (id && ctx.worktreeStore.get(id)?.archivedCheckoutRef) await restoreArchivedWorktree(ctx, id);
+          }
+        } catch (error) {
+          return json({ error: "Could not restore a chat worktree.", details: String(error), code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+        }
+        // A cleanup could have started while another checkout was being restored.
+        if (updatedTopics.some((t) => t.worktreeId && ctx.worktreeStore.get(t.worktreeId)?.archivedCheckoutRef)) {
+          return json({ error: "Worktree cleanup is in progress. Try reopening the chats again.", code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+        }
+      }
       // Targeted writes wrapped in one transaction — only the topics we just
       // modified are written (no trampling of unrelated rows) AND a crash
       // mid-archive can't leave half the project archived. The unread reset

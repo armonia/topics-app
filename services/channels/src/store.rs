@@ -67,6 +67,10 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
          -- Scritte insieme alle righe: un riavvio che rifà la chiusura del lavoro non rimanda ciò che è già in coda
          CREATE TABLE IF NOT EXISTS outbox_once (key TEXT PRIMARY KEY, t INTEGER NOT NULL);
          -- Claude senza quota (quota.rs): un blocco per percorso del motore, con l'ora del ritorno e se è già stato detto
+         CREATE TABLE IF NOT EXISTS probes (
+           id INTEGER PRIMARY KEY, t INTEGER NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL, ok INTEGER NOT NULL,
+           latency_ms INTEGER NOT NULL, cause TEXT, detail TEXT);
+         CREATE INDEX IF NOT EXISTS probes_target ON probes(target, kind, id);
          CREATE TABLE IF NOT EXISTS quota (
            path TEXT PRIMARY KEY, since INTEGER NOT NULL, until INTEGER NOT NULL, known INTEGER NOT NULL, why TEXT,
            told INTEGER NOT NULL DEFAULT 0);",

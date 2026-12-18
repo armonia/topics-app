@@ -132,9 +132,8 @@ describe("GATE-43: the light jobs of a merge group leave a lane the governor kee
     expect(r.out).not.toContain("FAIL");
     expect(r.code).toBe(0);
   });
-  it("the check runs after the decision, only for a merge group sent to a label of ours", () => {
+  it("the check runs after the decision, for every event sent to a label of ours", () => {
     expect(steps.findIndex((s) => s.id === "lane")).toBeGreaterThan(steps.findIndex((s) => s.id === "place"));
-    expect(lane.if).toContain("github.event_name == 'merge_group'");
     expect(lane.if).toContain("steps.place.outputs.label != ''");
     expect(lane.run).toContain("light-lane.sh");
     expect(lane.env?.LABEL).toBe("${{ steps.place.outputs.label }}");
