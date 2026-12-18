@@ -1,6 +1,5 @@
 """reliability.py: un messaggio del proprietario entrato nel turno in corso (steer «preso») ha la risposta di quel turno.
 Prima contava come «senza risposta» (17/11-01/12: 69 degli 89) e la barra era rossa per un artefatto della misura.
-@covers CHANNELS-03
 Uso: python3 -I scripts/test_reliability.py"""
 import json
 import os
