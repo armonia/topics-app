@@ -2519,6 +2519,42 @@ jobs:
           # A re-run of a failed job uploads the same name again: without this, 409 and red.
           overwrite: true
 
+      # THE SHOTS AND CLIPS OF EVERY SPEC, FOR THE REVIEW OF A UI CARD. The specs already
+      # write them (test-results/*.png, test-results/<test folder>/video.webm). Since the
+      # e2e runs only in the merge group (18/12/2026) they are produced there: each shard
+      # hands them to the `screens` job, which merges them into ONE artifact, `e2e-screens`
+      # (`gh run download <run> -n e2e-screens`). A pull request has no e2e, so no shots.
+      # The list written into test-results/ is also the anchor of the paths: upload-artifact
+      # roots an artifact at the common folder of what it finds.
+      # html-report* is left out: its data/ holds a hashed copy of every attachment.
+      - name: List the e2e screens of this shard
+        id: e2e-screens
+        if: ${{ always() && github.event_name == 'merge_group' && needs.changes.outputs.e2e != 'false' }}
+        run: |
+          mkdir -p test-results
+          list="test-results/e2e-screens-shard-${{ matrix.shard }}.txt"
+          find test-results -path 'test-results/html-report*' -prune -o -path '*/.*' -prune -o             -type f \( -name '*.png' -o -name '*.webm' \) -print | sed 's|^test-results/||' | sort > "$list"
+          count=$(wc -l < "$list" | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "::notice title=e2e screens::shard ${{ matrix.shard }}: $count png/webm"
+
+      - name: Upload the e2e screens of this shard
+        if: ${{ always() && steps.e2e-screens.outputs.count != '' && steps.e2e-screens.outputs.count != '0' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screens-shard-${{ matrix.shard }}
+          path: |
+            test-results/e2e-screens-shard-${{ matrix.shard }}.txt
+            test-results/**/*.png
+            test-results/**/*.webm
+            !test-results/html-report*/**
+          if-no-files-found: ignore
+          # Only the way to `screens`, which keeps the merged copy for 7 days.
+          retention-days: 1
+          compression-level: 0
+          # A re-run of a failed shard uploads the same name again: without this, 409 and red.
+          overwrite: true
+
       # LA PROVA DELLA BRINA, anche quando e' verde. Le asserzioni di
       # `swap-freeze-ice.spec.ts` sono numeriche (alpha sotto il testo, disegni
       # a riposo); come SIA fatta la brina lo dicono solo le immagini e la clip,
@@ -2591,6 +2627,65 @@ jobs:
           # UAT di quadra sono morti con "Artifact storage quota has been hit". Un report di
           # un rosso si guarda entro il giorno; tre giorni sono gia' larghi.
           retention-days: 3
+
+  # THE E2E SCREENS OF A MERGE GROUP, IN ONE ARTIFACT. Every shard uploads its shots and
+  # clips as `e2e-screens-shard-<n>` (the `e2e` job above); this job merges them, keeping
+  # the folders, into `e2e-screens` for 7 days, and runs the AI review manifest
+  # (scripts/ai-review-screenshots.py) on that merged tree.
+  # A reviewer of a UI card: `gh run download <run> -n e2e-screens`.
+  # Non-blocking: the evidence is for the eye, not the verdict (continue-on-error,
+  # so scripts/ci-supersede.test.ts does not want it among the verdict's needs).
+  screens:
+    name: e2e screens
+    needs: [changes, e2e]
+    if: ${{ always() && github.event_name == 'merge_group' && needs.changes.result == 'success' && needs.changes.outputs.e2e != 'false' && needs.e2e.result != 'skipped' && needs.e2e.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/ai-review-screenshots.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download the screens of every shard
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-screens-shard-*
+          merge-multiple: true
+          path: test-results
+
+      - name: AI review manifest
+        id: review
+        run: |
+          mkdir -p test-results
+          count=$(find test-results -type f \( -name '*.png' -o -name '*.webm' \) | wc -l | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          python3 scripts/ai-review-screenshots.py --recursive
+          {
+            echo "### e2e screens"
+            echo
+            if [ "$count" = 0 ]; then
+              echo "No spec of this run wrote a png or a webm."
+            else
+              echo "$count png/webm. \`gh run download $GITHUB_RUN_ID -R $GITHUB_REPOSITORY -n e2e-screens\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload e2e-screens
+        if: ${{ steps.review.outputs.count != '0' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screens
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
 
   # THE LIVING-DOC ON specflow.armonia.io, REPUBLISHED BY EVERY PUSH TO MAIN.
   #
