@@ -1,3 +1,4 @@
+/** The (fail) rows of a red unit row come from the job that ran the tests, not from the summary job.  @covers KANBAN-15 */
 import { describe, expect, test } from "bun:test";
 import { redLogRows } from "./ci-fail-log";
 import type { GithubJob, GithubPort } from "./ci-evidence";
