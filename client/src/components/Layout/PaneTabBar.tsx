@@ -1016,7 +1016,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               // On a phone the sidebar toggle is drawn by the window, so a
               // title with no overlay of its own still keeps its room
               // (LAYOUT-USAB-06): the tab never starts under the button.
-              ? (asTitle && !hasLeadingBlock ? 'pl-0 max-md:pl-[48px]' : 'pl-0')
+              ? (asTitle && !hasLeadingBlock ? 'pl-0 max-md:pl-12' : 'pl-0')
               : 'pl-1.5'
         }`}
       >
