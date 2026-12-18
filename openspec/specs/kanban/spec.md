@@ -6535,8 +6535,8 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 - **THEN** the card SHALL go back to its agent with the reasons instead of entering review
 
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
-<<<<<<< HEAD
-> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.
+> The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
+> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
 
 ### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
 
@@ -6554,7 +6554,3 @@ I tre fissi restano elencati con il loro esito.
 - **THEN** the row SHALL be red and its text SHALL contain `spec-flow check-work-ref failure`
 
 > Tests: `server/services/ci-evidence-gates.test.ts`.
-=======
-> The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
-> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
->>>>>>> origin/main
