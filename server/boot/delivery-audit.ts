@@ -93,7 +93,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   }, bootTimerDelay(10 * 60_000));
 
 
-  const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;
+  // 31 min against the GC's 30: the two rounds drift apart instead of firing together every cycle.
+  const LANDING_AUDIT_INTERVAL_MS = 31 * 60_000;
 
   /**
    * THE BROOM OVER THE DELIVERY REFS, on the same pass as the audit and never on
