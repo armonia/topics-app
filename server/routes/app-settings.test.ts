@@ -26,6 +26,8 @@ import { Database } from "bun:sqlite";
 import { initDatabase, closeDatabase, getDatabase } from "../db";
 import { getAppSettings, updateAppSettings } from "../services/app-settings";
 import { createAppSettingsRouter } from "./app-settings";
+import { createProvidersRouter } from "./providers";
+import { removeProvider } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { getAgenda, resetCalendarCache } from "../services/calendar-feed";
 import type { AppContext } from "../types";
@@ -678,6 +680,30 @@ describe("loosening an agent guard is the person's (card 8a595bf8)", () => {
     updateAppSettings({ claudeCodePermissionMode: "plan" });
     expect(await gated({ claudeCodePermissionMode: null })).toBe(403);
     expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+  });
+
+  test("a single step looser (default to acceptEdits) is still a loosening", async () => {
+    updateAppSettings({ claudeCodePermissionMode: "default" });
+    expect(await gated({ claudeCodePermissionMode: "acceptEdits" })).toBe(403);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("default");
+  });
+
+  test("claude-code configure: a looser permissionMode needs the person, a stricter one does not", async () => {
+    const providers = createProvidersRouter(fakeCtx());
+    const call = async (permissionMode: string, signed: boolean) => {
+      const req = await personRequest("POST", "/api/providers/claude-code/configure", {
+        body: { model: "sonnet", permissionMode }, headers: INTERFACE_MARK, ...(signed ? { key } : {}),
+      });
+      return (await providers(req, new URL(req.url), "/api/providers/claude-code/configure", "POST"))!.status;
+    };
+    try {
+      updateAppSettings({ claudeCodePermissionMode: "plan" });
+      expect(await call("bypassPermissions", false)).toBe(403);
+      expect(await call("bypassPermissions", true)).toBe(200);
+      expect(await call("plan", false)).toBe(200);
+    } finally {
+      removeProvider("claude-code");
+    }
   });
 
   test("a neutral setting stays free", async () => {
