@@ -284,3 +284,7 @@ Con `TOPICS_HEAVY_CHECK_QUEUE` impostato (modello con `{cwd}` e `{cmd}`), e2e e 
 #### Scenario: un check remoto non abbassa la riserva della card
 - **WHEN** un giro ha un check girato sul nodo
 - **THEN** il picco del giro non viene registrato e la riserva resta quella misurata in locale
+
+#### Scenario: una card i cui check pesanti vanno al nodo non si prezza come locale
+- **WHEN** la coda remota è impostata e ogni check della board è una prova della CI o un check pesante mandato al nodo
+- **THEN** la card è leggera e paga l'agente, non il listino dei check locali; una card segnata pesante paga sempre il listino
