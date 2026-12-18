@@ -36,7 +36,7 @@ import { commandWakeState, stopCardCommandProcesses } from "../routes/processes"
 import { subagentWakeOwed } from "../lib/subagent-runtime";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { resolveAgentRuntime, resolveMacMemoryGateThresholds } from "../services/app-settings";
-import { createSwapHistory, macMemoryPressureFromSamples } from "../services/mac-memory-pressure-gate";
+import { createSwapHistory, macMemoryPressureFromSamples, macMemoryPressureVerdict, stagedMacMemoryPressureReading } from "../services/mac-memory-pressure-gate";
 import { totalmem as osTotalmem } from "node:os";
 import { readDelegatedNodeToken } from "../services/node-client";
 import { appendDelegatedRunAudit, delegatedPolicyForTask } from "../lib/delegated-agent-start";
@@ -80,9 +80,14 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
   // like the runtime: a change in the settings applies at the next tick. Off
   // macOS it never closes.
   const swapHistory = createSwapHistory();
-  const macMemoryPressure = () => macMemoryPressureFromSamples(
-    memSignal.samples(), Date.now(), process.platform, osTotalmem(), resolveMacMemoryGateThresholds(), swapHistory,
-  );
+  const macMemoryPressure = () => {
+    // A test server can stage the reading (`routes/e2e.ts`); the verdict stays the real one.
+    const staged = stagedMacMemoryPressureReading();
+    if (staged) return macMemoryPressureVerdict(staged, resolveMacMemoryGateThresholds());
+    return macMemoryPressureFromSamples(
+      memSignal.samples(), Date.now(), process.platform, osTotalmem(), resolveMacMemoryGateThresholds(), swapHistory,
+    );
+  };
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
   persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));
   // An empty run's block survives the restart, so the second identical one still becomes a question.
