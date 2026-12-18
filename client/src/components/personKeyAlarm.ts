@@ -37,7 +37,7 @@ function PersonKeyAlarm() {
     if (status) setAlarm(status.state === 'ok' ? null : status);
   }, []);
   // The frame handler outlives a render: it reads the latest of these.
-  const bannerRef = useRef<HTMLDivElement>(null);
+  const [banner, setBanner] = useState<HTMLDivElement | null>(null);
   const say = useRef({ tr, info });
   useEffect(() => {
     say.current = { tr, info };
@@ -65,7 +65,7 @@ function PersonKeyAlarm() {
   // The banner takes room in the layout: the app root pads itself by this height
   // (`--person-key-alarm-h`, read in App.tsx), so the sidebar head starts below it.
   useEffect(() => {
-    const el = bannerRef.current;
+    const el = banner;
     const root = document.documentElement;
     if (!visible || !el) {
       root.style.removeProperty('--person-key-alarm-h');
@@ -79,14 +79,14 @@ function PersonKeyAlarm() {
       ro.disconnect();
       root.style.removeProperty('--person-key-alarm-h');
     };
-  }, [visible]);
+  }, [visible, banner]);
 
   if (!alarm || alarm.state === 'ok') return null;
   const canReplace = alarm.state !== 'keychain_error';
   return createElement(
     'div',
     {
-      ref: bannerRef,
+      ref: setBanner,
       role: 'alert',
       'data-testid': 'person-key-alarm',
       className: 'fixed inset-x-0 top-0 z-[10000] flex items-start gap-2 px-3 py-2 border-b border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 text-mini font-medium shadow-lg',
