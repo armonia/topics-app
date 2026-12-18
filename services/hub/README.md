@@ -44,7 +44,7 @@ configuration file and from environment variables, all empty by default:
 | `USAGE_HUB_STATE` | state folder of the service | `~/.local/share/usage-hub/hub-service` |
 | `USAGE_HUB_GOLDEN` | recorded answers for `golden-diff` | `<data>/golden` |
 | `USAGE_HUB_OVERRIDES` | pacing overrides file | `~/.local/state/usage-hub/overrides.json` |
-| `HUB_HETZNER_TOOL` | command that reads the remote server card | `hetzner-tetto` in the owner's tools folder |
+| `HUB_HETZNER_TOOL` | command that reads the remote server card | `cloud-server-state` in the owner's tools folder |
 | `HUB_SERVICE_LABEL` | service-manager label for `hub-reload.sh` | empty |
 
 `hub-service --print-paths` shows the paths in effect.

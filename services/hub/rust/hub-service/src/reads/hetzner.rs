@@ -1,5 +1,5 @@
 //! The cloud server card of `/api/machines`: the pay-per-use servers (offload, CI runners, Topics nodes) read from
-//! `hetzner-tetto json`, and the fixed node read over one ssh in read-only mode. Same texts and timeline as `machines.mjs`,
+//! `cloud-server-state json`, and the fixed node read over one ssh in read-only mode. Same texts and timeline as `machines.mjs`,
 //! `hetzner.mjs` and `node-probe.mjs`. The key, the host and the pool are the user's: nothing of them is written here, the
 //! address comes from the pool's state file and the paths from the home folder (or `HUB_NODE_POOL` / `HUB_NODE_KEY` / `HUB_NODE_CACHE`).
 use super::machines::{job_text, top_procs};
@@ -240,7 +240,7 @@ impl Node {
     }
 }
 
-/// `hetzner-tetto json` with a copy: 60 s with nothing on, 15 s with a server on (the state changes: a run ends, the guard
+/// `cloud-server-state json` with a copy: 60 s with nothing on, 15 s with a server on (the state changes: a run ends, the guard
 /// deletes). Whoever asks during a read waits for that one.
 pub struct Reader {
     slot: Mutex<Option<(Instant, Option<Value>, Option<String>)>>,
@@ -269,7 +269,7 @@ impl Reader {
         };
         let (data, err) = match read.and_then(|(_, t)| serde_json::from_str::<Value>(t.trim()).ok()) {
             Some(v) => (Some(v), None),
-            None => (prev, Some("hetzner-tetto non risponde".to_string())),
+            None => (prev, Some("cloud-server-state non risponde".to_string())),
         };
         *g = Some((Instant::now(), data.clone(), err.clone()));
         (data, err)
@@ -429,7 +429,7 @@ fn gb(g: f64) -> String {
 
 const MONTHS: [&str; 12] = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
 
-/// The cloud server card. `h` = the reading of hetzner-tetto (None = not read), `node` = the fixed node's copy.
+/// The cloud server card. `h` = the reading of cloud-server-state (None = not read), `node` = the fixed node's copy.
 #[allow(clippy::too_many_arguments)]
 pub fn machine(h: Option<&Value>, jobs: &[Value], runs: &[Value], cancelled: &HashMap<String, f64>, now_ms: u64, error: Option<&str>, node: Option<&Value>) -> Value {
     use chrono::{Datelike, TimeZone, Timelike};
@@ -449,7 +449,7 @@ pub fn machine(h: Option<&Value>, jobs: &[Value], runs: &[Value], cancelled: &Ha
     };
     let accesi = h["accesi"].as_array().cloned().unwrap_or_default();
     let (spesa, tetto, avviso) = (h["spesa"].as_f64().unwrap_or(0.0), h["tetto"].as_f64().unwrap_or(0.0), h["avviso"].as_f64().unwrap_or(0.0));
-    // h.stop is not the cap: hetzner-tetto always says true since the CI stopped creating pay-per-use servers
+    // h.stop is not the cap: cloud-server-state always says true since the CI stopped creating pay-per-use servers
     let over = spesa >= tetto;
     let level = if over { 2 } else if spesa >= avviso { 1 } else { 0 };
     let pct = (js_round(spesa / tetto * 100.0) as i64).min(100);
@@ -553,8 +553,8 @@ mod tests {
         assert_eq!(m["actions"][0]["confirm"].as_str().unwrap().starts_with("Cancellare il server acceso?"), true);
         assert_eq!(m["timeline"]["window"], 86400);
         // a read that failed: the card says so and keeps the node
-        let m = machine(None, &[], &[], &HashMap::new(), now, Some("hetzner-tetto non risponde"), None);
-        assert_eq!((m["state"].clone(), m["level"].clone(), m["caption"].clone(), m["spend"].clone()), (json!("non risponde"), json!(1), json!("stato non letto: hetzner-tetto non risponde"), Value::Null));
+        let m = machine(None, &[], &[], &HashMap::new(), now, Some("cloud-server-state non risponde"), None);
+        assert_eq!((m["state"].clone(), m["level"].clone(), m["caption"].clone(), m["spend"].clone()), (json!("non risponde"), json!(1), json!("stato non letto: cloud-server-state non risponde"), Value::Null));
     }
 
     #[test]

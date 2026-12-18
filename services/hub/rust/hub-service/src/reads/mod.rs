@@ -39,7 +39,7 @@ pub struct Paths {
     pub cache: PathBuf,
     /// The same folder under its newer name (footprint copy and the fixed node's copy).
     pub cache_new: PathBuf,
-    /// The owner's command line tools (pc-state, hetzner-tetto).
+    /// The owner's command line tools (pc-state, cloud-server-state).
     pub tools: PathBuf,
     /// The PC's day-long history, in the usage archive the channels service writes.
     pub pc_history: PathBuf,

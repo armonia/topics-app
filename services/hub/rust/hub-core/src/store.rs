@@ -131,7 +131,7 @@ fn card_project(reference: Option<&str>, project: &str, projects_dir: &Path) -> 
     let Some(r) = reference else { return project.to_string() };
     let re = regex::Regex::new(r"^card:([\w.-]+?)(?:-[a-z0-9]{6})?/").unwrap();
     let Some(name) = re.captures(r).map(|c| c[1].to_string()) else { return project.to_string() };
-    if name == "attilio" || !projects_dir.join(&name).join(".git").exists() {
+    if !projects_dir.join(&name).join(".git").exists() {
         return project.to_string();
     }
     name

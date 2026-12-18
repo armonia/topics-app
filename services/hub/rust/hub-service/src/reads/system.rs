@@ -181,7 +181,7 @@ impl System {
     /// Mac, PC and cloud server as one list. The census of the Mac's processes is the native one (30 s copy).
     async fn machines_now(self: &std::sync::Arc<Self>) -> Value {
         let now = now_ms();
-        let bin: std::path::PathBuf = std::env::var_os("HUB_HETZNER_TOOL").map(Into::into).unwrap_or_else(|| self.paths.bin("hetzner-tetto"));
+        let bin: std::path::PathBuf = std::env::var_os("HUB_HETZNER_TOOL").map(Into::into).unwrap_or_else(|| self.paths.bin("cloud-server-state"));
         // The slow sources (process census, PC over the bridge, cloud server) run as detached tasks: a cold read can
         // take seconds under load, so the recompute waits for each at most `COLD_WAIT` and the task keeps filling its
         // cache behind, for the next recompute.
