@@ -394,3 +394,17 @@ MISURA: `bun test server/services/task-dispatcher-overflow-runtime.test.ts` gree
 #### Scenario: Claude card
 - **GIVEN** the Mac under its floor, a card with model `sonnet` and a node that reports only `claude-code` ready
 - **THEN** the card SHALL go to the node as before
+
+### Requirement: MACHINE-50 - A card held on the cloud's pace brake leaves the cloud after a while
+
+The overflow SHALL NOT pick the cloud while the cloud's pace brake is on (`pickOverflowMachine`, `cloudPaced`), except for cards whose priority passes the brake. A card already pinned on the cloud and held by the brake for longer than `TOPICS_CLOUD_PACE_RELEASE_MINUTES` (default 10, `0` = at once) SHALL lose its machine (`machine_id` and `overflowed_at` cleared), go back to the queue with a note on the card, and SHALL NOT be sent back to the cloud while the brake stays on.
+
+MISURA: `bun test server/services/task-dispatcher-remote-node-wait.test.ts server/usage/cloud-pace.test.ts` green.
+
+#### Scenario: held too long on the cloud
+- **GIVEN** a card pinned on the cloud and held by the pace brake past the limit
+- **THEN** it SHALL be in todo with no machine, a note on the card, and the cloud skipped for it
+
+#### Scenario: held for less than the limit
+- **GIVEN** the same card before the limit
+- **THEN** it SHALL keep its machine and wait
