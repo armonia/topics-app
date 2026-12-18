@@ -393,7 +393,7 @@ describe("release.sh smoke under the production environment", () => {
     }
     writeFileSync(join(tree, "public", "index.html"), '<script type="module" src="/assets/index-smoke.js"></script>');
     writeFileSync(join(tree, "public", "assets", "index-smoke.js"), "");
-    const env = {
+    const env: Record<string, string> = {
       ...s.env,
       TOPICS_TUNNEL_PORT: String(await busyPort()),
       TOPICS_TUNNEL_HTTP_PORT: String(await busyPort()),
