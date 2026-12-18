@@ -151,7 +151,7 @@ async function archiveTip(repoPath: string, branch: string, sha: string, run: Gi
  */
 const notOurs = new Set<string>();
 
-/** Test hook: forget what the sweep remembered. */
+/** @internal Tests only: forget what the sweep remembered. */
 export function resetFinishedBranchMemory(): void { notOurs.clear(); }
 
 /** True when the repo has no `topics/*` branch, local or remembered from origin: nothing a card could have left. */
