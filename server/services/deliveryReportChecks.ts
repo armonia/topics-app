@@ -36,7 +36,8 @@ export type Claim =
   | { kind: "sha"; value: string }
   | { kind: "migrazione"; number: string }
   | { kind: "file"; path: string; line?: number }
-  | { kind: "simbolo"; name: string };
+  | { kind: "simbolo"; name: string }
+  | { kind: "card"; value: string };
 
 export type Finding = {
   /** Stable key, so a caller can act on the kind rather than the prose. */
@@ -49,6 +50,7 @@ export type Finding = {
     | "file-missing"
     | "line-lacks-symbol"
     | "symbol-never-written"
+    | "card-missing"
     | "nothing-to-check";
   detail: string;
 };
@@ -217,6 +219,12 @@ export function extractClaims(report: string, knownIds?: ReadonlySet<string>): C
     push({ kind: "sha", value: v });
   }
 
+  // "card 1dc32cf3", "task deadbeef": a deferral to a card is a claim that the
+  // card exists. It is looked up on the board, never as a commit.
+  for (const m of report.matchAll(/\b(?:card|task)\s+[`«"']?([0-9a-f]{8})\b/gi)) {
+    push({ kind: "card", value: m[1]!.toLowerCase() });
+  }
+
   /**
    * "migration 054", "migration renumbered 054->055" (both numbers are claims).
    *
@@ -290,7 +298,7 @@ export function checkReport(report: string, probe: RepoProbe, knownIds?: Readonl
   //    opposite reasons: the agent invented it, or the land squashed the branch
   //    away and gc collected a commit nobody had ever kept. On this board that
   //    was 213 prunings hiding 17 inventions. Since a delivery is pinned by
-  //    `refs/consegne/<taskId>` when it is recorded, a delivery commit that no
+  //    `refs/consegne/<taskId>` when it is recorded, a delivery commit that no  allow-italian: a real ref name
   //    longer resolves inside the retention window says one thing only. Cards
   //    delivered BEFORE that, and cards past the window, are not recoverable and
   //    this check cannot separate them retroactively.
@@ -321,6 +329,17 @@ export function checkReport(report: string, probe: RepoProbe, knownIds?: Readonl
       const locations = probe.shaSearchLocations?.(c.value) ?? [];
       const where = locations.length > 0 ? ` nei repo cercati: ${locations.join(", ")}` : " in nessun ref";
       findings.push({ code: "sha-missing", detail: `il commit ${c.value} non esiste${where}` });
+    }
+  }
+
+  // 1b. Every cited card must exist on the board. Without the board's ids
+  //     (`knownIds`) nothing is accused. Prefix match: reports cite 8 characters.
+  if (knownIds && knownIds.size > 0) {
+    for (const c of claims) {
+      if (c.kind !== "card") continue;
+      let found = false;
+      for (const id of knownIds) if (id.startsWith(c.value)) { found = true; break; }
+      if (!found) findings.push({ code: "card-missing", detail: `la card ${c.value} citata non esiste sulla board` });
     }
   }
 

@@ -109,3 +109,15 @@ describe("sha-off-main con git vero, chiesto in prepare()", () => {
     }
   });
 });
+
+describe("card citata: deve esistere sulla board", () => {
+  const known = new Set(["157b364b0000000000000000000000aa"]);
+  test("resto nella card deadbeef, id assente: card-missing", () => {
+    const f = checkReport("Fatto il punto 1, resto nella card deadbeef.", probe({}), known);
+    expect(f.map((x) => x.code)).toContain("card-missing");
+  });
+  test("card presente sulla board: nessun finding", () => {
+    const f = checkReport("Fatto il punto 1, resto nella card 157b364b.", probe({}), known);
+    expect(f.map((x) => x.code)).not.toContain("card-missing");
+  });
+});
