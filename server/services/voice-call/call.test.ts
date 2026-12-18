@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CallDeps } from "./call";
 import { World } from "./call.testkit";
 import { asksToLeave, identity, namesAssistant, opening, repeatedQuestion, replyText, systemPrompt, tools, voiceTools } from "./prompts";
 
