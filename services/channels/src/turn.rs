@@ -1414,6 +1414,11 @@ impl TurnQueue {
                 return false;
             }
         }
+        // a light probe is answered here, through the real queue and transport, without a turn or the model
+        if let Some(nonce) = crate::probe::light_nonce(m) {
+            self.outbox.enqueue(crate::outbox::Message { channel: &send_key(&m.channel, &m.account), chat: &m.chat, thread: m.thread.as_deref(), text: "pong", origin: &crate::probe::origin_of(&nonce), media: None });
+            return false;
+        }
         if m.own {
             // un messaggio del bot scritto da fuori dal servizio (report-visite): non è un turno, ma il turno dopo deve
             // sapere cosa ha detto «Jarvis» in quella chat. Gli invii di qui arrivano senza testo (`discord::to_inbound`)

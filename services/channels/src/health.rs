@@ -241,7 +241,7 @@ fn role_findings(home: &Path, now_ms_val: i64) -> (Vec<Problem>, Option<crate::h
 
 /// Giù da oltre `LINK_GRACE_MS` (i segnali li scrive `channels::whatsapp::set_link`). Senza l'ora della caduta conta
 /// come giù da sempre.
-fn whatsapp_down(home: &Path, now_ms_val: i64) -> bool {
+pub(crate) fn whatsapp_down(home: &Path, now_ms_val: i64) -> bool {
     if !home.join("whatsapp.db").exists() || home.join("whatsapp-connected").exists() {
         return false;
     }
