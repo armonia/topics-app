@@ -554,6 +554,27 @@ async function streamOnce(
   const partialArgs = new Map<number, { at: number; value?: string }>();
   /** Indexes of the reasoning blocks announced and not closed yet, to close the right one. */
   const openThinking = new Set<number>();
+  /**
+   * Per text block: how many of its characters the handler has been given.
+   *
+   * THE HANDLER IS THE ONLY DOOR TO THE ROW. The chat route writes what
+   * `onTextDelta` hands it and nothing else, while the round's `blocks` go to
+   * the history. Text that reached a block by any way other than a
+   * `text_delta` (a `content_block_start` that already carries it) went to the
+   * history and never to the row: the model had answered, the chat showed an
+   * empty message after the tools (card b0fb391e). Every text block is
+   * therefore delivered whole, at its start, on every delta and at its stop.
+   */
+  const deliveredText = new Map<number, number>();
+  const deliverText = (index: number) => {
+    const block = blocks[index];
+    if (block?.type !== "text") return;
+    const text = block.text ?? "";
+    const sent = deliveredText.get(index) ?? 0;
+    if (text.length <= sent) return;
+    deliveredText.set(index, text.length);
+    handler.onTextDelta(text.slice(sent), currentText(blocks));
+  };
   let stopReason: string | null = null;
   let stopDetails: StopDetails | null = null;
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 };
@@ -612,6 +633,7 @@ async function streamOnce(
               partialJson.set(ev.index, "");
               handler.onToolStart(b.id, b.name, {});
             }
+            deliverText(ev.index);
             break;
           }
 
@@ -619,8 +641,10 @@ async function streamOnce(
             const d = ev.delta ?? {};
             const block = blocks[ev.index];
             if (d.type === "text_delta") {
-              if (block) block.text = (block.text ?? "") + d.text;
-              handler.onTextDelta(d.text, currentText(blocks));
+              if (block) {
+                block.text = (block.text ?? "") + d.text;
+                deliverText(ev.index);
+              } else handler.onTextDelta(d.text, currentText(blocks));
             } else if (d.type === "thinking_delta") {
               if (block) block.thinking = (block.thinking ?? "") + d.thinking;
               // The sign the client reserves the reasoning row on, with the FIRST
@@ -666,6 +690,7 @@ async function streamOnce(
 
           case "content_block_stop": {
             if (openThinking.delete(ev.index)) handler.onThinkingEnd?.();
+            deliverText(ev.index);
             const raw = partialJson.get(ev.index);
             if (raw !== undefined && blocks[ev.index]) {
               // TRUNCATED ARGUMENTS ARE REPORTED, NOT FAKED INTO AN EMPTY OBJECT.
@@ -724,6 +749,8 @@ async function streamOnce(
     );
   }
 
+  // A stream that ended without closing a text block still owes its text.
+  blocks.forEach((_, index) => deliverText(index));
   return { blocks: blocks.filter(Boolean), stopReason, stopDetails, usage };
 }
 
