@@ -161,6 +161,21 @@ function sameTool(name: unknown, toolName: string): boolean {
   return name === bare || name.endsWith(`__${bare}`);
 }
 
+/** Is this reply the word that sends? The gate reads it trimmed and case-insensitive, so does this. */
+export function isConfirmReply(text: unknown): boolean {
+  return typeof text === "string" && text.trim().toLowerCase() === CONFIRM_LABEL.toLowerCase();
+}
+
+/** Does any answer of a question panel say the confirm word? Cancelling and anything else is not one. */
+export function answersConfirm(answers: unknown): boolean {
+  return !!answers && typeof answers === "object" && Object.values(answers).some(isConfirmReply);
+}
+
+/** Is this tool call a mail send or a Google write, whose confirmation only the person may give? */
+export function isOutboundConfirmationTool(name: unknown): boolean {
+  return sameTool(name, "mcp__topics__send_mail") || sameTool(name, "mcp__topics__google_call");
+}
+
 /**
  * The row to paint the question on: the LAST call of `toolName` that is still
  * running. Last and not first, because the same tool can appear several times

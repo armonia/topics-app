@@ -827,6 +827,13 @@ const primaryHoldSchema = z.looseObject({
   hold: z.looseObject({ active: z.boolean() }),
 });
 
+/** The key the app signs the person's actions with changed: fingerprints only, never the key itself. */
+const personKeyChangedSchema = z.looseObject({
+  type: z.literal('person-key:changed'),
+  from: z.nullable(z.string()),
+  to: z.nullable(z.string()),
+});
+
 const machineUpdatedSchema = z.looseObject({
   type: z.literal('machine:updated'),
   machine: machineShape,
@@ -1591,6 +1598,7 @@ const OUTBOUND_SCHEMAS = {
   'gateway:status': gatewayStatusSchema,
   'machine:updated': machineUpdatedSchema,
   'primary:hold': primaryHoldSchema,
+  'person-key:changed': personKeyChangedSchema,
   'machine:upserted': machineUpsertedSchema,
   'machine:deleted': machineDeletedSchema,
   'memory:updated': memoryUpdatedSchema,
@@ -1692,6 +1700,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',
+  'person-key:changed': 'global',
   'machine:upserted': 'global',
   'memory:updated': 'global',
   'message': 'topic',
