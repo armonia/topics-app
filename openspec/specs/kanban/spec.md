@@ -6559,3 +6559,20 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+
+### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
+
+La riga `gates` della consegna legge tre passi fissi del job `gates` di `ci.yml`
+(typecheck, lint, static guard rails). Un passo fuori da quella lista, come il
+controllo `Req:` del work-ref di spec-flow, può far fallire il job senza comparire
+nel referto: il commento diceva «success, success, success» e la card leggeva un
+guasto del runner, perdendo un giro. Quindi il referto di un rosso SHALL nominare
+ogni passo del job `gates` concluso con `failure`, anche se non è fra i tre fissi.
+I tre fissi restano elencati con il loro esito.
+
+#### Scenario: a red step outside the fixed three is named
+- **GIVEN** the job `gates` finished `failure`, with the three fixed steps `success` and a step `spec-flow check-work-ref` concluded `failure`
+- **WHEN** the delivery reads the gates row
+- **THEN** the row SHALL be red and its text SHALL contain `spec-flow check-work-ref failure`
+
+> Tests: `server/services/ci-evidence-gates.test.ts`.
