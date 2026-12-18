@@ -125,6 +125,7 @@ export async function sweepUnpushedMains(
   onPushed: (repoPath: string, n: number) => void,
   run: GitRunner = mainPushGit,
   queueOn: (repoPath: string) => Promise<QueueMode> = realQueueOn,
+  pauseMs = 0,
 ): Promise<Array<{ repo: string; result: MainPush }>> {
   const groups = new Map<string, string[]>();
   for (const repo of repos) {
@@ -133,7 +134,11 @@ export async function sweepUnpushedMains(
     groups.set(key, [...(groups.get(key) ?? []), repo]);
   }
   const out: Array<{ repo: string; result: MainPush }> = [];
+  let firstGroup = true;
   for (const [first, ...rest] of groups.values()) {
+    // A breath between repositories: one git at a time, never a burst on every repo at once.
+    if (!firstGroup && pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
+    firstGroup = false;
     let result: MainPush;
     try { result = await pushMainToOrigin(first, run, "main", queueOn); }
     catch (e) { result = { ok: false, reason: e instanceof Error ? e.message : String(e) }; }
