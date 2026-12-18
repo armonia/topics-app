@@ -111,6 +111,7 @@ BEHIND_S = int(os.environ.get("NODE_POOL_BEHIND_MIN", "360")) * 60
 # A skipped commit is not lost: the next lap diffs from the aligned commit again, so it is picked up as
 # soon as the interval allows. The node does not gate on its version (nothing compares it with the
 # primary's: capabilities are declared flags, see the PR notes), so a node a few hours behind is safe.
+NODE_HEAD_TIMEOUT_S = 15   # reading the node checkout HEAD must never hold the lap
 REALIGN_MIN_S = int(os.environ.get("NODE_POOL_REALIGN_MIN_MIN", "120")) * 60
 # What the node's server executes, read from its checkout (prefixes, or an exact file name). Anything
 # else (client/, docs/, openspec/, tests/, .github/, deploy/, landing/, the desktop shell) never reaches
@@ -940,7 +941,10 @@ def changed_files(aligned, target):
 
 def node_head(ip):
     """The commit the node's checkout is on, read over ssh, or None when it cannot be read."""
-    r = ssh(ip, "su - topics -c 'cd topics-app && git rev-parse HEAD'", timeout=60)
+    try:
+        r = ssh(ip, "su - topics -c 'cd topics-app && git rev-parse HEAD'", timeout=NODE_HEAD_TIMEOUT_S)
+    except (subprocess.TimeoutExpired, OSError):
+        return None   # a hung read must not stop the lap: the saved commit decides
     out = (getattr(r, "stdout", "") or "").strip()
     return out if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{7,40}", out) else None
 
@@ -948,11 +952,14 @@ def node_head(ip):
 def realign_deferral(sl, target, now, ip=None):
     """Why the node should NOT realign to `target` yet, or None when it should: "no-node-code" when nothing the
     node runs changed since the commit it runs, "min-interval" when it realigned less than REALIGN_MIN_S ago.
-    The base of the diff is the node's own checkout HEAD (a node moved by hand comes back in line), the
-    saved `aligned` when that cannot be read or when a failed realign left HEAD ahead of the running server."""
+    The base of the diff is always `aligned`, the commit the server really restarted on: a checkout that
+    succeeded while its restart was deferred (a card started) or timed out leaves HEAD ahead of the running
+    server, and a diff from HEAD would be empty forever. The checkout HEAD only tells that someone moved the
+    node by hand: HEAD is neither `aligned` nor the commit a realign of ours is checking out (`checkout_head`)."""
     base = sl.get("aligned")
-    if ip and not (sl.get("align_failed") and sl.get("align_failed") != base):
-        base = node_head(ip) or base
+    head = node_head(ip) if ip else None
+    if head and head != base and head != sl.get("checkout_head"):
+        return None
     changed = changed_files(base, target)
     if changed is not None and not any(runs_on_node(x) for x in changed):
         return "no-node-code"
@@ -1103,6 +1110,9 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     # (every realign from 10/12 failed, the node stayed on 2.5.90), and start-prod refuses to serve
     # one, running an isolated fallback with no daemon state, so the pool restarted it every minute
     # (13/12). main is moved to the Mac commit instead, a commit already on origin/main.
+    sl["checkout_head"] = c   # on disk before HEAD moves: a lap that finds HEAD here is our own realign, not a hand move
+    if persist:
+        persist()
     a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q -B main " + c +
             " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
             timeout=600)
@@ -1119,6 +1129,7 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
         sl["aligned"] = c
         sl["aligned_at"] = now
         sl.pop("realign_deferred", None)
+        sl.pop("checkout_head", None)
         sl.pop("align_failed", None)
         sl.pop("align_error", None)
         sl.pop("behind_since", None)

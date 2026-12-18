@@ -222,33 +222,56 @@ class RealignOnlyWhenNodeCodeChanged(unittest.TestCase):
         self.run_at(1000 + 60)
         self.assertEqual(self.restarts(), [])
 
-    def test_the_diff_base_is_the_node_checkout_head_when_it_can_be_read(self):
+    def with_head(self, out):
+        base_ssh = np.ssh
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: out if "rev-parse HEAD" in cmd else base_ssh(ip, cmd, timeout, inp)
+        self.addCleanup(setattr, np, "ssh", base_ssh)
+
+    def test_the_diff_base_is_the_saved_aligned_commit_even_when_the_node_head_reads_otherwise(self):
         seen = []
         np.changed_files = lambda aligned, target: seen.append(aligned) or self.changed
-        base_ssh = np.ssh
-        np.ssh = lambda ip, cmd, timeout=120, inp=None: R(0, "abc1234def\n") if "rev-parse HEAD" in cmd else base_ssh(ip, cmd, timeout, inp)
+        self.sl["checkout_head"] = "abc1234def"   # a realign of ours is under way: HEAD is ahead of the server
+        self.with_head(R(0, "abc1234def\n"))
         self.run_at(1000 + 3 * self.HOUR)
-        self.assertEqual(seen[0], "abc1234def")
+        self.assertEqual(seen[0], "old")
 
-    def test_the_diff_base_falls_back_to_the_saved_commit_when_the_read_fails(self):
+    def test_a_head_that_is_not_ours_means_a_hand_move_and_realigns_inside_the_interval(self):
+        self.changed = ["docs/a.md"]
+        self.with_head(R(0, "abc1234def\n"))
+        self.run_at(1000 + 60)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_a_head_that_cannot_be_read_falls_back_to_the_saved_commit(self):
         for out in (R(255, "", "ssh down"), R(0, "not a sha")):
             seen = []
             np.changed_files = lambda aligned, target: seen.append(aligned) or self.changed
-            base_ssh = np.ssh
-            np.ssh = lambda ip, cmd, timeout=120, inp=None, out=out: out if "rev-parse HEAD" in cmd else base_ssh(ip, cmd, timeout, inp)
+            self.with_head(out)
             self.sl = {"machine_id": "m1", "aligned": "old", "aligned_at": 1000, "slots": 3}
             self.run_at(1000 + 3 * self.HOUR)
             self.assertEqual(seen[0], "old")
-            np.ssh = base_ssh
 
-    def test_after_a_failed_realign_the_head_is_not_what_runs_so_the_saved_commit_is_the_base(self):
-        seen = []
-        np.changed_files = lambda aligned, target: seen.append(aligned) or self.changed
-        base_ssh = np.ssh
-        np.ssh = lambda ip, cmd, timeout=120, inp=None: R(0, "abc1234def\n") if "rev-parse HEAD" in cmd else base_ssh(ip, cmd, timeout, inp)
-        self.sl["align_failed"] = "broken"
+    def test_a_hung_head_read_does_not_stop_the_lap(self):
+        def hang(ip, cmd, timeout=120, inp=None):
+            self.cmds.append(cmd)
+            if "rev-parse HEAD" in cmd:
+                self.assertEqual(timeout, np.NODE_HEAD_TIMEOUT_S)
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return R(0, '{"losslessRestart":true}') if "healthz" in cmd else R(0)
+        np.ssh = hang
         self.run_at(1000 + 3 * self.HOUR)
-        self.assertEqual(seen[0], "old")
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_the_checkout_commit_is_on_disk_before_head_moves_and_gone_after_the_restart(self):
+        seen = []
+        base_ssh = np.ssh
+        def watch(ip, cmd, timeout=120, inp=None):
+            if "checkout -q -B main" in cmd:
+                seen.append(self.sl.get("checkout_head"))
+            return base_ssh(ip, cmd, timeout, inp)
+        np.ssh = watch
+        self.run_at(1000 + 3 * self.HOUR)
+        self.assertEqual(seen, ["new"])
+        self.assertNotIn("checkout_head", self.sl)
 
 
 class RealignWithARealRepo(unittest.TestCase):
@@ -325,15 +348,66 @@ class RealignWithARealRepo(unittest.TestCase):
         self.lap(sl, moved, 1000 + 10 * self.HOUR)
         self.assertEqual(len(self.restarts()), 1)
 
-    def test_a_node_moved_by_hand_is_diffed_from_where_it_really_is(self):
+    def test_a_node_moved_by_hand_realigns_even_when_the_range_since_aligned_is_docs_only(self):
         base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
         s = self.commit({"server/app.ts": "2"})
         d = self.commit({"docs/a.md": "2"})
-        sl = {"machine_id": "m1", "aligned": s, "aligned_at": 1000, "slots": 3}   # saved: s, but the node runs base
+        sl = {"machine_id": "m1", "aligned": s, "aligned_at": 1000, "slots": 3}   # saved: s, but the checkout sits on base
         self.node_head = base
         self.lap(sl, d, 1000 + 3 * self.HOUR)
-        self.assertEqual(len(self.restarts()), 1, "base..d touches server/: the saved s..d (docs only) would have skipped it")
+        self.assertEqual(len(self.restarts()), 1)
 
+    def test_a_checkout_that_worked_with_a_deferred_restart_is_realigned_on_the_next_lap(self):
+        """The checkout moves HEAD to A, a card starts, the restart waits. HEAD is A, the server still runs
+        base: the next lap must diff base..A (server code), not A..A (empty, the server stays old forever)."""
+        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
+        a = self.commit({"server/app.ts": "2"})
+        sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
+        busy, checkouts = {"n": 0}, []
+        np.slot_busy = lambda m, running_only=False: busy["n"] if running_only else 0
+        self.addCleanup(setattr, np, "set_slots", np.set_slots)
+        np.set_slots = lambda sl, key, n: sl.__setitem__("slots", n) or True
+        def ssh_after_checkout(ip, cmd, timeout=120, inp=None):
+            self.cmds.append(cmd)
+            if "checkout -q -B main" in cmd:
+                self.node_head = a
+                busy["n"] = 0 if checkouts else 1    # a card starts between the count and the restart, once
+                checkouts.append(1)
+            if "healthz" in cmd:
+                return R(0, '{"losslessRestart":false}')   # not lossless: a restart waits for zero turns
+            if "rev-parse HEAD" in cmd:
+                return R(0, (self.node_head or base) + "\n")
+            return R(0)
+        np.ssh = ssh_after_checkout
+        self.node_head = base
+        self.lap(sl, a, 1000 + 3 * self.HOUR)
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(sl["aligned"], base)
+        self.assertEqual(sl.get("checkout_head"), a)
+        busy["n"] = 0
+        self.lap(sl, a, 1000 + 3 * self.HOUR + 60)
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(sl["aligned"], a)
+
+    def test_a_restart_that_timed_out_after_the_checkout_is_not_forgotten(self):
+        base = self.commit({"server/app.ts": "1"})
+        a = self.commit({"server/app.ts": "2"})
+        b = self.commit({"docs/a.md": "2"})
+        sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
+        self.node_head = base
+        real = np.ssh
+        def flaky(ip, cmd, timeout=120, inp=None):
+            if "checkout -q -B main" in cmd:
+                self.node_head = a
+            if "systemctl restart" in cmd:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return real(ip, cmd, timeout, inp)
+        np.ssh = flaky
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.lap(sl, a, 1000 + 3 * self.HOUR)
+        np.ssh = real
+        self.lap(sl, b, 1000 + 6 * self.HOUR)    # docs only after A: the server still owes A
+        self.assertEqual(sl["aligned"], b)
 
     def test_server_code_imports_nothing_the_node_checkout_would_not_pull(self):
         """The list of paths is the contract: a client/ file imported by server code would be a change the node never gets."""
