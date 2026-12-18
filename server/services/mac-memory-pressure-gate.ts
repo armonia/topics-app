@@ -146,6 +146,28 @@ export function macMemoryPressureVerdict(
   return null;
 }
 
+/**
+ * A READING STAGED BY THE E2E SERVER (`POST /api/test/mac-memory-pressure`,
+ * `routes/e2e.ts`), judged by the real verdict above in place of the probe.
+ *
+ * The gate closes only on macOS, and only with a Mac really out of memory: a
+ * test that wants the card to say why it waits cannot get there on a Linux
+ * runner, nor should it send a developer's Mac into swap. Only the READING is
+ * staged: the verdict, its sentence, the resource block, the tick, the chip and
+ * the thread line are the production ones. `null` = the probe speaks again.
+ * Nothing outside the test route writes it.
+ */
+let stagedReading: MacMemoryPressureReading | null = null;
+
+/** Test server only (`routes/e2e.ts`). */
+export function stageMacMemoryPressureReading(r: MacMemoryPressureReading | null): void {
+  stagedReading = r;
+}
+
+export function stagedMacMemoryPressureReading(): MacMemoryPressureReading | null {
+  return stagedReading;
+}
+
 /** `sysctl -n kern.memorystatus_vm_pressure_level`: one integer, `null` otherwise. */
 export function parsePressureLevel(out: string): number | null {
   const m = /^\s*(\d+)\s*$/.exec(out);
