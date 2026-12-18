@@ -13,6 +13,8 @@ import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapIn
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
 import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead } from "../services/ci-evidence";
 import type { TasksCore, TasksLate } from "./tasks-scope";
+import { sameRedRefusal } from "../services/same-red-redelivery";
+import { ownCommitsSince } from "./tasks-git";
 import { gateFreeDelivery } from "../services/free-gate";
 import { MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../services/rework-notes";
 
@@ -550,6 +552,19 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // Past the realign, on a known checkout: from here on THIS is the commit
     // the delivery is measuring, and the one a restart has to carry over.
     roundCommit.set(taskId, ref.commit ?? null);
+    // A delivery on the red the card already has, with no commit of its own since: refused before any command runs.
+    try {
+      const prior = svc.get(taskId, { projectId })?.task;
+      if (prior?.checksState === "fail" && prior.checksCommit && ref.commit && prior.checksCommit !== ref.commit) {
+        const commits = await (opts.commitsSince ?? ownCommitsSince)(ref.cwd, prior.checksCommit).catch(() => null);
+        const refusal = sameRedRefusal({ state: prior.checksState, runs: prior.checks ?? [] }, commits);
+        if (refusal) {
+          roundCommit.delete(taskId);
+          try { svc.addComment({ taskId, author: "system", kind: "comment", content: refusal }); } catch { /* the refusal counts more than its record */ }
+          return { ok: false, comment: refusal };
+        }
+      }
+    } catch { /* a gate that cannot read the card measures as before */ }
     // The fast static guards run FIRST, so a missing @covers or a stray sleep
     // costs seconds here instead of a queued CI run. The list lives in the
     // `gates:fast` script, the one CI runs as well. A project without it
