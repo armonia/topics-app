@@ -135,6 +135,14 @@ describe("the card bar: a declared list replaces the text rule", () => {
     expect(h.turns.length).toBe(1);
   });
 
+  it("an undeclared card naming channels.sqlite stays on the Mac and no node takes it", async () => {
+    const h = harness({ floor: false, localCaps: MACOS, pcCaps: WINDOWS });
+    card(h, "channels-data", "misura i turni senza risposta in channels.sqlite");
+    await settleTwoRounds(h);
+    expect(h.created).toEqual([]);
+    expect(h.turns.length).toBe(1);
+  });
+
   it("an undeclared card naming a LaunchAgents path stays here, with ONE line saying why and how to free it", async () => {
     const h = harness({ floor: false, localCaps: MACOS, pcCaps: WINDOWS, cloudOnline: false });
     card(h, "undeclared-plist", "modifica ~/Library/LaunchAgents/com.example.agent.plist");
