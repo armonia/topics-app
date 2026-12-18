@@ -83,7 +83,7 @@ function cachedReadings(file: string): QuotaReading[] | null {
 const FIVE_HOUR_SPENT_AT = 99;
 
 /**
- * The five-hour window of the Claude account that will serve the next request.
+ * The five-hour window of the Claude account that will handle the next request.
  *
  * Without a rotation in front of the API that is the login the sampler reads.
  * When that account has no fresh reading (another writer covers the round

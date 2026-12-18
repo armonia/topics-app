@@ -3,7 +3,7 @@
  * cards at "five-hour window at 73%, resumes at 13:10", then 74% → 13:12, then
  * 75% → 13:15: the reset was always "now plus five hours", so the margin never
  * ended, and its value matched no account (the hub gave the two free accounts
- * 40% and 45%). The margin must read the window of the account that will serve
+ * 40% and 45%). The margin must read the window of the account that will handle
  * the card, with its real reset, and a person must be able to lift it.
  *
  * @covers HOLD-33
