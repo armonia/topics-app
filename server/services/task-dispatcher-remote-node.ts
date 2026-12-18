@@ -1478,20 +1478,52 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   }
 
   const landingsInResume = new Set<string>();
-  /** Concludes, after a restart, a landing the old process had not finished: no new run, no new fetch. */
+
+  /**
+   * The transport of a resumed landing: the planted branch on origin and its pull request, BEFORE the measure.
+   * The measure is what a restart cuts, and it can wait on what only origin gives (a CI row reads the pushed
+   * commit): with the push queued behind it, every restart in the measure left the branch here only, no PR and
+   * no checks, and the card sat in progress with a silent log (18/12, 12 cards at the 06:53Z restart). A refusal
+   * is only logged here: the conclusion asks again and parks the card with the reason, as for any landing.
+   */
+  async function resumeTransport(taskId: string, branch: string | null): Promise<void> {
+    const publish = host.publishDelivery;
+    if (!publish) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refusal = await Promise.race([
+      publish(taskId),
+      new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${NODE_PUBLISH_CEILING_MS / 1000} s`), NODE_PUBLISH_CEILING_MS); }),
+    ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
+      .finally(() => clearTimeout(timer));
+    log(refusal
+      ? `nodo: ripresa di ${taskId}, il ramo ${branch} non è su origin (${refusal}): la misura va avanti, la conclusione lo richiede`
+      : `nodo: ripresa di ${taskId}, il ramo ${branch} è su origin con la sua PR: riprendo la misura`);
+  }
+
+  /**
+   * Concludes, after a restart, a landing the old process had not finished: no new run, no new fetch.
+   * Transport first (branch on origin, PR), then the measure, then review. Everything is read from the card's
+   * row, so a second restart anywhere in here simply resumes it again at the next boot.
+   */
   function resumeLanding(task: Task): void {
-    if (landingsInResume.has(task.id) || measuringBeforeReview.has(task.id) || !task.machineId) return;
+    const machineId = task.machineId;
+    if (landingsInResume.has(task.id) || measuringBeforeReview.has(task.id) || !machineId) return;
     landingsInResume.add(task.id);
     const planted = task.deliveryCommit !== UNPLANTED_DELIVERY_COMMIT;
-    log(`nodo: la consegna della card ${task.id} era già qui prima del riavvio: riprendo la misura, nessuna corsa nuova`);
-    void finishLanding({
-      taskId: task.id, name: nodeName(task.machineId), branch: task.deliveryBranch ?? null, fresh: true,
+    log(`nodo: la consegna della card ${task.id} era già qui prima del riavvio: riprendo trasporto e misura, nessuna corsa nuova`);
+    // Held out of every sweep while the push runs, as during the measure (`stillOursToHandle`, `measuringIds`).
+    if (planted) measuringBeforeReview.add(task.id);
+    const transport = planted
+      ? resumeTransport(task.id, task.deliveryBranch ?? null).finally(() => measuringBeforeReview.delete(task.id))
+      : Promise.resolve();
+    void transport.then(() => finishLanding({
+      taskId: task.id, name: nodeName(machineId), branch: task.deliveryBranch ?? null, fresh: true,
       planted: planted
         ? { planted: true, commit: task.deliveryCommit ?? null, commitCount: 1, reason: null }
         : { planted: false, commit: null, commitCount: 0, reason: "il ramo non era arrivato prima del riavvio" },
       dispatchError: null, reportCommit: task.deliveryCommit ?? null, delegated: !!task.delegatedStartCapabilityId,
-      fireHook: (delivered) => fireNodeDeliverHook(delivered, task.machineId!, task.deliveryCommit, []),
-    })
+      fireHook: (delivered) => fireNodeDeliverHook(delivered, machineId, task.deliveryCommit, []),
+    }))
       .catch((err) => log(`nodo: ripresa della consegna di ${task.id} non riuscita`, err))
       .finally(() => landingsInResume.delete(task.id));
   }
