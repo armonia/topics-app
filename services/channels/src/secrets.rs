@@ -35,6 +35,10 @@ pub fn lookup(service: &str, account: &str) -> Option<String> {
             return Some(v);
         }
     }
+    // tests never read the real keychain
+    if crate::prod_guard::under_test() {
+        return None;
+    }
     keychain(service, account)
 }
 
