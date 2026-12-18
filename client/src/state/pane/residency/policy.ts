@@ -169,8 +169,10 @@ export function residencyClassOf(paneType: string): ResidencyClass {
  *
  *  1. VISIBILE  — sempre residente. L'invariante testata è
  *                 `evicted ∩ visible = ∅`, e non ha eccezioni.
- *  2. TRATTENUTA — un agente sta guidando quella pane browser, o c'è un upload
- *                 in volo in quella chat. Sfrattarla perde lavoro.
+ *  2. TRATTENUTA — un agente sta guidando quella pane browser, quella pane
+ *                 browser ha un login a metà, o c'è un upload in volo in
+ *                 quella chat. Sfrattarla perde lavoro. Vale anche contro il
+ *                 tetto delle native, e non ne consuma uno slot.
  *  3. DWELL     — smessa di essere visibile da meno di `minDwellMs`. Antithrash:
  *                 A→B→A→B non deve smontare niente.
  *  4. MAI VISTA — chi non è mai stato visibile non entra, punto. Il tetto può

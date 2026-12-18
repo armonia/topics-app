@@ -119,6 +119,49 @@ describe('residencyClassOf', () => {
     expect(after.evicted.has(keys[0]!)).toBe(false);
   });
 
+  test('una pane browser trattenuta resta residente con 30 pane native e tetto 4 (card 7a61541d)', () => {
+    // The hold (an agent driving it, a login typed halfway) is a floor: the
+    // count cap must not unload it, and it does not take one of the cap's slots.
+    expect(NATIVE_HIDDEN_CAP).toBe(4);
+    const keys = Array.from({ length: 30 }, (_, i) => `browser-${i}`);
+    // browser-29 is visible; browser-0 is held AND the least recent of all.
+    const ages = Object.fromEntries(keys.map((k, i) => [k, 60_000 + (keys.length - i) * 1000]));
+    const d = computeResident(
+      input({
+        candidates: keys.map((key) => ({ key, cls: 'native' as const })),
+        visible: new Set([keys[29]!]),
+        held: new Set([keys[0]!]),
+        budget: RESIDENCY_BUDGET,
+        minDwellMs: MIN_DWELL_MS,
+        lastTouchedAt: touched(ages),
+      }),
+    );
+    expect(d.resident.has(keys[0]!)).toBe(true);
+    expect(d.evicted.has(keys[0]!)).toBe(false);
+    expect(d.memoryEvicted.has(keys[0]!)).toBe(false);
+    // Visible + held + the four most recent hidden ones.
+    expect(sorted(d.resident)).toEqual(sorted(new Set([keys[0]!, ...keys.slice(25)])));
+    expect(d.evicted.size).toBe(30 - 2 - NATIVE_HIDDEN_CAP);
+  });
+
+  test('una pane browser trattenuta resta anche oltre il tetto, idle da dieci minuti e sotto pressione', () => {
+    const keys = Array.from({ length: 30 }, (_, i) => `browser-${i}`);
+    const ages = Object.fromEntries(keys.map((k) => [k, NATIVE_IDLE_EVICT_MS + 60_000]));
+    const d = computeResident(
+      input({
+        candidates: keys.map((key) => ({ key, cls: 'native' as const })),
+        visible: new Set([keys[29]!]),
+        held: new Set([keys[0]!]),
+        budget: RESIDENCY_BUDGET,
+        minDwellMs: MIN_DWELL_MS,
+        memoryPressure: true,
+        lastTouchedAt: touched(ages),
+      }),
+    );
+    expect(d.resident.has(keys[0]!)).toBe(true);
+    expect(d.evicted.has(keys[0]!)).toBe(false);
+  });
+
   test('un tipo sconosciuto ricade su leggero invece di rompersi', () => {
     expect(residencyClassOf('tipo-che-non-esiste')).toBe('light');
   });

@@ -293,6 +293,28 @@ describe('hold', () => {
     expect(isResident('b0')).toBe(false);
   });
 
+  test('una pane browser trattenuta resta residente con 30 pane native e tetto 4 (card 7a61541d)', () => {
+    expect(NATIVE_HIDDEN_CAP).toBe(4);
+    const keys = Array.from({ length: 30 }, (_, i) => `browser:b${i}`);
+    // b0 holds a login typed halfway (or an agent drives it): held, then left.
+    const release = holdKey(keys[0]!);
+    for (const k of keys) {
+      reportSurface('s1', nativeBrowser(...keys), [k]);
+      ck.advance(MIN_DWELL_MS + 1);
+    }
+    settle();
+    // The least recent of all, and still loaded; the cap bit everyone else.
+    expect(isResident(keys[0]!)).toBe(true);
+    expect(hasNativePaneMemoryNotice('b0')).toBe(false);
+    expect(snap()).toEqual([keys[0]!, ...keys.slice(-(NATIVE_HIDDEN_CAP + 1))].sort());
+    // Released, it falls under the cap like the others.
+    release();
+    settle();
+    expect(isResident(keys[0]!)).toBe(false);
+    expect(getResidencySnapshot().size).toBe(NATIVE_HIDDEN_CAP + 1);
+    for (const k of keys) clearNativePaneMemoryNotice(k.slice('browser:'.length));
+  });
+
   test('refcount: due hold, e la pane si libera solo con il secondo rilascio', () => {
     const keys = Array.from({ length: 8 }, (_, i) => `b${i}`);
     const r1 = holdKey('b0');
