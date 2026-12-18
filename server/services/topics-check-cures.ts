@@ -73,12 +73,14 @@ export function cureDepsOf(
   db: Database,
   svc: CureDeps["svc"] & { getBoardSettings(projectId: string): { dispatchModel?: string | null } },
   dispatcher: { reassignFromForbidden(task: Task, settings: { dispatchModel?: string | null }): boolean; emitTask(task: Task): void },
+  /** Folder the dispatcher measures its disk floor on; absent = the home folder. */
+  worktreesPath?: () => string,
 ): CureDeps {
   return {
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
-    resourceFloorActive: () => resourceFloorActiveNow(),
+    resourceFloorActive: () => resourceFloorActiveNow(worktreesPath ? { diskGB: () => freeDiskGB(worktreesPath()) } : {}),
   };
 }
 
@@ -86,7 +88,9 @@ export function cureDepsOf(
  * Is a machine floor holding cards right now? The memory floor is the one the
  * dispatcher applies for the runtime in force: 12 GB when agents are CLI
  * processes, 6 GB native. A fixed 12 read "floor active" on a native machine with
- * 8 GB free, where the dispatcher was admitting.
+ * 8 GB free, where the dispatcher was admitting. The disk is read where the
+ * dispatcher reads it (the worktrees folder): the home folder can sit on another
+ * volume, and a full one there kept the self-check red while the queue ran.
  */
 export function resourceFloorActiveNow(read: {
   diskGB?: () => number | null; memGB?: () => number | null; diskFloorGB?: () => number; runtime?: () => string;
