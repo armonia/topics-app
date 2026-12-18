@@ -1155,11 +1155,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             await runGit(wtPath, ["reset", "--hard", headBefore]);
             return { status: "skipped", code: "realign-migration-collision", reason: migClash };
           }
-          const specClash = await specIdCollision(wtPath, "HEAD", defaultBranch);
-          if (specClash) {
-            await runGit(wtPath, ["reset", "--hard", headBefore]);
-            return { status: "skipped", code: "realign-spec-id-collision", reason: specClash };
-          }
           const dup = await renumberDuplicateSpecIds(wtPath, headBefore);
           if (dup.ambiguous) {
             await runGit(wtPath, ["reset", "--hard", headBefore]);
@@ -1170,6 +1165,13 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
                 `${dup.ambiguous.file} e non riesco a dire con certezza quale sia quella del ramo. Rinumerala tu nel ` +
                 `primo id libero (\`${dup.ambiguous.freeId}\`), aggiorna i suoi @covers/riferimenti, poi rimetti in review`,
             };
+          }
+          // After the renumbering: a duplicate inside `openspec/specs` is settled above, what is left
+          // (typically an id already in an active change) is not the branch's to keep.
+          const specClash = await specIdCollision(wtPath, "HEAD", defaultBranch);
+          if (specClash) {
+            await runGit(wtPath, ["reset", "--hard", headBefore]);
+            return { status: "skipped", code: "realign-spec-id-collision", reason: specClash };
           }
           const afterMerge = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
           onRealigned(
