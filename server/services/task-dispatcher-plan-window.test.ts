@@ -151,7 +151,9 @@ describe("il freno della finestra del piano", () => {
 
   it("sopra la soglia non parte niente, e lo dice una volta sola", async () => {
     const logs: string[] = [];
-    const h = harness({ log: (m: string) => logs.push(m) });
+    // No fallback engine: the wait itself is measured here; the brake moving a card
+    // onto a free Codex is in task-dispatcher-fallback.test.ts.
+    const h = harness({ log: (m: string) => logs.push(m), fallbackOrder: () => ["claude"] });
     board(h);
     seedTask(h.db, "w1");
     recordPlanUsage({ fiveHour: { utilization: 95, resetsAtMs: resetToday() }, sevenDay: null });
