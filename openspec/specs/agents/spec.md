@@ -1237,6 +1237,19 @@ A `PUT /api/app-settings` that moves `claudeCodePermissionMode` or `codexApprova
 - **WHEN** an unsigned PUT sets `plan`, or changes `claudeModel`
 - **THEN** it passes
 
+### Requirement: PERSON-SIG-09 — Widening what the agents may do, on a chat or a grant, is the person's
+
+A `PATCH /api/topics/:id` that moves `autonomyLevel` toward less control (`ask` < `auto-apply` < `yolo`), a `POST /api/tool-grants`, and a permission response of `allow_always` or `allow_free` SHALL answer 403 without the person's signature and change nothing; the request stays pending. Tightening, revoking a grant and a plain `allow` or `deny` SHALL pass without it.
+
+#### Scenario: An agent frees its own chat
+- **GIVEN** a registered key and a chat at `ask`
+- **WHEN** a PATCH sets `yolo` with no signature
+- **THEN** it answers 403 and the level stays `ask`, while the signed request passes
+
+#### Scenario: A standing permission is asked unsigned
+- **WHEN** an unsigned response says `allow_always` or `allow_free`, or an unsigned POST adds a tool grant
+- **THEN** it answers 403 and a plain `allow` of the same request still passes
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.
