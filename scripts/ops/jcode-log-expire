@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+# Expiry of the jcode logs: whatever is older than 7 days goes from the jcode log folder (JCODE_LOG_DIR,
+# default ~/.jcode/logs).
+#
+# jcode has its own expiry (deletes the jcode-*.log not touched for 7 days, at every start), but every process
+# writes for ever into the file of the day it started: a menubar, a hotkey helper, a companion and a server up
+# for days keep three-week-old files "fresh". Here, for the jcode-*.log, the date of each line counts, not the
+# file's: old lines go even from an open file (same inode, the writer keeps appending), recent ones stay.
+# The .jsonl diagnostics (memory-events-*, memory/*-runtime-memory-*) expire as whole files, by modification
+# date, and only if nobody holds them open.
+#
+# It deletes, it does not trash (like jcode and rotate-logs.sh): it runs every night, the Trash would grow
+# in place of the folder.
+#
+#   jcode-log-expire             apply; one line per touched file and the total freed
+#   jcode-log-expire --dry-run   say what it would do, touch nothing
+#   JCODE_LOG_DIR, JCODE_LOG_DAYS (7) to try it (jcode-log-expire-test.sh)
+import datetime
+import os
+import re
+import subprocess
+import sys
+
+DAILY_LOG = re.compile(r"^jcode-(desktop-)?\d{4}-\d{2}-\d{2}\.log$")
+DIAGNOSTICS = (
+    ("", re.compile(r"^memory-events-\d{4}-\d{2}-\d{2}\.jsonl$")),
+    ("memory", re.compile(r"^(client|server)-runtime-memory-\d{4}-\d{2}-\d{2}\.jsonl$")),
+)
+LINE_DATE = re.compile(rb"^\[(\d{4}-\d{2}-\d{2}) ")
+CHUNK = 1 << 20
+
+
+def is_open(path):
+    """Qualcuno tiene il file aperto? Se lsof non risponde diciamo di sì: troncare è sempre meno grave che cancellare."""
+    try:
+        r = subprocess.run(["/usr/sbin/lsof", "-t", "--", path], capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return bool(r.stdout.strip())
+
+
+def first_recent_offset(path, cutoff):
+    """(offset della prima riga datata da cutoff in poi, oppure None; c'è almeno una riga datata?; byte letti)"""
+    offset, dated = 0, False
+    with open(path, "rb") as f:
+        for line in f:
+            m = LINE_DATE.match(line)
+            if m:
+                dated = True
+                if m.group(1) >= cutoff:
+                    return offset, True, offset
+            offset += len(line)
+    return None, dated, offset
+
+
+def drop_head(path, offset):
+    """Toglie i primi `offset` byte senza cambiare inode: chi scrive in append (jcode) continua in coda."""
+    with open(path, "r+b", buffering=0) as f:
+        fd = f.fileno()
+        src, dst = offset, 0
+        # si ricontrolla la dimensione dopo ogni passata: ciò che è arrivato mentre copiavamo va copiato anche lui.
+        # Si perde solo una riga scritta fra l'ultimo fstat e il ftruncate (microsecondi), come in ogni «copytruncate»
+        while True:
+            end = os.fstat(fd).st_size
+            if src >= end:
+                break
+            while src < end:
+                chunk = os.pread(fd, min(CHUNK, end - src), src)
+                if not chunk:
+                    break
+                w = os.pwrite(fd, chunk, dst)   # può scriverne meno (disco pieno): si avanza solo di ciò che è andato
+                dst += w
+                src += w
+        os.ftruncate(fd, dst)
+
+
+def expire_daily_log(path, cutoff, cutoff_ts, dry_run):
+    """Torna (byte liberati, cosa è stato fatto) oppure None se non c'è niente da fare."""
+    size = os.path.getsize(path)
+    offset, dated, scanned = first_recent_offset(path, cutoff)
+    if offset == 0 or size == 0:
+        return None
+    if offset is None:
+        # nessuna riga recente. Un file senza righe datate non lo sappiamo leggere: decide la data di modifica
+        if not dated and os.path.getmtime(path) >= cutoff_ts:
+            return None
+        # fra la scansione e qui passa lsof (mezzo secondo): ciò che è arrivato nel frattempo resta
+        if is_open(path):
+            if not dry_run:
+                drop_head(path, scanned)
+            return size, "svuotato (aperto)"
+        if os.path.getsize(path) != scanned:
+            return None   # qualcuno ha scritto e chiuso: al giro di domani
+        if not dry_run:
+            os.remove(path)
+        return size, "cancellato"
+    if not dry_run:
+        drop_head(path, offset)
+    return offset, "tolte le righe vecchie"
+
+
+def main():
+    args = sys.argv[1:]
+    if args not in ([], ["--dry-run"]):
+        print("uso: jcode-log-expire [--dry-run]", file=sys.stderr)
+        return 2
+    dry_run = bool(args)
+    log_dir = os.environ.get("JCODE_LOG_DIR") or os.path.expanduser("~/.jcode/logs")
+    days = int(os.environ.get("JCODE_LOG_DAYS") or 7)
+    first_day = datetime.date.today() - datetime.timedelta(days=days)
+    cutoff = first_day.isoformat().encode()
+    cutoff_ts = datetime.datetime.combine(first_day, datetime.time()).timestamp()
+    freed, failed = 0, 0
+
+    def report(path, done):
+        nonlocal freed
+        freed += done[0]
+        print(f"{'[prova] ' if dry_run else ''}{os.path.relpath(path, log_dir)}: {done[1]}, {done[0] / 1e6:.1f} MB")
+
+    def candidates(sub, pattern):
+        folder = os.path.join(log_dir, sub)
+        if not os.path.isdir(folder):
+            return []
+        return [e.path for e in sorted(os.scandir(folder), key=lambda e: e.name)
+                if pattern.match(e.name) and e.is_file(follow_symlinks=False)]
+
+    for path in candidates("", DAILY_LOG):
+        try:
+            done = expire_daily_log(path, cutoff, cutoff_ts, dry_run)
+            if done:
+                report(path, done)
+        except OSError as err:
+            failed += 1
+            print(f"ERRORE {path}: {err}", file=sys.stderr)
+
+    for sub, pattern in DIAGNOSTICS:
+        for path in candidates(sub, pattern):
+            try:
+                st = os.stat(path)
+                if st.st_mtime >= cutoff_ts or is_open(path):
+                    continue
+                if not dry_run:
+                    os.remove(path)
+                report(path, (st.st_size, "cancellato"))
+            except OSError as err:
+                failed += 1
+                print(f"ERRORE {path}: {err}", file=sys.stderr)
+
+    print(f"{'[prova] ' if dry_run else ''}liberati {freed / 1e6:.1f} MB (restano i giorni dal {first_day.isoformat()})")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

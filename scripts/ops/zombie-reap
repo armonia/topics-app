@@ -1,0 +1,73 @@
+#!/bin/bash
+# zombie-reap PID: reap the zombies of a live process without stopping or restarting it.
+#
+# Why: only the parent can remove a zombie (waitpid). When a parent never does, the only
+# cure from outside used to be killing it. Some long-running servers never reap the
+# children they inherit on reload, and stopping them would close every session they hold.
+# Here lldb attaches, makes the parent call waitpid(<pid>, WNOHANG) for each zombie older
+# than ZOMBIE_REAP_MIN_AGE seconds, then detaches. Never waitpid(-1): it would steal from
+# the parent the exit of a child that just finished and that the parent is about to reap
+# itself (a tool still running). The parent stays stopped for a few seconds.
+#
+# Safety net: if lldb hangs or is killed halfway, the parent would stay stopped (SIGSTOP).
+# After the ceiling lldb is killed and the parent gets SIGCONT anyway.
+#
+#   zombie-reap PID          exit 0 = reaped (prints how many) · 1 = error · 3 = nothing to do
+#   ZOMBIE_REAP_MIN_AGE (600) minimum age in seconds · ZOMBIE_REAP_TETTO (90) seconds before the safety net
+#   zombie-reap --sweep      for a scheduler: parents of the current user with at least
+#                            ZOMBIE_REAP_AT (5) zombies. It reaps only parents matching ZOMBIE_REAP_ONLY
+#                            (regex on the command line, required: empty = reap none). Any other parent
+#                            is NOT reaped, it is reported as "to cure" (and ZOMBIE_REAP_NOTIFY, if set,
+#                            is run with the message as $1): reaping silently would hide the bug.
+set -u
+if [ "${1:-}" = --sweep ]; then
+  at="${ZOMBIE_REAP_AT:-5}"; uid=$(id -u); m="${ZOMBIE_REAP_MIN_AGE:-600}"
+  # only old zombies count: a few seconds old means a child that just ended and the parent is about to reap
+  ps -Ao ppid=,stat=,etime= | awk -v m="$m" '$2 ~ /Z/ { t=$3; d=0; if (index(t,"-")) { split(t,a,"-"); d=a[1]; t=a[2] }
+    n=split(t,b,":"); s=b[n]+60*b[n-1]+(n==3?3600*b[1]:0)+86400*d; if (s>=m) print $1 }' | sort | uniq -c | while read -r n p; do
+    [ "$n" -ge "$at" ] && [ "$p" != 1 ] || continue
+    [ "$(ps -o uid= -p "$p" | tr -d ' ')" = "$uid" ] || continue
+    if [ -z "${ZOMBIE_REAP_ONLY:-}" ] || ! ps -o args= -p "$p" | grep -Eq "$ZOMBIE_REAP_ONLY"; then
+      cmd=$(ps -o args= -p "$p" | cut -c1-120)
+      msg="TO CURE: $cmd (pid $p) has $n zombies: the parent does not reap its children"
+      echo "[$(date '+%F %T')] $msg"
+      # the cure is in the parent's code: hand the message to whoever opens that work
+      [ -z "${ZOMBIE_REAP_NOTIFY:-}" ] || "$ZOMBIE_REAP_NOTIFY" "$msg" >/dev/null 2>&1
+      continue
+    fi
+    r=$("$0" "$p" 2>&1); rc=$?
+    [ $rc = 3 ] || echo "[$(date '+%F %T')] $(ps -o comm= -p "$p" | sed 's#.*/##'): $r (exit $rc)"
+  done
+  exit 0
+fi
+pid="${1:-}"
+[[ "$pid" =~ ^[0-9]+$ ]] || { echo "usage: ${0##*/} PID" >&2; exit 1; }
+kill -0 "$pid" 2>/dev/null || { echo "pid $pid non esiste" >&2; exit 1; }
+[ "$(ps -o uid= -p "$pid" | tr -d ' ')" = "$(id -u)" ] || { echo "pid $pid non è dell'utente: non lo tocco" >&2; exit 1; }
+min_age="${ZOMBIE_REAP_MIN_AGE:-600}"
+# etime [[dd-]hh:]mm:ss -> seconds
+old_zombies() { ps -Ao pid=,ppid=,stat=,etime= | awk -v p="$pid" -v m="$min_age" '$2==p && $3 ~ /Z/ {
+  t=$4; d=0; if (index(t,"-")) { split(t,a,"-"); d=a[1]; t=a[2] }
+  n=split(t,b,":"); s=b[n]+60*b[n-1]+(n==3?3600*b[1]:0)+86400*d; if (s>=m) print $1 }'; }
+count() { ps -Ao ppid=,stat= | awk -v p="$pid" '$1==p && $2 ~ /Z/' | wc -l | tr -d ' '; }
+before=$(count)
+targets=$(old_zombies)
+[ -n "$targets" ] || { echo "pid $pid: nessuno zombie più vecchio di ${min_age} s ($before in tutto)"; exit 3; }
+
+args=(); for z in $targets; do args+=(-o "expr (int)waitpid($z, (int*)0, 1)"); done
+out=$(mktemp -t zombie-reap)
+/usr/bin/lldb --batch --no-lldbinit -O "settings set target.preload-symbols false" \
+  -p "$pid" "${args[@]}" -o detach >"$out" 2>&1 &
+lldb_pid=$!
+tetto="${ZOMBIE_REAP_TETTO:-90}"
+for _ in $(seq 1 "$tetto"); do kill -0 "$lldb_pid" 2>/dev/null || break; sleep 1; done
+if kill -0 "$lldb_pid" 2>/dev/null; then
+  kill -KILL "$lldb_pid" 2>/dev/null
+  echo "lldb oltre ${tetto} s: interrotto" >&2
+fi
+wait "$lldb_pid" 2>/dev/null
+kill -CONT "$pid" 2>/dev/null   # always: a parent left stopped is worse than any zombie
+rm -f "$out"
+after=$(count)
+echo "pid $pid: zombie $before -> $after"
+[ "$after" -lt "$before" ] && exit 0 || exit 1
