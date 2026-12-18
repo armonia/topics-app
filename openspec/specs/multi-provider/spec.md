@@ -265,6 +265,15 @@ The worktree GC question "is somebody inside this folder?" SHALL read the sub-ag
 - **WHEN** the busy check is asked for each folder in the same tick
 - **THEN** the sub-agent table and the row list are each read once.
 
+### Requirement: GC-CAP-LAZY-01 - The worktree cap pass asks the busy question only for projects over the cap
+
+The worktree cap pass SHALL NOT ask "is a task working here, is somebody inside?" for the worktrees of a project that is within its cap, since they never produce a plan.
+
+#### Scenario: project under the cap
+- **GIVEN** a project with fewer worktrees than the cap
+- **WHEN** the cap pass runs
+- **THEN** neither the task lookup nor the live-inside check is called.
+
 ### Requirement: HOLD-BINDING-01 - The plan wait reads a topic's provider binding once per few seconds
 
 While a provider wall is up, the dispatcher's plan wait SHALL NOT reload the whole topic row for each card that asks within a few seconds: the topic's provider binding is reused for 5 seconds, then read again.
