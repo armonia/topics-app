@@ -49,6 +49,8 @@ const realClock: RateGateClock = {
 export type GateLane = "high" | "bulk";
 
 export const GITHUB_QUEUE_MAX_DEFAULT = 500;
+/** Exit code of a call refused because the queue is full (EX_TEMPFAIL: transient, retry later). */
+export const GITHUB_QUEUE_FULL_CODE = 75;
 
 export type RateGate = {
   /**
