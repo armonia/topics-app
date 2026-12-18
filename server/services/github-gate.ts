@@ -8,8 +8,8 @@
  * at 12:02 zero cards were working with ten ready. Every `gh` process and
  * every `git push`/`fetch` opens a fresh connection, and nothing spaced them.
  *
- * So every call `spawnCapped` recognises as GitHub traffic (`isGithubCall`)
- * waits here first: a token bucket with a FIFO queue. At most `burst` calls
+ * So every server call that reaches GitHub waits here first (`awaitGithubTurn`
+ * for processes, `githubFetch` for HTTP): a token bucket with a FIFO queue. At most `burst` calls
  * leave at once, then one every `1 / rate` seconds; nothing is dropped, the
  * queue only delays. The wait happens before the call's own timeout starts,
  * so a queued call is never killed for having queued.
@@ -29,6 +29,8 @@
  */
 
 import { spawn as nodeSpawn } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 export const GITHUB_RATE_DEFAULT = 1;
 export const GITHUB_BURST_DEFAULT = 3;
@@ -154,6 +156,109 @@ export function isGithubCall(argv: readonly string[]): boolean {
     return GIT_NETWORK.has(a);
   }
   return false;
+}
+
+/** Where a git call runs (`-C <dir>`, else the spawn's `cwd`) and the remote it names (default `origin`). */
+function gitTarget(argv: readonly string[], cwd: string | undefined): { dir: string | undefined; sub: string; remote: string } {
+  let dir = cwd;
+  let i = 1;
+  for (; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-C") { dir = argv[++i]; continue; }
+    if (GIT_VALUED.has(a)) { i++; continue; }
+    if (!a.startsWith("-")) break;
+  }
+  const sub = argv[i] ?? "";
+  const rest = argv.slice(i + 1);
+  const remote = rest.find((a) => !a.startsWith("-") && a !== "--") ?? "origin";
+  return { dir, sub, remote };
+}
+
+/** A URL or path that names a machine over the network: `https://`, `ssh://`, `git@host:path`. A filesystem path or `file://` is local. */
+export function isNetworkRemote(url: string): boolean {
+  const u = url.trim();
+  if (u === "" || u.startsWith("/") || u.startsWith(".") || u.startsWith("~") || /^[A-Za-z]:[\\/]/.test(u)) return false;
+  const scheme = u.match(/^([a-z][a-z0-9+.-]*):\/\//i)?.[1]?.toLowerCase();
+  if (scheme) return scheme !== "file";
+  return /^[^/\s]+:/.test(u); // scp-like `host:path` / `user@host:path`
+}
+
+/** The `config` file of the repository that holds `dir`: plain, worktree (`.git` file + `commondir`) or bare. */
+function gitConfigPath(dir: string): string | null {
+  for (let d = resolve(dir), i = 0; i < 64; i++) {
+    const dotGit = join(d, ".git");
+    try {
+      if (statSync(dotGit).isDirectory()) return join(dotGit, "config");
+      const pointer = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
+      if (pointer) {
+        const g = resolve(d, pointer);
+        const common = existsSync(join(g, "commondir")) ? resolve(g, readFileSync(join(g, "commondir"), "utf8").trim()) : g;
+        return join(common, "config");
+      }
+    } catch { /* no .git here */ }
+    if (existsSync(join(d, "HEAD")) && existsSync(join(d, "config")) && existsSync(join(d, "objects"))) return join(d, "config");
+    const up = dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+  return null;
+}
+
+/**
+ * The URL a remote name stands for in `dir`, read from the repository's config
+ * file: no process, so a git that hangs cannot make the lookup hang too.
+ */
+function remoteUrl(dir: string | undefined, name: string): string | null {
+  const path = gitConfigPath(dir ?? process.cwd());
+  if (!path) return null;
+  let text: string;
+  try { text = readFileSync(path, "utf8"); } catch { return null; }
+  let inSection = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const head = line.match(/^\[\s*remote\s+"(.*)"\s*\]$/i);
+    if (line.startsWith("[")) { inSection = head?.[1] === name; continue; }
+    const url = inSection ? line.match(/^url\s*=\s*(.*)$/i)?.[1] : undefined;
+    if (url !== undefined) return url.replace(/^"(.*)"$/, "$1").trim() || null;
+  }
+  return null;
+}
+
+/**
+ * True when the call will open a connection to GitHub (or any network remote):
+ * every `gh`; a git remote subcommand whose remote is a network URL. A git
+ * fetch from a bundle file or a remote that is a local path (the repositories
+ * of the tests, a node's carried bundle) does not wait. A remote whose URL
+ * cannot be read counts as network: waiting is the safe side.
+ */
+export async function reachesGithub(argv: readonly string[], cwd?: string): Promise<boolean> {
+  if (!isGithubCall(argv)) return false;
+  const bin = (argv[0] ?? "").split(/[\\/]/).pop() ?? "";
+  if (bin === "gh" || bin === "gh.exe") return true;
+  const { dir, sub, remote } = gitTarget(argv, cwd);
+  if (sub === "clone") return isNetworkRemote(remote);
+  if (remote.includes("/") || remote.includes(":") || remote.startsWith(".") || remote.startsWith("~")) return isNetworkRemote(remote);
+  const url = remoteUrl(dir, remote);
+  return url === null || isNetworkRemote(url);
+}
+
+/**
+ * THE DOOR: every server process that may talk to GitHub awaits this before it
+ * starts (`spawnCapped`, `runBounded` and so every `runGit`, revisione-pr,
+ * the network git of the files route). Resolves at once for a local call.
+ */
+export async function awaitGithubTurn(argv: readonly string[], cwd?: string): Promise<void> {
+  if (await reachesGithub(argv, cwd)) await githubGate().acquire();
+}
+
+/**
+ * `fetch` towards api.github.com through the same queue as the processes. The
+ * deadline (`timeoutMs`) starts once the turn has come, like a process's cap.
+ */
+export async function githubFetch(url: string, init: RequestInit & { timeoutMs?: number } = {}, f: typeof fetch = fetch): Promise<Response> {
+  const { timeoutMs, ...rest } = init;
+  await githubGate().acquire();
+  return f(url, timeoutMs === undefined ? rest : { ...rest, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /** POSIX single-quoting: the remote side gets each argument back verbatim. */

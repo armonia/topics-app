@@ -15,7 +15,7 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { githubGate, isGithubCall } from "./github-gate";
+import { awaitGithubTurn } from "./github-gate";
 
 export const REVIEW_PR_MODEL = "claude-haiku-5-5";
 const REVIEW_TIMEOUT_MS = 20 * 60_000;
@@ -111,7 +111,7 @@ export interface PrReviewDeps {
 
 async function run(file: string, args: string[], opts: { cwd?: string; timeout?: number; env?: NodeJS.ProcessEnv }): Promise<string> {
   // `gh` and git's remote calls wait in the server's one GitHub queue (github-gate.ts).
-  if (isGithubCall([file, ...args])) await githubGate().acquire();
+  await awaitGithubTurn([file, ...args], opts.cwd);
   return new Promise((resolve, reject) => {
     execFile(file, args, { cwd: opts.cwd, timeout: opts.timeout, env: opts.env, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) reject(new Error(`${file} ${args[0]}: ${stderr.trim() || err.message}`));

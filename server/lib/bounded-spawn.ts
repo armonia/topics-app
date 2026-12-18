@@ -30,6 +30,7 @@
  */
 
 import { gitCeilingEnv } from "./git-ceiling";
+import { awaitGithubTurn } from "../services/github-gate";
 
 /** Reference deadlines, so callers do not spell them out by hand. */
 export const SPAWN_TIMEOUT = {
@@ -301,6 +302,9 @@ export async function runBounded(
 ): Promise<BoundedResult> {
   let proc: BoundedProcess;
   try {
+    // A call that reaches GitHub (`gh`, a git push/fetch to a network remote, so every `runGit` of
+    // that kind) waits its turn in the server's one queue BEFORE its deadline starts: github-gate.ts.
+    await awaitGithubTurn(argv, opts.cwd);
     proc = spawnBounded(argv, { ...opts, stdin: opts.stdinData === undefined ? "ignore" : "pipe" });
   } catch (e) {
     return { stdout: "", stderr: "", exitCode: null, timedOut: false, spawnFailed: true, spawnError: e instanceof Error ? e.message : String(e) };
