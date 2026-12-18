@@ -1,7 +1,7 @@
 /**
  * The gates row reads the three static-check steps from the pull-request CI.
  * @covers KANBAN-84
- * @covers KANBAN-143
+ * @covers KANBAN-159
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

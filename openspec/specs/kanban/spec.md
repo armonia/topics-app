@@ -6522,7 +6522,7 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`.
 
-### Requirement: KANBAN-143 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
+### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
 
 La riga `gates` della consegna legge tre passi fissi del job `gates` di `ci.yml`
 (typecheck, lint, static guard rails). Un passo fuori da quella lista, come il
