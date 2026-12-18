@@ -1274,6 +1274,17 @@ describe("blocked-by dependency", () => {
     expect(s.claim({ taskId: b.id, cap: 5, maxAttempts: 3 })).not.toBeNull();
   });
 
+  test("a blocker in review whose delivery is already on main unblocks its dependent; one not integrated keeps it blocked", () => {
+    const a = s.create({ projectId: PID, text: "blocker", status: "review" });
+    const b = s.create({ projectId: PID, text: "dependent", blockedByTaskId: a.id, status: "todo" });
+    db.prepare("UPDATE tasks SET delivery_commit = 'abc1234', landing_state = 'unlanded' WHERE id = ?").run(a.id);
+    expect(s.isDispatchBlocked(b.id)).toBe(true);
+    expect(s.claim({ taskId: b.id, cap: 5, maxAttempts: 3 })).toBeNull();
+    db.prepare("UPDATE tasks SET landing_state = 'landed' WHERE id = ?").run(a.id);
+    expect(s.isDispatchBlocked(b.id)).toBe(false);
+    expect(s.claim({ taskId: b.id, cap: 5, maxAttempts: 3 })).not.toBeNull();
+  });
+
   test("an archived blocker does not block, but archiving a LIVE blocker is rejected first", () => {
     const a = s.create({ projectId: PID, text: "blocker" });
     const b = s.create({ projectId: PID, text: "dependent", blockedByTaskId: a.id });
