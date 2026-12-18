@@ -3,7 +3,8 @@
 # 06/12: disco al 98% (8 GB liberi su 301). Il bacino era offload: 188 copie private <repo>_r<pid> da ~1 GB che
 # nessuno toglieva (cura alla fonte in ~/bin/offload-hetzner del Mac: la copia privata si toglie a fine giro).
 # Qui la rete per tutti i bacini del nodo, misurati uno per uno:
-#   sempre      copie offload private ferme da 3 ore, copie condivise e anteprime devremote ferme da 7 giorni,
+#   sempre      (mai una copia offload col file di vita del giro fresco, w/.vivi)
+#               copie offload private ferme da 3 ore, copie condivise e anteprime devremote ferme da 7 giorni,
 #               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
 #               copie offload e anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, cache dei runner fermi
@@ -13,13 +14,13 @@
 # Scrive lo stato in $STATE (lo legge il maintainer del Mac via ssh) ed esce 1 se dopo la pulizia resta sotto THRESHOLD:
 # quello e' il rosso, il guardiano da solo non basta.
 # Prove: NODE_DISK_FREE_PCT finge la percentuale libera, NODE_DISK_DRY=1 elenca senza cancellare,
-# NODE_DISK_STATE sposta lo stato. Ricetta: deploy/permanent-node/install-node-disk-guard.sh.
+# NODE_DISK_STATE sposta lo stato, NODE_DISK_OFFLOAD la cartella di offload (test-node-disk-guard-alive.sh). Ricetta: deploy/permanent-node/install-node-disk-guard.sh.
 set -u
 THRESHOLD=${NODE_DISK_SOGLIA:-25}
 TARGET=${NODE_DISK_OBIETTIVO:-40}
 STATE=${NODE_DISK_STATE:-/var/lib/node-disk-guard/state.json}
 DRY=${NODE_DISK_DRY:-}
-OFF=/srv/offload
+OFF=${NODE_DISK_OFFLOAD:-/srv/offload}
 mkdir -p "$(dirname "$STATE")"
 log() { echo "$*"; }
 
@@ -48,8 +49,14 @@ user_idle() { ! ps -u "$(stat -c %U "$1")" -o args= 2>/dev/null | grep -vqE 'Run
 runner_idle() { ! pgrep -f "^$1/bin/Runner.Worker" >/dev/null 2>&1 && ! pgrep -f "$1/bin.*/Runner.Worker" >/dev/null 2>&1; }
 ok_now() { [ -z "$DRY" ] && [ -z "${NODE_DISK_FREE_PCT:-}" ] && [ "$(free_pct)" -ge "$TARGET" ]; }
 
+# Copia con un giro vivo (10/12): offload-hetzner sul Mac scrive w/.vivi/<copia> ("Mac pid ora") e lo tocca ogni 2 minuti
+# finche' il giro c'e'. La data della cartella non basta: rsync -a le rimette quella del Mac (giorni fa) e un giro lungo
+# puo' non scriverci; il file di vita fresco da meno di ALIVE_MIN minuti (120) dice che la copia e' in uso.
+ALIVE_MIN=${NODE_DISK_ALIVE_MIN:-120}
+alive() { [ -n "$(find "$OFF/w/.vivi/${1##*/}" -maxdepth 0 -mmin -"$ALIVE_MIN" 2>/dev/null)" ]; }
 offload_copies() {  # giorni per le condivise
   for d in "$OFF"/w/*/; do d=${d%/}; [ -d "$d" ] || continue
+    alive "$d" && continue
     case "$d" in
       *_r[0-9]*) idle_min "$d" 180 && drop offload-private "$d" ;;
       *) [ -z "$(find "$d/.offload-manifest" -mtime -"$1" 2>/dev/null)" ] && idle_min "$d" 180 && drop offload-copie "$d" ;;
