@@ -24,12 +24,17 @@
 # list was just read by the placement), and ci.yml keeps the placement's label when this step
 # fails or times out.
 #
-# Env: GH_TOKEN (runners: repository admin), GITHUB_REPOSITORY.
+# The merge lane (18/12/2026): MERGE_POOL is reserved to merge groups (scripts/light-placement.sh), so a BUSY runner of
+# it holds only merge group jobs, a short queue of the work main waits for: online counts as open there, busy or not.
+# Paused (offline) still counts as closed, as for every other label.
+#
+# Env: GH_TOKEN (runners: repository admin), GITHUB_REPOSITORY, MERGE_POOL (permanent-merge; empty: no merge lane).
 # Knobs: LANE_WAIT_S (90), POLL_S (10).
 set -uo pipefail
 
 LANE_WAIT_S=${LANE_WAIT_S:-90}
 POLL_S=${POLL_S:-10}
+MERGE_POOL=${MERGE_POOL-permanent-merge}
 
 gh_api() {  # <method> <path in this repo>: the GitHub REST API, overridden by the test
   curl -fsS -X "$1" -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
@@ -40,10 +45,12 @@ pause() { sleep "$1"; }
 
 # 0 open (a runner with the label is online and idle), 1 closed, 2 unknown (API error).
 lane_state() {  # <label>
-  local all
+  local all reserved=false
   all=$(gh_api GET "/actions/runners?per_page=100") || return 2
   jq -e '.runners | type == "array"' <<<"$all" >/dev/null 2>&1 || return 2
-  jq -e --arg l "$1" 'any(.runners[]; .status == "online" and (.busy | not) and any(.labels[]; .name == $l))' \
+  [ -n "$MERGE_POOL" ] && [ "$1" = "$MERGE_POOL" ] && reserved=true
+  jq -e --arg l "$1" --argjson reserved "$reserved" \
+    'any(.runners[]; .status == "online" and ($reserved or (.busy | not)) and any(.labels[]; .name == $l))' \
     <<<"$all" >/dev/null 2>&1 && return 0
   return 1
 }
@@ -56,7 +63,7 @@ main() {
   while :; do
     lane_state "$label"; st=$?
     case $st in
-      0) echo "light lane: $label open (a runner is online and idle)" >&2; echo "$label"; return 0 ;;
+      0) echo "light lane: $label open (a runner is online and idle, or online in the merge lane)" >&2; echo "$label"; return 0 ;;
       2) echo "light lane: runners unreadable, $label kept" >&2; echo "$label"; return 0 ;;
     esac
     [ $(( $(now) - t0 )) -lt "$LANE_WAIT_S" ] || break

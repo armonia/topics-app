@@ -41,6 +41,14 @@ N_LIGHT=${N_LIGHT:-2}
 # Governed runners 1..N_GOVERNED_LIGHT also carry permanent-light (GATE-38); the rest stay for the pn-* bookings only,
 # so a light job can never leave the merge queue without a free runner to book.
 N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
+# The merge lane (18/12/2026): light runners l1..lN_MERGE_LIGHT carry MERGE_LABEL INSTEAD of permanent-light, so a merge
+# group never queues its light jobs behind pull requests (scripts/light-placement.sh, header of `light-placement` in
+# ci.yml). MERGE_LABEL must match vars.MERGE_LIGHT_LABEL (default permanent-merge). 0 = no merge lane.
+# A runner already registered keeps its labels: move one by hand through the REST API, no restart, no job touched:
+#   gh api -X POST repos/armonia/topics-app/actions/runners/<id>/labels -f 'labels[]=permanent-merge'
+#   gh api -X DELETE repos/armonia/topics-app/actions/runners/<id>/labels/permanent-light
+N_MERGE_LIGHT=${N_MERGE_LIGHT:-1}
+MERGE_LABEL=${MERGE_LABEL:-permanent-merge}
 URL=${URL:-https://github.com/armonia/topics-app}
 PW_VERSION=${PW_VERSION:-1.59.1}
 export DEBIAN_FRONTEND=noninteractive
@@ -242,7 +250,8 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
       # Every heavy runner carries it, not only 0: on 10/12 five release PRs queued ~45 min
       # behind node-0 alone while runners 1-4 sat idle (unit, gates and check run one at a time).
       0) l=permanent-prep,permanent-release ;;
-      l*) l=permanent-light ;;
+      l*) l=permanent-light
+          [ "${i#l}" -le "$N_MERGE_LIGHT" ] && l=$MERGE_LABEL ;;
       # permanent-overflow: light jobs when the hosted cap is full (scripts/light-placement.sh,
       # 10/12). Only 1..N: they are governed (in CI_MAX_JOBS, paused by ci-governor), node-0 is not.
       # Runners registered before carry no such label: node-pool permanent-ci adds it through the
