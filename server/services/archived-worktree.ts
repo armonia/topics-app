@@ -7,7 +7,7 @@ import { listRepoWorktrees, pathKey, worktreeAdminDir } from "./worktree-owner";
 type ArchiveContext = Pick<AppContext, "db" | "worktreeStore" | "worktreeManager">;
 
 const removing = new Set<string>();
-const restoring = makeSerialQueue();
+const restoreQueue = makeSerialQueue();
 
 export const ARCHIVED_WORKTREE_ERROR_CODE = "archived_worktree_unavailable";
 
@@ -27,7 +27,7 @@ export function beginArchivedWorktreeRemoval(
 
 /** Rehydrate the same row and checkout before any caller makes the chat active. */
 export function restoreArchivedWorktree(ctx: ArchiveContext, id: string): Promise<void> {
-  return restoring.enqueue(id, async () => {
+  return restoreQueue.enqueue(id, async () => {
     const row = ctx.worktreeStore.get(id);
     if (!row?.archivedCheckoutRef) return;
     if (removing.has(id)) throw new Error("Worktree cleanup is in progress. Try reopening the chat again.");
