@@ -4,14 +4,14 @@ import { billedHours, cloudInit, createServer, decide, listServers, mergeQueue, 
 const now = Date.UTC(2026, 11, 18, 12, 0, 0);
 const cfg = { thresholdMin: 45, budget: 10, hourlyPrice: 10 / 190 };
 const q = (minAgo: number) => [{ enqueuedAt: new Date(now - minAgo * 60_000).toISOString() }];
-const srv = (id = 1): HServer => ({ id, name: "x", created: "", status: "running", labels: { [SERVER_LABEL]: "1" } });
+const mkServer = (id = 1): HServer => ({ id, name: "x", created: "", status: "running", labels: { [SERVER_LABEL]: "1" } });
 const empty = { servers: [] };
 
 describe("decide", () => {
   test("wait under 45 min: nothing", () => expect(decide({ queue: q(44), servers: [], ledger: empty, now, cfg }).kind).toBe("none"));
   test("wait over 45 min: create", () => expect(decide({ queue: q(46), servers: [], ledger: empty, now, cfg }).kind).toBe("create"));
-  test("empty queue deletes the server", () => expect(decide({ queue: [], servers: [srv(7)], ledger: empty, now, cfg })).toEqual({ kind: "delete", id: 7 }));
-  test("no second server", () => expect(decide({ queue: q(120), servers: [srv()], ledger: empty, now, cfg }).kind).toBe("none"));
+  test("empty queue deletes the server", () => expect(decide({ queue: [], servers: [mkServer(7)], ledger: empty, now, cfg })).toEqual({ kind: "delete", id: 7 }));
+  test("no second server", () => expect(decide({ queue: q(120), servers: [mkServer()], ledger: empty, now, cfg }).kind).toBe("none"));
   test("budget reached: no create", () => {
     const ledger = { servers: [{ id: 1, start: Date.UTC(2026, 11, 1), end: Date.UTC(2026, 11, 1) + 190 * 3_600_000 }] };
     expect(decide({ queue: q(120), servers: [], ledger, now, cfg })).toEqual({ kind: "none", reason: "monthly budget reached" });
