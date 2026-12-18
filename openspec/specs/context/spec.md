@@ -617,3 +617,20 @@ rileggono solo i file cambiati (data o dimensione) e si scartano quelli spariti.
 #### Scenario: aggiornamento incrementale
 - **GIVEN** un indice già costruito e una scheda modificata
 - **THEN** solo quella scheda SHALL essere riletta
+
+### Requirement: CTX-EDIT-01 — Il runtime nativo fa pulire i vecchi tool_result all'API
+
+Il runtime nativo SHALL chiedere all'API il context editing `clear_tool_uses` con una soglia sotto quella della compattazione locale, così il prefisso della richiesta resta stabile e la cache del prompt sopravvive; la compattazione locale resta il ripiego.
+
+#### Scenario: La richiesta porta la pulizia lato API
+
+- **GIVEN** una conversazione sul runtime nativo
+- **WHEN** viene costruita la richiesta di un giro
+- **THEN** il corpo contiene `context_management` con `clear_tool_uses` e l'header beta lo autorizza
+- **AND** la soglia scatta prima della compattazione locale
+
+#### Scenario: Il prefisso non cambia quando la storia cresce
+
+- **GIVEN** una storia già inviata
+- **WHEN** si aggiungono altri giri di tool e si ricostruisce la richiesta
+- **THEN** i messaggi precedenti, i tool e il system restano identici e la pulizia è la stessa

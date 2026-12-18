@@ -1,3 +1,6 @@
+/**
+ * @covers CTX-EDIT-01
+ */
 import { describe, expect, test } from "bun:test";
 import { buildRoundRequest } from "./agent-loop";
 import { betaHeader } from "./long-window";
