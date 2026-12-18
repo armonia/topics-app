@@ -85,6 +85,19 @@ jobs:
   # The repository is PUBLIC (hcloud has the full rule, below): self-hosted only for a
   # push to main or a pull request from this repository; a fork's pull request never
   # reaches a machine of ours, because this `if` is false and the label stays empty.
+  #
+  # MERGE LANE (18/12/2026): from 17:16 nothing reached main. Five merge groups had their light
+  # jobs queued on `permanent-light` since 17:12Z behind 33 pull_request runs (oldest 14:50Z):
+  # its 4 runners were all busy and GitHub serves a label's jobs in arrival order, so the merge
+  # group, the only run that brings work to main, came last. So a merge group asks for a label
+  # reserved to it, `vars.MERGE_LIGHT_LABEL` (default `permanent-merge`), carried by runners that
+  # do not carry `permanent-light` (deploy/permanent-node/ci-runners.sh, N_MERGE_LIGHT): every
+  # light job below reads it through `needs.light-placement.outputs.label`, which is that label
+  # on merge_group whenever one of its runners is online (busy or not: it only holds merge group
+  # jobs) and `permanent-light` (or GitHub, by the usual rule) on pull_request. No merge runner
+  # online: the usual rule, so a merge group never waits on a label nobody serves. The variable
+  # set to '-' turns the lane off. scripts/light-placement.merge-lane.test.ts evaluates the
+  # runs-on of every light job for both events.
   light-placement:
     name: light job placement
     # A release PR (label `rilascio`, read from the event payload) decides on node-0's
@@ -124,6 +137,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           # A pull request never takes the overflow runners main books (light-placement.sh).
           EVENT_NAME: ${{ github.event_name }}
+          # The merge lane (header above): '-' turns it off.
+          MERGE_POOL: ${{ vars.MERGE_LIGHT_LABEL != '-' && (vars.MERGE_LIGHT_LABEL || 'permanent-merge') || '' }}
         run: echo "label=$(bash .placement/scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
 
       # LIGHT LANE CHECK (card ba91c2b0, 17/12/2026): the decision above is made once, and a job's
@@ -141,6 +156,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           LABEL: ${{ steps.place.outputs.label }}
+          # A busy runner of the merge lane still counts as open (scripts/light-lane.sh).
+          MERGE_POOL: ${{ vars.MERGE_LIGHT_LABEL != '-' && (vars.MERGE_LIGHT_LABEL || 'permanent-merge') || '' }}
         run: echo "label=$(bash .placement/scripts/light-lane.sh "$LABEL")" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in
@@ -948,6 +965,7 @@ jobs:
           bash scripts/bot-push-main.queue.test.sh
           bash scripts/light-placement.test.sh
           bun test scripts/light-placement.jobs.test.ts
+          bun test scripts/light-placement.merge-lane.test.ts
           sh scripts/claude-hooks/worktree-hook.test.sh
           sh scripts/claude-hooks/post-hook.test.sh
           sh scripts/topics-worktree.test.sh
@@ -1707,6 +1725,13 @@ jobs:
       - name: Job per decisione del posto leggero (light-placement.jobs)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun test scripts/light-placement.jobs.test.ts
+
+      # The merge lane: every light job asks for the label reserved to merge groups on merge_group and
+      # for permanent-light on pull_request, through the real placement chain. The failure it guards:
+      # merge groups queued behind 33 pull request runs on the 4 busy light runners (18/12). Under 1 s.
+      - name: Corsia riservata ai gruppi di merge (light-placement.merge-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun test scripts/light-placement.merge-lane.test.ts
 
       # Where a worktree made outside Topics is born: the Claude Code
       # WorktreeCreate / WorktreeRemove hook and `topics-worktree`. The failures
