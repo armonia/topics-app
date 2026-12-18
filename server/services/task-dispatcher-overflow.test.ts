@@ -25,7 +25,7 @@
  * It lives in `task-dispatcher-overflow.harness.ts`: a new scenario goes in a
  * sibling test file that imports it, not here (check:bloat ceiling).
  *
- * @covers KANBAN-76
+ * @covers KANBAN-76 MACHINE-46
  */
 import { describe, it, expect } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -833,15 +833,12 @@ describe("overflow: senza un posto libero da nessuna parte la card resta sul Mac
 });
 
 describe("overflow: lo spazio sulle altre macchine", () => {
-  // @covers MACHINE-46
   it("un giro sposta al massimo OVERFLOW_MAX_PER_ROUND card per macchina, su tutte le macchine con posto", async () => {
     const h = harness();
-    const ids = ["c-1", "c-2", "c-3", "c-4", "c-5"];
-    for (const id of ids) h.seed(id);
+    const ids = ["c-1", "c-2", "c-3", "c-4", "c-5"]; ids.forEach((id) => h.seed(id));
     await settleTwoRounds(h);
     const on = (m: string) => ids.filter((id) => h.task(id).machineId === m).length;
-    expect(on(PC)).toBe(OVERFLOW_MAX_PER_ROUND);
-    expect(on(CLOUD)).toBe(OVERFLOW_MAX_PER_ROUND);
+    expect([on(PC), on(CLOUD)]).toEqual([OVERFLOW_MAX_PER_ROUND, OVERFLOW_MAX_PER_ROUND]);
     await h.tick();
     expect(ids.filter((id) => h.task(id).machineId !== null)).toHaveLength(5);
   });
