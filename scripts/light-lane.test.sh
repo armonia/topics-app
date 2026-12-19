@@ -85,5 +85,13 @@ ok "ci.yml lane step still needs a self-hosted label" "$(grep -c "place.outputs.
 ok "pull request, lane paused -> GitHub" "$(EVENT_NAME=pull_request lane "$tmp/paused.json" permanent-light)" ""
 ok "pull request, lane busy -> GitHub" "$(EVENT_NAME=pull_request lane "$tmp/busy.json" permanent-light)" ""
 ok "pull request, runner idle -> node label" "$(EVENT_NAME=pull_request lane "$tmp/open.json" permanent-overflow)" "permanent-overflow"
+# The merge lane (18/12/2026): reserved to merge groups, so a busy runner of it is open; paused is still closed.
+runners "$tmp/merge-busy.json" "online:true:permanent-merge" "online:true:permanent-light"
+runners "$tmp/merge-paused.json" "offline:false:permanent-merge" "online:true:permanent-light"
+ok "merge lane busy -> label kept, at once" "$(lane "$tmp/merge-busy.json" permanent-merge)/$(clock)" "permanent-merge/0"
+ok "merge lane paused past the threshold -> GitHub" "$(lane "$tmp/merge-paused.json" permanent-merge)" ""
+ok "busy still closed for any other label" "$(lane "$tmp/merge-busy.json" permanent-light)" ""
+ok "MERGE_POOL renames the lane" "$(MERGE_POOL=permanent-light lane "$tmp/merge-busy.json" permanent-light)" "permanent-light"
+ok "empty MERGE_POOL: busy merge runner closed" "$(MERGE_POOL= lane "$tmp/merge-busy.json" permanent-merge)" ""
 
 exit $fail
