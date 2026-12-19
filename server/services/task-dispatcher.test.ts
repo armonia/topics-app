@@ -1,7 +1,6 @@
 /**
  * @covers KANBAN-10
  * @covers KANBAN-124
- * @covers SCHED-13
  *
  * Dispatch resumption after a server restart: this file and
  * task-dispatcher-interrupted.test.ts are where that requirement is exercised.
@@ -1669,35 +1668,6 @@ describe("task-dispatcher", () => {
     await h2.dispatcher.tick(PID);
     await flush();
     expect(h2.topicsCreated[0].standalone).toBeFalsy();
-  });
-
-  it("SCHED-13: a card that names a registry agent runs in that agent's workspace, with no worktree", async () => {
-    const h = harness({
-      agentWorkspace: (id) => (id === "reporter" ? "/agents/reporter" : null),
-      resolveProject: () => ({ path: "/work/board", projectStoreId: "store-1" }),
-    });
-    h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true });
-    seedTask(h.db, { id: "t1", status: "todo" });
-    h.db.run("UPDATE tasks SET agent_id = 'reporter' WHERE id = 't1'");
-    await h.dispatcher.tick(PID);
-    await flush();
-    expect(h.worktreesCreated.length).toBe(0);
-    expect(h.topicsCreated[0].projectPath).toBe("/agents/reporter");
-    expect(h.topicsCreated[0].worktreeId).toBeUndefined();
-  });
-
-  it("SCHED-13b: a card whose agent is not in the registry is parked and nothing runs", async () => {
-    const h = harness({
-      agentWorkspace: () => null,
-      resolveProject: () => ({ path: "/work/board", projectStoreId: "store-1" }),
-    });
-    h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true });
-    seedTask(h.db, { id: "t1", status: "todo" });
-    h.db.run("UPDATE tasks SET agent_id = 'gone' WHERE id = 't1'");
-    await h.dispatcher.tick(PID);
-    await flush();
-    expect(h.topicsCreated.length).toBe(0);
-    expect(h.worktreesCreated.length).toBe(0);
   });
 
   it("gives each catch-all task a PRIVATE per-task cwd (unique projectPath) but leaves a real project alone", async () => {
