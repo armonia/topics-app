@@ -16,7 +16,7 @@ import { assessFirewall, hasGlobalIpv6, parseListenSockets, type FirewallVerdict
 import { zonedParts } from "./device-time-zone";
 import { compareVersions } from "../../shared/modelMergeKey";
 import { optionalHealthChecks } from "./machine-health-probes";
-import { DETAIL_MAX, clip, whyNoAnswer, type ProbeEnv, type RunResult, type Runner } from "./machine-probe-env";
+import { clip, whyNoAnswer, type ProbeEnv, type RunResult, type Runner } from "./machine-probe-env";
 import type { CheckMsg, AccessFacts, CheckKey, SecurityCheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
 
 export { clip, whyNoAnswer, type ProbeEnv, type RunResult, type Runner };
