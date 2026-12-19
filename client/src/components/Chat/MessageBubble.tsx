@@ -426,10 +426,13 @@ export const MessageBubble = memo(function MessageBubble({
           // clipping lives on the inner bubble div (which has its own
           // overflow-hidden + overflow-wrap), so wide code/links still wrap.
           //
+          // The assistant turn reserves a strip (pt-7) for the hover toolbar, so
+          // the toolbar sits inside the turn without covering its first row.
+          //
           // Only the user's own messages are boxed into a bubble, so only
           // they need the 85% cap to look like a bubble; assistant replies
           // have no card to constrain and get the full row width instead.
-          className={`relative flex flex-col min-w-0 ${msg.role === 'assistant' && messageHasView(msg.blocks, msg.toolCalls) ? 'w-full' : ''}`}
+          className={`relative flex flex-col min-w-0 ${msg.role === 'assistant' && !grouped ? 'pt-7' : ''} ${msg.role === 'assistant' && messageHasView(msg.blocks, msg.toolCalls) ? 'w-full' : ''}`}
           // Same cap on the phone. It used to be `calc(100vw - 5rem)` there,
           // from when the sidebar sat beside the chat on a phone: with the
           // sidebar now an overlay it only took 64px off every reply, and a
