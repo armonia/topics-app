@@ -75,6 +75,7 @@ import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGit
 import { slimBody, splitIncluded } from "./github-etag";
 export { slimBody, splitIncluded };
 import type { QueueMode } from "./merge-queue";
+import { redLogRows } from "./ci-fail-log";
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
 export const CI_E2E_DEADLINE_MS = 60 * 60_000;
@@ -463,16 +464,16 @@ export function ciSkipped(check: ReviewCheck, reason: string): CheckRun {
 }
 
 /** The CheckRun of a settled outcome (a pending one is not a row). */
-export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}): CheckRun {
+export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}, failRows: readonly string[] = []): CheckRun {
   if (outcome.kind === "notMeasured") return ciNotMeasured(check, outcome.reason, { ...ctx, ms, run: outcome.run });
   const unit = isUnitRow(check);
   const gates = isGatesRow(check);
   const genericJob = unit || gates || check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
   const label = unit ? "unit tests" : gates ? "typecheck, lint and static guard rails" : genericJob ? `job ${genericJob}` : "e2e";
-  const gateSteps = gates ? Object.values(GATES_STEPS).map((name) => {
-    const step = outcome.jobs.find((job) => job.name === GATES_JOB)?.steps?.find((candidate) => candidate.name === name);
-    return `${name} ${step?.conclusion ?? "without a conclusion"}`;
-  }) : [];
+  const gateSteps = gates ? [
+    ...Object.values(GATES_STEPS).map((name) => `${name} ${outcome.jobs[0]?.steps?.find((candidate) => candidate.name === name)?.conclusion ?? "without a conclusion"}`),
+    ...(outcome.jobs[0]?.steps ?? []).filter((extra) => extra.conclusion === "failure" && !(Object.values(GATES_STEPS) as string[]).includes(extra.name)).map((extra) => `${extra.name} failure`), // a red step outside GATES_STEPS, e.g. a spec-flow check
+  ] : [];
   const jobList = unit
     ? `step "${UNIT_STEP}" of job ${UNIT_JOB}: ${outcome.kind === "pass" ? "success" : "failure"}`
     : gates
@@ -500,6 +501,7 @@ export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { ki
       ...contextLines(outcome.run, ctx),
       jobList,
       ...failureDetails,
+      ...failRows,
     ].join("\n"),
   };
 }
@@ -562,6 +564,7 @@ export interface GithubPort {
   cancelRun(repo: string, runId: number): Promise<Got<void>>;
   /** Many cancellations as ONE bulk operation (github-gate.ts: paced, or sent from a node); one answer per id. */
   cancelRuns?(repo: string, runIds: readonly number[]): Promise<Array<Got<void>>>;
+  failedLog?(repo: string, jobId: number): Promise<Got<string>>;
 }
 
 export type PullRequestRef = { number: number; url: string; /** The commit the pull request currently points at, when the lookup asked for it. */ headRefOid?: string; /** The tip of the base branch the pull request is measured against, when the lookup asked for it. */ baseRefOid?: string };
@@ -816,6 +819,7 @@ export function githubPort(): GithubPort {
     cancelRun: (repo, runId) => call(["gh", "run", "cancel", String(runId), "--repo", repo], process.cwd(), () => undefined),
     cancelRuns: async (repo, runIds) => (await cancelRunsInBulk(repo, runIds, process.cwd(), spawnCapped))
       .map((r): Got<void> => (r.code === 0 ? { ok: true, value: undefined } : failed(r.argv, r))),
+    failedLog: (repo, jobId) => call(["gh", "api", `repos/${repo}/actions/jobs/${jobId}/logs`], process.cwd(), (o) => o),
   };
 }
 
@@ -1109,7 +1113,8 @@ export async function awaitCiEvidence(
           noRun ||= !outcome.run;
           continue;
         }
-        settled.set(check, ciCheckRun(check, deadEnd(check, outcome), elapsed(), ctx));
+        const verdict = deadEnd(check, outcome);
+        settled.set(check, ciCheckRun(check, verdict, elapsed(), ctx, isUnitRow(check) ? await redLogRows(port, repo.value, verdict) : []));
       }
       // ONE RED ENDS THE ROUND, like the local commands (`review-checks.ts`:
       // sequential, stop at the first red). An actionable red used to be
