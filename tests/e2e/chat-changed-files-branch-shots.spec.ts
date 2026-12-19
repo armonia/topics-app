@@ -108,7 +108,7 @@ test.describe("the strip of a chat on a worktree", () => {
       await page.screenshot({ path: testInfo.outputPath(`strip-branch-${name}-open.png`) });
       // Opening a file from the list makes it a tab: shot taken after the click.
       await page.evaluate((p) => window.dispatchEvent(new CustomEvent("open-file", { detail: { path: p } })), `${wt.absPath}/b.txt`);
-      await page.waitForTimeout(800);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       await page.screenshot({ path: testInfo.outputPath(`strip-branch-${name}-file-tab.png`) });
     }
   });
