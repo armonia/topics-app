@@ -2,6 +2,7 @@
  * Proof that a delivery is already on main (ancestor of main, or a merged pull
  * request): the card closes without measuring the bar again (1178675b, 9bffca9a).
  */
+import { alreadyOnMainNote } from "../../shared/person-copy";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import type { TaskService } from "../services/tasks";
 import type { TasksRouterOpts } from "./tasks-opts";
@@ -39,7 +40,7 @@ export async function settleIfAlreadyLanded(
     try { await opts?.stampLanding?.(taskId, "landed"); } catch { /* the landing badge is best-effort */ }
     svc.addComment({
       taskId, author: "system", kind: "service",
-      content: `Già su main: \`${proof.slice(0, 8)}\` lo prova. Chiusa senza rimisurare la barra.`,
+      content: alreadyOnMainNote(),
     });
     const closed = svc.settleLanded({ taskId, by: "system", reason: `landed: already on main (${proof})` });
     const fresh = svc.get(taskId, { projectId })?.task;
