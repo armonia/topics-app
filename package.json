@@ -91,6 +91,7 @@
     "check:spec-coverage": "bun run scripts/check-spec-coverage.ts",
     "check:untraced-tests": "bun run scripts/check-untraced-tests.ts",
     "gates:fast": "bun run check:untraced-tests && bun run check:sleeps && bun run check:bloat && bun run check:dup && bun run check:comment-language && bun run check:safe-area-source && bun run check:migrations && bun test tests/unit/git-env-nei-test.test.ts && bun run check:primary-role",
+    "gates:deliver": "bun run gates:fast && bun run typecheck && bun run check:identifier-language && bun run check:spec-coverage && bun run check:deadcode-blindspots && bun run build:landing && bun run check:demo landing/public && node_modules/.bin/spec-flow check-work-ref --base origin/main",
     "obscura:check": "bun run scripts/obscura-track.ts check",
     "obscura:status": "bun run scripts/obscura-track.ts status",
     "obscura:build": "bun run scripts/obscura-track.ts build",

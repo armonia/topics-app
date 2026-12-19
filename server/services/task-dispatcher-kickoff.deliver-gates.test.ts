@@ -1,0 +1,54 @@
+/**
+ * The agent runs the whole pre-delivery gate before review, not only the fast one:
+ * the CI `gates` job went red on typecheck, dead code, demo and work-ref after a
+ * delivery that had passed `gates:fast` alone.
+ *
+ * @covers KANBAN-59
+ */
+import { describe, test, expect } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createTaskService } from "./tasks";
+import { freshDb, PID } from "./tasks-test-db";
+import { createKickoff } from "./task-dispatcher-kickoff";
+import type { DispatcherCtx } from "./task-dispatcher-context";
+
+function kickoff() {
+  const db = freshDb();
+  db.run(
+    "INSERT INTO tasks (id, project_id, text, description, status, created_at, updated_at) VALUES ('t1', ?, 'Card title', 'Card description', 'todo', 'x', 'x')",
+    [PID],
+  );
+  const svc = createTaskService(db);
+  const k = createKickoff({ core: { deps: { svc } } } as unknown as DispatcherCtx);
+  return k.buildKickoff(svc.get("t1")!.task);
+}
+
+describe("kickoff names the pre-delivery gate", () => {
+  test("asks for gates:deliver and the command with its exit code, not gates:fast alone", () => {
+    const text = kickoff();
+    expect(text).toContain("bun run gates:deliver");
+    expect(text).not.toContain("(here `bun run gates:fast`)");
+    expect(text).toContain("PASTE the command and its exit code");
+  });
+
+  test("the gates:deliver script runs gates:fast and every check the CI would catch", () => {
+    const pkg = JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8"));
+    const cmd: string = pkg.scripts["gates:deliver"];
+    expect(typeof cmd).toBe("string");
+    for (const part of [
+      "gates:fast",
+      "typecheck",
+      "check:identifier-language",
+      "check:spec-coverage",
+      "check:deadcode-blindspots",
+      "check:demo",
+      "spec-flow check-work-ref",
+    ]) {
+      expect(cmd).toContain(part);
+    }
+    // `&&` chain: any red check makes the whole script exit non-zero.
+    expect(cmd).not.toContain(";");
+    expect(cmd).not.toContain("||");
+  });
+});
