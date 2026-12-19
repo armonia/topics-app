@@ -17,6 +17,7 @@ import { probeResumeGit } from "../services/task-dispatcher-carryover";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
 import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
+import { nodeWorktreeFreeGb } from "../services/worktree-root";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
 import { resolveAppDataDir } from "../lib/data-dir";
 import { loadCardPeaksFile, cardLiveTreeGB, cardMemPeakGB, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
@@ -36,7 +37,8 @@ import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/
 import { commandWakeState, stopCardCommandProcesses } from "../routes/processes";
 import { subagentWakeOwed } from "../lib/subagent-runtime";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
-import { resolveAgentRuntime } from "../services/app-settings";
+import { resolveAgentRuntime, resolveMacMemoryGateThresholds } from "../services/app-settings";
+import { createSwapHistory, macMemoryPressureFromSamples, macMemoryPressureVerdict, stagedMacMemoryPressureReading } from "../services/mac-memory-pressure-gate";
 import { totalmem as osTotalmem } from "node:os";
 import { readDelegatedNodeToken } from "../services/node-client";
 import { appendDelegatedRunAudit, delegatedPolicyForTask } from "../lib/delegated-agent-start";
@@ -51,6 +53,7 @@ import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
 import { workRefRefusalForBranch } from "../services/work-ref-gate";
+import { conflictRefusalForBranch } from "../services/delivery-conflict-gate";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -72,6 +75,22 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
   // The measured card peaks survive a restart: without this the gate prices from the list again after every boot.
   loadCardPeaksFile(join(resolveAppDataDir(), "card-memory-peaks.json"));
   const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
+  // THE macOS PRESSURE GATE on the memory signal's newest sample: swap growing,
+  // compressor with free pages short, or the kernel's level close admissions even
+  // when the available-GB floor reads room (18/12/2026: 110 MB free, 8.5 GB
+  // compressed, swap 4.7/6 GB, cards still starting). The swap growth reads its
+  // own hour of history, the signal keeps 180 s. Thresholds re-read each call,
+  // like the runtime: a change in the settings applies at the next tick. Off
+  // macOS it never closes.
+  const swapHistory = createSwapHistory();
+  const macMemoryPressure = () => {
+    // A test server can stage the reading (`routes/e2e.ts`); the verdict stays the real one.
+    const staged = stagedMacMemoryPressureReading();
+    if (staged) return macMemoryPressureVerdict(staged, resolveMacMemoryGateThresholds());
+    return macMemoryPressureFromSamples(
+      memSignal.samples(), Date.now(), process.platform, osTotalmem(), resolveMacMemoryGateThresholds(), swapHistory,
+    );
+  };
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
   persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));
   // An empty run's block survives the restart, so the second identical one still becomes a question.
@@ -111,13 +130,17 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     workRefBeforeReview: async (taskId, branch) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       const repo = projectId ? projectPathForNode(projectId) : null;
-      return repo ? workRefRefusalForBranch(repo, branch) : null;
+      if (!repo) return null;
+      return (await workRefRefusalForBranch(repo, branch)) ?? (await conflictRefusalForBranch(repo, branch));
     },
     measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
     saveNodeMedia,
     uncommittedInWorktree: (taskId) =>
       late.sondaLavoroNonCommittato ? late.sondaLavoroNonCommittato(taskId) : Promise.resolve(null),
+    // Not ready yet = unmeasurable: the held resume stays here.
+    liveWorktree: (taskId) =>
+      late.probeLiveWorktree ? late.probeLiveWorktree(taskId) : Promise.resolve({ dirty: null, branch: null }),
     svc: dispatcherSvc,
     delegatedPolicyForTask: (taskId) => delegatedPolicyForTask(ctx.db, taskId, Date.now(), ctx.machineStore.upsertLocal().id),
     isDelegatedTask: (taskId) => {
@@ -360,8 +383,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // turns in flight, and whether any of our work is on the machine.
     resourceBlock: createDispatchResourceBlockFromInputs({
       worktreesPath: () => ctx.worktreeManager.worktreesDir(),
+      // The fullest volume among the node's worktree roots, not a bare statfs of the current root
+      // (null while that folder does not exist yet): the same figure the heartbeat reports.
+      readFreeGB: () => nodeWorktreeFreeGb(ctx),
       inputs: dispatchMemoryInputs,
       memoryOwners: () => memoryOwners.latest(),
+      memoryPressure: macMemoryPressure,
     }),
     // Il ramo di una card nasce da MAIN, non dall'HEAD del checkout condiviso, e
     // da qui in poi la stessa nascita la usa anche un sotto-agente isolato
@@ -621,6 +648,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     worktreesPath: () => ctx.worktreeManager.worktreesDir(),
     inputs: dispatchMemoryInputs,
     memoryOwners: () => memoryOwners.latest(),
+    memoryPressure: macMemoryPressure,
   });
   late.resourceBlock = () => chatPreviewFloor({ cardGB: AGENT_COST_FLOOR_MEM_GB, reservedGB: 0, reservedCards: 0, spendingHere: false, ourWorkRunning: true }).reason;
 

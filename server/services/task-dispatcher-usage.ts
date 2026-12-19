@@ -145,12 +145,7 @@ export function createUsageLedger(ctx: DispatcherCtx) {
    */
   function framingSnapshot(taskId: string): FrameMark | null {
     try {
-      const row = deps.svc.get(taskId);
-      if (!row) return null;
-      const words = (row.comments ?? []).filter(
-        (c) => c.author !== "system" && (c.kind ?? "comment") === "comment",
-      ).length;
-      return { text: row.task.text, priorityAuto: row.task.priorityAuto, marks: words + (row.children ?? []).length };
+      return deps.svc.framingMark(taskId);
     } catch { return null; }
   }
 

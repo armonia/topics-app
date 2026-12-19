@@ -147,7 +147,7 @@ export function buildAnnouncement(fact: AnnounceFact): Announcement | null {
       // `options=["Landa su main"]`, wrapped in that very fence.
       const question = readQuestion(fact.question);
       const asksHuman = fact.isAsk ?? questionAsksHuman(question);
-      const title = asksHuman ? "L'agent ti sta chiedendo una cosa" : "Task pronto per la review";
+      const title = asksHuman ? "L'agente ti sta chiedendo una cosa" : "Task pronto per la review";
       const body = question?.text || fact.taskTitle || "Un task è pronto per la review";
       const push = withActions({ title, body, tag: `task-review-${fact.taskId || "new"}`, url: taskUrl(fact.taskId) },
         { kind: "review-ready", question }, fact.projectId, fact.taskId);
@@ -199,7 +199,7 @@ export function buildAnnouncement(fact: AnnounceFact): Announcement | null {
       const asked = (fact.prompt ?? "").trim();
       const prompt = asked && fact.reason === "permission" && !fact.terminalId ? `Permesso: ${asked}` : asked;
       if (fact.taskId) {
-        const title = "L'agent ti sta chiedendo una cosa";
+        const title = "L'agente ti sta chiedendo una cosa";
         const body = prompt ? prompt.slice(0, 120) : fact.name || "Un agente aspetta una tua risposta";
         return { push: { title, body, tag: `task-wait-${fact.taskId}`, url: taskUrl(fact.taskId) }, record: record("session", title, body, fact.subject, `task-wait:${fact.taskId}`, { kind: "task", id: fact.taskId }) };
       }

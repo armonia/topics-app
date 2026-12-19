@@ -37,6 +37,8 @@ set -euo pipefail
 : "${REG_TOKEN:?registration token}"
 pending=0
 N=${N:-4}
+# Runner names. A server that is not the permanent node MUST set its own prefix: --replace takes over a registration with the same name.
+RUNNER_PREFIX=${RUNNER_PREFIX:-topics-permanent-node}
 N_LIGHT=${N_LIGHT:-2}
 # Governed runners 1..N_GOVERNED_LIGHT also carry permanent-light (GATE-38); the rest stay for the pn-* bookings only,
 # so a light job can never leave the merge queue without a free runner to book.
@@ -135,6 +137,8 @@ EOS
 # for ~3 minutes under global OOM, with ci.slice at 22G/26G).
 mkdir -p /etc/systemd/system/system.slice.d /etc/systemd/system/topics.service.d
 printf '[Slice]\nMemoryMin=2G\n' > /etc/systemd/system/system.slice.d/riserva.conf
+# CI_ONLY=1: a server with no Topics node (the on-demand CI server): no topics.service drop-ins.
+if [ -z "${CI_ONLY:-}" ]; then
 printf '[Service]\nMemoryMin=4G\nOOMScoreAdjust=-500\n' > /etc/systemd/system/topics.service.d/riserva.conf
 mkdir -p /etc/systemd/system/topics.service.d
 printf '[Service]\nCPUWeight=100\n' > /etc/systemd/system/topics.service.d/precedenza.conf
@@ -152,6 +156,7 @@ install -m 644 /root/topics-lossless.conf /etc/systemd/system/topics.service.d/l
 # Its agent browser and its previews below 3342 too: privileged ports the runners can
 # neither take nor reach. The e2e servers keep CDP 199xx and previews 3400-3450.
 printf '[Service]\nEnvironment=TOPICS_CDP_PORT=3302\nEnvironment=TOPICS_PREVIEW_PORTS=3303-3340\n' > /etc/systemd/system/topics.service.d/porte-nodo.conf
+fi
 
 # Kills what the job left behind: every process of this runner's cgroup that is not
 # an ancestor of this hook (run.sh, Runner.Listener, Runner.Worker).
@@ -223,8 +228,8 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
   mkdir -p "/srv/rh-$i" "/srv/runner-$i"
   chown "$u:ci" "/srv/rh-$i" "/srv/runner-$i"; chmod 700 "/srv/rh-$i" "/srv/runner-$i"
   case "$i" in
-    l*) name="topics-permanent-node-light-${i#l}" ;;
-    *) name="topics-permanent-node-$i" ;;
+    l*) name="$RUNNER_PREFIX-light-${i#l}" ;;
+    *) name="$RUNNER_PREFIX-$i" ;;
   esac
   # A runner registered under another name (the server had an Italian name until 12/11):
   # GitHub cannot rename a runner, so the old registration goes and a new one comes.
@@ -282,7 +287,7 @@ systemctl enable ci-governor.service >/dev/null
 systemctl restart ci-governor.service
 systemctl restart ci-firewall.service  # a re-run must apply the rules it just wrote
 # Same value as precedenza.conf: a runtime property outranks every drop-in, so it must never disagree.
-systemctl set-property --runtime topics.service CPUWeight=100 2>/dev/null || true
+[ -n "${CI_ONLY:-}" ] || systemctl set-property --runtime topics.service CPUWeight=100 2>/dev/null || true
 # A unit changed by a re-run of this script takes effect on restart: only idle runners,
 # a busy one would lose its job (the next re-run catches it).
 for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
@@ -295,7 +300,7 @@ done
 # would: probing 3333 itself says nothing, the node already holds it (EADDRINUSE).
 echo 'net.ipv4.ip_unprivileged_port_start=3342' > /etc/sysctl.d/60-ci-ports.conf
 sysctl -q -p /etc/sysctl.d/60-ci-ports.conf
-printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n' > /etc/systemd/system/topics.service.d/porte.conf
+[ -n "${CI_ONLY:-}" ] || printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n' > /etc/systemd/system/topics.service.d/porte.conf
 systemctl daemon-reload
 if runuser -u ci1 -- python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 3340))' 2>/dev/null; then
   echo "un runner può prendere le porte del nodo Topics: fermo" >&2; exit 1

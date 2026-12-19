@@ -23,6 +23,13 @@ import {
   setGoalLoop,
 } from "../services/goals";
 import {
+  askOpenQuestion,
+  closeOpenQuestion,
+  listAllOpenQuestions,
+  listOpenQuestions,
+  normalizeOptions,
+} from "../services/open-questions";
+import {
   isGlobalOrchestratorSession,
   isGlobalOrchestratorTopic,
 } from "../services/global-orchestrator-session";
@@ -65,12 +72,59 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
     broadcast({ type: "goal:updated", topicId, goal: getActiveGoal(db, topicId) });
   }
 
+  function announceQuestions(topicId: string): void {
+    broadcast({ type: "open-questions:updated", topicId, questions: listOpenQuestions(db, topicId) });
+  }
+
   return async function goalsRouter(
     req: Request,
     _url: URL,
     pathname: string,
     method: string,
   ): Promise<Response | null> {
+    // Open questions: a question pinned above the chat that holds no turn.
+    // GET /api/topics/:id/open-questions lists them; the person answers one with
+    // POST .../:qid/answer (the client also sends the answer as a chat message,
+    // which is what reaches the agent); the agent asks and withdraws by session key.
+    {
+      if (pathname === "/api/open-questions" && method === "GET") {
+        return json({ questions: listAllOpenQuestions(db) });
+      }
+      const listParams = matchRoute(pathname, "/api/topics/:id/open-questions");
+      if (listParams && method === "GET") {
+        return json({ questions: listOpenQuestions(db, listParams.id) });
+      }
+      const answerParams = matchRoute(pathname, "/api/topics/:id/open-questions/:qid/answer");
+      if (answerParams && method === "POST") {
+        const closed = closeOpenQuestion(db, answerParams.id, answerParams.qid, "answered");
+        if (!closed) return errorResponse(404, "no such open question");
+        announceQuestions(answerParams.id);
+        return json({ ok: true });
+      }
+      const sessionParams = matchRoute(pathname, "/api/sessions/:sessionKey/open-questions");
+      const sessionItemParams = matchRoute(pathname, "/api/sessions/:sessionKey/open-questions/:qid");
+      const sessionKeyParam = sessionParams?.sessionKey ?? sessionItemParams?.sessionKey;
+      if (sessionKeyParam && ((sessionParams && (method === "POST" || method === "GET")) || (sessionItemParams && method === "DELETE"))) {
+        const sessionKey = decodeURIComponent(sessionKeyParam);
+        if (isGlobalOrchestratorSession(db, sessionKey)) return globalCoordinatorGoalAccessResponse();
+        const topic = ctx.getTopicBySessionKey(sessionKey);
+        if (!topic) return errorResponse(404, "no topic for this session");
+        if (method === "GET") return json({ questions: listOpenQuestions(db, topic.id) });
+        if (method === "DELETE" && sessionItemParams) {
+          const closed = closeOpenQuestion(db, topic.id, sessionItemParams.qid, "withdrawn");
+          if (!closed) return errorResponse(404, "no such open question");
+          announceQuestions(topic.id);
+          return json({ ok: true });
+        }
+        const body = await readJSON(req);
+        const question = typeof body?.question === "string" ? body.question.trim() : "";
+        if (!question) return errorResponse(400, "question required");
+        const created = askOpenQuestion(db, { topicId: topic.id, question, options: normalizeOptions(body?.options) });
+        announceQuestions(topic.id);
+        return json({ question: created }, 201);
+      }
+    }
+
     // GET /api/topics/:id/goal → il goal attivo (o null) + lo storico.
     {
       const params = matchRoute(pathname, "/api/topics/:id/goal");

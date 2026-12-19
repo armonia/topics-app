@@ -94,7 +94,9 @@ export function evaluate(expr: string, ctx: Ctx): Value {
     while (peek() === "==" || peek() === "!=") {
       const op = eat();
       const r = primary();
-      l = op === "==" ? loose(l) === loose(r) : loose(l) !== loose(r);
+      // GitHub casts null and '' alike (both 0): the output of a step that never ran equals ''.
+      const same = (l === null && r === "") || (l === "" && r === null) || loose(l) === loose(r);
+      l = op === "==" ? same : !same;
     }
     return l;
   };
