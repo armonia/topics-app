@@ -409,9 +409,9 @@ const MIRROR_KEY_PREFIX = "node-run:";
  */
 /**
  * A card whose text names this Mac's own files (the home folder, launchd): a node has none of them, and the run
- * comes back empty. Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
+ * comes back empty. The channel store of the messaging service (`channels.sqlite`, `jarvis-channels`, `com.jarvis.*`, `reliability.py`) lives on the Mac too: a node cannot measure it (card 4c870665). Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
  */
-const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b/;
+const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b|\bchannels\.sqlite\b|\bjarvis-channels\b|\bcom\.jarvis\.|\breliability\.py\b/;
 export function namesMacOnlyPaths(
   task: { text?: string | null; description?: string | null },
   repo?: { root?: string | null; home?: string | null },
