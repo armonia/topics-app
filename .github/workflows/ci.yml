@@ -335,9 +335,20 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (plan of the PR)
+        id: setup-node
         if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true' }}
         continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (plan of the PR) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -467,7 +478,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by server tests)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by server tests) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -741,8 +763,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by route imports)
-        timeout-minutes: 5
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by route imports) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -806,7 +838,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by server tests)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by server tests) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -1581,7 +1624,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -1762,7 +1816,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -1927,8 +1992,19 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by the server)
+        id: setup-node
         if: ${{ needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by the server) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -2326,8 +2402,19 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by the server)
+        id: setup-node
         if: ${{ needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by the server) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -2914,7 +3001,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (the spec-flow CLI runs on node)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (the spec-flow CLI runs on node) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -3019,7 +3117,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
