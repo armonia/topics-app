@@ -412,6 +412,21 @@ const MIRROR_KEY_PREFIX = "node-run:";
  * comes back empty. Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
  */
 const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b/;
+/**
+ * A card that SAYS it needs macOS in its own words («serve macOS», «solo su Mac», «giro su Mac», «needs a Mac»,
+ * «macOS only», a macOS-only tool). Agents open such cards from a node for the Mac round (card 6fb9b4dd): without
+ * a declared `requires` the text is all the dispatcher has, and a Linux or Windows node would take the card and
+ * come back empty. A card that declared `requires` never gets here (the declaration is the whole answer).
+ */
+const MAC_ONLY_DECLARED = new RegExp([
+  String.raw`\b(?:serve|servono|richiede|richiedono|necessita)\s+(?:di\s+)?(?:macOS|(?:il\s+|un\s+)?Mac\b)`, // allow-italian: the words a card is written with
+  String.raw`\b(?:solo|soltanto|esclusivamente)\s+(?:su|con|per)\s+(?:macOS|(?:il\s+|un\s+)?Mac\b)`, // allow-italian: the words a card is written with
+  String.raw`\b(?:giro|prova|verifica|test|run|round)\s+(?:su|sul|on(?:\s+the)?)\s+(?:macOS|Mac\b)`, // allow-italian: the words a card is written with
+  String.raw`\b(?:needs?|requires?)\s+(?:macOS|(?:a\s+|the\s+)?Mac\b)`,
+  String.raw`\b(?:macOS|Mac)[- ]only\b`,
+  String.raw`\bonly\s+(?:on|for|with)\s+(?:macOS|(?:a\s+|the\s+)?Mac\b)`,
+  String.raw`\b(?:xcodebuild|xcrun|osascript|simctl)\b`,
+].join("|"), "i");
 export function namesMacOnlyPaths(
   task: { text?: string | null; description?: string | null },
   repo?: { root?: string | null; home?: string | null },
@@ -437,7 +452,9 @@ export function macOnlyMatch(
     if (home && root.startsWith(`${home}/`)) forms.push(`~${root.slice(home.length)}`);
     for (const f of forms) text = text.replace(new RegExp(`${escapeRe(f)}(?=$|[/\\s\`'"),.:;])[^\\s\`'")]*`, "g"), " ");
   }
+  const declared = MAC_ONLY_DECLARED.exec(text);
   const m = MAC_ONLY_PATH.exec(text);
+  if (!m && declared) return declared[0];
   if (!m) return null;
   const at = m.index + (m[1]?.length ?? 0);
   return text.slice(at).split(/[\s`'")]/)[0] || m[0].trim();
