@@ -8,7 +8,7 @@
  * idempotent: a text with no JSON object comes back untouched.
  */
 
-const FALLBACK = "errore del servizio";
+const FALLBACK = "errore del servizio"; // allow-italian: chat text written by the server, like the other turn notices
 
 /** The human sentence inside a parsed error body, or null when it has none. */
 function sentenceOf(value: unknown, depth = 0): string | null {
