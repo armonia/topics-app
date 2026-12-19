@@ -1025,11 +1025,11 @@ overflowToMachine({ taskId, machineId, localMachineId, resume }): Task | null {
       let from = "todo";
       if (resume) {
         // A RESUME LEAVES IN ONE WRITE: topic link, queue and machine change together or not at all;
-        // a refusal leaves the card in progress on its topic. `prior_branch` = the live worktree's branch.
+        // a refusal leaves the card in progress on its topic. `prior_branch` = the branch the node starts from (it reads `delivery_branch` first, hence nulled).
         from = "in_progress";
         res = db.prepare(
           `UPDATE tasks SET machine_id = ?, overflowed_at = ?, updated_at = ?, status = 'todo', assigned_topic_id = NULL,
-              assigned_agent_id = NULL, dispatch_state = 'queued', dispatch_error = NULL, prior_branch = ?
+              assigned_agent_id = NULL, dispatch_state = 'queued', dispatch_error = NULL, prior_branch = ?, delivery_branch = NULL
             WHERE id = ? AND status = 'in_progress' AND assigned_topic_id IS NOT NULL ${guards}`,
         ).run(machineId, ts, ts, resume.priorBranch, taskId, ts, localMachineId ?? "");
       } else {

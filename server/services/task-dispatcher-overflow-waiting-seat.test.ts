@@ -6,7 +6,11 @@
  * @covers KANBAN-76
  */
 import { afterEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { harness, PC, PID, settleTwoRounds } from "./task-dispatcher-overflow.harness";
+import { probeLiveWorktreeAt } from "./live-worktree-probe";
 
 describe("overflow: nodo con posti liberi dietro run in attesa esterna", () => {
   /** A real `in_progress` run on `machineId`, with a run open on the node but stuck on `waiting`. */
@@ -61,14 +65,14 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
   afterEach(() => { if (prior === undefined) delete process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES; else process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = prior; });
 
   /** An `in_progress` card bound to a topic with no live turn: what a resume finds. */
-  function seedResume(h: ReturnType<typeof harness>, id: string, extra: { stayLocal?: boolean; requires?: readonly string[]; claudeTaskId?: string; uncommitted?: number; priorBranch?: string | null } = {}) {
+  function seedResume(h: ReturnType<typeof harness>, id: string, extra: { stayLocal?: boolean; requires?: readonly string[]; claudeTaskId?: string; uncommitted?: number; priorBranch?: string | null; deliveryBranch?: string } = {}) {
     const ts = new Date(h.now()).toISOString();
     h.db.run("INSERT OR IGNORE INTO topics (id) VALUES (?)", [`topic-${id}`]);
     h.db.run(
       `INSERT INTO tasks (id, project_id, text, description, status, created_at, updated_at, dispatch_attempts, stay_local,
-                          assigned_topic_id, prior_branch, claude_task_id, prior_uncommitted_files, in_progress_at)
-       VALUES (?, ?, 'in ripresa', ?, 'in_progress', ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
-      [id, PID, "lavoro da riprendere", ts, ts, extra.stayLocal ? 1 : 0, `topic-${id}`, extra.priorBranch === undefined ? "topics/prior-lavoro" : extra.priorBranch, extra.claudeTaskId ?? null, extra.uncommitted ?? 0, ts],
+                          assigned_topic_id, prior_branch, claude_task_id, prior_uncommitted_files, in_progress_at, delivery_branch)
+       VALUES (?, ?, 'in ripresa', ?, 'in_progress', ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, PID, "lavoro da riprendere", ts, ts, extra.stayLocal ? 1 : 0, `topic-${id}`, extra.priorBranch === undefined ? "topics/prior-lavoro" : extra.priorBranch, extra.claudeTaskId ?? null, extra.uncommitted ?? 0, ts, extra.deliveryBranch ?? null],
     );
     if (extra.requires) h.svc.update({ taskId: id, actor: "human", by: "owner", patch: { requires: [...extra.requires] } });
   }
@@ -174,6 +178,90 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
     await resumeTwice(h, "ripresa-rifiutata");
     const row = h.db.query("SELECT status, assigned_topic_id, machine_id FROM tasks WHERE id = ?").get("ripresa-rifiutata");
     expect(row).toEqual({ status: "in_progress", assigned_topic_id: "topic-ripresa-rifiutata", machine_id: PC });
+  });
+
+  it("the node reads delivery_branch before prior_branch: the move clears it, so the node starts from the live branch", async () => {
+    const h = harness({ pcSlots: 4, liveWorktree: () => ({ dirty: false, branch: "topics/yielding-barnacle" }) });
+    await h.tick();
+    seedResume(h, "ripresa-consegna-altrove", { deliveryBranch: "topics/bashful-dragon" });
+    await resumeTwice(h, "ripresa-consegna-altrove");
+    expect(h.db.query("SELECT delivery_branch, prior_branch, machine_id FROM tasks WHERE id = ?").get("ripresa-consegna-altrove"))
+      .toEqual({ delivery_branch: null, prior_branch: "topics/yielding-barnacle", machine_id: PC });
+    await h.tick();
+    expect(h.bodies.at(-1)?.baseBranch).toBe("topics/yielding-barnacle");
+  });
+
+  it("the move is atomic when the service refuses AFTER the eligibility check accepted", async () => {
+    const h = harness({ pcSlots: 4 });
+    await h.tick();
+    seedResume(h, "ripresa-corsa", { deliveryBranch: "topics/bashful-dragon" });
+    const cols = "status, assigned_topic_id, assigned_agent_id, machine_id, overflowed_at, prior_branch, delivery_branch";
+    const before = h.db.query(`SELECT ${cols} FROM tasks WHERE id = ?`).get("ripresa-corsa");
+    // The card is eligible (stay_local 0, no pin) and the branch is pushed; the row guard then refuses it
+    // (a node run id appeared between the check and the write).
+    const real = h.svc.overflowToMachine.bind(h.svc);
+    let asked = 0;
+    h.svc.overflowToMachine = (args) => {
+      asked += 1;
+      h.db.run("UPDATE tasks SET claude_task_id = 'node-run:late' WHERE id = ?", [args.taskId]);
+      return real(args);
+    };
+    await resumeTwice(h, "ripresa-corsa");
+    expect(asked).toBeGreaterThan(0);
+    expect(h.pushed.length).toBeGreaterThan(0); // eligibility and branch both passed: the refusal is the service's
+    expect(h.db.query(`SELECT ${cols} FROM tasks WHERE id = ?`).get("ripresa-corsa")).toEqual(before);
+  });
+
+  it("a second resume starts the local turn while the first probes the worktree: the first does not move the card", async () => {
+    let h: ReturnType<typeof harness> | null = null;
+    let probes = 0;
+    const o: Parameters<typeof harness>[0] = {
+      pcSlots: 4,
+      // The window is the probe of the attempt that moves the card (its branch is on origin by then):
+      // the hold clears and a second resume takes the local seat.
+      liveWorktree: () => {
+        probes += 1;
+        if (probes === 3) { o.floor = false; void h!.dispatcher.resume("ripresa-doppia", "di nuovo"); }
+        return { dirty: false, branch: null };
+      },
+    };
+    h = harness(o);
+    await h.tick();
+    seedResume(h, "ripresa-doppia");
+    await resumeTwice(h, "ripresa-doppia");
+    expect(probes).toBe(3);
+    expect(h.turns).toHaveLength(1);
+    expect(h.task("ripresa-doppia").machineId).toBeNull();
+    expect(h.task("ripresa-doppia").status).toBe("in_progress");
+    expect(h.db.query("SELECT assigned_topic_id FROM tasks WHERE id = 'ripresa-doppia'").get()).toEqual({ assigned_topic_id: "topic-ripresa-doppia" });
+  });
+
+  describe("the real worktree probe (boot producer)", () => {
+    const dirs: string[] = [];
+    afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+    it("a folder without .git reads dirty:null, never clean", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "no-git-"));
+      dirs.push(dir);
+      mkdirSync(join(dir, "src"));
+      expect(await probeLiveWorktreeAt(dir)).toEqual({ dirty: null, branch: null });
+    });
+    it("a broken gitdir pointer reads dirty:null", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "broken-git-"));
+      dirs.push(dir);
+      await Bun.write(join(dir, ".git"), `gitdir: ${join(dir, "gone", "worktrees", "x")}\n`);
+      expect((await probeLiveWorktreeAt(dir)).dirty).toBeNull();
+    });
+    it("a held resume whose worktree folder has no .git stays on the Mac (producer wired into the dispatcher)", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "no-git-"));
+      dirs.push(dir);
+      const h = harness({ pcSlots: 4, liveWorktree: async () => probeLiveWorktreeAt(dir) });
+      await h.tick();
+      seedResume(h, "ripresa-senza-git");
+      await resumeTwice(h, "ripresa-senza-git");
+      expect(h.task("ripresa-senza-git").machineId).toBeNull();
+      expect(h.task("ripresa-senza-git").status).toBe("in_progress");
+      expect(h.pushed).toHaveLength(0);
+    });
   });
 
   it("(c) two runs on a node with a cap of 2 do not hold the local resume", async () => {

@@ -256,7 +256,10 @@ export function createResume(ctx: DispatcherCtx) {
             const live = deps.liveWorktree ? await deps.liveWorktree(taskId) : null;
             if (!live || live.dirty === false) {
               const settings = deps.svc.getBoardSettings(t.projectId);
-              moved = ctx.overflow.overflowCardToFreeSeat(t, settings, { no: ctx.overflow.beginOverflowRound(t.projectId), moved: 0 }, live?.branch ?? null);
+              // The probe awaited: a second resume may have started the local turn, or the card left its topic.
+              const fresh = deps.svc.get(taskId)?.task;
+              if (inFlight.has(taskId) || !fresh || fresh.status !== "in_progress" || !fresh.assignedTopicId || fresh.assignedTopicId !== t.assignedTopicId) return;
+              moved = ctx.overflow.overflowCardToFreeSeat(fresh, settings, { no: ctx.overflow.beginOverflowRound(t.projectId), moved: 0 }, live?.branch ?? null);
             }
           } catch (err) { log(`resume overflow of ${taskId} failed`, err); }
           if (moved) {

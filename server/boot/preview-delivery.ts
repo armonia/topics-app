@@ -12,7 +12,7 @@ import { runGit } from "../lib/run-git";
 import { createNodeProver, createWorktreeLending } from "../services/node-delivery-proof";
 import { ensureScratchDir } from "../services/worktree-scratch";
 import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../services/task-automerge";
-import { branchAheadOfMain } from "../services/own-branch";
+import { probeLiveWorktreeAt } from "../services/live-worktree-probe";
 import { imageShape, isBlankLikeImage } from "../services/image-shape";
 import { createPreviewManager, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT, VISUAL_PROOF_NOTE_SLOT, type PreviewProcess } from "../services/preview-manager";
 import { createPreviewBrowser } from "../services/preview-browser";
@@ -538,9 +538,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
   late.probeLiveWorktree = async (taskId: string) => {
     const wt = worktreeOfTask(taskId);
     if (!wt || !existsSync(wt.absPath)) return null;
-    let dirty: boolean | null = null;
-    try { dirty = (await worktreeRealDirt(wt.absPath)).length > 0; } catch { /* unmeasurable */ }
-    return { dirty, branch: branchAheadOfMain(wt.absPath) };
+    return probeLiveWorktreeAt(wt.absPath);
   };
 
 
