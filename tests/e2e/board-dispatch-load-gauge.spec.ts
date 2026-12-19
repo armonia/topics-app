@@ -543,7 +543,15 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     const count = await column(page).getByTestId("kanban-column-count-in_progress").boundingBox();
     expect((count?.x ?? 0) + (count?.width ?? 0)).toBeLessThanOrEqual((head?.x ?? 0) + (head?.width ?? 0) + 0.5);
     expect(box?.y ?? 0).toBeGreaterThanOrEqual((head?.y ?? 0) + (head?.height ?? 0) - 1);
-    await shoot(page, "11-check-queue.png");
+    // The proof shows header AND chip: clip from the header's top to the chip's bottom.
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    await expect(header(page)).toBeInViewport({ ratio: 1 });
+    const h = (await header(page).boundingBox())!;
+    const c = (await chip.boundingBox())!;
+    await page.screenshot({
+      path: join(SHOTS, "11-check-queue.png"),
+      clip: { x: h.x, y: h.y, width: h.width, height: c.y + c.height + 4 - h.y },
+    });
   });
 
   test("GAUGE-CQ0: nothing waiting: no queue chip", async ({ page }) => {
