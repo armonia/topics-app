@@ -42,7 +42,7 @@ on:
         required: false
         default: ''
       publish:
-        description: 'Publish the release when every OS built (false = leave the draft, tag created now)'
+        description: 'Make the release public when every OS built (false = leave the draft, tag created now)'
         required: false
         type: boolean
         default: true
@@ -57,7 +57,7 @@ on:
         required: true
         type: string
       publish:
-        description: 'Publish the release when every OS built (false = leave the draft, tag created now)'
+        description: 'Make the release public when every OS built (false = leave the draft, tag created now)'
         required: false
         type: boolean
         default: true
