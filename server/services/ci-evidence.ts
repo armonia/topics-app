@@ -467,10 +467,10 @@ export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { ki
   const gates = isGatesRow(check);
   const genericJob = unit || gates || check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
   const label = unit ? "unit tests" : gates ? "typecheck, lint and static guard rails" : genericJob ? `job ${genericJob}` : "e2e";
-  const gateSteps = gates ? Object.values(GATES_STEPS).map((name) => {
-    const step = outcome.jobs.find((job) => job.name === GATES_JOB)?.steps?.find((candidate) => candidate.name === name);
-    return `${name} ${step?.conclusion ?? "without a conclusion"}`;
-  }) : [];
+  const gateSteps = gates ? [
+    ...Object.values(GATES_STEPS).map((name) => `${name} ${outcome.jobs[0]?.steps?.find((candidate) => candidate.name === name)?.conclusion ?? "without a conclusion"}`),
+    ...(outcome.jobs[0]?.steps ?? []).filter((extra) => extra.conclusion === "failure" && !(Object.values(GATES_STEPS) as string[]).includes(extra.name)).map((extra) => `${extra.name} failure`), // a red step outside GATES_STEPS, e.g. a spec-flow check
+  ] : [];
   const jobList = unit
     ? `step "${UNIT_STEP}" of job ${UNIT_JOB}: ${outcome.kind === "pass" ? "success" : "failure"}`
     : gates
