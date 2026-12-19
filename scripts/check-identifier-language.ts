@@ -471,6 +471,10 @@ export const PROJECT_WORDS = new Set([
   // (`~/.ssh`) the gate exists to keep out: a fixture called anything else
   // would stop naming the case it reproduces.
   "allowlist", "ssh",
+  // The vocabulary of GitHub's merge queue, read off its own API: a PR is
+  // enqueued and dequeued (`enqueuePullRequest`, the `dequeue` event), and the
+  // queue is driven through its GraphQL endpoint. The 1934 list carries none.
+  "dequeue", "dequeued", "dequeues", "requeue", "requeues", "requeued", "graphql",
 
   // the product and its parts. "org" is the schema's own word, not an
   // abbreviation someone chose in passing: the tables are `orgs` and
