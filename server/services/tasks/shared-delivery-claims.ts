@@ -129,9 +129,16 @@ export function createSharedDeliveryClaims(db: Database, opts: ServiceOpts, { ge
           for (const r of db.prepare(`SELECT id FROM ${table}`).all() as { id: string }[]) knownIds.add(String(r.id).replace(/-/g, "").toLowerCase());
         } catch { /* a table that is missing: the other one is enough */ }
       }
+      const blockedBy = new Map<string, string | null>();
+      try {
+        for (const r of db.prepare(`SELECT id, blocked_by_task_id AS b FROM tasks`).all() as { id: string; b: string | null }[]) {
+          blockedBy.set(String(r.id).replace(/-/g, "").toLowerCase(), r.b ? String(r.b).replace(/-/g, "").toLowerCase() : null);
+        }
+      } catch { /* no links: the blocked-on claim is not checked */ }
+      const board = { selfId: String(taskId).replace(/-/g, "").toLowerCase(), blockedBy };
       /** True when a note was written. */
       const writeNote = (answers: RepoProbe): boolean => {
-        const findings = reports.flatMap((r) => checkDeliveryReport(r, answers, knownIds));
+        const findings = reports.flatMap((r) => checkDeliveryReport(r, answers, knownIds, board));
         // "Nothing to check" is not a finding worth showing: that is a report
         // written in prose, which is legitimate. Only what was LOOKED UP and not
         // found gets annotated.
