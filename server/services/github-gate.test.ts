@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubPort, spawnCapped } from "./ci-evidence";
 import {
-  bulkScript, createRateGate, githubGateConfig, isGithubCall, parseBulkOutput, parsePrefix, resetGithubGate, runGithubBulk,
+  GITHUB_QUEUE_FULL_CODE, bulkScript, createRateGate, githubGateConfig, isGithubCall, parseBulkOutput, parsePrefix, resetGithubGate, runGithubBulk,
   type RateGateClock,
 } from "./github-gate";
 
@@ -104,7 +104,12 @@ describe("lanes and ceiling", () => {
     const gate = createRateGate({ rate: 1, burst: 1, maxQueue: 3, clock: m.clock });
     await gate.acquire();
     const waiting = [1, 2, 3].map(() => gate.acquire().catch(() => "x"));
-    await expect(gate.acquire()).rejects.toThrow(/queue full/);
+    // A short real timeout: without the ceiling the call would wait forever and the test would hang instead of failing.
+    const verdict = await Promise.race([
+      gate.acquire().then(() => "waited", (e: Error) => e.message),
+      new Promise<string>((r) => setTimeout(() => r("hung"), 1000)),
+    ]);
+    expect(verdict).toMatch(/queue full/);
     expect(gate.queued()).toBe(3);
     void waiting;
   });
@@ -164,7 +169,7 @@ describe("bulk script", () => {
  * this is the test that goes red when the queue is taken out of spawnCapped.
  */
 describe("spawnCapped and the GitHub queue", () => {
-  const ENV_KEYS = ["PATH", "GH_LOG", "TOPICS_GITHUB_RATE", "TOPICS_GITHUB_BURST", "TOPICS_GITHUB_BULK_REMOTE", "TOPICS_GITHUB_BULK_MIN", "REMOTE_LOG"] as const;
+  const ENV_KEYS = ["PATH", "GH_LOG", "TOPICS_GITHUB_RATE", "TOPICS_GITHUB_BURST", "TOPICS_GITHUB_QUEUE_MAX", "TOPICS_GITHUB_BULK_REMOTE", "TOPICS_GITHUB_BULK_MIN", "REMOTE_LOG"] as const;
   let saved: Record<string, string | undefined> = {};
   let dir = "";
   let log = "";
@@ -236,6 +241,27 @@ appendFileSync(process.env.GH_LOG, JSON.stringify({ t: Date.now(), remote: proce
     expect(got.every((e) => e.remote === "node")).toBe(true);
     expect(got.map((e) => e.args.slice(0, 3).join(" "))).toEqual(ids.map((id) => `run cancel ${id}`));
   }, 30_000);
+
+  test("a full queue answers like a failed call: the overflow resolves with a code and a message, the queued calls arrive", async () => {
+    process.env.TOPICS_GITHUB_RATE = "20";
+    process.env.TOPICS_GITHUB_BURST = "1";
+    process.env.TOPICS_GITHUB_QUEUE_MAX = "2";
+    resetGithubGate();
+    // 1 leaves at once, 2 wait in the queue, the 4th finds it full.
+    const calls = Array.from({ length: 4 }, (_, i) => spawnCapped(["gh", "run", "view", String(i)], tmpdir(), 10_000));
+    const results = await Promise.race([
+      Promise.all(calls),
+      new Promise<null>((r) => setTimeout(() => r(null), 5000)),
+    ]);
+    expect(results).not.toBeNull();
+    const rs = results!;
+    expect(rs.filter((r) => r.code === 0).length).toBe(3);
+    const refused = rs.filter((r) => r.code !== 0);
+    expect(refused.length).toBe(1);
+    expect(refused[0]!.code).toBe(GITHUB_QUEUE_FULL_CODE);
+    expect(refused[0]!.err).toMatch(/queue full/);
+    expect(entries().length).toBe(3);
+  }, 15_000);
 
   test("without a remote, the same bulk cancellation runs here, paced by the queue", async () => {
     process.env.TOPICS_GITHUB_RATE = "10";
