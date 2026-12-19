@@ -1811,3 +1811,34 @@ README.md e bench/README.md riportano lo stesso intervallo di memoria per l'app 
 #### Scenario: i due file divergono
 - **WHEN** uno dei due file cambia intervallo e l'altro no
 - **THEN** il test di concordanza fallisce
+
+### Requirement: RECOMPOSE-01 — Un cambio di schermo o un risveglio ricompone la finestra UNA volta, dopo il debounce
+Il guscio desktop (`desktop-tauri/src-tauri/src/window_recompose.rs`) SHALL far
+passare ogni notifica di cambio schermo (`NSApplicationDidChangeScreenParameters`)
+e di risveglio (`NSWorkspaceDidWake`) da un cancello di debounce: una raffica si
+assesta (600 ms di quiete, al massimo 5 s) e produce UNA ricomposizione, e fra
+due ricomposizioni passano almeno 60 s. Entro quei 60 s una notifica di schermo
+che trova la stessa disposizione degli schermi appena ridipinta è l'eco del
+rimbalzo di 1px e SHALL essere scartata senza timer e senza riga di log. Un
+risveglio non è mai un'eco: SHALL ottenere la sua ricomposizione, al più tardi
+alla fine dei 60 s. Un orologio che torna indietro SHALL NOT scartare né
+bloccare una ricomposizione. Visto il 18/12/2026: 52.348 notifiche
+`display/wake` in quattro ore, a raffiche di circa 300 al minuto, e dopo un
+riavvio l'app risaliva da 0,6 a 2,4 GB in 80 minuti, perché il rimbalzo
+alimentava le notifiche che chiedevano il rimbalzo successivo.
+
+#### Scenario: una raffica dopo un cambio di schermo ricompone una volta sola
+- **GIVEN** 300 notifiche di cambio schermo in un minuto
+- **WHEN** il cancello le riceve
+- **THEN** la finestra viene ricomposta una volta per ogni finestra di 60 s, non una volta per notifica
+- **AND** la ricomposizione parte dopo il debounce, non alla prima notifica
+
+#### Scenario: l'eco del rimbalzo non riavvia il ciclo
+- **GIVEN** una ricomposizione appena eseguita
+- **WHEN** arriva una notifica di schermo con la stessa disposizione degli schermi
+- **THEN** la notifica è scartata e non parte nessuna nuova ricomposizione
+
+#### Scenario: un risveglio dentro i 60 s viene ridipinto
+- **GIVEN** una ricomposizione eseguita da meno di 60 s
+- **WHEN** la macchina si risveglia
+- **THEN** la ricomposizione del risveglio è programmata alla fine dei 60 s, non scartata

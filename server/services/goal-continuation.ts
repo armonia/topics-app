@@ -38,6 +38,7 @@ type ChatRouteLike = (
 import { closeGoal, getActiveGoal, setGoalLoop } from "./goals";
 import {
   GOAL_JUDGE_PROMPT,
+  goalJudgeModel,
   TOOL_BUDGET_RESUME_TEXT,
   goalLoopStep,
   goalNudgeText,
@@ -618,8 +619,8 @@ export function goalContinuationForChatRoute(deps: {
     // off. `complete` is a single one-shot: no tools, no session.
     judge: async (prompt, info) => {
       const provider = deps.resolveProvider(ctx.getTopicById(info.topicId));
-      const cheap = provider.name === "claude-code" ? { model: "claude-haiku-4-5" } : undefined;
-      const answer = await provider.complete([{ role: "user", content: prompt }], { ...cheap, purpose: "goal-judge" });
+      const model = goalJudgeModel(provider.name);
+      const answer = await provider.complete([{ role: "user", content: prompt }], { ...(model ? { model } : {}), purpose: "goal-judge" });
       return answer.content ?? "";
     },
     resend,
