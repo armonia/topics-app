@@ -222,6 +222,8 @@ export interface TasksRouterOpts {
   ownBranchFiles?: (repoPath: string, branch: string) => Promise<TaskFile[] | null>;
   /** Replaces the git-backed reader of own-commit files (tests). */
   ownCommitFiles?: (cwd: string) => Promise<TaskFile[] | null>;
+  /** The non-merge commits (with their files) made after `since`, or null when git cannot say. Real git by default. */
+  commitsSince?: (cwd: string, since: string) => Promise<{ sha: string; files: string[] }[] | null>;
   /**
    * Called once when the router exists, with the two doors the node lane and the
    * boot sweep need and cannot reach any other way.

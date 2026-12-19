@@ -19,6 +19,7 @@
  * interrupted rebase/merge/cherry-pick, a branch already in the base (checked
  * after a fetch), a different or unknown base, any git error.
  */
+import { githubGate, isGithubCall } from "./github-gate";
 import { existsSync } from "fs";
 import { join } from "path";
 import type { TaskAttempt, TaskAttemptStore } from "./task-attempts";
@@ -111,6 +112,10 @@ export async function probeResumeGit(input: {
 }): Promise<ResumeFacts> {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   const git = async (cwd: string, args: string[], timeoutMs: number = SPAWN_TIMEOUT.query) => {
+    if (isGithubCall(["git", ...args])) {
+      try { await githubGate().acquire(); }
+      catch (e) { return { code: -1, out: e instanceof Error ? e.message : String(e) }; }
+    }
     const r = await runBounded(["git", ...args], { cwd, env, timeoutMs });
     if (r.spawnFailed || r.timedOut || r.exitCode === null) return { code: -1, out: r.spawnError ?? r.stderr };
     return { code: r.exitCode, out: r.stdout };

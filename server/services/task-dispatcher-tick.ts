@@ -491,7 +491,8 @@ export function createTick(ctx: DispatcherCtx) {
     // holding the queue is not a memory hold. Nor is the warm-up
     // (`memory_warmup`): the floor has no two minutes of readings yet, so
     // nothing says this Mac is full.
-    const memoryFloorHolds = resourceFloor != null && floorNow.kind === "memory";
+    // The pressure gate holds for THIS machine's memory too, so its cards may overflow to a node.
+    const memoryFloorHolds = resourceFloor != null && (floorNow.kind === "memory" || floorNow.kind === "memory_pressure");
     if (!memoryFloorHolds) memoryHeldCards.clear();
     // This round's number, and how many cards the overflow moved in it.
     const overflowRound = { no: overflowRoundNo, moved: 0 };

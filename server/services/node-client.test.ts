@@ -242,6 +242,10 @@ describe("node-client · i guasti hanno un nome", () => {
     expect(await reasonOf(jsonResponse({ error: "project paused", code: "project_paused" }, 409))).toBe("paused");
   });
 
+  test("409 blocks_live_dependent is `blocked_copy`, a live node refusing to replace its copy", async () => {
+    expect(await reasonOf(jsonResponse({ error: 'archiving aaa would leave 1 unfinished card(s) waiting on a blocker (blockedByTaskId) that goes away: "waits for copy" [14c613a9]. Finish or archive those cards first, or point them at another blocker.', code: "blocks_live_dependent" }, 409))).toBe("blocked_copy");
+  });
+
   test("413 e' payload_too_large, non server_error, e createRun dice quanti byte ha mandato", async () => {
     expect(await reasonOf(new Response("too big", { status: 413 }))).toBe("payload_too_large");
     const c = createNodeClient({
@@ -306,6 +310,16 @@ describe("node-client · corse", () => {
     expect(await client(fetch).codingModels({ baseUrl: BASE, token: TOKEN })).toEqual(["claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5"]);
     expect([calls[0]!.init.method, calls[0]!.url]).toEqual(["GET", `${BASE}/api/providers/snapshot`]);
     expect(headerOf(calls[0]!, "cookie")).toBe(`topics_device=${TOKEN}`);
+  });
+
+  // @covers MACHINE-45: codex installed but not logged in reports "unavailable" and must not count as ready.
+  test("codingRuntimes: only the ready runtimes, an unavailable codex stays out", async () => {
+    const { fetch, calls } = fakeFetch([jsonResponse({ providers: [
+      { name: "codex", status: "unavailable", models: ["gpt-5.4"] },
+      { name: "claude-code", status: "ready", models: ["claude-opus-5"] },
+    ] })]);
+    expect(await client(fetch).codingRuntimes!({ baseUrl: BASE, token: TOKEN })).toEqual(["claude-code"]);
+    expect([calls[0]!.init.method, calls[0]!.url]).toEqual(["GET", `${BASE}/api/providers/snapshot`]);
   });
 
   // The archive does not move the status: this flag is the only way the origin learns it (card 4a1a6d3d).
