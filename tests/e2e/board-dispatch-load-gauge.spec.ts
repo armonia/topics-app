@@ -516,7 +516,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await expect(page.getByTestId("board-brake-band")).toHaveCount(0);
     await expect(page.getByTestId("board-brake-chip")).toHaveCount(0);
   });
-  test("GAUGE-CQ: heavy checks waiting show the queue chip beside the gauge, and nothing when none wait", async ({ page }) => {
+  test("GAUGE-CQ: heavy checks waiting show the queue chip beside the gauge", async ({ page }) => {
     await stubMachine(page, 2);
     await page.route((url) => url.pathname === "/api/system/dispatch-capacity", (route) =>
       route.fulfill({
@@ -534,7 +534,9 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await page.goto("/");
     await openBoard(page);
     const chip = column(page).getByTestId("check-queue-weight");
-    await expect(chip).toHaveText("3 check in coda · 3.0 GB"); // allow-italian: quotes the UI text
+    await expect(chip).toHaveText("3 in coda · 3.0 GB"); // allow-italian: quotes the UI text
+    const box = await chip.boundingBox();
+    expect(box?.height ?? 99).toBeLessThan(24); // one line, header does not grow
     await shoot(page, "11-check-queue.png");
   });
 });

@@ -14,7 +14,7 @@ export function CheckQueueChip() {
     <span
       data-testid="check-queue-weight"
       title={tr('board.checkQueue.title', { running: label.running })}
-      className="inline-flex items-center rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-heading"
+      className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-heading"
     >{tr('board.checkQueue.chip', { waiting: label.waiting, mem: label.mem })}</span>
   );
 }
