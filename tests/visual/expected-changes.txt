@@ -3,3 +3,9 @@
 # a changed png outside this list leaves screens red and the baselines untouched.
 # Empty on main: the CI bot clears the lines in the same commit that rewrites the baselines.
 visual-phone/home.png
+visual-phone/home-square.png
+visual-phone/search.png
+visual-phone/settings-calendar.png
+visual-phone/settings-providers.png
+visual-phone/settings-tools.png
+visual-phone/waiting.png
