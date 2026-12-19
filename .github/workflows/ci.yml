@@ -431,10 +431,13 @@ jobs:
   # much for one job: run 48854730888 ran 2917 files in one process under load and hit the
   # 25 min cap. Then `wide` is true, the four unit shards run as before this cut, and
   # `gates` leaves the selection to them (`--no-full`, same 40-file cap). Any error: wide.
+  # STARTS WITH THE RUN, NEXT TO `changes`, NOT AFTER IT (card e76100eb). It only read
+  # `changes` for `proven`, and `proven` is never true on a pull request (only push steps set
+  # it). Measured over 6 h of PR runs (17/12): changes ended at 1.4 min, unit-scope at 2.6,
+  # and the wide unit shards waited for both; now they wait for the later of the two.
   unit-scope:
     timeout-minutes: 5
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     outputs:
       wide: ${{ steps.scope.outputs.wide }}
