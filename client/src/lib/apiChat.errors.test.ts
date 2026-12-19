@@ -18,16 +18,16 @@ describe('chatApi error responses', () => {
     try {
       const edit = await chatApi.editMessage('m1', 'testo').catch((e: Error) => e);
       expect((edit as Error).message).toBe('Il server si sta riavviando');
-      const regen = await chatApi.regenerateMessage('m1').catch((e: Error) => e);
-      expect((regen as Error).message).toBe('Il server si sta riavviando');
+      const regenerated = await chatApi.regenerateMessage('m1').catch((e: Error) => e);
+      expect((regenerated as Error).message).toBe('Il server si sta riavviando');
     } finally { restore(); }
   });
 
   test('a plain-text body is passed through untouched', async () => {
     const restore = answering(502, 'Bad gateway');
     try {
-      const regen = await chatApi.regenerateMessage('m1').catch((e: Error) => e);
-      expect((regen as Error).message).toBe('Bad gateway');
+      const regenerated = await chatApi.regenerateMessage('m1').catch((e: Error) => e);
+      expect((regenerated as Error).message).toBe('Bad gateway');
     } finally { restore(); }
   });
 });
