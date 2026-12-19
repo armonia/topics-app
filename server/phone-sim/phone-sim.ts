@@ -113,6 +113,15 @@ async function ensureBooted(env: PhoneEnv): Promise<string> {
 
 const MAX_SESSION_SECONDS = 1800;
 
+const timerFile = (env: PhoneEnv) => join(env.stateDir, "phone-session-timer.json");
+
+function cancelSessionTimer(env: PhoneEnv): void {
+  const f = timerFile(env);
+  if (!existsSync(f)) return;
+  try { process.kill((JSON.parse(readFileSync(f, "utf-8")) as { pid: number }).pid, "SIGTERM"); } catch { /* already gone */ }
+  rmSync(f, { force: true });
+}
+
 const recordingFile = (env: PhoneEnv, backend: string) => join(env.stateDir, `phone-rec-${backend}.json`);
 
 async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undefined, seconds?: number): Promise<Omit<PhoneResult, "backend">> {
@@ -122,6 +131,7 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
   }
   if (action === "close") {
     const d = await findDevice(env);
+    cancelSessionTimer(env);
     if (d) await env.run(["xcrun", "simctl", "shutdown", d.udid]);
     return { text: "Simulator shut down." };
   }
@@ -140,7 +150,10 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     const media = await shot();
     // Session cap: the booted simulator heats the machine, so it shuts itself down if nobody calls close.
     // runtime-dep-ok: macOS only (Xcode simulator), reached only after the platform check
-    env.spawn(["sh", "-c", `sleep ${MAX_SESSION_SECONDS} && xcrun simctl shutdown ${udid}`], MAX_SESSION_SECONDS + 30);
+    // A newer open replaces the previous timer, so an old one cannot shut down a fresh session.
+    cancelSessionTimer(env);
+    const timerPid = env.spawn(["sh", "-c", `sleep ${MAX_SESSION_SECONDS} && xcrun simctl shutdown ${udid}`], MAX_SESSION_SECONDS + 30);
+    writeFileSync(timerFile(env), JSON.stringify({ pid: timerPid }));
     return { text: `Opened ${url} in Safari on the iOS Simulator. The simulator shuts itself down at most ${MAX_SESSION_SECONDS / 60} minutes after an open (call close earlier to free it).`, media };
   }
   if (action === "screenshot") return { text: "Screenshot taken.", media: await shot() };
