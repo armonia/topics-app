@@ -36,7 +36,7 @@ import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
-import { DispatchLoadGauge } from './DispatchLoadGauge';
+import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { taskActionErrorMessage } from './taskActionError';
@@ -337,6 +337,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length + unloaded}</span>
         </span>
       </div>
+      {status === 'in_progress' && !archived && <CheckQueueChip />}
       {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
       {status === 'todo' && !archived && <BrakeColumnNote todoIds={todoIds} />}
       {/* Bottom clearance lives on the scroll body (not the outer board padding)

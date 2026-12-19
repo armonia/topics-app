@@ -23,8 +23,8 @@ export const HEAVY_PROBE_ENV = "TOPICS_HEAVY_CHECK_PROBE";
 /** How long the node has to answer a probe before the check runs locally. */
 export const CONTACT_TIMEOUT_MS = 30_000;
 
-/** Checks worth moving off this machine: e2e and the unit suites. */
-const HEAVY_RE = /\b(e2e|playwright|test:unit|test:touched|bun test)\b/;
+/** Checks worth moving off this machine: e2e, the unit suites and the builds. */
+const HEAVY_RE = /\b(e2e|playwright|test:unit|test:touched|bun test|build|vite build)\b/;
 
 export function isHeavyCheck(cmd: string): boolean {
   return HEAVY_RE.test(cmd);

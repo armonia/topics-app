@@ -40,3 +40,12 @@ Not changed here: it alters what every session loads, and that is a decision, no
 - **Alternatives, by measured saving per card**: (a) keep the process and price it at PSS: saves 0 MB real, fixes the number; (b) serve MCP over HTTP from the Topics server (no process per card): saves ~20 MB real per card plus one fork per launch, costs a new authenticated endpoint and a per-session routing (follow-up card 1e23ed90-f791-45b2-baf2-868cbc01cebb); (c) share one bridge among cards: not possible with stdio, the CLI owns the pipe.
 
 **`ps` before/during (point 3).** Idle snapshot on this Windows host, 18/12/2026: `bun` 4 processes, 16 MB working set in total; `node` 5 processes, 462 MB. The check placement itself is `remote-check.ts` on main, so the during-queue `ps` (local checks held back, none started while the queue waits) is taken with the card 1e23ed90-f791-45b2-baf2-868cbc01cebb measurement run, where card count is controlled.
+
+## Review of 19/12/2026: what changed
+
+- **The chip is a row of its own** below the column header (`Card.tsx`), no longer inside it: the header (label, gauge, count) cannot grow or wrap whatever the chip says. The e2e spec GAUGE-CQ now measures the whole header (height, count inside it, chip below it) and GAUGE-CQ0 checks that nothing shows when nothing waits.
+- **The queue counts checks held by the memory gate** (`memoryWaiting()` in `review-checks-brakes.ts`), which have no process and no registry entry yet, together with the ones waiting for a gate slot.
+- **Units**: queue memory is priced at 1024 MB per GB, like `fmtMem`: 3 GB shows "3.0 GB", not 2.9.
+- **Builds go to the node too**: `isHeavyCheck` matches `build`.
+
+Still not measured (follow-up card 1e23ed90-f791-45b2-baf2-868cbc01cebb, needs a controlled run of parallel cards): the local-run threshold (p50 peak), network per card (no per-process source; machine-wide per interface only), `ps` during a queue, before/after with cards in parallel, RSS at rest.

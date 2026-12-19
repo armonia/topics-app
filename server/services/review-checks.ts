@@ -484,7 +484,7 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   const slack = timeSlack({ load: load1, cores, forced: process.env[TIME_SLACK_ENV] });
   const env = { [TIME_SLACK_ENV]: String(slack) };
   if (slack > 1) console.log(`[review-checks] ${timeSlackNote(slack, load1, cores)}`);
-  const waitForMemory = memoryWaiter(opts.memoryFloor, opts.signal);
+  const waitForMemory = memoryWaiter(opts.memoryFloor, opts.signal, opts.taskId);
   // THE ROUND'S MEMORY PEAK, which is what the admission gate prices one more
   // card at (`server/lib/card-memory-peaks.ts`). The commands run one after the
   // other, so the highest reading of any of them is the card's peak.
