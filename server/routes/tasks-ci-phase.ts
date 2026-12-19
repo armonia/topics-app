@@ -24,6 +24,7 @@ import { isPersonWord, INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOT
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
 import { formatChecksComment } from "../services/review-checks";
+import { failLinesOf } from "../services/same-red-redelivery";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { Task, TaskService } from "../services/tasks";
 
@@ -99,8 +100,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
     for (const r of rows) {
       if (Date.parse(r.updated_at) < since) continue;
       try {
-        const parsed = JSON.parse(r.checks_json ?? "[]") as Array<{ name?: string; ok?: boolean }>;
-        if (Array.isArray(parsed) && parsed.some((c) => c.ok === false && c.name === check)) n += 1;
+        const parsed = JSON.parse(r.checks_json ?? "[]") as Array<{ name?: string; ok?: boolean; notMeasured?: boolean }>;
+        if (Array.isArray(parsed) && parsed.some((c) => c.ok === false && !c.notMeasured && c.name === check)) n += 1;
       } catch { /* unreadable row: not counted */ }
     }
     return n;
@@ -117,7 +118,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   /** The failing check of this card that main (or three other cards) shows red too, or null. */
   async function inheritedRedOf(projectId: string, t: Task, known?: string[] | null): Promise<string | null> {
     const mainFailed = known === undefined ? await mainFailedJobs(projectId) : known;
-    const failed = (t.checks ?? []).filter((r) => !r.ok).map((r) => r.name);
+    const failed = (t.checks ?? []).filter((r) => !r.ok && !r.notMeasured).map((r) => r.name);
     return inheritedRed(failed, mainFailed ?? [], (name) => otherCardsRedOn(projectId, t.id, name));
   }
 
@@ -181,8 +182,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       return false;
     }
     if (await holdInheritedRed(projectId, t)) return false;
-    const message = redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }));
-    return sendBackToAgent(projectId, taskId, message);
+    return sendBackToAgent(projectId, taskId, redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }), failLinesOf(t.checks ?? [])));
   }
 
   /**

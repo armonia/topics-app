@@ -496,17 +496,16 @@ describe("the roster, the transcript reads and the slots of a live child (SUBAGE
     expect(frames.slice(mark).map((f) => phaseOf(agentId, f)).filter(Boolean).at(-1)).toBe("working");
   }, 60_000);
 
-  test("a chat with no model of its own opens its child on the model the chat runs on", async () => {
-    const { registerProvider, removeProvider, tryGetProvider } = await import("../../server/providers");
+  test("an explicit inherit without a profile opens its child on Sonnet, whatever the chat runs on", async () => {
+    const { registerProvider, removeProvider } = await import("../../server/providers");
     registerProvider({ type: "claude", apiKey: "test-key", model: "claude-sonnet-5-5" } as never);
     try {
       const parent = topicKey(7);
       topic(parent, null, "claude");
-      const running = tryGetProvider("claude")!.defaultModel!()!;
       const { status, body } = await spawn(parent, { model: "inherit" });
       expect(status).toBe(200);
-      expect(flag(argsOf(body.agentId as string), "--model")).toBe(running);
-      expect(body).toMatchObject({ model: running, modelSource: "parent" });
+      expect(flag(argsOf(body.agentId as string), "--model")).toBe("claude-sonnet-5-5");
+      expect(body).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
       expect(body.modelNote).toBeUndefined();
     } finally {
       removeProvider("claude");
