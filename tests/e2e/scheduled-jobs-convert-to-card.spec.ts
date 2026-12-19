@@ -25,6 +25,7 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 const PROJECT_PATH = `${canonicalTmpRoot()}/e2e-convert-to-card-${Date.now()}`;
 const BOARD_NAME = "e2e-convert-to-card";
 let topicId: string | null = null;
+let registeredProjectId: string | null = null;
 
 async function cleanJobs(page: Page) {
   const { jobs } = await (await page.request.get(`${E2E_BASE}/api/scheduled-jobs`)).json() as { jobs: Array<{ id: string }> };
@@ -43,10 +44,15 @@ test.describe("convert an agent job to a recurring card", () => {
   test.beforeAll(async ({ request }) => {
     mkdirSync(PROJECT_PATH, { recursive: true });
     writeFileSync(`${PROJECT_PATH}/package.json`, JSON.stringify({ name: BOARD_NAME }));
+    // The server converts only onto a registered project: a bare directory is listed but refused.
+    const registered = await request.post(`${E2E_BASE}/api/projects`, { data: { name: BOARD_NAME, path: PROJECT_PATH } });
+    expect(registered.ok(), await registered.text()).toBe(true);
+    registeredProjectId = ((await registered.json()) as { id: string }).id;
     topicId = (await createTopic(request, "E2E-Convert-to-card", { projectPath: PROJECT_PATH })).id;
   });
   test.afterAll(async ({ request }) => {
     if (topicId) await deleteTopic(request, topicId);
+    if (registeredProjectId) await request.delete(`${E2E_BASE}/api/projects/${registeredProjectId}`);
     removeTmpDir(PROJECT_PATH);
   });
   test.beforeEach(async ({ page }) => {
@@ -75,7 +81,7 @@ test.describe("convert an agent job to a recurring card", () => {
     await expect(form.getByTestId("sj-convert-confirm").locator("button")).toBeDisabled();
 
     await form.getByTestId("sj-convert-board").click();
-    await page.getByRole("option", { name: BOARD_NAME }).click();
+    await page.getByRole("option", { name: BOARD_NAME, exact: true }).click();
     await form.getByTestId("sj-convert-confirm").click();
 
     // The same job is now a recurring card, with no further conversion on offer.
