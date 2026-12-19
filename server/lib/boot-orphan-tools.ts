@@ -57,6 +57,10 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
       params: { $since: scan.since, $sessions: JSON.stringify([...scan.sessions]) },
     }
     : { sql: "", params: {} };
+  // Where the time goes, logged in one line at the end: walk + decode, UPDATEs, second and third pass.
+  const t0 = performance.now();
+  let scanned = 0;
+  let tDecoded = t0, tUpdated = t0, tExplained = t0;
   const owed: OwedAnswer[] = [];
   const owedIds = new Set<string>();
   /** The owed answers of the row being walked, with when they were given. */
@@ -100,10 +104,12 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     ).iterate(window.params as never) as Iterable<OrphanRow>;
     const rows: OrphanRow[] = [];
     for (const r of rowIter) {
+      scanned++;
       // Only what will be rewritten is kept: the other rows leave scope here.
       if (RUNNING_RE.test((decodeCol(r.tool_calls) ?? "") + (decodeCol(r.blocks) ?? ""))) rows.push(r);
     }
-    if (rows.length === 0) return owed;
+    tDecoded = performance.now();
+    if (rows.length === 0) { tUpdated = tExplained = tDecoded; return owed; }
     const updateRow = db.prepare(`UPDATE messages SET content = ?, tool_calls = ?, blocks = ? WHERE id = ?`);
     const now = Date.now();
     let msgs = 0, tools = 0;
@@ -172,6 +178,7 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
         for (const { owed: o, at } of rowOwed) markAnswerOwed(db, { toolCallId: o.toolCallId, sessionKey: o.sessionKey, rowId: r.id }, at);
       }
     }
+    tUpdated = performance.now();
     if (msgs > 0) console.log(`[boot] finalized ${tools} orphaned running tool(s) across ${msgs} message(s)`);
     if (spared > 0) console.log(`[boot] ${spared} message(s) with a live broker child: only permissions closed, the rest left alone`);
     if (owed.length > 0) console.log(`[boot] ${owed.length} answer(s) to a question whose asker is gone still owed to the model: they go out as the next message`);
@@ -201,6 +208,7 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     }
     for (const id of toExplain) { writeExplanation.run(INTERRUPTED_MARKER, id); explainCount++; }
     if (explainCount > 0) console.log(`[boot] added interruption explanation to ${explainCount} message(s)`);
+    tExplained = performance.now();
 
     // THIRD PASS: the mute turns WITH prose, which are most of them. The two
     // above explain only rows that wrote NOTHING, and an agent's turn nearly
@@ -209,6 +217,10 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     bonificaTurniMuti(db, INTERRUPTED_MARKER.replace(/^⚠️\s*/, ""));
   } catch (e) {
     console.warn(`[boot] finalizeOrphanedRunningTools failed:`, e);
+  } finally {
+    const end = performance.now();
+    const ms = (a: number, b: number) => Math.round(b - a);
+    console.log(`[boot] orphans: ${scanned} rows decoded ${ms(t0, tDecoded)} ms, UPDATE ${ms(tDecoded, tUpdated)} ms, second pass ${ms(tUpdated, tExplained)} ms, third pass ${ms(tExplained, end)} ms`);
   }
   return owed;
 }
