@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { AppContext } from "../types";
 import { ALERT_KEY_PREFIX } from "../lib/machine-security-alerts";
 import type { TaskService } from "../services/tasks-service-types";
+import { githubGate } from "../services/github-gate";
 
 export const DEPENDENCY_AUDIT_KEY = `${ALERT_KEY_PREFIX}dependency-audit`;
 const EPISODE_SEP = "@";
@@ -61,6 +62,7 @@ async function githubToken(): Promise<string | null> {
 /** The latest finished run, or `null` when there is none or GitHub did not answer (the reason is logged). */
 export async function fetchLatestAuditRun(source: AuditSource, log: (msg: string) => void = console.warn): Promise<AuditRun | null> {
   try {
+    await githubGate().acquire();
     const token = await githubToken();
     const res = await fetch(
       `https://api.github.com/repos/${source.repo}/actions/workflows/${source.workflow}/runs?status=completed&per_page=1`,
