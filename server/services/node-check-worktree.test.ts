@@ -663,10 +663,10 @@ describe("reuse of a released node checkout (card 677f12d7: fewer GB written per
     const b = await pool.open({ repoPath: repo, commit: git(repo, "rev-parse", "main").trim(), taskId: "bbbbbbbb-2" });
     const after = new Map<string, number>();
     stamp(b!.cwd, after);
-    const rewritten = [...after].filter(([p, ino]) => before.get(p) !== ino).length;
+    const replaced = [...after].filter(([p, ino]) => before.get(p) !== ino).length;
     // The two commits differ by 2 files; a fresh checkout would have written all of them.
-    expect(rewritten).toBeLessThanOrEqual(3);
-    expect(rewritten).toBeLessThan(tracked / 5);
+    expect(replaced).toBeLessThanOrEqual(3);
+    expect(replaced).toBeLessThan(tracked / 5);
     await b!.release();
     await pool.drain();
   }, WITH_REAL_GIT);
