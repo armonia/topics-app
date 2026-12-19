@@ -123,3 +123,13 @@ Without a board configuration, the check SHALL only report its thresholds.
 - **GIVEN** a previously red threshold is green and Topics fails to accept the update
 - **WHEN** the check runs with board sync enabled
 - **THEN** it reports the green threshold and exits with status 2 so the next run can retry closing the card
+
+#### Scenario: the board state file cannot be read
+- **GIVEN** a threshold remains red, its card is open and the local state file is unreadable or corrupt
+- **WHEN** the check runs with board sync enabled
+- **THEN** it starts with empty state, finds the open card by fingerprint and restores its saved reference without a duplicate
+
+#### Scenario: Topics replies with a value other than a JSON object
+- **GIVEN** Topics replies with a JSON array to a card creation or status update
+- **WHEN** the check runs with board sync enabled
+- **THEN** it reports the sync error and exits with status 2 without recording that transition as successful

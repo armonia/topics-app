@@ -456,19 +456,25 @@ def board_api(base, token):
         req = Request(base.rstrip("/") + path, method=method, headers=headers,
                       data=json.dumps(body).encode() if body is not None else None)
         with urlopen(req, timeout=20) as r:
-            return json.loads(r.read() or b"{}")
+            result = json.loads(r.read())
+        if not isinstance(result, dict):
+            raise ValueError("Topics ha restituito una risposta non valida.")
+        return result
     return call
 
 
 def sync_board(bad, project, state_path, api):
     """Track a card ID for each active threshold until it turns green."""
     try:
-        with open(state_path) as f:
+        with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
     except FileNotFoundError:
         state = {}
-    if not isinstance(state, dict) or not all(isinstance(tid, str) and tid for tid in state.values()):
-        raise ValueError("Il file di stato delle soglie non contiene ID di card validi.")
+    except (OSError, ValueError):
+        state = None
+    rebuild = not isinstance(state, dict) or not all(isinstance(tid, str) and tid for tid in state.values())
+    if rebuild:
+        state = {}
     lines, red = [], dict(bad)
     base_path = f"/api/boards/{quote(project, safe='')}/tasks"
     since = time.strftime("%Y-%m-%d %H:%M %z")
@@ -498,6 +504,8 @@ def sync_board(bad, project, state_path, api):
         del state[key]
         save_board_state(state_path, state)
         lines.append(f"voce chiusa (verde): {key}")
+    if rebuild and not red:
+        save_board_state(state_path, state)
     return lines
 
 

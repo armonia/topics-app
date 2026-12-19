@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupTestDataDir, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { projectIdForPath } from "../services/tasks";
@@ -10,6 +11,7 @@ const SCRIPTS = join(import.meta.dir, "../../services/channels/scripts");
 const PYTHON = process.platform === "win32" ? "python" : "python3";
 const root = testTmpDir("channels-reliability");
 const channelDbPath = join(root, "channels.sqlite");
+const boardStatePath = join(root, "board-state.json");
 const project = projectIdForPath("/proj/reliability");
 const fixture = `
 import sqlite3, sys
@@ -23,6 +25,7 @@ let db: Database;
 let channelDb: Database;
 let server: ReturnType<typeof Bun.serve>;
 let boardOffline = false;
+let malformedBoardResponse = false;
 
 beforeAll(() => {
   setupTestDataDir(join(root, "data"));
@@ -36,6 +39,7 @@ beforeAll(() => {
     hostname: "127.0.0.1",
     fetch: async (req) => {
       if (boardOffline) return new Response("board unavailable", { status: 503 });
+      if (malformedBoardResponse) return Response.json([]);
       const url = new URL(req.url);
       return (await router(req, url, url.pathname, req.method)) ?? new Response("no route", { status: 404 });
     },
@@ -54,7 +58,7 @@ async function runThresholds(exitCode: number) {
     PYTHON, "-IB", join(SCRIPTS, "reliability.py"), "--thresholds", "--max-rows", "0",
     "--db", channelDbPath, "--config", join(root, "config.json"),
     "--board", `http://127.0.0.1:${server.port}`, "--board-project", project,
-    "--board-state", join(root, "board-state.json"),
+    "--board-state", boardStatePath,
   ], { env: { ...process.env, NO_PROXY: "127.0.0.1", TOPICS_TOKEN: "" }, stdout: "pipe", stderr: "pipe" });
   const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   expect(await proc.exited, out + err).toBe(exitCode);
@@ -84,6 +88,14 @@ test("thresholds sync each red to the real board, close it on green and reuse it
   await runThresholds(1);
   expect(rows()).toEqual(first);
 
+  writeFileSync(boardStatePath, "{truncated");
+  await runThresholds(1);
+  expect(rows()).toEqual(first);
+  expect(JSON.parse(readFileSync(boardStatePath, "utf8"))).toEqual({
+    promessa_senza_seguito: first[0].id,
+    turno_fermo: first[1].id,
+  });
+
   channelDb.run("UPDATE promises SET closed = ? WHERE id = 2", [now]);
   await runThresholds(1);
   expect(rows().map(({ status }) => status)).toEqual(["done", "review"]);
@@ -98,10 +110,21 @@ test("thresholds sync each red to the real board, close it on green and reuse it
   expect(rows().map(({ status }) => status)).toEqual(["done", "review"]);
 
   boardOffline = false;
+  malformedBoardResponse = true;
+  const invalid = await runThresholds(2);
+  expect(invalid.err).toContain("Sincronizzazione");
+  expect(rows().map(({ status }) => status)).toEqual(["done", "review"]);
+
+  malformedBoardResponse = false;
   await runThresholds(0);
   expect(rows().map(({ status }) => status)).toEqual(["done", "done"]);
 
   channelDb.run("UPDATE turns SET status = 'pending' WHERE id = 1");
+  malformedBoardResponse = true;
+  const rejected = await runThresholds(2);
+  expect(rejected.err).toContain("Sincronizzazione");
+  expect(rejected.err).not.toContain("Traceback");
+  malformedBoardResponse = false;
   await runThresholds(1);
   const recurring = rows();
   expect(recurring.map(({ id, status }) => [id, status])).toEqual([[first[0].id, "done"], [first[1].id, "review"]]);
