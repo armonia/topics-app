@@ -38,6 +38,7 @@ import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
 import { HEAVY_PROBE_ENV, HEAVY_QUEUE_ENV, runsRemotely, withRemoteFallback, type LocalGate } from "../lib/remote-check";
 import { DELIVERY_STOPPED_NOTE } from "./rework-notes";
+import { checksSummaryGreen } from "../../shared/person-copy";
 
 /**
  * Quanti check al massimo: oltre, la "verifica" diventa una pipeline CI travestita.
@@ -962,6 +963,9 @@ function headlineFailure(runs: CheckRun[]): CheckRun | undefined {
   return runs.find((r) => !r.ok && !r.notMeasured && !r.timedOut && !r.spawnError) ?? runs.find((r) => !r.ok);
 }
 
+/** Why a skipped row measured nothing, in the card's words. */
+const skipWhy = (r: CheckRun): string => (r.deferredToQueue ? "gira nel gruppo di merge" : "nessun commit proprio");
+
 export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string | null }): string {
   if (!runs.length) return "Checks pre-review: nessun comando dichiarato.";
   const failed = headlineFailure(runs);
@@ -971,7 +975,7 @@ export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string |
   const line = (r: CheckRun) => {
     // SKIPPED is not a measured pass: a time next to it would claim a run
     // that never happened (`ciSkipped`, no commit of its own beyond main).
-    if (r.skipped) return `⤳ \`${r.name}\` (saltato: nessun commit proprio)`;
+    if (r.skipped) return `⤳ \`${r.name}\` (saltato: ${skipWhy(r)})`;
     const queued = r.queuedMs ?? 0;
     const run = fmtMs(Math.max(0, r.ms - queued));
     const parts = [run];
@@ -1046,25 +1050,21 @@ export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string |
  * stay in checks_json for the expandable decision panel; the agent still gets
  * formatChecksComment so it can act on the failure.
  */
-export function formatChecksThreadSummary(runs: CheckRun[], opts?: { commit?: string | null }): string {
+export function formatChecksThreadSummary(runs: CheckRun[], _opts?: { commit?: string | null }): string {
   const failed = headlineFailure(runs);
-  const where = opts?.commit ? ` su \`${opts.commit.slice(0, 8)}\`` : "";
   if (!failed) {
-    const skipped = runs.filter((r) => r.skipped).map((r) => r.name);
-    return skipped.length
-      ? `Checks pre-review verdi${where} (saltati: ${skipped.join(", ")}, nessun commit proprio).`
-      : `Checks pre-review verdi${where}.`;
+    return checksSummaryGreen(runs.filter((r) => r.skipped).map((r) => ({ name: r.name, why: skipWhy(r) })));
   }
   const position = runs.indexOf(failed) + 1;
-  const check = failed.name !== failed.cmd && failed.name.length <= 64 ? `\`${failed.name}\`` : `check ${position}`;
+  const check = failed.name !== failed.cmd && failed.name.length <= 64 ? `«${failed.name}»` : `check ${position}`;
   const ci = isCiEvidenceCheck(failed);
-  if (failed.notMeasured) return `Checks pre-review non misurati${where}: ${check} ${ci ? "non ha un esito della CI per questo commit" : "non è partito"}.`;
-  if (!ci && failed.spawnError) return `Checks pre-review non misurati${where}: ${check} non è partito (checkout sparito).`;
+  if (failed.notMeasured) return `Checks pre-review non misurati: ${check} ${ci ? "non ha un esito della CI per questo commit" : "non è partito"}.`;
+  if (!ci && failed.spawnError) return `Checks pre-review non misurati: ${check} non è partito (checkout sparito).`;
   if (checksVerdict(runs) === "unknown") {
-    return `Checks pre-review non misurati${where}: ${check} è scaduto.`;
+    return `Checks pre-review non misurati: ${check} è scaduto.`;
   }
   const why = ci ? ciRedWhy(failed) : `exit ${failed.code}`;
-  return `${DELIVERY_STOPPED_NOTE}${where}: ${check} ${why}. Apri i dettagli dei check per comando e log.`;
+  return `${DELIVERY_STOPPED_NOTE}: ${check} ${why}. Apri i dettagli dei check per comando e log.`;
 }
 
 /**
