@@ -346,8 +346,7 @@ function App() {
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
   // The bell lists every chat's open questions and answers them through the same sender as the chat.
   // The sender goes through a ref: `sendMessage` changes identity with the socket state, and re-running the load on each change would re-render the whole app.
-  const openQuestionSendRef = useRef(sendMessage);
-  openQuestionSendRef.current = sendMessage;
+  const openQuestionSendRef = useRefMirror(sendMessage);
   useEffect(() => {
     registerOpenQuestionSender((...args: Parameters<typeof sendMessage>) => openQuestionSendRef.current(...args));
     loadAllOpenQuestions();
@@ -355,7 +354,7 @@ function App() {
       if (msg.type === 'open-questions:updated') setChatOpenQuestions(msg.topicId, msg.questions);
     });
     return () => { off(); registerOpenQuestionSender(null); };
-  }, [onWSMessage]);
+  }, [onWSMessage, openQuestionSendRef]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes
