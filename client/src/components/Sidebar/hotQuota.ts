@@ -42,8 +42,8 @@ export function highestQuota(pace: unknown, tr: Translate): { text: string; titl
   // the account in use when it was another provider's. The title also carries
   // the other active rows, so the state of the provider in use stays readable
   // when a secondary one is the hottest.
-  const hottest = best;
-  const rest = others.filter((o) => o.who !== hottest.who).map((o) => `${o.who} ${o.pct}%`);
+  const peak = best;
+  const rest = others.filter((o) => o.who !== peak.who).map((o) => `${o.who} ${o.pct}%`);
   const title = tr('accounts.hot.title', { who: best.who, window: tr(best.week ? 'accounts.window.week' : 'accounts.window.fiveH'), pct });
   return {
     pct,
