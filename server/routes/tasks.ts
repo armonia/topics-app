@@ -34,6 +34,7 @@ import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
+import { readTaskByRef } from "../lib/task-id-prefix";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
@@ -98,7 +99,7 @@ import { gitRunner, runGitCap } from "./tasks-git";
 import { captureWithin, announceDelivery, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import { matchGuestTaskAction } from "./tasks-guests";
 import { resolveBoardPath } from "../lib/board-alias";
-import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support";
+import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support"; import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { WaitRefused } from "../mail/waits/store";
 import { parseRequires } from "../services/machine-capabilities";
 
@@ -1228,7 +1229,6 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // un cancello che non si può scavalcare diventa un cancello che si
         // aggira scrivendo il titolo storto. La differenza è che scavalcarlo
         // ora è una SCELTA scritta nella richiesta.
-        //
         // Vale solo per le card di PRIMO LIVELLO, e per due motivi. Il primo è
         // di merito: i sottotask sono i passi di un lavoro, e passi identici
         // sotto padri diversi sono la norma, non un doppione ("cancelli",
@@ -1237,6 +1237,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // come ha sempre fatto, e un cancello che parla per primo trasformava
         // quel 404 in un 409 (preso da `tasks.test.ts`, che era verde).
         const wantsParent = typeof body?.parent_task_id === "string" && body.parent_task_id;
+        if (!wantsParent && topicIsNodeRun(db, sess.topicId ?? resolveSession(sk)?.topicId ?? null)) return json(NODE_RUN_CREATE_REFUSAL, 409); // a node run's top-level card would be lost in the node's DB; steps stay local; the topic comes from the session key so a tokenless caller is gated too
         const verdict = wantsParent ? null : absorbRepeatedRequest(svc, {
           projectId: sess.projectId,
           text: typeof body?.text === "string" ? body.text : "",
@@ -1542,9 +1543,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (sess instanceof Response) return sess;
 
       if (method === "GET") {
-        const got = svc.get(item.taskId, { projectId: sess.projectId });
-        if (!got) return json({ error: "task not found", code: "not_found" }, 404);
-        return json(got);
+        return readTaskByRef(db, item.taskId, sess.projectId, (id) => svc.get(id, { projectId: sess.projectId }), json);
       }
       if (method === "PATCH") {
         const gatedPatch = fanOutGate(item.taskId, "do NOT change the task's status, title or assignee");

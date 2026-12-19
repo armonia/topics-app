@@ -93,6 +93,6 @@ describe("MACHINE-33 cloud first with a weekly verdict ok", () => {
   });
   it("cloud without credit or with a non-Claude model: the node", () => {
     expect(pickOverflowMachine([node, cloud], { ...first, cloudCredit: false })?.id).toBe("node-1");
-    expect(pickOverflowMachine([node, cloud], { ...first, model: "codex:gpt-5" })?.id).toBe("node-1");
+    expect(pickOverflowMachine([{ ...node, runtimes: ["codex"] }, cloud], { ...first, model: "codex:gpt-5" })?.id).toBe("node-1");
   });
 });
