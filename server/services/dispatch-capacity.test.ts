@@ -791,7 +791,8 @@ describe("the memory probe under launchd", () => {
       return "total = 15360.00M  used = 13993.56M  free = 1366.44M  (encrypted)";
     }, "darwin");
     for (const argv of spawned) expect(argv[0]!.startsWith("/")).toBe(true);
-    expect(spawned.map((a) => a[0])).toEqual(["/usr/bin/vm_stat", "/usr/sbin/sysctl"]);
+    // The second sysctl is the kernel's pressure level, read by the macOS pressure gate.
+    expect(spawned.map((a) => a[0])).toEqual(["/usr/bin/vm_stat", "/usr/sbin/sysctl", "/usr/sbin/sysctl"]);
     expect(sample?.swapUsedMB).toBe(13993.56);
     expect(sample?.swapins).toBe(23380813);
   });

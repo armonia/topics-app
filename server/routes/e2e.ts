@@ -81,6 +81,9 @@
  *                              non c'è modo di popolare quel registro, e senza
  *                              popolarlo non si può guardare la card della chat
  *                              aggiornarsi.
+ *   POST /api/test/mac-memory-pressure    stages a macOS memory reading for
+ *                              the admission gate, judged by the real verdict:
+ *                              a Linux runner is never a Mac out of memory.
  *   POST /api/test/terminal/park-idle     fa girare SUBITO lo sweep che
  *                              parcheggia le sessioni ferme. In produzione è un
  *                              timer al minuto con una soglia di mezz'ora:
@@ -132,6 +135,8 @@ import { observePlanUsage } from "../providers/native/usage-window";
 import { registerProvider, removeProvider } from "../providers";
 import { partialTurnRows } from "../lib/partial-turn-fixture";
 import { setInjectedSwapFreezeViews } from "../lib/swap-freeze-hold";
+import { macMemoryPressureVerdict, stageMacMemoryPressureReading, type MacMemoryPressureReading } from "../services/mac-memory-pressure-gate";
+import { resolveMacMemoryGateThresholds } from "../services/app-settings";
 import { setBenchStaleTimeout, setBenchStaleTick } from "../lib/stale-stream-sweep";
 import { setBenchEndedTtl } from "../lib/live-work";
 import { setChildPhase, type SubAgentPhase } from "../lib/subagent-runtime";
@@ -248,6 +253,8 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       // own, but a spec that dies mid-hold would leave it armed on the next
       // file: here, where the files separate, it is dropped regardless.
       releaseDispatchHold();
+      // And the macOS reading a spec staged for the memory gate.
+      stageMacMemoryPressureReading(null);
       // Same for the stale-stream threshold a spec cut to 1 s.
       setBenchStaleTimeout(null);
       setBenchStaleTick(null);
@@ -477,6 +484,36 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       const views = Array.isArray(body?.views) ? body!.views! : [];
       setInjectedSwapFreezeViews(views);
       return json({ ok: true, views: views.length });
+    }
+
+    // POST /api/test/mac-memory-pressure {reading} — a macOS memory reading for
+    // the admission gate, judged by the REAL verdict.
+    //
+    // Same reason as `swap-freeze`: the gate closes only on a Mac really out of
+    // memory (swap growing, compressor with free pages short, the kernel at
+    // warn), and a Linux runner never is. The verb stages the READING only
+    // (`stageMacMemoryPressureReading`): the sentence, the resource block, the
+    // tick that holds the queue, the chip and the thread line are production
+    // code. `platform` is forced to darwin. `{ reading: null }` clears it, and
+    // so does the hermetic reset.
+    if (method === "POST" && pathname === "/api/test/mac-memory-pressure") {
+      const body = (await req.json().catch(() => null)) as { reading?: Partial<MacMemoryPressureReading> | null } | null;
+      const r = body?.reading;
+      const staged: MacMemoryPressureReading | null = r ? {
+        platform: "darwin",
+        swapUsedMB: r.swapUsedMB ?? null,
+        swapTotalMB: r.swapTotalMB ?? null,
+        swapGrowthMB: r.swapGrowthMB ?? null,
+        compressorPages: r.compressorPages ?? null,
+        pageSize: r.pageSize ?? null,
+        totalRamBytes: r.totalRamBytes ?? null,
+        pressureLevel: r.pressureLevel ?? null,
+        freeMB: r.freeMB ?? null,
+      } : null;
+      stageMacMemoryPressureReading(staged);
+      // The sentence the gate composes for it, so the spec asserts the product's text, not a copy.
+      const verdict = staged ? macMemoryPressureVerdict(staged, resolveMacMemoryGateThresholds()) : null;
+      return json({ ok: true, staged: !!staged, cause: verdict?.cause ?? null, reason: verdict?.reason ?? null });
     }
 
     // POST /api/test/claude-sessions/reap {aheadMs} - one pass of the session
