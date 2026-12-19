@@ -328,7 +328,10 @@ function UserCard({ identity, commands, alarm, alarmText }: {
         {/* THE FIRST NAME. The whole name is on the tooltip, on the accessible
             name and in the account block: what the card gives up is the half a
             240 px column truncates anyway. */}
-        <span data-testid="identity-name" className="truncate text-app-text">
+        {/* The name gives way first: its shrink factor outweighs the figures',
+            so the quota badge keeps its words whole and only squeezes (with an
+            ellipsis) once the name is already gone. */}
+        <span data-testid="identity-name" className="shrink-[8] truncate text-app-text">
           {who.personale ? firstName(who.nome) : who.nome}
         </span>
         {/* WHAT TOPICS IS SPENDING, each figure an icon, a value and a
