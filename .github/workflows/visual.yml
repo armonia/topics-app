@@ -217,10 +217,12 @@ jobs:
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-regenerated -D /tmp/new
           # The artifact holds the whole folder, but only the files that differ from the tip end up in the commit.
           cp -R /tmp/new/. tests/visual/__screenshots__/
-          git add -A tests/visual/__screenshots__
+          # The declaration is spent with the baselines: only comment lines stay, so what lands on main is empty and cannot authorise the same screens for a later PR.
+          grep -E '^[[:space:]]*(#|$)' tests/visual/expected-changes.txt > /tmp/expected.txt && cp /tmp/expected.txt tests/visual/expected-changes.txt
+          git add -A tests/visual/__screenshots__ tests/visual/expected-changes.txt
           git diff --cached --quiet && { echo "baselines already current"; exit 0; }
           # The list is read BEFORE the commit: after it the index is empty.
-          changed=$(git diff --cached --name-only | sed 's#.*__screenshots__/##' | sed 's/^/- /')
+          changed=$(git diff --cached --name-only -- tests/visual/__screenshots__ | sed 's#.*__screenshots__/##' | sed 's/^/- /')
           git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "Baseline rifatte dalla CI" -m "Schermi cambiati in modo voluto dalla card:"$'\n'"$changed"
           git push -q origin "HEAD:$BRANCH"
           pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
