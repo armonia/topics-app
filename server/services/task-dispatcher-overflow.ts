@@ -322,7 +322,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     const at = m ? wakeProbe.nextAt(m.id) : null;
     setNodeWaking(t.id, m && at !== null ? { node: m.name, nextAt: new Date(at).toISOString() } : null);
   }
-  /** MACHINE-45: the card's predicted weight in MB, from its measured peak or its kind of work. */
+  /** MACHINE-53: the card's predicted weight in MB, from its measured peak or its kind of work. */
   function predictedMbOf(t: Task, settings: { dispatchModel?: string | null }): number {
     let peakGb: number | null = null;
     try { peakGb = cardObservedPeakGB(t.id); } catch { /* no measure: the kind prices it */ }

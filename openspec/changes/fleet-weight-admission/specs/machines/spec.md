@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-### Requirement: MACHINE-45 - A card is admitted on its predicted weight, not on an equal seat
+### Requirement: MACHINE-53 - A card is admitted on its predicted weight, not on an equal seat
 
 The dispatcher SHALL price a card at its measured memory peak when one of at least 64 MB is kept, else at the price of its kind of work: native engine 1 GB, CLI 4 GB, heavy 6 GB. A node's free seats SHALL be its free memory over its reserve divided by that price, still bounded by the step per reading and the safety ceiling.
 
