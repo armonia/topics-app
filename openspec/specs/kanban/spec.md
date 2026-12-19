@@ -728,7 +728,9 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
 3. ogni percorso citato DEVE esistere, e una riga citata (`file:riga`) DEVE
    contenere almeno uno dei simboli dichiarati;
 4. almeno uno dei simboli dichiarati DEVE comparire in un commit di tutta la
-   storia (`git log --all -S`).
+   storia (`git log --all -S`);
+5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
+   rinvio a una card inesistente non è una citazione, è un lavoro perso.
 
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
