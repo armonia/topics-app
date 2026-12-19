@@ -1,6 +1,6 @@
 [
   {
-    "component": "client/src/components/Chat/OpenQuestionsBar.tsx",
+    "component": "client/src/App.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -10,7 +10,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/App.tsx",
+    "component": "client/src/components/Chat/OpenQuestionsBar.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
