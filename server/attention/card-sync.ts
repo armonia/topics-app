@@ -23,7 +23,7 @@ import type { TaskService } from "../services/tasks";
  * here, or its card keeps the state it had.
  */
 const CARD_MOVING_METHODS: ReadonlyArray<keyof TaskService> = [
-  "create", "update", "reviewDecision", "merge", "archive", "restore", "moveToProject", "claim", "release",
+  "create", "update", "reviewDecision", "merge", "archive", "restore", "moveToProject", "claim", "release", "overflowToMachine",
   "deferForWait", "deliverToReviewBySystem", "askParkedChildren", "sweepParkedChildren", "waitedOutIfCapped",
   "sweepWaitedOut", "sweepUnresolvedProjectParked", "resolveParkedChildren", "setDispatchState", "settleLanded", "bindTopic",
 ];
