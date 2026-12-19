@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Sidebar/ErrorLine.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "The sidebar error line when the server answers {\"ok\":false,\"status\":\"starting\"}: before, the panel printed the braces as they came; after, ErrorLine shows the Italian sentence \u00abQualcosa non ha funzionato. Riprova tra poco.\u00bb. The real ErrorLine component is rendered next to the old raw text, in a replica of the panel's error styling (the app CSS could not be built on this node). Same layout at every width."
+  }
+]
