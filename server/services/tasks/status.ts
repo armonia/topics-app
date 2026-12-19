@@ -1080,15 +1080,9 @@ countOnMachine(machineId: string): number {
       return row?.n ?? 0;
     },
 
-// Same seat rule as `countOnMachine` for an in-progress card: only an open run
-// on the node, or a launch under way (`starting`), runs there. 19/12: a card
-// already delivered and waiting for its PR's CI keeps `in_progress` with no
-// run left on the node (`node_run_open = 0`); counted here, ten of them made a
-// five-seat node look full and held every card pinned to it.
 countRunningOnMachine(machineId: string, exceptTaskId?: string): number {
       const row = db.prepare(
-        `SELECT COUNT(*) AS n FROM tasks WHERE machine_id = ? AND status = 'in_progress' AND archived = 0 AND id != ?
-           AND (node_run_open = 1 OR dispatch_state = 'starting')
+        `SELECT COUNT(*) AS n FROM tasks WHERE machine_id = ? AND status = 'in_progress' AND archived = 0 AND id != ? AND (node_run_open = 1 OR dispatch_state = 'starting')
            AND NOT (${RESTING_RUN_SQL})`,
       ).get(machineId, exceptTaskId ?? "") as { n: number } | null;
       return row?.n ?? 0;
