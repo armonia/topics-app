@@ -327,12 +327,12 @@ describe('shell label: the model-written description beats the command', () => {
     detail: detail as ToolCall['detail'],
   });
 
-  test('a server detail with a description shows it, the command goes to the tooltip', () => {
+  test('a server detail with a description: the command leads, the description is secondary', () => {
     const label = buildToolDisplayLabel(resolveToolDetail(
       bash({ type: 'shell', command: 'cd /x && bun test a.ts', description: 'Run unit tests' }),
     ));
-    expect(label.summary).toBe('Run unit tests');
-    expect(label.tooltip).toBe('cd /x && bun test a.ts');
+    expect(label.summary).toBe('bun test a.ts');
+    expect(label.secondary).toBe('Run unit tests');
   });
 
   test('without a description the header is the command, as before, with no tooltip', () => {

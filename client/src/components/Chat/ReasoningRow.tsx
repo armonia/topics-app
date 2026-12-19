@@ -111,7 +111,7 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
   const length = content.length;
 
   return (
-    <div data-testid="reasoning-row" className="relative text-compact">
+    <div data-testid="reasoning-row" className="group/reasoningrow relative text-compact">
       <button
         type="button"
         onClick={(e) => { disclose(e.currentTarget); setPressed(collapsed); }}
@@ -138,7 +138,7 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
           aria-pressed={showOriginal}
           title={showOriginal ? tr('reasoning.showTranslatedTitle') : tr('reasoning.showOriginalTitle')}
           onClick={() => setShowOriginal((v) => !v)}
-          className="absolute right-7 top-1 text-mini text-app-text-muted hover:text-app-text underline-offset-2 hover:underline transition-colors"
+          className="absolute right-7 top-1 text-mini text-app-text-muted opacity-0 transition-opacity hover:text-app-text hover:underline underline-offset-2 focus-visible:opacity-100 group-hover/reasoningrow:opacity-100 group-focus-within/reasoningrow:opacity-100 coarse:opacity-100"
         >
           {showOriginal ? tr('reasoning.showTranslated') : tr('reasoning.showOriginal')}
         </button>

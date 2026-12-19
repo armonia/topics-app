@@ -14,6 +14,9 @@ import { TurnActivityIndicator } from '../MessageParts';
 import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
+import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
+import { providerLabel } from '../../../../shared/provider-labels';
+import { friendlyModelLabel } from '../../lib/modelLabel';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
 import { goalLoopRowOf } from './goalLoopRow';
 import { hookNudgeOf, machineStopOf } from './machineRow';
@@ -144,7 +147,13 @@ interface MessageBubbleProps {
  */
 function FoldWork({ fold, msg, children }: { fold: boolean; msg: ChatMessage; children: ReactNode }) {
   if (!fold) return <>{children}</>;
-  return <TaskWorkAccordion msg={msg}>{children}</TaskWorkAccordion>;
+  // Flat rows inside: the fold already says «N actions», a second «N actions»
+  // group inside it would be the same count twice (CHAT-USAB-13).
+  return (
+    <TaskWorkAccordion msg={msg}>
+      <FlatToolRowsContext.Provider value={true}>{children}</FlatToolRowsContext.Provider>
+    </TaskWorkAccordion>
+  );
 }
 
 
@@ -175,6 +184,12 @@ export const MessageBubble = memo(function MessageBubble({
   const tr = useT();
   // Only inside the chat of a board task, and only on wordless machine work.
   const foldWork = useTaskWorkFold() && isMachineWork(msg);
+  const turnHeader = useMemo<TurnHeaderInfo>(() => ({
+    agent: topic.provider ? providerLabel(topic.provider) : undefined,
+    model: msg.model ? friendlyModelLabel(msg.model) : undefined,
+    durationMs: msg.latencyMs ?? undefined,
+    failed: !!turnErrorOf(msg),
+  }), [topic.provider, msg]);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
   // niente da dire oltre all'ora.
   const hasTurnMetrics =
@@ -539,6 +554,7 @@ export const MessageBubble = memo(function MessageBubble({
                   always been. `isMachineWork` decides, and the accordion opens
                   onto exactly these same rows. */}
               <FoldWork fold={foldWork} msg={msg}>
+              <TurnHeaderContext.Provider value={turnHeader}>
               <MediaSizesContext.Provider value={msg.mediaSizes}>
               <MessageContent
                 content={msg.content}
@@ -554,6 +570,7 @@ export const MessageBubble = memo(function MessageBubble({
                 runnable
               />
               </MediaSizesContext.Provider>
+              </TurnHeaderContext.Provider>
               </FoldWork>
             </div>
           </div>

@@ -50,6 +50,8 @@ export type FoldableGroup =
 export interface TurnFold<G extends FoldableGroup> {
   /** Everything up to and including a compaction recap: never folded. */
   head: G[];
+  /** Reasoning that happened BEFORE the first piece of work: drawn above the row (CHAT-USAB-04). */
+  lead: G[];
   /** The work before the answer, to render inside the closed row. */
   work: G[];
   /** The answer, and anything the fold must not swallow, in order. */
@@ -95,7 +97,9 @@ export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], 
   // first block and the next run's, so no two runs share one.
   const work: G[] = [];
   const kept: G[] = [];
+  const lead: G[] = [];
   for (const g of before) {
+    if (g.kind === 'thinking' && work.length === 0) { lead.push(g); continue; }
     if (g.kind === 'media' || g.kind === 'browser' || g.kind === 'view' || g.kind === 'thinking') { kept.push(g); continue; }
     if (g.kind !== 'tools' || !g.tools.some(isAnswered)) { work.push(g); continue; }
     let run: ToolCall[] = [];
@@ -114,7 +118,7 @@ export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], 
   }
   const folded = work.flatMap((g) => (g.kind === 'tools' ? g.tools : []));
   if (folded.length < FOLD_MIN_TOOLS) return null;
-  return { head, work, shown: [...kept, ...tail.slice(answerAt)], tools: folded };
+  return { head, lead, work, shown: [...kept, ...tail.slice(answerAt)], tools: folded };
 }
 
 /** A call that asked the person something and got the answer. */
