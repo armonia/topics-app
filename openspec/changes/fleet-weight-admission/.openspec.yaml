@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-18
+x-status: proposed
+x-richiesta: "ammettere le card sul peso previsto (peso vivo misurato e tipo di lavoro) invece di contare posti uguali; il posto si libera alla consegna; le card in coda vanno dove c'è posto (work stealing); una card urgente salta la coda"

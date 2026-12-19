@@ -1,5 +1,5 @@
 /**
- * @covers SCHED-13
+ * @covers SCHED-14
  *
  * A card that names a registry agent (`tasks.agent_id`) runs in that agent's
  * workspace, with no worktree. Kept apart from task-dispatcher.test.ts so the
@@ -88,7 +88,7 @@ const flush = async () => {
 };
 
 describe("task-dispatcher: card with a registry agent", () => {
-  it("SCHED-13: runs in that agent's workspace, with no worktree", async () => {
+  it("SCHED-14: runs in that agent's workspace, with no worktree", async () => {
     const h = setup((id) => (id === "reporter" ? "/agents/reporter" : null));
     h.seed("reporter");
     await h.dispatcher.tick(PID);
@@ -98,7 +98,7 @@ describe("task-dispatcher: card with a registry agent", () => {
     expect(h.topicsCreated[0].worktreeId).toBeUndefined();
   });
 
-  it("SCHED-13b: an agent that is not in the registry parks the card and nothing runs", async () => {
+  it("SCHED-14b: an agent that is not in the registry parks the card and nothing runs", async () => {
     const h = setup(() => null);
     h.seed("gone");
     await h.dispatcher.tick(PID);

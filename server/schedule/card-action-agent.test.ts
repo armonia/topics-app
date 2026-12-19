@@ -1,7 +1,7 @@
 /**
  * A card job that names a registry agent hands that agent to the card it makes.
  *
- * @covers SCHED-13
+ * @covers SCHED-14
  */
 import { describe, expect, test } from "bun:test";
 import { createCardAction } from "./card-action";
@@ -9,7 +9,7 @@ import { createTaskService } from "../services/tasks";
 import { freshDb, PID } from "../services/tasks-test-db";
 import type { ScheduledJob } from "./store";
 
-describe("SCHED-13: the card carries the registry agent to the dispatch", () => {
+describe("SCHED-14: the card carries the registry agent to the dispatch", () => {
   const job = (agentId?: string) => ({
     id: "j1", name: "Weekly", projectId: PID,
     action: { kind: "card", text: "Weekly", status: "todo", labels: [], prompt: "Report", ...(agentId ? { agentId } : {}) },

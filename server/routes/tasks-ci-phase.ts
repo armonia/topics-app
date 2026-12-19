@@ -13,6 +13,7 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
+import { attachCardEvidence } from "../services/ci-evidence-fault";
 import { findStalledCards, recordPathEvent, STALL_MINUTES } from "../services/landing-path";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
@@ -344,9 +345,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     });
   }
 
-  const scheduledReviewOn = (projectId: string): boolean => {
-    try { return readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0; } catch { return false; }
-  };
+  const scheduledReviewOn = (projectId: string): boolean => { try { return readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0; } catch { return false; } };
 
   const newsSink = {
     note: (taskId: string, text: string) => {
@@ -355,7 +354,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     log: (line: string) => console.warn(line),
   };
   const integration = createIntegrationQueue({
-    onGreen: (taskId) => recordPathEvent(deps.db, taskId, "ci_green"),
+    onGreen: (taskId) => { recordPathEvent(deps.db, taskId, "ci_green"); void attachCardEvidence({ svc: deps.svc, repoOf: deps.integrationRepo, taskId, run: (argv, dir) => spawnCapped(argv, dir).then((r) => ({ code: r.code, out: r.out })) }); },
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.

@@ -23,7 +23,7 @@ A card born from a recurring agent job that an agent moves to review SHALL be cl
 - **THEN** the card stays in review
 
 ### Requirement: SCHED-12 — An agent job becomes a card job only on a confirmed board
-An existing `agent` job SHALL be converted to a `card` job only when a person names the destination board, and the conversion SHALL keep the same job, its prompt, its model, its recipients (`deliver`) and its run history. Without a board, or with a board that does not exist, it SHALL be refused and nothing changes. A `command` job SHALL NOT be converted. An agent job that runs as a registry agent (`agentId`) SHALL keep that agent: the cards it makes run in that agent's workspace, with no worktree (SCHED-13). Only a verified person SHALL convert; an agent gets a refusal.
+An existing `agent` job SHALL be converted to a `card` job only when a person names the destination board, and the conversion SHALL keep the same job, its prompt, its model, its recipients (`deliver`) and its run history. Without a board, or with a board that does not exist, it SHALL be refused and nothing changes. A `command` job SHALL NOT be converted. An agent job that runs as a registry agent (`agentId`) SHALL keep that agent: the cards it makes run in that agent's workspace, with no worktree (SCHED-14). Only a verified person SHALL convert; an agent gets a refusal.
 
 #### Scenario: Conversion keeps prompt, model, recipients and history
 - **WHEN** a person converts an agent job naming an existing board
@@ -33,7 +33,14 @@ An existing `agent` job SHALL be converted to a `card` job only when a person na
 - **WHEN** a conversion is asked without a board, or with a board that does not exist
 - **THEN** it is refused and the job is unchanged
 
-### Requirement: SCHED-13 — A card born from an agent job runs in that agent's workspace
+### Requirement: SCHED-13 — The Automations panel converts an agent job on a board the person picks
+On an `agent` job that does not run as a registry agent, the Automations panel SHALL offer an action that asks for the destination board and converts the job only after the person confirms it. Afterwards the row SHALL show the job as a recurring card. Other jobs SHALL NOT offer the action.
+
+#### Scenario: Converting from the panel
+- **WHEN** a person picks a board on an agent job's row and confirms
+- **THEN** the row shows the job as a recurring card and offers no further conversion
+
+### Requirement: SCHED-14 — A card born from an agent job runs in that agent's workspace
 A recurring card job that names a registry agent (`agentId`) SHALL make cards that carry that agent to the dispatch, and the dispatcher SHALL run such a card in the agent's own workspace with no worktree. A card whose agent is not in the registry SHALL be parked with its reason, never run in another folder.
 
 #### Scenario: The card runs in the agent's workspace

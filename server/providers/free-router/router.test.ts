@@ -90,6 +90,16 @@ describe("failover before the first byte", () => {
     expect(h.router.benched("groq-qwen3.8-27b")).toBe("net");
   });
 
+  test("a 400 saying the function is DEGRADED benches the channel and moves on", async () => {
+    const h = harness({
+      "gemini-3.8-flash": () => new Response('{"detail":"Function id x: DEGRADED function cannot be invoked"}', { status: 400 }),
+      "DeepSeek-V4.1-Flash": ok(5, 5),
+    });
+    const res = await h.router.chat(ask);
+    expect(res.status).toBe(200);
+    expect(h.router.benched("gemini-3.8-flash")).toBe("5xx");
+  });
+
   test("a genuine 4xx goes back to the client and burns no other channel", async () => {
     const h = harness({ "gemini-3.8-flash": status(400) });
     const res = await h.router.chat(ask);

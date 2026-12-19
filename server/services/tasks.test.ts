@@ -2700,9 +2700,9 @@ describe("bindTopic: al cambio di topic i `done` si archiviano e gli aperti si e
 
     s.bindTopic({ taskId: parent.id, topicId: "topic-b", freshSession: true });
 
-    const nota = s.get(parent.id)!.comments.find((c) => c.author === "system" && c.content.includes("topic-a"));
+    const nota = s.get(parent.id)!.comments.find((c) => c.author === "system" && c.content.includes("Sessione cambiata"));
     expect(nota, "nota di sistema con il topic vecchio").toBeTruthy();
-    expect(nota!.content).toContain("topic-b");
+    expect(nota!.content).not.toContain("topic-");
     expect(nota!.content, "un archiviato, al singolare").toContain("1 sottotask completato archiviato");
     expect(nota!.content, "un ereditato, al singolare").toContain("1 sottotask incompleto ereditato");
     expect(nota!.content, "e QUALE step si eredita, non solo quanti").toContain("- Step rimasto a meta");
@@ -2718,7 +2718,7 @@ describe("bindTopic: al cambio di topic i `done` si archiviano e gli aperti si e
 
     s.bindTopic({ taskId: parent.id, topicId: "topic-b", freshSession: true });
 
-    const nota = s.get(parent.id)!.comments.find((c) => c.author === "system" && c.content.includes("topic-a"))!;
+    const nota = s.get(parent.id)!.comments.find((c) => c.author === "system" && c.content.includes("Sessione cambiata"))!;
     expect(nota.content).toContain("archiviato");
     expect(nota.content, "niente eredità: non c'era niente di aperto").not.toContain("ereditat");
   });
