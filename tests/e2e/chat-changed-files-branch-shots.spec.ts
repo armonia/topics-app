@@ -12,6 +12,7 @@
  */
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
+import { seedMessage } from "./helpers/seed-messages";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
@@ -70,6 +71,19 @@ test.describe("the strip of a chat on a worktree", () => {
     const topic = await createTopic(request, `strip-branch-${Date.now()}`, { projectPath: REPO });
     topicId = topic.id;
     expect((await request.patch(`${API}/topics/${topic.id}`, { data: { worktreeId: wtId } })).ok()).toBe(true);
+    // The strip lists what the chat's tool calls wrote.
+    const keyRes = await request.get(`${E2E_BASE}/api/topics`, { ignoreHTTPSErrors: true });
+    const sessionKey = ((await keyRes.json()) as { topics: Record<string, { sessionKey: string }> }).topics[topic.id]?.sessionKey;
+    if (!sessionKey) throw new Error("topic has no sessionKey");
+    await seedMessage(request, {
+      sessionKey,
+      role: "assistant",
+      content: "done",
+      toolCalls: [
+        { id: `w0-${topic.id}`, name: "Edit", args: { file_path: `${wt.absPath}/a.txt` }, status: "success" },
+        { id: `w1-${topic.id}`, name: "Write", args: { file_path: `${wt.absPath}/b.txt` }, status: "success" },
+      ],
+    });
     const task = await request.post(`${API}/boards/${projectIdForPath(REPO)}/tasks`, { data: { text: "Strip on a worktree", status: "todo" } });
     expect(task.ok()).toBe(true);
     const taskId = ((await task.json()) as { id: string }).id;
