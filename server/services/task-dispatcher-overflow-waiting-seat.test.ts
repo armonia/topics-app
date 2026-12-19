@@ -215,7 +215,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
   it("a second resume starts the local turn while the first probes the worktree: the first does not move the card", async () => {
     let h: ReturnType<typeof harness> | null = null;
     let probes = 0;
-    const o: Parameters<typeof harness>[0] = {
+    const o: NonNullable<Parameters<typeof harness>[0]> = {
       pcSlots: 4,
       // The window is the probe of the attempt that moves the card (its branch is on origin by then):
       // the hold clears and a second resume takes the local seat.

@@ -133,7 +133,7 @@ export function harness(opts: {
   /** The classifier's verdict on whether a card must touch this machine's own files (absent = no classifier wired). */
   localFilesVerdict?: () => boolean | null;
   /** The live worktree of a held resume (`liveWorktree`): absent = none. */
-  liveWorktree?: (taskId: string) => { dirty: boolean | null; branch: string | null } | null;
+  liveWorktree?: (taskId: string) => { dirty: boolean | null; branch: string | null } | null | Promise<{ dirty: boolean | null; branch: string | null } | null>;
   /** MACHINE-20: what the PC reported. */
   pcCaps?: MachineCapabilities;
   /** MACHINE-45: the coding runtimes the PC reported ready (absent = not reported). */
