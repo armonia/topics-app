@@ -75,6 +75,8 @@ import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGit
 import { slimBody, splitIncluded } from "./github-etag";
 export { slimBody, splitIncluded };
 import type { QueueMode } from "./merge-queue";
+import { mergeQueuePort, type RequeueState } from "./merge-queue-graphql";
+import type { MergeGroupRun } from "./merge-group-verdict";
 import { redLogRows } from "./ci-fail-log";
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
@@ -546,6 +548,14 @@ export interface GithubPort {
   mergeQueue?(cwd: string, repo: string): Promise<QueueMode>;
   /** The branch's latest pull request on GitHub, any state, or null: read every land, so a restart sees what the queue did. */
   queueState?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest | null>>;
+  /** What a re-enqueue needs to know about an open pull request: node id, head, mergeability and the required checks red on its head. Optional: older fakes keep compiling. */
+  requeueState?(cwd: string, repo: string, pr: number): Promise<Got<RequeueState>>;
+  /** Puts the pull request back in the merge queue (GraphQL `enqueuePullRequest`), only if its head is still `expectedHead`. Never `gh pr merge`. */
+  enqueuePullRequest?(cwd: string, pullRequestId: string, expectedHead: string): Promise<Got<"enqueued">>;
+  /** The jobs of the pull request's latest `merge_group` run, or null when the queue never ran one: why the queue threw it out. */
+  mergeGroupRun?(cwd: string, repo: string, pr: number): Promise<Got<MergeGroupRun | null>>;
+  /** The last lines of a job's log, for the card the red goes back to. */
+  jobLogTail?(cwd: string, repo: string, jobId: number): Promise<Got<string>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -575,7 +585,7 @@ export type PullRequestState = {
   checksGreen?: boolean;
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
-export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean };
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };
 
 type Spawned = { code: number; out: string; err: string };
@@ -757,21 +767,7 @@ export function githubPort(): GithubPort {
       const { mergeQueueOn } = await import("./merge-queue");
       return mergeQueueOn(cwd, repo);
     },
-    queueState: (cwd, repo, branch) => {
-      const [owner, name] = repo.split("/");
-      return call(["gh", "api", "graphql",
-        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state baseRefName headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
-        "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
-        type Node = { number: number; state: string; baseRefName?: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
-        const parsed = JSON.parse(o) as { data?: { repository?: { defaultBranchRef?: { name?: string } | null; pullRequests?: { nodes?: Node[] } } | null } };
-        const nodes = parsed.data?.repository?.pullRequests?.nodes;
-        if (!nodes) throw new Error("no pull requests in the answer");
-        const p = nodes[0]; if (!p) return null;
-        const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
-        const last = p.timelineItems?.nodes?.at(-1)?.__typename;
-        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name };
-      });
-    },
+    ...mergeQueuePort(call),
     disableAutoMerge: (cwd, repo, pr) => call(
       ["gh", "pr", "merge", String(pr), "--repo", repo, "--disable-auto"], cwd, () => "disabled" as const),
     pullRequestState: (cwd, repo, pr) => call(
