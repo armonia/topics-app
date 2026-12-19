@@ -8,8 +8,13 @@
  *  - QUEUE_STATE_QUERY: the branch's latest pull request and what the queue did with it.
  *  - REQUEUE_STATE_QUERY: what a re-enqueue needs (node id, head, mergeability, required reds on the head).
  *  - ENQUEUE_MUTATION: `enqueuePullRequest` pinned to the expected head. Never `gh pr merge`.
+ *
+ * And, over REST, why the queue threw it out: the jobs of its latest `merge_group`
+ * run and the log of a red one (`merge-group-verdict.ts` reads them).
+ * `mergeQueuePort` wires all of it to the port's `call`, so `ci-evidence.ts` holds one line of it.
  */
-import type { QueuedPullRequest } from "./ci-evidence";
+import type { GithubJob, GithubPort, Got, QueuedPullRequest } from "./ci-evidence";
+import { logTail, type MergeGroupRun } from "./merge-group-verdict";
 
 /** `mergeable`: GitHub's MERGEABLE / CONFLICTING / UNKNOWN. `requiredRed`: names of the required checks concluded red on the head. */
 export type RequeueState = { id: string; headRefOid: string | null; mergeable: string; requiredRed: string[] };
@@ -59,4 +64,55 @@ export function parseEnqueued(out: string): "enqueued" {
   if (parsed.errors?.length) throw new Error(parsed.errors.map((e) => e.message).join("; "));
   if (!parsed.data?.enqueuePullRequest?.mergeQueueEntry) throw new Error("GitHub returned no merge queue entry");
   return "enqueued";
+}
+
+type GroupRun = { id: number; head_branch?: string; head_sha: string; status: string; conclusion: string | null; html_url: string };
+
+/**
+ * Reads the `merge_group` runs list: the completed runs of the pull request's LATEST group
+ * (branch `gh-readonly-queue/<base>/pr-<n>-<sha>`, newest first as GitHub lists them),
+ * or null when the queue never ran a group for it. Every workflow of that group counts.
+ */
+export function parseGroupRuns(out: string, pr: number): { url: string; sha: string; ids: number[] } | null {
+  const runs = (JSON.parse(out) as { workflow_runs?: GroupRun[] }).workflow_runs;
+  if (!Array.isArray(runs)) throw new Error('no "workflow_runs" array in the answer');
+  const mine = new RegExp(`/pr-${pr}-[0-9a-f]{40}$`);
+  const latest = runs.find((r) => r.status === "completed" && mine.test(r.head_branch ?? ""));
+  if (!latest) return null;
+  const group = runs.filter((r) => r.status === "completed" && r.head_sha === latest.head_sha && mine.test(r.head_branch ?? ""));
+  // A green workflow of the group has no red job to read: only the others are asked for their jobs.
+  const red = group.filter((r) => r.conclusion !== "success" && r.conclusion !== "skipped");
+  return { url: (red[0] ?? latest).html_url, sha: latest.head_sha, ids: red.map((r) => r.id) };
+}
+
+type Call = <T>(argv: string[], cwd: string, parse: (out: string) => T) => Promise<Got<T>>;
+
+/** The merge queue half of the real port: GraphQL and REST through `gh api`, never `gh pr merge`. */
+export function mergeQueuePort(call: Call): Required<Pick<GithubPort, "queueState" | "requeueState" | "enqueuePullRequest" | "mergeGroupRun" | "jobLogTail">> {
+  const graphql = (query: string, vars: string[]) => ["gh", "api", "graphql", "-f", `query=${query}`, ...vars];
+  return {
+    queueState: (cwd, repo, branch) => {
+      const [owner, name] = repo.split("/");
+      return call(graphql(QUEUE_STATE_QUERY, ["-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`]), cwd, parseQueueState);
+    },
+    requeueState: (cwd, repo, pr) => {
+      const [owner, name] = repo.split("/");
+      return call(graphql(REQUEUE_STATE_QUERY, ["-f", `o=${owner}`, "-f", `n=${name}`, "-F", `p=${pr}`]), cwd, parseRequeueState);
+    },
+    enqueuePullRequest: (cwd, pullRequestId, expectedHead) =>
+      call(graphql(ENQUEUE_MUTATION, ["-f", `id=${pullRequestId}`, "-f", `h=${expectedHead}`]), cwd, parseEnqueued),
+    mergeGroupRun: async (cwd, repo, pr): Promise<Got<MergeGroupRun | null>> => {
+      const listed = await call(["gh", "api", `repos/${repo}/actions/runs?event=merge_group&per_page=100`], cwd, (o) => parseGroupRuns(o, pr));
+      if (!listed.ok || !listed.value) return listed as Got<null>;
+      const jobs: GithubJob[] = [];
+      for (const id of listed.value.ids) {
+        const got = await call(["gh", "api", `repos/${repo}/actions/runs/${id}/jobs?filter=latest&per_page=100`], cwd,
+          (o) => (JSON.parse(o) as { jobs?: GithubJob[] }).jobs ?? []);
+        if (!got.ok) return got;
+        jobs.push(...got.value);
+      }
+      return { ok: true, value: { url: listed.value.url, sha: listed.value.sha, jobs } };
+    },
+    jobLogTail: (cwd, repo, jobId) => call(["gh", "api", `repos/${repo}/actions/jobs/${jobId}/logs`], cwd, (o) => logTail(o)),
+  };
 }

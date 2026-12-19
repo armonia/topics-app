@@ -72,7 +72,8 @@ import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-su
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
 import type { QueueMode } from "./merge-queue";
-import { ENQUEUE_MUTATION, parseEnqueued, parseQueueState, parseRequeueState, QUEUE_STATE_QUERY, REQUEUE_STATE_QUERY, type RequeueState } from "./merge-queue-graphql";
+import { mergeQueuePort, type RequeueState } from "./merge-queue-graphql";
+import type { MergeGroupRun } from "./merge-group-verdict";
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
 export const CI_E2E_DEADLINE_MS = 60 * 60_000;
@@ -546,6 +547,10 @@ export interface GithubPort {
   requeueState?(cwd: string, repo: string, pr: number): Promise<Got<RequeueState>>;
   /** Puts the pull request back in the merge queue (GraphQL `enqueuePullRequest`), only if its head is still `expectedHead`. Never `gh pr merge`. */
   enqueuePullRequest?(cwd: string, pullRequestId: string, expectedHead: string): Promise<Got<"enqueued">>;
+  /** The jobs of the pull request's latest `merge_group` run, or null when the queue never ran one: why the queue threw it out. */
+  mergeGroupRun?(cwd: string, repo: string, pr: number): Promise<Got<MergeGroupRun | null>>;
+  /** The last lines of a job's log, for the card the red goes back to. */
+  jobLogTail?(cwd: string, repo: string, jobId: number): Promise<Got<string>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -789,16 +794,7 @@ export function githubPort(): GithubPort {
       const { mergeQueueOn } = await import("./merge-queue");
       return mergeQueueOn(cwd, repo);
     },
-    queueState: (cwd, repo, branch) => {
-      const [owner, name] = repo.split("/");
-      return call(["gh", "api", "graphql", "-f", `query=${QUEUE_STATE_QUERY}`, "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, parseQueueState);
-    },
-    requeueState: (cwd, repo, pr) => {
-      const [owner, name] = repo.split("/");
-      return call(["gh", "api", "graphql", "-f", `query=${REQUEUE_STATE_QUERY}`, "-f", `o=${owner}`, "-f", `n=${name}`, "-F", `p=${pr}`], cwd, parseRequeueState);
-    },
-    enqueuePullRequest: (cwd, pullRequestId, expectedHead) =>
-      call(["gh", "api", "graphql", "-f", `query=${ENQUEUE_MUTATION}`, "-f", `id=${pullRequestId}`, "-f", `h=${expectedHead}`], cwd, parseEnqueued),
+    ...mergeQueuePort(call),
     disableAutoMerge: (cwd, repo, pr) => call(
       ["gh", "pr", "merge", String(pr), "--repo", repo, "--disable-auto"], cwd, () => "disabled" as const),
     pullRequestState: (cwd, repo, pr) => call(

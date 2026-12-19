@@ -1217,7 +1217,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             });
           } catch (err) { console.warn(`[land] impossibile spostare ${taskId} dopo il land fallito:`, err); }
           if (fall.resume) {
-            sendBackAfterLand(projectId, taskId, fall.resume);
+            sendBackAfterLand(projectId, taskId, res.code === "merge-group-red" ? `${fall.resume}\n\n${res.reason}` : fall.resume);
           }
         }
       }
