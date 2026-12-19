@@ -19,7 +19,7 @@ import { optionalHealthChecks } from "./machine-health-probes";
 import { DETAIL_MAX, clip, whyNoAnswer, type ProbeEnv, type RunResult, type Runner } from "./machine-probe-env";
 import type { CheckMsg, AccessFacts, CheckKey, SecurityCheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
 
-export { DETAIL_MAX, clip, whyNoAnswer, type ProbeEnv, type RunResult, type Runner };
+export { clip, whyNoAnswer, type ProbeEnv, type RunResult, type Runner };
 
 /** Deadline of a probe. */
 export const PROBE_TIMEOUT_MS = 5_000;
