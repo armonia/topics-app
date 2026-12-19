@@ -33,144 +33,33 @@ import {
   DEFAULT_AGENT_RUNTIME,
   type AgentRuntime,
 } from "../../shared/types";
+import { normalizeWorktreeRoot } from "../lib/worktree-root-setting";
+import { parseReservedAskClasses, type AskClass } from "../../shared/ask-class";
+import { parseOwnerNames } from "../../shared/waits-on-person";
+import {
+  CARGO_TARGET_MODES,
+  DEFAULT_CARGO_TARGET_MODE,
+  DEFAULT_GC_FOREIGN_MODE,
+  DEFAULT_WORKTREE_ABANDON_DAYS,
+  DEFAULT_WORKTREE_DISK_FLOOR_GB,
+  DEFAULT_WORKTREE_MAX_PER_PROJECT,
+  DEFAULT_WORKTREE_QUARANTINE_DAYS,
+  GC_FOREIGN_MODES,
+  CLAUDE_WORKTREE_HOOK_MODES,
+  DEFAULT_CLAUDE_WORKTREE_HOOK_MODE,
+  type ClaudeWorktreeHookMode,
+  WORKTREE_ABANDON_DAYS_RANGE,
+  WORKTREE_QUARANTINE_DAYS_RANGE,
+  WORKTREE_DISK_FLOOR_RANGE,
+  WORKTREE_MAX_PER_PROJECT_RANGE,
+  clampInto,
+  type CargoTargetMode,
+  type GcForeignMode,
+} from "../../shared/worktree-settings";
 
-/** Config dei provider AI. Omonimo ma NON parente dell'`AppSettings` del
- *  client (`client/src/types/index.ts`), che sono le preferenze della UI. */
-export interface AppSettings {
-  aiProvider: string | null;
-  claudeModel: string | null;
-  claudeMaxTokens: number | null;
-  claudeEffort: string | null;
-  openaiModel: string | null;
-  openaiMaxTokens: number | null;
-  codexModel: string | null;
-  codexReasoningEffort: string | null;
-  museModel: string | null;
-  claudeCodePermissionMode: string | null;
-  codexApprovalMode: string | null;
-  claudeCodeEnabled: boolean | null;
-  /** La lingua in cui il modello deve rispondere (migration 087). NULL = «auto»,
-   *  cioè nessuna direttiva: il modello sceglie come ha sempre fatto. */
-  outputLanguage: string | null;
-  /** Topics pubblica il tuo stato su Discord (migration 102). NULL = mai
-   *  toccato = SPENTO: si veda il commento della migration sul perché il
-   *  default non può essere acceso. */
-  discordPresenceEnabled: boolean | null;
-  /** Quanto di quello stato si vede (`DiscordDetailLevel`). NULL = il default
-   *  del codice, `activity`. */
-  discordDetailLevel: string | null;
-  /** Con quale meccanica si esegue un agente: `cli` (una CLI per sessione) o
-   *  `jcode` (sessioni ACP dentro un demone condiviso). NULL = mai toccato =
-   *  `cli`, il sistema storico. Vedi la migration `agent-runtime` per i numeri
-   *  che giustificano l'esistenza dell'interruttore. */
-  agentRuntime: string | null;
-  /** Mostrare la spesa in dollari sulla pagina pubblica del profilo.
-   *  DEFAULT false: la spesa e' un dato personale e non compare senza consenso
-   *  esplicito. Chi la vuole visibile la attiva manualmente. */
-  profilePublishCost: boolean | null;
-  /** Token opaco nel percorso della pagina pubblica del profilo.
-   *  NULL = pagina spenta (404). Non-null = pagina attiva a /public/profile/<token>.
-   *  Generato dal server al primo click su «Pubblica», azzerato con «Revoca». */
-  profileShareToken: string | null;
-  /** Topics snapshots the tree BEFORE every turn, onto a dedicated ref
-   *  (`refs/topics/checkpoints/<session>/<seq>`, see
-   *  `services/turn-checkpoints.ts`). NULL = never touched = OFF: it writes git
-   *  objects into somebody else's repository on every turn, so it has to arrive
-   *  without touching anyone until they switch it on. */
-  turnCheckpointsEnabled: boolean | null;
-  /** Hold off idle sleep while an agent works. NULL = never touched = ON. */
-  keepAwakeEnabled: boolean | null;
-  /** Also hold off idle sleep this many minutes before the next scheduled job.
-   *  NULL = never touched = 0 = off: it changes nothing until someone sets it. */
-  preJobAwakeMinutes: number | null;
-  /** macOS: set a one-shot `pmset` wake before the next scheduled job (needs
-   *  passwordless sudo for pmset). NULL = never touched = OFF. */
-  scheduleWakeEnabled: boolean | null;
-  /** The calendar feed the sidebar reads (card aa641133). NULL = never touched
-   *  = OFF, and nothing is fetched: see the migration on why an integration
-   *  cannot start reading a calendar just because the app was installed. */
-  calendarEnabled: boolean | null;
-  /** The iCalendar address. A SECRET (whoever holds it reads that calendar),
-   *  so it stays in the local database and never travels in an agenda. */
-  calendarFeedUrl: string | null;
-  /** Maximum age of the cached agenda, in minutes. NULL = the code default. */
-  calendarRefreshMinutes: number | null;
-  /** How far ahead the agenda looks, in days. NULL = the code default. */
-  calendarHorizonDays: number | null;
-  /** LEVEL 1 of the cleanup of closed browsers' data
-   *  (`shared/browser-store-reap.ts`): empty the cache of the idle orphan
-   *  stores, keep the logins. NULL = never touched = ON; only an explicit
-   *  false stops it. */
-  browserStoreCacheReapEnabled: boolean | null;
-  /** LEVEL 2: remove the whole store too (logins, cookies, local storage).
-   *  NULL = never touched = OFF; only an explicit true turns it on, and it
-   *  counts only while level 1 is on. */
-  browserStoreReapEnabled: boolean | null;
-  /** Days without use before a closed browser's store is removed, 7..365.
-   *  NULL = the code default, 60. */
-  browserStoreReapAfterDays: number | null;
-  /** Where an agent CLI lives when the automatic probe cannot find it: a JSON
-   *  object keyed by agent id, `{"codex": "/abs/path"}` (migration
-   *  `agent-bin-paths`). NULL = nothing was ever pointed at by hand, which is
-   *  the normal case. Written by `POST /api/providers/cli/configure`, which
-   *  validates the path before it lands here. */
-  agentBinPaths: string | null;
-  /** When the first-run screen was seen on this installation. */
-  firstRunDoneAt: string | null;
-  /** Board that receives a card when a machine's security check goes red. NULL = no cards. */
-  securityAlertsProjectId: string | null;
-  /** Thresholds and declared proofs of the self-check round, as a JSON object (see `topics-check.ts`). NULL = defaults, no proofs. */
-  topicsCheck: string | null;
-  /** JSON: adapter command, owner destination, quiet hours and the agent-job mode (`server/schedule/deliver/settings.ts`). NULL = nothing configured. */
-  scheduledDelivery: string | null;
-  /** JSON list of declared mailboxes, one list to receive and to send (`server/mail/inbox/mailboxes.ts`). NULL = none declared. */
-  mailboxes: string | null;
-  /** Folder every worktree is created in (`worktree-standard`, T1). NULL = `<topicsHome>/worktrees`. */
-  worktreeRoot: string | null;
-  /** Cap on the worktrees of one project. NULL = `DEFAULT_WORKTREE_MAX_PER_PROJECT`. */
-  worktreeMaxPerProject: number | null;
-  /** Free GB under which dispatch stops admitting cards. NULL = `DEFAULT_WORKTREE_DISK_FLOOR_GB`. */
-  worktreeDiskFloorGb: number | null;
-  /** `shared` | `per-worktree`. NULL = shared. */
-  cargoTargetMode: string | null;
-  /** `off` | `merged`: whether cleanup may remove worktrees made outside the root. NULL = off. */
-  gcForeign: string | null;
-  /** Days of silence before an unmerged branch's worktree counts as stale. NULL = the default, 7. */
-  worktreeAbandonDays: number | null;
-  /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. NULL = topics. */
-  claudeWorktreeHooks: string | null;
-  /** Days a ghost folder moved to `{root}/.quarantine` is kept before it is deleted. NULL = the default, 7. */
-  worktreeQuarantineDays: number | null;
-  /** Minutes a background `run_command` may run before the wrapper stops it (a service with a listening port is exempt). NULL = the default, 10; 0 = no cap. */
-  commandMaxMinutes: number | null;
-  /** The IANA time zone every time of day shown to the user is written in. NULL =
-   *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
-  timeZone: string | null;
-  productionCheckout: string | null; // folder served in production; NULL = no release after a land
-  /** The limit proposed when a person sets one for a project, written in `quotaDefaultUnit`. NULL = 10. */
-  quotaDefaultLimit: number | null;
-  /** `pct` | `points` | `currency`. NULL = pct (a share of one account's week). */
-  quotaDefaultUnit: string | null;
-  /** The model every sub-agent spawned inside a board task uses instead of its
-   *  agent profile's own choice (migration `app-settings-task-model`).
-   *  NULL = never touched = the profile decides, unchanged. One of
-   *  `SUBAGENT_MODELS` (`server/lib/subagent-launch.ts`); an explicit `model` on
-   *  the spawn call still wins over this. */
-  taskSubagentModel: string | null;
-  /** JSON list of the names a waits line of a card description may carry
-   *  (`shared/waits-on-person.ts`). NULL = none declared: the line names nobody and never counts. */
-  ownerNames: string | null;
-  /** JSON list of ask classes (`shared/ask-class.ts`). NULL = none: a `human_ask` needs no class.
-   *  Non-empty: a `human_ask` without a valid class is refused with a 400. */
-  reservedAskClasses: string | null;
-  dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
-  finishedSeenAfterHours: number | null; // NULL or 0 = never
-  finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
-  /** JSON: memory history days, backup check command and max age (`server/lib/machine-health-settings.ts`). NULL = all off. */
-  machineHealth: string | null;
-  /** The opt-in process reaper, JSON (`lib/process-reaper.ts`). NULL = defaults = off. */
-  processReaper: string | null;
-}
+import type { AppSettings } from "./app-settings-shape";
+
+export type { AppSettings };
 
 const EMPTY: AppSettings = {
   aiProvider: null,
@@ -736,4 +625,87 @@ export function resolveTaskSubagentModel(s = getAppSettings()): string | null {
 }
 
 // The worktree, owner-name, ask-class and command-cap resolvers live in their own module.
-export * from "./app-settings-worktree";
+// ---------------------------------------------------------------------------
+// Worktree settings (change worktree-standard, T1). Like `resolveTurnCheckpoints
+// Enabled`, none has an env fallback: they are machine preferences taken from
+// one form. The one exception, `TOPICS_WORKTREES_DIR`, is the root's own
+// override and is applied by `worktreeRootDir`, which exists for test isolation.
+// ---------------------------------------------------------------------------
+
+/**
+ * The root chosen in Settings, or null for "the default". A value written by
+ * hand that is not an absolute folder outside the temp areas is ignored, never
+ * promoted: creating checkouts in a surprising place is worse than creating
+ * them where they always were.
+ */
+export function resolveWorktreeRootSetting(s = getAppSettings()): string | null {
+  const raw = s.worktreeRoot;
+  if (raw == null || raw.trim() === "") return null;
+  return normalizeWorktreeRoot(raw);
+}
+
+export function resolveWorktreeMaxPerProject(s = getAppSettings()): number {
+  return clampInto(s.worktreeMaxPerProject, WORKTREE_MAX_PER_PROJECT_RANGE, DEFAULT_WORKTREE_MAX_PER_PROJECT);
+}
+
+/** Free GB under which the dispatcher stops admitting cards (replaces the old constant, which is now the default). */
+export function resolveWorktreeDiskFloorGb(s = getAppSettings()): number {
+  return clampInto(s.worktreeDiskFloorGb, WORKTREE_DISK_FLOOR_RANGE, DEFAULT_WORKTREE_DISK_FLOOR_GB);
+}
+
+export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {
+  const raw = (s.cargoTargetMode ?? "").trim().toLowerCase();
+  return (CARGO_TARGET_MODES as readonly string[]).includes(raw) ? (raw as CargoTargetMode) : DEFAULT_CARGO_TARGET_MODE;
+}
+
+/** An unknown or empty value falls back to the default (`merged`); only an explicit `off` looks without acting. */
+export function resolveGcForeign(s = getAppSettings()): GcForeignMode {
+  const raw = (s.gcForeign ?? "").trim().toLowerCase();
+  return (GC_FOREIGN_MODES as readonly string[]).includes(raw) ? (raw as GcForeignMode) : DEFAULT_GC_FOREIGN_MODE;
+}
+
+/** The names a waits line may carry; empty = none declared. */
+export function resolveOwnerNames(s = getAppSettings()): string[] {
+  return parseOwnerNames(s.ownerNames);
+}
+
+/** The ask classes the install reserves; empty = a `human_ask` needs no class. */
+export function resolveReservedAskClasses(s = getAppSettings()): AskClass[] {
+  return parseReservedAskClasses(s.reservedAskClasses);
+}
+
+/** Minutes a background command may run: the setting, else 10. 0 = no cap. */
+export const DEFAULT_COMMAND_MAX_MINUTES = 10;
+export function resolveCommandMaxMinutes(s = getAppSettings()): number {
+  const n = s.commandMaxMinutes;
+  if (n == null || !Number.isFinite(n) || n < 0) return DEFAULT_COMMAND_MAX_MINUTES;
+  return Math.min(Math.floor(n), 24 * 60);
+}
+
+export function resolveWorktreeQuarantineDays(s = getAppSettings()): number {
+  return clampInto(s.worktreeQuarantineDays, WORKTREE_QUARANTINE_DAYS_RANGE, DEFAULT_WORKTREE_QUARANTINE_DAYS);
+}
+
+/** Setting, then `TOPICS_WORKTREE_ABANDON_DAYS` (the old knob), then 7. */
+export function resolveWorktreeAbandonDays(s = getAppSettings(), env: NodeJS.ProcessEnv = process.env): number {
+  if (s.worktreeAbandonDays != null) {
+    return clampInto(s.worktreeAbandonDays, WORKTREE_ABANDON_DAYS_RANGE, DEFAULT_WORKTREE_ABANDON_DAYS);
+  }
+  const fromEnv = env.TOPICS_WORKTREE_ABANDON_DAYS;
+  if (fromEnv != null && fromEnv.trim() !== "" && Number.isFinite(Number(fromEnv))) {
+    return clampInto(Number(fromEnv), WORKTREE_ABANDON_DAYS_RANGE, DEFAULT_WORKTREE_ABANDON_DAYS);
+  }
+  return DEFAULT_WORKTREE_ABANDON_DAYS;
+}
+
+/**
+ * The worktree hooks of the Claude sessions Topics launches. Unlike `gcForeign`
+ * the default is ON: the hook only decides WHERE a worktree is born (under the
+ * root, where the cleanup sees it, instead of inside the project's checkout),
+ * removes nothing it did not archive, and still creates the worktree when the
+ * server is down. Only an explicit `off` turns it off.
+ */
+export function resolveClaudeWorktreeHooks(s = getAppSettings()): ClaudeWorktreeHookMode {
+  const raw = (s.claudeWorktreeHooks ?? "").trim().toLowerCase();
+  return (CLAUDE_WORKTREE_HOOK_MODES as readonly string[]).includes(raw) ? (raw as ClaudeWorktreeHookMode) : DEFAULT_CLAUDE_WORKTREE_HOOK_MODE;
+}
