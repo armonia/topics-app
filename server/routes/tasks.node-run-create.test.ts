@@ -1,7 +1,7 @@
 /**
  * A run on a node cannot open a top-level card: the node's database is not the primary's board,
  * so the card would be born where nobody reads it (6 lost rounds on card 6fb9b4dd).
- * @covers BOARD-NODE-CREATE-01
+ * @covers MACHINE-51
  */
 import { describe, expect, test, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
