@@ -4,7 +4,7 @@
  * @covers RGATE-14
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
@@ -39,6 +39,22 @@ describe("native chat in the production checkout", () => {
     expect(sessionWorkspace(prod, "topic:gone", prod, root)).toBe(ws);
     expect(await ensureIsolatedWorkspace(prod, "topic:gone", prod, { root })).toBe(ws);
     expect(existsSync(join(ws!, ".git"))).toBe(true);
+  });
+
+  test("the checkout is sparse: records and suites a chat never reads are not written, the rest is", async () => {
+    mkdirSync(join(prod, "openspec"), { recursive: true });
+    mkdirSync(join(prod, "server"), { recursive: true });
+    writeFileSync(join(prod, "openspec", "big.md"), "x".repeat(1000));
+    writeFileSync(join(prod, "server", "app.ts"), "export {};\n");
+    git(prod, "add", "-A");
+    git(prod, "commit", "-q", "-m", "files");
+    const ws = (await ensureIsolatedWorkspace(prod, "topic:sparse", prod, { root }))!;
+    expect(existsSync(join(ws, "server", "app.ts"))).toBe(true);
+    expect(existsSync(join(ws, "openspec"))).toBe(false);
+    // The tracked file is still there for git: status is clean, and disabling sparse materializes it.
+    expect(new TextDecoder().decode(git(ws, "status", "--porcelain").stdout).trim()).toBe("");
+    git(ws, "sparse-checkout", "disable");
+    expect(existsSync(join(ws, "openspec", "big.md"))).toBe(true);
   });
 
   test("another folder is untouched", async () => {

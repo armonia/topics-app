@@ -11,6 +11,13 @@
  * session, reused across turns and restarts. Never swept at boot (a chat's work
  * may be in it): only `native-chat-sweep.ts` removes one, idle, clean and on a
  * remote branch, and the next turn makes it again here.
+ *
+ * Written size: the checkout is SPARSE. A chat works on the app's code, not on
+ * the design records, desktop shell, landing site, deploy files or browser
+ * suites, which were over 40% of the bytes written for every new chat (13-19
+ * checkouts an hour of 157 MB each on 19/12). The folders left out are still in
+ * git: `git sparse-checkout disable` in the checkout materializes everything, and
+ * local files are never touched (sparse only skips tracked paths).
  */
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +32,14 @@ const defaultGit: IsolationGit = async (cwd, args) => {
   const stderr = await new Response(p.stderr).text();
   return { code: (await p.exited) ?? 1, stderr };
 };
+
+/** Tracked paths a native chat does not need written to disk; gitignore-style, after the leading "/*". */
+export const NATIVE_CHAT_SPARSE_EXCLUDES = [
+  "/openspec/", "/desktop-tauri/", "/landing/", "/services/", "/deploy/", "/tools/", "/bench/",
+  "/spike/", "/performance/", "/.github/",
+  "/tests/e2e/", "/tests/visual/", "/tests/tauri-shell/", "/tests/voice/",
+  "/client/public-ui/", "/client/public/changelog.json", "/CHANGELOG.md",
+] as const;
 
 function same(a: string, b: string): boolean {
   try { return realpathSync(a) === realpathSync(b); } catch { return false; }
@@ -66,8 +81,17 @@ export async function ensureIsolatedWorkspace(
     claimNativeChat(id);
     if (existsSync(join(path, ".git"))) return path;
     const git = opts.git ?? defaultGit;
-    let r = await git(productionRoot!, ["worktree", "add", "--detach", path, "origin/main"]);
-    if (r.code !== 0) r = await git(productionRoot!, ["worktree", "add", "--detach", path, "main"]);
+    const sparse = ["sparse-checkout", "set", "--no-cone", "/*", ...NATIVE_CHAT_SPARSE_EXCLUDES.map((e) => `!${e}`)];
+    const make = async (ref: string) => {
+      // Empty index first, sparse rules next, files last: only the wanted paths are ever written.
+      let res = await git(productionRoot!, ["worktree", "add", "--detach", "--no-checkout", path, ref]);
+      if (res.code === 0) res = await git(path, sparse);
+      if (res.code === 0) res = await git(path, ["checkout", "-q", "HEAD"]);
+      if (res.code !== 0) await git(productionRoot!, ["worktree", "remove", "--force", path]);
+      return res;
+    };
+    let r = await make("origin/main");
+    if (r.code !== 0) r = await make("main");
     if (r.code !== 0) {
       throw new Error(`This chat's project is the checkout the Topics server runs from, and its own checkout could not be made at ${path}: ${r.stderr.trim()}`);
     }
