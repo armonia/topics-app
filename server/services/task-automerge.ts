@@ -46,6 +46,7 @@ import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
+import { contentProof, type OnMainProof } from "./task-landing-content-proof";
 import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts } from "./card-pull-request";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
@@ -104,7 +105,7 @@ export type AutoMergeResult =
        */
       realignConflict?: { behind: number; files: string[] };
     }
-  | { status: "nothing"; branch: string; deliveryDrift?: string | null }
+  | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof }
   | { status: "skipped"; reason: string; code?: LandSkipCode };
 
 /**
@@ -1296,13 +1297,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     let realigned: string | null = null;
 
     const mergeMsg = `merge task ${taskId}: ${title}`.replace(/\s+/g, " ").slice(0, 200);
-
     /** Every "nothing to land" answer, which accepts the card: refused while the delivered commit is not on main. */
     async function nothingToLand(): Promise<AutoMergeResult> {
-      const sha = delivery?.commit?.trim();
+      const sha = delivery?.commit?.trim() ?? "";
       const missing = sha ? await notOnMain(repoPath, sha, defaultBranch, branch) : null;
-      if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
-      return { status: "nothing", branch, deliveryDrift: drift };
+      const onMain = missing ? await contentProof(runGit, repoPath, sha, defaultBranch, taskId) : null;
+      return missing && !onMain ? { status: "skipped", code: "not-on-main", reason: missing } : { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }) };
     }
 
     /** The full sha the bar measured (`noRealign` only), set by the pin check below. The merge takes THIS, never the branch name: a name is read again at the merge. */
