@@ -86,6 +86,7 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  "breadcrumb",
   // bsize: the block-size field of the OS statfs answer, read to turn free blocks into GB (`server/lib/worktree-disk.ts`, MACHINE-36).
   "bsize",
   // fullest: the worktree volume with the least free space, the one the node disk floor reads (`server/lib/worktree-disk.ts`, MACHINE-36).
