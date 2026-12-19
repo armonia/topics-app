@@ -988,7 +988,7 @@ and names JS functions (a native `sample` of Bun only shows anonymous JIT frames
 
 **Where the CPU went (share of 16 s of CPU in 283 s):** SQLite statements 39%,
 git/gh child processes 14%, session transcript tail and import 17%, lag sampler 5%.
-The biggest single cause: `findForkContinuation` asked the database "is this
+The biggest single cause in that profile (a copy WITH imported sessions, not the quiet copy used for the before/after below): `findForkContinuation` asked the database "is this
 file already followed?" for EVERY transcript in a project folder (hundreds)
 before checking that the file was newer than the session, and each of the 30
 dormant sessions rescans its folder every 10 s. The ownership query now runs
@@ -1007,3 +1007,15 @@ never runs there (it is absent from both profiles). The cure only shows on the
 live server (about 30 dormant sessions, each rescanning its folder every 10 s),
 so the proof of the gain is `scripts/idle-cost.sh 300 5` after landing and a
 restart, not a copy. The copy's 1.1% is the floor of the method.
+
+**Live server read, 2026-12-19 (release in service, WITHOUT the cure).** 30 s
+`ps -o time=` delta: 4.29 s of CPU = 14% of a core; `footprint` 788 MB; 29
+threads. A native `sample` of 8 s: the main thread is in `kevent` (idle) for
+86% of the samples, so the 14% is almost all main-thread JS; of the busy 14%
+the native top frames are SQLite (`sqlite3VdbeExec`, `BtreeTableMoveto`,
+`pread`) and file-system walks (`openat`, `getdirentries64`, `stat`), which
+matches the per-session folder rescan above. The other threads (GC helpers,
+JIT, pool) are idle. So on this reading the live server sits at the edge of the
+bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
+window. The 5-minute bar after the cure needs the cured release in service and
+is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
