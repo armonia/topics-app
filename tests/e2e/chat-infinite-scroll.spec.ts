@@ -669,7 +669,7 @@ test.describe("Infinite scroll della chat", () => {
     const pillBox = (await pill.boundingBox())!;
     // The scroller fades its ink out above a band: the band must reach from the scroller's lower edge to the button's top.
     const mask = await list.evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage || "");
-    const m = /transparent calc\(100% - (\d+(?:\.\d+)?)px\)/.exec(mask);
+    const m = /(?:transparent|rgba\(0, 0, 0, 0\)) calc\(100% - (\d+(?:\.\d+)?)px\)/.exec(mask);
     expect(m, `a mask with a band: ${mask}`).not.toBeNull();
     expect(Number(m![1]), "the faded band covers the button").toBeGreaterThanOrEqual(box.y + box.height - pillBox.y - 1);
     await page.screenshot({ path: test.info().outputPath("vai-in-fondo.png") });
