@@ -337,7 +337,7 @@ function UserCard({ identity, commands, alarm, alarmText }: {
             the load) and carries the alarm when the transport is down. */}
         <span
           data-testid="metrics-total"
-          className="ml-auto flex min-w-0 items-center gap-1 text-app-text-secondary tabular-nums"
+          className={`ml-auto flex items-center gap-1 text-app-text-secondary tabular-nums ${hot ? 'min-w-0' : 'flex-shrink-0'}`}
         >
           {hot && (
             <span data-testid="identity-hot-quota" className={`flex h-5 min-w-0 items-center gap-0.75 rounded-xs bg-amber-500/15 px-1.5 font-semibold ${SEGNALE_ATTESA}`}>
