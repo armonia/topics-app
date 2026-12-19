@@ -632,6 +632,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // THE CEILING ON AUTOMATIC CARDS: a repeat of an open card becomes a
           // quiet comment on it, and a card that blocks nothing is refused.
           const createdBy = resolveCreatedBy(req, body);
+          // The same refusal as the session route: an agent run on a node that names its topic
+          // here must not open a top-level card in the node's own database either.
+          if (!body?.parentTaskId && isAutomationCreator(createdBy)
+            && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) {
+            return json(NODE_RUN_CREATE_REFUSAL, 409);
+          }
           const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint : null;
           // A step of a checklist is the agent's own plan, not a new card.
           const gate = body?.parentTaskId ? { kind: "proceed" as const } : gateAutomationCard(svc, {
@@ -647,12 +653,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             allowDuplicate: body?.allow_duplicate === true,
           });
           if (gate.kind === "refused") return json({ error: gate.error, code: gate.code }, gate.status);
-          // The same refusal as the session route: an agent run on a node that names its topic
-          // here must not open a top-level card in the node's own database either.
-          if (!body?.parentTaskId && isAutomationCreator(createdBy)
-            && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) {
-            return json(NODE_RUN_CREATE_REFUSAL, 409);
-          }
           const bornRequires = parseRequires(body?.requires);
           if (!bornRequires.ok) return json({ error: bornRequires.error, code: "invalid_requires" }, 400);
           if (gate.kind === "merged") return json({ ...gate.task, merged: true, id: gate.task.id }, 200);
