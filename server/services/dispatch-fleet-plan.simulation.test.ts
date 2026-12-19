@@ -1,5 +1,5 @@
 /**
- * @covers MACHINE-53 MACHINE-46 MACHINE-47 MACHINE-48
+ * @covers MACHINE-70 MACHINE-71 MACHINE-72 MACHINE-73
  *
  * The acceptance simulation, driven through the REAL dispatcher (its harness):
  * the Mac under its floor, a PC that reports its memory, a cloud with its seats,

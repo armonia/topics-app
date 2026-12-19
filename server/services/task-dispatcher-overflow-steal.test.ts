@@ -1,5 +1,5 @@
 /**
- * @covers MACHINE-47
+ * @covers MACHINE-72
  *
  * Work stealing through the real dispatcher: a card the overflow placed on a
  * machine that cannot take it moves to one with a free seat.

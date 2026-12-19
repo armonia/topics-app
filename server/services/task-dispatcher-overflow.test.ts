@@ -25,7 +25,7 @@
  * It lives in `task-dispatcher-overflow.harness.ts`: a new scenario goes in a
  * sibling test file that imports it, not here (check:bloat ceiling).
  *
- * @covers KANBAN-76 MACHINE-46
+ * @covers KANBAN-76 MACHINE-71
  */
 import { describe, it, expect } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

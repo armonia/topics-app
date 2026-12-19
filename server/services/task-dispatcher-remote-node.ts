@@ -356,7 +356,7 @@ export interface RemoteNodeHost {
   ) => Task;
   deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
-  /** MACHINE-47: whether another machine has a seat this card could use (the placement's filters). */
+  /** MACHINE-72: whether another machine has a seat this card could use (the placement's filters). */
   seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
   /** The board's effective answer language (`langFor`). Absent = no language block. */
   languageOf?: (projectId: string) => OutputLanguage;
@@ -1924,7 +1924,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         launchedAt: task?.inProgressAt ? Date.parse(task.inProgressAt) : null,
       });
       node.stall = observed.watch;
-      // MACHINE-47, work stealing: an overflow-placed run (a person's pin has no `overflowedAt`) queued on the node too long.
+      // MACHINE-72, work stealing: an overflow-placed run (a person's pin has no `overflowedAt`) queued on the node too long.
       const stolen = !!task?.overflowedAt && report.status === "todo" && report.dispatchState === "queued"
         && (host.now ?? Date.now)() - Date.parse(task.inProgressAt ?? "") >= STEAL_AFTER_MS
         && host.seatElsewhere?.(task, [...(task.overflowSkipMachines ?? []), node.machineId]) === true;

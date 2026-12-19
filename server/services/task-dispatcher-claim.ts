@@ -90,7 +90,7 @@ export function createClaim(ctx: DispatcherCtx) {
         continue;
       }
       if (remoteCard(t) && ctx.overflow.pinnedMachineDrained(t)) continue;
-      // MACHINE-47: a card the overflow placed on a machine with no room moves to one that has it.
+      // MACHINE-72: a card the overflow placed on a machine with no room moves to one that has it.
       if (remoteCard(t) && ctx.overflow.stealQueued(t, settings, overflowRound)) {
         remoteIds.delete(t.id);
         continue;

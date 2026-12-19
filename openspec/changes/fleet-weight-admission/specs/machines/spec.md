@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-### Requirement: MACHINE-53 - A card is admitted on its predicted weight, not on an equal seat
+### Requirement: MACHINE-70 - A card is admitted on its predicted weight, not on an equal seat
 
 The dispatcher SHALL price a card at its measured memory peak when one of at least 64 MB is kept, else at the price of its kind of work: native engine 1 GB, CLI 4 GB, heavy 6 GB. A node's free seats SHALL be its free memory over its reserve divided by that price, still bounded by the step per reading and the safety ceiling.
 
@@ -14,7 +14,7 @@ MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/ser
 - **GIVEN** a CLI card with a measured peak of 1500 MB
 - **THEN** its predicted weight SHALL be 1500 MB
 
-### Requirement: MACHINE-46 - One round caps the cards it sends to each machine, not to the whole fleet
+### Requirement: MACHINE-71 - One round caps the cards it sends to each machine, not to the whole fleet
 
 A dispatcher round SHALL send at most `OVERFLOW_MAX_PER_ROUND` cards to each machine, and SHALL keep sending to the other machines with a free seat in the same round.
 
@@ -24,7 +24,7 @@ MISURA: `bun test server/services/task-dispatcher-overflow.test.ts` green, and r
 - **GIVEN** five queued cards, a PC and a cloud with free seats, and a full Mac
 - **THEN** one round SHALL send two cards to the PC and two to the cloud
 
-### Requirement: MACHINE-47 - A queued card the dispatcher placed moves to a machine with room
+### Requirement: MACHINE-72 - A queued card the dispatcher placed moves to a machine with room
 
 A card the dispatcher placed (`overflowedAt` set) that waits at least 10 minutes on a machine that cannot start it (full, cloud pace, or the node's own queue) SHALL move to another eligible machine with a free seat and keep away from the one it left for 30 minutes. A card a person pinned SHALL never move by itself.
 
@@ -50,7 +50,7 @@ MISURA: `bun test server/services/task-dispatcher-overflow-steal.test.ts` green,
 - **GIVEN** a run the node reports as queued 11 minutes after it was sent, and a cloud with a free seat
 - **THEN** the run SHALL be cancelled on the node and the card SHALL start on the cloud, keeping away from the node
 
-### Requirement: MACHINE-48 - One fleet round keeps every budget, frees delivered seats and starts the most urgent card first
+### Requirement: MACHINE-73 - One fleet round keeps every budget, frees delivered seats and starts the most urgent card first
 
 A fleet round SHALL never place more predicted weight than a machine's budget, nor more cards than its ceiling. A delivered card SHALL hold nothing. Queued cards SHALL go by board priority (higher first), then age; a card that does not fit SHALL NOT hold back a lighter one. No unpinned card SHALL stay queued while an eligible machine has room.
 

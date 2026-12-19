@@ -51,7 +51,7 @@ import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
  */
 export const OVERFLOW_SLOTS: Readonly<Record<OverflowMachine["kind"], number>> = { cloud: 4, node: 2 };
 
-/** How many cards a single round may send to ONE machine (MACHINE-46): a full Mac does not empty its queue onto a node with its own floor, and a cloud with many free seats is not fed one card a round. */
+/** How many cards a single round may send to ONE machine (MACHINE-71): a full Mac does not empty its queue onto a node with its own floor, and a cloud with many free seats is not fed one card a round. */
 export const OVERFLOW_MAX_PER_ROUND = 2;
 
 /** A machine the overflow can send a card to: never this one. */

@@ -322,7 +322,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     const at = m ? wakeProbe.nextAt(m.id) : null;
     setNodeWaking(t.id, m && at !== null ? { node: m.name, nextAt: new Date(at).toISOString() } : null);
   }
-  /** MACHINE-53: the card's predicted weight in MB, from its measured peak or its kind of work. */
+  /** MACHINE-70: the card's predicted weight in MB, from its measured peak or its kind of work. */
   function predictedMbOf(t: Task, settings: { dispatchModel?: string | null }): number {
     let peakGb: number | null = null;
     try { peakGb = cardObservedPeakGB(t.id); } catch { /* no measure: the kind prices it */ }
@@ -334,7 +334,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     return t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
   }
   /**
-   * MACHINE-47: whether a machine outside `skip` has a seat this card could use,
+   * MACHINE-72: whether a machine outside `skip` has a seat this card could use,
    * with the filters the placement applies (Mac bridge, requires, model, predicted
    * weight). The steal of a queued card and the node poll both ask it, so a card is
    * never unpinned for a seat it could not take (it would fall back to the Mac).
@@ -353,7 +353,7 @@ export function createOverflow(ctx: DispatcherCtx) {
       && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id), Date.now(), cardMb));
   }
   /**
-   * MACHINE-47, work stealing: a Todo card the overflow placed on a machine
+   * MACHINE-72, work stealing: a Todo card the overflow placed on a machine
    * (`overflowedAt`) that still has no room for it after `STEAL_AFTER_MS`, or
    * a cloud card held by the cloud's pace, leaves that machine when another
    * one has a seat. The pin is dropped with a skip on the old machine, then the
@@ -406,7 +406,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     // Asked from the first round that sees the card, so the answer is in by the time it matters.
     const origin = overflowOriginOf(t.projectId);
     if (!origin.ok) return false;
-    // MACHINE-46: the round cap is per target machine, so a full Mac fills every
+    // MACHINE-71: the round cap is per target machine, so a full Mac fills every
     // machine with room in one round instead of feeding them one card at a time.
     const byMachine = round.byMachine ??= new Map<string, number>();
     // Its own branch reaches origin first; `null` = the push is under way.
