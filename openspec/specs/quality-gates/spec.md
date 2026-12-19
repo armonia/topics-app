@@ -1407,6 +1407,19 @@ Lo stesso SHALL valere per `prepare-e2e`, che le shard e `verdict` aspettano: l'
 `LANE_WAIT_S` secondi la mappa SHALL dire `"prep": "ubuntu-24.04"` (GitHub) e una prenotazione `-prep` del nodo
 permanente SHALL essere restituita; un'API illeggibile o un errore del passo SHALL lasciare la mappa della prenotazione.
 
+Le scelte qui sopra valgono solo nel momento in cui sono fatte: il `runs-on` di un job e' fissato alla sua creazione e
+il suo `timeout-minutes` conta solo dopo l'avvio. Il 18/12/2026 fra le 18:57 e le 20:27 il gruppo in testa alla coda
+ha avuto due shard in coda 90 minuti sulla sua etichetta di prenotazione, con i runner presi dal gruppo dietro e poi
+messi in pausa. Per questo `ci-stranded-booking.yml` SHALL girare ogni 5 minuti su un runner di GitHub (mai su un
+runner prenotabile) e `scripts/ci-stranded-booking.sh` SHALL annullare una run di gruppo di merge con un job in coda da
+`STRANDED_MIN` minuti (10) o piu' su un'etichetta `BOOKING_PREFIX*` (`pn-`) che nessun runner online porta da libero o
+mentre esegue un job della stessa run, e SHALL scriverlo nel log. Runner illeggibili, o una lista di runner o di job
+letta solo in parte (`total_count` oltre la pagina letta), NON SHALL annullare niente.
+
+#### Scenario: gruppo di merge bloccato su una prenotazione
+- **GIVEN** un job di un gruppo di merge in coda da 12 minuti su `pn-X` e nessun runner di `pn-X` online e libero
+- **THEN** la run SHALL essere annullata; con un runner di `pn-X` online e libero, o un'attesa di 3 minuti, nessuna azione
+
 #### Scenario: prepare-e2e su una corsia in pausa
 - **GIVEN** il runner `-prep` prenotato offline (in pausa) o occupato per `LANE_WAIT_S` secondi
 - **THEN** `prepare-e2e` SHALL andare su GitHub, e le shard e `verdict` NON SHALL restare ad aspettarlo
@@ -1466,16 +1479,16 @@ il run della sua testa e' il suo check) e i run nati dalla chiusura stessa NON S
 - **GIVEN** `pull_request_target: dequeued`
 - **THEN** i run CI dei suoi gruppi di merge SHALL essere annullati, i suoi run di PR NO, un gruppo gia' su main NO
 
-### Requirement: GATE-43 — I job leggeri di un gruppo di merge lasciano una corsia in pausa
+### Requirement: GATE-43 — I job leggeri lasciano una corsia in pausa
 
 Il 17/12/2026 fra le 08:10 e le 09:10 UTC i job leggeri dei gruppi di #3848 (run 50007438443) e #3835 (run
 50007175162) sono rimasti in coda su `permanent-overflow`: `light job placement` li ci aveva mandati contando come libero
 un runner in pausa, e ci-governor teneva quei runner in pausa sopra il suo tetto di carico, mentre GitHub aveva 2 job
-in coda. Per un gruppo di merge (`merge_group`) con un'etichetta self-hosted scelta, lo step `lane` di
+in coda. Anche per le pull request (18/12/2026: 16 run in coda, la piu' vecchia da oltre un'ora). Per ogni evento (push, gruppo di merge, pull request) con un'etichetta self-hosted scelta, lo step `lane` di
 `light job placement` SHALL eseguire `scripts/light-lane.sh`, che SHALL tenere l'etichetta solo se un runner che la porta
 e' online e libero entro `LANE_WAIT_S` secondi (90), e altrimenti SHALL rispondere vuoto (GitHub). Un runner occupato
 SHALL contare come chiuso; un'API illeggibile SHALL lasciare l'etichetta. Lo step SHALL continuare sull'errore, e un
-errore o un timeout SHALL lasciare l'etichetta di `light-placement.sh`. Push e pull request NON SHALL cambiare.
+errore o un timeout SHALL lasciare l'etichetta di `light-placement.sh`. 
 
 #### Scenario: corsia in pausa oltre la soglia
 - **GIVEN** i runner dell'etichetta scelta offline (in pausa) o occupati per `LANE_WAIT_S` secondi

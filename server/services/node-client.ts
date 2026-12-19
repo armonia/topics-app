@@ -768,11 +768,10 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async worktreeGc({ baseUrl, token, dryRun }) {
-      return callJson<Record<string, unknown>>(
-        `${baseUrl}/api/nodes/worktrees/gc${dryRun ? "?dryRun=1" : ""}`,
-        { method: "POST", headers: headersFor(token) },
-        "worktree cleanup",
-      );
+      const url = `${baseUrl}/api/nodes/worktrees/gc${dryRun ? "?dryRun=1" : ""}`;
+      // The long deadline: an older node answers only when its pass is over, past the status one (18/12).
+      return callJson<Record<string, unknown>>(url, { method: "POST", headers: headersFor(token) }, "worktree cleanup",
+        deps.deliveryTimeoutMs ?? NODE_DELIVERY_TIMEOUT_MS);
     },
 
     async capabilities({ baseUrl, token }) {

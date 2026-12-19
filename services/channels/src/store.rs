@@ -67,6 +67,10 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
          -- Scritte insieme alle righe: un riavvio che rifà la chiusura del lavoro non rimanda ciò che è già in coda
          CREATE TABLE IF NOT EXISTS outbox_once (key TEXT PRIMARY KEY, t INTEGER NOT NULL);
          -- Claude senza quota (quota.rs): un blocco per percorso del motore, con l'ora del ritorno e se è già stato detto
+         CREATE TABLE IF NOT EXISTS probes (
+           id INTEGER PRIMARY KEY, t INTEGER NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL, ok INTEGER NOT NULL,
+           latency_ms INTEGER NOT NULL, cause TEXT, detail TEXT);
+         CREATE INDEX IF NOT EXISTS probes_target ON probes(target, kind, id);
          CREATE TABLE IF NOT EXISTS quota (
            path TEXT PRIMARY KEY, since INTEGER NOT NULL, until INTEGER NOT NULL, known INTEGER NOT NULL, why TEXT,
            told INTEGER NOT NULL DEFAULT 0);",
@@ -130,6 +134,13 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     // l'ultimo segno di vita letto di un sottoagente (l'ora del suo ultimo messaggio, `Probe::agent_last_activity`): il fermo
     // si decide da qui, non dalla frase di live-work, e si rilegge solo quando sono passate due ore anche da questo
     let _ = c.execute("ALTER TABLE bg_jobs ADD COLUMN activity_at INTEGER", []);
+    // The work as the person sees it (18/12, Consorzio thread): every sub-job and every new task handed to the same agent was
+    // a fresh row, so the ⏳ line restarted at «15 min» and lost the estimate («stima non data» in 35 of 87 lines). A job that
+    // joins a work in progress carries its start, its name and its estimate (`bg::register_in_chain`); `said_*` is what the
+    // last ⏳ line of that work told the chat, so a later line can say «stima rivista» or skip a repeat (`tick::progress_text`).
+    for col in ["work_started INTEGER", "work_label TEXT", "eta_inherited INTEGER", "said_eta INTEGER", "said_left INTEGER", "said_at INTEGER"] {
+        let _ = c.execute(&format!("ALTER TABLE bg_jobs ADD COLUMN {col}"), []);
+    }
     // ciò che si vede in una chat, da chiunque arrivi (16/11): l'ospite nel muro, i turni del proprietario e il lavoro di Jarvis
     // hanno sessioni diverse nella stessa chat e non si vedevano. In #owner-with-jarvis il muro non sapeva che il proprietario
     // aveva autorizzato un ospite e ha taciuto al suo «fammi sapere». Il testo resta qui due giorni, non oltre
