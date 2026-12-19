@@ -111,6 +111,8 @@ async function ensureBooted(env: PhoneEnv): Promise<string> {
   return dev.udid;
 }
 
+const MAX_SESSION_SECONDS = 1800;
+
 const recordingFile = (env: PhoneEnv, backend: string) => join(env.stateDir, `phone-rec-${backend}.json`);
 
 async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undefined, seconds?: number): Promise<Omit<PhoneResult, "backend">> {
@@ -136,7 +138,10 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     if (!ok(r)) throw new Error(`openurl failed: ${r.stderr.trim()}`);
     await env.sleep(Math.min(seconds ?? 6, 30));
     const media = await shot();
-    return { text: `Opened ${url} in Safari on the iOS Simulator.`, media };
+    // Session cap: the booted simulator heats the machine, so it shuts itself down if nobody calls close.
+    // runtime-dep-ok: macOS only (Xcode simulator), reached only after the platform check
+    env.spawn(["sh", "-c", `sleep ${MAX_SESSION_SECONDS} && xcrun simctl shutdown ${udid}`], MAX_SESSION_SECONDS + 30);
+    return { text: `Opened ${url} in Safari on the iOS Simulator. The simulator shuts itself down at most ${MAX_SESSION_SECONDS / 60} minutes after an open (call close earlier to free it).`, media };
   }
   if (action === "screenshot") return { text: "Screenshot taken.", media: await shot() };
   if (action === "console") {
