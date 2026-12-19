@@ -4608,6 +4608,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50543948107",
       "shard": "5",
       "at": "2026-12-19T22:09:07.443Z"
+    },
+    {
+      "file": "ask-user-question.spec.ts",
+      "title": "tre domande insieme si rispondono A STEP, una alla volta",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.check: Clicking the checkbox did not change its state\nCall log:\n  - waiting for locator('[data-testid=\"tool-input-form-toolu_ask_steps\"]').locator('input[type=\"radio\"][value=\"Cloud\"]')\n    - locator resolved to <input type=\"radio\" value=\"Cloud\" class=\"mt-0.75\" name=\"toolu_ask_steps-q-2\"/>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action\n    - click action done\n    - waiting for scheduled navigations to finish\n …",
+      "sha": "0828f13738c314fc5fa7793cc03824464d2bee3d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50544657833",
+      "shard": "8",
+      "at": "2026-12-19T22:23:58.196Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "0828f13738c314fc5fa7793cc03824464d2bee3d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50544657833",
+      "shard": "3",
+      "at": "2026-12-19T22:22:32.535Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "0828f13738c314fc5fa7793cc03824464d2bee3d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50544657833",
+      "shard": "5",
+      "at": "2026-12-19T22:23:58.796Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"0e69e47d-87cf-4c7d-a46b-3ed176cf0503\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797718589064\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "0828f13738c314fc5fa7793cc03824464d2bee3d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50544657833",
+      "shard": "5",
+      "at": "2026-12-19T22:23:58.796Z"
+    },
+    {
+      "file": "user-bar.spec.ts",
+      "title": "USERBAR-07: the menu keeps the version in sight, rows on one line and on one column, at 248, 256 and 400",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: at 256: the first name is cut by 4px\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 0\nReceived:    4",
+      "sha": "0828f13738c314fc5fa7793cc03824464d2bee3d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50544657833",
+      "shard": "5",
+      "at": "2026-12-19T22:23:58.796Z"
     }
   ]
 }
