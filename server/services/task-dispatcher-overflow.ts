@@ -16,6 +16,8 @@ import { providerHold } from "../lib/provider-hold";
 import { CLOUD_HOLD_KEY } from "../lib/cloud-weekly-limit";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { createCloudQuotaReader, type CloudQuota } from "./cloud-quota";
+import { predictCardMb, workKindOf, STEAL_AFTER_MS, STEAL_SKIP_MS } from "./dispatch-fleet-plan";
+import { cardObservedPeakGB } from "../lib/card-memory-peaks";
 
 export function createOverflow(ctx: DispatcherCtx) {
   const { clock, delegatedPolicy, deps, floorBlockSent, inFlight, log, memoryHeldCards, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds } = ctx.core;
@@ -320,10 +322,72 @@ export function createOverflow(ctx: DispatcherCtx) {
     const at = m ? wakeProbe.nextAt(m.id) : null;
     setNodeWaking(t.id, m && at !== null ? { node: m.name, nextAt: new Date(at).toISOString() } : null);
   }
+  /** MACHINE-70: the card's predicted weight in MB, from its measured peak or its kind of work. */
+  function predictedMbOf(t: Task, settings: { dispatchModel?: string | null }): number {
+    let peakGb: number | null = null;
+    try { peakGb = cardObservedPeakGB(t.id); } catch { /* no measure: the kind prices it */ }
+    let nativeEngine = false;
+    try { nativeEngine = ctx.hold.nativeEngine(t, wantedModelOf(t, settings)); } catch { /* unsure: priced as a CLI card */ }
+    return predictCardMb({ kind: workKindOf({ dispatchWeight: t.dispatchWeight, nativeEngine }), measuredPeakMb: peakGb === null ? null : peakGb * 1024 });
+  }
+  function wantedModelOf(t: Task, settings: { dispatchModel?: string | null }): string | null {
+    return t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
+  }
+  /**
+   * MACHINE-72: whether a machine outside `skip` has a seat this card could use,
+   * with the filters the placement applies (Mac bridge, requires, model, predicted
+   * weight). The steal of a queued card and the node poll both ask it, so a card is
+   * never unpinned for a seat it could not take (it would fall back to the Mac).
+   */
+  function seatForCard(t: Task, settings: { dispatchModel?: string | null }, skip: readonly string[]): boolean {
+    if (!deps.overflowMachines) return false;
+    let localId: string | null = null;
+    try { localId = deps.node?.localMachineId?.() ?? null; } catch { return false; }
+    const cloudOnly = needsMacBridge({ text: t.text, description: t.description ?? t.descriptionPreview, requires: t.requires }, repoOf(t));
+    const wantedModel = wantedModelOf(t, settings);
+    const cardMb = predictedMbOf(t, settings);
+    let candidates: OverflowMachine[] = [];
+    try { candidates = deps.overflowMachines().map(withSent); } catch { return false; }
+    return candidates.some((m) => m.id !== localId && !skip.includes(m.id) && m.online
+      && (!cloudOnly || m.kind === "cloud") && machineFitsRequires(m, effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview ?? null })) && !machineLacksModel(m, wantedModel)
+      && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id), Date.now(), cardMb));
+  }
+  /**
+   * MACHINE-72, work stealing: a Todo card the overflow placed on a machine
+   * (`overflowedAt`) that still has no room for it after `STEAL_AFTER_MS`, or
+   * a cloud card held by the cloud's pace, leaves that machine when another
+   * one has a seat. The pin is dropped with a skip on the old machine, then the
+   * overflow places the card as it would a new one. A person's pin, a delegated
+   * card and a node's mirror stay. `true` = the card left its machine.
+   */
+  function stealQueued(
+    t: Task,
+    settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; dispatchModel?: string | null },
+    round: { no: number; moved: number; byMachine?: Map<string, number> },
+  ): boolean {
+    if (!t.machineId || !t.overflowedAt || t.status !== "todo" || !deps.overflowMachines || !deps.node) return false;
+    if (delegatedPolicy(t) !== undefined || t.claudeTaskId?.startsWith("node-run:")) return false;
+    if (clock() - Date.parse(t.overflowedAt) < STEAL_AFTER_MS) return false;
+    const from = t.machineId;
+    let pinned: OverflowMachine | undefined;
+    try { pinned = deps.overflowMachines().find((m) => m.id === from); } catch { return false; }
+    if (!pinned) return false;
+    const paced = pinned.kind === "cloud" && safePaced(t);
+    if (!paced && !pinnedMachineFull(t)) return false;
+    const skip = [...new Set([...(t.overflowSkipMachines ?? []), from])];
+    if (!seatForCard(t, settings, skip)) return false;
+    let freed: Task;
+    try {
+      freed = deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { machineId: null, overflowSkip: { machineId: skip.join(","), until: new Date(clock() + STEAL_SKIP_MS).toISOString() } } });
+    } catch (err) { log(`steal: unpin of ${t.id} failed`, err); return false; }
+    log(`steal: ${t.id} left ${pinned.name}, ${paced ? "held by the cloud pace" : "no room there"}`);
+    if (!overflowCardToFreeSeat(freed, settings, round)) ctx.queue.emit(freed);
+    return true;
+  }
   function overflowCardToFreeSeat(
     t: Task,
     settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; dispatchModel?: string | null },
-    round: { no: number; moved: number },
+    round: { no: number; moved: number; byMachine?: Map<string, number> },
   ): boolean {
     if (!deps.overflowMachines || !deps.node) return false;
     let localId: string | null = null;
@@ -342,16 +406,18 @@ export function createOverflow(ctx: DispatcherCtx) {
     // Asked from the first round that sees the card, so the answer is in by the time it matters.
     const origin = overflowOriginOf(t.projectId);
     if (!origin.ok) return false;
-    if (round.moved >= OVERFLOW_MAX_PER_ROUND) return false;
+    // MACHINE-71: the round cap is per target machine, so a full Mac fills every
+    // machine with room in one round instead of feeding them one card at a time.
+    const byMachine = round.byMachine ??= new Map<string, number>();
     // Its own branch reaches origin first; `null` = the push is under way.
     if (overflowBranchReady(t) !== true) return false;
     let machines: OverflowMachine[] = [];
     // MACHINE-20: a declared card goes only where nothing it needs is missing.
     // A card that leaves only through the Mac bridge goes only to the cloud: the bridge serves cloud sessions.
     const cloudOnly = needsMacBridge(card, repo);
-    try { machines = deps.overflowMachines().map(withSent).filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, effectiveRequires({ ...t, description: card.description ?? null }))); } catch (err) { log("overflow: machine list failed", err); return false; }
+    try { machines = deps.overflowMachines().map(withSent).filter((m) => m.id !== localId && (!cloudOnly || m.kind === "cloud") && !t.overflowSkipMachines?.includes(m.id) && machineFitsRequires(m, effectiveRequires({ ...t, description: card.description ?? null })) && (byMachine.get(m.id) ?? 0) < OVERFLOW_MAX_PER_ROUND); } catch (err) { log("overflow: machine list failed", err); return false; }
     const { cloudCredit, cloudFirst } = cloudVerdict();
-    const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
+    const wantedModel = wantedModelOf(t, settings);
     // The first beat after a wake: the probe series restarts, so the node is not held by an old backoff.
     for (const m of machines) if (m.kind === "node") wakeProbe.settle(m.id);
     const target = pickOverflowMachine(machines.filter((m) => !wakeFailedAsleep(m)), {
@@ -364,6 +430,7 @@ export function createOverflow(ctx: DispatcherCtx) {
       // Read after this round's own moves: they are written before the next card is asked.
       load: machineLoad,
       wakeBlocked: nodeBlocked,
+      cardMb: predictedMbOf(t, settings),
     });
     if (!target) {
       // The most frequent pace case: the card stays in the local queue, and the strip says the cloud's pace is why.
@@ -379,6 +446,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     catch (err) { log(`overflow: move of ${t.id} failed`, err); return false; }
     if (!moved) return false;
     round.moved += 1;
+    byMachine.set(target.id, (byMachine.get(target.id) ?? 0) + 1);
     memoryHeldCards.delete(t.id);
     overflowBranch.delete(t.id);
     floorBlockSent.delete(t.id);
@@ -493,5 +561,5 @@ export function createOverflow(ctx: DispatcherCtx) {
     return capabilityWaitReason(missing, holder);
   }
 
-  return { macBridgeFor, anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden };
+  return { macBridgeFor, anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden, seatForCard, stealQueued };
 }
