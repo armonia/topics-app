@@ -536,7 +536,34 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     const chip = column(page).getByTestId("check-queue-weight");
     await expect(chip).toHaveText("3 in coda · 3.0 GB"); // allow-italian: quotes the UI text
     const box = await chip.boundingBox();
-    expect(box?.height ?? 99).toBeLessThan(24); // one line, header does not grow
+    expect(box?.height ?? 99).toBeLessThan(24); // chip is one line
+    // The whole header, not just the chip: one row, label/gauge/count inside it, chip below it.
+    const head = await header(page).boundingBox();
+    expect(head?.height ?? 999).toBeLessThan(48);
+    const count = await column(page).getByTestId("kanban-column-count-in_progress").boundingBox();
+    expect((count?.x ?? 0) + (count?.width ?? 0)).toBeLessThanOrEqual((head?.x ?? 0) + (head?.width ?? 0) + 0.5);
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual((head?.y ?? 0) + (head?.height ?? 0) - 1);
     await shoot(page, "11-check-queue.png");
+  });
+
+  test("GAUGE-CQ0: nothing waiting: no queue chip", async ({ page }) => {
+    await stubMachine(page, 2);
+    await page.route((url) => url.pathname === "/api/system/dispatch-capacity", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          recommended: 4, cores: 12, totalMemGB: 32, availableMemGB: 18, load1: 3.2, running: 2,
+          machineCpuPct: 41, machineMemPct: 44, oursCores: 1.2, budgetCores: 6,
+          budgetShare: 0.6, budgetCoreUnits: 7.2, usableCoreUnits: 7.2,
+          usedCoreUnits: 1.2, usedMemGB: 4, otherCoreUnits: 1, frozen: 0,
+          reason: "12 core, base 4",
+          checkQueue: { waiting: 0, running: 1, waitingMemMB: 0 },
+        }),
+      }));
+    await page.goto("/");
+    await openBoard(page);
+    await expect(word(page)).toBeVisible();
+    await expect(column(page).getByTestId("check-queue-weight")).toHaveCount(0);
   });
 });
