@@ -5,7 +5,7 @@
  * which sits at its check:bloat ceiling, onto the shared harness.
  * @covers KANBAN-76
  */
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { harness, PC, PID, settleTwoRounds } from "./task-dispatcher-overflow.harness";
 
 describe("overflow: nodo con posti liberi dietro run in attesa esterna", () => {
@@ -53,5 +53,139 @@ describe("overflow: nodo con posti liberi dietro run in attesa esterna", () => {
     const notes = h.svc.get("card-rifiutata")!.comments.filter((c) => c.content.includes("In coda sul nodo"));
     expect(notes.length).toBe(1);
     expect(notes[0].content).toContain("si risolve da solo al giro dopo");
+  });
+});
+
+describe("overflow: card in ripresa ferma (card ed860700)", () => {
+  const prior = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
+  afterEach(() => { if (prior === undefined) delete process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES; else process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = prior; });
+
+  /** An `in_progress` card bound to a topic with no live turn: what a resume finds. */
+  function seedResume(h: ReturnType<typeof harness>, id: string, extra: { stayLocal?: boolean; requires?: readonly string[]; claudeTaskId?: string; uncommitted?: number; priorBranch?: string | null } = {}) {
+    const ts = new Date(h.now()).toISOString();
+    h.db.run("INSERT OR IGNORE INTO topics (id) VALUES (?)", [`topic-${id}`]);
+    h.db.run(
+      `INSERT INTO tasks (id, project_id, text, description, status, created_at, updated_at, dispatch_attempts, stay_local,
+                          assigned_topic_id, prior_branch, claude_task_id, prior_uncommitted_files, in_progress_at)
+       VALUES (?, ?, 'in ripresa', ?, 'in_progress', ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+      [id, PID, "lavoro da riprendere", ts, ts, extra.stayLocal ? 1 : 0, `topic-${id}`, extra.priorBranch === undefined ? "topics/prior-lavoro" : extra.priorBranch, extra.claudeTaskId ?? null, extra.uncommitted ?? 0, ts],
+    );
+    if (extra.requires) h.svc.update({ taskId: id, actor: "human", by: "owner", patch: { requires: [...extra.requires] } });
+  }
+  /** Resume once to start the clock, wait past the release window, resume again. */
+  async function resumeTwice(h: ReturnType<typeof harness>, id: string) {
+    await h.dispatcher.resume(id, "continua");
+    h.advance(11 * 60_000);
+    // The first attempts past the window start the origin lookup and the branch push, a later one reads their answers.
+    for (let n = 0; n < 3; n++) {
+      await h.dispatcher.resume(id, "continua");
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
+  }
+
+  it("(a) a resume held by the memory floor for more than the release window moves to the PC, from its pushed branch", async () => {
+    const h = harness({ pcSlots: 4 });
+    await h.tick(); // origin lookup
+    seedResume(h, "ripresa-ferma");
+    await resumeTwice(h, "ripresa-ferma");
+    expect(h.task("ripresa-ferma").machineId).toBe(PC);
+    expect(h.pushed).toContain("topics/prior-lavoro");
+    expect(h.turns).toHaveLength(0);
+  });
+
+  it("(a) before the release window the resume keeps waiting here", async () => {
+    const h = harness({ pcSlots: 4 });
+    await h.tick();
+    seedResume(h, "ripresa-fresca");
+    await h.dispatcher.resume("ripresa-fresca", "continua");
+    h.advance(2 * 60_000);
+    await h.dispatcher.resume("ripresa-fresca", "continua");
+    expect(h.task("ripresa-fresca").machineId).toBeNull();
+  });
+
+  for (const [name, extra] of [
+    ["stay_local", { stayLocal: true }],
+    ["os:macos", { requires: ["os:macos"] }],
+    ["uncommitted files", { uncommitted: 3 }],
+  ] as const) {
+    it(`(b) a held resume with ${name} stays on the Mac`, async () => {
+      const h = harness({ pcSlots: 4, localCaps: { os: "macos", tools: ["git"], secrets: [] }, pcCaps: { os: "windows", tools: ["git"], secrets: [] } });
+      await h.tick();
+      seedResume(h, "ripresa-mac", extra);
+      await resumeTwice(h, "ripresa-mac");
+      expect(h.task("ripresa-mac").machineId).toBeNull();
+      expect(h.task("ripresa-mac").status).toBe("in_progress");
+      expect(h.created).toHaveLength(0);
+    });
+  }
+
+  it("(b) a held resume whose live worktree has uncommitted files stays on the Mac", async () => {
+    const h = harness({ pcSlots: 4, liveWorktree: () => ({ dirty: true, branch: "topics/prior-lavoro" }) });
+    await h.tick();
+    seedResume(h, "ripresa-sporca");
+    await resumeTwice(h, "ripresa-sporca");
+    expect(h.task("ripresa-sporca").machineId).toBeNull();
+    expect(h.task("ripresa-sporca").status).toBe("in_progress");
+    expect(h.pushed).toHaveLength(0);
+  });
+
+  it("(b) a held resume whose live worktree cannot be read stays on the Mac", async () => {
+    const h = harness({ pcSlots: 4, liveWorktree: () => ({ dirty: null, branch: null }) });
+    await h.tick();
+    seedResume(h, "ripresa-muta");
+    await resumeTwice(h, "ripresa-muta");
+    expect(h.task("ripresa-muta").machineId).toBeNull();
+  });
+
+  it("a card whose claude_task_id is an idempotency key (topics-check:) is not a live local session: it moves", async () => {
+    const h = harness({ pcSlots: 4 });
+    await h.tick();
+    seedResume(h, "ripresa-chiave", { claudeTaskId: "topics-check:abc123" });
+    await resumeTwice(h, "ripresa-chiave");
+    expect(h.task("ripresa-chiave").machineId).toBe(PC);
+  });
+
+  it("the node starts from the branch of the LIVE worktree, saved as prior_branch, not from the stale recorded one", async () => {
+    const h = harness({ pcSlots: 4, liveWorktree: () => ({ dirty: false, branch: "topics/live-tip" }) });
+    await h.tick();
+    seedResume(h, "ripresa-ramo-vivo"); // prior_branch = topics/prior-lavoro, the worktree is on topics/live-tip
+    await resumeTwice(h, "ripresa-ramo-vivo");
+    expect(h.pushed).toContain("topics/live-tip");
+    expect(h.pushed).not.toContain("topics/prior-lavoro");
+    expect(h.task("ripresa-ramo-vivo").machineId).toBe(PC);
+    expect(h.db.query("SELECT prior_branch FROM tasks WHERE id = ?").get("ripresa-ramo-vivo")).toEqual({ prior_branch: "topics/live-tip" });
+  });
+
+  it("a held resume with no branch to carry stays on the Mac", async () => {
+    const h = harness({ pcSlots: 4 });
+    await h.tick();
+    seedResume(h, "ripresa-senza-ramo", { priorBranch: null });
+    await resumeTwice(h, "ripresa-senza-ramo");
+    expect(h.task("ripresa-senza-ramo").machineId).toBeNull();
+    expect(h.task("ripresa-senza-ramo").status).toBe("in_progress");
+  });
+
+  it("the move is atomic: when the service refuses it, the card is still in progress on its topic", async () => {
+    const h = harness({ pcSlots: 4 });
+    await h.tick();
+    seedResume(h, "ripresa-rifiutata");
+    // A person pinned the card to another machine meanwhile: the compare-and-set does not apply.
+    h.db.run("UPDATE tasks SET machine_id = ? WHERE id = 'ripresa-rifiutata'", [PC]);
+    await resumeTwice(h, "ripresa-rifiutata");
+    const row = h.db.query("SELECT status, assigned_topic_id, machine_id FROM tasks WHERE id = ?").get("ripresa-rifiutata");
+    expect(row).toEqual({ status: "in_progress", assigned_topic_id: "topic-ripresa-rifiutata", machine_id: PC });
+  });
+
+  it("(c) two runs on a node with a cap of 2 do not hold the local resume", async () => {
+    const h = harness({ floor: false, pcSlots: 4 });
+    h.svc.setGlobalCap({ auto: false, max: 2 });
+    h.seed("su-nodo-1", { machineId: PC });
+    h.seed("su-nodo-2", { machineId: PC });
+    await settleTwoRounds(h);
+    expect(h.created).toHaveLength(2);
+    seedResume(h, "ripresa-locale", { stayLocal: true });
+    void h.dispatcher.resume("ripresa-locale", "continua");
+    for (let i = 0; i < 40; i++) await Promise.resolve();
+    expect(h.turns).toHaveLength(1);
   });
 });

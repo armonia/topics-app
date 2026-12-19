@@ -138,6 +138,9 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     saveNodeMedia,
     uncommittedInWorktree: (taskId) =>
       late.sondaLavoroNonCommittato ? late.sondaLavoroNonCommittato(taskId) : Promise.resolve(null),
+    // Not ready yet = unmeasurable: the held resume stays here.
+    liveWorktree: (taskId) =>
+      late.sondaWorktreeVivo ? late.sondaWorktreeVivo(taskId) : Promise.resolve({ dirty: null, branch: null }),
     svc: dispatcherSvc,
     delegatedPolicyForTask: (taskId) => delegatedPolicyForTask(ctx.db, taskId, Date.now(), ctx.machineStore.upsertLocal().id),
     isDelegatedTask: (taskId) => {

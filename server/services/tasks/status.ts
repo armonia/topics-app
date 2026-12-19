@@ -1013,18 +1013,37 @@ liveAgents(scope): number {
       return liveAgentCount(db, scope?.projectId ?? null);
     },
 
-overflowToMachine({ taskId, machineId, localMachineId }): Task | null {
+overflowToMachine({ taskId, machineId, localMachineId, resume }): Task | null {
       const ts = now();
-      const res = db.prepare(
-        `UPDATE tasks SET machine_id = ?, overflowed_at = ?, updated_at = ?
-          WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL AND archived = 0
+      const guards = `AND archived = 0
             AND (stay_local = 0 OR (stay_local_until IS NOT NULL AND stay_local_until <= ?))
             AND (machine_id IS NULL OR machine_id = ?)
             AND delegated_start_capability_id IS NULL
             AND (claude_task_id IS NULL OR claude_task_id NOT LIKE 'node-run:%')
-            AND COALESCE(delivery_uncommitted_files, 0) = 0 AND COALESCE(prior_uncommitted_files, 0) = 0`,
-      ).run(machineId, ts, ts, taskId, ts, localMachineId ?? "");
+            AND COALESCE(delivery_uncommitted_files, 0) = 0 AND COALESCE(prior_uncommitted_files, 0) = 0`;
+      let res: { changes: number };
+      let from = "todo";
+      if (resume) {
+        // A RESUME LEAVES IN ONE WRITE: the topic link, the queue column and the machine change together,
+        // or not at all. A refusal (a person pinned the card here meanwhile) leaves it in progress, bound
+        // to its topic, as it was. `prior_branch` takes the branch of the live worktree, the one the node starts from.
+        from = "in_progress";
+        res = db.prepare(
+          `UPDATE tasks SET machine_id = ?, overflowed_at = ?, updated_at = ?, status = 'todo', assigned_topic_id = NULL,
+              assigned_agent_id = NULL, dispatch_state = 'queued', dispatch_error = NULL, prior_branch = ?
+            WHERE id = ? AND status = 'in_progress' AND assigned_topic_id IS NOT NULL ${guards}`,
+        ).run(machineId, ts, ts, resume.priorBranch, taskId, ts, localMachineId ?? "");
+      } else {
+        res = db.prepare(
+          `UPDATE tasks SET machine_id = ?, overflowed_at = ?, updated_at = ?
+            WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL ${guards}`,
+        ).run(machineId, ts, ts, taskId, ts, localMachineId ?? "");
+      }
       if (res.changes === 0) return null;
+      if (from !== "todo") {
+        logStatus(taskId, from, "todo", "dispatcher");
+        markReopened(taskId, from, "todo", "system", "dispatcher");
+      }
       const row = getTaskRow(taskId);
       return row ? rowToTask(row) : null;
     },

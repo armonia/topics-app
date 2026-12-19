@@ -1,6 +1,7 @@
 /**
  * Card previews, auto-merge, worktree cleanup and the delivery references a card's branch is read through.
  */
+import { existsSync } from "node:fs";
 import { basename, join } from "path";
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
@@ -11,6 +12,7 @@ import { runGit } from "../lib/run-git";
 import { createNodeProver, createWorktreeLending } from "../services/node-delivery-proof";
 import { ensureScratchDir } from "../services/worktree-scratch";
 import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../services/task-automerge";
+import { branchAheadOfMain } from "../services/own-branch";
 import { imageShape, isBlankLikeImage } from "../services/image-shape";
 import { createPreviewManager, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT, VISUAL_PROOF_NOTE_SLOT, type PreviewProcess } from "../services/preview-manager";
 import { createPreviewBrowser } from "../services/preview-browser";
@@ -530,6 +532,15 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     const wt = worktreeOfTask(taskId);
     if (!wt || wt.mode !== "branch") return null;
     try { return await worktreeRealDirt(wt.absPath); } catch { return null; }
+  };
+  // A resume that leaves for another machine leaves its worktree behind: dirty files or a branch
+  // other than the recorded one would be lost. `null` = no worktree, nothing to lose.
+  late.sondaWorktreeVivo = async (taskId: string) => {
+    const wt = worktreeOfTask(taskId);
+    if (!wt || !existsSync(wt.absPath)) return null;
+    let dirty: boolean | null = null;
+    try { dirty = (await worktreeRealDirt(wt.absPath)).length > 0; } catch { /* unmeasurable */ }
+    return { dirty, branch: branchAheadOfMain(wt.absPath) };
   };
 
 
