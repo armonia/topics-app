@@ -76,10 +76,12 @@ export async function attachCardEvidence(o: {
   repoOf?: (taskId: string) => Promise<string | null>;
   taskId: string;
   run: Run;
+  /** Commit and checkout the pre-review CI was measured on; default: the card's delivery commit and repo. */
+  at?: { sha: string; cwd: string };
 }): Promise<void> {
   try {
-    const sha = o.svc.get(o.taskId)?.task.deliveryCommit ?? null;
-    const cwd = o.repoOf ? await o.repoOf(o.taskId).catch(() => null) : null;
+    const sha = o.at?.sha ?? o.svc.get(o.taskId)?.task.deliveryCommit ?? null;
+    const cwd = o.at?.cwd ?? (o.repoOf ? await o.repoOf(o.taskId).catch(() => null) : null);
     if (!sha || !cwd) return;
     const outDir = join(topicsHome(), "media", "ci-evidence", o.taskId, sha.slice(0, 12));
     if (existsSync(outDir)) return;

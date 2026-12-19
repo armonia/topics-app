@@ -46,3 +46,30 @@ describe("fetchCardEvidence", () => {
     expect(await fetchCardEvidence({ cwd: "/r", sha: "abc", outDir: "/nope", run: async () => ({ code: 1, out: "" }) })).toEqual([]);
   });
 });
+
+describe("attachCardEvidence at the pre-review commit", () => {
+  test("uses the commit and checkout it is given, not the card's delivery commit, and comments the files", async () => {
+    const prev = process.env.APP_DATA_DIR;
+    process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "cev-home-"));
+    try {
+      const { attachCardEvidence } = await import("./ci-card-evidence");
+      const seen: string[][] = [];
+      const run = async (argv: string[]) => {
+        seen.push(argv);
+        if (argv[2] === "list") return { code: 0, out: "7\n" };
+        const dir = argv[argv.indexOf("-D") + 1]!;
+        mkdirSync(join(dir, "card-evidence-0"), { recursive: true });
+        writeFileSync(join(dir, "card-evidence-0", "shot.png"), "x");
+        return { code: 0, out: "" };
+      };
+      const comments: { media?: string[] }[] = [];
+      const svc = { get: () => undefined, addComment: (c: { media?: string[] }) => { comments.push(c); } } as never;
+      await attachCardEvidence({ svc, taskId: "t1", run, at: { sha: "deadbeefcafe0000", cwd: "/repo" } });
+      expect(seen[0]).toContain("deadbeefcafe0000");
+      expect(comments).toHaveLength(1);
+      expect(comments[0]!.media).toHaveLength(1);
+    } finally {
+      if (prev === undefined) delete process.env.APP_DATA_DIR; else process.env.APP_DATA_DIR = prev;
+    }
+  });
+});
