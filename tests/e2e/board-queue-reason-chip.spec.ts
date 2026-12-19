@@ -156,6 +156,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
   test.afterAll(async ({ request }) => {
     // The staged macOS reading is process-wide too: hand the probe back.
     await stageMacReading(request, null).catch(() => {});
+    await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: true } }).catch(() => {});
     // Interruttore e tetto tornano com'erano: sono GLOBALI, e lasciarli mossi
     // cambierebbe il mondo sotto le spec che girano dopo (`board.spec.ts`
     // asserisce «the test env starts manual»).
@@ -374,6 +375,57 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     const review = page.getByTestId("kanban-column-body-review");
     await expect(review).toBeVisible();
     await review.screenshot({ path: "test-results/queue-reason-review.png" });
+  });
+
+  /**
+   * CLOUD REFUSED BY EVERY ACCOUNT. A card whose repository the GitHub app refuses to all cloud
+   * accounts says so in its chip, with the hour the refusal expires. Shot at phone and desktop widths.
+   * The hold is the one the overflow round writes, seeded through the suite's setup verb.
+   */
+  test("cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440", async ({ page, request }) => {
+    // The cards the earlier tests left in Todo are not part of this scene: they crowd the waiting
+    // group and stretch the queue, and what the group shows then depends on the order specs ran in.
+    for (const key of [...createdTasks].reverse()) {
+      const [pid, tid] = key.split(":");
+      await deleteTask(request, pid, tid);
+    }
+    createdTasks.length = 0;
+    const until = new Date(Date.now() + 6 * 3600_000).toISOString();
+    const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
+    const refused = await createTask(request, { text: "Card col cloud rifiutato", status: "todo" });
+    await setGlobalCap(request, 1);
+    await bindTopic(request, busy.id, projectTopicId!, "working");
+    await setAutoDispatch(request, true);
+    // The overflow round rewrites this hold on every tick (it clears it when it finds no refusal
+    // of its own), so the board keeps its overflow off: the seeded hold is then the only writer.
+    const noOverflow = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: false } });
+    expect(noOverflow.ok(), await noOverflow.text()).toBe(true);
+    try {
+      await dispatchGate(request, refused.id, { cloudRefusal: { repo: "acme/widgets", until } });
+
+      await page.goto("/");
+      await openProjectBoard(page);
+      await openWaitingGroup(page);
+      await expect(page.locator(`[data-task-card="${refused.id}"]`)).toBeVisible({ timeout: 10000 });
+      const chip = chipOf(page, refused.id);
+      await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 15000 });
+      await expect(chip).toHaveText(/^cloud rifiutato fino alle \d{1,2}[:.]\d{2} · .*acme\/widgets/);
+
+      for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
+        await page.setViewportSize({ width, height });
+        await page.locator(`[data-task-card="${refused.id}"]`).scrollIntoViewIfNeeded();
+        await expect(chip).toBeVisible();
+        // The text stays readable and inside the card border.
+        const box = await chip.boundingBox();
+        const cardBox = await page.locator(`[data-task-card="${refused.id}"]`).boundingBox();
+        expect(box && cardBox && box.x >= cardBox.x - 1 && box.x + box.width <= cardBox.x + cardBox.width + 1).toBe(true);
+        await page.screenshot({ path: `test-results/queue-reason-cloud-refused-${name}.png` });
+      }
+    } finally {
+      // Hand the board back as the next scenes expect it: overflow on and no auto dispatch.
+      await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: true } }).catch(() => {});
+      await setAutoDispatch(request, false).catch(() => {});
+    }
   });
 
   /**

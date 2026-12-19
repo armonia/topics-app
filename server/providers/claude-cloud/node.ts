@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
+import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
 import { decideCloudPermission } from "./permission-policy";
@@ -388,8 +389,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   let currentAccount: string | null = null;
   let accountAskedAt = -Infinity;
   /** Refusals about one repository, per «account + repository», each with its expiry. */
-  const repoRefusals = new Map<string, number>();
-  const repoRefusalMs = deps.repoRefusalMs ?? 6 * 3_600_000;
+  const repoRefusals = createRepoRefusals({ now, holdMs: deps.repoRefusalMs });
   /** Causes already announced to the owner and still true. */
   const announced = new Set<string>();
   // The seats: measured against the account, lowered by a quota refusal, raised again after the window.
@@ -405,14 +405,13 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // A probe repository the GitHub app cannot reach says nothing about the seats: it is that
       // repository's answer, not the account's. Remember it, forget it as the probe, measure later.
       if (r.accepted === 0 && r.refusalError instanceof CloudRepoAccessError) {
-        repoRefusals.set(refusalKey(r.refusalError.account ?? currentAccount, repo), now() + repoRefusalMs);
+        repoRefusals.refuse(r.refusalError.account ?? currentAccount, repo);
         if (probeRepo === repo) probeRepo = null;
         return null;
       }
       return r;
     },
   });
-  const refusalKey = (account: string | null, slug: string) => `${account ?? "?"}\n${slug}`;
 
   function announce(key: string, title: string, body: string) {
     if (announced.has(key)) return;
@@ -529,13 +528,16 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     slots: cloudSlots,
     /** A repository the account reaches, learned from the cards: the measurement opens its probe sessions on it. */
     noteRepo(slug: string): void {
-      const until = repoRefusals.get(refusalKey(currentAccount, slug));
-      if (until === undefined || until <= now()) probeRepo = slug;
+      if (repoRefusals.live(currentAccount, slug) === null) probeRepo = slug;
     },
-    /** Is this repository known to be refused by the account that would launch? (memory with expiry) */
+    /** Refused by EVERY account that may launch (the rotation's, else the one login), or null (`repo-refusals.ts`). */
+    repoRefusal(slug: string): RepoRefusal | null {
+      const candidates = deps.rotation?.order() ?? [];
+      return repoRefusals.ofAll(candidates.length > 0 ? candidates : [currentAccount], slug);
+    },
+    /** Is this repository refused by every account that may launch? (memory with expiry) */
     repoRefused(slug: string): boolean {
-      const until = repoRefusals.get(refusalKey(currentAccount, slug));
-      return until !== undefined && until > now();
+      return client.repoRefusal(slug) !== null;
     },
     /** Ask again, at most every `everyMs`: the heartbeat calls it on every beat. */
     probeEnvironment(everyMs = 5 * 60_000): Promise<void> {
@@ -586,7 +588,10 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       const candidates = deps.rotation?.order() ?? [];
       if (candidates.length > 0) {
         let last: unknown = null;
+        // An account that already refused this repository is not asked again until its refusal expires.
+        const skipped = slug ? candidates.filter((a) => repoRefusals.live(a, slug) !== null) : [];
         for (const account of candidates) {
+          if (skipped.includes(account)) continue;
           try {
             const env = await deps.api.defaultEnvironmentId(account);
             const id = await deps.api.createSession(session(env.id), account);
@@ -602,11 +607,15 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
             // A repository the GitHub app cannot reach is about THIS card, not the account:
             // blocking the account would take its seats away from every other repository.
             if (err instanceof CloudRepoAccessError) {
-              if (slug) repoRefusals.set(refusalKey(account, slug), now() + repoRefusalMs);
+              if (slug) repoRefusals.refuse(account, slug);
             } else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
             else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
             else throw err; // a network error is not the account's answer
           }
+        }
+        if (last === null && slug && skipped.length > 0) {
+          // Every account is known to refuse this repository: the same answer as a fresh refusal, without asking.
+          throw Object.assign(new Error(repoRefusedMessage(slug, skipped.join(", "))), { reason: "cloud_repo" });
         }
         if (last instanceof CloudRepoAccessError && slug) {
           const words = repoRefusedMessage(slug, last.account);
@@ -628,7 +637,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         if (err instanceof CloudRepoAccessError && slug) {
           const account = err.account ?? currentAccount;
           syncAccount(account);
-          repoRefusals.set(refusalKey(account, slug), now() + repoRefusalMs);
+          repoRefusals.refuse(account, slug);
           const words = repoRefusedMessage(slug, account);
           announce(`repo:${account ?? "?"}:${slug}`, "Il cloud di Claude non raggiunge un repository", words);
           throw Object.assign(new Error(words), { reason: err.reason });
