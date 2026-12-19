@@ -134,7 +134,7 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     if (!url) throw new Error("open needs a url");
     const r = await env.run(["xcrun", "simctl", "openurl", udid, url]);
     if (!ok(r)) throw new Error(`openurl failed: ${r.stderr.trim()}`);
-    await env.sleep(Math.min(seconds ?? 3, 30));
+    await env.sleep(Math.min(seconds ?? 6, 30));
     const media = await shot();
     return { text: `Opened ${url} in Safari on the iOS Simulator.`, media };
   }
