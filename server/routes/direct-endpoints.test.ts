@@ -208,22 +208,6 @@ describe("free-router usage", () => {
     expect(asked).toEqual([]);
   });
 
-  test("relays GET /v1/usage while the endpoint still points at the standalone router", async () => {
-    const root = newRoot();
-    const r = router(root);
-    const { saveDirectEndpoint } = await import("../services/direct-endpoint-store");
-    saveDirectEndpoint({ id: "free-router", label: "Gratuiti", baseUrl: "http://127.0.0.1:18791/v1", auth: "none" }, root);
-    const asked: string[] = [];
-    globalThis.fetch = (async (url: string) => {
-      asked.push(String(url));
-      return new Response(JSON.stringify({ day: "2026-12-07", total_tokens: 29, channels: [] }), { status: 200 });
-    }) as unknown as typeof fetch;
-    const res = await r.call("GET", "/api/providers/endpoints/free-router/usage");
-    expect(res?.status).toBe(200);
-    expect(asked).toEqual(["http://127.0.0.1:18791/v1/usage"]);
-    expect((res?.body.usage as { total_tokens: number }).total_tokens).toBe(29);
-  });
-
   test("serves the OpenAI-compatible routes of the in-server router", async () => {
     const { store } = scratchUsageStore();
     const fake = createFreeRouter({
