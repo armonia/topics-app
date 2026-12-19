@@ -1956,6 +1956,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50505201952",
       "shard": "1",
       "at": "2026-12-19T15:45:07.458Z"
+    },
+    {
+      "file": "sidebar-motion.spec.ts",
+      "title": "an accordion closing and opening moves the rows below, it does not snap them",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: row below a closing accordion: it must actually move ({\"start\":211,\"end\":210,\"distance\":1,\"intermediate\":0,\"maxStep\":44})\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 20\nReceived:   1",
+      "sha": "b9d561a891e686a7fb539797b1a9b90bcd9db4eb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50507848216",
+      "shard": "2",
+      "at": "2026-12-19T16:14:27.695Z"
+    },
+    {
+      "file": "sidebar-motion.spec.ts",
+      "title": "tapping a chat uncovers it at least as fast as the old width slide did",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: THE DEFECT: half of the chat is uncovered later than the old slide did it (0ms:375 0ms:375 0ms:375 17ms:260 50ms:46 67ms:24 83ms:12 100ms:6 117ms:2 133ms:0)\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 45\nReceived:    50.056999999955835",
+      "sha": "b9d561a891e686a7fb539797b1a9b90bcd9db4eb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50507848216",
+      "shard": "2",
+      "at": "2026-12-19T16:14:27.695Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "b9d561a891e686a7fb539797b1a9b90bcd9db4eb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50507848216",
+      "shard": "3",
+      "at": "2026-12-19T16:12:49.955Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a short row hides the agents' mark whole, never a sliver of it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-mark').getByTestId('project-hub-working')\nExpected: \"3\"\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 20000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-mark').getByTestId('project-hub-working')",
+      "sha": "b9d561a891e686a7fb539797b1a9b90bcd9db4eb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50507848216",
+      "shard": "4",
+      "at": "2026-12-19T16:14:27.085Z"
+    },
+    {
+      "file": "topic-visited-first-frame.spec.ts",
+      "title": "una copia locale piu' corta della pagina: la risposta non antepone righe sotto gli occhi",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: skeleton, then the rows, and nothing else after them. cached=10 page=21 seq=------------------------..SSSSSSSSSCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC trace=25.:it=-1 26.:it=-1 27S:it=0 st=0/800 hid cur 28S:it=0 st=25300/26100 hid cur 29S:it=0 st=25300/26100 hid cur 30S:it=0 st=25300/26100 hid cur 31S:it=0 st=23386/26100 cur 32S:it=2 st=24770/25570 cur 33S:it=1 st=24770/25570 cur 34S:it=1 st=24770/25570 cur 35S:it=1 st=24770/25570 cur 36C:it=1@-1384.0 st=24770/25570 37C:it=1@-…",
+      "sha": "b9d561a891e686a7fb539797b1a9b90bcd9db4eb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50507848216",
+      "shard": "1",
+      "at": "2026-12-19T16:15:09.551Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "b9d561a891e686a7fb539797b1a9b90bcd9db4eb",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50507848216",
+      "shard": "8",
+      "at": "2026-12-19T16:12:17.913Z"
     }
   ]
 }
