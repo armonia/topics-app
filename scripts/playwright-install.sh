@@ -38,13 +38,16 @@ started=$SECONDS
 # The packages Playwright still needs for these browsers, from its own dry run: it simulates the
 # apt install, prints "Missing system dependencies (N):" with one "  pkg" per line and exits 1
 # when something is missing (exit 0 and "All system dependencies are installed." otherwise).
-# The exit code is data here, not a failure.
+# The exit code is data here, not a failure. Playwright 1.60 prints the older
+# "apt-get install -y --no-install-recommends pkg1 pkg2" line instead: both forms are read.
 dry_status=0
 dry="$(npx playwright install-deps --dry-run "${browsers[@]}" 2>&1)" || dry_status=$?
 wanted=()
 while IFS= read -r pkg; do
   [ -n "$pkg" ] && wanted+=("$pkg")
-done < <(printf '%s\n' "$dry" | sed -n 's/^  \([a-z0-9][^ ]*\)$/\1/p')
+done < <(printf '%s\n' "$dry" | sed -n \
+  -e 's/^  \([a-z0-9][^ ]*\)$/\1/p' \
+  -e 's/.*apt-get install -y --no-install-recommends \([^"]*\).*/\1/p' | tr ' ' '\n')
 if [ "$dry_status" -ne 0 ] && [ "${#wanted[@]}" -eq 0 ]; then
   echo "::error::playwright install-deps --dry-run failed (exit $dry_status) without a package list, the system libraries cannot be checked: $dry"
   exit 1
