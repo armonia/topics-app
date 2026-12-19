@@ -61,9 +61,6 @@ export function prFiles(files: PrFile[], cfg: OverlapConfig): AreaFile[] {
 /** Any markdown under openspec/: `spec.md` plus the one-file-per-requirement files (`specs/<cap>/<REQ-ID>.md`). */
 export const isSpecPath = (p: string) => /^openspec\/(specs|changes)\/.*\.md$/.test(p);
 
-/** Requirement ids in a markdown text (shared with the append guard). */
-export const reqIdsIn = (text: string): string[] => headingIds(text);
-
 /**
  * Requirements a PR APPENDS to a shared `openspec/specs/<cap>/spec.md`. Two PRs doing this at the end of
  * the same file conflict in the merge queue (GitHub ignores `merge=union`), so a new requirement goes in its
