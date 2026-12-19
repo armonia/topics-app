@@ -535,7 +535,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
   };
   // A resume that leaves for another machine leaves its worktree behind: dirty files or a branch
   // other than the recorded one would be lost. `null` = no worktree, nothing to lose.
-  late.sondaWorktreeVivo = async (taskId: string) => {
+  late.probeLiveWorktree = async (taskId: string) => {
     const wt = worktreeOfTask(taskId);
     if (!wt || !existsSync(wt.absPath)) return null;
     let dirty: boolean | null = null;
