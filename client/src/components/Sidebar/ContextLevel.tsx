@@ -32,6 +32,7 @@ import { PALLINO_ATTESA, PALLINO_OK } from './chromeSignals';
 import { Files, SECTION, SECTION_HINT, type Tr } from './ContextFiles';
 import { shortTokens } from '../../lib/formatTokens';
 import { Spinner } from '../Shared/Spinner';
+import { errorSentence } from '../../lib/errorSentence';
 
 addCatalogue('it', HUB_CONTEXT_IT);
 addCatalogue('en', HUB_CONTEXT_EN);
@@ -254,7 +255,7 @@ function Contradictions({ view, tr, pad, isMobile, when, running, asking, starti
           </div>
         </div>
       ))}
-      {check.error && !running && <p className={`m-0 py-1 text-mini ${DANGER_TEXT}`}>{tr('hubContext.check.lastFailed', { why: check.error })}</p>}
+      {check.error && !running && <p className={`m-0 py-1 text-mini ${DANGER_TEXT}`}>{tr('hubContext.check.lastFailed', { why: errorSentence(check.error, tr) })}</p>}
       {running ? (
         <div data-testid="context-check-running" className="flex items-center gap-2 py-1.5 text-compact text-app-text">
           <Spinner size={11} box={13} activity="tool" />
@@ -349,7 +350,7 @@ function Doctor({ doctor, tr, pad }: { doctor: DoctorVerdict; tr: Tr; pad: strin
               {doctor.error ? tr('hubContext.doctor.errored') : tr('hubContext.doctor.counts', { n: doctor.total, failed: failedN })}
             </span>
           </span>
-          {doctor.error && <span data-testid="context-doctor-error" className="mt-0.5 block text-app-text">{doctor.error}</span>}
+          {doctor.error && <span data-testid="context-doctor-error" className="mt-0.5 block text-app-text">{errorSentence(doctor.error, tr)}</span>}
           {doctor.failing.map((f) => <span key={f} className="mt-0.5 block text-app-text">{f}</span>)}
           {!doctor.error && failedN === 0 && <span className="mt-0.5 block text-app-text">{tr('hubContext.doctor.notOk')}</span>}
         </>

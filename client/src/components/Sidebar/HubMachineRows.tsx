@@ -17,6 +17,7 @@ import { hubMachineDetail, hubMachineDot, type Tr } from './hubMachineView';
 import type { Machine } from '../../types';
 import { pairHubMachines, readHubMachines, runHubMachineAction, type HubMachine, type HubMachineAction, type NodeKeys } from '../../lib/hubMachines';
 import { useActiveLocale, useT } from '../../hooks/useT';
+import { errorSentence } from '../../lib/errorSentence';
 
 const ROW = 'flex items-center gap-2 px-3 py-1 text-mini coarse:min-h-11 coarse:text-compact';
 const NO_NODE_KEYS: ReadonlyMap<string, NodeKeys> = new Map();
@@ -100,7 +101,7 @@ export function HubMachineList({ machines, confirming, busy, error, onAsk, onCan
       })}
       {error && (
         <p data-testid="hub-machine-error" role="alert" className="px-3 py-1 text-mini leading-snug text-red-700 dark:text-red-400">
-          {tr('devices.hubActionFailed', { why: error })}
+          {tr('devices.hubActionFailed', { why: errorSentence(error, tr) })}
         </p>
       )}
     </>

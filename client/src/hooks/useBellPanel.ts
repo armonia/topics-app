@@ -14,13 +14,13 @@ import { closeWaitingBody, diaryForHistory, type DiaryEntry } from '../lib/hubSy
 import { rereadBellExtras } from '../state/bellExtras';
 import { proxyEvents, type ProxyEvent } from '../lib/proxyEvents';
 import { readJson } from '../lib/readJson';
+import { reasonOf } from '../lib/errorSentence';
 
 async function post(path: string, body: unknown): Promise<string | null> {
   try {
     const resp = await apiFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (resp.ok) return null;
-    const answer = (await resp.json().catch(() => null)) as { error?: string } | null;
-    return answer?.error ?? `HTTP ${resp.status}`;
+    return reasonOf(await resp.json().catch(() => null)) ?? `HTTP ${resp.status}`;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }

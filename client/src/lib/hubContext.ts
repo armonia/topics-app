@@ -11,6 +11,7 @@
  * Names stay the hub's own labels («CLAUDE.md globale», «TOOLS.md»); a path is
  * shown only with a file's text, once opened, where it says where to edit it.
  */
+import { reasonOf } from './errorSentence';
 import { MAIN_AGENT, agentName, agentOfPath } from './agentSessions';
 
 type Raw = Record<string, unknown>;
@@ -348,5 +349,5 @@ export type CheckStart = { ok: true; already: boolean } | { ok: false; why: stri
 export function checkStart(status: number, body: unknown): CheckStart {
   const b = isObject(body) ? body : {};
   if (status >= 200 && status < 300 && b.ok === true) return { ok: true, already: b.already === true };
-  return { ok: false, why: str(b.error) ?? `HTTP ${status}` };
+  return { ok: false, why: reasonOf(b) ?? `HTTP ${status}` };
 }

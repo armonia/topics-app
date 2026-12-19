@@ -111,3 +111,17 @@ describe('HubMachineList with the board nodes', () => {
     expect(nodesWithoutHubMachine(bare, nodes, new Map([...ids, ['n2', { serverId: null, hostname: 'x', provider: true }]])).length).toBe(2);
   });
 });
+
+describe('HubMachineList · an error arriving as JSON', () => {
+  test('is said as one Italian sentence, never as JSON', () => {
+    const { html } = render({ error: '{"error":{"code":"hub_down","detail":"Hub in riavvio"}}' });
+    expect(html).toContain('Non riuscito: Hub in riavvio');
+    expect(html).not.toContain('{');
+    expect(html).not.toContain('&quot;');
+  });
+  test('JSON with no sentence falls back to the generic line', () => {
+    const { html } = render({ error: '{"ok":false}' });
+    expect(html).toContain('Qualcosa non ha funzionato');
+    expect(html).not.toContain('&quot;');
+  });
+});

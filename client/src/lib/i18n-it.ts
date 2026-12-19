@@ -3032,6 +3032,7 @@ const IT: Dict = {
   // ── Le tre parole che ogni superficie riscriveva per conto suo.
   'common.close': 'Chiudi',
   'common.retry': 'Riprova',
+  'error.generic': 'Qualcosa non ha funzionato. Riprova tra poco.',
   'common.loading': 'Carico…',
   // ── Editor: le schede e il file che non si è caricato.
   'editor.tab.close': 'Chiudi {name}',

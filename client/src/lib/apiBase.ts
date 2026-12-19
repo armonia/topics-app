@@ -1,4 +1,5 @@
 import { apiFetch } from './shell/net';
+import { reasonOf } from './errorSentence';
 import type { HealthSubsystem } from '../../../shared/system-health';
 
 // Relative on web/PWA/Electron (same-origin). Under the Tauri desktop shell the
@@ -52,7 +53,8 @@ export function readErrorBody(
     const parsed: unknown = JSON.parse(text);
     if (parsed && typeof parsed === 'object') {
       const obj = parsed as Record<string, unknown>;
-      if (typeof obj.error === 'string') message = obj.error;
+      const said = reasonOf(obj);
+      if (said) message = said;
       const { error: _, ...rest } = obj;
       if (Object.keys(rest).length) extra = rest;
     }
