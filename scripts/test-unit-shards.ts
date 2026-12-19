@@ -64,6 +64,7 @@ import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../shared/test-time-sl
 import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
+import { TEST_TMP_BASE_NAME } from "../tests/helpers/test-tmp-base.ts";
 import { parseState } from "../shared/ci-quarantine.ts";
 import { MAX_ATTEMPTS, QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, QUARANTINE_MAIN_ENV, judgeReds, watchedIds, type RedFile, type Event } from "./ci-quarantine-rules.ts";
 
@@ -518,16 +519,15 @@ export function shuffleSeedOf(argv: readonly string[]): number | null {
   return Number.isInteger(given) && given >= 0 ? given : randomBytes(4).readUInt32BE(0);
 }
 
-/** The short base `testTmpDir` uses on purpose (a unix socket path must stay under 104 characters on macOS). */
-const TEST_TMP_BASE = "/tmp/topics-test";
-const TEST_TMP_BASE_NAME = "topics-test";
-
 /**
  * Where a test can leave something in spite of the private `TMPDIR` of its
- * file: the real temp folder (a hard-coded path) and the base of `testTmpDir`,
- * which is a fixed path and not `os.tmpdir()`.
+ * file: the real temp folder (a hard-coded path). The base of `testTmpDir` is
+ * NOT judged: it lives under the `TMPDIR` of the file (tests/helpers/test-tmp-base.ts),
+ * so what a run puts there is removed with the run, and what another run on the
+ * same host puts in the shared `/tmp/topics-test` is not this run's to answer
+ * for (merge group of #4651, 19/12: `primary-a-gYUIHm` failed a run with no red test).
  */
-const OUTER_TEMP_ROOTS: readonly string[] = [tmpdir(), TEST_TMP_BASE];
+const OUTER_TEMP_ROOTS: readonly string[] = [tmpdir()];
 
 /** The names directly under `dir`, or none when it cannot be read. */
 export function snapshotEntries(dir: string): Set<string> {
@@ -552,6 +552,16 @@ export function newEntries(before: ReadonlySet<string>, dir: string): string[] {
  * still fails the check.
  */
 const SYSTEM_TEMP_ENTRY_PATTERNS: readonly RegExp[] = [/^systemd-private-/, /^snap-private-tmp/, /^cc-socks$/, /^claude-\d+$/];
+
+/**
+ * The run root of ANOTHER runner on the same host: `mkdtempSync(tmpdir()/tu-)`
+ * at the start of `main`. This run's own root is already removed when the check
+ * looks, so a `tu-*` entry that appeared meanwhile belongs to a concurrent run
+ * (seen on 19/12 with two runs started together), not to a test.
+ */
+export function isOtherRunRoot(name: string): boolean {
+  return /^tu-[A-Za-z0-9]{6}$/.test(name);
+}
 
 /** Whether `name` is a known system entry (a CI runner's own service), not a test leak. */
 export function isSystemTempEntry(name: string): boolean {
@@ -705,24 +715,6 @@ if (import.meta.main) {
     writeFileSync(junitOut, mergeJUnit(results));
     console.log(`  junit: ${results.length} file → ${junitOut}`);
   }
-  // What reached the REAL temp folder in spite of the private one: a test that
-  // writes to a hard-coded path. Judged only where nobody else is writing to
-  // it (a CI runner); on a developer machine other programs add entries all the time.
-  // `CI` alone is not that: the board's pre-review checks set `CI=1` on the developer
-  // machine too, and there the hub and native builds wrote into the real temp folder
-  // and turned card 8e9c2873 red with no test at fault. `GITHUB_ACTIONS` is set only by a runner,
-  // and `CI` stays required so a caller that unsets it still switches the check off.
-  const escaped = process.env.CI && process.env.GITHUB_ACTIONS === "true"
-    ? OUTER_TEMP_ROOTS.flatMap((dir, i) =>
-        newEntries(outerBefore[i]!, dir)
-          // The short base `testTmpDir` makes on purpose: what is INSIDE it is judged by the second root.
-          .filter((name) => !(dir === tmpdir() && name === TEST_TMP_BASE_NAME))
-          // A self-hosted runner is a whole server with its own services.
-          .filter((name) => !isSystemTempEntry(name))
-          .map((name) => join(dir, name))
-          .filter((path) => !isOtherUsersEntry(path)))
-    : [];
-
   // Reprint the output of the red files: the bar must see WHICH tests failed.
   // The first MAX_REPRINT in full; the names of all of them below.
   const MAX_REPRINT = 20;
@@ -750,14 +742,35 @@ if (import.meta.main) {
     }
     if (reds.length > MAX_NAMED) console.error(`  … e altri ${reds.length - MAX_NAMED}`);
   }
-  if (escaped.length) {
-    console.error(`voci apparse nella cartella temporanea vera durante il giro (${escaped.length}): un test scrive fuori da TMPDIR`);
-    for (const name of escaped.slice(0, MAX_NAMED)) console.error(`  ✗ ${name}`);
-  }
   // Last on stderr for the same reason as the names above. A daemon the run
   // left alive turns a green run red.
   const strays = await strayAiBridges(runId);
   await reportAndEndStrays(strays);
+  // What reached the REAL temp folder in spite of the private one: a test that
+  // writes to a hard-coded path. Judged only where nobody else is writing to
+  // it (a CI runner); on a developer machine other programs add entries all the time.
+  // `CI` alone is not that: the board's pre-review checks set `CI=1` on the developer
+  // machine too, and there the hub and native builds wrote into the real temp folder
+  // and turned card 8e9c2873 red with no test at fault. `GITHUB_ACTIONS` is set only by a runner,
+  // and `CI` stays required so a caller that unsets it still switches the check off.
+  // The snapshot is taken only now: the children of this run (a daemon, a test
+  // server) are closed above, so none of them can create an entry after it.
+  const escaped = process.env.CI && process.env.GITHUB_ACTIONS === "true"
+    ? OUTER_TEMP_ROOTS.flatMap((dir, i) =>
+        newEntries(outerBefore[i]!, dir)
+          // A `topics-test` folder in the real temp root is another run's (or a developer's): this run's own lives under its private TMPDIR.
+          .filter((name) => !(dir === tmpdir() && name === TEST_TMP_BASE_NAME))
+          // A self-hosted runner is a whole server with its own services.
+          .filter((name) => !isSystemTempEntry(name))
+          // Another run's private root, not this run's: only own entries are judged.
+          .filter((name) => !isOtherRunRoot(name))
+          .map((name) => join(dir, name))
+          .filter((path) => !isOtherUsersEntry(path)))
+    : [];
+  if (escaped.length) {
+    console.error(`voci apparse nella cartella temporanea vera durante il giro (${escaped.length}): un test scrive fuori da TMPDIR`);
+    for (const name of escaped.slice(0, MAX_NAMED)) console.error(`  ✗ ${name}`);
+  }
   const overrun = budgetOverrun(totalWallS, scaledBudget(wallBudgetOf(argv), slack), results);
   if (overrun) console.error(`TIME BUDGET EXCEEDED: ${overrun}`);
   const verdict = aggregateVerdict([...results.map((r) => (spared.has(r.file) ? 0 : r.code)), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);
