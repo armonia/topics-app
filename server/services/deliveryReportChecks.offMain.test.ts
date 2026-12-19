@@ -109,3 +109,25 @@ describe("sha-off-main con git vero, chiesto in prepare()", () => {
     }
   });
 });
+
+describe("card citata: deve esistere sulla board", () => {
+  const known = new Set(["157b364b0000000000000000000000aa"]);
+  test("resto nella card deadbeef, id assente: card-missing", () => {
+    const f = checkReport("Fatto il punto 1, resto nella card deadbeef.", probe({}), known);
+    expect(f.map((x) => x.code)).toContain("card-missing");
+  });
+  test("card presente sulla board: nessun finding", () => {
+    const f = checkReport("Fatto il punto 1, resto nella card 157b364b.", probe({}), known);
+    expect(f.map((x) => x.code)).not.toContain("card-missing");
+  });
+  test("bloccata su questa, ma sulla board non lo e': card-not-blocked", () => {
+    const board = { selfId: "aaaa", blockedBy: new Map<string, string | null>([["157b364b0000000000000000000000aa", null]]) };
+    const f = checkReport("Resto nella card 157b364b, bloccata su questa.", probe({}), known, board);
+    expect(f.map((x) => x.code)).toContain("card-not-blocked");
+  });
+  test("bloccata su questa e lo e' davvero: nessun finding", () => {
+    const board = { selfId: "aaaa", blockedBy: new Map<string, string | null>([["157b364b0000000000000000000000aa", "aaaa"]]) };
+    const f = checkReport("Resto nella card 157b364b, bloccata su questa.", probe({}), known, board);
+    expect(f.map((x) => x.code)).not.toContain("card-not-blocked");
+  });
+});
