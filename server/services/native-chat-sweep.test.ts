@@ -33,23 +33,24 @@ git(prod, "push", "-q", "origin", "main");
 git(prod, "fetch", "-q", "origin");
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
-const OLD = (Date.now() - 5 * 24 * 60 * 60_000) / 1000;
-/** Every file and folder outside `.git`/`node_modules` back-dated five days. */
-function age(dir: string): void {
+const HOUR = 60 * 60_000;
+/** Every file and folder outside `.git`/`node_modules` back-dated `ms` (five days by default). */
+function age(dir: string, ms = 5 * 24 * HOUR): void {
+  const t = (Date.now() - ms) / 1000;
   for (const name of readdirSync(dir)) {
     if (name === "node_modules") continue;
     const p = join(dir, name);
-    if (name !== ".git" && statSync(p).isDirectory()) age(p);
-    utimesSync(p, OLD, OLD);
+    if (name !== ".git" && statSync(p).isDirectory()) age(p, ms);
+    utimesSync(p, t, t);
   }
 }
 
-async function checkout(key: string, prep?: (ws: string) => void): Promise<string> {
+async function checkout(key: string, prep?: (ws: string) => void, ageMs?: number): Promise<string> {
   const ws = (await ensureIsolatedWorkspace(prod, key, prod, { root }))!;
   // A plain install leaves node_modules: ignored, it must not keep the checkout.
   Bun.spawnSync(["mkdir", "-p", join(ws, "node_modules", "x")]);
   prep?.(ws);
-  age(ws);
+  age(ws, ageMs);
   return ws;
 }
 
@@ -88,6 +89,15 @@ describe("native-chat sweep", () => {
     const r = await sweep();
     expect(existsSync(ws)).toBe(true);
     expect(r.kept.find((k) => k.path === ws)?.reason).toBe("recent");
+  });
+
+  test("default idle window is 12 hours: 13 hours quiet goes, 6 hours quiet stays", async () => {
+    const old = await checkout("topic:quiet-13h", undefined, 13 * HOUR);
+    const fresh = await checkout("topic:quiet-6h", undefined, 6 * HOUR);
+    const r = await sweep();
+    expect(r.removed).toContain(old);
+    expect(existsSync(fresh)).toBe(true);
+    expect(r.kept.find((k) => k.path === fresh)?.reason).toBe("recent");
   });
 
   test("(5) live session: stays", async () => {

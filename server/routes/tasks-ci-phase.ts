@@ -8,6 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { isCiEvidenceCheck } from "../../shared/board";
 import { STAGE_CI, type CiPhaseMode } from "../../shared/workflow";
+import { resumeCiQueueOf } from "./tasks-ci-resume";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
@@ -23,6 +24,7 @@ import { isPersonWord, INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOT
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
 import { formatChecksComment } from "../services/review-checks";
+import { failLinesOf } from "../services/same-red-redelivery";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { Task, TaskService } from "../services/tasks";
 
@@ -40,6 +42,7 @@ export interface CiPhaseDeps {
    */
   markLandPending?: (taskId: string) => void;
   whenLanded(taskId: string): Promise<unknown> | null;
+  landStatus?: (taskId: string) => { phase: string; outcome?: string | null } | null;
   tryAutoLand(projectId: string, taskId: string): Promise<unknown>;
   integrationRepo?: (taskId: string) => Promise<string | null>;
   integrationMeasure?: (projectId: string, taskIds: string[]) => Promise<IntegrationMeasure>;
@@ -179,8 +182,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       return false;
     }
     if (await holdInheritedRed(projectId, t)) return false;
-    const message = redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }));
-    return sendBackToAgent(projectId, taskId, message);
+    return sendBackToAgent(projectId, taskId, redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }), failLinesOf(t.checks ?? [])));
   }
 
   /**
@@ -815,9 +817,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
       console.warn(`[ci-quarantine] ${c.key}: aperta ${task.id.slice(0, 8)}`);
     }
   }
+  const resumeCiQueue = () => resumeCiQueueOf({ deps, boardCiMode, queued: (p, id) => integration.pending(p).includes(id), bounceRed, returnToCiPhase });
 
   /** What the periodic sweep asks of the `after` rule: the lost queue back in, main's own CI looked at. Never throws. */
   async function sweepAfterLand(): Promise<void> {
+    try { await resumeCiQueue(); } catch (err) { console.warn("[ci-phase] ripresa della coda fallita:", err); }
     try { resumeAfterMeasures(); } catch (err) { console.warn("[ci-after] ripresa delle misure fallita:", err); }
     try { await watchMainAll(); } catch (err) { console.warn("[main-ci] controllo di main fallito:", err); }
     try { raiseStalledPath(); } catch (err) { console.warn("[landing-path] allarme fallito:", err); }
@@ -966,7 +970,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   }
 
   return {
-    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, watchMain, watchMainAll, sweepAfterLand, raiseStalledPath,
+    bounceRed, inheritedRedOf, redCommentOf, bounceWithReason, enterCiPhase, afterDelivery, returnToCiPhase, boardHasCiPhase, boardCiMode, landThenMeasure, resumeAfterMeasures, resumeCiQueue, watchMain, watchMainAll, sweepAfterLand, raiseStalledPath,
     pending: (projectId: string) => integration.pending(projectId),
     pendingAfter: (projectId: string) => afterQueue.pending(projectId),
     idleAfter: (projectId: string) => afterQueue.idle(projectId),

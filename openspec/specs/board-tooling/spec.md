@@ -296,3 +296,11 @@ I testi che il sistema scrive nel thread di una card per una persona dicono cosa
 #### Scenario: un testo per persone con un hash, un path, un'ora ISO o un tool tra apici è rifiutato dal test
 - **WHEN** un template di commento di sistema produce un testo con un hash esadecimale, un path assoluto, un'ora ISO o un nome di tool tra apici inversi
 - **THEN** il test sui template inventariati fallisce
+
+### Requirement: HEAVY-REMOTE-02 — Il contatto del check remoto può usare un comando leggero a parte
+
+Con `TOPICS_HEAVY_CHECK_PROBE` impostato, il contatto SHALL usare quel comando invece del modello della coda; il comando vero resta quello del modello. Vuoto, il contatto resta quello di oggi.
+
+#### Scenario: il comando vero è lento a partire
+- **WHEN** il comando leggero risponde e il modello della coda impiegherebbe più del tempo di contatto a partire
+- **THEN** il check pesante gira sul nodo e l'esito dice `remote`

@@ -1,0 +1,1088 @@
+{
+ "now": 1792936800000,
+ "home": "/Users/tester",
+ "me": "tester",
+ "procs": [
+  {
+   "pid": 1,
+   "ppid": 0,
+   "command": "/sbin/launchd",
+   "user": "root",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 1
+  },
+  {
+   "pid": 100,
+   "ppid": 1,
+   "command": "/System/Library/PrivateFrameworks/SkyLight.framework/WindowServer",
+   "user": "root",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 300,
+   "resp": 100
+  },
+  {
+   "pid": 101,
+   "ppid": 1,
+   "command": "/usr/libexec/trustd --agent",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 50,
+   "resp": 101
+  },
+  {
+   "pid": 102,
+   "ppid": 1,
+   "command": "/usr/sbin/cfprefsd agent",
+   "user": "root",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 20,
+   "resp": 102
+  },
+  {
+   "pid": 200,
+   "ppid": 1,
+   "command": "/Applications/Beeper.app/Contents/MacOS/Beeper",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 400,
+   "resp": 200
+  },
+  {
+   "pid": 201,
+   "ppid": 200,
+   "command": "/Applications/Beeper.app/Contents/Frameworks/Beeper Helper.app/Contents/MacOS/Beeper Helper --type=renderer",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 100,
+   "resp": 201
+  },
+  {
+   "pid": 210,
+   "ppid": 1,
+   "command": "/Applications/Topics Host.app/Contents/MacOS/Topics Host",
+   "user": "tester",
+   "etime": "9-00:00:00",
+   "stat": "S",
+   "fpMB": 150,
+   "resp": 210
+  },
+  {
+   "pid": 211,
+   "ppid": 210,
+   "command": "bun run dev",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 60,
+   "resp": 211,
+   "cwd": "/Users/tester/Projects/darkroom"
+  },
+  {
+   "pid": 1000,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1000
+  },
+  {
+   "pid": 1001,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1001
+  },
+  {
+   "pid": 1002,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1002
+  },
+  {
+   "pid": 1003,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1003
+  },
+  {
+   "pid": 1004,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1004
+  },
+  {
+   "pid": 1005,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1005
+  },
+  {
+   "pid": 1006,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1006
+  },
+  {
+   "pid": 1007,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1007
+  },
+  {
+   "pid": 1008,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1008
+  },
+  {
+   "pid": 1009,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1009
+  },
+  {
+   "pid": 1010,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1010
+  },
+  {
+   "pid": 1011,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1011
+  },
+  {
+   "pid": 1012,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1012
+  },
+  {
+   "pid": 1013,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1013
+  },
+  {
+   "pid": 1014,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1014
+  },
+  {
+   "pid": 1015,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1015
+  },
+  {
+   "pid": 1016,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1016
+  },
+  {
+   "pid": 1017,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1017
+  },
+  {
+   "pid": 1018,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1018
+  },
+  {
+   "pid": 1019,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1019
+  },
+  {
+   "pid": 1020,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1020
+  },
+  {
+   "pid": 1021,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1021
+  },
+  {
+   "pid": 1022,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1022
+  },
+  {
+   "pid": 1023,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1023
+  },
+  {
+   "pid": 1024,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1024
+  },
+  {
+   "pid": 1025,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1025
+  },
+  {
+   "pid": 1026,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1026
+  },
+  {
+   "pid": 1027,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1027
+  },
+  {
+   "pid": 1028,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1028
+  },
+  {
+   "pid": 1029,
+   "ppid": 210,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 1029
+  },
+  {
+   "pid": 220,
+   "ppid": 1,
+   "command": "node /Users/tester/Projects/armonia-site/node_modules/.bin/astro dev --port 4444",
+   "user": "tester",
+   "etime": "1-02:00:00",
+   "stat": "S",
+   "fpMB": 1300,
+   "resp": 210,
+   "cwd": "/Users/tester/Projects/armonia-site"
+  },
+  {
+   "pid": 221,
+   "ppid": 1,
+   "command": "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server 8777",
+   "user": "tester",
+   "etime": "5-00:00:00",
+   "stat": "S",
+   "fpMB": 40,
+   "resp": 210,
+   "cwd": "/Users/tester/Projects/old-thing"
+  },
+  {
+   "pid": 320,
+   "ppid": 210,
+   "command": "/bin/zsh -c cd ~/Projects/darkroom && bun scripts/gen_video.ts",
+   "user": "tester",
+   "etime": "10:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 320
+  },
+  {
+   "pid": 321,
+   "ppid": 320,
+   "command": "bun scripts/gen_video.ts kaumat",
+   "user": "tester",
+   "etime": "10:00",
+   "stat": "S",
+   "fpMB": 200,
+   "resp": 321
+  },
+  {
+   "pid": 322,
+   "ppid": 321,
+   "command": "node /Users/tester/Projects/darkroom/node_modules/.bin/vite --port 5173",
+   "user": "tester",
+   "etime": "09:00",
+   "stat": "S",
+   "fpMB": 80,
+   "resp": 322,
+   "cwd": "/Users/tester/Projects/darkroom"
+  },
+  {
+   "pid": 222,
+   "ppid": 1,
+   "command": "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server 8778",
+   "user": "tester",
+   "etime": "5-00:00:00",
+   "stat": "S",
+   "fpMB": 30,
+   "resp": 222,
+   "cwd": "/Users/tester/Projects/old-thing"
+  },
+  {
+   "pid": 224,
+   "ppid": 1,
+   "command": "/bin/bash /tmp/bp.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 15,
+   "resp": 224,
+   "cwd": "/Users/tester/Projects/cancellata"
+  },
+  {
+   "pid": 225,
+   "ppid": 1,
+   "command": "bun run dev",
+   "user": "tester",
+   "etime": "4-00:00:00",
+   "stat": "S",
+   "fpMB": 70,
+   "resp": 225,
+   "cwd": "/Users/tester/Projects/darkroom"
+  },
+  {
+   "pid": 240,
+   "ppid": 1,
+   "command": "/Applications/Foo1.app/Contents/MacOS/Foo1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 10.4,
+   "resp": 240
+  },
+  {
+   "pid": 241,
+   "ppid": 1,
+   "command": "/Applications/Foo2.app/Contents/MacOS/Foo2",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 10.4,
+   "resp": 241
+  },
+  {
+   "pid": 242,
+   "ppid": 1,
+   "command": "/Applications/Foo3.app/Contents/MacOS/Foo3",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 10.4,
+   "resp": 242
+  },
+  {
+   "pid": 250,
+   "ppid": 1,
+   "command": "/usr/libexec/WebContentHelper",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 25,
+   "resp": 200
+  },
+  {
+   "pid": 230,
+   "ppid": 1,
+   "command": "/bin/sh -c astro dev --port 4900",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 2,
+   "resp": 230,
+   "cwd": "/Users/tester/Projects/wrapped"
+  },
+  {
+   "pid": 231,
+   "ppid": 230,
+   "command": "node /Users/tester/Projects/wrapped/node_modules/.bin/astro dev --port 4900",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 200,
+   "resp": 231,
+   "cwd": "/Users/tester/Projects/wrapped"
+  },
+  {
+   "pid": 260,
+   "ppid": 1,
+   "command": "/bin/bash -c sleep 99999",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 300,
+   "cwd": "/Users/tester/Projects/other"
+  },
+  {
+   "pid": 261,
+   "ppid": 1,
+   "command": "/bin/bash x.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 261,
+   "cwd": "/private/tmp/claude-501/-Users-tester-Projects-foo/8f9fde7a-f737-4a6d-b15a-d5a37738ed0f/scratchpad"
+  },
+  {
+   "pid": 262,
+   "ppid": 1,
+   "command": "/bin/bash x.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 262,
+   "cwd": "/private/tmp/claude-501/-Users-tester-Projects-foo/aaaaaaaa-1111-2222-3333-444444444444/scratchpad"
+  },
+  {
+   "pid": 263,
+   "ppid": 1,
+   "command": "/bin/bash wait.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 263,
+   "cwd": "/Users/tester/Projects/other"
+  },
+  {
+   "pid": 264,
+   "ppid": 1,
+   "command": "/bin/bash wait2.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 264,
+   "cwd": "/Users/tester/Projects/other"
+  },
+  {
+   "pid": 265,
+   "ppid": 1,
+   "command": "/bin/bash old.sh",
+   "user": "tester",
+   "etime": "02:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 265
+  },
+  {
+   "pid": 266,
+   "ppid": 1,
+   "command": "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server 8779",
+   "user": "tester",
+   "etime": "5-00:00:00",
+   "stat": "S",
+   "fpMB": 30,
+   "resp": 266
+  },
+  {
+   "pid": 267,
+   "ppid": 210,
+   "command": "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server 8780",
+   "user": "tester",
+   "etime": "5-00:00:00",
+   "stat": "S",
+   "fpMB": 30,
+   "resp": 267,
+   "cwd": "/Users/tester/Projects/old-thing"
+  },
+  {
+   "pid": 268,
+   "ppid": 1,
+   "command": "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server 8781",
+   "user": "tester",
+   "etime": "5-00:00:00",
+   "stat": "S",
+   "fpMB": 30,
+   "resp": 268,
+   "cwd": "/Users/tester/work/repo/app"
+  },
+  {
+   "pid": 103,
+   "ppid": 1,
+   "command": "/opt/some/daemon",
+   "user": "root",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 7,
+   "resp": 103
+  },
+  {
+   "pid": 269,
+   "ppid": 1,
+   "command": "/bin/bash z.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 99999,
+   "cwd": "/Users/tester/Projects/other2"
+  },
+  {
+   "pid": 270,
+   "ppid": 1,
+   "command": "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server 8782",
+   "user": "tester",
+   "etime": "5-00:00:00",
+   "stat": "S",
+   "fpMB": 30,
+   "resp": 270,
+   "cwd": "/Users/tester/Projects/shared/api"
+  },
+  {
+   "pid": 271,
+   "ppid": 1,
+   "command": "/bin/bash serve-wrap.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 271,
+   "cwd": "/Users/tester/Projects/other4"
+  },
+  {
+   "pid": 272,
+   "ppid": 271,
+   "command": "sleep 9",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 272
+  },
+  {
+   "pid": 273,
+   "ppid": 1,
+   "command": "/bin/bash w2.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 273,
+   "cwd": "/Users/tester/Projects/other3"
+  },
+  {
+   "pid": 274,
+   "ppid": 273,
+   "command": "sleep 99",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 274
+  },
+  {
+   "pid": 275,
+   "ppid": 1,
+   "command": "/bin/bash w3.sh",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 275,
+   "cwd": "/Users/tester/Projects/other5"
+  },
+  {
+   "pid": 276,
+   "ppid": 275,
+   "command": "sleep 98",
+   "user": "tester",
+   "etime": "3-00:00:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 276
+  },
+  {
+   "pid": 277,
+   "ppid": 1,
+   "command": "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python -m http.server 8790",
+   "user": "root",
+   "etime": "5-00:00:00",
+   "stat": "S",
+   "fpMB": 30,
+   "resp": 277,
+   "cwd": "/Users/tester/Projects/rootsrv"
+  },
+  {
+   "pid": 300,
+   "ppid": 1,
+   "command": "/Users/tester/.local/share/claude/versions/2.1.309 --resume 8f9fde7a-f737-4a6d-b15a-d5a37738ed0f",
+   "user": "tester",
+   "etime": "2-00:00:00",
+   "stat": "S",
+   "fpMB": 500,
+   "resp": 300,
+   "cwd": "/Users/tester/Projects/armonia-site"
+  },
+  {
+   "pid": 301,
+   "ppid": 300,
+   "command": "/bin/zsh -c eval stuff",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 3,
+   "resp": 301
+  },
+  {
+   "pid": 302,
+   "ppid": 300,
+   "command": "sleep 1",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 1,
+   "resp": 302
+  },
+  {
+   "pid": 310,
+   "ppid": 1,
+   "command": "/Applications/Topics Host.app/Contents/Resources/ai-bridge",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 90,
+   "resp": 310
+  },
+  {
+   "pid": 311,
+   "ppid": 310,
+   "command": "/Users/tester/.local/share/claude/versions/2.1.309 --print --output-format stream-json",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 222,
+   "resp": 311,
+   "cwd": "/Users/tester/Projects/quadra"
+  },
+  {
+   "pid": 400,
+   "ppid": 1,
+   "command": "/opt/homebrew/bin/node /Users/tester/.claude/jarvis/router/index.js",
+   "user": "tester",
+   "etime": "2-00:00:00",
+   "stat": "S",
+   "fpMB": 120,
+   "resp": 400
+  },
+  {
+   "pid": 500,
+   "ppid": 1,
+   "command": "/Users/tester/Library/Application Support/jarvis-channels/jarvis-channels run",
+   "user": "tester",
+   "etime": "02:00:00",
+   "stat": "S",
+   "fpMB": 1400,
+   "resp": 500
+  },
+  {
+   "pid": 501,
+   "ppid": 500,
+   "command": "/Users/tester/Library/Application Support/jarvis-channels/helper",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 200,
+   "resp": 501
+  },
+  {
+   "pid": 510,
+   "ppid": 500,
+   "command": "/Users/tester/.local/share/claude/versions/2.1.309 --print --session-id 11111111-2222-3333-4444-555555555555",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 300,
+   "resp": 510,
+   "cwd": "/Users/tester/.claude/jarvis/home"
+  },
+  {
+   "pid": 511,
+   "ppid": 500,
+   "command": "/Users/tester/.local/share/claude/versions/2.1.309 -p giuria",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 250,
+   "resp": 511,
+   "cwd": "/Users/tester/.claude/jarvis/home"
+  },
+  {
+   "pid": 512,
+   "ppid": 510,
+   "command": "/bin/zsh",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 5,
+   "resp": 512
+  },
+  {
+   "pid": 513,
+   "ppid": 500,
+   "command": "/bin/bash /Users/tester/.claude/jarvis/home/bin/cron-clean Avviso mail importanti sh -lc /usr/bin/python3 mailwatch.py",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 20,
+   "resp": 513
+  },
+  {
+   "pid": 514,
+   "ppid": 513,
+   "command": "/usr/bin/python3 mailwatch.py",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 15,
+   "resp": 514
+  },
+  {
+   "pid": 600,
+   "ppid": 1,
+   "command": "node /Users/tester/.claude/jarvis/mcp-hot-gateway/index.mjs",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 100,
+   "resp": 600
+  },
+  {
+   "pid": 601,
+   "ppid": 600,
+   "command": "node /x/wigolo/dist/index.js",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 500,
+   "resp": 601
+  },
+  {
+   "pid": 602,
+   "ppid": 600,
+   "command": "uvx mcp-server-airbnb",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "S",
+   "fpMB": 60,
+   "resp": 602
+  },
+  {
+   "pid": 2000,
+   "ppid": 61434,
+   "command": "(sh)",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "Z",
+   "fpMB": 0,
+   "resp": 2000
+  },
+  {
+   "pid": 2001,
+   "ppid": 61434,
+   "command": "(sh)",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "Z",
+   "fpMB": 0,
+   "resp": 2001
+  },
+  {
+   "pid": 2002,
+   "ppid": 61434,
+   "command": "(sh)",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "Z",
+   "fpMB": 0,
+   "resp": 2002
+  },
+  {
+   "pid": 2003,
+   "ppid": 61434,
+   "command": "(sh)",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "Z",
+   "fpMB": 0,
+   "resp": 2003
+  },
+  {
+   "pid": 2004,
+   "ppid": 61434,
+   "command": "(sh)",
+   "user": "tester",
+   "etime": "05:00",
+   "stat": "Z",
+   "fpMB": 0,
+   "resp": 2004
+  }
+ ],
+ "launchd": [
+  {
+   "label": "com.jarvis.router",
+   "pid": 400,
+   "keepAlive": true
+  },
+  {
+   "label": "com.jarvis.channels",
+   "pid": 500,
+   "keepAlive": true
+  },
+  {
+   "label": "com.jarvis.mcp-gateway",
+   "pid": 600,
+   "keepAlive": true
+  }
+ ],
+ "loginItems": [
+  "Beeper"
+ ],
+ "sessions": [
+  {
+   "pid": 9997,
+   "cwd": "/Users/tester",
+   "sessionId": "dddddddd-1111-2222-3333-444444444444"
+  },
+  {
+   "pid": 9998,
+   "cwd": "/Users/tester/Projects/shared/web",
+   "sessionId": "cccccccc-1111-2222-3333-444444444444"
+  },
+  {
+   "pid": 9999,
+   "cwd": "/Users/tester/work/repo",
+   "sessionId": "bbbbbbbb-1111-2222-3333-444444444444"
+  },
+  {
+   "pid": 300,
+   "cwd": "/Users/tester/Projects/armonia-site",
+   "sessionId": "8f9fde7a-f737-4a6d-b15a-d5a37738ed0f"
+  }
+ ],
+ "topicsScripts": [
+  {
+   "processId": "p-4",
+   "pid": 276,
+   "pidLstart": "Thu Oct 22 2026 16:00:00 GMT+0200 (Central European Summer Time)",
+   "status": "done",
+   "topicId": "x"
+  },
+  {
+   "processId": "p-2",
+   "pid": 263,
+   "pidLstart": "Thu Oct 22 2026 16:00:00 GMT+0200 (Central European Summer Time)",
+   "status": "done",
+   "topicId": "x"
+  },
+  {
+   "processId": "p-3",
+   "pid": 264,
+   "pidLstart": "Thu Oct 22 2026 17:00:00 GMT+0200 (Central European Summer Time)",
+   "status": "done",
+   "topicId": "x"
+  },
+  {
+   "processId": "p-1",
+   "scriptName": "Kling 4.0 con v350 come soggetto",
+   "pid": 320,
+   "pidLstart": "Sun Oct 25 2026 14:50:00 GMT+0100 (Central European Standard Time)",
+   "status": "running",
+   "topicId": "topic-darkroom",
+   "sessionKey": "topic:ae217a6b"
+  }
+ ],
+ "topicTitles": {
+  "topic-darkroom": "Darkroom: video del profilo"
+ },
+ "conns": {
+  "222": 1,
+  "225": 1,
+  "272": 1,
+  "322": 2
+ },
+ "ports": {
+  "220": [
+   4444
+  ],
+  "221": [
+   8777
+  ],
+  "222": [
+   8778
+  ],
+  "322": [
+   5173
+  ]
+ },
+ "quietStreak": {
+  "220": 9,
+  "221": 9,
+  "222": 9,
+  "224": 9,
+  "225": 9,
+  "230": 9,
+  "260": 9,
+  "261": 9,
+  "262": 9,
+  "263": 9,
+  "264": 9,
+  "265": 3,
+  "266": 9,
+  "267": 9,
+  "268": 9,
+  "269": 9,
+  "270": 9,
+  "271": 9,
+  "273": 9,
+  "275": 9,
+  "277": 9
+ },
+ "cwdGone": [
+  224,
+  265,
+  260,
+  274,
+  271
+ ],
+ "awHours": {
+  "Beeper": 25.9,
+  "Topics": 40
+ },
+ "mcpCalls": {
+  "wigolo": 13,
+  "airbnb": 0
+ }
+}

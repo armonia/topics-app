@@ -36,7 +36,7 @@ import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/c
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
-import { HEAVY_QUEUE_ENV, runsRemotely, withRemoteFallback, type LocalGate } from "../lib/remote-check";
+import { HEAVY_PROBE_ENV, HEAVY_QUEUE_ENV, runsRemotely, withRemoteFallback, type LocalGate } from "../lib/remote-check";
 import { DELIVERY_STOPPED_NOTE } from "./rework-notes";
 import { checksSummaryGreen } from "../../shared/person-copy";
 
@@ -454,7 +454,7 @@ async function installMissingDeps(
  */
 export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Promise<CheckRun[]> {
   const remoteTemplate = process.env[HEAVY_QUEUE_ENV] ?? "";
-  const exec = withRemoteFallback(opts.spawn ?? runOne, remoteTemplate);
+  const exec = withRemoteFallback(opts.spawn ?? runOne, remoteTemplate, undefined, process.env[HEAVY_PROBE_ENV] ?? "");
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const runs: CheckRun[] = [];
   // Dependencies FIRST: a gate that cannot start measures the worktree, not the

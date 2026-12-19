@@ -1,17 +1,18 @@
 /**
  * The landing audit and the sweep of lands left behind.
  */
-import { onProviderHold, providerHold } from "../lib/provider-hold";
-import { releaseCodexHoldIfLoginChanged } from "../lib/codex-login-watch";
-import { getAccessToken } from "../providers/native/auth";
-import { releaseHoldIfEngineFree, releaseHoldIfFreed } from "../providers/native/usage-window";
+import { onProviderHold } from "../lib/provider-hold";
+import { releaseHoldIfEngineFree } from "../providers/native/usage-window";
 import { engineHasFreeAccount } from "../providers/native/base-url";
+import { recheckProviderHolds } from "./hold-recheck";
 import { existsSync } from "fs";
 import { join } from "path";
 import { spawnBounded } from "../lib/bounded-spawn";
 import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import { projectIdForPath } from "../services/tasks";
 import { settleUnpushedCards } from "../services/unpushed-lands-settle";
+import { closeCardMergedOnGithub, settleMergedPullRequests } from "../services/merged-pr-settle";
+import { readCardPullRequest } from "../services/card-pull-request";
 import { mainPushGit, sweepUnpushedMains } from "../services/main-on-origin";
 import { pruneDeliveryRefs, DELIVERY_REF_RETENTION_DAYS } from "../services/delivery-ref-keep";
 import { pruneLandCarryRefs } from "../services/land-carry";
@@ -21,6 +22,7 @@ import { runLandingAudit as runLandingAuditPass } from "../services/landing-audi
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterReattach } from "./scope";
+import { startSessionWorktreeReap } from "../services/worktree-session-reap";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
@@ -29,20 +31,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     const t = setTimeout(() => {
       void (async () => {
         try {
-          // The account engine first: the usage endpoint reads one account,
-          // and on 18/11 it answered 429 for hours while the hold sat on.
-          if (providerHold() && await releaseHoldIfEngineFree(engineHasFreeAccount)) {
-            console.log("[provider-hold] lifted: the account engine has an account that can serve");
-          }
-          if (providerHold()) {
-            const token = await getAccessToken();
-            if (token && await releaseHoldIfFreed(token)) {
-              console.log("[provider-hold] lifted: the usage endpoint no longer marks any window spent (current credential)");
-            }
-          }
-          if (releaseCodexHoldIfLoginChanged()) {
-            console.log("[provider-hold] lifted: the Codex CLI is logged in as a different account");
-          }
+          await recheckProviderHolds();
         } catch (err) {
           console.error("[provider-hold] recheck failed", err);
         } finally {
@@ -91,6 +80,10 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
+  // The round serves expired sub-agents and user-archived chats (card 3b4b54a4).
+  if (sweepWorktreesOn) startSessionWorktreeReap({
+    db: ctx.db, chatActive: (key) => activeStreams.has(key), log: (line) => console.log(line),
+  }, bootTimerDelay(10 * 60_000));
 
 
   const LANDING_AUDIT_INTERVAL_MS = 30 * 60_000;
@@ -230,6 +223,37 @@ export function bootDeliveryAudit(scope: AfterReattach) {
       }
     });
   };
+
+  // ── A CARD WHOSE PULL REQUEST ENTERED MAIN CLOSES AS DONE (`merged-pr-settle.ts`), whatever its
+  // column: in progress, in review waiting on the queue, or with its land marked "unlanded".
+  const sweepMergedPullRequests = async () => {
+    const repoOf = new Map<string, string>();
+    try { for (const d of listSelectableProjectDirs()) repoOf.set(projectIdForPath(d), d); } catch { /* best-effort */ }
+    const rows = ctx.db.prepare(
+      `SELECT id, project_id, status, landing_state, COALESCE(NULLIF(TRIM(delivery_branch), ''), NULLIF(TRIM(prior_branch), '')) AS branch,
+              COALESCE(NULLIF(TRIM(delivery_commit), ''), NULLIF(TRIM(prior_commit), '')) AS commit_sha, reopened_at
+         FROM tasks WHERE archived = 0 AND (status != 'done' OR landing_state = 'unlanded')
+          AND COALESCE(NULLIF(TRIM(delivery_branch), ''), NULLIF(TRIM(prior_branch), '')) IS NOT NULL`,
+    ).all() as Array<{ id: string; project_id: string; status: string; landing_state: string | null; branch: string; commit_sha: string | null; reopened_at: string | null }>;
+    const cards = rows.flatMap((r) => {
+      const repoPath = repoOf.get(r.project_id);
+      return repoPath ? [{ id: r.id, status: r.status, landingState: r.landing_state, branch: r.branch, repoPath, projectId: r.project_id, deliveryCommit: r.commit_sha, reopenedAt: r.reopened_at }] : [];
+    });
+    if (!cards.length) return;
+    await settleMergedPullRequests({
+      cards,
+      readPullRequest: (cwd, branch) => readCardPullRequest(cwd, branch),
+      onMerged: (card, pr) => {
+        closeCardMergedOnGithub(dispatcherSvc, card, pr);
+        const cur = dispatcherSvc.get(card.id)?.task;
+        if (cur) broadcastToAll({ type: "task:updated", projectId: card.projectId ?? "", task: cur } as Parameters<typeof broadcastToAll>[0]);
+      },
+    });
+  };
+  if (!quietSkip("merged pull requests close their cards (GitHub)")) {
+    setTimeout(() => { void sweepMergedPullRequests().catch((e) => console.warn("[merged-pr] spazzata fallita", e)); }, bootTimerDelay(300_000)).unref?.();
+    setInterval(() => { void sweepMergedPullRequests().catch((e) => console.warn("[merged-pr] spazzata fallita", e)); }, 10 * 60_000).unref?.();
+  }
 
   // The production checkout is judged on the same beat (scripts/live-checkout-check.sh):
   // a land left unpushed past its grace, or main moved by hand, raises the alarm
