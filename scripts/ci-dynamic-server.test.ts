@@ -2,59 +2,280 @@
  * @covers CI-DYNAMIC-01
  */
 import { describe, expect, test } from "bun:test";
-import { billedHours, cloudInit, createServer, decide, listServers, mergeQueue, SERVER_LABEL, type Config, type HServer } from "./ci-dynamic-server";
+import {
+  alert,
+  billedHours,
+  cloudInit,
+  configFromEnv,
+  decide,
+  removeRunners,
+  type Config,
+  type HServer,
+  type Ledger,
+  SERVER_LABEL,
+  spendOf,
+  tick,
+} from "./ci-dynamic-server";
 
-const now = Date.UTC(2026, 11, 18, 12, 0, 0);
-const cfg = { thresholdMin: 45, budget: 10, hourlyPrice: 10 / 190 };
-const q = (minAgo: number) => [{ enqueuedAt: new Date(now - minAgo * 60_000).toISOString() }];
-const mkServer = (id = 1): HServer => ({ id, name: "x", created: "", status: "running", labels: { [SERVER_LABEL]: "1" } });
-const empty = { servers: [] };
+const H = 3_600_000;
+const M = 60_000;
+const T = (s: string) => Date.parse(s);
+const cfg: Config = {
+  token: "t",
+  location: "loc",
+  types: [
+    { name: "big", hourly: 0.177 },
+    { name: "alt", hourly: 0.177 },
+  ],
+  image: "ubuntu-24.04",
+  budget: 31.51,
+  thresholdMin: 45,
+  tickMin: 5,
+  repo: "o/r",
+  runnerPrefix: "ci-dynamic",
+  rawBase: "https://raw.example/o/r/main",
+};
+const empty: Ledger = { month: "", spent: 0, day: "", daySpent: 0, closed: 0 };
+const mkServer = (id: number, created: number, price = 177): HServer => ({
+  id,
+  name: `s${id}`,
+  status: "running",
+  created: new Date(created).toISOString(),
+  labels: { [SERVER_LABEL]: "1", "ci-dyn-price": String(price) },
+});
+const queueWaiting = (now: number, min: number) => [{ enqueuedAt: new Date(now - min * M).toISOString() }];
+const NOW = T("2026-12-10T12:00:00Z");
 
-describe("decide", () => {
-  test("wait under 45 min: nothing", () => expect(decide({ queue: q(44), servers: [], ledger: empty, now, cfg }).kind).toBe("none"));
-  test("wait over 45 min: create", () => expect(decide({ queue: q(46), servers: [], ledger: empty, now, cfg }).kind).toBe("create"));
-  test("empty queue deletes the server", () => expect(decide({ queue: [], servers: [mkServer(7)], ledger: empty, now, cfg })).toEqual({ kind: "delete", id: 7 }));
-  test("no second server", () => expect(decide({ queue: q(120), servers: [mkServer()], ledger: empty, now, cfg }).kind).toBe("none"));
-  test("budget reached: no create", () => {
-    const ledger = { servers: [{ id: 1, start: Date.UTC(2026, 11, 1), end: Date.UTC(2026, 11, 1) + 190 * 3_600_000 }] };
-    expect(decide({ queue: q(120), servers: [], ledger, now, cfg })).toEqual({ kind: "none", reason: "monthly budget reached" });
+describe("when to create and to delete", () => {
+  test("wait under the threshold does not create, over it does", () => {
+    expect(decide({ queue: queueWaiting(NOW, 44), servers: [], ledger: empty, now: NOW, cfg }).kind).toBe("none");
+    expect(decide({ queue: queueWaiting(NOW, 45), servers: [], ledger: empty, now: NOW, cfg }).kind).toBe("none");
+    expect(decide({ queue: queueWaiting(NOW, 46), servers: [], ledger: empty, now: NOW, cfg }).kind).toBe("create");
   });
-  test("one hour under the cap still creates", () => {
-    const ledger = { servers: [{ id: 1, start: Date.UTC(2026, 11, 1), end: Date.UTC(2026, 11, 1) + 189 * 3_600_000 }] };
-    expect(decide({ queue: q(120), servers: [], ledger, now, cfg }).kind).toBe("create");
+  test("an empty queue deletes the server, and does nothing without one", () => {
+    const s = mkServer(7, NOW - 2 * H);
+    expect(decide({ queue: [], servers: [s], ledger: empty, now: NOW, cfg })).toMatchObject({ kind: "delete", id: 7 });
+    expect(decide({ queue: [], servers: [], ledger: empty, now: NOW, cfg }).kind).toBe("none");
+  });
+  test("never a second server", () => {
+    const s = mkServer(7, NOW - 10 * M);
+    expect(decide({ queue: queueWaiting(NOW, 120), servers: [s], ledger: empty, now: NOW, cfg })).toEqual({ kind: "none", reason: "server already exists" });
+  });
+  test("servers without our label are not ours", () => {
+    const other: HServer = { ...mkServer(9, NOW - H), labels: {} };
+    expect(decide({ queue: queueWaiting(NOW, 120), servers: [other], ledger: empty, now: NOW, cfg }).kind).toBe("create");
   });
 });
 
-describe("billedHours", () => {
-  const ms = Date.UTC(2026, 11, 1);
-  test("every started hour counts whole", () => expect(billedHours({ servers: [{ id: 1, start: ms, end: ms + 61 * 60_000 }] }, now, ms)).toBe(2));
-  test("a few seconds is one hour", () => expect(billedHours({ servers: [{ id: 1, start: ms, end: ms + 5_000 }] }, now, ms)).toBe(1));
-  test("open entry runs until now", () => expect(billedHours({ servers: [{ id: 1, start: now - 90 * 60_000, end: null }] }, now, ms)).toBe(2));
-  test("previous month ignored", () => expect(billedHours({ servers: [{ id: 1, start: ms - 9e8, end: ms - 8e8 }] }, now, ms)).toBe(0));
+describe("hours and money", () => {
+  test("every started hour counts whole", () => {
+    expect(billedHours(NOW, NOW)).toBe(1);
+    expect(billedHours(NOW - M, NOW)).toBe(1);
+    expect(billedHours(NOW - H, NOW)).toBe(1);
+    expect(billedHours(NOW - H - M, NOW)).toBe(2);
+  });
+  test("a server the ledger never saw is counted from its created field", () => {
+    const s = mkServer(1, NOW - 3 * H - M);
+    expect(spendOf(empty, [s], NOW, cfg).monthSpent).toBe(4 * 177);
+  });
+  test("a server is counted at the price it was born with", () => {
+    const s = mkServer(1, NOW - H / 2, 500);
+    expect(spendOf(empty, [s], NOW, cfg).monthSpent).toBe(500);
+  });
+  test("a server already folded into the ledger is not counted twice", () => {
+    const s = mkServer(1, NOW - H / 2);
+    const l: Ledger = { month: "2026-12", spent: 177, day: "2026-12-10", daySpent: 177, closed: 1 };
+    expect(spendOf(l, [s], NOW, cfg).monthSpent).toBe(177);
+  });
+  test("a ledger of a past month or day counts for nothing", () => {
+    const l: Ledger = { month: "2026-11", spent: 31000, day: "2026-12-09", daySpent: 900, closed: 0 };
+    const sp = spendOf(l, [], NOW, cfg);
+    expect(sp.monthSpent).toBe(0);
+    expect(sp.daySpent).toBe(0);
+  });
 });
 
-describe("clients with real-shaped responses", () => {
-  const c = { token: "t", location: "l", serverType: "s", image: "i", repo: "o/r", firewallId: 5 } as Config;
-  test("list servers", async () => {
-    const f = (async () => new Response(JSON.stringify({ servers: [{ id: 42, name: "a", created: "2026-12-18T10:00:00+00:00", status: "running", labels: { [SERVER_LABEL]: "1" } }], meta: { pagination: { page: 1 } } }))) as unknown as typeof fetch;
-    expect((await listServers(c, f))[0].id).toBe(42);
+describe("daily quota", () => {
+  const c = { ...cfg, budget: 30 };
+  test("quota is what is left over the days left", () => {
+    // 10 December: 22 days left of 31 (today included), nothing spent
+    expect(Math.round(spendOf(empty, [], T("2026-12-10T08:00:00Z"), c).quota)).toBe(Math.round(30000 / 22));
   });
-  test("create sends firewall and label", async () => {
-    let body: any;
-    const f = (async (_u: string, init: RequestInit) => { body = JSON.parse(init.body as string); return new Response(JSON.stringify({ server: { id: 9, name: "n", created: "", status: "initializing", labels: body.labels }, action: {} }), { status: 201 }); }) as unknown as typeof fetch;
-    expect((await createServer(c, "ud", "n", f)).id).toBe(9);
-    expect(body.firewalls).toEqual([{ firewall: 5 }]);
-    expect(body.labels[SERVER_LABEL]).toBe("1");
+  test("the unspent carries over, but a day never exceeds twice the average", () => {
+    const sp = spendOf(empty, [], T("2026-12-30T08:00:00Z"), c);
+    expect(sp.quota).toBeCloseTo((2 * 30000) / 31, 5);
   });
-  test("merge queue GraphQL shape, and null queue", async () => {
-    const ok = (async () => new Response(JSON.stringify({ data: { repository: { mergeQueue: { entries: { nodes: [{ enqueuedAt: "2026-12-18T10:00:00Z" }] } } } } }))) as unknown as typeof fetch;
-    expect(await mergeQueue(c, "g", ok)).toHaveLength(1);
-    const none = (async () => new Response(JSON.stringify({ data: { repository: { mergeQueue: null } } }))) as unknown as typeof fetch;
-    expect(await mergeQueue(c, "g", none)).toEqual([]);
+  test("a day that spent more shrinks the next ones", () => {
+    const l: Ledger = { month: "2026-12", spent: 15000, day: "2026-12-09", daySpent: 15000, closed: 0 };
+    expect(spendOf(l, [], T("2026-12-10T08:00:00Z"), c).quota).toBeCloseTo(15000 / 22, 5);
   });
-  test("cloud-init keeps ssh only and cleans the token", () => {
-    const ud = cloudInit({ repo: "o/r", runnersScriptUrl: "https://x/ci-runners.sh" }, "REG", "REM");
-    expect(ud).toContain("--dport 22");
-    expect(ud).toContain("rm -f /root/ci-env");
+  test("no creation once today's quota cannot hold one more hour", () => {
+    const l: Ledger = { month: "2026-12", spent: 1300, day: "2026-12-10", daySpent: 1300, closed: 0 };
+    const a = decide({ queue: queueWaiting(NOW, 90), servers: [], ledger: l, now: NOW, cfg });
+    expect(a).toEqual({ kind: "none", reason: "daily quota reached" });
+  });
+});
+
+describe("rigid monthly cap", () => {
+  test("no creation when one more hour does not fit the month", () => {
+    const l: Ledger = { month: "2026-12", spent: 31400, day: "2026-11-30", daySpent: 0, closed: 0 };
+    const a = decide({ queue: queueWaiting(NOW, 90), servers: [], ledger: l, now: T("2026-12-31T08:00:00Z"), cfg });
+    expect(a).toEqual({ kind: "none", reason: "monthly budget reached" });
+  });
+  test("one hour that fits exactly is allowed, one cent more is not", () => {
+    const day = T("2026-12-31T08:00:00Z");
+    const fits: Ledger = { month: "2026-12", spent: 31510 - 177, day: "", daySpent: 0, closed: 0 };
+    expect(decide({ queue: queueWaiting(day, 90), servers: [], ledger: fits, now: day, cfg }).kind).toBe("create");
+    const over: Ledger = { ...fits, spent: 31510 - 176 };
+    expect(decide({ queue: queueWaiting(day, 90), servers: [], ledger: over, now: day, cfg }).kind).toBe("none");
+  });
+  test("a running server is deleted just before the hour that would not fit, even with a queue", () => {
+    const day = T("2026-12-31T08:00:00Z");
+    const s = mkServer(3, day - 55 * M); // 5 minutes to the next started hour
+    const spent: Ledger = { month: "2026-12", spent: 31510 - 177 - 100, day: "2026-12-31", daySpent: 0, closed: 0 };
+    expect(decide({ queue: queueWaiting(day, 90), servers: [s], ledger: spent, now: day, cfg })).toMatchObject({ kind: "delete", id: 3 });
+  });
+  test("it stays while the next hour fits, and while the hour is far from its end", () => {
+    const day = T("2026-12-31T08:00:00Z");
+    const rich = { ...empty };
+    expect(decide({ queue: queueWaiting(day, 90), servers: [mkServer(3, day - 55 * M)], ledger: rich, now: day, cfg }).kind).toBe("none");
+    const poor: Ledger = { month: "2026-12", spent: 31510, day: "", daySpent: 0, closed: 0 };
+    expect(decide({ queue: queueWaiting(day, 90), servers: [mkServer(3, day - 20 * M)], ledger: poor, now: day, cfg }).kind).toBe("none");
+  });
+});
+
+describe("a server that crosses the month start", () => {
+  const newMonth = T("2027-02-01T00:20:00Z");
+  const created = T("2027-01-31T23:10:00Z"); // 70 minutes: two started hours, one of them in January
+  test("only the started hours of the new month are charged to it", () => {
+    expect(spendOf(empty, [mkServer(1, created)], newMonth, cfg).monthSpent).toBe(177);
+  });
+  test("decide reads the same split: it stays with a quota that fits one hour of February", () => {
+    const c = { ...cfg, budget: 10.08, tickMin: 30 };
+    expect(decide({ queue: queueWaiting(newMonth, 90), servers: [mkServer(1, created)], ledger: empty, now: newMonth, cfg: c }).kind).toBe("none");
+  });
+});
+
+describe("fallback type", () => {
+  test("only the types that fit the quota are offered, in the configured order", () => {
+    const c: Config = { ...cfg, types: [{ name: "cx53", hourly: 2 }, { name: "cpx62", hourly: 0.177 }] };
+    const a = decide({ queue: queueWaiting(NOW, 90), servers: [], ledger: empty, now: NOW, cfg: c });
+    expect(a).toMatchObject({ kind: "create", types: [{ name: "cpx62" }] });
+  });
+});
+
+// Answers shaped as Hetzner Cloud and GitHub send them.
+type Call = { method: string; url: string; body?: unknown };
+function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; deleteFails?: boolean; runners?: { id: number; name: string }[] } = {}) {
+  const calls: Call[] = [];
+  const created: unknown[] = [];
+  const f = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method, url, body });
+    const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
+    if (url.includes("/servers?label_selector")) return json({ servers: opts.servers ?? [], meta: { pagination: { page: 1, per_page: 25, total_entries: (opts.servers ?? []).length } } });
+    if (url.endsWith("/firewalls?label_selector=topics-ci-ledger%3D1")) return json({ firewalls: opts.box ? [opts.box] : [] });
+    if (url.endsWith("/firewalls") && method === "POST") return json({ firewall: { id: 55, labels: body.labels } }, 201);
+    if (url.includes("/firewalls/") && method === "PUT") return json({ firewall: { id: 55 } });
+    if (url.endsWith("/v1/servers") && method === "POST") {
+      if (opts.createFailsFor?.includes(body.server_type)) return json({ error: { code: "resource_unavailable", message: "error during placement" } }, 412);
+      created.push(body);
+      return json({ server: { id: 99, name: body.name, status: "initializing", created: new Date().toISOString(), labels: body.labels } }, 201);
+    }
+    if (url.includes("/v1/servers/") && method === "DELETE") return opts.deleteFails ? json({ error: { code: "locked", message: "x" } }, 423) : json({ action: { id: 1, status: "running" } });
+    if (url.endsWith("/graphql")) return json({ data: { repository: { mergeQueue: { entries: { nodes: (opts.queue ?? []).map((enqueuedAt) => ({ enqueuedAt })) } } } } });
+    if (url.endsWith("/registration-token")) return json({ token: "REG", expires_at: "2026-12-10T13:00:00Z" }, 201);
+    if (url.includes("/actions/runners?per_page")) return json({ total_count: (opts.runners ?? []).length, runners: opts.runners ?? [] });
+    if (url.includes("/actions/runners/") && method === "DELETE") return new Response(null, { status: 204 });
+    return json({}, 404);
+  }) as unknown as typeof fetch;
+  return { f, calls, created };
+}
+const longWait = (now: number) => [new Date(now - 90 * M).toISOString()];
+
+describe("tick against the API", () => {
+  test("cx53 unavailable falls back to cpx62, and the price rides on the server", async () => {
+    const c: Config = { ...cfg, types: [{ name: "cx53", hourly: 0.177 }, { name: "cpx62", hourly: 0.18 }] };
+    const api = fakeApi({ queue: longWait(NOW), createFailsFor: ["cx53"] });
+    const a = await tick(c, "gh", NOW, false, api.f);
+    expect(a.kind).toBe("create");
+    expect(api.created).toHaveLength(1);
+    const body = api.created[0] as { server_type: string; labels: Record<string, string>; public_net: { enable_ipv6: boolean }; firewalls: unknown[] };
+    expect(body.server_type).toBe("cpx62");
+    expect(body.labels["ci-dyn-price"]).toBe("180");
+    expect(body.public_net.enable_ipv6).toBe(false);
+    expect(body.firewalls).toHaveLength(1);
+  });
+  test("a failure that is not capacity does not fall through to the next type", async () => {
+    const api = fakeApi({ queue: longWait(NOW), createFailsFor: ["big", "alt"] });
+    await expect(tick({ ...cfg, types: [{ name: "big", hourly: 0.1 }] }, "gh", NOW, false, api.f)).rejects.toThrow("resource_unavailable");
+  });
+  test("dry run never writes to Hetzner and never asks for a runner token", async () => {
+    const api = fakeApi({ queue: longWait(NOW) });
+    const a = await tick(cfg, "gh", NOW, true, api.f);
+    expect(a.kind).toBe("create");
+    const writes = api.calls.filter((x) => x.method !== "GET" && !x.url.endsWith("/graphql"));
+    expect(writes).toEqual([]);
+  });
+  test("closing writes the ledger BEFORE the delete, then deregisters only our runners", async () => {
+    const s = mkServer(5, NOW - 2 * H - M);
+    const api = fakeApi({ servers: [s], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, runners: [{ id: 1, name: "ci-dynamic-1" }, { id: 2, name: "topics-permanent-node-1" }, { id: 3, name: "ci-dynamic-light-1" }] });
+    const a = await tick(cfg, "gh", NOW, false, api.f);
+    expect(a).toMatchObject({ kind: "delete", id: 5 });
+    const order = api.calls.filter((x) => x.method !== "GET" && !x.url.endsWith("/graphql")).map((x) => `${x.method} ${x.url.split("/v1")[1] ?? x.url.split("/repos/")[1]}`);
+    expect(order[0]).toBe("PUT /firewalls/55");
+    expect(order[1]).toBe("DELETE /servers/5");
+    expect(order.filter((o) => o.includes("actions/runners/"))).toEqual(["DELETE o/r/actions/runners/1", "DELETE o/r/actions/runners/3"]);
+    const put = api.calls.find((x) => x.method === "PUT")?.body as { labels: Record<string, string> };
+    expect(put.labels.spent).toBe(String(3 * 177));
+    expect(put.labels.closed).toBe("5");
+  });
+  test("a delete that fails raises an alert and throws", async () => {
+    const hook: string[] = [];
+    const s = mkServer(5, NOW - H);
+    const api = fakeApi({ servers: [s], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, deleteFails: true });
+    const inner = api.f;
+    const f = (async (u: string | URL | Request, i?: RequestInit) => {
+      if (String(u).startsWith("https://hook.example")) {
+        hook.push(String(i?.body));
+        return new Response("ok");
+      }
+      return inner(u, i);
+    }) as unknown as typeof fetch;
+    await expect(tick({ ...cfg, alertUrl: "https://hook.example/x" }, "gh", NOW, false, f)).rejects.toThrow("locked");
+    expect(hook.join()).toContain("FAILED");
+  });
+  test("runner deregistration works on its own and counts what it removed", async () => {
+    const api = fakeApi({ runners: [{ id: 1, name: "ci-dynamic-0" }, { id: 2, name: "other-1" }] });
+    expect(await removeRunners(cfg, "gh", api.f)).toBe(1);
+  });
+  test("alert always reaches stderr and posts to the webhook when set", async () => {
+    const seen: string[] = [];
+    const f = (async (_u: string | URL | Request, i?: RequestInit) => {
+      seen.push(String(i?.body));
+      return new Response("ok");
+    }) as unknown as typeof fetch;
+    await alert({ ...cfg, alertUrl: "https://hook.example/x" }, "boom", f);
+    expect(seen[0]).toContain("boom");
+  });
+});
+
+describe("recipe and configuration", () => {
+  test("cloud-init registers with the prefix of its own, with no remove token and no name of a machine", () => {
+    const ci = cloudInit(cfg, "REGTOKEN");
+    expect(ci).toContain("RUNNER_PREFIX=ci-dynamic");
+    expect(ci).toContain("REG_TOKEN=REGTOKEN");
+    expect(ci).toContain("deploy/dynamic-ci/bootstrap.sh");
+    expect(ci).not.toContain("REMOVE_TOKEN");
+    expect(ci).not.toContain("topics-permanent-node");
+  });
+  test("types, budget and the prefix come from the environment", () => {
+    const c = configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: "a:0.2, b:0.3" });
+    expect(c.types).toEqual([{ name: "a", hourly: 0.2 }, { name: "b", hourly: 0.3 }]);
+    expect(c.budget).toBe(31.51);
+    expect(c.runnerPrefix).toBe("ci-dynamic");
+    expect(() => configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: "a" })).toThrow();
   });
 });
