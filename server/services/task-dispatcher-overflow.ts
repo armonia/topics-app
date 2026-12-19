@@ -326,6 +326,10 @@ export function createOverflow(ctx: DispatcherCtx) {
     round: { no: number; moved: number },
   ): boolean {
     if (!deps.overflowMachines || !deps.node) return false;
+    // A card RESUMING its work (in progress, no live turn) moves only from a pushed branch: its
+    // worktree is not carried, and a live local session (`claudeTaskId`) stays on this Mac.
+    const resuming = t.status === "in_progress";
+    if (resuming && (t.claudeTaskId || !carriedBranch(t, phantomBranches.get(t.id)))) return false;
     let localId: string | null = null;
     try { localId = deps.node.localMachineId?.() ?? null; } catch { /* unknown: no move */ }
     // A delegated card's authority names THIS machine (`policy.machineId`):
@@ -375,6 +379,11 @@ export function createOverflow(ctx: DispatcherCtx) {
     setNodeWaking(t.id, null);
     setCloudPaceHold(t.id, null);
     let moved: Task | null = null;
+    // A resuming card goes back to the queue first (topic link cleared, its branch kept): the move below takes `todo` only.
+    if (resuming) {
+      try { deps.svc.release({ taskId: t.id, requeue: true, by: "dispatcher" }); }
+      catch (err) { log(`overflow: release of ${t.id} before the move failed`, err); return false; }
+    }
     try { moved = deps.svc.overflowToMachine({ taskId: t.id, machineId: target.id, localMachineId: localId }); }
     catch (err) { log(`overflow: move of ${t.id} failed`, err); return false; }
     if (!moved) return false;
