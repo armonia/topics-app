@@ -76,6 +76,12 @@ export interface SystemAction { reason: string; closeProof?: string }
 export interface TaskService {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
+  /**
+   * What the dispatcher compares to know a card was touched since a turn began: the title, whether its priority is
+   * still automatic, and how many marks (comments by someone other than the system, and subtasks) it carries.
+   * Counts in SQL: `get` loads every comment of the thread, and this is asked every few seconds per live turn.
+   */
+  framingMark(taskId: string): { text: string; priorityAuto: boolean; marks: number } | null;
   list(input: ListTasksInput): Task[];
   /** How many `done` rows `list` would return without its `doneLimit`. */
   countDone(input: ListTasksInput): number;
