@@ -6588,6 +6588,28 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
 
+### Requirement: KANBAN-MAC-PRESSURE-01 — On macOS admissions close on swap growth, compression with free pages short, or the kernel's pressure level
+
+On macOS the dispatcher SHALL admit no card while ANY of these holds on the memory signal's newest fresh sample, even when the available-memory floor reads room: `kern.memorystatus_vm_pressure_level` at or above `mem_gate_pressure_level` (default 2, warn); `vm_stat` "Pages free" under `mem_gate_free_mb` (default 1024 MB) together with RAM held by the compressor over `mem_gate_compressor_pct` (default 20%) of total RAM; swap used (`sysctl vm.swapusage`) grown by more than `mem_gate_swap_growth_mb` (default 1024 MB) over the last `mem_gate_swap_growth_min` minutes (default 15). A high but still swap SHALL NOT close admissions alone. The hold SHALL have no first-card exemption, a full disk SHALL speak first, and the reason SHALL name the cause with its numbers in the log and on the waiting card. Off macOS nothing SHALL change.
+
+#### Scenario: the 16:40 swap reading
+- **GIVEN** swap at 4.7 of 6 GB, grown from 3.5 GB in the last 10 minutes, with 110 MB free
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `swap`
+
+#### Scenario: the calm 17:05 reading
+- **GIVEN** 2.4 GB free, 24.5% compressed, swap at 61% and still, kernel level 1
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL stay open
+
+#### Scenario: compression and kernel level
+- **GIVEN** 8.5 GB compressed on 32 GB with 830 MB free, or kernel level 2
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `compressor` or `pressure`
+
+> Born on 18/12/2026: at 16:40 Beeper and Discord would not open (31 of 32 GB used, 110-830 MB free, 8.5 GB compressed, swap 4.7/6 GB) while cards kept starting. The same Mac at 17:05, calm, read swap 61% and still, 24.5% compressed and 2.4 GB free: macOS does not give swap back, hence growth instead of a share, and the compressor only with free pages short.
+> Tests: `server/services/mac-memory-pressure-gate.test.ts`.
+
 ### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
 
 La riga `gates` della consegna legge tre passi fissi del job `gates` di `ci.yml`

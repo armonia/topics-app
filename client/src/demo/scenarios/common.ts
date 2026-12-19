@@ -91,6 +91,11 @@ export function appSettings(): AppSettingsWire {
       browserStoreReapAfterDays: null, firstRunDoneAt: "2026-01-01T00:00:00.000Z",  securityAlertsProjectId: null, topicsCheck: null, scheduledDelivery: null, mailboxes: null,
       worktreeRoot: null, worktreeMaxPerProject: null, worktreeDiskFloorGb: null, cargoTargetMode: null, gcForeign: null, worktreeAbandonDays: null, claudeWorktreeHooks: null, worktreeQuarantineDays: null, commandMaxMinutes: null, timeZone: null, productionCheckout: null, taskSubagentModel: null, quotaDefaultLimit: null, quotaDefaultUnit: null, ownerNames: null, reservedAskClasses: null, dockCount: null, finishedSeenAfterHours: null,
       finishedSessionPhrases: null,
+      memGateCompressorPct: null,
+      memGatePressureLevel: null,
+      memGateFreeMb: null,
+      memGateSwapGrowthMb: null,
+      memGateSwapGrowthMin: null,
     },
   };
 }
