@@ -390,6 +390,9 @@ test.describe("Il chip della coda porta la sua ragione", () => {
       await deleteTask(request, pid, tid);
     }
     createdTasks.length = 0;
+    // A reading staged by the memory scene (an earlier attempt of this file) would close the resource
+    // floor and turn the chip into "resource_floor": hand the probe back before seeding anything.
+    await stageMacReading(request, null);
     const until = new Date(Date.now() + 6 * 3600_000).toISOString();
     const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
     const refused = await createTask(request, { text: "Card col cloud rifiutato", status: "todo" });
@@ -413,11 +416,18 @@ test.describe("Il chip della coda porta la sua ragione", () => {
 
       for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
         await page.setViewportSize({ width, height });
-        await page.locator(`[data-task-card="${refused.id}"]`).scrollIntoViewIfNeeded();
-        await expect(chip).toBeVisible();
+        // The layout swap re-renders the column: the waiting group may fold again and the old
+        // elements are detached, so open it and resolve the card and the chip afresh.
+        await openWaitingGroup(page);
+        const card = page.locator(`[data-task-card="${refused.id}"]`);
+        await expect(card).toBeVisible({ timeout: 10000 });
+        await card.scrollIntoViewIfNeeded();
+        const freshChip = chipOf(page, refused.id);
+        await expect(freshChip).toBeVisible();
+        await expect(freshChip).toHaveAttribute("data-kind", "cloud_refused");
         // The text stays readable and inside the card border.
-        const box = await chip.boundingBox();
-        const cardBox = await page.locator(`[data-task-card="${refused.id}"]`).boundingBox();
+        const box = await freshChip.boundingBox();
+        const cardBox = await card.boundingBox();
         expect(box && cardBox && box.x >= cardBox.x - 1 && box.x + box.width <= cardBox.x + cardBox.width + 1).toBe(true);
         await page.screenshot({ path: `test-results/queue-reason-cloud-refused-${name}.png` });
       }
