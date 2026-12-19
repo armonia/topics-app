@@ -892,6 +892,27 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   return items;
 }
 
+/**
+ * A closed row of the app level: a closed tab that belongs to no project (a
+ * browser, a utility page, a chat or a terminal opened outside any project).
+ */
+function isClosedAppRow(item: SidebarItem): boolean {
+  return !!item.closed && item.type !== 'project' && !item.projectPath;
+}
+
+/**
+ * The closed rows of the app level, moved after everything else as ONE block,
+ * each side keeping the order it had. Sorted by activity they used to land
+ * between project rows, right under a closed project they have nothing to do
+ * with, and read as its children (card 7a60e80e).
+ */
+export function closedAppRowsLast(items: readonly SidebarItem[]): { rows: SidebarItem[]; closedAppRows: SidebarItem[] } {
+  const rows: SidebarItem[] = [];
+  const closedAppRows: SidebarItem[] = [];
+  for (const item of items) (isClosedAppRow(item) ? closedAppRows : rows).push(item);
+  return { rows, closedAppRows };
+}
+
 // ── Grouped view helper ────────────────────────────────────────────────────────
 
 // ── Appartenenza al GRUPPO ─────────────────────────────────────────────────────
@@ -1051,7 +1072,10 @@ export function groupSidebarItemsByState(
       groups.rest.push(remaining.length === item.children.length ? item : { ...item, children: remaining });
       continue;
     }
-    groups[sidebarItemState(item, attention)].push(item);
+    // The closed rows of no project stay in ONE final block, whatever their
+    // attention tier: lifted to «Waiting for you» a closed chat would sit above
+    // the projects, apart from the closed browser (card 7a60e80e).
+    groups[isClosedAppRow(item) ? 'rest' : sidebarItemState(item, attention)].push(item);
   }
   return groups;
 }
