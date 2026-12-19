@@ -21,6 +21,12 @@ const PLAN_PROVIDER_NAME: Record<string, string> = { claude: 'Claude', codex: 'C
  * hub's `pace`; null without the hub or below the threshold.
  */
 export function highestQuota(pace: unknown, tr: Translate): { text: string; title: string; pct: number } | null {
+  const hot = hottest(pace, tr);
+  return hot ? { pct: hot.pct, text: hot.text, title: hot.title } : null;
+}
+
+/** The hottest quota with its title in two forms: `lead` alone, and `title` with the other plans in use. */
+function hottest(pace: unknown, tr: Translate): { text: string; title: string; lead: string; pct: number } | null {
   if (!Array.isArray(pace)) return null;
   let best: { pct: number; week: boolean; who: string; provider: string } | null = null;
   const others: { who: string; pct: number }[] = [];
@@ -47,6 +53,7 @@ export function highestQuota(pace: unknown, tr: Translate): { text: string; titl
   const title = tr('accounts.hot.title', { who: best.who, window: tr(best.week ? 'accounts.window.week' : 'accounts.window.fiveH'), pct });
   return {
     pct,
+    lead: title,
     text: tr(best.week ? 'accounts.hot.weekNamed' : 'accounts.hot.fiveHNamed', { provider: best.provider, pct }),
     title: rest.length ? `${title}. ${tr('accounts.hot.others', { list: rest.join(', ') })}` : title,
   };
@@ -61,7 +68,9 @@ export function highestQuota(pace: unknown, tr: Translate): { text: string; titl
  */
 export function profileDoor(nome: string | null, pace: unknown, tr: Translate): { title: string; chip: string | null } {
   const base = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
-  const hot = highestQuota(pace, tr);
+  // The door's name keeps the hottest plan alone: the phone's menu row and the
+  // card's tooltip carry the other plans in use.
+  const hot = hottest(pace, tr);
   if (!hot) return { title: base, chip: null };
-  return { title: `${base}. ${hot.title}`, chip: `${hot.pct}%` };
+  return { title: `${base}. ${hot.lead}`, chip: `${hot.pct}%` };
 }
