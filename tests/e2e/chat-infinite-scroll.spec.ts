@@ -655,4 +655,42 @@ test.describe("Infinite scroll della chat", () => {
     await expect(page.getByRole("button", { name: /New messages/ })).toHaveCount(0);
     expect(older()).toBe(1);
   });
+
+  // CHAT-USAB-16: the jump-to-bottom button has a band of its own, so no readable text runs under it.
+  test("il pulsante vai in fondo sta in una fascia sotto il testo", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-USAB-16" });
+    const { list } = await openOnTail(page, request);
+    await list.getByText(seededText(SEEDED - 1)).click();
+    const box = (await list.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -600);
+    const pill = page.getByTestId("scroll-to-bottom");
+    await expect(pill).toBeVisible();
+    const pillBox = (await pill.boundingBox())!;
+    // The scroller fades its ink out above a band: the band must reach from the scroller's lower edge to the button's top.
+    const mask = await list.evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage || "");
+    const m = /(?:transparent|rgba\(0, 0, 0, 0\)) calc\(100% - (\d+(?:\.\d+)?)px\)/.exec(mask);
+    expect(m, `a mask with a band: ${mask}`).not.toBeNull();
+    expect(Number(m![1]), "the faded band covers the button").toBeGreaterThanOrEqual(box.y + box.height - pillBox.y - 1);
+    await page.screenshot({ path: test.info().outputPath("vai-in-fondo.png") });
+  });
+
+  // CHAT-USAB-05: the metadata row is hidden at rest and shows on hover; shot at 1440 and 375.
+  for (const [name, width, height] of [["1440", 1440, 900], ["375", 375, 812]] as const) {
+    test(`la barra dei metadati compare solo all'hover (${name})`, async ({ page, request }) => {
+      test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
+      await page.setViewportSize({ width, height });
+      const { list } = await openOnTail(page, request);
+      const text = list.getByText(seededText(SEEDED - 1));
+      const row = list.locator('[data-testid="message-meta-row"]').last();
+      await expect(row).toHaveCount(1);
+      const opacity = () => row.evaluate((el) => Number(getComputedStyle(el).opacity));
+      await page.mouse.move(2, 2);
+      await expect.poll(opacity).toBe(0);
+      await page.screenshot({ path: test.info().outputPath(`metadati-riposo-${name}.png`) });
+      await text.hover();
+      await expect.poll(opacity).toBeGreaterThan(0.9);
+      await page.screenshot({ path: test.info().outputPath(`metadati-hover-${name}.png`) });
+    });
+  }
 });

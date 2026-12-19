@@ -1,5 +1,5 @@
 import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { useT } from '../../hooks/useT';
+import { useT, useLocale } from '../../hooks/useT';
 import { ChevronDown, ChevronRight, Clock, HelpCircle, PenLine, ShieldOff, X } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForTool } from '../Layout/loaderState';
@@ -16,7 +16,7 @@ import { isEmptySubAgent, workKindOf } from './workKind';
 import { ToolPermissionRow } from './ToolPermissionRow';
 import { QuestionAnswerCard, QuestionAnswerRecap } from './QuestionAnswer';
 import type { AskedQuestion } from './questionAnswers';
-import { formatDurationMs, formatCostCents, formatTokensCompact } from './toolGrouping';
+import { formatDurationMs, formatCostCents, formatTokensCompact, toolNameLabel } from './toolGrouping';
 import { chatApi } from '../../lib/api';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
@@ -189,7 +189,7 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
 
 export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
-  const tr = useT();
+  const tr = useT(), locale = useLocale();
   const rowRef = useRef<HTMLDivElement>(null);
   const settledMetricClass = useSettledMetricClass('tool');
   // The row the failure badge opened the group on opens itself, so the error
@@ -459,7 +459,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // Costo/token dell'azione: preferisci il prezzo (modello noto), altrimenti i
   // token come fallback. Il title esplicita cos'è, così non si confonde con la
   // durata accanto.
-  const costFromCents = typeof toolCall.costCents === 'number' ? formatCostCents(toolCall.costCents) : '';
+  const costFromCents = typeof toolCall.costCents === 'number' ? formatCostCents(toolCall.costCents, locale) : '';
   const costFromTokens = typeof toolCall.tokens === 'number' ? formatTokensCompact(toolCall.tokens) : '';
   const costLabel = costFromCents || (costFromTokens ? `${costFromTokens} tok` : '');
   const costTitle = costFromCents
@@ -499,12 +499,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             data-testid="tool-call-name"
             className={`flex-shrink-0 max-w-[55%] truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? display.name}
+            {label ?? toolNameLabel(display.name, tr)}
           </span>
           {display.summary && isSubAgent && (
             <span
               className="ml-1 min-w-0 flex items-baseline text-mini text-app-text-secondary"
-              title={`${display.name}${display.tooltip ? ` · ${display.tooltip}` : ''}`}
+              title={`${toolNameLabel(display.name, tr)}${display.tooltip ? ` · ${display.tooltip}` : ''}`}
             >
               {/* min-w-0: as a flex item it must be allowed to shrink, or it
                   never overflows and the cut measurement always reads false. */}
@@ -558,15 +558,15 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </span>
           )}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (
-            <span className={`text-mini tabular-nums text-app-text-muted ${settledMetricClass}`} data-testid="tool-duration">
-              {formatDurationMs(toolCall.endedAt - toolCall.startedAt)}
+            <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-duration">
+              {formatDurationMs(toolCall.endedAt - toolCall.startedAt, locale)}
             </span>
           )}
           {/* Costo di QUESTA azione, accanto alla durata: la chiamata che l'ha
               decisa, non il totale del turno. Prezzo se il modello è noto,
               altrimenti i token. Assente sui messaggi vecchi. */}
           {costLabel && (
-            <span className={`text-mini tabular-nums text-app-text-muted ${settledMetricClass}`} data-testid="tool-cost" title={costTitle}>
+            <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-cost" title={costTitle}>
               {costLabel}
             </span>
           )}
