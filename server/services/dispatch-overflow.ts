@@ -428,9 +428,9 @@ const MIRROR_KEY_PREFIX = "node-run:";
  */
 /**
  * A card whose text names this Mac's own files (the home folder, launchd): a node has none of them, and the run
- * comes back empty. Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
+ * comes back empty. The channel store of the messaging service (`channels.sqlite`, `jarvis-channels`, `com.jarvis.*`, `reliability.py`) lives on the Mac too: a node cannot measure it (card 4c870665). Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
  */
-const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b/;
+const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b|\bchannels\.sqlite\b|\bjarvis-channels\b|\bcom\.jarvis\.|\breliability\.py\b/;
 export function namesMacOnlyPaths(
   task: { text?: string | null; description?: string | null },
   repo?: { root?: string | null; home?: string | null },
@@ -479,6 +479,22 @@ export function verdictHoldNote(): string {
 /** The requirement list a card declared, or null when it declared none. */
 function declaredRequires(task: { requires?: readonly string[] | null }): readonly string[] | null {
   return Array.isArray(task.requires) ? task.requires : null;
+}
+
+/** Words that say a card talks to GitHub through `gh` or reads CI runs from it. */
+const GH_TEXT = /(^|[^\w-])gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions/i;
+
+/**
+ * What a card needs from a machine (MACHINE-20): its declared list, or, when it
+ * declared none, `tool:gh` if its title, description or bar call `gh` or read the CI.
+ * A node with no GitHub credentials would deliver «no change» every time.
+ */
+export function effectiveRequires(
+  task: { requires?: readonly string[] | null; text?: string | null; description?: string | null; bar?: string | null },
+): readonly string[] | null {
+  const declared = declaredRequires(task);
+  if (declared != null) return declared;
+  return GH_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}\n${task.bar ?? ""}`) ? ["tool:gh"] : null;
 }
 
 /** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */

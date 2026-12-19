@@ -728,7 +728,9 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
 3. ogni percorso citato DEVE esistere, e una riga citata (`file:riga`) DEVE
    contenere almeno uno dei simboli dichiarati;
 4. almeno uno dei simboli dichiarati DEVE comparire in un commit di tutta la
-   storia (`git log --all -S`).
+   storia (`git log --all -S`);
+5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
+   rinvio a una card inesistente non è una citazione, è un lavoro perso.
 
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
@@ -6559,3 +6561,31 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+
+### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
+
+Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
+origin, anche se la card è delegata. Se la spinta fallisce la card SHALL restare in coda (todo) con il motivo scritto
+sulla card; NON SHALL essere parcheggiata in backlog.
+
+#### Scenario: ramo solo in locale
+- **GIVEN** una card delegata con il ramo di consegna presente solo nel checkout locale, assegnata a un nodo
+- **WHEN** il dispatcher la manda al nodo
+- **THEN** il ramo viene spinto su origin prima del brief
+
+#### Scenario: spinta fallita
+- **GIVEN** la stessa card e un origin che rifiuta la spinta
+- **WHEN** il dispatcher prova a mandarla
+- **THEN** la card resta in todo con il motivo e ritenta con intervalli crescenti, anche oltre il tetto delle attese del nodo
+
+#### Scenario: si archivia la corsa precedente
+- **GIVEN** una card ancora attiva sul server di origine con una PR aperta e un ramo su origin
+- **WHEN** il nodo archivia la vecchia copia della corsa per un rinvio, una cancellazione o una revoca
+- **THEN** la PR resta aperta e il ramo resta su origin, disponibile anche alla nuova corsa
+
+#### Scenario: si archivia la card di origine
+- **GIVEN** una card con una PR aperta e un ramo su origin
+- **WHEN** si archivia la card stessa sulla board di origine
+- **THEN** la pulizia chiude la PR e cancella il ramo su origin
+
+> Tests: `server/services/task-dispatcher-remote-node-push.test.ts`, `server/lib/delegated-board-delete.test.ts`, `server/routes/tasks.delivery-sweep.test.ts`.
