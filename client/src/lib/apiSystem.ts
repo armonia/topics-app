@@ -215,6 +215,11 @@ export interface AppBehaviorSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
+  memGateCompressorPct: number | null;
+  memGatePressureLevel: number | null;
+  memGateFreeMb: number | null;
+  memGateSwapGrowthMb: number | null;
+  memGateSwapGrowthMin: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;

@@ -172,7 +172,7 @@ describe("macOS keeps reading vm_stat exactly as before", () => {
       asked.push(argv[0]!);
       return argv[0] === "/usr/bin/vm_stat" ? vmStat : "total = 16384.00M  used = 2048.00M  free = 14336.00M  (encrypted)";
     }, "darwin", neverReadMeminfo);
-    expect(asked.sort()).toEqual(["/usr/bin/vm_stat", "/usr/sbin/sysctl"]);
+    expect(asked.sort()).toEqual(["/usr/bin/vm_stat", "/usr/sbin/sysctl", "/usr/sbin/sysctl"]);
     expect(sample).toMatchObject({ swapins: 9123456, compressorPages: 476226, pageSize: 16384, swapTotalMB: 16384 });
     expect(localMemoryMeasurable("darwin")).toBe(true);
   });
