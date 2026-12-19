@@ -67,7 +67,9 @@ describe("gates:ci parsing", () => {
     const ci = readFileSync(resolve(import.meta.dir, "../../.github/workflows/ci.yml"), "utf8");
     const cmds = gateCommands(ci);
     expect(cmds).not.toBeNull();
-    expect(cmds!.length).toBeGreaterThanOrEqual(10);
+    // The fast guards are ONE line now (`gates:fast`, which holds them all).
+    expect(cmds!.length).toBeGreaterThanOrEqual(4);
+    expect(cmds).toContain("bun run gates:fast");
     expect(cmds).toContain("bun run lint");
     expect(cmds).toContain("bun run typecheck");
   });
