@@ -426,13 +426,10 @@ export const MessageBubble = memo(function MessageBubble({
           // clipping lives on the inner bubble div (which has its own
           // overflow-hidden + overflow-wrap), so wide code/links still wrap.
           //
-          // A message reserves a strip (pt-7) for the hover toolbar, so
-          // the toolbar sits inside the turn without covering its first row.
-          //
           // Only the user's own messages are boxed into a bubble, so only
           // they need the 85% cap to look like a bubble; assistant replies
           // have no card to constrain and get the full row width instead.
-          className={`relative flex flex-col min-w-0 ${!grouped ? 'pt-7' : ''} ${msg.role === 'assistant' && messageHasView(msg.blocks, msg.toolCalls) ? 'w-full' : ''}`}
+          className={`relative flex flex-col min-w-0 ${msg.role === 'assistant' && messageHasView(msg.blocks, msg.toolCalls) ? 'w-full' : ''}`}
           // Same cap on the phone. It used to be `calc(100vw - 5rem)` there,
           // from when the sidebar sat beside the chat on a phone: with the
           // sidebar now an overlay it only took 64px off every reply, and a
@@ -457,7 +454,7 @@ export const MessageBubble = memo(function MessageBubble({
               in rows that climbed under the pane header. The toolbar takes its own
               width and wraps only when the viewport (max-w) is narrower than it. */}
           {!grouped && (
-            <div className={`absolute top-0 right-1 flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity pointer-events-none [&>*]:pointer-events-none ${showActions ? '[&>*]:pointer-events-auto' : hasHover ? 'group-hover:[&>*]:pointer-events-auto' : ''} ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
+            <div className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
               {msg.role === 'user' && onEdit && (
                 <button onClick={() => onEdit(msg)} className={actionBtnClass} title={tr('chat.message.edit')} aria-label={tr('chat.message.editAria')}>
                   <Pencil size={14} />
