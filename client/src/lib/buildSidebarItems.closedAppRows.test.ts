@@ -11,7 +11,8 @@
  * @covers LAYOUT-26
  */
 import { describe, expect, test } from "bun:test";
-import { buildSidebarItems, closedAppRowsLast, type SidebarItem } from "./buildSidebarItems";
+import { buildSidebarItems, closedAppRowsLast, groupSidebarItemsByState, type SidebarItem } from "./buildSidebarItems";
+import type { AttentionRows } from "../state/attention";
 import type { ClosedTabRecord } from "../state/pane/adapters/closedTabRecord";
 import type { Topic } from "../types";
 
@@ -86,5 +87,21 @@ describe("closed tabs of the app level", () => {
     const { rows, closedAppRows } = closedAppRowsLast([a, p, b, open]);
     expect(rows.map((r) => r.id)).toEqual(["p", "o"]);
     expect(closedAppRows.map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
+  test("in the state view they stay in the final block, even a chat waiting for an answer", () => {
+    const waiting = { id: "w", type: "chat", name: "w", closed: true, topic: { id: "w" } } as SidebarItem;
+    const browser = { id: "b", type: "browser", name: "b", closed: true } as SidebarItem;
+    const p = { id: "p", type: "project", name: "p", closed: true, projectPath: PROJECT } as SidebarItem;
+    const attention: AttentionRows = new Map([
+      ["topic:w", {
+        subject: "topic:w", state: "needs-you", reason: "question", outcome: null, detail: null,
+        since: "2026-10-03T10:00:00.000Z", epoch: 1, seenEpoch: 0, lit: true, unread: 0,
+        turnUnseen: false, lastTurnAt: null, background: [],
+      }],
+    ]) as AttentionRows;
+    const groups = groupSidebarItemsByState([p, waiting, browser], attention);
+    expect(groups["needs-you"]).toEqual([]);
+    expect(groups.rest.map((r) => r.id)).toEqual(["p", "w", "b"]);
   });
 });

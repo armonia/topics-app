@@ -1072,7 +1072,10 @@ export function groupSidebarItemsByState(
       groups.rest.push(remaining.length === item.children.length ? item : { ...item, children: remaining });
       continue;
     }
-    groups[sidebarItemState(item, attention)].push(item);
+    // The closed rows of no project stay in ONE final block, whatever their
+    // attention tier: lifted to «Waiting for you» a closed chat would sit above
+    // the projects, apart from the closed browser (card 7a60e80e).
+    groups[isClosedAppRow(item) ? 'rest' : sidebarItemState(item, attention)].push(item);
   }
   return groups;
 }
