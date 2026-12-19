@@ -321,9 +321,9 @@ An error inside the pass SHALL NOT propagate: the sweep must never take the
 server down with it.
 
 #### Scenario: uncommitted work on a closed task
-- **GIVEN** a `done` task whose worktree holds real uncommitted changes
-- **THEN** the action SHALL NOT be `reap`
-- **AND** the changes SHALL be committed to the branch first when that is possible
+- **GIVEN** a `done` or archived task whose worktree holds real uncommitted changes
+- **THEN** the action SHALL be `keep`, with the task's `topics:` lock left in place
+- **AND** nothing SHALL be committed for it: the person who closed the card decides what those files are (card 06f34e5c, 2026-12-18)
 
 #### Scenario: clean but unmerged
 - **GIVEN** a clean worktree whose branch is not in `main`
@@ -378,8 +378,9 @@ A free-checkout that fails SHALL fall back to keeping the worktree.
 
 ### Requirement: WORKTREE-11 — The residue is put somewhere safe before the door closes
 
-When a worktree holds uncommitted work that the sweep would otherwise have to
-keep forever, the system SHALL be able to commit that work to its own branch,
+When an ORPHAN worktree (no task claims it) holds uncommitted work that the
+sweep would otherwise have to keep forever, the system SHALL be able to commit
+that work to its own branch,
 so the directory stops being the only copy. Measured 2026-08-19: 191 worktrees,
 none collected, 137 held for "uncommitted changes", roughly 6 GB duplicated
 forever under closed tasks.
@@ -402,10 +403,11 @@ nothing.
 The commit SHALL respect `.gitignore` and SHALL bypass hooks: a red gate here is
 EXPECTED — this is a rescue, not a delivery.
 
-#### Scenario: dirty worktree on a closed task
-- **GIVEN** a terminal task whose worktree has uncommitted changes and a live branch
+#### Scenario: dirty orphan worktree
+- **GIVEN** a worktree no task claims, with uncommitted changes and a live branch
 - **THEN** the changes SHALL be committed with the fixed subject
 - **AND** only then MAY the checkout be freed
+- **AND** a `done` or archived task's dirty worktree SHALL NOT be committed: WORKTREE-09 keeps it
 
 #### Scenario: a conflict with no operation in progress
 - **GIVEN** a worktree whose index carries conflict markers after a failed `stash pop`
@@ -742,7 +744,7 @@ I checkout temporanei di land, realign, misura di integrazione e controlli dei n
 ### Requirement: WORKTREE-STD-03 — Il GC guarda la radice e le righe insieme, e non rimuove mai lavoro vivo
 **Intersects:** WORKTREE-09, KANBAN-76
 
-Il GC SHALL unire la lettura della radice (`{radice}/*/*`, esclusa `_scratch`), le righe del DB e `git worktree list --porcelain -z` dei progetti noti, e classificare ogni cartella: unita e pulita (reap), ferma da più dei giorni impostati (archive-then-free), orfana con `.git` (registrata e poi giudicata), fantasma senza `.git` e fuori da git (rimossa, età minima 24 ore), riga senza cartella, errori compresi (riga chiusa), fuori radice (solo inventario, rimozione solo su richiesta con anteprima). Il GC NON SHALL mai rimuovere una worktree lockata da altri, sporca, con commit non raggiungibili da un altro ref, con card attiva, né una cartella senza riga o una riga in errore più giovane di 24 ore, e SHALL scrivere `refs/topics/archive/<task>` (`wt-<id>` se la riga non ha task) prima di liberare o abbandonare un checkout e rimuovere solo con `git worktree remove` (il `rm` vale solo per i fantasmi: senza `.git`, non elencati da git, a due livelli sotto la radice, mai un link). `create` SHALL scrivere il marcatore `.git/worktrees/<id>/topics-owner` (mai `git config`) e prendere `git worktree lock --reason topics:<nome>`, che `delete` toglie prima di rimuovere; un lock con un'altra ragione NON SHALL mai essere tolto e `delete` lo rifiuta. Una riga che fallisce 3 passate di fila SHALL essere lasciata stare fino al riavvio. Il GC SHALL girare 120 s dopo l'avvio, ogni 30 minuti e a ogni `create` oltre il tetto, e `POST /__daemon/worktree-gc?dryRun=1` SHALL elencare per cartella classe, azione e peso senza toccare niente.
+Il GC SHALL unire la lettura della radice (`{radice}/*/*`, esclusa `_scratch`), le righe del DB e `git worktree list --porcelain -z` dei progetti noti, e classificare ogni cartella: unita e pulita (reap), ferma da più dei giorni impostati (archive-then-free), orfana con `.git` (registrata e poi giudicata), fantasma senza `.git` e fuori da git (rimossa, età minima 24 ore), riga senza cartella, errori compresi (riga chiusa), fuori radice (solo inventario, rimozione solo su richiesta con anteprima). Il GC NON SHALL mai rimuovere una worktree lockata da altri, sporca, con commit non raggiungibili da un altro ref, con card attiva, né una cartella senza riga o una riga in errore più giovane di 24 ore, e SHALL scrivere `refs/topics/archive/<task>` (`wt-<id>` se la riga non ha task) prima di liberare o abbandonare un checkout e rimuovere solo con `git worktree remove` (il `rm` vale solo per i fantasmi: senza `.git`, non elencati da git, a due livelli sotto la radice, mai un link). `create` SHALL scrivere il marcatore `.git/worktrees/<id>/topics-owner` (mai `git config`) e prendere `git worktree lock --reason topics:<nome>`, che `delete` toglie prima di rimuovere; un lock con un'altra ragione NON SHALL mai essere tolto e `delete` lo rifiuta. Una riga che fallisce 3 passate di fila SHALL essere lasciata stare per 6 ore e poi riprovata (non più «fino al riavvio»: un nodo non si riavvia mai, e il 18/12 il PC teneva 28 worktree di card done con il disco sotto il pavimento); il worktree pulito di una card done o archiviata SHALL essere rimosso col suo lock `topics:`. Il GC SHALL girare 120 s dopo l'avvio, ogni 30 minuti e a ogni `create` oltre il tetto, e `POST /__daemon/worktree-gc?dryRun=1` SHALL elencare per cartella classe, azione e peso senza toccare niente.
 
 #### Scenario: l'anteprima non cambia niente
 - **GIVEN** una radice con una worktree unita, una sporca e una fantasma
@@ -837,7 +839,7 @@ Il confronto fra una cartella e i cwd vivi (terminali, sottoagenti, processi avv
 ### Requirement: WORKTREE-STD-11 — Il nodo riferisce, il primario decide la policy, il nodo esegue
 **Intersects:** MACHINE-02
 
-Ogni server Topics SHALL restare l'unico che scrive la propria tabella `worktrees` e tocca il proprio disco; il primario SHALL tenere solo un riepilogo per macchina in `machines.worktree_summary` (`{supported, summary:{root, count, bytes, rootFreeGb, foreign, ghosts, orphans, scanMs, at}}`), scritto dal giro di heartbeat e solo quando cambia. `GET /api/version` SHALL dichiarare `worktreeStandard: 1`; un nodo che non lo dichiara SHALL essere registrato come vecchio e saltato senza chiamarlo e senza errore, e la UI SHALL dirlo. Sul nodo: `GET /api/nodes/worktrees[?list=1]` SHALL rispondere subito con l'ultima misura (nulla finché non c'è la prima; una misura scaduta ne avvia una nuova in background, una alla volta); `PUT /api/nodes/worktree-policy` (`root`, `maxPerProject`, `diskFloorGb`, `gcForeign`, `abandonDays`, `cargoTargetMode`, `dryRun?`) SHALL scrivere nelle impostazioni del nodo con le stesse regole di `PUT /api/app-settings`, e una policy fuori schema (chiave ignota, tipo sbagliato, valore rifiutato, corpo vuoto o non oggetto) SHALL dare 400 senza scrivere niente; `POST /api/nodes/worktrees/gc` SHALL lanciare la passata del nodo, e con `dryRun=1` SHALL restituire l'anteprima senza scrivere niente. Nessuna rotta SHALL rimuovere un percorso ricevuto dal chiamante: l'unica rimozione è la passata del GC del nodo col suo contratto di sicurezza. Le tre rotte SHALL accettare solo la credenziale del primario che tiene il canale del nodo o il proprietario della macchina; una credenziale delegata SHALL essere rifiutata con 403 prima di qualunque effetto, anche col ruolo di proprietario, e così un ospite. Sul primario `GET /api/machines/worktrees` SHALL dare una riga per macchina (questa per prima, misurata qui) e `PUT /api/machines/:id/worktree-policy` / `POST /api/machines/:id/worktree-gc` SHALL controllare la forma della policy prima di chiamare il nodo e inoltrare con la credenziale del nodo, mai con una delegata. Impostazioni > Worktree SHALL mostrare per ogni macchina worktree, GB, spazio libero sotto la radice e «fuori radice».
+Ogni server Topics SHALL restare l'unico che scrive la propria tabella `worktrees` e tocca il proprio disco; il primario SHALL tenere solo un riepilogo per macchina in `machines.worktree_summary` (`{supported, summary:{root, count, bytes, rootFreeGb, foreign, ghosts, orphans, scanMs, at}}`), scritto dal giro di heartbeat e solo quando cambia. `GET /api/version` SHALL dichiarare `worktreeStandard: 1`; un nodo che non lo dichiara SHALL essere registrato come vecchio e saltato senza chiamarlo e senza errore, e la UI SHALL dirlo. Sul nodo: `GET /api/nodes/worktrees[?list=1]` SHALL rispondere subito con l'ultima misura (nulla finché non c'è la prima; una misura scaduta ne avvia una nuova in background, una alla volta); `PUT /api/nodes/worktree-policy` (`root`, `maxPerProject`, `diskFloorGb`, `gcForeign`, `abandonDays`, `cargoTargetMode`, `dryRun?`) SHALL scrivere nelle impostazioni del nodo con le stesse regole di `PUT /api/app-settings`, e una policy fuori schema (chiave ignota, tipo sbagliato, valore rifiutato, corpo vuoto o non oggetto) SHALL dare 400 senza scrivere niente; `POST /api/nodes/worktrees/gc` SHALL lanciare la passata del nodo e rispondere entro 5 secondi: col risultato se la passata è finita, altrimenti 202 `started` mentre la passata continua in background; dal primario `worktreeGc` SHALL usare il timeout lungo di consegna, così una passata lenta NON SHALL mai risultare «unreachable»; con `dryRun=1` SHALL restituire l'anteprima senza scrivere niente. Nessuna rotta SHALL rimuovere un percorso ricevuto dal chiamante: l'unica rimozione è la passata del GC del nodo col suo contratto di sicurezza. Le tre rotte SHALL accettare solo la credenziale del primario che tiene il canale del nodo o il proprietario della macchina; una credenziale delegata SHALL essere rifiutata con 403 prima di qualunque effetto, anche col ruolo di proprietario, e così un ospite. Sul primario `GET /api/machines/worktrees` SHALL dare una riga per macchina (questa per prima, misurata qui) e `PUT /api/machines/:id/worktree-policy` / `POST /api/machines/:id/worktree-gc` SHALL controllare la forma della policy prima di chiamare il nodo e inoltrare con la credenziale del nodo, mai con una delegata. Impostazioni > Worktree SHALL mostrare per ogni macchina worktree, GB, spazio libero sotto la radice e «fuori radice».
 
 #### Scenario: chi può chiedere
 - **GIVEN** le tre rotte del nodo
