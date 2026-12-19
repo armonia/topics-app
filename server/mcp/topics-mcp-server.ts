@@ -40,6 +40,7 @@ import {
 } from "./browser-pane-tools";
 import { callCloseGoal, callGetGoal, callSetGoal, callUpdateGoalSteps } from "./goal-tools";
 import { callListProcesses, callReadProcessOutput, callRunScript, callStopProcess, callWaitForProcess } from "./process-tools";
+import { callPhoneTest } from "./phone-tools";
 import { callCreateProject, callMoveChat, callMoveToProject, callNewTopic, callOpenProject, callResolveTab, callSwitchTopic } from "./topic-tools";
 import { callListAgents, callReadAgent, callSendToAgent, callSpawnAgent, callStopAgent } from "./agent-tools";
 import { callReadChatMessages, callSendChatMessage } from "./chat-tools";
@@ -440,6 +441,7 @@ export const TOOL_HANDLERS: Record<
   // riceve link incollati dall'umano nel thread del task.
   resolve_tab: (a, t) => callResolveTab(a, t as { ref?: unknown }),
   show_view: (a, t) => callShowView(a, t as Record<string, unknown>),
+  phone_test: (_a, t) => callPhoneTest(t),
 };
 
 // Register the ref-based browser tools (observe/act/extract/get_text/screenshot/
