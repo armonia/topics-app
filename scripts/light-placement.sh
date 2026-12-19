@@ -89,9 +89,11 @@
 # (the oldest from 14:50Z): its 4 runners were all busy and GitHub serves a label's jobs in arrival order, so the only
 # runs that bring work to main came last. MERGE_POOL (`permanent-merge`, ci.yml passes vars.MERGE_LIGHT_LABEL) is a
 # label carried by runners that do NOT carry POOL (deploy/permanent-node/ci-runners.sh, N_MERGE_LIGHT): a merge group
-# takes it whenever one of its runners is ONLINE, busy or not, because a busy one only holds merge group jobs, a queue
-# of the work main is waiting for. No such runner online (none registered yet, node down, governor pause): the rule
-# below, as before, so a merge group never waits on a label nobody serves. Empty MERGE_POOL turns the lane off.
+# takes it only while at least MERGE_MIN_IDLE (2) of its runners are online AND idle: a group runs ~4 light jobs at a time
+# (run 50552844487: 1465 s back to back on one runner, ~5.7 min in parallel), so one free runner would serialize it. With
+# fewer idle (busy, none registered, node down, governor pause) the rule below applies, as before, so a merge group never
+# waits on a label nobody can serve now. The governor wakes a paused merge runner whatever the load (ci-governor.py,
+# CI_MERGE_LABEL). Empty MERGE_POOL turns the lane off.
 #
 # Needs GH_TOKEN and GITHUB_REPOSITORY. LIGHT_POOL overrides the pool label (tests only).
 set -uo pipefail
@@ -101,6 +103,7 @@ RELEASE_POOL=${RELEASE_POOL:-permanent-release}
 RELEASE_LABEL=${RELEASE_LABEL:-rilascio}
 OVERFLOW_POOL=${OVERFLOW_POOL:-permanent-overflow}
 MERGE_POOL=${MERGE_POOL-permanent-merge}  # `-`, not `:-`: an empty MERGE_POOL turns the merge lane off
+MERGE_MIN_IDLE=${MERGE_MIN_IDLE:-2}       # idle merge runners needed to take the lane (a group runs ~4 light jobs at a time)
 HOSTED_SLOTS=${HOSTED_SLOTS:-40}  # the org's real hosted cap since 12/12 (it was the Free plan's 20)
 HOSTED_CAP=${HOSTED_CAP:-40}
 ORG_ACTIVE_H=${ORG_ACTIVE_H:-24}      # other org repos pushed within this many hours are the ones that can have active runs
@@ -213,9 +216,9 @@ main() {  # the real entrypoint: scripts/light-placement.test.sh sources this fi
   # length (10/12 15:45: #2819 gates/unit queued 60+ min on the full node while hosted had room), so it takes the
   # normal rule below like any PR.
   if is_release && [ "$(online_with "$RELEASE_POOL" idle)" -gt 0 ] 2>/dev/null; then echo "$RELEASE_POOL"; return; fi
-  # The merge lane (header): reserved to merge groups, so online is enough, busy or not.
-  if [ "$EVENT_NAME" = "merge_group" ] && [ -n "$MERGE_POOL" ] && [ "$(online_with "$MERGE_POOL")" -gt 0 ] 2>/dev/null; then
-    echo "merge lane: $MERGE_POOL online" >&2; echo "$MERGE_POOL"; return
+  # The merge lane (header): reserved to merge groups, taken while enough of its runners are idle.
+  if [ "$EVENT_NAME" = "merge_group" ] && [ -n "$MERGE_POOL" ] && [ "$(online_with "$MERGE_POOL" idle)" -ge "$MERGE_MIN_IDLE" ] 2>/dev/null; then
+    echo "merge lane: $MERGE_POOL idle" >&2; echo "$MERGE_POOL"; return
   fi
   n=$(online_with "$POOL")
   [[ $n =~ ^[0-9]+$ ]] || n=0

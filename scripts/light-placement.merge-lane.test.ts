@@ -34,10 +34,16 @@ const LABEL_REF = "needs.light-placement.outputs.label";
 type Event = "pull_request" | "merge_group";
 type Runner = { status: "online" | "offline"; busy: boolean; labels: string[] };
 
-/** 18/12 17:16: the 4 light runners busy, the hosted queue not empty, one merge runner online and busy. */
+/** The light jobs of ci.yml, a FIXED list (not read from the file under test, so a mutated ci.yml cannot drop one from the check). */
+const LIGHT_JOBS = ["changes", "unit-shard", "process-groups", "gates", "gates-2", "growth", "living-doc", "tauri"];
+
+const merge = (n: number, busy = false, label = "permanent-merge"): Runner[] =>
+  Array.from({ length: n }, () => ({ status: "online" as const, busy, labels: [label] }));
+
+/** 18/12 17:16: the 4 light runners busy, the hosted queue not empty, the merge runners (4) idle and reserved to merge groups. */
 const JAM: Runner[] = [
   ...Array.from({ length: 4 }, () => ({ status: "online" as const, busy: true, labels: ["permanent-light"] })),
-  { status: "online", busy: true, labels: ["permanent-merge"] },
+  ...merge(4),
 ];
 
 /**
@@ -46,6 +52,7 @@ const JAM: Runner[] = [
  * pull request to GitHub instead (tested below): never to the merge lane either way.
  */
 const PR_OPEN: Runner[] = [{ status: "online", busy: false, labels: ["permanent-light"] }, ...JAM.slice(1)];
+const LIGHT_BUSY = JAM.slice(0, 4);
 
 function ctx(event: Event, vars: Record<string, string>, label = ""): Ctx {
   return {
@@ -107,7 +114,7 @@ export function placementLabel(doc: Doc, event: Event, vars: Record<string, stri
   return String(evaluate(String(job.outputs?.label ?? "''"), { ...c, steps }) ?? "");
 }
 
-/** Every job of ci.yml whose runs-on reads light-placement's label: the light jobs. */
+/** Every job of the given ci.yml whose runs-on reads light-placement's label. */
 export function lightJobs(doc: Doc): string[] {
   return Object.entries(doc.jobs).filter(([, j]) => String(j["runs-on"] ?? "").includes(LABEL_REF)).map(([n]) => n);
 }
@@ -117,9 +124,12 @@ export function laneGaps(text: string, event: Event, want: string, vars: Record<
   const doc = parse(text);
   const label = placementLabel(doc, event, vars, runners);
   const gaps: string[] = [];
-  // The light jobs of this checkout's ci.yml too: a job that stops reading the label is still checked.
-  for (const name of new Set([...lightJobs(parse(CI)), ...lightJobs(doc)])) {
-    if (!doc.jobs[name]) continue;
+  // The fixed list: a job that stops reading the label (or vanishes) is a gap, never skipped.
+  for (const name of LIGHT_JOBS) {
+    if (!doc.jobs[name]) {
+      gaps.push(`${event}: ${name} missing`);
+      continue;
+    }
     const raw = String(doc.jobs[name]["runs-on"] ?? "");
     const got = raw.includes("${{") ? String(evaluate(raw, ctx(event, vars, label)) ?? "") : raw;
     if (got !== want) gaps.push(`${event}: ${name} asks ${got || "(nothing)"}`);
@@ -130,14 +140,11 @@ export function laneGaps(text: string, event: Event, want: string, vars: Record<
 describe("the light jobs of ci.yml: merge lane on merge_group, permanent-light on pull_request", () => {
   const doc = parse(CI);
 
-  it("there are light jobs to check (changes and gates among them)", () => {
-    const jobs = lightJobs(doc);
-    expect(jobs).toContain("changes");
-    expect(jobs).toContain("gates");
-    expect(jobs.length).toBeGreaterThanOrEqual(8);
+  it("the fixed list is exactly the light jobs of ci.yml (a new light job must be added to it)", () => {
+    expect(lightJobs(doc).sort()).toEqual([...LIGHT_JOBS].sort());
   });
 
-  it("merge_group: every light job asks for the reserved label (permanent-merge), even with its runner busy", () => {
+  it("merge_group: every light job asks for the reserved label (permanent-merge), even with every permanent-light runner busy", () => {
     expect(laneGaps(CI, "merge_group", "permanent-merge")).toEqual([]);
   });
 
@@ -150,16 +157,28 @@ describe("the light jobs of ci.yml: merge lane on merge_group, permanent-light o
   });
 
   it("the label comes from configuration: vars.MERGE_LIGHT_LABEL renames it, pull requests unchanged", () => {
-    const custom: Runner[] = [...PR_OPEN.slice(0, 4), { status: "online", busy: false, labels: ["node-merge"] }];
+    const custom: Runner[] = [...PR_OPEN.slice(0, 4), ...merge(2, false, "node-merge")];
     expect(laneGaps(CI, "merge_group", "node-merge", { MERGE_LIGHT_LABEL: "node-merge" }, custom)).toEqual([]);
     expect(laneGaps(CI, "pull_request", "permanent-light", { MERGE_LIGHT_LABEL: "node-merge" }, custom)).toEqual([]);
   });
 
   it("no merge runner online: a merge group never asks for a label nobody serves", () => {
-    const none = JAM.slice(0, 4);
-    expect(placementLabel(doc, "merge_group", {}, none)).not.toBe("permanent-merge");
-    const paused: Runner[] = [...none, { status: "offline", busy: false, labels: ["permanent-merge"] }];
+    expect(placementLabel(doc, "merge_group", {}, LIGHT_BUSY)).not.toBe("permanent-merge");
+    const paused: Runner[] = [...LIGHT_BUSY, ...Array.from({ length: 4 }, () => ({ status: "offline" as const, busy: false, labels: ["permanent-merge"] }))];
     expect(placementLabel(doc, "merge_group", {}, paused)).not.toBe("permanent-merge");
+  });
+
+  it("merge runners busy, or fewer than two idle: GitHub by the usual rule, never all the jobs on one runner (run 50552844487)", () => {
+    expect(placementLabel(doc, "merge_group", {}, [...LIGHT_BUSY, ...merge(4, true)])).not.toBe("permanent-merge");
+    expect(placementLabel(doc, "merge_group", {}, [...LIGHT_BUSY, ...merge(1), ...merge(3, true)])).not.toBe("permanent-merge");
+    expect(placementLabel(doc, "merge_group", {}, [...LIGHT_BUSY, ...merge(2), ...merge(2, true)])).toBe("permanent-merge");
+  });
+
+  it("the permanent-light runners are untouched: ci-runners.sh adds m* runners and keeps l* on permanent-light", () => {
+    const sh = readFileSync(join(root, "deploy/permanent-node/ci-runners.sh"), "utf8");
+    expect(sh).toContain("      l*) l=permanent-light ;;");
+    expect(sh).toContain("      m*) l=$MERGE_LABEL ;;");
+    expect(sh).toContain('N_LIGHT=${N_LIGHT:-2}');
   });
 
   it("vars.MERGE_LIGHT_LABEL = '-' turns the lane off", () => {
@@ -167,8 +186,7 @@ describe("the light jobs of ci.yml: merge lane on merge_group, permanent-light o
   });
 
   it("a pull request never takes the merge lane, even with the merge runner idle", () => {
-    const idle: Runner[] = [...PR_OPEN.slice(0, 4), { status: "online", busy: false, labels: ["permanent-merge"] }];
-    expect(placementLabel(doc, "pull_request", {}, idle)).toBe("permanent-light");
+    expect(placementLabel(doc, "pull_request", {}, PR_OPEN)).toBe("permanent-light");
   });
 
   it("mutation: a light job pinned to permanent-light, red on merge_group", () => {
@@ -180,12 +198,6 @@ describe("the light jobs of ci.yml: merge lane on merge_group, permanent-light o
 
   it("mutation: MERGE_POOL not passed to the placement, red on merge_group", () => {
     const m = CI.replace(/\n {10}# The merge lane \(header above\): '-' turns it off\.\n {10}MERGE_POOL: .*\n/, "\n          MERGE_POOL: ''\n");
-    expect(m).not.toBe(CI);
-    expect(laneGaps(m, "merge_group", "permanent-merge").length).toBeGreaterThan(0);
-  });
-
-  it("mutation: the lane check treats a busy merge runner as closed, red on merge_group", () => {
-    const m = CI.replace(/\n {10}# A busy runner of the merge lane still counts as open \(scripts\/light-lane\.sh\)\.\n {10}MERGE_POOL: .*\n/, "\n          MERGE_POOL: ''\n");
     expect(m).not.toBe(CI);
     expect(laneGaps(m, "merge_group", "permanent-merge").length).toBeGreaterThan(0);
   });

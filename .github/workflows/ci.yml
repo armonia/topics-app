@@ -90,12 +90,14 @@ jobs:
   # jobs queued on `permanent-light` since 17:12Z behind 33 pull_request runs (oldest 14:50Z):
   # its 4 runners were all busy and GitHub serves a label's jobs in arrival order, so the merge
   # group, the only run that brings work to main, came last. So a merge group asks for a label
-  # reserved to it, `vars.MERGE_LIGHT_LABEL` (default `permanent-merge`), carried by runners that
-  # do not carry `permanent-light` (deploy/permanent-node/ci-runners.sh, N_MERGE_LIGHT): every
-  # light job below reads it through `needs.light-placement.outputs.label`, which is that label
-  # on merge_group whenever one of its runners is online (busy or not: it only holds merge group
-  # jobs) and `permanent-light` (or GitHub, by the usual rule) on pull_request. No merge runner
-  # online: the usual rule, so a merge group never waits on a label nobody serves. The variable
+  # reserved to it, `vars.MERGE_LIGHT_LABEL` (default `permanent-merge`), carried by extra runners
+  # that do not carry `permanent-light` (deploy/permanent-node/ci-runners.sh, N_MERGE_LIGHT, 4 by
+  # default: the permanent-light runners are untouched). Every light job below reads it through
+  # `needs.light-placement.outputs.label`, which is that label on merge_group while at least
+  # MERGE_MIN_IDLE (2) of its runners are online AND idle, and `permanent-light` (or GitHub, by
+  # the usual rule) on pull_request. Busy merge runners or none online: the usual rule, so a group
+  # never waits on a label nobody can serve now, and never funnels all its jobs onto one runner
+  # (run 50552844487: 1465 s back to back on one runner against ~5.7 min in parallel). The variable
   # set to '-' turns the lane off. scripts/light-placement.merge-lane.test.ts evaluates the
   # runs-on of every light job for both events.
   light-placement:
@@ -157,8 +159,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
           LABEL: ${{ steps.place.outputs.label }}
-          # A busy runner of the merge lane still counts as open (scripts/light-lane.sh).
-          MERGE_POOL: ${{ vars.MERGE_LIGHT_LABEL != '-' && (vars.MERGE_LIGHT_LABEL || 'permanent-merge') || '' }}
         run: echo "label=$(bash .placement/scripts/light-lane.sh "$LABEL")" >> "$GITHUB_OUTPUT"
 
   # WHICH HEAVY JOBS THIS CHANGE CAN REACH. The rule and the measurements are in

@@ -138,13 +138,16 @@ PRIORITY = {k.strip(): int(v) for k, v in (x.split(":") for x in os.environ.get(
 PRIORITY_DEFAULT = int(os.environ.get("CI_PRIORITY_DEFAULT", "1"))
 # The runner label of a release's jobs (scripts/light-placement.sh RELEASE_POOL): such a queued job goes first.
 RELEASE_LABEL = os.environ.get("CI_RELEASE_LABEL", "permanent-release").lower()
+# The merge lane's runner label (ci-runners.sh MERGE_LABEL, ci.yml vars.MERGE_LIGHT_LABEL): a merge group's light job waiting
+# for it is urgent like a release, never held back by the load cap (18/12/2026: nothing reached main for hours). Empty: none.
+MERGE_LABEL = os.environ.get("CI_MERGE_LABEL", "permanent-merge").lower()
 
 
 def is_urgent_job(labels):
     """A queued job that must not wait for the load: a release, or a job of topics-app booked on the node with a pn- label
     (merge queue group or push of main, scripts/ci-permanent-reserve.sh). 11/12 23:17-23:52Z: the merge group of #3161
     waited 35 min on pn-48896558510-1 with load1 48 (offload scripts and one e2e of another repo) and 2/5 jobs running."""
-    return RELEASE_LABEL in labels or any(l.startswith("pn-") for l in labels)
+    return RELEASE_LABEL in labels or (bool(MERGE_LABEL) and MERGE_LABEL in labels) or any(l.startswith("pn-") for l in labels)
 
 
 def meminfo_gb():
@@ -1057,6 +1060,15 @@ def selftest():
     # MERGE QUEUE (11/12 23:17-23:52Z, run 48896558510): load1 48 > cap 16 from offload scripts, 2/5 jobs running, a pn-
     # booked job queued 30 min for paused ci-runner@1: woken at once. A non-urgent wanted runner still waits for the load.
     assert is_urgent_job(frozenset({"self-hosted", "pn-48896558510-1"})) and not is_urgent_job(frozenset({"permanent"}))
+    # MERGE LANE (18/12/2026): a merge group's light job queued on the merge label is urgent too. Merge runner paused, load 30
+    # over a cap of 24, 3 jobs running, one such job queued: it is woken. Without MERGE_LABEL in is_urgent_job it stayed paused (nothing woken).
+    assert is_urgent_job(frozenset({"self-hosted", "permanent-merge"})) and not is_urgent_job(frozenset({"permanent-light"}))
+    rm = {"ci-runner@m1": {"worker": False, "stopped": True, "pending": False, "hold": False},
+          **{"ci-runner@%d" % k: {"worker": True, "stopped": False, "pending": False, "hold": False} for k in (1, 2, 3)}}
+    st, co = decide(rm, 30, N, {}, served={}, wanted=["ci-runner@m1"], covered=set(), max_jobs=5, load_cap=24, urgent={"ci-runner@m1"})
+    assert co == ["ci-runner@m1"], "a paused merge runner with a queued merge job wakes over the load cap: %r" % (st,)
+    st, co = decide(rm, 30, N, {}, served={}, wanted=["ci-runner@m1"], covered=set(), max_jobs=5, load_cap=24, urgent=set())
+    assert co == [], "the same case without the urgency stays paused: the failure the merge label in is_urgent_job fixes"
     rs = {"m1": P(1, 0), "h": P(1, 0), "c1": P(0, 1), "c2": P(0, 1), "z": P(0, 1)}
     T = {"m1": 1, "h": 0, "c1": 2, "c2": 2, "z": 0}.get
     st, co = decide(rs, 48, N, {}, served={"c1": N - 30 * 60, "z": N - 30 * 60}, wanted=["z", "c1"], covered=set(),

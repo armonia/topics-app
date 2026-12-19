@@ -43,13 +43,16 @@ N_LIGHT=${N_LIGHT:-2}
 # Governed runners 1..N_GOVERNED_LIGHT also carry permanent-light (GATE-38); the rest stay for the pn-* bookings only,
 # so a light job can never leave the merge queue without a free runner to book.
 N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
-# The merge lane (18/12/2026): light runners l1..lN_MERGE_LIGHT carry MERGE_LABEL INSTEAD of permanent-light, so a merge
-# group never queues its light jobs behind pull requests (scripts/light-placement.sh, header of `light-placement` in
-# ci.yml). MERGE_LABEL must match vars.MERGE_LIGHT_LABEL (default permanent-merge). 0 = no merge lane.
-# A runner already registered keeps its labels: move one by hand through the REST API, no restart, no job touched:
+# The merge lane (18/12/2026): m1..mN_MERGE_LIGHT are EXTRA light runners that carry only MERGE_LABEL, never permanent-light
+# (the permanent-light runners l1..lN_LIGHT are left as they are: pull requests keep their capacity). A merge group never
+# queues its light jobs behind pull requests (scripts/light-placement.sh, header of `light-placement` in ci.yml).
+# MERGE_LABEL must match vars.MERGE_LIGHT_LABEL (default permanent-merge). 0 = no merge lane.
+# Sizing: one merge group runs ~8 light jobs, ~4 at a time. Run 50552844487 measured 1465 s of light jobs back to back
+# (24 min on ONE runner) against ~5.7 min in parallel; 4 runners give ~6 min. The placement takes the lane only while
+# MERGE_MIN_IDLE (default 2, scripts/light-placement.sh) of them are idle, else the group goes to GitHub as before.
+# A runner already registered keeps its labels: add one by hand through the REST API, no restart, no job touched:
 #   gh api -X POST repos/armonia/topics-app/actions/runners/<id>/labels -f 'labels[]=permanent-merge'
-#   gh api -X DELETE repos/armonia/topics-app/actions/runners/<id>/labels/permanent-light
-N_MERGE_LIGHT=${N_MERGE_LIGHT:-1}
+N_MERGE_LIGHT=${N_MERGE_LIGHT:-4}
 MERGE_LABEL=${MERGE_LABEL:-permanent-merge}
 URL=${URL:-https://github.com/armonia/topics-app}
 PW_VERSION=${PW_VERSION:-1.59.1}
@@ -221,14 +224,15 @@ tgz=/opt/actions-runner-$V.tar.gz
 [ -f "$tgz" ] || curl -fsSL -o "$tgz" "https://github.com/actions/runner/releases/download/v$V/actions-runner-linux-x64-$V.tar.gz"
 
 # i = 0 is the prep runner (label permanent-prep, one light job per run), 1..N take shards,
-# l1..lN_LIGHT are the light-job runners (label permanent-light, ci-light.slice).
-for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
+# l1..lN_LIGHT are the light-job runners (label permanent-light, ci-light.slice), m1..mN_MERGE_LIGHT the merge lane's.
+for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/') $(seq 1 "$N_MERGE_LIGHT" | sed 's/^/m/'); do
   u=ci$i
   id "$u" >/dev/null 2>&1 || useradd -M -d "/srv/rh-$i" -g ci -s /bin/bash "$u"
   mkdir -p "/srv/rh-$i" "/srv/runner-$i"
   chown "$u:ci" "/srv/rh-$i" "/srv/runner-$i"; chmod 700 "/srv/rh-$i" "/srv/runner-$i"
   case "$i" in
     l*) name="$RUNNER_PREFIX-light-${i#l}" ;;
+    m*) name="$RUNNER_PREFIX-merge-${i#m}" ;;
     *) name="$RUNNER_PREFIX-$i" ;;
   esac
   # A runner registered under another name (the server had an Italian name until 12/11):
@@ -243,7 +247,7 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
       || rm -f "/srv/runner-$i/.runner" "/srv/runner-$i/.credentials" "/srv/runner-$i/.credentials_rsaparams"
   fi
   case "$i" in
-    l*) mkdir -p "/etc/systemd/system/ci-runner@$i.service.d"
+    l*|m*) mkdir -p "/etc/systemd/system/ci-runner@$i.service.d"
         printf '[Service]\nSlice=ci-light.slice\n' > "/etc/systemd/system/ci-runner@$i.service.d/slice.conf" ;;
   esac
   if [ ! -f "/srv/runner-$i/.runner" ]; then
@@ -255,8 +259,8 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
       # Every heavy runner carries it, not only 0: on 10/12 five release PRs queued ~45 min
       # behind node-0 alone while runners 1-4 sat idle (unit, gates and check run one at a time).
       0) l=permanent-prep,permanent-release ;;
-      l*) l=permanent-light
-          [ "${i#l}" -le "$N_MERGE_LIGHT" ] && l=$MERGE_LABEL ;;
+      l*) l=permanent-light ;;
+      m*) l=$MERGE_LABEL ;;
       # permanent-overflow: light jobs when the hosted cap is full (scripts/light-placement.sh,
       # 10/12). Only 1..N: they are governed (in CI_MAX_JOBS, paused by ci-governor), node-0 is not.
       # Runners registered before carry no such label: node-pool permanent-ci adds it through the
@@ -290,7 +294,7 @@ systemctl restart ci-firewall.service  # a re-run must apply the rules it just w
 [ -n "${CI_ONLY:-}" ] || systemctl set-property --runtime topics.service CPUWeight=100 2>/dev/null || true
 # A unit changed by a re-run of this script takes effect on restart: only idle runners,
 # a busy one would lose its job (the next re-run catches it).
-for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
+for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/') $(seq 1 "$N_MERGE_LIGHT" | sed 's/^/m/'); do
   systemctl enable "ci-runner@$i.service" >/dev/null
   pgrep -u "ci$i" -x Runner.Worker >/dev/null || systemctl restart "ci-runner@$i.service"
 done
