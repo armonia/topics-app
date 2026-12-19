@@ -970,3 +970,37 @@ union. Reading the union alone would have said the change did nothing.
 There is no gate on the profile: it needs a seeded server, a headless Chromium
 and six minutes. The gate is the bun test above; this is the measurement that
 says what the gate is defending.
+
+## Avvio a freddo (2026-12-19, card 23c615c6)
+
+Method: quit the Tauri client (`osascript ... to quit`), wait 6 s, `open -a Topics`,
+poll every 0.2 s for (a) the client process and (b) its first ESTABLISHED TCP
+connection to the local server. The server stays up (it is a separate process),
+so this is the cost of the CLIENT cold start, not of the host. 5 runs, Apple
+silicon, v2.x release build, the machine under normal agent load.
+
+| run | process alive | first connection to server |
+|---|---|---|
+| 1-5 | 0.04-0.05 s | 0.83-0.84 s (spread under 10 ms) |
+
+Limit: "first usable chat" is approximated by the first server connection, not by a
+painted frame; WebKit rendering of the chat comes after it and is not in the
+number. The shell itself is ready in under 1 s, which is already native Rust
+(Tauri), so a full native rewrite has nothing left to win on this leg: the
+remaining time is WebKit loading the bundle, which a native UI would replace
+only by dropping the web engine.
+
+## Energia (powermetrics)
+
+NOT measured as asked. `powermetrics` needs root and sudo asks for a password;
+an agent never types it. What was done instead: `top -l 31 -s 20` for 10 min under
+live load (agents running, so no clean idle window). Result: the `power` column
+of `top` without root equals the CPU column exactly, so it carries no energy
+information beyond CPU. CPU averages over the 10 min: client `app` 31.8%, server
+`bun` 13.5%, WebKit helper 2.6%.
+
+To close it for real, run on the Mac with sudo:
+`sudo powermetrics --samplers cpu_power,tasks -i 10000 -n 60`, once with agents
+stopped (idle) and once with 3 agents at work, and compare the `app`, WebKit and
+`bun` rows. Until then the CPU ceiling (WebKit 95% of client CPU) stays the
+only evidence.
