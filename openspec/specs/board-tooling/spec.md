@@ -304,3 +304,23 @@ Con `TOPICS_HEAVY_CHECK_PROBE` impostato, il contatto SHALL usare quel comando i
 #### Scenario: il comando vero è lento a partire
 - **WHEN** il comando leggero risponde e il modello della coda impiegherebbe più del tempo di contatto a partire
 - **THEN** il check pesante gira sul nodo e l'esito dice `remote`
+
+### Requirement: CI-DYNAMIC-01 — Il secondo server della CI nasce con la coda lunga, dentro un budget mensile rigido
+
+Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga in coda di merge supera la soglia (45 minuti), cancellato a coda vuota, mai affiancato a un altro. Un solo budget mensile per i server a richiesta; la quota del giorno è il budget rimasto diviso i giorni che mancano, mai oltre il doppio della media, e il non speso passa ai giorni dopo. Ogni ora iniziata si conta intera, dal campo `created` e dal prezzo del tipo creato davvero, e le somme stanno in Hetzner, non in un file. Il tetto è rigido: si crea solo se un'altra ora sta nel mese e nel giorno, e un server acceso si cancella prima dell'ora che non ci starebbe. Se il tipo preferito non è disponibile si prova il successivo. Alla cancellazione i runner si deregistrano e un errore avvisa. I runner hanno un prefisso proprio. Token, location, tipi e prezzi vengono dalla configurazione.
+
+#### Scenario: attesa sotto e sopra soglia
+- **WHEN** l'attesa più lunga è sotto, poi sopra la soglia
+- **THEN** il server è creato solo nel secondo caso
+
+#### Scenario: tetto rigido e server già presente
+- **WHEN** un'altra ora non sta nel budget del mese o nella quota del giorno, oppure un server esiste già
+- **THEN** non si crea nulla; un server acceso si cancella prima dell'ora che non ci sta
+
+#### Scenario: ripiego e cancellazione
+- **WHEN** il tipo preferito non è disponibile, poi la coda si svuota
+- **THEN** si usa il tipo successivo col suo prezzo, e alla cancellazione si registra la spesa prima e si deregistrano i runner
+
+#### Scenario: finestra di spegnimento, cancellazione fallita, runner e prezzi
+- **WHEN** il giro dello scheduler è più lento del previsto, una cancellazione fallisce, un runner col prefisso è online, o nessun runner entra entro 30 minuti
+- **THEN** la finestra segue il ritmo reale dei giri; il server resta nel conto finché Hetzner non lo conferma cancellato e si riprova; si deregistrano solo i runner offline col prefisso; senza runner online il server si cancella e si avvisa; i prezzi sono lordi con IPv4 da GET /pricing e lo scheduler vive su una macchina sempre accesa
