@@ -175,8 +175,6 @@ export type LandSkipCode =
   | "pull-request-waiting-ci"
   /** GitHub threw the pull request out of the merge queue for a red of the card's own: back to the agent with the job and its log. */
   | "merge-queue-ejected-red"
-  /** Thrown out again, on the same commit, for an environmental red: its one re-arm is spent. */
-  | "merge-queue-ejected-again"
   /** A commit of the branch credits an assistant, or has an author other than the repo identity (LAND-13). */
   | "attribution"
   /** The fetch of `origin/<main>` failed: a stale copy cannot tell the branch's commits apart, so nothing is judged and the land is retried. */
@@ -325,8 +323,6 @@ export function landFallout(
       return { status: "review", reason: "il land non ha portato niente e il commit consegnato non è su main" };
     case "merge-queue-ejected-red":
       return { status: "in_progress", reason: "GitHub ha tolto la PR dalla merge queue per un job rosso del ramo", resume: `${EJECTED_INSTRUCTION}\n\n${ctx.reason ?? ""}`.trim() };
-    case "merge-queue-ejected-again":
-      return { status: "review", reason: "la PR è uscita di nuovo dalla merge queue sullo stesso commit per un rosso ambientale" };
     case "pull-request-waiting-ci":
       return { status: "review", reason: "la CI della PR è ancora in corso: l'unione automatica resta accesa e il land si riprende al verdetto" };
     case "auto-land-stopped":
@@ -557,8 +553,6 @@ export interface AutoMergeDeps {
   cardPullRequest?: CardPullRequestReader;
   /** Injected for tests. Default: the merge group's jobs through `gh` (`merge-queue-ejection.ts`). */
   ejection?: EjectionPorts;
-  /** Injected for tests. Default: `gh pr merge --auto` on the repo's origin. Puts an ejected pull request back in the queue. */
-  rearmPullRequest?: (cwd: string, pr: number) => Promise<Got<"enabled">>;
 }
 
 /** What `buildClient` answers: the exit code, plus what is ON DISK afterwards. */
@@ -653,14 +647,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   const heldByMergeQueue = async (repoPath: string, branch: string): Promise<AutoMergeResult | null> => {
     const tip = (await runGit(repoPath, ["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]).catch(() => null))?.stdout.trim() || null;
     const held = await mergeQueueHold(deps.cardPullRequest ?? readCardPullRequest, repoPath, branch, tip, deps.ejection);
-    if (!held || !("rearm" in held) || held.rearm === undefined) return held && { status: "skipped", code: held.code, reason: held.reason };
-    const rearm = deps.rearmPullRequest ?? (async (cwd: string, pr: number) => {
-      const gh = githubPort(); const slug = await gh.repo(cwd);
-      return slug.ok ? gh.enableAutoMerge(cwd, slug.value, pr, "", { queue: true }) : slug;
-    });
-    const done = await rearm(repoPath, held.rearm).catch((e: unknown): Got<"enabled"> => ({ ok: false, error: String(e) }));
-    const reason = done.ok ? held.reason : `${held.reason}; il riarmo non è riuscito (${done.error.slice(0, 160)}), si riprova al giro successivo`;
-    return { status: "skipped", code: "pull-request-waiting-ci", reason };
+    return held && { status: "skipped", code: held.code, reason: held.reason };
   };
 
   // Serialize per repo path so two approvals on the same project never run
@@ -1210,7 +1197,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n, c) => { note = n; commit = c ?? undefined; }, staticGates, true).realignOnMain();
       if (!blocked) return { ok: true, note, commit };
       // Queued on GitHub: nothing merged, nothing to push; the checks measure the branch as it is.
-      if (blocked.status === "skipped" && (blocked.code === "pull-request-waiting-ci" || blocked.code === "merge-queue-ejected-again")) return { ok: true, note: null };
+      if (blocked.status === "skipped" && blocked.code === "pull-request-waiting-ci") return { ok: true, note: null };
       if (blocked.status === "skipped" && blocked.code === "realign-gates-red-kept") return { ok: false, reason: blocked.reason, kept: true };
       if (blocked.status === "conflict") {
         const files = blocked.realignConflict?.files ?? [];

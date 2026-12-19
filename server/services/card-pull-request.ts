@@ -12,9 +12,10 @@
  *     no local gate, and the land waits;
  *   - MERGED into the default branch: the card is done, whatever column it sits in, and its thread
  *     names the commit on main;
- *   - thrown out of the queue for failed checks with the branch's tip as its head: the merge group's
- *     jobs say whose red it is (`merge-queue-ejection.ts`). The card's own red goes back to its agent
- *     with no realign, push or re-arm (card 468346c5, PR #4143); the environment's is re-armed once.
+ *   - thrown out of the queue, for any reason, with the branch's tip as its head: no realign, no push
+ *     and no re-arm, ever (card 468346c5, PR #4143). Only when GitHub says failed checks do the merge
+ *     group's jobs say whose red it is (`merge-queue-ejection.ts`): the card's own goes back to its
+ *     agent with the job and its log. Putting the PR back in the queue is the business of `requeueDequeued`.
  *
  * The answer has the shape of `gh pr view --json state,mergedAt,mergeQueueEntry,mergeCommit`. The
  * reader asks GraphQL for the same fields of the branch's newest pull request, because a `gh` older
@@ -40,12 +41,12 @@ export interface CardPullRequestJson {
   timelineItems?: { nodes?: QueueTimelineJson[] } | null;
 }
 
-/** The pull request's last queue event is a removal for failed checks. */
+/** The pull request's last queue event is a removal, whatever its reason. */
 export interface QueueEjection {
   reason: string;
   at: string | null;
-  /** Removals for failed checks since the head's last push, this one included. */
-  onHead: number;
+  /** GitHub's reason is failed checks: the merge group's jobs can say whose red it was. */
+  failedChecks: boolean;
 }
 
 export interface CardPullRequest {
@@ -59,23 +60,17 @@ export interface CardPullRequest {
   /** The base is the repository's default branch; `null` when the answer did not say. */
   intoDefault: boolean | null;
   headRefOid: string | null;
-  /** Open, out of the queue, and the last queue event a removal for failed checks; `null` otherwise. */
+  /** Open, out of the queue, and the last queue event a removal; `null` otherwise. */
   ejected: QueueEjection | null;
 }
 
 const FAILED_CHECKS = /failed[\s_-]*checks?/i;
 
-/** The last queue event, when it is a removal for failed checks, with the removals since the last push. */
+/** The last queue event, when it is a removal (any reason: `manual` too). */
 function ejectionOf(nodes: readonly QueueTimelineJson[] | undefined): QueueEjection | null {
   const last = nodes?.at(-1);
-  if (!nodes || last?.__typename !== "RemovedFromMergeQueueEvent" || !FAILED_CHECKS.test(last.reason ?? "")) return null;
-  let onHead = 0;
-  for (let i = nodes.length - 1; i >= 0; i -= 1) {
-    const t = nodes[i]!.__typename;
-    if (t === "PullRequestCommit" || t === "HeadRefForcePushedEvent") break;
-    if (t === "RemovedFromMergeQueueEvent" && FAILED_CHECKS.test(nodes[i]!.reason ?? "")) onHead += 1;
-  }
-  return { reason: last.reason ?? "", at: last.createdAt ?? null, onHead };
+  if (last?.__typename !== "RemovedFromMergeQueueEvent") return null;
+  return { reason: last.reason ?? "", at: last.createdAt ?? null, failedChecks: FAILED_CHECKS.test(last.reason ?? "") };
 }
 
 /** Normalizes one answer. `null` = not a pull request (no `state`). */
@@ -115,8 +110,8 @@ export interface EjectionPorts { evidence?: EjectionEvidenceReader; repo?: (cwd:
  * request, GitHub silent, or a branch that moved past what the queue saw). Queued, the merge group
  * decides: a realign's push would take the PR out of the queue (card 7a60e80e), and a local gate could
  * send the card back to its agent (card 5f72fa4e, merged anyway). Ejected for failed checks with the
- * branch's tip as its head, the merge group's jobs decide (`decideEjection`): never a realign and a
- * re-arm on the board's own say (card 468346c5, PR #4143).
+ * branch's tip as its head, whatever the reason, the board never realigns, pushes or re-arms (card
+ * 468346c5, PR #4143); for failed checks the merge group's jobs say if the card goes back to its agent.
  */
 export async function mergeQueueHold(
   ask: CardPullRequestReader, repoPath: string, branch: string, localTip: string | null = null, ports: EjectionPorts = {},
@@ -129,12 +124,15 @@ export async function mergeQueueHold(
   if (!pr.ok || !pr.value?.ejected || !pr.value.number || !pr.value.headRefOid) return null;
   // A tip past the ejected head is new work (the agent's fix): the land judges it as any other.
   if (!localTip || localTip !== pr.value.headRefOid) return null;
+  if (!pr.value.ejected.failedChecks) {
+    return { code: "pull-request-waiting-ci", reason: `PR #${pr.value.number} uscita dalla merge queue (${pr.value.ejected.reason || "motivo non detto"}) sullo stesso commit del ramo: niente riallineamento, push né riarmo da parte della board` };
+  }
   const slug = await (ports.repo ?? ((cwd: string) => githubPort().repo(cwd)))(repoPath).catch((e: unknown): Got<string> => ({ ok: false, error: String(e) }));
   const evidence = slug.ok
     ? await (ports.evidence ?? ghEjectionEvidence(spawnCapped))(repoPath, slug.value, pr.value.number, pr.value.ejected.at)
       .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
     : slug;
-  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, pr.value.ejected.onHead, slug.ok ? slug.value : "<owner>/<repo>");
+  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, slug.ok ? slug.value : "<owner>/<repo>");
 }
 
 const QUERY = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state mergedAt baseRefName headRefOid mergeQueueEntry{state position} mergeCommit{oid} timelineItems(last:20,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt}}}}}}}";
