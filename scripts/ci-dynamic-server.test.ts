@@ -184,7 +184,7 @@ const PRICE_LIST = {
   },
 };
 type Call = { method: string; url: string; body?: unknown };
-function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; deleteFails?: boolean; runners?: { id: number; name: string; status?: string }[] } = {}) {
+function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; deleteFails?: boolean; pricingFails?: boolean; runners?: { id: number; name: string; status?: string }[] } = {}) {
   const calls: Call[] = [];
   const created: unknown[] = [];
   const f = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -193,7 +193,7 @@ function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, url, body });
     const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
-    if (url.endsWith("/pricing")) return json(PRICE_LIST);
+    if (url.endsWith("/pricing")) return opts.pricingFails ? json({ error: { code: "service_error", message: "down" } }, 503) : json(PRICE_LIST);
     if (url.includes("/servers?label_selector")) return json({ servers: opts.servers ?? [], meta: { pagination: { page: 1, per_page: 25, total_entries: (opts.servers ?? []).length } } });
     if (url.endsWith("/firewalls?label_selector=topics-ci-ledger%3D1")) return json({ firewalls: opts.box ? [opts.box] : [] });
     if (url.endsWith("/firewalls") && method === "POST") return json({ firewall: { id: 55, labels: body.labels } }, 201);
@@ -237,6 +237,19 @@ describe("tick against the API", () => {
     expect(a.kind).toBe("create");
     const writes = api.calls.filter((x) => x.method !== "GET" && !x.url.endsWith("/graphql"));
     expect(writes).toEqual([]);
+  });
+  test("price list down, queue empty, server up: the server is still deleted", async () => {
+    const s = mkServer(5, NOW - 2 * H - M);
+    const api = fakeApi({ servers: [s], pricingFails: true, box: { id: 55, labels: { "topics-ci-ledger": "1" } } });
+    const a = await tick({ ...cfg, types: [] }, "gh", NOW, false, api.f);
+    expect(a).toMatchObject({ kind: "delete", id: 5 });
+    expect(api.calls.some((x) => x.method === "DELETE" && x.url.endsWith("/servers/5"))).toBe(true);
+  });
+  test("price list down with a long queue and no server: nothing is created", async () => {
+    const api = fakeApi({ queue: longWait(NOW), pricingFails: true });
+    const a = await tick({ ...cfg, types: [] }, "gh", NOW, false, api.f);
+    expect(a).toMatchObject({ kind: "none", reason: "price list unavailable" });
+    expect(api.created).toEqual([]);
   });
   test("closing writes the ledger BEFORE the delete, then deregisters only our runners", async () => {
     const s = mkServer(5, NOW - 2 * H - M);
