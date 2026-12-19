@@ -1384,6 +1384,8 @@ export class NativeProvider implements AIProvider {
         signal: options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
         history,
         tools: () => [],
+        // Sent once, never continued: no cache write on the last message.
+        cacheMode: "oneShot",
         toolContext: { workspace: this.config.defaultWorkspace ?? "" },
         onRoundUsage: (round) => {
           const usd = apiCallCostUsd(model, round);
