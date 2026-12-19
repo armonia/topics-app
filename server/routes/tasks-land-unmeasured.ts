@@ -8,6 +8,7 @@
  * dependency on the land itself: a task service, the board's CI mode and the
  * question of whether the card is the one repairing a red main.
  */
+import { ciNoVerdictNote } from "../../shared/person-copy";
 import { ciVerdictMissing } from "../../shared/board";
 import type { TasksCore } from "./tasks-scope";
 
@@ -104,8 +105,7 @@ export function createSilentDoneHold(deps: UnmeasuredStopDeps & { alreadyLanded(
     try {
       deps.svc.addComment({
         taskId, author: "system", kind: "service", replaces: "CI senza verdetto su",
-        content: `CI senza verdetto su ${t.deliveryCommit ? `\`${t.deliveryCommit.slice(0, 8)}\`` : "il commit consegnato"}: la card resta in review e atterra da sola appena la CI dà un esito verde. ` +
-          "Per fondere comunque, usa «Landa comunque» sulla card: «Approva comunque» chiude senza fondere.",
+        content: ciNoVerdictNote(),
       });
     } catch { /* the intent is what matters */ }
     return true;
