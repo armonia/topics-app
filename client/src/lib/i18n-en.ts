@@ -2759,6 +2759,7 @@ const EN = {
   // ── The three words every surface used to rewrite on its own.
   'common.close': 'Close',
   'common.retry': 'Retry',
+  'error.generic': 'Something went wrong. Try again shortly.',
   'common.loading': 'Loading…',
   // ── Editor: the tabs and the file that did not load.
   'editor.tab.close': 'Close {name}',

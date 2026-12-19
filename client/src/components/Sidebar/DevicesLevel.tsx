@@ -43,6 +43,7 @@ import { SecurityRow } from './MachineSecurityMark';
 import { useActiveLocale, useT } from '@/hooks/useT';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import { errorSentence } from '../../lib/errorSentence';
 
 
 export function DevicesLevel({ devices, failed = false, width, onReadDevices, defaultOpen = false, machinesOpen = false }: {
@@ -148,7 +149,7 @@ export function DevicesLevel({ devices, failed = false, width, onReadDevices, de
         </button>
       )}
       {refusal && (
-        <p data-testid="devices-error" role="alert" className="px-3 py-1 text-mini leading-snug text-red-700 dark:text-red-400">{refusal}</p>
+        <p data-testid="devices-error" role="alert" className="px-3 py-1 text-mini leading-snug text-red-700 dark:text-red-400">{errorSentence(refusal, tr)}</p>
       )}
       {failed && (
         <div data-testid="devices-load-failed" role="alert" className={ROW}>

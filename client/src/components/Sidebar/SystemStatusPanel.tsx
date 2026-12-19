@@ -14,6 +14,7 @@ import { usePaneStore } from '../../state/pane/store';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { useLocale, useT } from '../../hooks/useT';
 import { Spinner } from '../Shared/Spinner';
+import { errorSentence } from '../../lib/errorSentence';
 
 interface SystemStatusPanelProps {
   enabled?: boolean;
@@ -64,7 +65,7 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
     // moves rather than on the day it breaks.
     <div data-testid="system-status-panel" className="pt-2 pb-2 px-2">
       {error && !status && (
-        <div className="px-2 py-1 text-mini text-red-500">{error}</div>
+        <div className="px-2 py-1 text-mini text-red-500">{errorSentence(error, tr)}</div>
       )}
 
       {status && (
@@ -114,7 +115,7 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
 
       <section aria-label={tr('systemHealth.section')} data-testid="system-health-list" className="mt-2 border-t border-app-border pt-2">
         <div className="px-1 pb-1 text-mini font-medium text-app-text-muted">{tr('systemHealth.section')}</div>
-        {healthError && !health && <div className="px-1 py-1 text-mini text-red-500">{healthError}</div>}
+        {healthError && !health && <div className="px-1 py-1 text-mini text-red-500">{errorSentence(healthError, tr)}</div>}
         {health?.subsystems.map((item) => {
           const dot = item.state === 'ok' ? 'bg-emerald-500' : item.state === 'warn' ? 'bg-amber-400' : item.state === 'error' ? 'bg-red-500' : 'bg-slate-400';
           const state = tr(`systemHealth.state.${item.state}`);

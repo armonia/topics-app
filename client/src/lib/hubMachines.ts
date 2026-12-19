@@ -21,6 +21,7 @@
  * `hetzner-tetto spegni` (only `offload` and `gh-runner` labels).
  */
 import { apiFetch } from './shell/net';
+import { reasonOf } from './errorSentence';
 
 export interface HubMachineAction {
   id: string;
@@ -137,8 +138,7 @@ export async function runHubMachineAction(action: HubMachineAction): Promise<str
   try {
     const r = await apiFetch(path, { method: action.method ?? 'POST', credentials: 'same-origin' });
     if (r.ok) return null;
-    const body = await r.json().catch(() => null) as { error?: string } | null;
-    return body?.error ?? `hub answered ${r.status}`;
+    return reasonOf(await r.json().catch(() => null)) ?? `hub answered ${r.status}`;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }

@@ -61,6 +61,7 @@ import { EmptyState } from '../../ui/primitives/EmptyState';
 import { Button } from '../../ui/primitives/Button';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import { errorSentence } from '../../lib/errorSentence';
 
 const REASON_ICON: Record<string, LucideIcon> = {
   question: MessageCircleQuestion,
@@ -471,7 +472,7 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
         !!permission && { id: 'allow', label: tr('bell.action.allow'), icon: ShieldCheck, disabled: busy, run: () => decide('allow') },
         !!permission && { id: 'deny', label: tr('bell.action.deny'), icon: ShieldX, disabled: busy, run: () => decide('deny') },
       ]}
-      second={failure ? <span className={`truncate ${DANGER_TEXT}`} data-testid="bell-row-error">{failure}</span> : (
+      second={failure ? <span className={`truncate ${DANGER_TEXT}`} data-testid="bell-row-error">{errorSentence(failure, tr)}</span> : (
         <>
           {item.project && <span className="flex-shrink-0 font-medium text-app-text-body">{item.project}</span>}
           {item.project && extra && <span className="flex-shrink-0">·</span>}
