@@ -318,6 +318,42 @@ export const TOOLS = [
     annotations: MODIFICA,
   },
   {
+    name: "ask_open_question",
+    description:
+      "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: "The question, one or two sentences, self-contained: the person may read it hours later." },
+        options: {
+          type: "array",
+          description: "2 to 6 answers the person picks with one click.",
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string", description: "Short answer." },
+              description: { type: "string", description: "One line on what it implies." },
+              recommended: { type: "boolean", description: "True on the option you would pick (at most one)." },
+            },
+            required: ["label"],
+          },
+        },
+      },
+      required: ["question"],
+    },
+    annotations: MODIFICA,
+  },
+  {
+    name: "withdraw_open_question",
+    description: "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "The open question id." } },
+      required: ["id"],
+    },
+    annotations: MODIFICA,
+  },
+  {
     name: "update_goal_steps",
     description:
       "Rewrite the STEPS of the active goal: the whole list every time, with the status of each one, so the person sees where you are (done / doing / to do) with the progress count. Call it when you start a step and when you finish it, not once at the end: a plan updated at the end is a report. Needs an active goal (yours or the person's): with none, declare it with set_goal first.",

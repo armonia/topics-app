@@ -1,6 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
 import { hostname } from "node:os";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
 import { commitCiGreen } from "../services/commit-ci-green";
@@ -501,6 +502,15 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
 
   /** Questions already sorted (card id to question text): a person's verdict is not asked of the model again every sweep. */
   const sortedAsks = new Map<string, string>();
+  /**
+   * Cards the sweep already read in full and found nothing to bounce (card id to the row fingerprint at that time).
+   * `svc.get` loads every comment of the thread, which is what held the event loop for seconds on a board with many
+   * review cards; a card whose row did not change since (`addComment` bumps `updated_at`) is not read again.
+   */
+  const readWithoutBounce = new Map<string, string>();
+  const askFingerprint = (t: Task): string => [t.updatedAt, t.reviewAt, t.humanAsk, t.humanAskClass].join("\u0001");
+  /** Hand the turn back to the event loop (a resolved await is a microtask and never lets timers or I/O run). */
+  const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
   /**
    * A card in review whose open question is a technical choice goes back to its agent with "decide, with your
@@ -508,8 +518,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    */
   async function bounceTechnicalAsk(t: Task): Promise<boolean> {
     if (cardTurnIsLive(t)) return false;
+    const fingerprint = askFingerprint(t);
+    if (readWithoutBounce.get(t.id) === fingerprint) return false;
     const got = svc.get(t.id, { projectId: t.projectId });
     if (!got) return false;
+    // Every early return below depends only on the row and its thread, which the fingerprint covers.
+    readWithoutBounce.set(t.id, fingerprint);
     const lastAgent = [...got.comments].reverse().find((c) => isAgentAuthor(c.author) && c.kind === "comment");
     const question = openQuestionOf(t.humanAsk, lastAgent?.content);
     if (!question || sortedAsks.get(t.id) === question) return false;
@@ -522,6 +536,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     sortedAsks.set(t.id, question);
     if (got.comments.filter((c) => c.content.startsWith(TECHNICAL_ASK_NOTE)).length >= MAX_TECHNICAL_BOUNCES) return false;
     if ((await classifyAsk(question, t.humanAskClass)) !== "agent") return false;
+    readWithoutBounce.delete(t.id);
     console.warn(`[review-sweep] ${t.id.slice(0, 8)}: domanda tecnica, torna all'agente`);
     return ciPhase.bounceWithReason(t.projectId, t.id, technicalAskNote(question), { as: "answer" });
   }
@@ -535,11 +550,15 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     autoLander.forgetExcept(inReview);
     // Same as the stale-base streak: a card back in review after hours starts a fresh wait, not one past the cap.
     waitStall.keepOnly(inReview);
+    for (const id of readWithoutBounce.keys()) if (!inReview.has(id)) readWithoutBounce.delete(id);
     // Arrival order, not `svc.list`'s own `updated_at DESC` (reviewer
     // feedback 27/11): a person who already said "land it" still goes first
     // within that stable order, ahead of cards nobody has looked at yet.
     const ordered = orderForSweep(rows);
     for (const t of ordered) {
+      // One card per turn of the loop: the whole sweep used to run as a single block (`await` of settled work only
+      // yields microtasks), holding timers, requests and sockets for seconds on a board with many review cards.
+      await yieldToLoop();
       if (await bounceTechnicalAsk(t).catch(() => false)) continue;
       // A red that arrived after the delivery (a node's bar, a CI row that settled late) goes back to its agent here.
       if (t.checksState === "fail") {
@@ -795,8 +814,6 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         try { svc.setLandIntent({ taskId, who: "human" }); } catch { /* the measure is what matters */ }
         void remeasureInReview(queuedTask).catch((err) => console.warn(`[land] misura accodata fallita per ${taskId}:`, err));
       }
-      const commit0 = svc.get(taskId, { projectId })?.task?.deliveryCommit;
-      const commit = commit0 ? `\`${commit0.slice(0, 8)}\`` : "il commit consegnato";
       try {
         svc.addComment({
           taskId, author: "system", kind: "service",
@@ -808,10 +825,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             : neverMeasured && queuedTask
               ? "La consegna non aveva nessun check: ho accodato la barra sul suo commit. Niente è stato fuso; atterra da sola appena la barra è verde."
               : noCiVerdict
-              ? `CI senza verdetto su ${commit}: il land aspetta che risponda. ` +
-                "Una CI guasta non vale come verde, quindi niente è stato fuso; la decisione di atterrare è tenuta e la card " +
-                "atterra da sola appena la CI dà un esito verde. Per fondere comunque, usa «Landa comunque» sulla card."
-              : `Land rifiutato prima del merge su ${commit}: ${unmeasured}${notQueuedWhy ? ` (${notQueuedWhy})` : ""}. La card resta in review.`,
+              ? ciNoVerdictLandNote()
+              : `Land rifiutato prima del merge: ${unmeasured}${notQueuedWhy ? ` (${notQueuedWhy})` : ""}. La card resta in review.`,
         });
         const fresh = svc.get(taskId, { projectId })?.task;
         if (fresh) broadcastToAll({ type: "task:updated", projectId, task: fresh });
@@ -878,14 +893,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       if (res.status === "merged" && res.realigned) {
         const before = svc.get(taskId, { projectId })?.task;
         const measured = before?.checksState && before.checksState !== "running"
-          ? before.checksCommit ? `\`${before.checksCommit.slice(0, 8)}\`` : "il commit consegnato"
+          ? true
           : null;
         svc.addComment({
           taskId, author: "system", kind: "service",
           content: `Riallineato prima del land: ${res.realigned}.`
-            + (measured
-              ? ` I check (comandi locali e righe CI) hanno misurato ${measured}, non la fusione che sta atterrando: nessuno li ha rimisurati su quest'ultima.`
-              : ""),
+            + (measured ? ` ${realignedMeasuredNote(true)}` : ""),
         });
         try { svc.clearChecksCommit(taskId); } catch (err) { console.warn(`[land] checks_commit non azzerato per ${taskId}:`, err); }
       }
@@ -1161,7 +1174,11 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           );
         }
       } else if (res.status === "skipped" && res.code === "pull-request-waiting-ci") {
-        // A land in progress, not a failure: no note, no stage change, no human_ask. The next sweep resumes it.
+        // A land in progress, not a failure: no stage change, no human_ask. The next sweep resumes it.
+        // The one note: the land put the pull request back in the merge queue after GitHub threw it out.
+        if (res.note) {
+          try { svc.addComment({ taskId, author: "system", kind: "service", content: res.note }); } catch (err) { console.warn(`[land] nota di rimessa in coda non scritta per ${taskId}:`, err); }
+        }
       } else if (res.status === "skipped") {
         svc.addComment({ taskId, author: "system", content: `⚠️ Land NON riuscito: ${res.reason}. Il branch del task NON è su main. Risolvi e rilancia "Landa su main".` });
         // Il thread lo diceva onestamente e lo STATO diceva il contrario: la card
@@ -1211,7 +1228,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             });
           } catch (err) { console.warn(`[land] impossibile spostare ${taskId} dopo il land fallito:`, err); }
           if (fall.resume) {
-            sendBackAfterLand(projectId, taskId, fall.resume);
+            sendBackAfterLand(projectId, taskId, res.code === "merge-group-red" ? `${fall.resume}\n\n${res.reason}` : fall.resume);
           }
         }
       }

@@ -10,7 +10,7 @@ import { readQueueMode } from "../services/land-merge-queue"; import { FAST_GATE
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
-import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead } from "../services/ci-evidence"; import type { TasksCore, TasksLate } from "./tasks-scope"; import { sameRedGate } from "../services/same-red-redelivery"; import { ownCommitsSince } from "./tasks-git";
+import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead, spawnCapped } from "../services/ci-evidence"; import { attachCardEvidence } from "../services/ci-card-evidence"; import type { TasksCore, TasksLate } from "./tasks-scope"; import { sameRedGate } from "../services/same-red-redelivery"; import { ownCommitsSince } from "./tasks-git";
 import { gateFreeDelivery } from "../services/free-gate"; import { MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../services/rework-notes";
 
 /** How many pre-review check runs may execute at once (see `createChecksGate`). */
@@ -762,11 +762,11 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         // scadute. `checks` e' l'elenco DICHIARATO — se ne sono tornati meno,
         // qualcuno non e' arrivato in fondo.
         svc.recordChecks({ taskId, state: checksVerdict(runs, checks.length), commit: ref.commit, runs });
+        if (ok && ref.commit && runs.some((r) => isCiEvidenceCheck(r) && r.ok)) void attachCardEvidence({ svc, taskId, run: (a, d) => spawnCapped(a, d), at: { sha: ref.commit, cwd: ref.cwd } });
         forgetDelivery(taskId);
         // Measured: whatever brought this delivery back, it is no longer a
         // delivery of a dead process, and its next leg is a NEW one.
-        restoredDeliveries.delete(taskId);
-        roundCommit.delete(taskId);
+        restoredDeliveries.delete(taskId); roundCommit.delete(taskId);
         // Green is service bookkeeping; red is a visible outcome. The thread
         // keeps only the compact verdict and first failure. Commands and logs
         // remain in checks_json, rendered by the expandable ChecksSection.
