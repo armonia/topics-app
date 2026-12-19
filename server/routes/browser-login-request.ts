@@ -21,7 +21,7 @@ export const DETACHED_LOGIN_TTL_MS = 31 * 60_000;
 type DetachedLogin = { contextIds: Set<string>; at: number };
 const detachedLogins = new Map<string, DetachedLogin>();
 
-/** Test hook: forget every detached login. */
+/** Test hook: forget every detached login. @knipignore */
 export function resetDetachedLogins(): void {
   detachedLogins.clear();
 }
