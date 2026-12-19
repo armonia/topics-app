@@ -4,6 +4,7 @@
  * whose `projectsApi.update` types only the cosmetic fields.
  */
 import { apiFetch } from './shell/net';
+import { reasonOf } from './errorSentence';
 import type { Project } from '../types';
 import type { FamilyRow, MergeMode } from '../../../shared/project-family';
 
@@ -23,7 +24,7 @@ export async function setProjectFamily(id: string, change: { parentId?: string |
     body: JSON.stringify(change),
   });
   const body = (await res.json().catch(() => null)) as (Project & { error?: string }) | null;
-  if (!res.ok || !body) throw new Error(body?.error ?? `HTTP ${res.status}`);
+  if (!res.ok || !body) throw new Error(reasonOf(body) ?? `HTTP ${res.status}`);
   return body;
 }
 

@@ -6,6 +6,7 @@ import type { Checkpoint } from '../../../shared/types';
 import type { RestoreBlockerCode, RestorePlan, RestoreVerdict } from '../../../shared/checkpoint-plan';
 import type { CheckpointPreflight } from '../components/Chat/checkpointPlan';
 import { apiFetch } from '../lib/shell/net';
+import { reasonOf } from '../lib/errorSentence';
 
 const API_BASE = '/api';
 
@@ -37,7 +38,7 @@ async function checkpointRequest<T>(endpoint: string, options?: RequestInit): Pr
       throw new RestoreRefusedError(payload.error || response.statusText, payload.blockedBy, payload.plan);
     }
     // The `code` rides along (`apiErrorCode`): a caller branches on it, not on the wording.
-    throw Object.assign(new Error(payload?.error || text || response.statusText), payload?.code ? { code: payload.code } : {});
+    throw Object.assign(new Error(reasonOf(payload) ?? (payload ? response.statusText : text || response.statusText)), payload?.code ? { code: payload.code } : {});
   }
   return response.json();
 }

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useT } from '../../hooks/useT';
+import { ErrorLine } from '../Sidebar/ErrorLine';
 import { createPortal } from 'react-dom';
 import { Virtuoso } from 'react-virtuoso';
 // Unione delle due sponde del merge, meno le tre icone (Globe, Trash2, Link)
@@ -798,7 +799,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       }
       return (
         <div className="flex flex-col items-center justify-center py-4 gap-1">
-          <p className="text-red-500 text-mini">{error}</p>
+          <p className="text-red-500 text-mini"><ErrorLine text={error} testId="git-error" /></p>
           <button onClick={loadStatus} className="text-mini text-primary hover:underline">Retry</button>
         </div>
       );
@@ -939,7 +940,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         {expanded && !hasData && !notGit && !error && <GitSectionSkeleton fileCount={3} />}
         {expanded && error && !notGit && (
           <div className="px-3 py-1">
-            <p className="text-red-500 text-mini">{error}</p>
+            <p className="text-red-500 text-mini"><ErrorLine text={error} testId="git-error" /></p>
             <button onClick={loadStatus} className="text-mini text-primary hover:underline">Retry</button>
           </div>
         )}

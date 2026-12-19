@@ -126,8 +126,8 @@ export const filesApi = {
     if (emptyDirs && emptyDirs.length > 0) formData.append('emptyDirs', JSON.stringify(emptyDirs));
     const response = await apiFetch(`${API_BASE}/files/upload`, { method: 'POST', body: formData });
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
     }
     return response.json();
   },
