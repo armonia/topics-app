@@ -175,12 +175,12 @@ describe("SCHED-12: an agent job becomes a card job only on a confirmed board", 
     expect(() => convertAgentJobToCard(db, "j2", PID)).toThrow(/Only an agent job/);
   });
 
-  test("a job that runs as a registry agent is refused and stays an agent job on no board", () => {
+  test("a job that runs as a registry agent converts and keeps its agent", () => {
     insertJob("j3", { ...agentAction, agentId: "reporter" }, null);
-    expect(() => convertAgentJobToCard(db, "j3", PID)).toThrow(/registry agent "reporter"/);
+    expect(convertAgentJobToCard(db, "j3", PID)).toMatchObject({ kind: "card", agentId: "reporter" });
     const after = db.query("SELECT action_json, project_id FROM scheduled_jobs WHERE id = 'j3'").get() as { action_json: string; project_id: string | null };
-    expect(JSON.parse(after.action_json)).toMatchObject({ kind: "agent", agentId: "reporter" });
-    expect(after.project_id).toBeNull();
+    expect(JSON.parse(after.action_json)).toMatchObject({ kind: "card", agentId: "reporter" });
+    expect(after.project_id).toBe(PID);
   });
 
   test("a job with a run in flight is refused and stays an agent job", () => {

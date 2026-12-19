@@ -548,6 +548,8 @@ export function overflowEligible(
     machineId: string | null;
     stayLocal?: boolean;
     delegated?: boolean;
+    /** SCHED-14: a registry agent's card runs in that agent's workspace on this machine. */
+    agentId?: string | null;
     claudeTaskId?: string | null;
     deliveryUncommittedFiles?: number | null;
     priorUncommittedFiles?: number | null;
@@ -564,6 +566,8 @@ export function overflowEligible(
 ): boolean {
   if (board.dispatchOverflow === false || board.dispatchStayLocal) return false;
   if (task.stayLocal || task.delegated || task.planFirst) return false;
+  // SCHED-14: the agent's workspace exists only here; a node would run the card in a board worktree.
+  if (task.agentId) return false;
   // What would keep the card here is the Mac's own files or a visual proof: the
   // bridge (`mac-bridge.ts`) carries both to the cloud, and only to the cloud.
   if (needsMacBridge(task, repo) && !bridge?.covers(task)) return false;

@@ -607,7 +607,7 @@ export function createClaim(ctx: DispatcherCtx) {
       };
       if (delegated) launchSettings = effectiveDelegatedSettings(launchSettings, delegated);
       // Fire the launch; do NOT await (one board can fill multiple slots).
-      if (taskFanOut > 1 && resolved.projectStoreId) {
+      if (taskFanOut > 1 && resolved.projectStoreId && !t.agentId) {
         if (taskFanOut < wantFanOut) {
           // Detto ad alta voce: un fan-out tagliato in silenzio si legge come un
           // fan-out che "non funziona".
