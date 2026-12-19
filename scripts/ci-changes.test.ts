@@ -414,6 +414,9 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     if (path === "needs.prepare-e2e.outputs.shards") return ctx.shards ?? "";
     const step = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(path);
     if (step) return ctx.steps?.[step[1]!]?.[step[2]!] ?? "";
+    // A step's outcome: the first try of `Setup Node` succeeds, so its retry stays out of the plan.
+    const outcome = /^steps\.([\w-]+)\.outcome$/.exec(path);
+    if (outcome) return ctx.steps?.[outcome[1]!]?.outcome ?? "success";
     if (path === "github.event_name") return ctx.event;
     if (path === "github.ref") return ctx.event === "push" ? "refs/heads/main" : "refs/pull/1/merge";
     // The Hetzner server of the e2e shards (hcloud jobs): a same-repo event, no server.
