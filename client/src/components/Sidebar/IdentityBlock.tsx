@@ -337,15 +337,18 @@ function UserCard({ identity, commands, alarm, alarmText }: {
             the load) and carries the alarm when the transport is down. */}
         <span
           data-testid="metrics-total"
-          className="ml-auto flex flex-shrink-0 items-center gap-1 text-app-text-secondary tabular-nums"
+          className={`ml-auto flex items-center gap-1 text-app-text-secondary tabular-nums ${hot ? 'min-w-0' : 'flex-shrink-0'}`}
         >
           {hot && (
-            <span data-testid="identity-hot-quota" className={`flex h-5 items-center gap-0.75 rounded-xs bg-amber-500/15 px-1.5 font-semibold ${SEGNALE_ATTESA}`}>
-              <Gauge size={11} aria-hidden="true" />{hot.text}
+            <span data-testid="identity-hot-quota" className={`flex h-5 min-w-0 items-center gap-0.75 rounded-xs bg-amber-500/15 px-1.5 font-semibold ${SEGNALE_ATTESA}`}>
+              <Gauge size={11} aria-hidden="true" className="flex-shrink-0" /><span className="truncate">{hot.text}</span>
             </span>
           )}
-          <LoadFigureChips load={load} />
-          <FpsFigureChip />
+          {/* With the quota badge up, memory, CPU and frame rate step aside on the
+              248 column: the badge's words are the signal, the figures are
+              still in the menu's performance tail. */}
+          <LoadFigureChips load={load} yieldsToBadge={!!hot} />
+          <FpsFigureChip yieldsToBadge={!!hot} />
         </span>
         {/* AGENTS AT WORK, as a pill. After the load numbers and before the
             dot, so a badge appearing does not shove the name or the digits:
