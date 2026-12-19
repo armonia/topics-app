@@ -205,8 +205,8 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
 }
 
 type Fetch = typeof fetch;
-const HCLOUD = "https://api.hetzner.cloud/v1";
-const hdr = (cfg: Config) => ({ Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" });
+const HETZNER_API = "https://api.hetzner.cloud/v1";
+const authHeaders = (cfg: Config) => ({ Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" });
 
 export class HetznerError extends Error {
   constructor(
@@ -223,7 +223,7 @@ async function failure(r: Response, what: string): Promise<HetznerError> {
 }
 
 export async function listServers(cfg: Config, f: Fetch = fetch): Promise<HServer[]> {
-  const r = await f(`${HCLOUD}/servers?label_selector=${SERVER_LABEL}%3D1`, { headers: hdr(cfg) });
+  const r = await f(`${HETZNER_API}/servers?label_selector=${SERVER_LABEL}%3D1`, { headers: authHeaders(cfg) });
   if (!r.ok) throw await failure(r, "list");
   return ((await r.json()) as { servers: HServer[] }).servers;
 }
@@ -239,7 +239,7 @@ function labelsFromLedger(l: Ledger): Record<string, string> {
 
 /** The Hetzner object that holds the ledger; `create` makes it (a firewall: ssh in, nothing else). */
 export async function ledgerBox(cfg: Config, create: boolean, f: Fetch = fetch): Promise<LedgerBox | null> {
-  const r = await f(`${HCLOUD}/firewalls?label_selector=${LEDGER_LABEL}%3D1`, { headers: hdr(cfg) });
+  const r = await f(`${HETZNER_API}/firewalls?label_selector=${LEDGER_LABEL}%3D1`, { headers: authHeaders(cfg) });
   if (!r.ok) throw await failure(r, "firewall list");
   const found = ((await r.json()) as { firewalls: LedgerBox[] }).firewalls[0];
   if (found || !create) return found ?? null;
@@ -248,13 +248,13 @@ export async function ledgerBox(cfg: Config, create: boolean, f: Fetch = fetch):
     labels: { [LEDGER_LABEL]: "1" },
     rules: [{ direction: "in", protocol: "tcp", port: "22", source_ips: ["0.0.0.0/0"] }],
   };
-  const c = await f(`${HCLOUD}/firewalls`, { method: "POST", headers: hdr(cfg), body: JSON.stringify(body) });
+  const c = await f(`${HETZNER_API}/firewalls`, { method: "POST", headers: authHeaders(cfg), body: JSON.stringify(body) });
   if (!c.ok) throw await failure(c, "firewall create");
   return ((await c.json()) as { firewall: LedgerBox }).firewall;
 }
 
 export async function writeLedger(cfg: Config, box: LedgerBox, ledger: Ledger, f: Fetch = fetch): Promise<void> {
-  const r = await f(`${HCLOUD}/firewalls/${box.id}`, { method: "PUT", headers: hdr(cfg), body: JSON.stringify({ labels: labelsFromLedger(ledger) }) });
+  const r = await f(`${HETZNER_API}/firewalls/${box.id}`, { method: "PUT", headers: authHeaders(cfg), body: JSON.stringify({ labels: labelsFromLedger(ledger) }) });
   if (!r.ok) throw await failure(r, "ledger write");
 }
 
@@ -270,13 +270,13 @@ export async function createServer(cfg: Config, type: ServerType, firewallId: nu
     firewalls: [{ firewall: firewallId }],
     labels: { [SERVER_LABEL]: "1", [PRICE_LABEL]: String(thousandths(type.hourly)), "ci-dyn-type": type.name },
   };
-  const r = await f(`${HCLOUD}/servers`, { method: "POST", headers: hdr(cfg), body: JSON.stringify(body) });
+  const r = await f(`${HETZNER_API}/servers`, { method: "POST", headers: authHeaders(cfg), body: JSON.stringify(body) });
   if (!r.ok) throw await failure(r, "create");
   return ((await r.json()) as { server: HServer }).server;
 }
 
 export async function deleteServer(cfg: Config, id: number, f: Fetch = fetch): Promise<void> {
-  const r = await f(`${HCLOUD}/servers/${id}`, { method: "DELETE", headers: hdr(cfg) });
+  const r = await f(`${HETZNER_API}/servers/${id}`, { method: "DELETE", headers: authHeaders(cfg) });
   if (!r.ok) throw await failure(r, "delete");
 }
 
