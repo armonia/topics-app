@@ -15,7 +15,7 @@ import {
   DETACHED_LOGIN_TTL_MS,
   resetDetachedLogins,
 } from "../../server/routes/browser-login-request";
-import { handleLoginDone, handleLoginRequest } from "../../client/src/lib/loginRequest";
+import { handleLoginDone, handleLoginRequest } from "../../client/src/lib/loginRequestCore";
 
 type Frame = Record<string, unknown> & { type: string };
 

@@ -2,7 +2,7 @@
  * @covers BROWSER-LOGIN-01
  */
 import { describe, expect, it, mock } from 'bun:test';
-import { handleLoginDone, handleLoginRequest, type LoginRequestEffects } from './loginRequest';
+import { handleLoginDone, handleLoginRequest, type LoginRequestEffects } from './loginRequestCore';
 
 function effects(popped = true): LoginRequestEffects & { calls: string[] } {
   const calls: string[] = [];
