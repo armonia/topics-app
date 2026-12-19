@@ -47,7 +47,7 @@ La capacità di dispatch SHALL portare per ogni card con un albero di processi m
 - **WHEN** la board disegna la card in corso
 - **THEN** il chip mostra `142 MB`, senza CPU finché la CPU non è misurata
 
-### Requirement: MACHINE-45 — I check pesanti aspettano fuori dal Mac e la coda si vede
+### Requirement: MACHINE-60 — I check pesanti aspettano fuori dal Mac e la coda si vede
 
 Il piazzamento dei check pesanti SHALL restare in `remote-check` (remoto con ripiego locale). Il peso della coda (check in attesa, in corso, memoria che gli in attesa prenderebbero) SHALL essere nel payload di capacità.
 
