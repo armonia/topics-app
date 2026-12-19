@@ -98,6 +98,18 @@ if (!process.env[PRIVATE_SCRATCH_ENV]) {
  * chose none; a test that needs a home of its own still sets one.
  */
 process.env.TOPICS_HOME ||= join(tmpdir(), `topics-test-no-home-${process.pid}`);
+// A test never reads the real macOS keychain for the person's key (lib/person-key-store.ts): the file store, under the isolated home.
+process.env.TOPICS_PERSON_KEY_STORE ||= "file";
+
+/**
+ * The server's GitHub queue (server/services/github-gate.ts) paces every `gh`
+ * and every git push/fetch/ls-remote at 1 per second by default. Tests push to
+ * local bare repositories, never to GitHub: at that pace ci-evidence.test.ts
+ * alone went from 4 s to 15 s. The suite runs with a wide bucket; the tests of
+ * the queue set their own rate explicitly. A value given from outside wins.
+ */
+process.env.TOPICS_GITHUB_RATE ||= "1000";
+process.env.TOPICS_GITHUB_BURST ||= "1000";
 
 /**
  * THE LIVE AI BRIDGE STAYS OUT OF THE SUITE. A run started from inside a

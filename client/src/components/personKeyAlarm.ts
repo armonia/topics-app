@@ -1,0 +1,126 @@
+/**
+ * The alarm for the person's signing key (card 023cba88).
+ *
+ * Writes to the server are signed by a key the shell keeps in the keychain.
+ * When that key cannot be used the app still works, but its writes go out
+ * unsigned: the person has to know, and has to be the one who decides to trust a
+ * new key. So at start this asks the shell for its verdict and, if it is not
+ * "ok", shows a long-lived toast with the remedy and its button. It also says
+ * when the server's registered key changes (`person-key:changed`).
+ *
+ * It is a .ts on purpose and owns its own small toast root: it needs no change in
+ * the app's component tree, so the person's alarm cannot be lost to a refactor of it.
+ */
+import { createElement, useCallback, useEffect, useRef, useState } from 'react';
+import { ShieldAlert } from 'lucide-react';
+import { createRoot } from 'react-dom/client';
+import { isTauri } from '@/lib/shell';
+import { readPersonKeyStatus, replacePersonKey, type PersonKeyStatus } from '@/lib/shell/personKey';
+import { subscribeFrames } from '@/lib/wsFrameBus';
+import { useT } from '@/hooks/useT';
+import { Button } from '@/ui/primitives/Button';
+import { ToastOutlet, ToastProvider, useToast } from './Shared/Toast';
+
+const CHANGED_MS = 8000;
+
+const MESSAGE_KEY = {
+  mismatch: 'personKey.alarm.mismatch',
+  missing: 'personKey.alarm.missing',
+  keychain_error: 'personKey.alarm.keychain',
+} as const;
+
+function PersonKeyAlarm() {
+  const tr = useT();
+  const { info } = useToast();
+  const [alarm, setAlarm] = useState<PersonKeyStatus | null>(null);
+  const show = useCallback((status: PersonKeyStatus | null) => {
+    if (status) setAlarm(status.state === 'ok' ? null : status);
+  }, []);
+  // The frame handler outlives a render: it reads the latest of these.
+  const [banner, setBanner] = useState<HTMLDivElement | null>(null);
+  const say = useRef({ tr, info });
+  useEffect(() => {
+    say.current = { tr, info };
+  });
+
+  useEffect(() => {
+    // The verdict is the shell's: only the desktop app has a key to judge.
+    if (isTauri) void readPersonKeyStatus().then(show);
+    const off = subscribeFrames(
+      (frame) => {
+        const f = frame as { from?: string | null; to?: string | null };
+        const { tr: t, info: notify } = say.current;
+        if (f.to != null) setAlarm(null);
+        const key = f.to == null ? 'personKey.changed.removed' : f.from == null ? 'personKey.changed.registered' : 'personKey.changed.replaced';
+        notify(t(key), CHANGED_MS);
+      },
+      { types: ['person-key:changed'] },
+    );
+    return () => {
+      off();
+    };
+  }, [show]);
+
+  const visible = alarm != null && alarm.state !== 'ok';
+  // The banner takes room in the layout: the app root pads itself by this height
+  // (`--person-key-alarm-h`, read in App.tsx), so the sidebar head starts below it.
+  useEffect(() => {
+    const el = banner;
+    const root = document.documentElement;
+    if (!visible || !el) {
+      root.style.removeProperty('--person-key-alarm-h');
+      return;
+    }
+    const publish = () => root.style.setProperty('--person-key-alarm-h', `${el.offsetHeight}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--person-key-alarm-h');
+    };
+  }, [visible, banner]);
+
+  if (!alarm || alarm.state === 'ok') return null;
+  const canReplace = alarm.state !== 'keychain_error';
+  return createElement(
+    'div',
+    {
+      ref: setBanner,
+      role: 'alert',
+      'data-testid': 'person-key-alarm',
+      className: 'fixed inset-x-0 top-0 z-[10000] flex items-start gap-2 px-3 py-2 border-b border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 text-mini font-medium shadow-lg',
+    },
+    createElement(ShieldAlert, { size: 14, className: 'flex-shrink-0 mt-0.5' }),
+    createElement('span', { 'data-testid': 'person-key-alarm-text', className: 'flex-1 min-w-0 break-words' }, tr(MESSAGE_KEY[alarm.state])),
+    createElement(
+      Button,
+      {
+        variant: 'ghost',
+        size: 'sm',
+        testId: 'person-key-alarm-action',
+        className: 'flex-shrink-0 !text-amber-900 underline hover:!bg-amber-900/10 dark:!text-amber-100 dark:hover:!bg-white/15',
+        // A retry is the only thing that asks the keychain again.
+        onClick: () => void (canReplace ? replacePersonKey() : readPersonKeyStatus(true)).then(show),
+        children: tr(canReplace ? 'personKey.action.replace' : 'personKey.action.retry'),
+      },
+    ),
+  );
+}
+
+let mounted = false;
+
+/** Mounts the alarm once, in a root of its own that holds a fixed toast outlet. */
+export function mountPersonKeyAlarm(): void {
+  if (mounted || typeof document === 'undefined') return;
+  mounted = true;
+  const start = () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    createRoot(host).render(
+      createElement(ToastProvider, null, createElement(PersonKeyAlarm), createElement(ToastOutlet, { fixed: true })),
+    );
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+}

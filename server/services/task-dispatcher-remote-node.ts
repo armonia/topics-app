@@ -24,11 +24,12 @@ import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
-import { MAX_AUTO_BOUNCES, NODE_PRE_REVIEW_RED_NOTE } from "./red-bounce";
+import { MAX_AUTO_BOUNCES, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage } from "./red-bounce";
 import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
+import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { CLOUD_HOLD_KEY, parseCloudWeeklyLimit, type CloudWeeklyLimit } from "../lib/cloud-weekly-limit";
 import { setProviderHold } from "../lib/provider-hold";
@@ -251,6 +252,15 @@ export const NODE_BRANCH_GRACE_POLLS = 3;
 const NODE_RETRY_MINUTES = 5;
 /** The opening of the one note a card leaves when it leaves a blocked node (`deferForSilentNode`). */
 const NODE_LEFT_NOTE = "Tolta dal nodo bloccato";
+const CLOUD_PACE_LEFT_NOTE = "Tolta dal cloud sopra il ritmo";
+/** Minutes a card may wait on the cloud's pace brake before it leaves the cloud (`TOPICS_CLOUD_PACE_RELEASE_MINUTES`, 0 = at once). */
+function cloudPaceReleaseMs(): number {
+  const raw = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
+  const n = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;
+}
+/** When each card was first seen held by the pace on its machine; gone as soon as the hold is. */
+const paceSince = new Map<string, number>();
 /** "22:25": when a breaker closes, as the card's notes say it. */
 const hourLabel = (ms: number): string => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone: deviceTimeZone() });
 /** Longest wait for a node to archive one retired mirror: past it, the next round tries again. */
@@ -307,16 +317,19 @@ export interface RemoteNodeHost {
   captureDelivery?: (taskId: string) => Promise<boolean>;
   /** Measure the planted branch's bar and offer the card to the automatic land (fire and forget). */
   measureDelivery?: (taskId: string) => Promise<void>;
+  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
   /** Writes the D20 visual proof on the planted branch before the card reaches review; the new tip, or `null`. */
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
   /**
    * The bar measured before the card enters review (see `node-delivery-meter.ts`): null = green, a string = the red
-   * the agent must read, undefined = not measured (another measure of the card is running).
+   * the agent must read, undefined = not measured (another measure of the card is running). `onSlot` is called once
+   * the measure holds its slot in the meter: the wall-clock ceiling (`measureCeilingMs`) starts there, not before.
    */
-  measureDeliveryRed?: (taskId: string) => Promise<string | null | undefined>;
+  measureDeliveryRed?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
   /** The publish check of a planted node delivery; a string = the refusal, and the card does not enter review. */
   publishDelivery?: (taskId: string) => Promise<string | null>;
-  /** Wall-clock ceiling of that measure; a default of 90 minutes when unset. */
+  /** Wall-clock ceiling of that measure, counted from the slot it gets in the meter; a default of 90 minutes when unset. */
   measureCeilingMs?: number;
   /**
    * Land one of the node's own attachments under THIS machine's media, and hand
@@ -644,7 +657,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     }
     // Over the cloud's pace: the card waits in the queue, the reason on its chip. Urgent cards never get here.
     const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
+    if (!paceReason) paceSince.delete(task.id);
     if (paceReason) {
+      // Held on the pace for too long: the card loses the cloud and goes where there is room. The skip keeps
+      // the overflow from sending it back while the pace stays over (the pick itself also skips a paced cloud).
+      const since = paceSince.get(task.id) ?? Date.now();
+      paceSince.set(task.id, since);
+      if (Date.now() - since >= cloudPaceReleaseMs() &&
+        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte su un'altra macchina.`, undefined, machineId)) {
+        paceSince.delete(task.id);
+        return;
+      }
       // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
       deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000, paceReason);
       return;
@@ -700,7 +723,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     // A recorded branch that exists nowhere is skipped for the next one the card carries.
     const phantoms = new Set<string>();
     const carried = carriedBranch(task);
-    if (carried && !policy && node.ensureBranchOnOrigin) {
+    if (carried && node.ensureBranchOnOrigin) {
       let branch = carried;
       let ready = await Promise.resolve(node.ensureBranchOnOrigin({ projectId: task.projectId, branch }))
         .catch((err): { ok: false; reason: string; guard?: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
@@ -715,10 +738,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // Nothing left that exists: the card starts from main, as a card with no branch does.
       if (!ready.ok && ready.guard && returnGuardRefusalToAgent(task, branch, ready.guard)) return;
       if (!ready.ok && ready.reason !== BRANCH_NOWHERE_REASON) {
-        parkNodeCard(
-          task,
-          `Questa card ha già il ramo «${branch}», ma su origin non c'è e non si è potuto pusharlo (${ready.reason}). ` +
-            `Il nodo «${name}» partirebbe da main senza i suoi commit: pusha il ramo, oppure togli la macchina dalla card.`,
+        // A push failure is an external condition. Use the uncapped wait with
+        // backoff so the silent-node cap cannot park the card (84514a12, 18/12).
+        host.deferWait(
+          task.id,
+          `il ramo «${branch}» non è su origin e non si è potuto pusharlo (${ready.reason}): il nodo «${name}» partirebbe da main senza i suoi commit`,
+          NODE_RETRY_MINUTES,
+          "agent",
         );
         return;
       }
@@ -997,6 +1023,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       if (nodeFailureReason(err) === "paused") {
         try { releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true }); }
         catch (e) { log(`nodo: la card ${task.id} non è tornata in coda dopo la pausa`, e); }
+        return;
+      }
+      // The node is alive but refuses to replace its old copy of this card: another card there
+      // waits on it. Retrying the same node every round changes nothing, so the card leaves it
+      // (skipped for a while) and the thread names the blocker the node reported.
+      if (nodeFailureReason(err) === "blocked_copy") {
+        const why = err instanceof Error ? err.message : String(err);
+        const note = `Il nodo «${name}» è vivo ma non sostituisce la vecchia copia di questa card, perché una sua card la aspetta come blocco: ${why}.`;
+        if (!requeueOffMachine(task.id, `${note} Tolgo la macchina fissa e la rimetto in coda: riparte su un'altra macchina.`, undefined, machineId)) {
+          parkNodeCard(task, note);
+        }
         return;
       }
       // The node does not run this card's model: another machine may. The card
@@ -1478,20 +1515,52 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   }
 
   const landingsInResume = new Set<string>();
-  /** Concludes, after a restart, a landing the old process had not finished: no new run, no new fetch. */
+
+  /**
+   * The transport of a resumed landing: the planted branch on origin and its pull request, BEFORE the measure.
+   * The measure is what a restart cuts, and it can wait on what only origin gives (a CI row reads the pushed
+   * commit): with the push queued behind it, every restart in the measure left the branch here only, no PR and
+   * no checks, and the card sat in progress with a silent log (18/12, 12 cards at the 06:53Z restart). A refusal
+   * is only logged here: the conclusion asks again and parks the card with the reason, as for any landing.
+   */
+  async function resumeTransport(taskId: string, branch: string | null): Promise<void> {
+    const publish = host.publishDelivery;
+    if (!publish) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refusal = await Promise.race([
+      publish(taskId),
+      new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${NODE_PUBLISH_CEILING_MS / 1000} s`), NODE_PUBLISH_CEILING_MS); }),
+    ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
+      .finally(() => clearTimeout(timer));
+    log(refusal
+      ? `nodo: ripresa di ${taskId}, il ramo ${branch} non è su origin (${refusal}): la misura va avanti, la conclusione lo richiede`
+      : `nodo: ripresa di ${taskId}, il ramo ${branch} è su origin con la sua PR: riprendo la misura`);
+  }
+
+  /**
+   * Concludes, after a restart, a landing the old process had not finished: no new run, no new fetch.
+   * Transport first (branch on origin, PR), then the measure, then review. Everything is read from the card's
+   * row, so a second restart anywhere in here simply resumes it again at the next boot.
+   */
   function resumeLanding(task: Task): void {
-    if (landingsInResume.has(task.id) || measuringBeforeReview.has(task.id) || !task.machineId) return;
+    const machineId = task.machineId;
+    if (landingsInResume.has(task.id) || measuringBeforeReview.has(task.id) || !machineId) return;
     landingsInResume.add(task.id);
     const planted = task.deliveryCommit !== UNPLANTED_DELIVERY_COMMIT;
-    log(`nodo: la consegna della card ${task.id} era già qui prima del riavvio: riprendo la misura, nessuna corsa nuova`);
-    void finishLanding({
-      taskId: task.id, name: nodeName(task.machineId), branch: task.deliveryBranch ?? null, fresh: true,
+    log(`nodo: la consegna della card ${task.id} era già qui prima del riavvio: riprendo trasporto e misura, nessuna corsa nuova`);
+    // Held out of every sweep while the push runs, as during the measure (`stillOursToHandle`, `measuringIds`).
+    if (planted) measuringBeforeReview.add(task.id);
+    const transport = planted
+      ? resumeTransport(task.id, task.deliveryBranch ?? null).finally(() => measuringBeforeReview.delete(task.id))
+      : Promise.resolve();
+    void transport.then(() => finishLanding({
+      taskId: task.id, name: nodeName(machineId), branch: task.deliveryBranch ?? null, fresh: true,
       planted: planted
         ? { planted: true, commit: task.deliveryCommit ?? null, commitCount: 1, reason: null }
         : { planted: false, commit: null, commitCount: 0, reason: "il ramo non era arrivato prima del riavvio" },
       dispatchError: null, reportCommit: task.deliveryCommit ?? null, delegated: !!task.delegatedStartCapabilityId,
-      fireHook: (delivered) => fireNodeDeliverHook(delivered, task.machineId!, task.deliveryCommit, []),
-    })
+      fireHook: (delivered) => fireNodeDeliverHook(delivered, machineId, task.deliveryCommit, []),
+    }))
       .catch((err) => log(`nodo: ripresa della consegna di ${task.id} non riuscita`, err))
       .finally(() => landingsInResume.delete(task.id));
   }
@@ -1506,7 +1575,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   /** The measure before review and the move to review (or back to the agent on a red): the end of every landing. */
   async function finishLanding(l: Landing): Promise<void> {
     const { taskId, name, branch, planted } = l;
-    const conclude = async (red: string | null): Promise<void> => {
+    // `parkWhenSpent`: a red that CI will certainly repeat (D24) never enters review once the refusals ran out.
+    const conclude = async (red: string | null, parkWhenSpent = false): Promise<void> => {
       if (svc.get(taskId)?.task?.status === "done") return;
       // A delivery whose commits are not on origin never reaches review: a push that fails, throws or takes too
       // long parks the card with the reason, the same refusal a local delivery gets (`review_branch_unpublished`).
@@ -1521,18 +1591,16 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         const card = svc.get(taskId)?.task;
         if (refusal && card) { parkNodeCard(card, `La consegna del nodo «${name}» non è in review: ${refusal}`); return; }
       }
-      const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
+      const bounced = nodePreReviewBounces(svc.get(taskId)?.comments ?? []);
       if (red && bounced < MAX_AUTO_BOUNCES) {
         try {
           releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
-          svc.addComment({ taskId, author: "system", content: `${NODE_PRE_REVIEW_RED_NOTE} (${bounced + 1} di ${MAX_AUTO_BOUNCES}).
-
-${red}
-
-Sistema il rosso nel tuo ramo e riconsegna.` });
+          svc.addComment({ taskId, author: "system", content: nodePreReviewRedMessage(bounced + 1, red) });
           return;
         } catch (err) { log(`nodo: card ${taskId} rossa non tornata all'agente`, err); }
       }
+      const spent = red && parkWhenSpent ? svc.get(taskId)?.task : undefined;
+      if (red && spent) { parkNodeCard(spent, nodePreReviewExhaustedReason(name, red)); return; }
       const reason = planted.planted
         ? `Consegnato dal nodo «${name}»: il ramo \`${branch}\` è stato piantato in questo checkout` +
           (planted.commit ? ` su \`${planted.commit.slice(0, 8)}\`.` : ".")
@@ -1578,6 +1646,12 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
         if (planted.planted && !l.dispatchError) void host.measureDelivery?.(taskId)?.catch((err) => log(`nodo: misura della consegna ${taskId} fallita`, err));
       } catch (err) { log(`nodo: consegna in review non riuscita per ${taskId}`, err); }
     };
+    // D24 like a local delivery: a planted branch with no `Req:`/`Change:` goes back to the agent, bounded by the
+    // same auto-bounce cap as any red. A check that cannot run lets the delivery through; CI still holds the line.
+    if (l.fresh && planted.planted && !l.dispatchError && branch && host.workRefBeforeReview) {
+      const missing = await host.workRefBeforeReview(taskId, branch).catch((err: unknown) => { log(`nodo: controllo work-ref di ${taskId} fallito`, err); return null; });
+      if (missing) return conclude(missing, true);
+    }
     // The same gate a local delivery passes: a red goes back to the agent inside its run, not into a review round.
     // Detached from the reconcile pass: the measure can last minutes and the pass polls every other run, so the
     // verdict comes back through `conclude` and the card is held out of every sweep while it is measured.
@@ -1585,11 +1659,18 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
       measuringBeforeReview.add(taskId);
       const measuredRun = svc.nodeRunOf(taskId);
       // A wall-clock ceiling: the meter caps its legs, not a hung checkout or gate. Null means "go on to review".
+      // It starts when the meter gives the measure its slot (`onSlot`), never while the card waits in the queue
+      // for one: at a boot that resumes 20+ landings the ones behind the first three (`maxParallel`) spent their
+      // whole ceiling queued and went to review unmeasured (18/12, 06:53Z).
       let ceiling: ReturnType<typeof setTimeout> | undefined;
+      let startCeiling: () => void = () => undefined;
       const timedOut = new Promise<null>((resolve) => {
-        ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
+        startCeiling = () => {
+          if (ceiling !== undefined) return;
+          ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
+        };
       });
-      void Promise.race([host.measureDeliveryRed(taskId), timedOut])
+      void Promise.race([host.measureDeliveryRed(taskId, { onSlot: startCeiling, waitCeilingMs: host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS }), timedOut])
         .catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; })
         .then((red) => {
           // Another measure of this card is running and never moves it out of in_progress: nobody else would
@@ -1896,11 +1977,11 @@ Sistema il rosso nel tuo ramo e riconsegna.` });
   /** Ends a node delivery that was recorded but never concluded: red checks back to the agent, otherwise review. */
   function concludeStranded(task: Task): void {
     const taskId = task.id;
-    const bounced = svc.get(taskId)?.comments.filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE)).length ?? 0;
+    const bounced = nodePreReviewBounces(svc.get(taskId)?.comments ?? []);
     try {
       if (task.checksState === "fail" && bounced < MAX_AUTO_BOUNCES) {
         releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
-        svc.addComment({ taskId, author: "system", content: `${NODE_PRE_REVIEW_RED_NOTE} (${bounced + 1} di ${MAX_AUTO_BOUNCES}).\n\nI check della consegna sono rossi: guarda il loro esito sulla card, sistema nel tuo ramo e riconsegna.` });
+        svc.addComment({ taskId, author: "system", content: nodePreReviewRedMessage(bounced + 1, "I check della consegna sono rossi: guarda il loro esito sulla card.") });
         return;
       }
       const delivered = svc.deliverToReviewBySystem({

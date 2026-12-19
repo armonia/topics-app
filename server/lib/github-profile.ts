@@ -23,6 +23,7 @@
  * una credenziale in cambio di una decorazione.
  */
 import type { Database } from "bun:sqlite";
+import { githubGate } from "../services/github-gate";
 
 type Db = Pick<Database, "query">;
 
@@ -131,6 +132,7 @@ export async function profiloGitHub(
   const f = o.fetch ?? fetch;
   const base = o.baseUrl ?? "https://api.github.com";
   try {
+    await githubGate().acquire();
     const res = await f(`${base}/users/${encodeURIComponent(login)}`, {
       headers: { accept: "application/vnd.github+json", "user-agent": "topics-app" },
       signal: AbortSignal.timeout(8000),

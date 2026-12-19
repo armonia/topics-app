@@ -43,6 +43,14 @@ export interface NodeDeliveryCheckout {
   release(): Promise<void>;
 }
 
+/** What a caller of the measure before review may hear back while it runs. */
+export interface MeasureBeforeReviewOpts {
+  /** The measure got its slot and starts working now (it may have waited in the queue for it). */
+  onSlot?: () => void;
+  /** Longest wait for a measure of the same card already running: past it the answer is undefined (not measured). */
+  waitCeilingMs?: number;
+}
+
 interface NodeDeliveryMeterDeps {
   readTask(taskId: string): { status: string; projectId: string; deliveryBranch: string | null; deliveryCommit: string | null } | undefined;
   declaredChecks(projectId: string): readonly ReviewCheck[];
@@ -74,13 +82,30 @@ interface NodeDeliveryMeterDeps {
   existsSync?: (path: string) => boolean;
 }
 
+/** A measure waiting for its slot: whoever asks for the same card meanwhile joins it. */
+interface QueuedMeasure {
+  kind: "review" | "beforeReview";
+  done: Promise<string | null | undefined>;
+  onSlot: Array<() => void>;
+}
+
 export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
   const log = deps.log ?? (() => undefined);
   const note = deps.note ?? (() => undefined);
   const legMs = deps.legMs ?? 60_000;
   const maxLegs = deps.maxLegs ?? 80;
   const exists = deps.existsSync ?? existsSync;
+  /** Cards holding one of the `maxParallel` slots right now: only these are "measuring". */
   const measuring = new Set<string>();
+  /** The outcome of the measure each card holds a slot for: a later request waits for it instead of skipping. */
+  const running = new Map<string, Promise<unknown>>();
+  /**
+   * Cards waiting for a slot. Kept apart from `measuring` (card 4f51fb05, 19/12): a measure that only waits in
+   * the queue used to count as running, so a second request for the card left mute and the periodic sweep
+   * skipped it, and a node delivery could stay with checks_state NULL. A request for a card already queued
+   * joins the first one and says so on the card.
+   */
+  const queued = new Map<string, QueuedMeasure>();
   // A few throwaway checkouts at a time, whichever card they are for. The CPU is
   // already capped by the checks gate's lane, which a leg waiting only for CI
   // gives back, so a card stuck behind GitHub's queue must not hold the others.
@@ -131,50 +156,123 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     return !!out && "pending" in out;
   }
 
+  const KIND_LABEL: Record<QueuedMeasure["kind"], string> = { review: "in review", beforeReview: "prima della review" };
+
+  /**
+   * Runs `body` once the card holds one of the `maxParallel` slots. While it waits the card is `queued`, not
+   * `measuring`. A request of the same kind for a card already queued joins the first one (same answer, its
+   * `onSlot` fires with the first's) and leaves a note on the card; one of the other kind is not measured
+   * (undefined) and the card says why. The card is read again by `body` once the slot is taken: the queue can
+   * last long and the delivered commit can move meanwhile.
+   */
+  function inSlot(
+    taskId: string,
+    kind: QueuedMeasure["kind"],
+    onSlot: (() => void) | undefined,
+    body: () => Promise<string | null | undefined>,
+  ): Promise<string | null | undefined> {
+    const waiting = queued.get(taskId);
+    if (waiting) {
+      if (waiting.kind === kind) {
+        if (onSlot) waiting.onSlot.push(onSlot);
+        const line = `misura ${KIND_LABEL[kind]} già in coda per un posto: questa richiesta si unisce a quella, nessuna seconda misura`;
+        log(`[node-meter] ${taskId.slice(0, 8)}: ${line}`);
+        note(taskId, line);
+        return waiting.done;
+      }
+      const line = `misura ${KIND_LABEL[waiting.kind]} già in coda per un posto: la misura ${KIND_LABEL[kind]} non parte, conclude quella`;
+      log(`[node-meter] ${taskId.slice(0, 8)}: ${line}`);
+      note(taskId, line);
+      return Promise.resolve(undefined);
+    }
+    const entry: QueuedMeasure = { kind, onSlot: onSlot ? [onSlot] : [], done: Promise.resolve(undefined) };
+    entry.done = (async () => {
+      await acquire();
+      queued.delete(taskId);
+      measuring.add(taskId);
+      try {
+        for (const fire of entry.onSlot) fire();
+        const out = body();
+        running.set(taskId, out.catch(() => undefined));
+        return await out;
+      } finally {
+        running.delete(taskId);
+        measuring.delete(taskId);
+        releaseSlot();
+      }
+    })();
+    // Set after the first `await acquire()` above has yielded: the delete that follows it runs later.
+    queued.set(taskId, entry);
+    return entry.done;
+  }
+
   /**
    * `beforeReview`: the same bar, measured while the card is still with its agent. The delivery commit is recaptured but nothing is offered
    * to the land; the answer is the red the agent has to read (null = go on to review).
+   * `onSlot` fires once the measure holds one of the `maxParallel` slots: a caller's wall-clock ceiling starts there,
+   * never while the card only waits in the queue (18/12: 20+ deliveries resumed at one boot, the ones queued behind
+   * the first three ran out their 90 minutes waiting and were never measured).
    */
-  async function measureBeforeReview(taskId: string): Promise<string | null | undefined> {
-    if (measuring.has(taskId)) return undefined; // not measured: another measure of the card concludes it
-    const task = deps.readTask(taskId);
-    if (!task || !task.deliveryBranch || !task.deliveryCommit || !deps.redComment) return null;
-    if (!deps.declaredChecks(task.projectId).length || !deps.checkout) return null;
-    measuring.add(taskId);
-    await acquire();
-    try {
-      const lease = await deps.checkout(taskId);
-      if (!lease) return null;
-      try {
-        const at = reattachingAt(taskId, () => lease);
-        for (let leg = 0; leg < maxLegs; leg++) {
-          if (!(await legPending(taskId, task.projectId, at))) break;
-        }
-      } finally { await lease.release().catch(() => undefined); }
-      await deps.recapture(taskId);
-      return await deps.redComment(taskId);
-    } catch (err) {
-      giveUp(taskId, `misura prima della review fallita: ${err instanceof Error ? err.message : String(err)}`);
-      return null;
-    } finally {
-      measuring.delete(taskId);
-      releaseSlot();
+  async function measureBeforeReview(taskId: string, opts?: MeasureBeforeReviewOpts): Promise<string | null | undefined> {
+    // A measure of this card is running: the delivery waits for its end and then measures its own commit,
+    // it never enters review unmeasured (19/12: three deliveries went in that way).
+    const deadline = opts?.waitCeilingMs === undefined ? undefined : Date.now() + opts.waitCeilingMs;
+    while (measuring.has(taskId)) {
+      log(`[node-meter] ${taskId.slice(0, 8)}: misura già in corso, la consegna ne aspetta l'esito`);
+      const left = deadline === undefined ? undefined : deadline - Date.now();
+      if (left !== undefined && left <= 0) return undefined;
+      // A hung checkout never ends the running measure: the wait has its own ceiling.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const ended = (running.get(taskId) ?? Promise.resolve()).then(() => true);
+      const expired = left === undefined ? new Promise<boolean>(() => undefined) : new Promise<boolean>((r) => { timer = setTimeout(() => r(false), left); });
+      const inTime = await Promise.race([ended, expired]);
+      if (timer) clearTimeout(timer);
+      if (!inTime) return undefined;
+      if (measuring.has(taskId) && !running.has(taskId)) await new Promise((r) => setTimeout(r, 10));
     }
+    const first = deps.readTask(taskId);
+    if (!first || !first.deliveryBranch || !first.deliveryCommit || !deps.redComment) return null;
+    if (!deps.declaredChecks(first.projectId).length || !deps.checkout) return null;
+    const checkout = deps.checkout;
+    const redComment = deps.redComment;
+    return inSlot(taskId, "beforeReview", opts?.onSlot, async () => {
+      try {
+        const task = deps.readTask(taskId);
+        if (!task || !task.deliveryBranch || !task.deliveryCommit) return null;
+        const lease = await checkout(taskId);
+        if (!lease) return null;
+        try {
+          const at = reattachingAt(taskId, () => lease);
+          for (let leg = 0; leg < maxLegs; leg++) {
+            if (!(await legPending(taskId, task.projectId, at))) break;
+          }
+        } finally { await lease.release().catch(() => undefined); }
+        await deps.recapture(taskId);
+        return await redComment(taskId);
+      } catch (err) {
+        giveUp(taskId, `misura prima della review fallita: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    });
   }
 
   async function measure(taskId: string): Promise<void> {
-    if (measuring.has(taskId)) return;
-    const task = deps.readTask(taskId);
-    if (!task || task.status !== "review" || !task.deliveryBranch || !task.deliveryCommit) return;
-    const checks = deps.declaredChecks(task.projectId);
-    if (!checks.length) return;
+    if (measuring.has(taskId)) {
+      log(`[node-meter] ${taskId.slice(0, 8)}: misura già in corso, nessuna seconda`);
+      return;
+    }
+    const first = deps.readTask(taskId);
+    if (!first || first.status !== "review" || !first.deliveryBranch || !first.deliveryCommit) return;
+    if (!deps.declaredChecks(first.projectId).length) return;
     const checkout = deps.checkout;
     if (!checkout) { giveUp(taskId, "nessun checkout disponibile su questo server per misurare una consegna di nodo"); return; }
-    measuring.add(taskId);
-    const run = async (): Promise<void> => {
+    await inSlot(taskId, "review", undefined, async () => {
       try {
+        // Read again: the card may have left review, or moved its commit, while it waited for the slot.
+        const task = deps.readTask(taskId);
+        if (!task || task.status !== "review" || !task.deliveryBranch || !task.deliveryCommit) return undefined;
         let lease = await checkout(taskId);
-        if (!lease) { giveUp(taskId, "nessun checkout su cui misurare"); return; }
+        if (!lease) { giveUp(taskId, "nessun checkout su cui misurare"); return undefined; }
         try {
           const at = reattachingAt(taskId, () => lease!);
           for (let leg = 0; leg < maxLegs; leg++) {
@@ -186,7 +284,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
             if (!exists(lease.cwd)) {
               log(`[node-meter] ${taskId.slice(0, 8)}: checkout sparito, lo rifaccio`);
               const fresh = await checkout(taskId).catch(() => null);
-              if (!fresh) { giveUp(taskId, "non misurato: checkout sparito"); return; }
+              if (!fresh) { giveUp(taskId, "non misurato: checkout sparito"); return undefined; }
               lease = fresh;
               continue;
             }
@@ -199,13 +297,17 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
         await deps.tryLand(task.projectId, taskId);
       } catch (err) {
         giveUp(taskId, `misura fallita: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        measuring.delete(taskId);
       }
-    };
-    await acquire();
-    try { await run(); } finally { releaseSlot(); }
+      return undefined;
+    });
   }
 
-  return { measure, measureBeforeReview, isMeasuring: (taskId: string) => measuring.has(taskId) };
+  return {
+    measure,
+    measureBeforeReview,
+    /** True only while the card holds a slot: a measure waiting in the queue is not running. */
+    isMeasuring: (taskId: string) => measuring.has(taskId),
+    /** True while the card waits for a slot: it will be measured when one frees up. */
+    isQueued: (taskId: string) => queued.has(taskId),
+  };
 }

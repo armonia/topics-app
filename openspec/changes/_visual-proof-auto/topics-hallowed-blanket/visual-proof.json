@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Layout/GroupLayout.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "A project with three chats divided in two cells, tabs at the side: each cell's bar carries only its tab in front as a title (before, the left cell listed both of its group's tabs, the same ones the column lists). Shots from the SPLIT-03h setup in tests/e2e/split-da-zero.spec.ts, run on the Linux node."
+  }
+]
