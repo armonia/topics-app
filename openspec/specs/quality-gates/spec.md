@@ -1567,7 +1567,8 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 
 Su `pull_request` il piano delle shard e2e SHALL essere fatto dal job `pr-e2e-plan`, che aspetta solo `changes` e
 che solo `e2e` aspetta: `changes`, `gates`, `unit-scope`, `unit-shard` e `unit` NON SHALL dipendere da esso, nemmeno
-in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
+in modo transitivo. `unit-scope` NON SHALL dipendere nemmeno da `changes`: parte con la run, accanto a `changes`,
+cosi' le shard unit di un diff largo aspettano il piu' lento dei due e non la loro somma. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
 SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
 storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
@@ -1643,3 +1644,14 @@ A ogni evento di una PR (apertura, push, pronta, bozza, chiusura) la CI SHALL ri
 #### Scenario: Due change con lo stesso id
 - **WHEN** due change attive aggiungono MOBILE-CHROME-14
 - **THEN** `check:req-ids` esce 1 e nomina entrambe
+
+### Requirement: QG-E2E-SHADOW-01 - La quarantina e2e per 48 ore registra soltanto, in ombra
+Per 48 ore la CI SHALL solo registrare, per ogni test e2e che fallisce e poi passa sullo stesso commit di main (nella forma dei risultati di Playwright, `flaky`), il file, il titolo, il progetto, i tentativi, il primo errore, lo sha e la run, in `e2e-shadow.json` sul ramo `ci-state`. La registrazione SHALL NOT cambiare nessun esito della CI: né il codice d'uscita degli shard, né `quarantine.json`, né quali test girano; un rapporto illeggibile significa «nulla visto». Attivare una quarantena e2e vera SHALL essere deciso dalla regia sui numeri registrati.
+
+#### Scenario: un test e2e fallisce e poi passa sullo stesso commit
+- **WHEN** un rapporto Playwright ha un test con un risultato rosso seguito da uno verde
+- **THEN** il test è registrato con file, titolo, tentativi e primo errore
+
+#### Scenario: in ombra nessun esito cambia
+- **WHEN** `record` legge rapporti con test rossi, flaky o illeggibili
+- **THEN** esce 0 e non scrive `quarantine.json`

@@ -257,7 +257,7 @@ export const MAIN_CLAIM_RULE =
  * commits behind). The agent does it first, in its own run: the server realign stays as a net.
  */
 export const MAIN_SYNC_RULE =
-  "BEFORE status=\"review\", BRING MAIN INTO YOUR BRANCH: `git fetch origin main && git merge origin/main` (always `origin/main`: on a node the local `main` is old), resolve and commit, then run the project's fast static gates (here `bun run gates:fast`) and fix what they reject: a branch green on its own base can be red once merged. Main INTO your branch is allowed, towards main never.";
+  "BEFORE status=\"review\", BRING MAIN INTO YOUR BRANCH: `git fetch origin main && git merge origin/main` (always `origin/main`: on a node the local `main` is old), resolve and commit, then run the project's pre-delivery gates (here `bun run gates:deliver`) and fix what they reject: a branch green on its own base can be red once merged. PASTE the command and its exit code in the thread. Main INTO your branch is allowed, towards main never.";
 
 /**
  * Cosa deve essere verde prima di consegnare codice, e la regola dello script
