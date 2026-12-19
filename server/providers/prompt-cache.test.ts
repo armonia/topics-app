@@ -187,3 +187,76 @@ describe("applyPromptCache, segni arrivati da fuori", () => {
     expect(n).toBeLessThanOrEqual(MAX_CACHE_MARKS);
   });
 });
+
+describe("applyPromptCache, conversation vs oneShot", () => {
+  const H1 = { type: "ephemeral", ttl: "1h" };
+  const M5 = { type: "ephemeral", ttl: "5m" };
+  const full = () => params({
+    tools: [
+      { name: "a", input_schema: { type: "object" } },
+      { name: "b", input_schema: { type: "object" } },
+    ] as Anthropic.Tool[],
+    system: "preamble",
+    messages: [
+      { role: "user", content: "first" },
+      { role: "assistant", content: "answer" },
+      { role: "user", content: "second" },
+    ],
+  });
+
+  // The exact params the conversation path produced before the mode existed:
+  // the default must not move by a byte.
+  const conversationSnapshot = {
+    model: "claude-sonnet-5",
+    max_tokens: 1024,
+    tools: [
+      { name: "a", input_schema: { type: "object" } },
+      { name: "b", input_schema: { type: "object" }, cache_control: H1 },
+    ],
+    system: [{ type: "text", text: "preamble", cache_control: H1 }],
+    messages: [
+      { role: "user", content: "first" },
+      { role: "assistant", content: "answer" },
+      { role: "user", content: [{ type: "text", text: "second", cache_control: H1 }] },
+    ],
+  };
+
+  test("default and explicit conversation produce the same params as before", () => {
+    const byDefault = full();
+    applyPromptCache(byDefault);
+    expect(JSON.parse(JSON.stringify(byDefault))).toEqual(conversationSnapshot);
+
+    const explicit = full();
+    applyPromptCache(explicit, { mode: "conversation" });
+    expect(JSON.parse(JSON.stringify(explicit))).toEqual(conversationSnapshot);
+  });
+
+  test("oneShot leaves the last message unmarked and uses the 5m TTL on tools and system", () => {
+    const p = full();
+    applyPromptCache(p, { mode: "oneShot" });
+    expect(cc((p.tools as Anthropic.Tool[])[1])).toEqual(M5);
+    expect(cc((p.system as Anthropic.TextBlockParam[])[0])).toEqual(M5);
+    for (const m of p.messages) {
+      if (Array.isArray(m.content)) for (const b of m.content) expect(cc(b)).toBeUndefined();
+    }
+    // The last message keeps its original shape: nothing to attach a mark to.
+    expect(p.messages[p.messages.length - 1]!.content).toBe("second");
+    expect(countCacheMarks(p)).toBe(2);
+    expect(JSON.stringify(p)).not.toContain('"1h"');
+  });
+
+  test("oneShot strips a mark arriving on a message instead of keeping it", () => {
+    const p = params({
+      messages: [{ role: "user", content: [{ type: "text", text: "x", cache_control: { type: "ephemeral" } }] }],
+    });
+    applyPromptCache(p, { mode: "oneShot" });
+    expect(countCacheMarks(p)).toBe(0);
+  });
+
+  test("oneShot without system or tools writes no mark at all", () => {
+    const p = params({ messages: [{ role: "user", content: "judge this" }] });
+    applyPromptCache(p, { mode: "oneShot" });
+    expect(countCacheMarks(p)).toBe(0);
+    expect(p.system).toBeUndefined();
+  });
+});

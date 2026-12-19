@@ -154,14 +154,30 @@ fn add_silent_command_is_native_and_with_delivery_is_a_paused_definition_plus_a_
     assert_eq!(l.iter().find(|j| j["id"] == native_id.as_str()).unwrap()["action"]["argv"], json!(["/bin/true"]));
 }
 
+// @covers CRONRPC-01
 #[test]
-fn add_falls_back_to_the_file_when_topics_does_not_answer() {
-    let h = home("fallback");
-    let o = run(&h, "http://127.0.0.1:1", &["cron", "add", "--name", "Muto", "--every", "10m", "--command-argv", "[\"/bin/true\"]"]);
-    out(&o);
-    assert!(String::from_utf8_lossy(&o.stderr).contains("motore vecchio"));
-    let file: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(h.join("jobs.json")).unwrap()).unwrap();
-    assert_eq!(file.len(), 3);
+fn add_fails_without_writing_a_job_when_configured_topics_is_unreachable() {
+    let h = home("unreachable-add");
+    let file = h.join("jobs.json");
+    let before = std::fs::read(&file).unwrap();
+    let o = run(&h, "http://127.0.0.1:1", &["cron", "add", "--name", "Reminder", "--every", "10m", "--message", "Check"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(o.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("Topics"));
+    assert_eq!(std::fs::read(file).unwrap(), before);
+}
+
+// @covers CRONRPC-01
+#[test]
+fn enable_keeps_the_legacy_definition_paused_when_its_clock_cannot_be_checked() {
+    let h = home("unreachable-enable");
+    let file = h.join("jobs.json");
+    let before = std::fs::read(&file).unwrap();
+    for args in [&["cron", "enable", "clock-1"][..], &["cron", "edit", "clock-1", "--enable"]] {
+        let o = run(&h, "http://127.0.0.1:1", args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
 }
 
 #[test]
